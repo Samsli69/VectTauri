@@ -448,9 +448,62 @@ Each collection has activation settings on its row in the Database Browser: the 
 | Backend                                                   | Best for                                      | Notes                                                                                 |
 | --------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------- |
 | **Standard (Vectra - SillyTavern default vector format)** | Small datasets, multilingual, getting started | No dependencies. Limited to A1/A2 hybrid.                                             |
-| **Qdrant**                                                | Large chats, multilingual, production         | A3 hybrid (best accuracy). Requires Qdrant + Similharity plugin (installation below). |
+| **Qdrant**                                                | Large chats, multilingual, production         | A3 hybrid (best accuracy). In VectTauri the Similharity contract runs in-app; local Qdrant is supported. |
 
-Use **Qdrant vector database** for any ultra fast and accurate delopment — A3 is materially more accurate than A1/A2, especially for CJK and multi-language content, and it is free and opensource.  2000+ events in the database takes less than 3 seconds round trip search.
+## 🆕 Added in VectTauri 2.0.0
+
+This fork now follows **VectFox alpha 3.6.276**. Compared with the previous VectTauri build, it adds:
+
+- **StoryArc** — chronological story threads, link graph, link generation, entity merge/split and a dedicated settings page.
+- **LoreBase** — explicit lorebook entry selection, passage review, key/vector generation, multi-selection and a tester card.
+- **Entity-Lore** — character lorebook entries generated from StoryArc and EventBase.
+- **Public API** — `globalThis.VectFox`, versioned events and incremental EventBase reads for other extensions.
+- **GUI-DNA panel** — Action, Core, ChatHistory, AutoSync, WorldInfo, RAG, AgentMode, StoryArc and PublicAPI pages.
+- **Reply Lore**, partial chat re-read, compact collection, deeper lore budget controls and improved ghosting.
+- VectFox's newer embedding profiles, retrieval budget, retry and prompt-cache handling.
+
+VectTauri keeps its own additions: the in-app Similharity transport, direct local Qdrant, **Story State**, **Core Facts** and the **Last retrieval** inspector.
+
+## 💾 Installation and first run in TauriTavern
+
+1. Open **TauriTavern → Extensions → Install Extension**.
+2. Paste `https://github.com/Samsli69/VectTauri`.
+3. Open VectTauri from the Extensions panel; the settings panel uses the VectFox alpha pages listed above.
+4. No Node.js, Git, Termux or Similharity server plugin is needed. The plugin HTTP contract is served inside the WebView.
+
+### Configure the memory engine
+
+1. **Core → Vector backend**: start with **Standard** for a small chat, or choose **Qdrant** for large chats.
+   - For Qdrant local, set **Host** and **Port** (default `127.0.0.1:6333`) and press **Test connection**.
+   - Qdrant Cloud is not enabled: the WebView does not read the saved Cloud key back into extension code.
+2. **Core → Embedding**: select a provider or a SillyTavern connection profile and test it. The better the embedding model, the better recall. Keep the same model for a collection once vectorized.
+3. **Core → EventBase model**: choose the chat model that writes structured events.
+4. **ChatHistory → CJK tokenizer**: choose the story language before the first vectorization. Changing it later requires re-vectorizing the collection.
+5. **Action → Vectorize content → Chat → Vectorize**: build the first collection.
+6. **AutoSync → Auto-sync this chat**: keep it current as messages arrive, or use **Sync chat** on the Action page manually.
+
+### Use the new features
+
+- **ChatHistory**: search stored events, set Top-K, minimum importance, similarity threshold and injection format. **Last retrieval** opens the score/drop trace for the most recent reply.
+- **AutoSync**: choose the number of turns per extraction run. **Read part again** re-reads a bounded message range without restarting the whole chat.
+- **AgentMode**: optional LLM planner. Leave the model inherited from EventBase or pick a cheaper one. It requires Qdrant and does not run while StoryArc is active.
+- **StoryArc**: turn on the mode and regenerate links; use **LinkGraph** to inspect the story web and **Entity** to merge or split names. It also needs Qdrant.
+- **WorldInfo → LoreBase**: set up the LoreBase model, press **Choose entries**, select the entries to manage, then enable **Use LoreBase**. Choose **High Accuracy** in VectTauri; the Jev decisions route is not available. Keys and vectors are generated in Qdrant. The Database Browser shows their Export/Import/Delete rows.
+- **WorldInfo → Entity-Lore**: configure the model and thresholds; named characters are written into a chat lorebook as EventBase runs.
+- **RAG**: control the context prefix and XML tag around injected memory.
+- **PublicAPI**: off by default; enable it only for extensions that consume `globalThis.VectFox`.
+- **Database Browser**: inspect collections, chunks, LoreBase keys/vectors and StoryArc links. Legacy ChunkBase and old lorebook collections are kept rather than deleted at startup.
+
+### VectTauri-specific settings
+
+- **Story State** is off until `story_state_enabled` is `true`. Additional keys: `story_state_update_every`, `story_state_max_chars`, `story_state_max_tokens`, `story_state_locked`. It is updated after EventBase runs and injected every reply. This release keeps the logic but does not add a dedicated GUI card.
+- **Core Facts** reads `pinnedEventHashes` from a collection's metadata. Set `eventbase_core_facts_max` above `0` (default cap when enabled: 8) to inject pinned events. The pin toggle from the older chunk viewer is not restored in this GUI-DNA panel.
+- **Last retrieval** records stages automatically when `eventbase_inspector_enabled` is not `false`; use the ChatHistory button to view it.
+
+### Updates
+
+VectTauri keeps `auto_update: true` in its manifest. Update from the TauriTavern Extensions panel. There is no second server-plugin update to manage.
+
 
 ---
 
