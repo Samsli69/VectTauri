@@ -496,9 +496,9 @@ VectTauri keeps its own additions: the in-app Similharity transport, direct loca
 
 ### VectTauri-specific settings
 
-- **Story State** is off until `story_state_enabled` is `true`. Additional keys: `story_state_update_every`, `story_state_max_chars`, `story_state_max_tokens`, `story_state_locked`. It is updated after EventBase runs and injected every reply. This release keeps the logic but does not add a dedicated GUI card.
-- **Core Facts** reads `pinnedEventHashes` from a collection's metadata. Set `eventbase_core_facts_max` above `0` (default cap when enabled: 8) to inject pinned events. The pin toggle from the older chunk viewer is not restored in this GUI-DNA panel.
-- **Last retrieval** records stages automatically when `eventbase_inspector_enabled` is not `false`; use the ChatHistory button to view it.
+- **Story State** has its own card on **ChatHistory**: enable it, choose the update interval and size limits, lock the note, or use **Update now**, **Rebuild from whole chat** and **Clear note**. It is updated after EventBase runs and injected every reply. The underlying settings are `story_state_enabled`, `story_state_update_every`, `story_state_max_chars`, `story_state_max_tokens` and `story_state_locked`.
+- **Core Facts** has a **Core facts to inject** slider on **ChatHistory → EventBase retrieval**. In **Database Browser → Chunk Visualizer**, open an event and press **Pin** or **Unpin**; pins are stored in the collection metadata as `pinnedEventHashes` and injected every reply, up to the configured cap. `0` disables the block.
+- **Last retrieval** records stages automatically when `eventbase_inspector_enabled` is not `false`; use the **Last retrieval** button on ChatHistory to see the score and drop reasons for the most recent reply.
 
 ### Updates
 

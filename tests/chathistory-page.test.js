@@ -38,10 +38,11 @@ describe('ChatHistory page markup', () => {
         expect(document.getElementById('VectFox_eventbase_cosine_plugin_warning').style.display).toBe('none');
     });
 
-    it('pairs a slider with each importance, the event cap, the events per reply and the similarity threshold, on the same limits', () => {
+    it('pairs a slider with each retrieval, Core Facts and Story State setting on the same limits', () => {
         const ranges = [...document.querySelectorAll('.vfx-range[data-vfx-slider-for]')];
         expect(ranges.map(range => range.dataset.vfxSliderFor)).toEqual(['VectFox_eventbase_min_importance_store', 'VectFox_eventbase_max_events_per_window',
-            'VectFox_eventbase_retrieval_top_k', 'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold']);
+            'VectFox_eventbase_retrieval_top_k', 'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold',
+            'VectFox_eventbase_core_facts_max', 'VectFox_story_state_update_every', 'VectFox_story_state_max_chars', 'VectFox_story_state_max_tokens']);
         expect(limitsOf('VectFox_eventbase_score_threshold')).toEqual(['0', '1', '0.05']);
         for (const range of ranges) {
             const box = document.getElementById(range.dataset.vfxSliderFor);

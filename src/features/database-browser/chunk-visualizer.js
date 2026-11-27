@@ -18,6 +18,7 @@
  */
 
 import { deleteVectorItems, describeEmbeddingFailure, insertVectorItems, qdrantTarget, textWithoutKeywordSuffix, updateChunkMetadata } from '../vector-backend/index.js';
+import { isEventPinned, setEventPinned } from '../../../core/eventbase-pins.js';
 import { announceEventsRemoved, eventPointHash, keepWindowsOfRemovedEvents, packTimelineSortKey } from '../eventbase/index.js';
 import { languageModeLabel } from '../keyword-search/index.js';
 import { getStringHash } from '../../sillytavern/identifiers.js';
@@ -320,8 +321,9 @@ function renderPane(root, session) {
         fields: chunk.fields,
         event: eventFields(chunk),
         isLoreBasePart: session.isLoreBaseParts,
-        title: chunkTitle(chunk),
         canEditEntry: Boolean(session.editEntry) && isLoreBasePart(chunk),
+        title: chunkTitle(chunk),
+        pinned: isEventPinned(session.collection.registryKey || session.collection.id, chunk.hash),
     });
     pane.querySelector('.vfx-card-body').scrollTop = 0;
     markOpenRow(root, session);
@@ -518,6 +520,7 @@ async function deleteChunks(session, chunks) {
 }
 
 async function deleteOpenChunk(root, session) {
+
     const chunk = openChunkOf(session);
     if (!chunk || session.isBusy) return;
     const isConfirmed = await confirmPopup([
@@ -528,6 +531,17 @@ async function deleteOpenChunk(root, session) {
     ], { okButton: 'Delete', isDestructive: true });
     if (!isConfirmed) return;
     await runDeletion(root, session, [chunk]);
+}
+
+/** Pin or unpin the open event so Core Facts always injects it. */
+async function togglePinnedChunk(root, session) {
+    const chunk = openChunkOf(session);
+    if (!chunk) return;
+    const key = session.collection.registryKey || session.collection.id;
+    const pinned = !isEventPinned(key, chunk.hash);
+    setEventPinned(key, chunk.hash, pinned);
+    toastr.success(pinned ? 'Event pinned as a core fact.' : 'Event unpinned.', 'VectTauri Core Facts');
+    renderPane(root, session);
 }
 
 async function bulkDelete(root, session) {
@@ -593,8 +607,9 @@ function runAction(root, session, button) {
             return renderList(root, session);
         case 'bulk-delete': return bulkDelete(root, session);
         case 'save': return saveOpenChunk(root, session);
-        case 'delete': return deleteOpenChunk(root, session);
         case 'edit-entry': return editOpenEntry(root, session);
+        case 'delete': return deleteOpenChunk(root, session);
+        case 'pin': return togglePinnedChunk(root, session);
         default: return undefined;
     }
 }

@@ -42,6 +42,9 @@ vi.mock('../src/features/keyword-search/index.js', () => ({
 vi.mock('../src/sillytavern/identifiers.js', () => ({ getStringHash: text => [...String(text)].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000003, 7) }));
 vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { error: vi.fn(), warn: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn() } }));
+vi.mock('\0sillytavern-host:/scripts/extensions/core/collection-metadata.js', async () => import('../core/collection-metadata.js'));
+vi.mock('\0sillytavern-host:/scripts/extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
+vi.mock('\0sillytavern-host:/script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../src/sillytavern/popup.js', () => ({
     confirmPopup: vi.fn(async () => host.answer),
     // The dialog door: the visualizer is on the page while it is open, and its close asks canClose.

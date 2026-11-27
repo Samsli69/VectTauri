@@ -1699,6 +1699,44 @@ function bindSettingsEvents(settings, callbacks) {
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_top_k', key: 'eventbase_retrieval_top_k', initial: settings.eventbase_retrieval_top_k ?? 10, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_min_importance', key: 'eventbase_retrieval_min_importance', initial: settings.eventbase_retrieval_min_importance ?? 1, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_score_threshold', key: 'eventbase_score_threshold', initial: settings.eventbase_score_threshold ?? 0 });
+    bindNumberSetting(settings, { id: 'VectFox_eventbase_core_facts_max', key: 'eventbase_core_facts_max', initial: settings.eventbase_core_facts_max ?? 0, isInteger: true });
+
+    // --- VectTauri Story State (ChatHistory page) ---
+    for (const [id, key] of [
+        ['VectFox_story_state_enabled', 'story_state_enabled'],
+        ['VectFox_story_state_locked', 'story_state_locked'],
+    ]) {
+        $(`#${id}`)
+            .prop('checked', settings[key] === true)
+            .on('change', function() {
+                settings[key] = $(this).prop('checked');
+                Object.assign(extension_settings.vecttauri, settings);
+                saveSettingsDebounced();
+            });
+    }
+    bindNumberSetting(settings, { id: 'VectFox_story_state_update_every', key: 'story_state_update_every', initial: settings.story_state_update_every ?? 3, isInteger: true });
+    bindNumberSetting(settings, { id: 'VectFox_story_state_max_chars', key: 'story_state_max_chars', initial: settings.story_state_max_chars ?? 2000, isInteger: true });
+    bindNumberSetting(settings, { id: 'VectFox_story_state_max_tokens', key: 'story_state_max_tokens', initial: settings.story_state_max_tokens ?? 1000, isInteger: true });
+
+    const runStoryStateAction = async (mode) => {
+        const { getChatUUID } = await import('../../shared/collection-ids.js');
+        const story = await import('../vecttauri/index.js');
+        const uuid = getChatUUID();
+        const messages = globalThis.SillyTavern?.getContext?.()?.chat || [];
+        const result = mode === 'rebuild'
+            ? await story.rebuildStoryState({ uuid, messages, settings })
+            : await story.updateStoryState({ uuid, messages, settings });
+        if (result?.message) toastr[result.status === 'updated' ? 'success' : 'info'](result.message, 'VectTauri Story State');
+    };
+    $('#VectFox_story_state_update').on('click', () => void runStoryStateAction('update'));
+    $('#VectFox_story_state_rebuild').on('click', () => void runStoryStateAction('rebuild'));
+    $('#VectFox_story_state_clear').on('click', async () => {
+        const { getChatUUID } = await import('../../shared/collection-ids.js');
+        const story = await import('../vecttauri/index.js');
+        story.clearStoryState(getChatUUID());
+        story.runStoryStateInjection(settings);
+        toastr.success('Story State note cleared.', 'VectTauri Story State');
+    });
 
     $('#VectFox_eventbase_injection_format')
         .val(settings.eventbase_injection_format || 'densetext')

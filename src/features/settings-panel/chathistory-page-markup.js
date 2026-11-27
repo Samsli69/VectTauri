@@ -84,6 +84,11 @@ function retrievalCard() {
                 select({ id: 'VectFox_eventbase_injection_format', options: formats }),
                 hint({ text: 'DenseText writes compact lines, JSONArray every field, Summary only the least.' }),
             ])}
+            ${field([
+                fieldLabel({ text: 'Core facts to inject', forId: 'VectFox_eventbase_core_facts_max' }),
+                sliderNumber({ id: 'VectFox_eventbase_core_facts_max', min: 0, max: 30, step: 1, title: 'Pinned events' }),
+                hint({ text: 'Pinned events are always injected. 0 turns Core Facts off.' }),
+            ])}
         </div>
     </section>`;
 }
@@ -124,11 +129,46 @@ function extractionPromptCard() {
     </section>`;
 }
 
+/** VectTauri's always-injected current-situation note, rebuilt from event extraction runs. */
+function storyStateCard() {
+    return `<section class="vfx-card">
+        ${cardHeader({
+            icon: 'fa-map-location-dot',
+            title: 'Story State',
+            description: 'A short note on the current situation, injected every reply and updated by EventBase.',
+            actions: buttonWithId({ id: 'VectFox_story_state_update', text: 'Update now', icon: 'fa-rotate' }),
+        })}
+        <div class="vfx-card-body vfx-grid">
+            ${switchRow({ id: 'VectFox_story_state_enabled', title: 'Use Story State', description: 'Build and inject the note. Off leaves the stored note untouched.', isSpan: true })}
+            ${switchRow({ id: 'VectFox_story_state_locked', title: 'Lock the note', description: 'Stop automatic updates while keeping the current text.', isSpan: true })}
+            ${field([
+                fieldLabel({ text: 'Update every N windows', forId: 'VectFox_story_state_update_every' }),
+                sliderNumber({ id: 'VectFox_story_state_update_every', min: 1, max: 20, step: 1, title: 'Windows' }),
+                hint({ text: 'How many extraction windows between automatic updates.' }),
+            ])}
+            ${field([
+                fieldLabel({ text: 'Max note characters', forId: 'VectFox_story_state_max_chars' }),
+                sliderNumber({ id: 'VectFox_story_state_max_chars', min: 300, max: 8000, step: 100, title: 'Characters' }),
+                hint({ text: 'The note is cut at a line boundary, never mid-sentence.' }),
+            ])}
+            ${field([
+                fieldLabel({ text: 'Max update tokens', forId: 'VectFox_story_state_max_tokens' }),
+                sliderNumber({ id: 'VectFox_story_state_max_tokens', min: 100, max: 4000, step: 100, title: 'Tokens' }),
+                hint({ text: 'The cap for one Story State model call.' }),
+            ])}
+            <div class="vfx-span">
+                ${buttonWithId({ id: 'VectFox_story_state_rebuild', text: 'Rebuild from whole chat', icon: 'fa-rotate-left' })}
+                ${buttonWithId({ id: 'VectFox_story_state_clear', text: 'Clear note', icon: 'fa-trash-can', kind: 'danger' })}
+            </div>
+        </div>
+    </section>`;
+}
+
 /**
  * The ChatHistory page's cards: EventBase extraction, retrieval, re-rank weights and extraction prompt.
  *
  * @returns {string}
  */
 export function chatHistoryPageMarkup() {
-    return extractionCard() + retrievalCard() + rerankWeightsCard() + extractionPromptCard();
+    return extractionCard() + retrievalCard() + rerankWeightsCard() + extractionPromptCard() + storyStateCard();
 }

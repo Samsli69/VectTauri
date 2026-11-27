@@ -326,6 +326,7 @@ export function chunkFormMarkup(view) {
         ...eventFieldsMarkup(event),
         controlRow([
             dynamicHint('No changes.', 'chunk-save-state'),
+            button({ text: view.pinned ? 'Unpin' : 'Pin', icon: 'fa-thumbtack', data: action('pin') }),
             button({ text: 'Delete', icon: 'fa-trash-can', kind: 'danger', data: action('delete') }),
             button({ text: 'Save', icon: 'fa-floppy-disk', kind: 'primary', isDisabled: true, data: action('save') }),
         ]),
