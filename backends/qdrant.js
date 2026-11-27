@@ -38,8 +38,13 @@ import { log } from '../core/log.js';
 import { warnIfEmbeddingSlow } from '../core/embedding-latency-warning.js';
 import { fetchQueryEmbedding } from './query-embedding.js';
 import { getPluginUrl, similharityFetch } from '../utils/similharity-url.js';
+import { createOpenAiCompatibleEmbeddings } from '../core/embeddings-openai.js';
 
 const BACKEND_TYPE = 'qdrant';
+
+function _usesClientSideEmbeddings(settings) {
+    return settings?.embedding_provider === 'electronhub' || settings?.embedding_provider === 'custom';
+}
 
 function _isDimensionMismatch(errorBody) {
     return typeof errorBody === 'string' && errorBody.includes('Vector dimension error');
@@ -452,6 +457,9 @@ export class QdrantBackend extends VectorBackend {
     async queryCollection(collectionId, searchText, topK, settings, queryVector = null) {
         const strippedCollectionId = this._stripRegistryPrefix(collectionId);
         const actualCollectionId = getActualCollectionId(strippedCollectionId, settings);
+        if (!queryVector && _usesClientSideEmbeddings(settings) && searchText?.trim()) {
+            queryVector = await this.embedQuery(searchText, settings);
+        }
 
         const body = {
             backend: BACKEND_TYPE,
@@ -558,6 +566,9 @@ export class QdrantBackend extends VectorBackend {
             try {
                 const strippedCollectionId = this._stripRegistryPrefix(collectionId);
                 const actualCollectionId = getActualCollectionId(strippedCollectionId, settings);
+                if (!queryVector && _usesClientSideEmbeddings(settings) && searchText?.trim()) {
+                    queryVector = await this.embedQuery(searchText, settings);
+                }
 
                 const body = {
                     backend: BACKEND_TYPE,
@@ -726,6 +737,11 @@ export class QdrantBackend extends VectorBackend {
      */
     async updateChunkText(collectionId, hash, newText, settings) {
         const actualCollectionId = this._stripRegistryPrefix(collectionId);
+        let vector;
+        if (_usesClientSideEmbeddings(settings)) {
+            const embeddings = await createOpenAiCompatibleEmbeddings([newText], settings);
+            vector = embeddings?.[newText];
+        }
         const response = await similharityFetch(`/api/plugins/similharity/chunks/${encodeURIComponent(hash)}/text`, {
             method: 'PATCH',
             headers: getRequestHeaders(),
@@ -733,6 +749,7 @@ export class QdrantBackend extends VectorBackend {
                 backend: BACKEND_TYPE,
                 collectionId: actualCollectionId, // Use separate collection per content type
                 text: newText,
+                vector,
                 source: settings.embedding_provider || 'transformers',
                 model: getModelFromSettings(settings),
             }),
@@ -821,6 +838,10 @@ export class QdrantBackend extends VectorBackend {
      * @returns {Promise<number[]>}
      */
     async embedQuery(searchText, settings) {
+        if (_usesClientSideEmbeddings(settings)) {
+            const embeddings = await createOpenAiCompatibleEmbeddings([searchText], settings);
+            return embeddings?.[searchText] ?? null;
+        }
         return fetchQueryEmbedding(searchText, settings, getPluginProviderParams(settings));
     }
 
@@ -1111,12 +1132,16 @@ export class QdrantBackend extends VectorBackend {
             return this.queryCollection(collectionId, searchText, topK, settings, queryVector);
         }
 
+        let effectiveQueryVector = queryVector;
+        if (!effectiveQueryVector && _usesClientSideEmbeddings(settings)) {
+            effectiveQueryVector = await this.embedQuery(searchText, settings);
+        }
         const body = {
             backend: BACKEND_TYPE,
             collectionId: actualCollectionId,
-            // Same contract as hybridQuery: queryVector skips the plugin's
+            // Same contract as hybridQuery: queryVector skips the plugin
             // server-side embed, searchText keeps an older plugin working.
-            queryVector,
+            queryVector: effectiveQueryVector,
             searchText,
             topK,
             threshold: 0.0,
@@ -1192,6 +1217,6 @@ export class QdrantBackend extends VectorBackend {
         // Fallback: regular hybridQuery (no server-side rerank). The caller
         // (eventbase-retrieval) will then need to apply JS re-rank itself; the
         // result lacks `rerankApplied: true` so the caller can detect and branch.
-        return this.hybridQuery(collectionId, searchText, topK, settings, hybridOptions, filters, queryVector);
+        return this.hybridQuery(collectionId, searchText, topK, settings, hybridOptions, filters, effectiveQueryVector);
     }
 }

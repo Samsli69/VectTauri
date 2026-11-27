@@ -16,6 +16,7 @@
 import { getRequestHeaders } from '../../../../../script.js';
 import { log } from '../core/log.js';
 import { applyKeywordBoosts, getOverfetchAmount } from '../core/keyword-boost.js';
+import { getBuiltinQdrantCollections, handleBuiltinQdrant } from './builtin-qdrant.js';
 import {
     storeSetJson,
     storeGetJson,
@@ -561,6 +562,13 @@ async function handleCollections() {
                 modelCount: reg?.model ? 1 : 0,
             });
         }
+        try {
+            collections.push(...await getBuiltinQdrantCollections());
+        } catch (error) {
+            // A Qdrant outage must not hide healthy built-in collections or make
+            // the discovery flow prune unrelated local metadata.
+            log.warn(`[builtin] Qdrant collection scan failed: ${error.message}`);
+        }
         return ok({ success: true, count: collections.length, collections });
     } catch (e) {
         return fail(500, e.message);
@@ -745,6 +753,11 @@ export function isBuiltinRoute(path) {
     if (typeof path !== 'string') return false;
     if (path === '/api/plugins/similharity/health') return true;
     if (path === '/api/plugins/similharity/collections') return true;
+    if (path === '/api/plugins/similharity/backend/init/qdrant') return true;
+    if (path === '/api/plugins/similharity/backend/health/qdrant') return true;
+    if (path === '/api/plugins/similharity/qdrant/key-status') return true;
+    if (path === '/api/plugins/similharity/chunks/hybrid-query') return true;
+    if (path === '/api/plugins/similharity/chunks/hybrid-query-rerank') return true;
     if (CHUNK_ROUTE_RE.test(path)) return true;
     return POST_ROUTES.some(r => r.match(path));
 }
@@ -756,6 +769,9 @@ export function isBuiltinRoute(path) {
  * @returns {Promise<object>} Synthetic Response-like object
  */
 export async function builtinFetch(path, init) {
+    const qdrant = await handleBuiltinQdrant(path, init);
+    if (qdrant) return shimResponse(qdrant.status, qdrant.body);
+
     // Health: always green in builtin mode.
     if (path === '/api/plugins/similharity/health') {
         return ok({

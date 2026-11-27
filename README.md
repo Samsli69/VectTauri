@@ -95,9 +95,9 @@ Long chats are forgotten for two different reasons: an important fact is never f
 
 ## ⚠️ Known limitations
 
-- **Qdrant** needs routes the built-in Similharity layer does not provide. Use the default **Standard (Vectra)** backend.
-- **Query scores:** TauriTavern's vector API returns result *order* and applies the threshold, but not the similarity score itself. VectTauri ranks correctly, but the score values it shows are rank-derived, not true cosine similarity. (It will use real scores automatically if TauriTavern starts returning them.)
-- **Re-embedding a chunk's text** is not supported for Custom / Electron Hub embedding sources in the built-in layer; delete and re-insert the chunk instead.
+- **Qdrant** talks directly to your local or Cloud server through its REST API (no Similharity Node plugin). It currently requires **Custom** or **Electron Hub** embeddings, which VectTauri computes in the extension. Other embedding providers still require the default **Standard (Vectra)** backend. Qdrant Cloud also requires **TauriTavern Settings → Allow Keys Exposure** so the WebView can read `api_key_qdrant`; the key is sent only to the configured Qdrant URL.
+- **Query scores on Standard:** TauriTavern's vector API returns result *order* and applies the threshold, but not the similarity score itself. VectTauri ranks correctly, but the score values it shows are rank-derived, not true cosine similarity. Qdrant returns real cosine scores.
+- **Re-embedding a chunk's text on Standard** is not supported for Custom / Electron Hub embedding sources in the built-in layer; delete and re-insert the chunk instead. Qdrant supports text re-embedding with these providers.
 - Pins and Story State notes are stored in the extension settings, so they do not travel with an exported collection or chat.
 
 ---
@@ -132,6 +132,7 @@ Update the extension from **Extensions panel → Check for Updates**, or reinsta
 ### Unreleased (experimental branch)
 
 **Added**
+- **Direct Qdrant REST transport** — local and Cloud Qdrant work without the Similharity Node plugin for Custom / Electron Hub embeddings, including collection management, chunk editing, real cosine scores, native sparse RRF and formula rerank.
 - **Story State** — an always-injected, auto-updating "current situation" note per chat, with Lock / Undo / Clear / Rebuild from whole chat. Built automatically after a full Vectorize Content run when the chat has no note yet.
 - **Core Facts** — pin events so they are always injected; optional auto-pin; per-collection cache so it costs nothing per generation after the first load.
 - **Last retrieval inspector** — per-generation view of retrieved events, score components and dropped candidates.

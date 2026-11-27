@@ -724,6 +724,46 @@ describe('QdrantBackend', () => {
         });
     });
 
+    describe('client-side embedding providers', () => {
+        it.each(['electronhub', 'custom'])('embeds queries directly for %s instead of using the missing builtin route', async (provider) => {
+            fetchMock.mockResolvedValueOnce(mockFetchResponse({
+                data: [{ index: 0, embedding: [0.3, 0.4] }],
+            }));
+            const settings = {
+                ...defaultSettings,
+                embedding_provider: provider,
+                embedding_custom_url: 'https://x.test/v1',
+                embedding_custom_model: 'm',
+                embedding_custom_api_key: 'k',
+                embedding_electronhub_url: 'https://x.test/v1',
+                embedding_electronhub_model: 'm',
+                embedding_electronhub_api_key: 'k',
+            };
+
+            await expect(backend.embedQuery('text', settings)).resolves.toEqual([0.3, 0.4]);
+            expect(fetchMock).toHaveBeenCalledWith('https://x.test/v1/embeddings', expect.objectContaining({ method: 'POST' }));
+        });
+
+        it('attaches the new dense vector when editing text with a client-side provider', async () => {
+            fetchMock
+                .mockResolvedValueOnce(mockFetchResponse({ data: [{ index: 0, embedding: [0.3, 0.4] }] }))
+                .mockResolvedValueOnce(mockFetchResponse({ success: true, oldHash: 1, newHash: 2 }));
+            const settings = {
+                ...defaultSettings,
+                embedding_provider: 'custom',
+                embedding_custom_url: 'https://x.test/v1',
+                embedding_custom_model: 'm',
+                embedding_custom_api_key: 'k',
+            };
+
+            await backend.updateChunkText('col', 1, 'new text', settings);
+
+            const patch = fetchMock.mock.calls[1];
+            expect(patch[0]).toBe('/api/plugins/similharity/chunks/1/text');
+            expect(JSON.parse(patch[1].body).vector).toEqual([0.3, 0.4]);
+        });
+    });
+
     describe('supportsHybridSearch', () => {
         it('should return true', () => {
             expect(backend.supportsHybridSearch()).toBe(true);
