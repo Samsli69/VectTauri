@@ -1,14 +1,13 @@
 /**
- * Unit tests for core/llm-provider-call.js — the shared chat-completions wire
- * path + LLM JSON-array parser now used by the summarizer, EventBase extractor,
- * agentic planner, and Auto-Reformat. None of those four had wire-level fetch
- * coverage before this module consolidated them; this is that coverage.
+ * Unit tests for src/features/llm-provider/llm-provider-call.js — the shared chat-completions wire
+ * path and LLM JSON-array parser that the EventBase extractor, Agent Mode's planner, StoryArc and
+ * Auto-Reformat use.
  *
  * Mocks ST globals + the error/connection classifiers + fetch — same
  * convention as reformat-extractor.test.js.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../../script.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
@@ -16,25 +15,28 @@ vi.mock('../../../../../script.js', () => ({
 
 // Configurable per test.
 const mockGetModelConfigError = vi.fn(() => null);
-vi.mock('../core/model-http-errors.js', () => ({
+vi.mock('../src/shared/model-http-errors.js', () => ({
     getModelConfigErrorMessage: (...args) => mockGetModelConfigError(...args),
 }));
 
 const mockIsConnectionError = vi.fn(() => false);
 const mockNotifyConnectionError = vi.fn();
 const mockNotifyUpstreamRejection = vi.fn();
-vi.mock('../core/model-config-notifier.js', () => ({
+vi.mock('../src/shared/model-config-notifier.js', () => ({
     isConnectionError: (...args) => mockIsConnectionError(...args),
     notifyConnectionError: (...args) => mockNotifyConnectionError(...args),
     notifyUpstreamRejection: (...args) => mockNotifyUpstreamRejection(...args),
+    describeUpstreamRejectionCauses: (isQuotaError) => (isQuotaError ? 'quota causes' : 'request causes'),
 }));
 
-vi.mock('../core/log.js', () => ({
-    log: new Proxy({}, { get: () => () => {} }),
+const { logWarn } = vi.hoisted(() => ({ logWarn: vi.fn() }));
+vi.mock('../src/sillytavern/log.js', () => ({
+    log: new Proxy({}, { get: (_log, level) => (level === 'warn' ? logWarn : () => {}) }),
 }));
 
-import StringUtils from '../utils/string-utils.js';
-import { postChatCompletion, parseJsonArrayFromLlm, resolveModelParameterStyle, resetBackupModelStickiness, LlmCallError } from '../core/llm-provider-call.js';
+import { postChatCompletion, parseJsonArrayFromLlm, resolveModelParameterStyle, LlmCallError } from '../src/features/llm-provider/llm-provider-call.js';
+import { setLlmCallFinishedListener, setOwnRequestMarker } from '../src/features/llm-provider/llm-call-report.js';
+import { markOwnRequest } from '../src/features/public-api/public-api-core.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -63,6 +65,7 @@ function errorResponse(status, text = 'boom', bodyJson = null) {
 
 function baseArgs(overrides = {}) {
     return {
+        feature: 'eventbase',
         messages: [{ role: 'user', content: 'hello' }],
         model: 'test/model',
         provider: 'openrouter',
@@ -104,6 +107,15 @@ describe('postChatCompletion — request body', () => {
         expect(body.temperature).toBe(0.3);
     });
 
+    it("returns the prompt's tokens read from the provider's cache where it reports them, and null where it does not", async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okResponse({
+            content: 'hi', usage: { prompt_tokens: 15070, completion_tokens: 40, total_tokens: 15110, prompt_tokens_details: { cached_tokens: 10141 } },
+        })));
+        expect((await postChatCompletion(baseArgs())).usage).toEqual({ prompt_tokens: 15070, completion_tokens: 40, total_tokens: 15110, cached_tokens: 10141 });
+        vi.stubGlobal('fetch', vi.fn(async () => okResponse({ content: 'hi', usage: { prompt_tokens: 12 } })));
+        expect((await postChatCompletion(baseArgs())).usage).toMatchObject({ prompt_tokens: 12, cached_tokens: null });
+    });
+
     it('routes vLLM through the proxy with chat_completion_source=custom + custom_url', async () => {
         const fetchMock = vi.fn(async () => okResponse({ content: 'hi' }));
         vi.stubGlobal('fetch', fetchMock);
@@ -113,18 +125,6 @@ describe('postChatCompletion — request body', () => {
         const body = JSON.parse(fetchMock.mock.calls[0][1].body);
         expect(body.chat_completion_source).toBe('custom');
         expect(body.custom_url).toBe('http://localhost:8000');
-    });
-
-    it('routes provider "custom" identically to vLLM (chat_completion_source=custom + custom_url)', async () => {
-        const fetchMock = vi.fn(async () => okResponse({ content: 'hi' }));
-        vi.stubGlobal('fetch', fetchMock);
-
-        await postChatCompletion(baseArgs({ provider: 'custom', vllmUrl: 'https://api.example.com/v1' }));
-
-        const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-        expect(body.chat_completion_source).toBe('custom');
-        expect(body.custom_url).toBe('https://api.example.com/v1');
-        expect(body.model).toBe('test/model');
     });
 
     it('passes response_format through only when provided', async () => {
@@ -202,9 +202,21 @@ describe('postChatCompletion — request body', () => {
         const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
         expect(sent.chat_completion_source).toBe('custom');
         expect(sent.reasoning_effort).toBe('none');
+        expect(JSON.parse(sent.custom_include_body)).toEqual({ reasoning_effort: 'none' });
     });
 
-    it('never sends sampling params VectTauri does not support', async () => {
+    it('sends custom_include_body only on the vLLM/custom route with an effort resolved', async () => {
+        const fetchMock = vi.fn(async () => okResponse());
+        vi.stubGlobal('fetch', fetchMock);
+
+        await postChatCompletion(baseArgs({ provider: 'openrouter', reasoningEffort: 'none' }));
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('custom_include_body');
+
+        await postChatCompletion(baseArgs({ provider: 'vllm', vllmUrl: 'http://localhost:8000/v1' }));
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty('custom_include_body');
+    });
+
+    it('never sends sampling params VectFox does not support', async () => {
         const fetchMock = vi.fn(async () => okResponse({ content: 'hi' }));
         vi.stubGlobal('fetch', fetchMock);
 
@@ -220,6 +232,126 @@ describe('postChatCompletion — request body', () => {
 // ---------------------------------------------------------------------------
 // resolveModelParameterStyle — settings → request shape
 // ---------------------------------------------------------------------------
+
+describe('postChatCompletion — the report of a finished call', () => {
+    const reports = [];
+    beforeEach(() => {
+        reports.length = 0;
+        setLlmCallFinishedListener(call => reports.push(call));
+    });
+    afterEach(() => setLlmCallFinishedListener(null));
+
+    it('names the feature, the manual connection, its provider and model, the time it took and the tokens', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okResponse({ content: 'ok', usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 } })));
+        await postChatCompletion(baseArgs({ feature: 'storyarc' }));
+        expect(reports).toEqual([{
+            feature: 'storyarc', connection: 'manual', profileName: null, provider: 'openrouter', model: 'test/model',
+            durationMs: expect.any(Number), outcome: 'ok',
+            usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15, cached_tokens: null },
+        }]);
+        expect(reports[0].durationMs).toBeGreaterThanOrEqual(0);
+    });
+
+    it('reports a reply that carries no tokens with usage null', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okResponse({ content: 'ok' })));
+        await postChatCompletion(baseArgs({ provider: 'vllm', vllmUrl: 'http://harbor.local/v1', model: 'harbor-chat' }));
+        expect(reports).toEqual([expect.objectContaining({ connection: 'manual', provider: 'vllm', model: 'harbor-chat', outcome: 'ok', usage: null })]);
+    });
+
+    it('says a refused call failed, a reply with no text failed with the tokens it spent, and a timeout timed out', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => errorResponse(500, 'boom')));
+        await expect(postChatCompletion(baseArgs())).rejects.toBeInstanceOf(LlmCallError);
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({ choices: [{ message: { content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 50, completion_tokens: 100, total_tokens: 150 } }),
+        })));
+        await expect(postChatCompletion(baseArgs())).rejects.toBeInstanceOf(LlmCallError);
+        vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('The operation timed out.', 'TimeoutError'); }));
+        await expect(postChatCompletion(baseArgs())).rejects.toThrow('timed out');
+        expect(reports.map(({ outcome, usage }) => ({ outcome, usage }))).toEqual([
+            { outcome: 'failed', usage: null },
+            { outcome: 'failed', usage: { prompt_tokens: 50, completion_tokens: 100, total_tokens: 150, cached_tokens: null } },
+            { outcome: 'timed-out', usage: null },
+        ]);
+    });
+
+    it('sends nothing and reports nothing for a feature it does not know', async () => {
+        const fetchMock = vi.fn(async () => okResponse());
+        vi.stubGlobal('fetch', fetchMock);
+        await expect(postChatCompletion(baseArgs({ feature: undefined }))).rejects.toThrow(TypeError);
+        await expect(postChatCompletion(baseArgs({ feature: 'summaries' }))).rejects.toThrow("feature 'summaries'");
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(reports).toEqual([]);
+    });
+
+    it('returns the reply when the listener throws', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okResponse({ content: 'still here' })));
+        setLlmCallFinishedListener(() => { throw new Error('a listener broke'); });
+        await expect(postChatCompletion(baseArgs())).resolves.toMatchObject({ content: 'still here' });
+    });
+});
+
+describe('postChatCompletion — the mark on VectFox\'s own requests', () => {
+    const OWN_REQUEST_MARK = Symbol.for('vectfox.internal-request');
+    afterEach(() => setOwnRequestMarker(null));
+
+    it('marks a manual request\'s signal with the public API\'s mark for its feature, the init, body and headers as they were', async () => {
+        const unmarkedFetch = vi.fn(async () => okResponse({ content: 'hi' }));
+        vi.stubGlobal('fetch', unmarkedFetch);
+        await postChatCompletion(baseArgs({ feature: 'storyarc' }));
+        const [, unmarkedInit] = unmarkedFetch.mock.calls[0];
+
+        setOwnRequestMarker(markOwnRequest);
+        const markedFetch = vi.fn(async () => okResponse({ content: 'hi' }));
+        vi.stubGlobal('fetch', markedFetch);
+        await postChatCompletion(baseArgs({ feature: 'storyarc' }));
+        const [url, init] = markedFetch.mock.calls[0];
+
+        expect(url).toBe('/api/backends/chat-completions/generate');
+        expect(init.signal).toBeInstanceOf(AbortSignal);
+        expect(init.signal[OWN_REQUEST_MARK]).toEqual({ label: 'VectFox storyarc' });
+        expect(Object.isFrozen(init.signal[OWN_REQUEST_MARK])).toBe(true);
+        expect(Object.getOwnPropertyDescriptor(init.signal, OWN_REQUEST_MARK).enumerable).toBe(false);
+        expect(Object.hasOwn(unmarkedInit.signal, OWN_REQUEST_MARK)).toBe(false);
+        // The mark is on the signal alone: the init's own keys and symbols, its body and its headers are the unmarked request's.
+        expect(Object.getOwnPropertySymbols(init)).toEqual([]);
+        expect(Object.keys(init)).toEqual(Object.keys(unmarkedInit));
+        expect(init.body).toBe(unmarkedInit.body);
+        expect(init.headers).toEqual(unmarkedInit.headers);
+    });
+
+    it('labels a vLLM request with its own feature', async () => {
+        setOwnRequestMarker(markOwnRequest);
+        const fetchMock = vi.fn(async () => okResponse({ content: 'hi' }));
+        vi.stubGlobal('fetch', fetchMock);
+        await postChatCompletion(baseArgs({ feature: 'agent', provider: 'vllm', vllmUrl: 'http://harbor.local/v1' }));
+        expect(fetchMock.mock.calls[0][1].signal[OWN_REQUEST_MARK]).toEqual({ label: 'VectFox agent' });
+    });
+
+    it('sends the request unmarked when the marker throws, says so in the console, and returns the reply', async () => {
+        const markerError = new Error('a marker broke');
+        setOwnRequestMarker(() => { throw markerError; });
+        logWarn.mockClear();
+        const fetchMock = vi.fn(async () => okResponse({ content: 'still sent' }));
+        vi.stubGlobal('fetch', fetchMock);
+        await expect(postChatCompletion(baseArgs())).resolves.toMatchObject({ content: 'still sent' });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const [, init] = fetchMock.mock.calls[0];
+        expect(init.signal).toBeInstanceOf(AbortSignal);
+        expect(Object.hasOwn(init.signal, OWN_REQUEST_MARK)).toBe(false);
+        expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('sent unmarked'), markerError);
+    });
+
+    it('ends the request when its time limit passes, the marked signal being the one that times out', async () => {
+        setOwnRequestMarker(markOwnRequest);
+        // Answers only when the request's signal aborts, as fetch does.
+        vi.stubGlobal('fetch', vi.fn((url, init) => new Promise((resolve, reject) => {
+            init.signal.addEventListener('abort', () => reject(init.signal.reason));
+        })));
+        await expect(postChatCompletion(baseArgs({ timeoutMs: 30 }))).rejects.toMatchObject({ name: 'TimeoutError' });
+    });
+});
 
 describe('resolveModelParameterStyle', () => {
     it('defaults to the classic OpenAI shape, with thinking off', () => {
@@ -373,6 +505,59 @@ describe('postChatCompletion — error classification', () => {
         expect(mockNotifyUpstreamRejection).not.toHaveBeenCalled();
     });
 
+    // EventBase extraction sends a rejected window again: a provider can reject a request and take the same one a moment later.
+    it('turns off only the rejection toast for a caller that sends the request again', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true, status: 200, json: async () => ({ error: { message: 'Bad Request' } }),
+        })));
+        await expect(postChatCompletion(baseArgs({ shouldNotifyUpstreamRejection: false })))
+            .rejects.toMatchObject({ kind: 'upstream_error' });
+        expect(mockNotifyUpstreamRejection).not.toHaveBeenCalled();
+
+        mockIsConnectionError.mockReturnValue(true);
+        vi.stubGlobal('fetch', vi.fn(async () => errorResponse(502, 'ECONNREFUSED')));
+        await expect(postChatCompletion(baseArgs({ provider: 'vllm', vllmUrl: 'http://x', shouldNotifyUpstreamRejection: false })))
+            .rejects.toMatchObject({ kind: 'connection' });
+        expect(mockNotifyConnectionError).toHaveBeenCalledWith('TestFeature', 'http://x', 'ECONNREFUSED');
+    });
+
+    it('names a rejection\'s causes on its error, for a caller that reports it later', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true, status: 200, json: async () => ({ error: { message: 'Bad Request' }, quota_error: false }),
+        })));
+        await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({ kind: 'upstream_error', rejectionCauses: 'request causes' });
+
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true, status: 200, json: async () => ({ error: { message: 'Too Many Requests' }, quota_error: true }),
+        })));
+        await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({ kind: 'upstream_error', rejectionCauses: 'quota causes' });
+    });
+
+    // A provider's own failure asks nothing of the user: the caller sends the window again.
+    it('keeps a provider server error to the console', async () => {
+        for (const message of ['Internal Server Error', 'Bad Gateway', 'Service Unavailable', 'Gateway Timeout', 'Too Many Requests']) {
+            vi.stubGlobal('fetch', vi.fn(async () => ({
+                ok: true, status: 200, json: async () => ({ error: { message } }),
+            })));
+
+            await expect(postChatCompletion(baseArgs()), message).rejects.toMatchObject({
+                kind: 'upstream_error',
+                message: expect.stringContaining(`had a server error on model "test/model" — ${message}`),
+                rejectionCauses: null,
+            });
+        }
+        expect(mockNotifyUpstreamRejection).not.toHaveBeenCalled();
+    });
+
+    it('still tells the user about a quota error, which only they can fix', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true, status: 200, json: async () => ({ error: { message: 'Too Many Requests' }, quota_error: true }),
+        })));
+
+        await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({ kind: 'upstream_error' });
+        expect(mockNotifyUpstreamRejection).toHaveBeenCalledWith('TestFeature', 'test/model', 'Too Many Requests', true);
+    });
+
     it('still reports a genuinely empty completion as kind:empty', async () => {
         // choices present, no error anywhere → the model really did answer nothing.
         vi.stubGlobal('fetch', vi.fn(async () => okResponse({ content: '   ' })));
@@ -385,45 +570,6 @@ describe('postChatCompletion — error classification', () => {
             ok: true, status: 200, json: async () => ({ message: 'Bad Request' }),
         })));
         await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({ kind: 'upstream_error' });
-    });
-
-    // TauriTavern returns HTTP 200 for a failed upstream call: a synthetic
-    // completion whose id is "tauritavern-error-…" and whose content is the error
-    // text. VectTauri must not hand that text back as a model answer (that is what
-    // produced "JSON parse failed / Unable to find record array" on every window).
-    function ttErrorPayload({ content, status = 404 }) {
-        return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-                id: 'tauritavern-error-1793448852',
-                model: 'test/model',
-                choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }],
-                usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-            }),
-        };
-    }
-
-    it('TauriTavern 200 error payload (id=tauritavern-error-…) with status 404 → kind:model_config (fatal)', async () => {
-        vi.stubGlobal('fetch', vi.fn(async () => ttErrorPayload({
-            content: '[API Error]\nCustom OpenAI endpoint failed with status 404: Request ditolak oleh provider model.',
-        })));
-        await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({ kind: 'model_config', status: 404 });
-        expect(mockNotifyUpstreamRejection).toHaveBeenCalledTimes(1);
-    });
-
-    it('TauriTavern 200 error payload with 401 → kind:auth', async () => {
-        vi.stubGlobal('fetch', vi.fn(async () => ttErrorPayload({
-            content: '[API Error]\nunauthorized (status 401)',
-        })));
-        await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({ kind: 'auth', status: 401 });
-    });
-
-    it('detects a bare "[API Error]" content even without the tauritavern id', async () => {
-        vi.stubGlobal('fetch', vi.fn(async () => okResponse({
-            content: '[API Error] Custom OpenAI endpoint failed with status 503: busy',
-        })));
-        await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({ kind: 'upstream_error', status: 503 });
     });
 });
 
@@ -454,7 +600,7 @@ function noAnswerResponse({ content = '', finishReason = 'length', reasoningFiel
 }
 
 describe('postChatCompletion — budget spent without an answer', () => {
-    // The shape that actually reaches VectTauri: no reasoning field to detect, so
+    // The shape that actually reaches VectFox: no reasoning field to detect, so
     // finish_reason is the only signal. This is the case the first cut missed.
     it('classifies finish_reason "length" + empty content as model_config, not empty', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => noAnswerResponse()));
@@ -512,6 +658,49 @@ describe('postChatCompletion — budget spent without an answer', () => {
 });
 
 // ---------------------------------------------------------------------------
+// A reply the provider cut or refused
+// ---------------------------------------------------------------------------
+
+const replyBody = (body) => ({ ok: true, status: 200, json: async () => body });
+
+describe('postChatCompletion — a reply the provider cut or refused', () => {
+    it('returns a cut reply\'s text with why the provider cut it', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => replyBody({
+            choices: [{ message: { content: '[{"name":"A"}' }, finish_reason: 'content_filter', native_finish_reason: 'SAFETY' }],
+        })));
+        await expect(postChatCompletion(baseArgs())).resolves.toMatchObject({
+            content: '[{"name":"A"}', finishReason: 'content_filter', cutReason: 'content_filter (native: SAFETY)',
+        });
+    });
+
+    it('gives no cut reason for a reply the model finished', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okResponse({ content: '[]' })));
+        await expect(postChatCompletion(baseArgs())).resolves.toMatchObject({ finishReason: 'stop', cutReason: null });
+    });
+
+    it('names the refusal, the finish reason and the tokens in a reply with no text', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => replyBody({
+            choices: [{ message: { content: null, refusal: 'I can\'t help with that.' }, finish_reason: 'stop' }],
+            usage: { completion_tokens: 9 },
+        })));
+        await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({
+            kind: 'empty',
+            message: 'TestFeature: OpenRouter returned no text for model "test/model" — finish_reason "stop" · refusal "I can\'t help with that." · 9 output tokens',
+        });
+    });
+
+    it('names a filter\'s cut in a reply with no text, and stays a per-window skip', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => replyBody({
+            choices: [{ message: { content: '' }, finish_reason: 'content_filter' }], usage: { completion_tokens: 0 },
+        })));
+        await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({
+            kind: 'empty', message: expect.stringContaining('finish_reason "content_filter" · 0 output tokens'),
+        });
+        expect(mockNotifyUpstreamRejection).not.toHaveBeenCalled();
+    });
+});
+
+// ---------------------------------------------------------------------------
 // parseJsonArrayFromLlm
 // ---------------------------------------------------------------------------
 
@@ -565,141 +754,5 @@ describe('parseJsonArrayFromLlm', () => {
             expect(e).toBeInstanceOf(LlmCallError);
             expect(e.kind).toBe('parse');
         }
-    });
-});
-
-// ---------------------------------------------------------------------------
-// StringUtils.ensureArray (the shared string-array coercion)
-// ---------------------------------------------------------------------------
-
-describe('StringUtils.ensureArray', () => {
-    it('trims, dedupes, and drops empties', () => {
-        expect(StringUtils.ensureArray([' a ', 'a', '', 'b', '  '])).toEqual(['a', 'b']);
-    });
-    it('returns [] for non-arrays', () => {
-        expect(StringUtils.ensureArray(null)).toEqual([]);
-        expect(StringUtils.ensureArray('x')).toEqual([]);
-        expect(StringUtils.ensureArray(undefined)).toEqual([]);
-    });
-    it('coerces non-string members via String()', () => {
-        expect(StringUtils.ensureArray([1, 2, 2, null])).toEqual(['1', '2']);
-    });
-});
-
-// ---------------------------------------------------------------------------
-// Backup model fallback (timeout / 429 / 5xx)
-// ---------------------------------------------------------------------------
-
-describe('postChatCompletion — backup model fallback', () => {
-    const timeoutError = () => Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' });
-
-    beforeEach(() => {
-        resetBackupModelStickiness();
-    });
-
-    it('retries once with the backup model after a timeout', async () => {
-        const fetchMock = vi.fn()
-            .mockRejectedValueOnce(timeoutError())
-            .mockResolvedValueOnce(okResponse({ content: 'from-backup' }));
-        vi.stubGlobal('fetch', fetchMock);
-
-        const res = await postChatCompletion(baseArgs({ backupModel: 'backup/model' }));
-        expect(res.content).toBe('from-backup');
-        expect(fetchMock).toHaveBeenCalledTimes(2);
-        expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).toBe('test/model');
-        expect(JSON.parse(fetchMock.mock.calls[1][1].body).model).toBe('backup/model');
-    });
-
-    it('retries once with the backup model on HTTP 429', async () => {
-        const fetchMock = vi.fn()
-            .mockResolvedValueOnce(errorResponse(429, 'rate limited'))
-            .mockResolvedValueOnce(okResponse({ content: 'from-backup' }));
-        vi.stubGlobal('fetch', fetchMock);
-
-        const res = await postChatCompletion(baseArgs({ backupModel: 'backup/model' }));
-        expect(res.content).toBe('from-backup');
-        expect(JSON.parse(fetchMock.mock.calls[1][1].body).model).toBe('backup/model');
-    });
-
-    it('does not retry on HTTP 404 (model config)', async () => {
-        const fetchMock = vi.fn().mockResolvedValueOnce(errorResponse(404, 'no such model'));
-        vi.stubGlobal('fetch', fetchMock);
-        mockGetModelConfigError.mockReturnValue('model not found');
-
-        await expect(postChatCompletion(baseArgs({ backupModel: 'backup/model' })))
-            .rejects.toMatchObject({ kind: 'model_config' });
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('surfaces a timeout error when no backup model is configured', async () => {
-        const fetchMock = vi.fn().mockRejectedValueOnce(timeoutError());
-        vi.stubGlobal('fetch', fetchMock);
-
-        await expect(postChatCompletion(baseArgs()))
-            .rejects.toMatchObject({ kind: 'timeout' });
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('sticks to the backup model for later calls in the same run', async () => {
-        const fetchMock = vi.fn()
-            .mockRejectedValueOnce(timeoutError())
-            .mockResolvedValueOnce(okResponse({ content: 'backup-1' }))
-            .mockResolvedValueOnce(okResponse({ content: 'backup-2' }));
-        vi.stubGlobal('fetch', fetchMock);
-
-        await postChatCompletion(baseArgs({ backupModel: 'backup/model' }));
-        await postChatCompletion(baseArgs({ backupModel: 'backup/model' }));
-
-        // Call 1: primary (timeout) → backup. Call 2: backup DIRECTLY, no primary attempt.
-        expect(fetchMock).toHaveBeenCalledTimes(3);
-        expect(JSON.parse(fetchMock.mock.calls[2][1].body).model).toBe('backup/model');
-    });
-
-    it('resetBackupModelStickiness() sends the primary model again', async () => {
-        const fetchMock = vi.fn()
-            .mockRejectedValueOnce(timeoutError())
-            .mockResolvedValueOnce(okResponse({ content: 'backup' }))
-            .mockResolvedValueOnce(okResponse({ content: 'primary' }));
-        vi.stubGlobal('fetch', fetchMock);
-
-        await postChatCompletion(baseArgs({ backupModel: 'backup/model' }));
-        resetBackupModelStickiness();
-        const res = await postChatCompletion(baseArgs({ backupModel: 'backup/model' }));
-
-        expect(res.content).toBe('primary');
-        expect(JSON.parse(fetchMock.mock.calls[2][1].body).model).toBe('test/model');
-    });
-});
-
-describe('postChatCompletion — VectTauri-only API key', () => {
-    const base = { messages: [{ role: 'user', content: 'x' }], model: 'm', maxTokens: 10, temperature: 0.2, timeoutMs: 1000, contextLabel: 'T' };
-
-    it('without a dedicated key, leaves auth to the shared ST slot (legacy behavior)', async () => {
-        const fetchMock = vi.fn(async () => okResponse({ content: 'hi' }));
-        vi.stubGlobal('fetch', fetchMock);
-        await postChatCompletion({ ...base, provider: 'openrouter' });
-        const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-        expect(body.chat_completion_source).toBe('openrouter');
-        expect(body.custom_include_headers).toBeUndefined();
-    });
-
-    it('custom provider + dedicated key overrides Authorization per request', async () => {
-        const fetchMock = vi.fn(async () => okResponse({ content: 'hi' }));
-        vi.stubGlobal('fetch', fetchMock);
-        await postChatCompletion({ ...base, provider: 'vllm', vllmUrl: 'http://h/v1', apiKey: ' sk-own ' });
-        const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-        expect(body.chat_completion_source).toBe('custom');
-        expect(body.custom_url).toBe('http://h/v1');
-        expect(JSON.parse(body.custom_include_headers)).toEqual({ Authorization: 'Bearer sk-own' });
-    });
-
-    it('openrouter + dedicated key is routed via the custom source so the shared slot is bypassed', async () => {
-        const fetchMock = vi.fn(async () => okResponse({ content: 'hi' }));
-        vi.stubGlobal('fetch', fetchMock);
-        await postChatCompletion({ ...base, provider: 'openrouter', apiKey: 'sk-or-own' });
-        const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-        expect(body.chat_completion_source).toBe('custom');
-        expect(body.custom_url).toBe('https://openrouter.ai/api/v1');
-        expect(JSON.parse(body.custom_include_headers)).toEqual({ Authorization: 'Bearer sk-or-own' });
     });
 });

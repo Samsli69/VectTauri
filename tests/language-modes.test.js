@@ -8,25 +8,22 @@ import { describe, it, expect, vi } from 'vitest';
 // bm25-scorer.js (transitively imported by some helpers) pulls in log.js which
 // references the SillyTavern host path. Mock it so the module graph loads.
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vecttauri: {} },
+    extension_settings: { vectfox: {} },
     getContext: vi.fn(() => ({ chat: [], characterId: null })),
 }));
 
 import {
     LANGUAGE_MODES,
     CJK_TOKENIZER_MODES,
-    DEFAULT_CJK_TOKENIZER_MODE,
     stopLocalesForMode,
-    tokenizerForMode,
-} from '../core/language-modes.js';
+} from '../src/features/keyword-search/language-modes.js';
 
 import {
     STOP_WORDS_BY_LOCALE,
     isStopWord,
-    buildStopSet,
-} from '../core/stop-words.js';
+} from '../src/features/keyword-search/stop-words.js';
 
-import { LATIN_TOKEN_RE, NON_WORD_RE, localeForSpan, getSegmenter, CJK_CHAR_RE } from '../core/script-segmentation.js';
+import { LATIN_TOKEN_RE, NON_WORD_RE, localeForSpan, getSegmenter, CJK_CHAR_RE } from '../src/features/keyword-search/script-segmentation.js';
 
 // ── §6.1–6.3: stopLocalesForMode returns correct locale arrays ────────────────
 
@@ -67,8 +64,7 @@ describe('isStopWord — cross-language isolation', () => {
 
     it('Korean stopword not filtered under [en, ja]', () => {
         // Use a token from KOREAN_STOP_WORDS that is not in EN or JA.
-        const koSet = buildStopSet(['ko']);
-        const koOnly = [...koSet].find(w => {
+        const koOnly = STOP_WORDS_BY_LOCALE.ko.find(w => {
             return !isStopWord(w, ['en']) && !isStopWord(w, ['ja']);
         });
         expect(koOnly).toBeDefined();
@@ -112,11 +108,13 @@ describe('Set memoization', () => {
         expect(isStopWord('the', ['en'])).toBe(true);
     });
 
-    it('buildStopSet for same locale twice produces equivalent sets', () => {
-        const s1 = buildStopSet(['ja']);
-        const s2 = buildStopSet(['ja']);
-        expect(s1.size).toBe(s2.size);
-        expect(s1.has('から')).toBe(s2.has('から'));
+    it('isStopWord reads every word of a locale\'s list, the same on each call', () => {
+        const japanese = STOP_WORDS_BY_LOCALE.ja;
+        const firstReading = japanese.map(word => isStopWord(word, ['ja']));
+        const secondReading = japanese.map(word => isStopWord(word, ['ja']));
+        expect(firstReading.every(Boolean)).toBe(true);
+        expect(secondReading).toEqual(firstReading);
+        expect(isStopWord('から', ['ja'])).toBe(true);
     });
 });
 
@@ -124,7 +122,7 @@ describe('Set memoization', () => {
 
 describe('Back-compat: extractQueryKeywords without mode', () => {
     it('filters English stop words and passes non-English CJK tokens', async () => {
-        const { extractQueryKeywords } = await import('../core/query-keyword-extractor.js');
+        const { extractQueryKeywords } = await import('../src/features/keyword-search/query-keyword-extractor.js');
         // "the" is an EN stop word, "dragon" is not; no mode = EN-only filter.
         const result = extractQueryKeywords('the dragon flew over the mountains', 50);
         expect(result).not.toContain('the');
@@ -136,11 +134,7 @@ describe('Back-compat: extractQueryKeywords without mode', () => {
 
 describe('English stop-word baseline in tokenize()', () => {
     it('world and within are still filtered in default (intl) mode', async () => {
-        vi.mock('../../../../extensions.js', () => ({
-            extension_settings: { vecttauri: {} },
-            getContext: vi.fn(() => ({ chat: [], characterId: null })),
-        }));
-        const { tokenize } = await import('../core/bm25-scorer.js');
+        const { tokenize } = await import('../src/features/keyword-search/bm25-scorer.js');
         const tokens = tokenize('world within the system', { removeStopWords: true, stem: false });
         expect(tokens).not.toContain('world');
         expect(tokens).not.toContain('within');
@@ -181,7 +175,7 @@ describe('W2 — Indic combining-mark fix (LATIN_TOKEN_RE / NON_WORD_RE)', () =>
 // PURPOSE: verify that a language NOT (yet) defined in the Core-tab "CJK Tokenizer
 // Mode" dropdown still routes to a correct, safe setting — it must keep working,
 // just without the optional stop-word polish. No expected values are hardcoded; we
-// hand VectTauri 8 strings and print back exactly what its real, shipped functions
+// hand VectFox 8 strings and print back exactly what its real, shipped functions
 // return, so you can read off what it does with each.
 //
 // WHY MOST OF THESE REPORT locale === 'und' — AND WHY THAT'S CORRECT, NOT A BUG:
@@ -196,11 +190,11 @@ describe('W2 — Indic combining-mark fix (LATIN_TOKEN_RE / NON_WORD_RE)', () =>
 //     the W2 Indic fix), and the DENSE/semantic vector still captures meaning (it never
 //     used stop-words at all). Stop-word lists are a PURELY ADDITIVE enhancement that
 //     filters junk function words; their absence is mild keyword noise, never breakage.
-//     So VectTauri is already effective on every one of these languages today.
+//     So VectFox is already effective on every one of these languages today.
 //   • A language only "lights up" its own locale + stop list once someone adds its
 //     dropdown mode + list (plan "add a language" recipe). Until then: 'und'/en baseline.
 //
-// What VectTauri derives FROM THE TEXT (the only auto-detection):
+// What VectFox derives FROM THE TEXT (the only auto-detection):
 //   • localeForSpan(text) → script→locale (ja, zh, ko, th, …, or 'und' for Latin/Indic)
 //   • getSegmenter(text)  → the Intl.Segmenter it resolves for a segmented span
 //   • CJK_CHAR_RE.test()  → is this a segmented (no inter-word space) script?
@@ -217,7 +211,7 @@ const SAMPLES = [
     ['Indian (Hindi)',      'बहादुर योद्धा ने ड्रैगन से युद्ध किया'],
     ['Traditional Chinese', '勇敢的戰士與惡龍戰鬥'],
     ['Japanese',            '勇敢な戦士がドラゴンと戦った'],
-    // Thai: a NO-SPACE (segmented) script that VectTauri's script detection DOES recognize
+    // Thai: a NO-SPACE (segmented) script that VectFox's script detection DOES recognize
     // (→ locale 'th' + an Intl.Segmenter('th')), yet has NO stop-word list defined. This is
     // the distinct "segmented + segmenter resolves + no stoplist" quadrant — proof that even
     // a no-space, undefined-in-dropdown language still tokenizes (real segmenter) and searches
@@ -228,9 +222,9 @@ const SAMPLES = [
 describe('Language probe — undefined-in-dropdown languages fall back to a safe setting', () => {
     for (const [label, text] of SAMPLES) {
         it(label, () => {
-            // Everything below comes straight from VectTauri's own functions.
+            // Everything below comes straight from VectFox's own functions.
             const segmented = CJK_CHAR_RE.test(text);                  // segmented (no-space) script?
-            const locale = localeForSpan(text);                        // VectTauri text→locale detection
+            const locale = localeForSpan(text);                        // VectFox text→locale detection
             // getSegmenter is only used on segmented spans in the real pipeline; Latin/Indic
             // text never reaches it (it goes through the \p{L}\p{M} regex), so only probe it
             // for segmented scripts to mirror real usage.
@@ -251,7 +245,7 @@ describe('Language probe — undefined-in-dropdown languages fall back to a safe
                 `\n[${label}]  "${text}"\n` +
                 `   • segmented (no-space) script : ${segmented}\n` +
                 `   • locale detected             : ${locale}${segmented ? '' : "   ('und' = undefined-in-dropdown → intentional, valid, en-baseline fallback)"}\n` +
-                `   • tokenizer VectTauri would use : ${tokenizer}\n` +
+                `   • tokenizer VectFox would use : ${tokenizer}\n` +
                 `   • stop-word list for locale   : ${stopForLocale}`
             );
 
@@ -280,8 +274,8 @@ describe('Language probe — undefined-in-dropdown languages fall back to a safe
 
 describe('Ingest/query stop-word parity', () => {
     it('same text + same mode → both paths drop the same English stop tokens', async () => {
-        const { tokenize, setCjkTokenizerMode } = await import('../core/bm25-scorer.js');
-        const { extractQueryKeywords } = await import('../core/query-keyword-extractor.js');
+        const { tokenize, setCjkTokenizerMode } = await import('../src/features/keyword-search/bm25-scorer.js');
+        const { extractQueryKeywords } = await import('../src/features/keyword-search/query-keyword-extractor.js');
 
         const mode = 'intl';
         setCjkTokenizerMode(mode); // ingest path reads the module-global locked mode
@@ -304,8 +298,8 @@ describe('Ingest/query stop-word parity', () => {
     });
 
     it('korean mode → a Japanese stop word survives on BOTH paths (per-mode parity)', async () => {
-        const { tokenize, setCjkTokenizerMode } = await import('../core/bm25-scorer.js');
-        const { extractQueryKeywords } = await import('../core/query-keyword-extractor.js');
+        const { tokenize, setCjkTokenizerMode } = await import('../src/features/keyword-search/bm25-scorer.js');
+        const { extractQueryKeywords } = await import('../src/features/keyword-search/query-keyword-extractor.js');
 
         const mode = 'korean';
         setCjkTokenizerMode(mode);
