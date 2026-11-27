@@ -17,13 +17,11 @@
  *     from every chat) via the global* functions.
  */
 
-import { extension_settings } from "../../../../extensions.js";
+import { extension_settings } from "../../../../../../extensions.js";
 
 const SETTINGS_FALLBACK_KEY = 'builtinStores';
 const GLOBAL_SETTINGS_KEY = 'builtinGlobal';
 /** @type {object|null} Lazily-resolved TauriTavern chat API handle */
-/** @type {boolean|null} tri-state: null = not probed yet */
-let ttProbeAttempted = false;
 
 /**
  * Resolves the TT GLOBAL extension store handle once per session.
@@ -88,13 +86,6 @@ export function resetBuiltinStoreProbe() {
     ttStorePromise = null;
 }
 
-/**
- * True when the built-in store is backed by TauriTavern's persistent KV.
- * @returns {boolean}
- */
-export async function isTTBacked() {
-    return (await ttStoreOrFallback()) !== null;
-}
 
 // ---------------------------------------------------------------------------
 // Component sanitization — TT store contract (file_extension_store_repository.rs)

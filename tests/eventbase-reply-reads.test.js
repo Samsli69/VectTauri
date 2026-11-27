@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     inUse: null,
     shared: { otherChats: [], archives: [] },
     collectionInUse: null,

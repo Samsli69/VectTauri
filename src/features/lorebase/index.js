@@ -51,7 +51,7 @@ export { askTextOnLoreBase, resolveLoreBaseLlmConfig, testLoreBaseConnection } f
 export { loreBaseSetupProblem, writingProblem } from './lorebase-setup.js';
 export { JEV_PROFILE_SETTING, resolveJevConnection, testJevConnection } from './lorebase-jev.js';
 export { KEY_CALLS_AT_ONCE_DEFAULT, keyCallsAtOnceOf } from './lorebase-keys-core.js';
-export { deleteOldLorebookCollections } from './lorebase-old-collections.js';
+
 export { LORE_BUDGET_DEFAULT, loreBudgetOf } from './lorebase-jev-core.js';
 export { PICK_LIMIT_DEFAULT, pickLimitOf } from './lorebase-pick-core.js';
 export { initializeLoreBase, prepareLoreBesideRetrieval, tryLoreBasePick } from './lorebase-reply.js';

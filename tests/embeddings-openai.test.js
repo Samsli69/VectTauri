@@ -85,7 +85,7 @@ describe('isEmbeddingModelEntry', () => {
 
 describe('listOpenAiCompatibleEmbeddingModels', () => {
     it('issues the embeddings filter first and returns only embedding ids sorted', async () => {
-        const fetchMock = vi.fn(async (url) => ({
+        const fetchMock = vi.fn(async (_url) => ({
             ok: true,
             json: async () => ({
                 data: [

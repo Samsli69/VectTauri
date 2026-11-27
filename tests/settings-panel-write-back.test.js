@@ -140,13 +140,13 @@ async function loadPage(storedSettings) {
     vi.stubGlobal('jQuery', (callback) => { runStartUp = callback; });
 
     const { extension_settings } = await import('../src/sillytavern/settings.js');
-    extension_settings.vectfox = storedSettings;
+    extension_settings.vecttauri = storedSettings;
 
     await import('../src/index.js');
     await runStartUp();
 
     const metadata = await import('../src/features/collections/collection-metadata.js');
-    const changeAnySetting = () => Object.assign(extension_settings.vectfox, panel.settings);
+    const changeAnySetting = () => Object.assign(extension_settings.vecttauri, panel.settings);
     return { extension_settings, metadata, changeAnySetting };
 }
 
@@ -179,7 +179,7 @@ describe('settings panel write-back', () => {
 
         changeAnySetting();
 
-        const collections = extension_settings.vectfox.collections;
+        const collections = extension_settings.vecttauri.collections;
         expect(collections[NEW_COLLECTION]).toBeDefined();
         expect(collections[ORPHAN_COLLECTION]).toBeUndefined();
     });
@@ -208,21 +208,19 @@ describe('settings panel write-back', () => {
     it('keeps a value other code wrote straight to the store when a setting changes', async () => {
         const { extension_settings, changeAnySetting } = await loadPage({ eventbase_window_size: 2 });
 
-        extension_settings.vectfox.eventbase_window_size = 6;
+        extension_settings.vecttauri.eventbase_window_size = 6;
         changeAnySetting();
 
-        expect(extension_settings.vectfox.eventbase_window_size).toBe(6);
+        expect(extension_settings.vecttauri.eventbase_window_size).toBe(6);
     });
 
     it('keeps a collection registry that discovery replaced when a setting changes', async () => {
-        const { extension_settings, changeAnySetting } = await loadPage({
-            vectfox_collection_registry: [LIVE_COLLECTION],
-        });
+        const { extension_settings, changeAnySetting } = await loadPage({ vecttauri_collection_registry: [LIVE_COLLECTION] });
 
-        extension_settings.vectfox.vectfox_collection_registry = [LIVE_COLLECTION, NEW_COLLECTION];
+        extension_settings.vecttauri.vecttauri_collection_registry = [LIVE_COLLECTION, NEW_COLLECTION];
         changeAnySetting();
 
-        expect(extension_settings.vectfox.vectfox_collection_registry).toContain(NEW_COLLECTION);
+        expect(extension_settings.vecttauri.vecttauri_collection_registry).toContain(NEW_COLLECTION);
     });
 
     it('gives a stored value priority over its default, and a missing one the default', async () => {
@@ -235,8 +233,8 @@ describe('settings panel write-back', () => {
     it('lets a migration read a saved key before the defaults go in', async () => {
         const { extension_settings } = await loadPage({ source: 'cohere' });
 
-        expect(extension_settings.vectfox.embedding_provider).toBe('cohere');
-        expect(extension_settings.vectfox.source).toBeUndefined();
+        expect(extension_settings.vecttauri.embedding_provider).toBe('cohere');
+        expect(extension_settings.vecttauri.source).toBeUndefined();
     });
 
     it('deletes the settings only ChunkBase read, and each per-chunk metadata key, keeping the rest', async () => {
@@ -246,9 +244,9 @@ describe('settings panel write-back', () => {
         });
 
         for (const key of ['top_k', 'score_threshold', 'reformat_provider', 'custom_stopwords', 'vectfox_chunk_meta_1042']) {
-            expect(extension_settings.vectfox, key).not.toHaveProperty(key);
+            expect(extension_settings.vecttauri, key).not.toHaveProperty(key);
         }
-        expect(extension_settings.vectfox.query).toBe(4);
+        expect(extension_settings.vecttauri.query).toBe(4);
     });
 });
 
@@ -259,26 +257,26 @@ describe('connection defaults at start-up', () => {
 
     it('starts a new install\'s EventBase model, StoryArc and embedding on a SillyTavern profile, none chosen, and Agent Mode on the EventBase model', async () => {
         const { extension_settings } = await loadPage({});
-        expect(extension_settings.vectfox).toMatchObject({
+        expect(extension_settings.vecttauri).toMatchObject({
             chat_provider: 'connection_profile', chat_connection_profile_id: '',
             story_arc_link_provider: 'connection_profile', story_arc_link_connection_profile_id: '',
             agent_provider: '', agent_connection_profile_id: '',
             embedding_provider: 'custom', embedding_connection_profile_id: '',
         });
         // No consumer reads an Auto-Reformat connection, so a new install has none.
-        expect(Object.keys(extension_settings.vectfox).filter(key => key.startsWith('reformat_'))).toEqual([]);
+        expect(Object.keys(extension_settings.vecttauri).filter(key => key.startsWith('reformat_'))).toEqual([]);
     });
 
     it('schedules the notice on manual OpenRouter and vLLM with the store itself, unshown on an install that never saw it', async () => {
         const { extension_settings } = await loadPage({ chat_provider: 'openrouter' });
-        expect(panel.noticeSettings).toBe(extension_settings.vectfox);
-        expect(extension_settings.vectfox.has_shown_manual_connection_retirement_notice).toBe(false);
+        expect(panel.noticeSettings).toBe(extension_settings.vecttauri);
+        expect(extension_settings.vecttauri.has_shown_manual_connection_retirement_notice).toBe(false);
     });
 
     it('keeps the providers an existing install saved', async () => {
         const saved = { chat_provider: 'openrouter', story_arc_link_provider: 'vllm', embedding_provider: 'transformers' };
         const { extension_settings } = await loadPage(saved);
-        expect(extension_settings.vectfox).toMatchObject(saved);
+        expect(extension_settings.vecttauri).toMatchObject(saved);
     });
 });
 
@@ -295,8 +293,8 @@ describe('the mark on VectFox\'s own requests at start-up', () => {
     });
 
     it('starts the switch off on a new install, and keeps an install\'s saved switch', async () => {
-        expect((await loadPage({})).extension_settings.vectfox.own_request_mark_enabled).toBe(false);
-        expect((await loadPage({ own_request_mark_enabled: true })).extension_settings.vectfox.own_request_mark_enabled).toBe(true);
+        expect((await loadPage({})).extension_settings.vecttauri.own_request_mark_enabled).toBe(false);
+        expect((await loadPage({ own_request_mark_enabled: true })).extension_settings.vecttauri.own_request_mark_enabled).toBe(true);
     });
 });
 

@@ -33,7 +33,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn() } }));
 vi.mock('../src/features/text-cleaning/index.js', () => ({ stripReasoningBlocks: text => text }));
 // LoreBase's switch reads the settings it is handed; these are the live ones it would read without them.
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} }, saveSettingsDebounced: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn() }));
 
 const {
     askOnLoreBase, connectionConsequence, describeLoreBaseConnectionProblem, resolveLoreBaseLlmConfig, testLoreBaseConnection,

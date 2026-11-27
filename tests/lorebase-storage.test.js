@@ -45,7 +45,7 @@ vi.mock('../src/features/vector-backend/index.js', () => ({ getBackend: (...args
 vi.mock('../src/shared/similharity-plugin.js', () => ({
     similharityStanding: () => ({ isFound: true, version: '3.4.14', requiredVersion: '3.4.14', isCurrent: true }), PLUGIN_UPDATE_INSTRUCTIONS: '',
 }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} }, saveSettingsDebounced: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/shared/progress-tracker.js', () => ({
     progressTracker: {
         show: (...args) => host.panel.show(...args), setCancelHandler: handler => { host.panel.stop = handler; },
@@ -77,7 +77,7 @@ vi.mock('../src/features/lorebase/lorebase-vectors.js', async () => {
         entriesWithPoints: (bookName, entries) => entries.map(entry => ({
             entry, uid: String(entry.uid), points: core.entryPoints(entry, core.loreBaseBookCollectionId(bookName, 'rabbit')),
         })),
-        loreBaseVectorsCollection: settings => (settings.qdrant_multitenancy ? 'vectfox_main' : 'vf_lorebase_rabbit'),
+        loreBaseVectorsCollection: settings => (settings.qdrant_multitenancy ? 'vecttauri_main' : 'vf_lorebase_rabbit'),
         readTenantPoints: vi.fn(async () => host.tenantPoints),
         importBookPoints: vi.fn(async (bookName, writes) => {
             for (const { point } of writes) host.vectorized.add(`${bookName}/${point.uid}`);
@@ -188,7 +188,7 @@ beforeEach(async () => {
 async function selectBooks({ isVectorized = true } = {}) {
     const { extension_settings } = await import('../src/sillytavern/settings.js');
     const { loadWorldInfo } = await import('../src/sillytavern/world-info.js');
-    extension_settings.vectfox.lorebase_books = {
+    extension_settings.vecttauri.lorebase_books = {
         [BOOK]: oneSelectionRecord({ selectedUids: ['0', '1', '2'] }), 'Desert Atlas': oneSelectionRecord({ selectedUids: ['5'] }),
         'Lost Atlas': oneSelectionRecord({ selectedUids: ['1'] }), 'Unused Atlas': oneSelectionRecord({ selectedUids: [] }),
     };
@@ -236,7 +236,7 @@ describe('what the selected entries lack', () => {
     it('never counts or keys a selected entry with no text', async () => {
         const { extension_settings } = await import('../src/sillytavern/settings.js');
         const { loadWorldInfo } = await import('../src/sillytavern/world-info.js');
-        extension_settings.vectfox.lorebase_books = { [BOOK]: oneSelectionRecord({ selectedUids: ['0', '1'] }) };
+        extension_settings.vecttauri.lorebase_books = { [BOOK]: oneSelectionRecord({ selectedUids: ['0', '1'] }) };
         loadWorldInfo.mockImplementation(async () => ({ entries: { 0: entry(0, 'Lighthouse'), 1: { uid: 1, comment: 'Buoy Line', content: '' } } }));
         const pending = await storage.selectedEntriesNotReady(QDRANT);
         expect(pending.books.map(book => uidsOf(book.keyEntries))).toEqual([[0]]);
@@ -246,7 +246,7 @@ describe('what the selected entries lack', () => {
     it('never counts an entry kept with no keys as missing', async () => {
         const { extension_settings } = await import('../src/sillytavern/settings.js');
         const { loadWorldInfo } = await import('../src/sillytavern/world-info.js');
-        extension_settings.vectfox.lorebase_books = { [BOOK]: oneSelectionRecord({ selectedUids: ['4'] }) };
+        extension_settings.vecttauri.lorebase_books = { [BOOK]: oneSelectionRecord({ selectedUids: ['4'] }) };
         loadWorldInfo.mockImplementation(async () => ({ entries: { 4: entry(4, 'Section marker') } }));
         stored[BOOK] = { 4: [] };
         host.vectorized.add(`${BOOK}/4`);
@@ -271,7 +271,7 @@ describe("each book's keys and vectors, counted", () => {
     it("counts the selection a row shows, or with none in use every entry the book's selections hold, and refuses one the book lacks", async () => {
         const { extension_settings } = await import('../src/sillytavern/settings.js');
         await selectBooks();
-        extension_settings.vectfox.lorebase_books[BOOK].selections.push({
+        extension_settings.vecttauri.lorebase_books[BOOK].selections.push({
             id: 'night', name: 'Night watch', selectedEntries: ['0', '3'], pinnedSections: [], lockedToChatIds: [], lockedToCharacterAvatars: [],
         });
         const harborOf = async selectionId => (await storage.storedCountsOfBooks([{ bookName: BOOK, selectionId }], QDRANT)).get(BOOK);
@@ -512,14 +512,14 @@ describe('deleting', () => {
     // What Similharity lists: Harbor Atlas's tenants in both collections, and one of a book with no record.
     const LISTED_TENANTS = [
         { book: BOOK, collection: 'vf_lorebase_rabbit', tenant: 'harbor-own', pointCount: 4 },
-        { book: BOOK, collection: 'vectfox_main', tenant: 'harbor-shared', pointCount: 2 },
+        { book: BOOK, collection: 'vecttauri_main', tenant: 'harbor-shared', pointCount: 2 },
         { book: 'Imported Atlas', collection: 'vf_lorebase_rabbit', tenant: 'imported-own', pointCount: 3 },
     ];
 
     it('Delete all deletes every tenant Similharity lists, a book with no record and the other collection included, then every key, and forgets them', async () => {
         const { extension_settings } = await import('../src/sillytavern/settings.js');
         const { deleteTenantPoints, forgetVectorWriteFailures } = await import('../src/features/lorebase/lorebase-vectors.js');
-        extension_settings.vectfox.lorebase_books = { [BOOK]: oneSelectionRecord({ selectedUids: ['0'] }), 'Desert Atlas': oneSelectionRecord({ selectedUids: [] }) };
+        extension_settings.vecttauri.lorebase_books = { [BOOK]: oneSelectionRecord({ selectedUids: ['0'] }), 'Desert Atlas': oneSelectionRecord({ selectedUids: [] }) };
         host.listing = { keys: [], vectors: LISTED_TENANTS };
         stored = { [BOOK]: { 0: ['lighthouse'], 1: ['tidewardens'] }, 'Desert Atlas': { 5: ['dunes'] } };
         await keysModule.readBookKeys([BOOK]);
@@ -621,11 +621,11 @@ describe("the Database Browser's rows", () => {
 
     it('names the books with Remove from LoreBase by the rule the rows are listed by: a record, keys, or vectors in the collection read now', async () => {
         const { extension_settings } = await import('../src/sillytavern/settings.js');
-        extension_settings.vectfox.lorebase_books = { [BOOK]: oneSelectionRecord({ selectedUids: [] }) };
+        extension_settings.vecttauri.lorebase_books = { [BOOK]: oneSelectionRecord({ selectedUids: [] }) };
         host.listing = {
             keys: [{ book: 'Imported Atlas', entryCount: 3 }],
             vectors: [
-                { collection: 'vectfox_main', tenant: 'elsewhere', book: 'Shared Atlas', pointCount: 2 },
+                { collection: 'vecttauri_main', tenant: 'elsewhere', book: 'Shared Atlas', pointCount: 2 },
                 { collection: 'vf_lorebase_rabbit', tenant: 'here', book: 'Vector Atlas', pointCount: 2 },
             ],
         };
@@ -641,7 +641,7 @@ describe("the Database Browser's rows", () => {
         await selectBooks();
         host.worldNames.push(BOOK, 'Desert Atlas', 'Lantern Atlas');
         const listed = [keysRowOf({ selectedCount: 3, isLeftover: false }), vectorsRowOf({ selectedCount: 3, isLeftover: false })];
-        const leftover = vectorsRowOf({ key: 'vectors|vectfox_main|harbor', collection: 'vectfox_main', isHere: false, isLeftover: true });
+        const leftover = vectorsRowOf({ key: 'vectors|vecttauri_main|harbor', collection: 'vecttauri_main', isHere: false, isLeftover: true });
         expect(storage.loreBaseImportRow(kinds.KEYS, BOOK, [leftover, ...listed], QDRANT)).toBe(listed[0]);
         expect(storage.loreBaseImportRow(kinds.VECTORS, BOOK, [leftover, ...listed], QDRANT)).toBe(listed[1]);
 
@@ -649,9 +649,9 @@ describe("the Database Browser's rows", () => {
             key: 'keys|Lantern Atlas', kind: kinds.KEYS, book: 'Lantern Atlas', hasRecord: false, selectedCount: 0, selectionCount: 0, isInSillyTavern: true,
             isLeftover: false, entryCount: 0,
         });
-        extension_settings.vectfox.lorebase_books['Lantern Atlas'] = oneSelectionRecord({ selectedUids: ['4'] });
+        extension_settings.vecttauri.lorebase_books['Lantern Atlas'] = oneSelectionRecord({ selectedUids: ['4'] });
         expect(storage.loreBaseImportRow(kinds.VECTORS, 'Lantern Atlas', [], { ...QDRANT, qdrant_multitenancy: true })).toMatchObject({
-            kind: kinds.VECTORS, book: 'Lantern Atlas', hasRecord: true, selectedCount: 1, selectionCount: 1, collection: 'vectfox_main', tenant: null, isHere: true,
+            kind: kinds.VECTORS, book: 'Lantern Atlas', hasRecord: true, selectedCount: 1, selectionCount: 1, collection: 'vecttauri_main', tenant: null, isHere: true,
             pointCount: 0,
         });
 
@@ -675,9 +675,9 @@ describe("the Database Browser's rows", () => {
     it("exports a tenant's points with their vectors, from the collection its row names", async () => {
         const { readTenantPoints } = await import('../src/features/lorebase/lorebase-vectors.js');
         host.tenantPoints = [{ hash: 11, text: 'Lighthouse\nThe lamp.', vector: [0.1, 0.2], metadata: { entryUid: '0', partNumber: 0, embeddingSource: 'openrouter', embeddingModel: 'baai/bge-m3' } }];
-        const row = vectorsRowOf({ collection: 'vectfox_main', isHere: false });
+        const row = vectorsRowOf({ collection: 'vecttauri_main', isHere: false });
         const exported = await storage.exportStored(row, QDRANT);
-        expect(readTenantPoints).toHaveBeenCalledWith(row.tenant, 'vectfox_main', QDRANT);
+        expect(readTenantPoints).toHaveBeenCalledWith(row.tenant, 'vecttauri_main', QDRANT);
         expect(exported.file.embedding).toEqual({ source: 'openrouter', model: 'baai/bge-m3', dimension: 2 });
         expect(exported.file.points).toEqual([{ hash: 11, uid: '0', partNumber: 0, text: 'Lighthouse\nThe lamp.', vector: [0.1, 0.2] }]);
         expect(exported.count).toBe(1);
@@ -751,9 +751,9 @@ describe("the Database Browser's rows", () => {
         expect(routeCalls.at(-1)).toEqual({ url: '/api/plugins/similharity/lorebase/keys/delete', request: { books: [BOOK] } });
         expect(stored).toEqual({ 'Desert Atlas': { 5: ['dunes'] } });
 
-        const row = vectorsRowOf({ collection: 'vectfox_main', isHere: false, pointCount: 7 });
+        const row = vectorsRowOf({ collection: 'vecttauri_main', isHere: false, pointCount: 7 });
         expect(await storage.deleteStoredRow(row, QDRANT)).toBe(7);
-        expect(deleteTenantPoints).toHaveBeenCalledWith(row.tenant, 'vectfox_main', QDRANT);
+        expect(deleteTenantPoints).toHaveBeenCalledWith(row.tenant, 'vecttauri_main', QDRANT);
     });
 
     it('refuses an import or a row delete while LoreBase writes, and writes or deletes nothing', async () => {
@@ -785,7 +785,7 @@ describe('removing a book from LoreBase', () => {
     // Wren Journal: keys and vectors, and no record.
     async function recordBooks() {
         const { extension_settings } = await import('../src/sillytavern/settings.js');
-        extension_settings.vectfox.lorebase_books = {
+        extension_settings.vecttauri.lorebase_books = {
             [BOOK]: oneSelectionRecord({
                 selectedUids: ['0', '1', '2'], pinnedSections: ['Rules'], lockedToChatIds: ['Harbor Night'],
                 lockedToCharacterAvatars: ['keeper-orrin.png'], seenEntries: ['0-3'],
@@ -796,12 +796,12 @@ describe('removing a book from LoreBase', () => {
             keys: [{ book: BOOK, entryCount: 2 }, { book: 'Wren Journal', entryCount: 1 }],
             vectors: [
                 tenantOf(BOOK, HARBOR_TENANT, 'vf_lorebase_rabbit', 5),
-                tenantOf(BOOK, HARBOR_TENANT, 'vectfox_main', 2),
+                tenantOf(BOOK, HARBOR_TENANT, 'vecttauri_main', 2),
                 tenantOf('Wren Journal', 'vf_lorebase_qdrant_rabbit_wren_journal_3k', 'vf_lorebase_rabbit', 4),
             ],
         };
         stored = { [BOOK]: { 0: ['beacon'], 1: ['tide'] }, 'Wren Journal': { 9: ['quill'] } };
-        return extension_settings.vectfox.lorebase_books;
+        return extension_settings.vecttauri.lorebase_books;
     }
 
     it("reads what the confirm names: the book's selection, pins and locks, its keys, and its vectors in each collection", async () => {
@@ -810,7 +810,7 @@ describe('removing a book from LoreBase', () => {
             bookName: BOOK, selectionCount: 1, selectedCount: 3, pinnedCount: 1, chatLockCount: 1, characterLockCount: 1, keyCount: 2,
             tenants: [
                 { collection: 'vf_lorebase_rabbit', tenant: HARBOR_TENANT, pointCount: 5 },
-                { collection: 'vectfox_main', tenant: HARBOR_TENANT, pointCount: 2 },
+                { collection: 'vecttauri_main', tenant: HARBOR_TENANT, pointCount: 2 },
             ],
         });
         expect(await storage.loreBookHoldings('Lost Atlas', QDRANT)).toEqual({
@@ -826,7 +826,7 @@ describe('removing a book from LoreBase', () => {
         saveSettingsDebounced.mockClear();
 
         expect(await storage.removeLoreBook(BOOK, QDRANT)).toEqual({ bookName: BOOK, keysDeleted: 2, partsDeleted: 7 });
-        expect(deleteTenantPoints.mock.calls).toEqual([[HARBOR_TENANT, 'vf_lorebase_rabbit', QDRANT], [HARBOR_TENANT, 'vectfox_main', QDRANT]]);
+        expect(deleteTenantPoints.mock.calls).toEqual([[HARBOR_TENANT, 'vf_lorebase_rabbit', QDRANT], [HARBOR_TENANT, 'vecttauri_main', QDRANT]]);
         expect(routeCalls.at(-1)).toEqual({ url: '/api/plugins/similharity/lorebase/keys/delete', request: { books: [BOOK] } });
         expect(deleteTenantPoints.mock.invocationCallOrder.at(-1)).toBeLessThan(vi.mocked(globalThis.fetch).mock.invocationCallOrder.at(-1));
         expect(stored).toEqual({ 'Wren Journal': { 9: ['quill'] } });

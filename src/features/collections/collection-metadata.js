@@ -55,11 +55,11 @@ function ensureCollectionsObject() {
         log.error('VectFox: extension_settings is null/undefined - cannot access collections');
         return false;
     }
-    if (!extension_settings.vectfox) {
-        extension_settings.vectfox = {};
+    if (!extension_settings.vecttauri) {
+        extension_settings.vecttauri = {};
     }
-    if (!extension_settings.vectfox.collections) {
-        extension_settings.vectfox.collections = {};
+    if (!extension_settings.vecttauri.collections) {
+        extension_settings.vecttauri.collections = {};
     }
     return true;
 }
@@ -120,7 +120,7 @@ export function getCollectionMeta(collectionId) {
         return fresh;
     }
 
-    const stored = extension_settings.vectfox.collections[collectionId];
+    const stored = extension_settings.vecttauri.collections[collectionId];
     const merged = stored
         ? { ...createDefaultCollectionMeta(), ...stored }
         : createDefaultCollectionMeta();
@@ -149,9 +149,9 @@ export function setCollectionMeta(collectionId, data) {
 
     ensureCollectionsObject();
 
-    const existing = extension_settings.vectfox.collections[collectionId] || {};
+    const existing = extension_settings.vecttauri.collections[collectionId] || {};
 
-    extension_settings.vectfox.collections[collectionId] = {
+    extension_settings.vecttauri.collections[collectionId] = {
         ...createDefaultCollectionMeta(),
         ...existing,
         ...data,
@@ -168,8 +168,8 @@ export function setCollectionMeta(collectionId, data) {
 export function deleteCollectionMeta(collectionId) {
     ensureCollectionsObject();
 
-    if (extension_settings.vectfox.collections[collectionId]) {
-        delete extension_settings.vectfox.collections[collectionId];
+    if (extension_settings.vecttauri.collections[collectionId]) {
+        delete extension_settings.vecttauri.collections[collectionId];
         _updateChatLockIndex(collectionId, null, '*');
         saveSettingsDebounced();
         log.lifecycle(`VectFox: Deleted metadata for collection ${collectionId}`);
@@ -235,7 +235,7 @@ export function isCollectionAutoSyncEnabled(collectionId) {
  * New format: collections[collectionId].enabled = true/false
  */
 export function migrateOldEnabledKeys() {
-    if (!extension_settings.vectfox) {
+    if (!extension_settings.vecttauri) {
         return { migrated: 0 };
     }
 
@@ -244,14 +244,14 @@ export function migrateOldEnabledKeys() {
     let migrated = 0;
     const keysToDelete = [];
 
-    for (const key in extension_settings.vectfox) {
-        if (key.startsWith('vectfox_collection_enabled_')) {
-            const collectionId = key.replace('vectfox_collection_enabled_', '');
-            const enabled = extension_settings.vectfox[key];
+    for (const key in extension_settings.vecttauri) {
+        if (key.startsWith('vecttauri_collection_enabled_')) {
+            const collectionId = key.replace('vecttauri_collection_enabled_', '');
+            const enabled = extension_settings.vecttauri[key];
 
             // Only migrate if we don't already have metadata for this collection
-            if (!extension_settings.vectfox.collections[collectionId]) {
-                extension_settings.vectfox.collections[collectionId] = {
+            if (!extension_settings.vecttauri.collections[collectionId]) {
+                extension_settings.vecttauri.collections[collectionId] = {
                     ...createDefaultCollectionMeta(),
                     enabled: enabled !== false,
                 };
@@ -265,7 +265,7 @@ export function migrateOldEnabledKeys() {
 
     // Delete old keys
     for (const key of keysToDelete) {
-        delete extension_settings.vectfox[key];
+        delete extension_settings.vecttauri[key];
     }
 
     if (migrated > 0) {
@@ -287,7 +287,7 @@ export function cleanupOrphanedMeta(actualCollectionIds) {
     const actualSet = new Set(actualCollectionIds);
     const orphaned = [];
 
-    for (const collectionId in extension_settings.vectfox.collections) {
+    for (const collectionId in extension_settings.vecttauri.collections) {
         if (!actualSet.has(collectionId)) {
             orphaned.push(collectionId);
         }
@@ -305,7 +305,7 @@ export function cleanupOrphanedMeta(actualCollectionIds) {
     }
 
     for (const collectionId of orphaned) {
-        delete extension_settings.vectfox.collections[collectionId];
+        delete extension_settings.vecttauri.collections[collectionId];
         // Its chat locks go with it, so chat_lock_index keeps no entry for them.
         _updateChatLockIndex(collectionId, null, '*');
         log.trace(`VectFox: Removed orphaned metadata for ${collectionId}`);
@@ -333,7 +333,7 @@ export function cleanupOrphanedMeta(actualCollectionIds) {
  * @param {string|'*'|null} removeChatId - chat to remove collectionId from, '*' = remove from all, null = skip
  */
 function _updateChatLockIndex(collectionId, addChatId, removeChatId) {
-    const store = extension_settings?.vectfox;
+    const store = extension_settings?.vecttauri;
     if (!store) return;
     if (!store.chat_lock_index) store.chat_lock_index = {};
     const idx = store.chat_lock_index;
@@ -365,7 +365,7 @@ function _updateChatLockIndex(collectionId, addChatId, removeChatId) {
  * @returns {string[]}
  */
 export function getChatLockedCollections(chatId) {
-    const idx = extension_settings?.vectfox?.chat_lock_index;
+    const idx = extension_settings?.vecttauri?.chat_lock_index;
     if (!idx || !chatId) return [];
     return Array.isArray(idx[String(chatId)]) ? [...idx[String(chatId)]] : [];
 }
@@ -433,7 +433,7 @@ export function removeCollectionLock(collectionId, chatId) {
  */
 export function moveCollectionChatLocks(oldChatId, newChatId) {
     if (!oldChatId || !newChatId || oldChatId === newChatId || !ensureCollectionsObject()) return 0;
-    const keys = new Set([...Object.keys(extension_settings.vectfox.collections), ...getChatLockedCollections(oldChatId)]);
+    const keys = new Set([...Object.keys(extension_settings.vecttauri.collections), ...getChatLockedCollections(oldChatId)]);
     let movedCount = 0;
     for (const key of keys) {
         if (!getCollectionLocks(key).includes(String(oldChatId))) continue;
@@ -599,7 +599,7 @@ export function getCollectionCharacterLockCount(collectionId) {
  * @returns {{goneChatLockCount: number, goneCharacterLockCount: number, indexEntriesRemoved: number, indexEntriesAdded: number}}
  */
 export function cleanUpCollectionLocks(targets, { shouldApply }) {
-    const store = extension_settings.vectfox;
+    const store = extension_settings.vecttauri;
     const { updates, lockIndex, ...counts } = planCollectionLockCleanup(store.collections, store.chat_lock_index, targets);
     if (!shouldApply || !Object.values(counts).some(Boolean)) return counts;
     for (const [key, update] of Object.entries(updates)) setCollectionMeta(key, update);
@@ -667,8 +667,8 @@ export function ensureCollectionMeta(collectionId, initialData = {}) {
 
     ensureCollectionsObject();
 
-    if (!extension_settings.vectfox.collections[collectionId]) {
-        extension_settings.vectfox.collections[collectionId] = {
+    if (!extension_settings.vecttauri.collections[collectionId]) {
+        extension_settings.vecttauri.collections[collectionId] = {
             ...createDefaultCollectionMeta(),
             createdAt: Date.now(),
             ...initialData,

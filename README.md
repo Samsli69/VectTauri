@@ -6,6 +6,11 @@
 
 **Languages:** **English** | [繁體中文](README_ZH.md) | [日本語](README_JP.md) | [한국어](README_KR.md)
 
+> **VectTauri** is the TauriTavern port of VectFox alpha 3.6.276. It keeps the
+> VectFox feature set and the VectTauri additions (built-in Similharity transport,
+> direct Qdrant, Story State, Core Facts and Last retrieval). The public API keeps
+> the `VectFox` name for compatibility with extensions written against it.
+
 ![](assets/20260514_163417_vectfox.jpg)
 
 ---
@@ -590,6 +595,16 @@ Look for the update notification in the Extensions panel, or manually check with
 3. Your settings and vectorized data live elsewhere and are not affected.
 
 > ⚠️ **Leave both server-plugin settings on.** `enableServerPlugins: true` is required for the Qdrant backend, and for any plugin-backed feature on the Standard backend. `enableServerPluginsAutoUpdate` is a separate setting that defaults to `true` — leave it that way. If you turn it off, the plugin stays frozen at whatever version you installed while the extension keeps updating, and nothing tells you it has gone stale. You will only find out later, when a plugin update you never received causes a failure that is very hard to trace back to its real cause.
+
+---
+
+## ⚠️ VectTauri compatibility
+
+- No Similharity Node plugin is needed: the HTTP contract is served inside the WebView, including LoreBase keys/books, change numbers, native hybrid and formula rerank.
+- Qdrant **local** is supported end to end. Qdrant **Cloud** needs a host-side credential bridge that the WebView does not provide, so it is not enabled here; no key is read back from SillyTavern into extension code.
+- LoreBase **High Accuracy** works with the profile-based LLM path. Its **Fast and Cheap [Jev]** decisions route answers a clear `501` until a native bridge exists.
+- VectTauri does not delete legacy ChunkBase or vectorized lorebook collections at startup. Existing collections stay available; LoreBase is additive.
+- GUI-DNA sync tests are skipped when the sibling `mvu-helper` checkout is absent.
 
 ---
 

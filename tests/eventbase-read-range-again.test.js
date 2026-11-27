@@ -14,7 +14,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const state = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     points: [],
     clock: 1000,
     eventCountFor: () => 1,
@@ -176,7 +176,7 @@ describe('a stretch read again', () => {
         state.failingWindowStart = null;
         state.failingInsertWindowStart = null;
         state.onExtract = null;
-        state.extensionSettings.vectfox = {};
+        state.extensionSettings.vecttauri = {};
         vi.clearAllMocks();
         runsEnded.length = 0;
     });

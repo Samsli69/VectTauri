@@ -15,7 +15,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // vitest.config.js maps every SillyTavern import to one module per served URL, so
 // "../../../../extensions.js" from here is the module src/sillytavern/ imports.
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
     modules: [],
     getContext: vi.fn(() => ({ chat: [], groupId: null, name1: 'Wren', name2: 'Keeper Orrin', characterId: '3' })),
 }));
@@ -135,7 +135,7 @@ beforeEach(async () => {
     invalidateCollectionMetadata(VECTRA_ID);
     resetRetrievalFailureNotifications();
     const { extension_settings } = await import('../../../../extensions.js');
-    extension_settings.vectfox = settingsWith();
+    extension_settings.vecttauri = settingsWith();
 });
 
 afterEach(() => {

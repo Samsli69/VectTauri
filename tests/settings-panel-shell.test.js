@@ -14,7 +14,7 @@ const host = vi.hoisted(() => ({
     closeDialog: null,
     openPanelPopup: vi.fn(),
     saveSettingsDebounced: vi.fn(),
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     logError: vi.fn(),
 }));
 
@@ -50,7 +50,7 @@ describe('settings panel shell', () => {
         vi.resetModules();
         vi.stubGlobal('$', $);
         hooks = [];
-        host.extensionSettings.vectfox = {};
+        host.extensionSettings.vecttauri = {};
         host.saveSettingsDebounced.mockReset();
         host.logError.mockReset();
         host.openPanelPopup.mockReset();
@@ -146,7 +146,7 @@ describe('settings panel shell', () => {
         $('[data-vfx-theme-option="light"]').trigger('click');
         expect(document.documentElement.dataset.vfxTheme).toBe('light');
         expect(settings.panel_theme).toBe('light');
-        expect(host.extensionSettings.vectfox.panel_theme).toBe('light');
+        expect(host.extensionSettings.vecttauri.panel_theme).toBe('light');
         expect(host.saveSettingsDebounced).toHaveBeenCalledTimes(1);
         expect($('[data-vfx-theme-option="light"]').hasClass('is-active')).toBe(true);
         expect($('[data-vfx-theme-option="dark"]').attr('aria-pressed')).toBe('false');

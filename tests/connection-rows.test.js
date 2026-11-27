@@ -20,7 +20,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
 const host = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     saveSettingsDebounced: vi.fn(),
     onEmbeddingProviderChange: vi.fn(),
     context: null,
@@ -116,7 +116,7 @@ function mount(settings) {
         languageModes: [{ value: 'intl', label: 'Default' }],
         retrievalTimeout: { minMs: 5000, maxMs: 120000, defaultMs: 30000 },
     })}${agentModePageMarkup()}${storyArcPageMarkup()}${worldInfoPageMarkup()}</div>`;
-    host.extensionSettings.vectfox = settings;
+    host.extensionSettings.vecttauri = settings;
     wireConnectionRows(settings, { onEmbeddingProviderChange: host.onEmbeddingProviderChange });
     return settings;
 }

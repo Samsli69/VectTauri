@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const state = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     prompts: {},
     turn: null,
     archive: null,

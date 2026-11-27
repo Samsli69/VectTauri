@@ -3,11 +3,12 @@
  * mvu-helper and synced here, so a copy edited by hand fails. Needs mvu-helper beside this repo, as the sync does.
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { SYNCED_FILES, syncedCopyText } from '../tools/sync-gui-dna.mjs';
 
-describe('gui-dna copies', () => {
+const sourceAvailable = SYNCED_FILES.every(file => existsSync(file.source));
+describe.skipIf(!sourceAvailable)('gui-dna copies', () => {
     for (const file of SYNCED_FILES) {
         it(`${file.name} is what the sync writes`, () => {
             const copy = readFileSync(file.copy, 'utf8').replace(/\r\n/g, '\n');

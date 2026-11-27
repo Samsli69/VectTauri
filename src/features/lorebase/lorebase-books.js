@@ -30,7 +30,7 @@ const BOOKS_KEY = 'lorebase_books';
 const LOCK_LISTS = Object.freeze({ chatId: 'lockedToChatIds', characterAvatar: 'lockedToCharacterAvatars' });
 
 function allBooks() {
-    const settings = extension_settings.vectfox;
+    const settings = extension_settings.vecttauri;
     if (!settings[BOOKS_KEY] || typeof settings[BOOKS_KEY] !== 'object') settings[BOOKS_KEY] = {};
     return settings[BOOKS_KEY];
 }
@@ -43,7 +43,7 @@ function allBooks() {
  * @returns {{selections: LoreSelection[], seenEntries?: string[]}|null}
  */
 export function getLoreBook(bookName) {
-    return extension_settings.vectfox[BOOKS_KEY]?.[bookName] ?? null;
+    return extension_settings.vecttauri[BOOKS_KEY]?.[bookName] ?? null;
 }
 
 /**
@@ -141,7 +141,7 @@ export async function loadBookEntries(bookName) {
  * @returns {Record<string, {selectedCount: number, selectionCount: number}>}
  */
 export function loreBookRecordCounts() {
-    return Object.fromEntries(Object.entries(extension_settings.vectfox[BOOKS_KEY] ?? {}).map(([bookName, record]) => [bookName, {
+    return Object.fromEntries(Object.entries(extension_settings.vecttauri[BOOKS_KEY] ?? {}).map(([bookName, record]) => [bookName, {
         selectedCount: selectedUidsOf(unionOfSelections(record)).length,
         selectionCount: record?.selections?.length ?? 0,
     }]));
@@ -152,7 +152,7 @@ export function loreBookRecordCounts() {
  * @returns {string[]}
  */
 export function selectedLoreBookNames() {
-    return Object.entries(extension_settings.vectfox[BOOKS_KEY] ?? {})
+    return Object.entries(extension_settings.vecttauri[BOOKS_KEY] ?? {})
         .filter(([, record]) => selectedUidsOf(unionOfSelections(record)).length)
         .map(([bookName]) => bookName);
 }
@@ -300,14 +300,14 @@ export function setLoreSelectionLock(bookName, selectionId, where, isLocked) {
  * @param {string} bookName
  */
 export function deleteLoreBookRecord(bookName) {
-    const books = extension_settings.vectfox[BOOKS_KEY];
+    const books = extension_settings.vecttauri[BOOKS_KEY];
     if (!books || !Object.hasOwn(books, bookName)) return;
     delete books[bookName];
     saveSettingsDebounced();
 }
 
 // Every selection of every book, for the functions that act on the locks of all of them.
-const everySelection = () => Object.values(extension_settings.vectfox[BOOKS_KEY] ?? {})
+const everySelection = () => Object.values(extension_settings.vecttauri[BOOKS_KEY] ?? {})
     .flatMap(record => (Array.isArray(record?.selections) ? record.selections : []));
 
 /**

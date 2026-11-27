@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: { collections: {} } },
+    extension_settings: { vecttauri: { collections: {} } },
 }));
 
 vi.mock('../../../../../script.js', () => ({
@@ -27,7 +27,7 @@ const listsOf = meta => [meta.tags, meta.storyEntityMerges, meta.storyEntityHidd
 const EMPTY_LISTS = [[], {}, []];
 
 beforeEach(() => {
-    extension_settings.vectfox = { collections: {} };
+    extension_settings.vecttauri = { collections: {} };
 });
 
 describe('collection metadata defaults', () => {
@@ -44,7 +44,7 @@ describe('collection metadata defaults', () => {
     it('stores separate default tags and StoryArc lists for each new entry', () => {
         setCollectionMeta('vectra:test', { displayName: 'Test' });
         ensureCollectionMeta('vectra:VectFox_diag');
-        const stored = extension_settings.vectfox.collections;
+        const stored = extension_settings.vecttauri.collections;
 
         stored['vectra:test'].tags.push('lore');
         stored['vectra:test'].storyEntityMerges.Orrin = ['Keeper'];
@@ -57,7 +57,7 @@ describe('collection metadata defaults', () => {
     it('starts a collection\'s metadata with no trigger, condition, prompt context or other retired field', () => {
         setCollectionMeta('vectra:test', { displayName: 'Test' });
         ensureCollectionMeta('vectra:VectFox_diag');
-        const stored = extension_settings.vectfox.collections;
+        const stored = extension_settings.vecttauri.collections;
 
         for (const meta of [stored['vectra:test'], stored['vectra:VectFox_diag'], getCollectionMeta('qdrant:vf_never_stored')]) {
             expect(Object.keys(meta).filter(field => RETIRED_COLLECTION_FIELDS.includes(field))).toEqual([]);

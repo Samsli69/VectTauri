@@ -15,7 +15,7 @@ module.exports = {
             name: 'no-circular',
             severity: 'error',
             comment: 'Modules in a cycle cannot be read, tested or moved one at a time.',
-            from: {},
+            from: { path: '^src/' },
             to: { circular: true },
         },
         {

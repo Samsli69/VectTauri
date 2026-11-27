@@ -78,7 +78,7 @@ const selectionShownFor = bookName => selectionInUseHere(bookName) ?? ensureLore
 function readinessFor(session, row) {
     const entry = session.entryByUid.get(row.uid);
     if (!isDecidedRow(row) || !entry) return null;
-    const settings = extension_settings.vectfox;
+    const settings = extension_settings.vecttauri;
     return entryReadiness(keyStateOf(session.bookName, row.uid), vectorStateOf(session.bookName, entry, settings), isEntryReady(session.bookName, entry, settings));
 }
 const readinessText = readiness => (readiness ? JSON.stringify(readiness) : '');
@@ -102,7 +102,7 @@ function bookEntriesOf(session, uids) {
  * @returns {boolean}
  */
 function isKeyWritingBlocked(heading) {
-    const problem = keyWritingProblem(extension_settings.vectfox);
+    const problem = keyWritingProblem(extension_settings.vecttauri);
     if (problem) void noticePopup([{ icon: 'fa-key', text: heading }, { text: problem }]);
     return Boolean(problem);
 }
@@ -195,7 +195,7 @@ async function countOtherBooksTakingPart(session, bookName) {
         const { hasChat, books } = await chatBookLocks();
         const inUse = books.filter(book => book.bookName !== bookName && book.selectionInUseId !== null)
             .map(book => ({ bookName: book.bookName, selectionId: book.selectionInUseId }));
-        const counts = hasChat ? await storedCountsOfBooks(inUse, extension_settings.vectfox) : null;
+        const counts = hasChat ? await storedCountsOfBooks(inUse, extension_settings.vecttauri) : null;
         if (session.bookName !== bookName) return;
         session.otherTakingPartCount = counts ? [...counts.values()].reduce((sum, count) => sum + count.readyCount, 0) : null;
     } catch (error) {
@@ -222,10 +222,10 @@ function renderSummaryText(root, session) {
         return state.status === 'ready' ? state.keys : [];
     };
     const footer = selectionFooter(session.book, shownSelectionOf(session), {
-        keysOf, isReady: entry => isEntryReady(session.bookName, entry, extension_settings.vectfox),
+        keysOf, isReady: entry => isEntryReady(session.bookName, entry, extension_settings.vecttauri),
     });
     const choice = {
-        isFastAndCheap: loreBaseAccuracyOf(extension_settings.vectfox?.lorebase_accuracy) === FAST_AND_CHEAP,
+        isFastAndCheap: loreBaseAccuracyOf(extension_settings.vecttauri?.lorebase_accuracy) === FAST_AND_CHEAP,
         takingPart: takingPartOf(session, footer.entryCount),
     };
     byId(root, ids.summary).textContent = [summaryText(footer, choice), readinessLine].filter(Boolean).join(' ');
@@ -320,7 +320,7 @@ function regenerateTickedKeys(session) {
         return;
     }
     if (isKeyWritingBlocked('LoreBase cannot write keys yet.')) return;
-    regenerateKeysOfEntries(session.bookName, bookEntriesOf(session, uids), extension_settings.vectfox).catch(error => {
+    regenerateKeysOfEntries(session.bookName, bookEntriesOf(session, uids), extension_settings.vecttauri).catch(error => {
         log.warn('LoreBase: Regenerate keys did not run:', error);
         void noticePopup([{ icon: 'fa-key', text: String(error?.message || error) }]);
     });
@@ -340,7 +340,7 @@ function regenerateTickedKeys(session) {
  *   each kind; or null when its keys and vectors could not be read
  */
 async function settleSelectionOnClose({ booksWithChosenLocks, booksWithChangedSelection }) {
-    const settings = extension_settings.vectfox;
+    const settings = extension_settings.vecttauri;
     if (isLoreBaseBackend(settings)) {
         for (const bookName of booksWithChangedSelection) void pruneBookVectors(bookName, settings);
     }
@@ -380,7 +380,7 @@ async function regenerateInto(form, entry) {
     button.disabled = true;
     status.textContent = "LoreBase's model is writing keys…";
     try {
-        const keys = await regenerateKeys(entry, extension_settings.vectfox);
+        const keys = await regenerateKeys(entry, extension_settings.vecttauri);
         if (!keys.length) {
             status.textContent = "LoreBase's model found nothing in this entry to key. Type keys to save, or Cancel to keep the old ones.";
             return;
@@ -465,7 +465,7 @@ async function showBook(root, session, bookName, selectionId = null) {
         log.warn(`LoreBase: the selection screen could not read the keys of lorebook "${bookName}":`, error);
         session.keyReadProblem = String(error?.message || error);
     }
-    const settings = extension_settings.vectfox;
+    const settings = extension_settings.vecttauri;
     if (isLoreBaseBackend(settings)) {
         try {
             await readBookVectors([bookName], settings);
@@ -541,7 +541,7 @@ async function renameSelection(root, session) {
 async function deleteSelection(root, session) {
     const selection = shownSelectionOf(session);
     if (!selection || loreSelectionsOf(session.bookName).length < 2) return;
-    if (!await deleteLoreSelectionAfterConfirm(session.bookName, selection.id, extension_settings.vectfox)) return;
+    if (!await deleteLoreSelectionAfterConfirm(session.bookName, selection.id, extension_settings.vecttauri)) return;
     showSelection(root, session, selectionShownFor(session.bookName).id);
 }
 

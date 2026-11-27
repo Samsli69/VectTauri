@@ -17,7 +17,7 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
     probeBackendHealth: host.probeBackendHealth,
     getBackendMetrics: () => ({ backends: host.backends, activeBackends: [] }),
 }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: { vector_backend: 'qdrant' } } }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: { vector_backend: 'qdrant' } } }));
 
 const { getHealthPillHtml, refreshHealthPill } = await import('../src/features/diagnostics/backend-health.js');
 

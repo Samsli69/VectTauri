@@ -28,12 +28,15 @@ vi.mock('../core/collection-metadata.js', () => ({
     setCollectionMeta: (key, data) => { mocks.meta[key] = { ...(mocks.meta[key] || {}), ...data }; },
 }));
 vi.mock('../core/log.js', () => ({ log: { warn: vi.fn(), error() {}, domain() {}, trace() {}, verbose() {}, lifecycle: vi.fn(), enabled: () => false } }));
+vi.mock('\0sillytavern-host:/scripts/extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
+vi.mock('\0sillytavern-host:/script.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('\0sillytavern-host:/scripts/extensions/core/collection-metadata.js', async () => import('../core/collection-metadata.js'));
 
 import {
     resolveCoreFactsMax, getPinnedHashes, isEventPinned, setEventPinned, setEventsPinned,
     selectCoreFacts, dedupeAgainstCoreFacts, pickAutoPinHashes,
 } from '../core/eventbase-pins.js';
-import { fetchCoreFacts, combineWithCoreFacts } from '../core/eventbase-core-facts.js';
+import { fetchCoreFacts, combineWithCoreFacts } from '../src/features/vecttauri/eventbase-core-facts.js';
 import { formatCoreFactsBlock, formatEventsForInjectionDetailed } from '../core/eventbase-injection.js';
 import { invalidateCoreFactsCache, getCachedCoreFacts, setCachedCoreFacts, pinSignature, CORE_FACTS_CACHE_TTL_MS } from '../core/core-facts-cache.js';
 import { log } from '../core/log.js';

@@ -108,7 +108,7 @@ const WREN_VECTORS = {
 const leftover = book => ({ book, hasRecord: false, selectedCount: 0, selectionCount: 0, isInSillyTavern: false, isLeftover: true });
 const PIER_KEYS = { key: 'keys|Old Pier', kind: 'keys', ...leftover('Old Pier'), entryCount: 2 };
 const PIER_ELSEWHERE = {
-    key: 'vectors|vectfox_main|vf_lorebase_qdrant_rook_old_pier_7k', kind: 'vectors', ...leftover('Old Pier'), collection: 'vectfox_main',
+    key: 'vectors|vecttauri_main|vf_lorebase_qdrant_rook_old_pier_7k', kind: 'vectors', ...leftover('Old Pier'), collection: 'vecttauri_main',
     tenant: 'vf_lorebase_qdrant_rook_old_pier_7k', isHere: false, pointCount: 50, embeddingSource: 'custom', embeddingModel: 'baai/bge-m3',
 };
 const ROWS = [HARBOR_KEYS, HARBOR_VECTORS, WREN_KEYS, WREN_VECTORS, PIER_KEYS, PIER_ELSEWHERE];
@@ -277,7 +277,7 @@ describe('LoreBase rows in the Database Browser', () => {
         expect(pier.querySelector('.vfx-row-name').textContent).toBe('📖 Lorebook: Old Pier');
         expect(subLinesOf(pier.querySelector('.vfx-pick-body'))).toEqual([
             'Stored in: Qdrant, embedded by custom/baai/bge-m3', 'ID: vf_lorebase_qdrant_rook_old_pier_7k',
-            '2 entries with keys', '50 parts, in vectfox_main, which LoreBase does not read now',
+            '2 entries with keys', '50 parts, in vecttauri_main, which LoreBase does not read now',
         ]);
         expect(pier.textContent).toContain('Not in SillyTavern');
         expect(pier.textContent).toContain('Not read');
@@ -444,7 +444,7 @@ describe("Remove from LoreBase on a lorebook's row", () => {
 
     it('offers it on each lorebook of the list, never on a leftover, whose rows are deleted one at a time', async () => {
         const HARBOR_ELSEWHERE = {
-            ...HARBOR_VECTORS, key: `vectors|vectfox_main|${HARBOR_TENANT}`, collection: 'vectfox_main', isHere: false, isLeftover: true, pointCount: 30,
+            ...HARBOR_VECTORS, key: `vectors|vecttauri_main|${HARBOR_TENANT}`, collection: 'vecttauri_main', isHere: false, isLeftover: true, pointCount: 30,
         };
         host.rows = [HARBOR_KEYS, HARBOR_VECTORS, WREN_KEYS, WREN_VECTORS, HARBOR_ELSEWHERE, PIER_KEYS, PIER_ELSEWHERE];
         await openBrowser();

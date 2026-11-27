@@ -1,3 +1,4 @@
+/* global window */
 /**
  * Unit tests for world-info-integration.js
  * Tests semantic World Info activation, lorebook vectorization helpers, and the
@@ -126,11 +127,11 @@ vi.mock('../core/conditional-activation.js', () => ({
 }));
 
 import { getContext, extension_settings } from '../../../../extensions.js';
-import { setExtensionPrompt, getCurrentChatId, eventSource } from '../../../../../script.js';
+import { setExtensionPrompt, eventSource } from '../../../../../script.js';
 import { queryCollection } from '../core/core-vector-api.js';
 import { getCollectionMeta, isCollectionEnabled, shouldCollectionActivate } from '../core/collection-metadata.js';
-import { parseRegistryKey, buildLorebookCollectionId } from '../core/collection-ids.js';
-import { buildSearchContext } from '../core/conditional-activation.js';
+import { buildLorebookCollectionId } from '../core/collection-ids.js';
+
 
 import {
     getSemanticWorldInfoEntries,

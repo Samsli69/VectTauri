@@ -18,7 +18,7 @@ vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn
 vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 vi.mock('../src/sillytavern/world-info.js', () => ({ loadWorldInfo: async bookName => host.books[bookName] ?? null }));
 vi.mock('../src/shared/model-config-notifier.js', () => ({ notifyInvalidModel: vi.fn() }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: { vector_backend: 'qdrant' } }, saveSettingsDebounced: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: { vector_backend: 'qdrant' } }, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/features/vector-backend/index.js', () => ({ getBackend: (...args) => host.getBackend(...args) }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ similharityStanding: () => host.standing, PLUGIN_UPDATE_INSTRUCTIONS: 'Update Similharity.' }));
 vi.mock('../src/features/lorebase/lorebase-connection.js', () => ({
@@ -175,15 +175,15 @@ describe('writing keys', () => {
             return answerWith(['harbor']);
         });
         const entries = Array.from({ length: 12 }, (_, uid) => entry(uid, `Pier ${uid}`));
-        extension_settings.vectfox.lorebase_key_calls_at_once = 2;
+        extension_settings.vecttauri.lorebase_key_calls_at_once = 2;
         await keysModule.writeKeys(BOOK, entries, QDRANT);
         expect(most).toBe(2);
 
         most = 0;
-        extension_settings.vectfox.lorebase_key_calls_at_once = 40;
+        extension_settings.vecttauri.lorebase_key_calls_at_once = 40;
         await keysModule.writeKeys('Desert Atlas', entries, QDRANT);
         expect(most).toBe(8);
-        delete extension_settings.vectfox.lorebase_key_calls_at_once;
+        delete extension_settings.vecttauri.lorebase_key_calls_at_once;
     });
 
     it('tells its listeners when an entry starts being written and when it is done', async () => {

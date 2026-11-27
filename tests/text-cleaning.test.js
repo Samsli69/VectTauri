@@ -33,7 +33,7 @@ import { dirname, join } from 'node:path';
 // script.js), identifiers.js (utils.js) and log.js (extensions.js). Mock each host module so the
 // module graph loads under node; script.js is empty because text-cleaning.js calls nothing from it.
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
 }));
 vi.mock('../../../../../script.js', () => ({}));
 vi.mock('../../../../utils.js', () => ({

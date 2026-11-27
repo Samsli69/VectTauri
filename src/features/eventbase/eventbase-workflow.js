@@ -34,6 +34,7 @@ import { isInvalidModelConfigError, notifyInvalidModel, notifyMemoryNotInjected 
 import { log } from '../../sillytavern/log.js';
 import { announceRunEnded } from './eventbase-announcements.js';
 
+
 // The wait before each extra pass over the windows that failed in a run, one entry
 // per pass. A window therefore gets three sends in the run where it first fails.
 const WINDOW_RESEND_BACKOFF_MS = [5000, 10000];
@@ -484,6 +485,11 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     const endRun = async () => {
         const eventIdsWithMovedLinks = await windowReplacement.moveLinksOffReplacedEvents();
         announceRunEnded({ collectionId, eventsAdded: insertedEventIds.length, windowsProcessed });
+        if (settings.story_state_enabled === true) {
+            void import('../vecttauri/index.js')
+                .then(module => module.onExtractionRun({ uuid: chatUUID, messages, boundary: commitBoundary, windowsProcessed, settings }))
+                .catch(error => log.warn('VectTauri Story State update failed:', error));
+        }
         return eventIdsWithMovedLinks;
     };
     /** A run that fails ends as one stopped does (endRun); returns the error to throw. */

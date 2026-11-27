@@ -28,6 +28,6 @@ import { extension_settings } from '../sillytavern/settings.js';
  * @returns {boolean} true when VectFox's automatic runtime work is enabled
  */
 export function isVectFoxEnabled(settings) {
-    const store = settings || extension_settings?.vectfox;
+    const store = settings || extension_settings?.vecttauri;
     return store?.enabled !== false;
 }

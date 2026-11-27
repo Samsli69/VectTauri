@@ -21,7 +21,7 @@ const OTHER_CHAT_KEY = `qdrant:vf_eventbase_qdrant_rabbit_kagami_${OTHER_CHAT_UU
 const SAME_CHAT_OTHER_BACKEND_KEY = `vectra:vf_eventbase_standard_rabbit_kagami_${CHAT_UUID}`;
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
     getContext: vi.fn(() => ({ name1: 'Rabbit', name2: 'Kagami', chat: [] })),
 }));
 vi.mock('../../../../../script.js', () => ({
@@ -106,7 +106,7 @@ function seedOldPointer(registryKey) {
 function pointerState(registryKey) {
     return {
         tip: getVectorizationTip(registryKey),
-        savedTip: extension_settings.vectfox.collections[registryKey]?.eventbaseProgress?.vectorizationTip,
+        savedTip: extension_settings.vecttauri.collections[registryKey]?.eventbaseProgress?.vectorizationTip,
         isWindowRemembered: isWindowAlreadyExtracted(OLD_WINDOW, registryKey),
     };
 }
@@ -117,7 +117,7 @@ const OLD_POINTER = { tip: 224, savedTip: 224, isWindowRemembered: true };
 describe('importing a collection resets its pointer', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        extension_settings.vectfox = { collections: {}, vectfox_collection_registry: [] };
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
         setDeletedOrImportedCollectionCleanup(clearCachesForDeletedOrImportedCollection);
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
@@ -184,7 +184,7 @@ describe('an export carries the pointer, and its import carries on from it', () 
 
     beforeEach(async () => {
         vi.clearAllMocks();
-        extension_settings.vectfox = { collections: { [IMPORTED_KEY]: { eventbaseProgress: structuredClone(POINTER) } }, vectfox_collection_registry: [IMPORTED_KEY] };
+        extension_settings.vecttauri = { collections: { [IMPORTED_KEY]: { eventbaseProgress: structuredClone(POINTER) } }, vecttauri_collection_registry: [IMPORTED_KEY] };
         setDeletedOrImportedCollectionCleanup(clearCachesForDeletedOrImportedCollection);
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
@@ -202,9 +202,9 @@ describe('an export carries the pointer, and its import carries on from it', () 
     });
 
     it('writes every window read, the record\'s and those the exported events show, and no trim mark', async () => {
-        extension_settings.vectfox = {
+        extension_settings.vecttauri = {
             collections: { [IMPORTED_KEY]: { eventbaseProgress: { ...structuredClone(POINTER), isTrimmed: true } } },
-            vectfox_collection_registry: [IMPORTED_KEY],
+            vecttauri_collection_registry: [IMPORTED_KEY],
         };
         fetch.mockImplementation(async () => ({
             ok: true,
@@ -259,7 +259,7 @@ describe('an export carries the pointer, and its import carries on from it', () 
 
 describe('deleting a collection', () => {
     it('forgets its pointer, in its record and in memory', async () => {
-        extension_settings.vectfox = { collections: {}, vectfox_collection_registry: [] };
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
         setDeletedOrImportedCollectionCleanup(clearCachesForDeletedOrImportedCollection);
         purgeVectorIndex.mockResolvedValue(true);
         seedOldPointer(IMPORTED_KEY);
@@ -281,7 +281,7 @@ describe('importing a collection keeps its name', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        extension_settings.vectfox = { collections: {}, vectfox_collection_registry: [] };
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
     });
@@ -307,7 +307,7 @@ describe('importing a collection keeps its name', () => {
 describe("an import's point IDs", () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        extension_settings.vectfox = { collections: {}, vectfox_collection_registry: [] };
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
     });

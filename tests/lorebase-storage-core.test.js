@@ -123,17 +123,17 @@ describe("the Database Browser's rows", () => {
         const rows = rowsOf({
             keys: [{ book: 'Harbor Atlas', entryCount: 313 }, { book: 'Old Pier', entryCount: 2 }, { book: 'Desert Atlas', entryCount: 21 }],
             vectors: [
-                tenant('Old Pier', 'vectfox_main', 50), tenant('Harbor Atlas', 'vf_lorebase_rabbit', 504), tenant('Desert Atlas', 'vectfox_main', 9),
-                tenant('Harbor Atlas', 'vectfox_main', 7), tenant('Old Pier', 'vf_lorebase_rabbit', 4),
+                tenant('Old Pier', 'vecttauri_main', 50), tenant('Harbor Atlas', 'vf_lorebase_rabbit', 504), tenant('Desert Atlas', 'vecttauri_main', 9),
+                tenant('Harbor Atlas', 'vecttauri_main', 7), tenant('Old Pier', 'vf_lorebase_rabbit', 4),
             ],
         });
         expect(shapeOf(rows)).toEqual([
             ['keys', 'Desert Atlas', 21, false], ['vectors', 'Desert Atlas', 'vf_lorebase_rabbit:0', false],
             ['keys', 'Harbor Atlas', 313, false], ['vectors', 'Harbor Atlas', 'vf_lorebase_rabbit:504', false],
             ['keys', 'Wren Journal', 0, false], ['vectors', 'Wren Journal', 'vf_lorebase_rabbit:0', false],
-            ['vectors', 'Desert Atlas', 'vectfox_main:9', true],
-            ['vectors', 'Harbor Atlas', 'vectfox_main:7', true],
-            ['keys', 'Old Pier', 2, true], ['vectors', 'Old Pier', 'vf_lorebase_rabbit:4', true], ['vectors', 'Old Pier', 'vectfox_main:50', true],
+            ['vectors', 'Desert Atlas', 'vecttauri_main:9', true],
+            ['vectors', 'Harbor Atlas', 'vecttauri_main:7', true],
+            ['keys', 'Old Pier', 2, true], ['vectors', 'Old Pier', 'vf_lorebase_rabbit:4', true], ['vectors', 'Old Pier', 'vecttauri_main:50', true],
         ]);
         expect(rows.filter(row => row.kind === KEYS).map(row => [row.book, row.hasRecord, row.selectedCount, row.selectionCount, row.isInSillyTavern])).toEqual([
             ['Desert Atlas', false, 0, 0, true], ['Harbor Atlas', true, 12, 2, true], ['Wren Journal', true, 0, 1, true], ['Old Pier', false, 0, 0, false],
@@ -163,11 +163,11 @@ describe("the Database Browser's rows", () => {
 
     it('gives a book with no row the row an import would write to, at 0, as the list draws it', () => {
         const book = { book: 'Lantern Atlas', hasRecord: false, selectedCount: 0, selectionCount: 0 };
-        expect(emptyRowOf(KEYS, book, 'vectfox_main')).toEqual({
+        expect(emptyRowOf(KEYS, book, 'vecttauri_main')).toEqual({
             key: 'keys|Lantern Atlas', kind: KEYS, ...book, isInSillyTavern: true, isLeftover: false, entryCount: 0,
         });
-        expect(emptyRowOf(VECTORS, book, 'vectfox_main')).toEqual({
-            key: 'vectors|vectfox_main|Lantern Atlas', kind: VECTORS, ...book, isInSillyTavern: true, isLeftover: false, collection: 'vectfox_main',
+        expect(emptyRowOf(VECTORS, book, 'vecttauri_main')).toEqual({
+            key: 'vectors|vecttauri_main|Lantern Atlas', kind: VECTORS, ...book, isInSillyTavern: true, isLeftover: false, collection: 'vecttauri_main',
             tenant: null, isHere: true, pointCount: 0, embeddingSource: '', embeddingModel: '',
         });
     });

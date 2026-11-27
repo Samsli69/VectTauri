@@ -238,7 +238,7 @@ test.beforeAll(async ({ browser }) => {
         // ─── chat_lock_index orphan sweep ────────────────────────────────
         //
         // The registry pass above catches collections still in
-        // `vf.vectfox_collection_registry`. The per-chat reverse map
+        // `vf.vecttauri_collection_registry`. The per-chat reverse map
         // `vf.chat_lock_index[chatId] = [registryKey, …]` is kept separately:
         // a test collection locked to a chat (setCollectionLock) can leave
         // its entry there after its registry entry is gone.

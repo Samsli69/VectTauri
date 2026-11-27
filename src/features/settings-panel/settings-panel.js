@@ -47,6 +47,7 @@ import { worldInfoPageMarkup } from './worldinfo-page-markup.js';
 import { bindNumberSetting } from './number-setting.js';
 import { wireConnectionRows } from './connection-rows.js';
 import { wireActionPage } from './action-page.js';
+
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import {
     CJK_TOKENIZER_MODES,
@@ -104,8 +105,8 @@ function panelMarkup() {
  */
 export function mountSettingsPanel(containerId, settings, callbacks) {
     // Ensure extension_settings.vectfox exists before any UI event handlers fire
-    if (!extension_settings.vectfox) {
-        extension_settings.vectfox = {};
+    if (!extension_settings.vecttauri) {
+        extension_settings.vecttauri = {};
     }
 
     $(`#${containerId}`).append(drawerLauncherMarkup(panelMarkup()));
@@ -125,7 +126,7 @@ export function mountSettingsPanel(containerId, settings, callbacks) {
 function panelTabsWithHooks() {
     const hooks = {
         action: { onOpen: refreshHealthPill },
-        autosync: { onOpen: () => refreshAutoSyncCheckbox(extension_settings.vectfox) },
+        autosync: { onOpen: () => refreshAutoSyncCheckbox(extension_settings.vecttauri) },
         worldinfo: {
             onOpen: () => {
                 refreshLoreBaseBooks();
@@ -136,7 +137,7 @@ function panelTabsWithHooks() {
         },
         storyarc: {
             onOpen: () => {
-                refreshStoryLinkStatus(extension_settings.vectfox);
+                refreshStoryLinkStatus(extension_settings.vecttauri);
                 return showStoryArcPage();
             },
             onClose: hideStoryArcPage,
@@ -366,7 +367,7 @@ function bindSettingsEvents(settings, callbacks) {
     const _disableSummarizerInjectionBecauseAutoSyncIsOff = (reason) => {
         if (!settings.summarizer_injection_enabled) return;
         settings.summarizer_injection_enabled = false;
-        Object.assign(extension_settings.vectfox, settings);
+        Object.assign(extension_settings.vecttauri, settings);
         saveSettingsDebounced();
         $('#VectFox_summarizer_injection_enabled').prop('checked', false);
         _applySummarizerLock();
@@ -551,7 +552,7 @@ function bindSettingsEvents(settings, callbacks) {
             // Bind 'input' too — 'change' alone only fires on blur, so clicking Vectorize
             // immediately after typing would skip the save.
             settings.chat_model = String($(this).val()).trim();
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -562,7 +563,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.should_send_temperature !== false)
         .on('change', function() {
             settings.should_send_temperature = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -570,7 +571,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.should_use_max_completion_tokens === true)
         .on('change', function() {
             settings.should_use_max_completion_tokens = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -578,7 +579,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.should_disable_thinking !== false)
         .on('change', function() {
             settings.should_disable_thinking = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -699,7 +700,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.chat_vllm_url || '')
         .on('change', function() {
             settings.chat_vllm_url = String($(this).val()).trim();
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -750,7 +751,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', !!settings.agentic_retrieval_enabled)
         .on('change', function() {
             settings.agentic_retrieval_enabled = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -758,7 +759,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', !!settings.story_arc_mode_enabled)
         .on('change', function() {
             settings.story_arc_mode_enabled = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -766,7 +767,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.story_arc_link_model)
         .on('input change', function() {
             settings.story_arc_link_model = String($(this).val()).trim();
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -778,7 +779,7 @@ function bindSettingsEvents(settings, callbacks) {
         .on('change', function() {
             if (!settings.debug_domain) settings.debug_domain = {};
             settings.debug_domain.story_arc = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -803,7 +804,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.own_request_mark_enabled === true)
         .on('change', function() {
             settings.own_request_mark_enabled = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -811,7 +812,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.agent_model || '')
         .on('input change', function() {
             settings.agent_model = String($(this).val()).trim();
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -833,7 +834,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.agent_vllm_url || '')
         .on('change', function() {
             settings.agent_vllm_url = String($(this).val()).trim();
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -868,7 +869,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(resolveAgenticPlannerTimeoutMs(settings))
         .on('change input', function() {
             settings.agentic_retrieval_timeout_ms = resolveAgenticPlannerTimeoutMs({ agentic_retrieval_timeout_ms: $(this).val() });
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -876,7 +877,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(resolveAgenticQueryTimeoutMs(settings))
         .on('change input', function() {
             settings.agentic_retrieval_query_timeout_ms = resolveAgenticQueryTimeoutMs({ agentic_retrieval_query_timeout_ms: $(this).val() });
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -884,7 +885,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(resolveAgenticMaxTokens(settings))
         .on('change input', function() {
             settings.agentic_retrieval_max_tokens = resolveAgenticMaxTokens({ agentic_retrieval_max_tokens: $(this).val() });
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -935,7 +936,7 @@ function bindSettingsEvents(settings, callbacks) {
         // Sync UI controls
         $('#VectFox_keyword_scoring_method').val(settings.keyword_scoring_method || 'hybrid');
         $('#VectFox_hybrid_fusion_method').val(settings.hybrid_fusion_method || 'rrf');
-        Object.assign(extension_settings.vectfox, settings);
+        Object.assign(extension_settings.vecttauri, settings);
         saveSettingsDebounced();
     }
 
@@ -974,7 +975,7 @@ function bindSettingsEvents(settings, callbacks) {
             settings.vector_backend = 'standard';
             $('#VectFox_vector_backend').val('standard');
             $('#VectFox_qdrant_settings').hide();
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             toastr.warning(
                 'Qdrant requires the Similharity server plugin, which is not installed. Switched back to Standard (ST Vectra). Install the plugin to use Qdrant.',
@@ -1038,7 +1039,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.qdrant_use_cloud || false)
         .on('change', async function() {
             settings.qdrant_use_cloud = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
 
             applyQdrantModeVisibility(settings.qdrant_use_cloud);
@@ -1068,7 +1069,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.qdrant_host || '127.0.0.1')
         .on('input', function() {
             settings.qdrant_host = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1077,7 +1078,7 @@ function bindSettingsEvents(settings, callbacks) {
         .on('input', function() {
             const value = parseInt($(this).val());
             settings.qdrant_port = isNaN(value) ? 6333 : value;
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1085,7 +1086,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.qdrant_url || '')
         .on('input', function() {
             settings.qdrant_url = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1115,7 +1116,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.qdrant_multitenancy || false)
         .on('change', function() {
             settings.qdrant_multitenancy = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1158,7 +1159,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.keyword_scoring_method || 'hybrid')
         .on('change', function() {
             settings.keyword_scoring_method = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             log.lifecycle(`VectFox: Keyword scoring method changed to ${settings.keyword_scoring_method}`);
             updateNativeHybridUI();
@@ -1169,7 +1170,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.hybrid_keyword_level || 'balance')
         .on('change', function() {
             settings.hybrid_keyword_level = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             log.lifecycle(`VectFox: Hybrid keyword level changed to ${settings.hybrid_keyword_level}`);
         });
@@ -1185,7 +1186,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.bm25_use_corpus_idf === true)
         .on('change', function() {
             settings.bm25_use_corpus_idf = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1196,7 +1197,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.hybrid_fusion_method || 'rrf')
         .on('change', function() {
             settings.hybrid_fusion_method = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             // Show weights only for weighted method, RRF settings for RRF
             const isWeighted = settings.hybrid_fusion_method === 'weighted';
@@ -1233,8 +1234,8 @@ function bindSettingsEvents(settings, callbacks) {
         _stampedWindowTurns = settings.eventbase_autosync_window_turns;
         try {
             const { collectionInUse, stampAutoSyncMarker } = await import('../eventbase/index.js');
-            const { collection } = collectionInUse(extension_settings.vectfox);
-            if (collection) await stampAutoSyncMarker(collection.registryKey, extension_settings.vectfox);
+            const { collection } = collectionInUse(extension_settings.vecttauri);
+            if (collection) await stampAutoSyncMarker(collection.registryKey, extension_settings.vecttauri);
         } catch (err) {
             log.warn('[VectFox] Failed to re-stamp marker on auto-sync window change:', err?.message || err);
         }
@@ -1248,7 +1249,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.summarizer_injection_full_detail !== false)
         .on('change', function() {
             settings.summarizer_injection_full_detail = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1302,7 +1303,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', !!settings.eventbase_ghost_enabled)
         .on('change', function() {
             settings.eventbase_ghost_enabled = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             _applyGhostAvailability();
         });
@@ -1329,7 +1330,7 @@ function bindSettingsEvents(settings, callbacks) {
         .on('change', function() {
             const enabling = $(this).prop('checked');
             settings.summarizer_injection_enabled = enabling;
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             _applySummarizerLock();
 
@@ -1382,7 +1383,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.eventbase_autosync_popup !== false)
         .on('change', function() {
             settings.eventbase_autosync_popup = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1391,7 +1392,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.autosync_show_progress_modal === true)
         .on('change', function() {
             settings.autosync_show_progress_modal = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1401,7 +1402,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(resolveRetrievalTimeoutMs(settings))
         .on('change input', function() {
             settings.retrieval_timeout_ms = resolveRetrievalTimeoutMs({ retrieval_timeout_ms: $(this).val() });
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1410,7 +1411,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.retrieval_popup_on_start || false)
         .on('change', function() {
             settings.retrieval_popup_on_start = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1418,7 +1419,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.retrieval_popup_on_result || false)
         .on('change', function() {
             settings.retrieval_popup_on_result = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1440,7 +1441,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.lorebase_model)
         .on('input change', function() {
             settings.lorebase_model = String($(this).val()).trim();
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1449,7 +1450,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(loreBaseAccuracyOf(settings.lorebase_accuracy))
         .on('change', function() {
             settings.lorebase_accuracy = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
     // Fast and Cheap [Jev]'s Lore budget: the most tokens Jev's picks send a reply, read by each reply as it starts.
@@ -1466,7 +1467,7 @@ function bindSettingsEvents(settings, callbacks) {
             const mode = String($(this).val());
             settings.cjk_tokenizer_mode = mode;
             setCjkTokenizerMode(mode);
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
 
             if (mode === CJK_TOKENIZER_MODES.jieba) {
@@ -1489,11 +1490,11 @@ function bindSettingsEvents(settings, callbacks) {
 
     // Chat auto-sync UI also follows the same events: collection list changes
     // (e.g. chat just got vectorized) and chat-changed shift the state.
-    const _refreshAutoSync = () => refreshAutoSyncCheckbox(extension_settings.vectfox);
+    const _refreshAutoSync = () => refreshAutoSyncCheckbox(extension_settings.vecttauri);
     document.addEventListener('vectfox:collections-updated', _refreshAutoSync);
     // Links imported in the Database Browser change what this line reports.
     document.addEventListener('vectfox:collections-updated', () => {
-        if ($('#VectFox_story_arc_link_status').is(':visible')) refreshStoryLinkStatus(extension_settings.vectfox);
+        if ($('#VectFox_story_arc_link_status').is(':visible')) refreshStoryLinkStatus(extension_settings.vecttauri);
     });
 
     document.addEventListener('vectfox:eventbase-synced', () => {
@@ -1523,7 +1524,7 @@ function bindSettingsEvents(settings, callbacks) {
         .on('change', function() {
             const value = parseInt($(this).val());
             settings.position = value;
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             // Show/hide depth slider based on position
             $('#VectFox_injection_depth_row').toggle(value === 1);
@@ -1539,7 +1540,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.rag_context || '')
         .on('input', function() {
             settings.rag_context = $(this).val();
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1550,7 +1551,7 @@ function bindSettingsEvents(settings, callbacks) {
             const sanitized = $(this).val().replace(/[^a-zA-Z0-9_-]/g, '');
             $(this).val(sanitized);
             settings.rag_xml_tag = sanitized;
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1561,7 +1562,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.electronhub_model)
         .on('change', function() {
             settings.electronhub_model = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1570,7 +1571,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.embedding_ollama_url_override)
         .on('input', function() {
             settings.embedding_ollama_url_override = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             $('#VectFox_ollama_alt_endpoint_row').toggle(settings.embedding_ollama_url_override);
         });
@@ -1580,7 +1581,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.embedding_ollama_url)
         .on('input', function() {
             settings.embedding_ollama_url = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1592,7 +1593,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.embedding_vllm_url_override)
         .on('input', function() {
             settings.embedding_vllm_url_override = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             $('#VectFox_vllm_alt_endpoint_row').toggle(settings.embedding_vllm_url_override);
         });
@@ -1602,7 +1603,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.embedding_vllm_url)
         .on('input', function() {
             settings.embedding_vllm_url = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1611,7 +1612,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.embedding_ollama_model)
         .on('input', function() {
             settings.embedding_ollama_model = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1619,7 +1620,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.ollama_keep)
         .on('input', function() {
             settings.ollama_keep = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1631,7 +1632,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.eventbase_disable_pipeline ?? false)
         .on('change', function() {
             settings.eventbase_disable_pipeline = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1645,7 +1646,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', !!settings.vector_group_embedding_call)
         .on('change', function() {
             settings.vector_group_embedding_call = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1659,7 +1660,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', (Number(settings.vector_hedge_after_ms) || 0) > 0)
         .on('change', function() {
             settings.vector_hedge_after_ms = $(this).prop('checked') ? HEDGE_DEFAULT_THRESHOLD_MS : 0;
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1668,7 +1669,7 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', !!settings.eventbase_native_rerank)
         .on('change', function() {
             settings.eventbase_native_rerank = $(this).prop('checked');
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1703,7 +1704,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.eventbase_injection_format || 'densetext')
         .on('change', function() {
             settings.eventbase_injection_format = String($(this).val() || 'densetext').toLowerCase();
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1716,7 +1717,7 @@ function bindSettingsEvents(settings, callbacks) {
                 if (!isNaN(v) && v >= 0) {
                     settings[`eventbase_${k}`] = v;
                     _normalizeRerankWeights();
-                    Object.assign(extension_settings.vectfox, settings);
+                    Object.assign(extension_settings.vecttauri, settings);
                     saveSettingsDebounced();
                 }
             });
@@ -1742,6 +1743,10 @@ function bindSettingsEvents(settings, callbacks) {
     };
     _refreshCosineWeightAvailability();
 
+    $('#VectFox_last_retrieval').on('click', async () => {
+        const { openRetrievalInspector } = await import('../vecttauri/index.js');
+        await openRetrievalInspector();
+    });
     $('#VectFox_eventbase_reset_weights').on('click', function() {
         settings.eventbase_rerank_w_cosine    = 0.55;
         settings.eventbase_rerank_w_importance = 0.20;
@@ -1750,7 +1755,7 @@ function bindSettingsEvents(settings, callbacks) {
         ['rerank_w_cosine', 'rerank_w_importance', 'rerank_w_persist', 'rerank_w_recency'].forEach(k => {
             $(`#VectFox_eventbase_${k}`).val(settings[`eventbase_${k}`]);
         });
-        Object.assign(extension_settings.vectfox, settings);
+        Object.assign(extension_settings.vecttauri, settings);
         saveSettingsDebounced();
         log.lifecycle('VectFox: re-rank weights reset to their defaults.');
     });
@@ -1769,7 +1774,7 @@ function bindSettingsEvents(settings, callbacks) {
 
     $('#VectFox_eventbase_custom_prompt').on('input', function() {
         settings.eventbase_custom_prompt = $(this).val();
-        Object.assign(extension_settings.vectfox, settings);
+        Object.assign(extension_settings.vecttauri, settings);
         saveSettingsDebounced();
     });
 
@@ -1779,7 +1784,7 @@ function bindSettingsEvents(settings, callbacks) {
         const mode = settings.cjk_tokenizer_mode || 'intl';
         settings.eventbase_custom_prompt = '';
         $('#VectFox_eventbase_custom_prompt').val(getEventBaseExtractionPrompt(mode));
-        Object.assign(extension_settings.vectfox, settings);
+        Object.assign(extension_settings.vecttauri, settings);
         saveSettingsDebounced();
         log.lifecycle(`VectFox: extraction prompt reset to the ${mode} default.`);
     });
@@ -1802,7 +1807,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.openai_model)
         .on('change', function() {
             settings.openai_model = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1811,7 +1816,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.cohere_model)
         .on('change', function() {
             settings.cohere_model = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1820,7 +1825,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.togetherai_model)
         .on('change', function() {
             settings.togetherai_model = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1829,7 +1834,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.embedding_vllm_model)
         .on('input', function() {
             settings.embedding_vllm_model = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1854,7 +1859,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.google_model)
         .on('change', function() {
             settings.google_model = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1863,7 +1868,7 @@ function bindSettingsEvents(settings, callbacks) {
         .val(settings.embedding_openrouter_model)
         .on('input', function() {
             settings.embedding_openrouter_model = String($(this).val());
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1986,7 +1991,7 @@ function bindSettingsEvents(settings, callbacks) {
         .on('input', function() {
             const value = parseInt($(this).val());
             settings.rate_limit_calls = isNaN(value) ? 0 : value;
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -1995,7 +2000,7 @@ function bindSettingsEvents(settings, callbacks) {
         .on('input', function() {
             const value = parseInt($(this).val());
             settings.rate_limit_interval = isNaN(value) ? 60 : value;
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -2006,7 +2011,7 @@ function bindSettingsEvents(settings, callbacks) {
         .on('input', function() {
             const value = parseInt($(this).val());
             settings.generation_rate_limit_calls = isNaN(value) ? 0 : value;
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 
@@ -2015,7 +2020,7 @@ function bindSettingsEvents(settings, callbacks) {
         .on('input', function() {
             const value = parseInt($(this).val());
             settings.generation_rate_limit_interval = isNaN(value) ? 60 : value;
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
 

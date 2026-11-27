@@ -155,7 +155,7 @@ async function runChecks() {
     try {
         // The runner and its checks load on the first run, so they stay out of startup.
         const { runDiagnostics } = await import('./diagnostics-runner.js');
-        runnerResults = await runDiagnostics(extension_settings.vectfox, includesProduction);
+        runnerResults = await runDiagnostics(extension_settings.vecttauri, includesProduction);
     } catch (error) {
         log.error('VectFox Diagnostics: the run failed:', error);
         toastr.error(`Diagnostics failed: ${error.message}`, 'VectFox');
@@ -209,7 +209,7 @@ async function copyReport() {
     const report = diagnosticsReportText({
         results,
         filter,
-        settingLines: reportSettingLines(extension_settings.vectfox),
+        settingLines: reportSettingLines(extension_settings.vecttauri),
         generatedAt: new Date(results.timestamp).toLocaleString(),
     });
     try {

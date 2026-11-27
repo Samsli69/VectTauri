@@ -10,7 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
     getContext: vi.fn(() => ({ name1: 'Wren', name2: 'Keeper', chat: [] })),
 }));
 vi.mock('../../../../../script.js', () => ({
@@ -74,7 +74,7 @@ function listingHolds(points) {
 
 beforeEach(() => {
     vi.clearAllMocks();
-    extension_settings.vectfox = { collections: {} };
+    extension_settings.vecttauri = { collections: {} };
 });
 
 describe('a window the events show', () => {

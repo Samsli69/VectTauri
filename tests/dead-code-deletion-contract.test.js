@@ -462,8 +462,8 @@ describe('Dead code is removed (cleanup contract)', () => {
             expect(readRel(replyStep)).toMatch(/export\s+async\s+function\s+runEventBaseReplyStep\b/);
             expect(readRel('src/index.js')).toMatch(/\brunEventBaseReplyStep\(chat, settings, type\)/);
             // SillyTavern calls the interceptor by the global the manifest names.
-            expect(JSON.parse(readRel('manifest.json')).generate_interceptor).toBe('vectfox_rearrangeChat');
-            expect(readRel('src/index.js')).toMatch(/window\[['"]vectfox_rearrangeChat['"]\]\s*=/);
+            expect(JSON.parse(readRel('manifest.json')).generate_interceptor).toBe('vecttauri_rearrangeChat');
+            expect(readRel('src/index.js')).toMatch(/window\[['"]vecttauri_rearrangeChat['"]\]\s*=/);
             const offenders = grepSourcesWithLines(/\brearrangeChat\b/);
             expect(offenders, offenders.join('\n')).toEqual([]);
         });

@@ -13,10 +13,13 @@
  * It returns a synthetic Response-like object so consumers need zero changes.
  */
 
-import { getRequestHeaders } from '../../../../../script.js';
-import { log } from '../core/log.js';
-import { applyKeywordBoosts, getOverfetchAmount } from '../core/keyword-boost.js';
+import { getRequestHeaders } from '../../sillytavern/requests.js';
+import { log } from '../../sillytavern/log.js';
+import { applyKeywordBoosts, getOverfetchAmount } from '../../../core/keyword-boost.js';
+import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
 import { getBuiltinQdrantCollections, handleBuiltinQdrant } from './builtin-qdrant.js';
+import { extension_settings } from '../../../../../../extensions.js';
+import { createOpenAiCompatibleEmbeddings } from '../../../core/embeddings-openai.js';
 import {
     storeSetJson,
     storeGetJson,
@@ -29,7 +32,8 @@ import {
     globalListKeys,
 } from './builtin-store.js';
 
-export const BUILTIN_PLUGIN_VERSION = '1.0.0-builtin';
+// HTTP contract level implemented by this shim, not the Node plugin's package version.
+export const BUILTIN_PLUGIN_VERSION = '3.4.20';
 
 const CHUNK_NS_PREFIX = 'chunkmeta::';
 const REGISTRY_NS = '__vecttauri_registry';
@@ -134,9 +138,9 @@ async function nativeVector(endpoint, body) {
         headers: getRequestHeaders(),
         body: JSON.stringify(body ?? {}),
     });
-    const raw = await response.text().catch(() => '');
+    const raw = await readResponseBody(response);
     if (!response.ok) {
-        const errBody = raw.slice(0, 200) || '(no body)';
+        const errBody = redactKeyMaterial(raw).slice(0, 200) || '(no body)';
         throw new Error(`/api/vector/${endpoint} failed: ${response.status} ${errBody}`);
     }
     // TT answers SUCCESSFUL insert/delete/purge with an EMPTY body
@@ -289,7 +293,7 @@ function cosine(a, b) {
  *  3. Merge + rank — boosted scores re-sorted before the topK cut.
  */
 async function handleQuery(body) {
-    const { topK = 10, threshold = 0, queryVector, searchText, source, model } = body ?? {};
+    const { topK = 10, threshold = 0, queryVector, searchText } = body ?? {};
     const collectionId = bareCollectionId(body?.collectionId);
     if (!collectionId) return fail(400, 'chunks/query: collectionId is required');
 
@@ -592,6 +596,64 @@ async function handleGetEmbedding() {
     return fail(501, 'get-embedding is not available in builtin mode; pass queryVector instead');
 }
 
+/**
+ * POST /chunks/changes for a non-Qdrant backend. Change numbers are a Qdrant-only
+ * feature of the plugin; answer with its supported:false shape rather than an error.
+ */
+async function handleChangesUnsupported(body) {
+    const collectionId = body?.collectionId;
+    if (!collectionId) return fail(400, 'chunks/changes: collectionId is required');
+    return ok({
+        success: true,
+        supported: false,
+        collectionId,
+        reason: `Change numbers are kept on Qdrant only, and this collection is on ${body?.backend || 'vectra'}.`,
+    });
+}
+
+/**
+ * POST /batch-embeddings. Custom and Electron Hub embed in the WebView through
+ * core/embeddings-openai.js; other sources need the plugin's host-side bridge.
+ */
+async function handleBatchEmbeddings(body) {
+    const { texts, source } = body ?? {};
+    if (!Array.isArray(texts) || texts.length === 0 || !source) {
+        return fail(400, 'batch-embeddings: texts[] and source are required');
+    }
+    if (!CLIENT_SIDE_SOURCES.includes(source)) {
+        return fail(501, `batch-embeddings: source "${source}" needs the plugin's host-side embedding bridge; pass pre-computed vectors in builtin mode`);
+    }
+    try {
+        const strings = texts.map(text => String(text));
+        const byText = await createOpenAiCompatibleEmbeddings(strings, extension_settings?.vecttauri ?? {});
+        const embeddings = strings.map(text => byText[text]);
+        if (embeddings.some(vector => !Array.isArray(vector) || vector.length === 0)) {
+            return fail(502, `batch-embeddings: ${source} returned an incomplete batch`);
+        }
+        return ok({ success: true, embeddings });
+    } catch (e) {
+        return fail(502, `batch-embeddings: ${e?.message || e}`);
+    }
+}
+
+/** GET /sources — the embedding providers the built-in shim can serve. */
+async function handleSources() {
+    return ok({
+        success: true,
+        sources: ['transformers', 'ollama', 'vllm', 'openrouter', 'electronhub', 'custom'],
+    });
+}
+
+/** POST /backend/init/vectra — Vectra is always ready in builtin mode. */
+async function handleInitVectra() {
+    return ok({ success: true, backend: 'vectra', message: 'Vectra initialized' });
+}
+
+/** POST /lorebase/decisions — needs the plugin's host-side model credential bridge. */
+async function handleLorebaseDecisions() {
+    return fail(501, 'lorebase/decisions needs the plugin host-side credential bridge and is not available in builtin mode');
+}
+
 // ---------------------------------------------------------------------------
 // Per-chunk routes: GET /chunks/:hash, PATCH /chunks/:hash/text, PATCH /chunks/:hash/metadata
 // ---------------------------------------------------------------------------
@@ -696,7 +758,7 @@ async function handlePatchText(hash, body) {
         // Loaded lazily: the host's own hash must match what the extension computes for
         // new chunks, and a static import would pull SillyTavern's utils into every
         // module that merely loads this shim.
-        const { getStringHash } = await import('../../../../utils.js');
+        const { getStringHash } = await import('../../../../../../utils.js');
         const newHash = getStringHash(text);
         if (String(newHash) === String(oldHash)) {
             return ok({ success: true, backend: 'vectra', oldHash, newHash, text });
@@ -742,6 +804,10 @@ const POST_ROUTES = [
     { match: p => p === '/api/plugins/similharity/chunks/ensure-eventbase-indexes', handler: handleEnsureIndexes },
     { match: p => p === '/api/plugins/similharity/purge-all', handler: handlePurgeAll },
     { match: p => p === '/api/plugins/similharity/get-embedding', handler: handleGetEmbedding },
+    { match: p => p === '/api/plugins/similharity/chunks/changes', handler: handleChangesUnsupported },
+    { match: p => p === '/api/plugins/similharity/batch-embeddings', handler: handleBatchEmbeddings },
+    { match: p => p === '/api/plugins/similharity/backend/init/vectra', handler: handleInitVectra },
+    { match: p => p === '/api/plugins/similharity/lorebase/decisions', handler: handleLorebaseDecisions },
 ];
 
 /**
@@ -758,6 +824,15 @@ export function isBuiltinRoute(path) {
     if (path === '/api/plugins/similharity/qdrant/key-status') return true;
     if (path === '/api/plugins/similharity/chunks/hybrid-query') return true;
     if (path === '/api/plugins/similharity/chunks/hybrid-query-rerank') return true;
+    if (path === '/api/plugins/similharity/sources') return true;
+    if (path === '/api/plugins/similharity/backend/init/vectra') return true;
+    if (path === '/api/plugins/similharity/chunks/changes') return true;
+    if (path === '/api/plugins/similharity/batch-embeddings') return true;
+    if (path === '/api/plugins/similharity/lorebase/books') return true;
+    if (path === '/api/plugins/similharity/lorebase/keys/read') return true;
+    if (path === '/api/plugins/similharity/lorebase/keys/write') return true;
+    if (path === '/api/plugins/similharity/lorebase/keys/delete') return true;
+    if (path === '/api/plugins/similharity/lorebase/decisions') return true;
     if (CHUNK_ROUTE_RE.test(path)) return true;
     return POST_ROUTES.some(r => r.match(path));
 }
@@ -778,6 +853,7 @@ export async function builtinFetch(path, init) {
             status: 'ok',
             plugin: 'similharity-builtin',
             version: BUILTIN_PLUGIN_VERSION,
+            backends: ['vectra', 'qdrant'],
             features: ['builtin-metadata', 'native-vector', 'collection-browser', 'chunk-edit'],
         });
     }
@@ -785,6 +861,8 @@ export async function builtinFetch(path, init) {
     if (path === '/api/plugins/similharity/collections') {
         return handleCollections();
     }
+
+    if (path === '/api/plugins/similharity/sources') return handleSources();
 
     const chunkRoute = CHUNK_ROUTE_RE.exec(path);
     if (chunkRoute) {

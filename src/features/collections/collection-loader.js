@@ -86,10 +86,10 @@ export function getCollectionFilterReason(collectionId) {
  * @returns {string[]} Array of collection IDs
  */
 export function getCollectionRegistry() {
-    if (!extension_settings.vectfox.vectfox_collection_registry) {
-        extension_settings.vectfox.vectfox_collection_registry = [];
+    if (!extension_settings.vecttauri.vecttauri_collection_registry) {
+        extension_settings.vecttauri.vecttauri_collection_registry = [];
     }
-    return extension_settings.vectfox.vectfox_collection_registry;
+    return extension_settings.vecttauri.vecttauri_collection_registry;
 }
 
 /**
@@ -354,7 +354,7 @@ export async function deleteCollection(collectionId, settings, registryKey = nul
  * Clears the entire registry (useful for debugging/reset)
  */
 export function clearCollectionRegistry() {
-    extension_settings.vectfox.vectfox_collection_registry = [];
+    extension_settings.vecttauri.vecttauri_collection_registry = [];
     log.lifecycle('VectFox: Cleared collection registry');
     saveSettingsDebounced(); // Persist to disk!
 }
@@ -365,7 +365,7 @@ export function clearCollectionRegistry() {
 export function cleanupCollectionRegistry() {
     const registry = getCollectionRegistry();
     const cleaned = [...new Set(registry.filter(id => id != null && id !== ''))];
-    extension_settings.vectfox.vectfox_collection_registry = cleaned;
+    extension_settings.vecttauri.vecttauri_collection_registry = cleaned;
     const removed = registry.length - cleaned.length;
     if (removed > 0) {
         log.lifecycle(`VectFox: Cleaned registry - removed ${removed} invalid/duplicate entries`);
@@ -407,7 +407,7 @@ export function cleanupTestCollections(isTestCollection) {
     const removed = registry.length - cleaned.length;
     let didMutate = false;
     if (removed > 0) {
-        extension_settings.vectfox.vectfox_collection_registry = cleaned;
+        extension_settings.vecttauri.vecttauri_collection_registry = cleaned;
         log.lifecycle(`VectFox: Cleaned ${removed} test collection entries from registry`);
         didMutate = true;
     }
@@ -417,7 +417,7 @@ export function cleanupTestCollections(isTestCollection) {
     // `vectra:vf_test_…`); isTestEntry reads either form.
     let indexOrphans = 0;
     let indexChatsScanned = 0;
-    const idx = extension_settings?.vectfox?.chat_lock_index;
+    const idx = extension_settings?.vecttauri?.chat_lock_index;
     if (idx && typeof idx === 'object') {
         for (const chatId of Object.keys(idx)) {
             const arr = idx[chatId];
@@ -990,7 +990,7 @@ export async function loadAllCollections(settings, autoDiscover = true) {
             // so the rest of the codebase only has to handle 'character' and 'chat'. The collection
             // stays inactive until the user locks it in Collection Settings (its lock switch, or Manage locks).
             if (storedMeta.scope === 'global') {
-                const collectionsMap = extension_settings?.vectfox?.collections || {};
+                const collectionsMap = extension_settings?.vecttauri?.collections || {};
                 const writeKey = collectionsMap[registryKey] ? registryKey : collectionId;
                 setCollectionMeta(writeKey, { scope: 'character' });
                 storedMeta.scope = 'character';

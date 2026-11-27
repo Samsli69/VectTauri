@@ -8,7 +8,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} }, saveSettingsDebounced: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn() } }));
 vi.mock('../src/sillytavern/world-info.js', () => ({ loadWorldInfo: vi.fn() }));
 
@@ -23,7 +23,7 @@ const {
 const BOOK = 'Harbor Lore';
 
 beforeEach(() => {
-    extension_settings.vectfox = {};
+    extension_settings.vecttauri = {};
     vi.mocked(saveSettingsDebounced).mockClear();
 });
 
@@ -79,7 +79,7 @@ describe('the book record', () => {
         }] });
         expect(selectionInUse(BOOK, { chatId: 'chat-1' })?.id).toBe(id);
         expect(selectionInUse(BOOK, { chatId: 'chat-2', characterAvatar: 'keeper-orrin.png' })).toBeNull();
-        expect(Object.keys(extension_settings.vectfox)).toEqual(['lorebase_books']);
+        expect(Object.keys(extension_settings.vecttauri)).toEqual(['lorebase_books']);
         expect(saveSettingsDebounced).toHaveBeenCalledTimes(4);
     });
 
@@ -88,7 +88,7 @@ describe('the book record', () => {
         expect(loreSelectionsOf('Another Book')).toEqual([]);
         expect(selectionInUse('Another Book', { chatId: 'chat-1' })).toBeNull();
         // Each reply reads the records of the books it loads, so a read writes nothing to the settings.
-        expect(extension_settings.vectfox).toEqual({});
+        expect(extension_settings.vecttauri).toEqual({});
 
         const id = firstOf(BOOK);
         setLoreSelectionLock(BOOK, id, { characterAvatar: 'keeper-orrin.png' }, true);
@@ -154,7 +154,7 @@ describe('the book record', () => {
     it('renames nothing before any book has a record', () => {
         renameLoreBookCharacter('keeper-orrin.png', 'keeper-orrin-the-elder.png');
         renameLoreBookChat('Harbor Night', 'Harbor Night, the storm');
-        expect(extension_settings.vectfox).toEqual({});
+        expect(extension_settings.vecttauri).toEqual({});
         expect(saveSettingsDebounced).not.toHaveBeenCalled();
     });
 
@@ -300,9 +300,9 @@ describe('Clean up locks on the lorebooks', () => {
     });
 
     it('reads no book record, or a broken one, as nothing to clean up', () => {
-        extension_settings.vectfox = { lorebase_books: { Broken: null, 'No Selections': {}, 'No Lists': { selections: [{ id: 'first', selectedEntries: ['1'] }] } } };
+        extension_settings.vecttauri = { lorebase_books: { Broken: null, 'No Selections': {}, 'No Lists': { selections: [{ id: 'first', selectedEntries: ['1'] }] } } };
         expect(cleanUpLoreBookLocks(targets, { shouldApply: true })).toEqual({ goneChatLockCount: 0, goneCharacterLockCount: 0 });
-        extension_settings.vectfox = {};
+        extension_settings.vecttauri = {};
         expect(cleanUpLoreBookLocks(targets, { shouldApply: true })).toEqual({ goneChatLockCount: 0, goneCharacterLockCount: 0 });
         expect(saveSettingsDebounced).not.toHaveBeenCalled();
     });

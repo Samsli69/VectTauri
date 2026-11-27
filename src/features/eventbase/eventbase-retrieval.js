@@ -23,6 +23,8 @@ import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { isInvalidModelConfigError } from '../../shared/model-config-notifier.js';
 import { log } from '../../sillytavern/log.js';
 
+import { buildRetrievalTrace, isInspectorEnabled, recordRetrievalTrace } from '../../../core/retrieval-trace.js';
+
 // ---------------------------------------------------------------------------
 // Default re-rank weights (tuned for long-form SillyTavern RP)
 // ---------------------------------------------------------------------------
@@ -771,7 +773,24 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
     const finalTopK = settings.eventbase_retrieval_top_k || 8;
     const finalEvents = contextDedupedEvents.slice(0, finalTopK);
 
-    log.lifecycle(`[EventBase] Final events after dedup + trim: ${finalEvents.length}`);
+
+    if (isInspectorEnabled(settings)) {
+        recordRetrievalTrace(globalThis.SillyTavern?.getContext?.()?.chatMetadata?.integrity ?? '', buildRetrievalTrace({
+            queryText: keywordQuery || searchText,
+            backend: settings.vector_backend,
+            rejected: rawCandidates.filter(event => !importanceFiltered.includes(event)),
+            scored,
+            deduped: dedupedEvents,
+            contextDeduped: contextDedupedEvents,
+            final: finalEvents,
+            components: new Map(scored.map(event => [event, {
+                cosine: event.vectorScore ?? event.score ?? null,
+                importance: event.importance ?? null,
+                persist: event.should_persist === true ? 1 : 0,
+                anchor: event._anchorBoost ?? null,
+            }])),
+        }));
+    }
     if (log.enabled('trace')) {
         finalEvents.forEach((e, i) => {
             log.trace(`  [${i}] type=${e.event_type} imp=${e.importance} score=${e._finalScore?.toFixed(3)} persist=${e.should_persist}`);

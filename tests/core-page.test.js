@@ -12,7 +12,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
-const host = vi.hoisted(() => ({ extensionSettings: { vectfox: {} }, saveSettingsDebounced: vi.fn() }));
+const host = vi.hoisted(() => ({ extensionSettings: { vecttauri: {} }, saveSettingsDebounced: vi.fn() }));
 
 vi.mock('../src/sillytavern/settings.js', () => ({
     extension_settings: host.extensionSettings,
@@ -117,7 +117,7 @@ describe('bindNumberSetting', () => {
         host.saveSettingsDebounced.mockReset();
         document.body.innerHTML = '<input type="number" id="a_box" min="1" max="20" step="1">';
         settings = { query: 4 };
-        host.extensionSettings.vectfox = settings;
+        host.extensionSettings.vecttauri = settings;
         bindNumberSetting(settings, { id: 'a_box', key: 'query', initial: settings.query, isInteger: true });
     });
 

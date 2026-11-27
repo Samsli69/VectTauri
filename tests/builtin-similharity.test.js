@@ -27,8 +27,9 @@ vi.mock('../../../../utils.js', () => ({
     getStringHash: (str) => String(str).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000003, 7),
 }));
 
-import { builtinFetch, isBuiltinRoute, BUILTIN_PLUGIN_VERSION } from '../utils/builtin-similharity.js';
-import { resetBuiltinStoreProbe } from '../utils/builtin-store.js';
+import { builtinFetch, isBuiltinRoute, BUILTIN_PLUGIN_VERSION } from '../src/features/vector-backend/builtin-similharity.js';
+import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
+import { extension_settings } from '../../../../extensions.js';
 
 const H = '/api/plugins/similharity';
 
@@ -64,6 +65,15 @@ describe('builtin shim routing', () => {
             `${H}/chunks/ensure-eventbase-indexes`,
             `${H}/purge-all`,
             `${H}/get-embedding`,
+            `${H}/chunks/changes`,
+            `${H}/lorebase/books`,
+            `${H}/lorebase/keys/read`,
+            `${H}/lorebase/keys/write`,
+            `${H}/lorebase/keys/delete`,
+            `${H}/lorebase/decisions`,
+            `${H}/batch-embeddings`,
+            `${H}/sources`,
+            `${H}/backend/init/vectra`,
         ];
         for (const p of paths) {
             expect(isBuiltinRoute(p)).toBe(true);
@@ -740,5 +750,86 @@ describe('builtin shim query score honesty', () => {
         const r = await (await post(`${H}/chunks/query`, { collectionId: COL, queryVector: [1, 0], topK: 5 })).json();
         expect(r.scoresSynthetic).toBe(false);
         expect(r.results.find(x => x.hash === 7).score).toBeCloseTo(1, 5);
+    });
+});
+
+describe('builtin shim alpha routes', () => {
+    it('answers supported:false for change requests on a standard backend', async () => {
+        const calls = [];
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = async (url, init) => { calls.push({ url, init }); return { ok: true, status: 200 }; };
+        try {
+            const response = await post(`${H}/chunks/changes`, { backend: 'vectra', collectionId: 'c' });
+            expect(response.ok).toBe(true);
+            expect(await response.json()).toMatchObject({
+                success: true, supported: false, collectionId: 'c', reason: expect.stringMatching(/Qdrant only/),
+            });
+            expect(calls).toEqual([]);
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
+    it('refuses LoreBase decisions clearly instead of touching a provider key', async () => {
+        const response = await post(`${H}/lorebase/decisions`, { state: {}, questions: [] });
+        expect(response.status).toBe(501);
+        expect((await response.json()).error).toMatch(/credential bridge.*not available in builtin mode/);
+    });
+
+    it('serves sources and Vectra initialization locally', async () => {
+        const sources = await builtinFetch(`${H}/sources`, { method: 'GET' });
+        expect(sources.ok).toBe(true);
+        expect((await sources.json()).sources).toEqual(expect.arrayContaining(['custom', 'electronhub', 'transformers']));
+
+        const init = await post(`${H}/backend/init/vectra`, {});
+        expect(init.ok).toBe(true);
+        expect(await init.json()).toMatchObject({ success: true, backend: 'vectra' });
+    });
+
+    it.each([
+        ['custom', 'embedding_custom_url', 'embedding_custom_model', 'embedding_custom_api_key', 'https://embed.example/v1'],
+        ['electronhub', 'embedding_electronhub_url', 'embedding_electronhub_model', 'embedding_electronhub_api_key', 'https://hub.example/v1'],
+    ])('embeds a %s batch through the WebView OpenAI-compatible provider', async (source, urlField, modelField, keyField, url) => {
+        const settings = extension_settings.vecttauri;
+        const fields = ['embedding_provider', urlField, modelField, keyField];
+        const saved = Object.fromEntries(fields.map(field => [field, settings[field]]));
+        Object.assign(settings, {
+            embedding_provider: source,
+            [urlField]: url,
+            [modelField]: 'text-embedding-test',
+            [keyField]: 'test-key',
+        });
+        const calls = [];
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = async (endpoint, init) => {
+            calls.push({ endpoint: String(endpoint), init });
+            const body = {
+                object: 'list',
+                // Providers may reorder; the client-side helper must restore input order.
+                data: [{ index: 1, embedding: [0, 1] }, { index: 0, embedding: [1, 0] }],
+            };
+            return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+        };
+        try {
+            const response = await post(`${H}/batch-embeddings`, { texts: ['a', 'b'], source, model: 'text-embedding-test' });
+            expect(response.ok).toBe(true);
+            expect((await response.json()).embeddings).toEqual([[1, 0], [0, 1]]);
+            expect(calls).toHaveLength(1);
+            expect(calls[0].endpoint).toBe(`${url}/embeddings`);
+            expect(JSON.parse(calls[0].init.body)).toMatchObject({ input: ['a', 'b'], model: 'text-embedding-test' });
+        } finally {
+            globalThis.fetch = realFetch;
+            for (const field of fields) {
+                if (saved[field] === undefined) delete settings[field];
+                else settings[field] = saved[field];
+            }
+        }
+    });
+
+    it('refuses batch embeddings for sources the shim cannot embed', async () => {
+        const response = await post(`${H}/batch-embeddings`, { texts: ['a'], source: 'transformers' });
+        expect(response.status).toBe(501);
+        const invalid = await post(`${H}/batch-embeddings`, { texts: [], source: 'custom' });
+        expect(invalid.status).toBe(400);
     });
 });

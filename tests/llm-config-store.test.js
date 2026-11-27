@@ -5,12 +5,15 @@
  * (fill config → hit Vectorize → "model is not set"). These tests pin the
  * write-through/read-through contract and the empty-field fallback rules.
  */
+/* global window */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('../../../../extensions.js', () => ({
     extension_settings: { vecttauri: {} },
 }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} } }));
+vi.mock('\0sillytavern-host:/script.js', () => ({ getRequestHeaders: () => ({}) }));
 
 import {
     saveLlmConfigFields,
@@ -19,7 +22,7 @@ import {
     applyLlmConfigMirrorFallback,
     clearLlmConfigMirror,
     resetLlmConfigMirrorCache,
-} from '../utils/llm-config-store.js';
+} from '../src/features/vecttauri/llm-config-store.js';
 
 // Node environment — stub a minimal localStorage on globalThis. The store
 // probes availability and degrades gracefully; here we give it a real-ish

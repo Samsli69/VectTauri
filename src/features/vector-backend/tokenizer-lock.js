@@ -76,7 +76,7 @@ export async function settleTokenizerMismatch(settings, actualCollectionId) {
         if (openQuestion && (await openQuestion) !== 'revert') return false;
         const madeWith = (await fetchCollectionMetadata(actualCollectionId))?.cjk_tokenizer_mode;
         // Read once the record has arrived, so a Revert answered meanwhile counts.
-        const current = extension_settings.vectfox?.cjk_tokenizer_mode;
+        const current = extension_settings.vecttauri?.cjk_tokenizer_mode;
         if (current) settings.cjk_tokenizer_mode = current;
         if (!madeWith || madeWith === current) return true;
         // Another search asked while this one read the collection's record: its answer serves this one too.
@@ -160,8 +160,8 @@ async function applyTokenizerRevert(savedMode) {
         await import('../keyword-search/index.js');
 
     setCjkTokenizerMode(savedMode);
-    if (extension_settings.vectfox) {
-        extension_settings.vectfox.cjk_tokenizer_mode = savedMode;
+    if (extension_settings.vecttauri) {
+        extension_settings.vecttauri.cjk_tokenizer_mode = savedMode;
     }
     saveSettingsDebounced();
 

@@ -6,16 +6,31 @@
  * operations itself. Standard/Vectra requests never enter this module.
  */
 
+import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
+
 const PLUGIN_PREFIX = '/api/plugins/similharity';
 const MULTITENANCY_COLLECTION = 'vecttauri_main';
 const SENTINEL_POINT_TYPE = '_vecttauri_meta';
 const SENTINEL_FLAG_KEY = '_vecttauri_sentinel';
 const SENTINEL_ID = '00000000-0000-0000-0000-0000feedf00d';
 const REQUEST_TIMEOUT_MS = 60_000;
+const CHANGES_COLLECTION = 'vecttauri_changes';
+const LORE_KEYS_COLLECTION = 'vecttauri_lorebase_keys';
+const CHANGE_NUMBER_FIELD = 'change_number';
+const RECORD_COLLECTION_FIELD = 'collection';
+const RECORD_KIND_FIELD = 'kind';
+const CHANGE_REMOVED = 'removed';
+const CHANGE_EMPTIED = 'emptied';
+const TENANT_FIELDS = ['content_type', 'type', 'sourceId'];
+const DEFAULT_CHANGES_PER_READ = 100;
+const MOST_CHANGES_PER_READ = 1000;
 
 let baseUrl = null;
 let apiKey = null;
 let serverVersion = null;
+const changeCounters = new Map();
+let changesCollectionReady = false;
+let loreKeysCollectionReady = false;
 
 class QdrantRequestError extends Error {
     constructor(message, status = 0) {
@@ -54,6 +69,20 @@ function supportsFormulaQuery() {
         || (major === minMajor && minor === minMinor && patch >= minPatch);
 }
 
+function supportsChangeNumbers() {
+    if (!serverVersion) return false;
+    const [major, minor, patch] = parseVersion(serverVersion);
+    const [minMajor, minMinor, minPatch] = [1, 8, 0];
+    return major > minMajor
+        || (major === minMajor && minor > minMinor)
+        || (major === minMajor && minor === minMinor && patch >= minPatch);
+}
+
+function changeNumbersEnabled(collectionId) {
+    return !!baseUrl && supportsChangeNumbers()
+        && collectionId !== CHANGES_COLLECTION && collectionId !== LORE_KEYS_COLLECTION;
+}
+
 function normalizePointId(hash) {
     const value = typeof hash === 'string' && /^\d+$/.test(hash) ? Number(hash) : hash;
     if (!Number.isSafeInteger(value) || value < 0) {
@@ -81,9 +110,9 @@ async function request(method, endpoint, body = undefined, { signal = null, retr
                 // cross-origin redirect. Require the final Qdrant URL instead.
                 redirect: 'error',
             });
-            const text = await response.text();
+            const text = await readResponseBody(response);
             if (!response.ok) {
-                let detail = text || response.statusText;
+                let detail = redactKeyMaterial(text) || response.statusText;
                 try {
                     const parsed = text ? JSON.parse(text) : {};
                     detail = parsed.status?.error || parsed.error || parsed.message || detail;
@@ -121,10 +150,6 @@ async function request(method, endpoint, body = undefined, { signal = null, retr
     throw lastError;
 }
 
-async function readCloudApiKey() {
-    const { findSecret } = await import('../../../../secrets.js');
-    return await findSecret('api_key_qdrant');
-}
 
 async function initialize(config = {}) {
     const cloudUrl = String(config.url || '').trim().replace(/\/+$/, '');
@@ -134,20 +159,20 @@ async function initialize(config = {}) {
         throw new QdrantRequestError('A valid Qdrant host and port are required', 400);
     }
 
-    let resolvedKey = config.apiKey || null;
+    const resolvedKey = config.apiKey || null;
     if (cloudUrl && !resolvedKey) {
-        resolvedKey = await readCloudApiKey();
-        if (!resolvedKey) {
-            throw new QdrantRequestError(
-                'Qdrant Cloud API key is unavailable to the WebView. Enable "Allow Keys Exposure" in TauriTavern Settings, then retry.',
-                403,
-            );
-        }
+        throw new QdrantRequestError(
+            'Qdrant Cloud needs a host-side credential bridge. Use local Qdrant, or provide a key through the TauriTavern native backend.',
+            403,
+        );
     }
 
     baseUrl = cloudUrl || `http://${host}:${port}`;
     apiKey = resolvedKey;
     serverVersion = null;
+    changeCounters.clear();
+    changesCollectionReady = false;
+    loreKeysCollectionReady = false;
     try {
         await request('GET', '/collections');
     } catch (error) {
@@ -194,6 +219,7 @@ const INDEX_CONFIGS = [
     { field: 'concepts', schema: 'keyword' },
     { field: 'items', schema: 'keyword' },
     { field: 'event_type', schema: 'keyword' },
+    { field: CHANGE_NUMBER_FIELD, schema: 'integer' },
 ];
 
 async function createPayloadIndexes(collectionId, options = {}) {
@@ -353,7 +379,10 @@ async function insertVectors(collectionId, items, body, options = {}) {
     const tenant = body.filters && typeof body.filters === 'object' ? body.filters : {};
     const source = body.source || 'transformers';
     const model = body.model || '';
-    const points = items.map(item => {
+    const changeNumbers = changeNumbersEnabled(collectionId)
+        ? await takeNumbers(collectionId, items.length, options)
+        : null;
+    const points = items.map((item, index) => {
         const hash = normalizePointId(item.hash);
         return {
             id: hash,
@@ -362,6 +391,7 @@ async function insertVectors(collectionId, items, body, options = {}) {
                 : item.vector,
             payload: {
                 ...(item.metadata || {}),
+                ...(changeNumbers ? { [CHANGE_NUMBER_FIELD]: changeNumbers[index] } : {}),
                 text: item.text || '',
                 hash,
                 type: tenant.type || 'chat',
@@ -474,6 +504,21 @@ async function deleteVectors(collectionId, hashes, body, options = {}) {
     if (!Array.isArray(hashes)) throw new QdrantRequestError('hashes array is required', 400);
     if (hashes.length === 0) return;
     const numericHashes = hashes.map(normalizePointId);
+    if (changeNumbersEnabled(collectionId)) {
+        const events = (await pointsDeleted(collectionId, numericHashes, body, options))
+            .filter(point => typeof point?.payload?.event_id === 'string' && point.payload.event_id);
+        if (events.length) {
+            const numbers = await takeNumbers(collectionId, events.length, options);
+            await writeRecords(events.map((point, position) => ({
+                [RECORD_COLLECTION_FIELD]: collectionId,
+                [RECORD_KIND_FIELD]: CHANGE_REMOVED,
+                [CHANGE_NUMBER_FIELD]: numbers[position],
+                ...tenantFieldsOf(point.payload),
+                hash: point.payload.hash,
+                event_id: point.payload.event_id,
+            })), options);
+        }
+    }
     const selector = hasTenantFilters(body)
         ? { filter: buildFilter(body, collectionId, [{ key: 'hash', match: { any: numericHashes } }]) }
         : { points: numericHashes };
@@ -482,11 +527,14 @@ async function deleteVectors(collectionId, hashes, body, options = {}) {
 
 async function updateMetadata(collectionId, hash, metadata, body, options = {}) {
     const numericHash = normalizePointId(hash);
+    const metadataToWrite = changeNumbersEnabled(collectionId)
+        ? { ...metadata, [CHANGE_NUMBER_FIELD]: (await takeNumbers(collectionId, 1, options))[0] }
+        : metadata;
     const selector = hasTenantFilters(body)
         ? { filter: buildFilter(body, collectionId, [{ key: 'hash', match: { value: numericHash } }]) }
         : { points: [numericHash] };
     await request('POST', collectionPath(collectionId, '/points/payload?wait=true'), {
-        payload: metadata,
+        payload: metadataToWrite,
         ...selector,
     }, options);
 }
@@ -499,13 +547,13 @@ async function updateText(collectionId, hash, body, options = {}) {
     const existing = await getItem(collectionId, hash, body, options);
     if (!existing) throw new QdrantRequestError('Chunk not found', 404);
 
-    const { getStringHash } = await import('../../../../utils.js');
+    const { getStringHash } = await import('../../../../../../utils.js');
     const oldHash = normalizePointId(hash);
     const newHash = normalizePointId(getStringHash(body.text));
     const named = !!existing.vector && !Array.isArray(existing.vector);
     let sparseVector = body.sparseVector;
     if (named && !sparseVector) {
-        const { encodeSparseVector } = await import('../core/sparse-vector-encoder.js');
+        const { encodeSparseVector } = await import('./sparse-vector-encoder.js');
         sparseVector = encodeSparseVector(body.text);
     }
     const metadata = { ...(existing.metadata || {}), hash: newHash, text: body.text };
@@ -534,6 +582,18 @@ async function updateText(collectionId, hash, body, options = {}) {
     return { oldHash, newHash, text: body.text };
 }
 
+function mapHybridPoints(points, extra = {}) {
+    return (points || []).map(point => ({
+        hash: point.payload?.hash,
+        text: point.payload?.text || '',
+        score: point.score,
+        metadata: point.payload || {},
+        nativeSparse: true,
+        fusionMethod: 'rrf',
+        ...extra,
+    }));
+}
+
 async function hybridQuery(collectionId, body, options = {}) {
     if (!Array.isArray(body.queryVector) || !body.sparseQueryVector) {
         throw new QdrantRequestError('queryVector and sparseQueryVector are required', 400);
@@ -550,14 +610,7 @@ async function hybridQuery(collectionId, body, options = {}) {
         limit: Number(body.topK) || 10,
         with_payload: true,
     }, options);
-    const results = (response?.result?.points || []).map(point => ({
-        hash: point.payload?.hash,
-        text: point.payload?.text || '',
-        score: point.score,
-        metadata: point.payload || {},
-        nativeSparse: true,
-        fusionMethod: 'rrf',
-    }));
+    const results = mapHybridPoints(response?.result?.points);
     return { results, queryMs: performance.now() - started };
 }
 
@@ -615,16 +668,8 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
         limit: topK,
         with_payload: true,
     }, options);
-    const results = (response?.result?.points || []).map(point => ({
-        hash: point.payload?.hash,
-        text: point.payload?.text || '',
-        score: point.score,
-        formulaScore: point.score,
-        metadata: point.payload || {},
-        nativeSparse: true,
-        rerankApplied: true,
-        fusionMethod: 'rrf',
-    }));
+    const results = mapHybridPoints(response?.result?.points, { rerankApplied: true })
+        .map(row => ({ ...row, formulaScore: row.score }));
     return { results, queryMs: performance.now() - started };
 }
 
@@ -659,11 +704,491 @@ async function getStats(collectionId, body, options = {}) {
     };
 }
 
+// ---------------------------------------------------------------------------
+// Change numbers and the vectorless change log (Qdrant 1.8+)
+// ---------------------------------------------------------------------------
+
+function numberOf(point) {
+    const number = point?.payload?.[CHANGE_NUMBER_FIELD];
+    return Number.isSafeInteger(number) && number > 0 ? number : 0;
+}
+
+function tenantFieldsOf(fields) {
+    return Object.fromEntries(TENANT_FIELDS.filter(field => fields?.[field]).map(field => [field, fields[field]]));
+}
+
+function recordsOf(collectionId) {
+    return { key: RECORD_COLLECTION_FIELD, match: { value: collectionId } };
+}
+
+/** Deterministic UUID for a point ID (SHA-256 in the WebView, FNV-1a where SubtleCrypto is absent). */
+async function uuidFrom(input) {
+    const bytes = new TextEncoder().encode(input);
+    let hex;
+    if (globalThis.crypto?.subtle?.digest) {
+        const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+        hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    } else {
+        const parts = [];
+        for (let seed = 0; seed < 4; seed++) {
+            let hash = (2166136261 ^ Math.imul(seed + 1, 0x9e3779b9)) >>> 0;
+            for (const byte of bytes) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+            parts.push(hash.toString(16).padStart(8, '0'));
+        }
+        hex = parts.join('');
+    }
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function ensureVectorlessCollection(collectionId, options = {}) {
+    try {
+        await request('GET', collectionPath(collectionId), undefined, options);
+    } catch (error) {
+        if (error.status !== 404) throw error;
+        try {
+            await request('PUT', collectionPath(collectionId), { vectors: {} }, options);
+        } catch (createError) {
+            if (createError.status !== 409 && !/already exists/i.test(createError.message)) throw createError;
+        }
+    }
+}
+
+async function ensureChangeLog(options = {}) {
+    if (changesCollectionReady) return;
+    await ensureVectorlessCollection(CHANGES_COLLECTION, options);
+    const indexes = [
+        [RECORD_COLLECTION_FIELD, 'keyword'],
+        [RECORD_KIND_FIELD, 'keyword'],
+        [CHANGE_NUMBER_FIELD, 'integer'],
+        ...TENANT_FIELDS.map(field => [field, { type: 'keyword', is_tenant: true }]),
+    ];
+    for (const [field, fieldSchema] of indexes) {
+        try {
+            await request('PUT', collectionPath(CHANGES_COLLECTION, '/index?wait=true'), {
+                field_name: field,
+                field_schema: fieldSchema,
+            }, options);
+        } catch (error) {
+            if (error.status !== 409 && !/already exists/i.test(error.message)) throw error;
+        }
+    }
+    changesCollectionReady = true;
+}
+
+async function scrollAll(collectionId, filter, withPayload = true, options = {}) {
+    const points = [];
+    let offset = null;
+    try {
+        do {
+            const response = await request('POST', collectionPath(collectionId, '/points/scroll'), {
+                filter,
+                limit: 1000,
+                with_payload: withPayload,
+                with_vector: false,
+                ...(offset === null ? {} : { offset }),
+            }, options);
+            points.push(...(response?.result?.points ?? []));
+            offset = response?.result?.next_page_offset ?? null;
+        } while (offset !== null);
+    } catch (error) {
+        if (error.status === 404) return points;
+        throw error;
+    }
+    return points;
+}
+
+async function byNumber(collectionId, filter, direction, limit, withPayload = true, options = {}) {
+    try {
+        const response = await request('POST', collectionPath(collectionId, '/points/scroll'), {
+            filter,
+            limit,
+            with_payload: withPayload,
+            with_vector: false,
+            order_by: { key: CHANGE_NUMBER_FIELD, direction },
+        }, options);
+        return response?.result?.points ?? [];
+    } catch (error) {
+        if (error.status === 404) return [];
+        throw error;
+    }
+}
+
+async function highestNumber(collectionId, filter, options = {}) {
+    const [point] = await byNumber(collectionId, filter, 'desc', 1, { include: [CHANGE_NUMBER_FIELD] }, options);
+    return numberOf(point);
+}
+
+async function prepareChanges(collectionId, options = {}) {
+    await ensureChangeLog(options);
+    if (changeCounters.has(collectionId)) return;
+    // order_by on change_number needs a range index, also on collections made
+    // before this route existed. A missing collection has nothing to index.
+    try {
+        await createPayloadIndexes(collectionId, options);
+    } catch (error) {
+        if (error.status !== 404) throw error;
+    }
+    const [inPoints, inRecords] = await Promise.all([
+        highestNumber(collectionId, undefined, options),
+        highestNumber(CHANGES_COLLECTION, { must: [recordsOf(collectionId)] }, options),
+    ]);
+    changeCounters.set(collectionId, Math.max(inPoints, inRecords));
+}
+
+async function takeNumbers(collectionId, count, options = {}) {
+    await prepareChanges(collectionId, options);
+    const last = changeCounters.get(collectionId) ?? 0;
+    changeCounters.set(collectionId, last + count);
+    return Array.from({ length: count }, (_, position) => last + position + 1);
+}
+
+async function writeRecords(records, options = {}) {
+    if (!records.length) return;
+    await ensureChangeLog(options);
+    const recordedAt = new Date().toISOString();
+    const points = [];
+    for (const record of records) {
+        points.push({
+            id: await uuidFrom(`${recordedAt}\u0000${JSON.stringify(record)}`),
+            vector: {},
+            payload: { ...record, recorded_at: recordedAt },
+        });
+    }
+    await request('PUT', collectionPath(CHANGES_COLLECTION, '/points?wait=true'), { points }, options);
+}
+
+async function pointsDeleted(collectionId, hashes, body, options = {}) {
+    const include = ['hash', 'event_id', ...TENANT_FIELDS];
+    if (hasTenantFilters(body)) {
+        return scrollAll(collectionId, buildFilter(body, collectionId, [{ key: 'hash', match: { any: hashes } }]), { include }, options);
+    }
+    try {
+        const response = await request('POST', collectionPath(collectionId, '/points'), {
+            ids: hashes,
+            with_payload: { include },
+            with_vector: false,
+        }, options);
+        return response?.result ?? [];
+    } catch (error) {
+        if (error.status === 404) return [];
+        throw error;
+    }
+}
+
+function recordsFilter(collectionId, filters, after = null) {
+    const must = [recordsOf(collectionId)];
+    if (after !== null) must.push({ key: CHANGE_NUMBER_FIELD, range: { gt: after } });
+    const tenant = tenantFieldsOf(filters);
+    if (!Object.keys(tenant).length) return { must };
+    return {
+        must,
+        should: [
+            { must: Object.entries(tenant).map(([field, value]) => ({ key: field, match: { value } })) },
+            { must: TENANT_FIELDS.map(field => ({ is_empty: { key: field } })) },
+        ],
+    };
+}
+
+async function readChanges(collectionId, filters = {}, { after = null, limit = DEFAULT_CHANGES_PER_READ } = {}, options = {}) {
+    if (collectionId === CHANGES_COLLECTION || collectionId === LORE_KEYS_COLLECTION) {
+        throw new QdrantRequestError(`${collectionId} is an internal collection; changes are not read from it`, 400);
+    }
+    if (after !== null && !(Number.isSafeInteger(after) && after >= 0)) {
+        throw new QdrantRequestError('after must be a whole number of 0 or more, or left out for a full read', 400);
+    }
+    if (!(Number.isSafeInteger(limit) && limit >= 1 && limit <= MOST_CHANGES_PER_READ)) {
+        throw new QdrantRequestError(`limit must be a whole number from 1 to ${MOST_CHANGES_PER_READ}`, 400);
+    }
+    if (!baseUrl) throw new QdrantRequestError('Qdrant not initialized');
+    if (!supportsChangeNumbers()) {
+        return {
+            supported: false,
+            reason: `Change numbers need Qdrant 1.8 or newer, and this Qdrant's version is ${serverVersion || 'unknown'}.`,
+        };
+    }
+    await prepareChanges(collectionId, options);
+    const scope = buildFilter({ filters }, collectionId);
+    if (after === null) {
+        const points = await scrollAll(collectionId, scope, true, options);
+        const inRecords = await highestNumber(CHANGES_COLLECTION, recordsFilter(collectionId, filters), options);
+        return {
+            supported: true,
+            points: points.map(point => ({
+                hash: point.payload?.hash,
+                text: point.payload?.text || '',
+                metadata: point.payload ?? {},
+            })),
+            removed: [],
+            emptied: false,
+            cursor: points.reduce((highest, point) => Math.max(highest, numberOf(point)), inRecords),
+            hasMore: false,
+        };
+    }
+    const numberMust = { key: CHANGE_NUMBER_FIELD, range: { gt: after } };
+    const [points, records] = await Promise.all([
+        byNumber(collectionId, { ...scope, must: [...(scope.must ?? []), numberMust] }, 'asc', limit + 1, true, options),
+        byNumber(CHANGES_COLLECTION, recordsFilter(collectionId, filters, after), 'asc', limit + 1, true, options),
+    ]);
+    const changes = [
+        ...points.map(point => ({ number: numberOf(point), point })),
+        ...records.map(record => ({ number: numberOf(record), record })),
+    ].sort((first, second) => first.number - second.number);
+    const page = changes.slice(0, limit);
+    const lastEmptied = page.findLastIndex(change => change.record?.payload?.[RECORD_KIND_FIELD] === CHANGE_EMPTIED);
+    const kept = page.slice(lastEmptied + 1);
+    return {
+        supported: true,
+        points: kept.filter(change => change.point).map(change => ({
+            hash: change.point.payload?.hash,
+            text: change.point.payload?.text || '',
+            metadata: change.point.payload ?? {},
+        })),
+        removed: kept
+            .filter(change => change.record?.payload?.[RECORD_KIND_FIELD] === CHANGE_REMOVED)
+            .map(change => ({
+                hash: change.record.payload.hash,
+                event_id: change.record.payload.event_id,
+                [CHANGE_NUMBER_FIELD]: numberOf(change.record),
+            })),
+        emptied: lastEmptied >= 0,
+        cursor: page.length ? page[page.length - 1].number : after,
+        hasMore: changes.length > limit,
+    };
+}
+
+async function recordEmptied(collectionId, body, options = {}) {
+    if (!changeNumbersEnabled(collectionId)) return;
+    const filters = body?.filters && typeof body.filters === 'object' ? body.filters : body?.filter;
+    const tenant = tenantFieldsOf(filters);
+    if (hasTenantFilters(body) && !Object.keys(tenant).length) return;
+    try {
+        await request('GET', collectionPath(collectionId), undefined, options);
+    } catch (error) {
+        if (error.status === 404) return;
+        throw error;
+    }
+    const [number] = await takeNumbers(collectionId, 1, options);
+    await writeRecords([{
+        [RECORD_COLLECTION_FIELD]: collectionId,
+        [RECORD_KIND_FIELD]: CHANGE_EMPTIED,
+        [CHANGE_NUMBER_FIELD]: number,
+        ...tenant,
+    }], options);
+}
+
+// ---------------------------------------------------------------------------
+// LoreBase keys and books: vectorless Qdrant collection, one point per entry
+// ---------------------------------------------------------------------------
+
+function assertLoreName(value, what) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 500) {
+        throw new QdrantRequestError(`${what} must be a name of 1 to 500 characters`, 400);
+    }
+}
+
+async function ensureLoreKeysCollection(options = {}) {
+    if (loreKeysCollectionReady) return;
+    await ensureVectorlessCollection(LORE_KEYS_COLLECTION, options);
+    const indexes = [
+        ['user', { type: 'keyword', is_tenant: true }],
+        ['book', 'keyword'],
+    ];
+    for (const [field, fieldSchema] of indexes) {
+        try {
+            await request('PUT', collectionPath(LORE_KEYS_COLLECTION, '/index?wait=true'), {
+                field_name: field,
+                field_schema: fieldSchema,
+            }, options);
+        } catch (error) {
+            if (error.status !== 409 && !/already exists/i.test(error.message)) throw error;
+        }
+    }
+    loreKeysCollectionReady = true;
+}
+
+function checkedKeyEntries(entries) {
+    if (!Array.isArray(entries) || entries.length < 1 || entries.length > 2000) {
+        throw new QdrantRequestError('entries must list 1 to 2000 entries', 400);
+    }
+    return entries.map(entry => {
+        const uid = String(entry?.uid ?? '');
+        assertLoreName(uid, "An entry's uid");
+        const keys = entry?.keys;
+        if (!Array.isArray(keys) || keys.length > 200
+            || keys.some(key => typeof key !== 'string' || !key.trim() || key.length > 300)) {
+            throw new QdrantRequestError(`Entry ${uid}'s keys must be 0 to 200 strings of up to 300 characters`, 400);
+        }
+        const title = entry?.title;
+        if (title === undefined) return { uid, keys };
+        if (typeof title !== 'string' || title.length > 2000) {
+            throw new QdrantRequestError(`Entry ${uid}'s title must be a string of up to 2000 characters`, 400);
+        }
+        return { uid, keys, title };
+    });
+}
+
+async function writeLoreKeys(user, book, entries, options = {}) {
+    assertLoreName(user, 'The user');
+    assertLoreName(book, 'The book');
+    const checked = checkedKeyEntries(entries);
+    await ensureLoreKeysCollection(options);
+    const writtenAt = new Date().toISOString();
+    for (let start = 0; start < checked.length; start += 256) {
+        const points = [];
+        for (const { uid, keys, title } of checked.slice(start, start + 256)) {
+            points.push({
+                id: await uuidFrom(`${user}\u0000${book}\u0000${uid}`),
+                vector: {},
+                payload: { user, book, uid, keys, ...(title === undefined ? {} : { title }), written_at: writtenAt },
+            });
+        }
+        await request('PUT', collectionPath(LORE_KEYS_COLLECTION, '/points?wait=true'), { points }, options);
+    }
+    return checked.length;
+}
+
+async function readLoreKeys(user, books, options = {}) {
+    assertLoreName(user, 'The user');
+    if (!Array.isArray(books) || books.length > 2000) throw new QdrantRequestError('books must be a list of book names', 400);
+    books.forEach(book => assertLoreName(book, 'A book'));
+    const found = {
+        books: Object.fromEntries(books.map(book => [book, {}])),
+        titles: Object.fromEntries(books.map(book => [book, {}])),
+    };
+    if (!books.length) return found;
+    await ensureLoreKeysCollection(options);
+    const points = await scrollAll(LORE_KEYS_COLLECTION, {
+        must: [
+            { key: 'user', match: { value: user } },
+            { key: 'book', match: { any: books } },
+        ],
+    }, { include: ['book', 'uid', 'keys', 'title'] }, options);
+    for (const point of points) {
+        const { book, uid, keys, title } = point.payload ?? {};
+        if (!Object.hasOwn(found.books, book) || !Array.isArray(keys)) continue;
+        found.books[book][String(uid)] = keys;
+        if (typeof title === 'string') found.titles[book][String(uid)] = title;
+    }
+    return found;
+}
+
+async function deleteLoreKeys(user, books, uids, options = {}) {
+    assertLoreName(user, 'The user');
+    if (books !== undefined) {
+        if (!Array.isArray(books) || !books.length || books.length > 2000) {
+            throw new QdrantRequestError('books must list 1 to 2000 book names; leave it out to delete every book', 400);
+        }
+        books.forEach(book => assertLoreName(book, 'A book'));
+    }
+    if (uids !== undefined) {
+        if (books?.length !== 1) throw new QdrantRequestError('uids must come with books naming the one book that holds them', 400);
+        if (!Array.isArray(uids) || !uids.length || uids.length > 2000) {
+            throw new QdrantRequestError('uids must list 1 to 2000 entry uids', 400);
+        }
+        for (const uid of uids) assertLoreName(String(uid), "An entry's uid");
+    }
+    await ensureLoreKeysCollection(options);
+    const must = [{ key: 'user', match: { value: user } }];
+    if (books !== undefined) must.push({ key: 'book', match: { any: books } });
+    if (uids !== undefined) {
+        const ids = [];
+        for (const uid of uids) ids.push(await uuidFrom(`${user}\u0000${books[0]}\u0000${String(uid)}`));
+        must.push({ has_id: ids });
+    }
+    const filter = { must };
+    const counted = await request('POST', collectionPath(LORE_KEYS_COLLECTION, '/points/count'), { filter, exact: true }, options);
+    await request('POST', collectionPath(LORE_KEYS_COLLECTION, '/points/delete?wait=true'), { filter }, options);
+    return counted?.result?.count ?? 0;
+}
+
+async function facetValues(collectionId, key, filter, options = {}) {
+    try {
+        const response = await request('POST', collectionPath(collectionId, '/facet'), {
+            key,
+            ...(filter ? { filter } : {}),
+            limit: 10000,
+            exact: true,
+        }, options);
+        return response?.result?.hits ?? [];
+    } catch (error) {
+        if (error.status === 404 || /facet/i.test(error.message)) return null;
+        throw error;
+    }
+}
+
+async function keyCountsByBook(user, options = {}) {
+    await ensureLoreKeysCollection(options);
+    const hits = await facetValues(LORE_KEYS_COLLECTION, 'book', { must: [{ key: 'user', match: { value: user } }] }, options);
+    if (hits) {
+        return hits.filter(hit => (hit.count ?? 0) > 0).map(hit => ({ book: String(hit.value), entryCount: hit.count }));
+    }
+    // A Qdrant without facet still answers with a scroll over the user's keys.
+    const points = await scrollAll(LORE_KEYS_COLLECTION, { must: [{ key: 'user', match: { value: user } }] }, { include: ['book'] }, options);
+    const counts = new Map();
+    for (const point of points) {
+        const book = point.payload?.book;
+        if (typeof book === 'string') counts.set(book, (counts.get(book) ?? 0) + 1);
+    }
+    return [...counts].map(([book, entryCount]) => ({ book, entryCount }));
+}
+
+function loreBaseAccountSegment(handle) {
+    return String(handle).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+}
+
+async function bookTenantsIn(collectionId, prefix, existing, options = {}) {
+    if (!existing.has(collectionId)) return [];
+    const hits = await facetValues(collectionId, 'content_type', undefined, options) ?? [];
+    const tenants = hits
+        .filter(hit => (hit.count ?? 0) > 0)
+        .map(hit => String(hit.value))
+        .filter(tenant => tenant.startsWith(prefix));
+    const described = [];
+    for (const tenant of tenants) {
+        const filter = buildFilter({ filter: { must: [{ key: 'content_type', match: { value: tenant } }] } }, collectionId);
+        const response = await request('POST', collectionPath(collectionId, '/points/scroll'), {
+            filter,
+            limit: 1,
+            with_payload: { include: ['lorebookName', 'embeddingSource', 'embeddingModel'] },
+            with_vector: false,
+        }, options);
+        const sample = response?.result?.points?.[0]?.payload ?? {};
+        described.push({
+            collection: collectionId,
+            tenant,
+            book: typeof sample.lorebookName === 'string' ? sample.lorebookName : null,
+            pointCount: hits.find(hit => String(hit.value) === tenant)?.count ?? 0,
+            embeddingSource: sample.embeddingSource || 'unknown',
+            embeddingModel: sample.embeddingModel || '',
+        });
+    }
+    return described;
+}
+
+async function listLoreBooks(user, options = {}) {
+    assertLoreName(user, 'The user');
+    const keys = await keyCountsByBook(user, options);
+    const listed = await request('GET', '/collections', undefined, options);
+    const existing = new Set((listed?.result?.collections ?? []).map(collection => collection.name));
+    const segment = loreBaseAccountSegment(user);
+    const prefix = `vf_lorebase_qdrant_${segment}_`;
+    const accountCollection = `vf_lorebase_${segment}`;
+    const vectors = [
+        ...await bookTenantsIn(accountCollection, prefix, existing, options),
+        ...await bookTenantsIn(MULTITENANCY_COLLECTION, prefix, existing, options),
+    ];
+    return { keys, vectors };
+}
+
+function loreUserFrom(body) {
+    return body?.user || globalThis.SillyTavern?.getContext?.()?.name1 || '';
+}
+
 /** Return Qdrant collections for the built-in /collections aggregation. */
 export async function getBuiltinQdrantCollections() {
     const names = await getCollections();
     const collections = [];
-    for (const id of names) {
+    for (const id of names.filter(name => name !== CHANGES_COLLECTION && name !== LORE_KEYS_COLLECTION)) {
         const items = await listItems(id, {});
         collections.push({
             id,
@@ -677,11 +1202,9 @@ export async function getBuiltinQdrantCollections() {
 }
 
 async function keyStatus() {
-    const { findSecret, secret_state } = await import('../../../../secrets.js');
+    const { secret_state } = await import('../../../../../../secrets.js');
     const state = secret_state?.api_key_qdrant;
-    if (Array.isArray(state) && state.length > 0) return success({ set: true, masked: '********' });
-    const value = await findSecret('api_key_qdrant');
-    return success({ set: !!value, masked: value ? '********' : '' });
+    return success({ set: Array.isArray(state) && state.length > 0, masked: '' });
 }
 
 function parseBody(init) {
@@ -717,10 +1240,13 @@ export async function handleBuiltinQdrant(path, init = {}) {
     const fixedChunkRoutes = new Set([
         '/chunks/insert', '/chunks/list', '/chunks/query', '/chunks/delete', '/chunks/purge',
         '/chunks/stats', '/chunks/collection-metadata', '/chunks/ensure-eventbase-indexes',
-        '/chunks/hybrid-query', '/chunks/hybrid-query-rerank',
+        '/chunks/hybrid-query', '/chunks/hybrid-query-rerank', '/chunks/changes',
+    ]);
+    const lorebaseRoutes = new Set([
+        '/lorebase/books', '/lorebase/keys/read', '/lorebase/keys/write', '/lorebase/keys/delete',
     ]);
     const route = path.startsWith(PLUGIN_PREFIX) ? path.slice(PLUGIN_PREFIX.length) : '';
-    if (!qdrantManagement && !chunkMatch && !fixedChunkRoutes.has(route)) return null;
+    if (!qdrantManagement && !lorebaseRoutes.has(route) && !chunkMatch && !fixedChunkRoutes.has(route)) return null;
 
     let body;
     try {
@@ -740,10 +1266,10 @@ export async function handleBuiltinQdrant(path, init = {}) {
     const isIndexBackfill = route === '/chunks/ensure-eventbase-indexes' && !body.backend && !!baseUrl;
     const isChunkRead = chunkMatch && !chunkMatch[2];
     const routeBackend = isChunkRead ? query.backend : body.backend;
-    if (!qdrantManagement && !isHybrid && !isIndexBackfill && routeBackend !== 'qdrant') {
+    if (!qdrantManagement && !lorebaseRoutes.has(route) && !isHybrid && !isIndexBackfill && routeBackend !== 'qdrant') {
         return null;
     }
-
+    if (lorebaseRoutes.has(route) && method !== 'POST') return failure(405, 'POST required');
     return execute(async () => {
         if (path === `${PLUGIN_PREFIX}/backend/init/qdrant`) {
             if (method !== 'POST') return failure(405, 'POST required');
@@ -761,7 +1287,7 @@ export async function handleBuiltinQdrant(path, init = {}) {
         if (path === `${PLUGIN_PREFIX}/qdrant/key-status`) return keyStatus();
 
         const collectionId = isChunkRead ? query.collectionId : body.collectionId;
-        if (!collectionId) return failure(400, 'collectionId is required');
+        if (!lorebaseRoutes.has(route) && !collectionId) return failure(400, 'collectionId is required');
 
         if (chunkMatch) {
             const hash = chunkMatch[1];
@@ -801,6 +1327,7 @@ export async function handleBuiltinQdrant(path, init = {}) {
                 await deleteVectors(collectionId, body.hashes, body, { signal: init.signal });
                 return success({ backend: 'qdrant', collectionId, deleted: body.hashes.length });
             case '/chunks/purge':
+                await recordEmptied(collectionId, body, { signal: init.signal });
                 if (hasTenantFilters(body)) {
                     await request('POST', collectionPath(collectionId, '/points/delete?wait=true'), {
                         filter: buildFilter(body, collectionId),
@@ -827,6 +1354,27 @@ export async function handleBuiltinQdrant(path, init = {}) {
             case '/chunks/hybrid-query-rerank': {
                 const { results, queryMs } = await hybridQueryWithRerank(collectionId, body, { signal: init.signal });
                 return success({ backend: 'qdrant', collectionId, count: results.length, rerankApplied: true, results, timings: { embedMs: null, queryMs } });
+            }
+            case '/chunks/changes': {
+                const changes = await readChanges(collectionId, body.filters ?? {}, {
+                    after: body.after ?? null,
+                    limit: body.limit ?? DEFAULT_CHANGES_PER_READ,
+                }, { signal: init.signal });
+                return success({ backend: 'qdrant', collectionId, ...changes });
+            }
+            case '/lorebase/books':
+                return success(await listLoreBooks(loreUserFrom(body), { signal: init.signal }));
+            case '/lorebase/keys/read': {
+                const { books, titles } = await readLoreKeys(loreUserFrom(body), body.books, { signal: init.signal });
+                return success({ books, titles });
+            }
+            case '/lorebase/keys/write': {
+                const written = await writeLoreKeys(loreUserFrom(body), body.book, body.entries, { signal: init.signal });
+                return success({ written });
+            }
+            case '/lorebase/keys/delete': {
+                const deleted = await deleteLoreKeys(loreUserFrom(body), body.books, body.uids, { signal: init.signal });
+                return success({ deleted });
             }
             default:
                 return failure(404, `builtin Qdrant: no route for ${path}`);

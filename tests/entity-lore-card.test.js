@@ -31,7 +31,7 @@ const host = vi.hoisted(() => ({
 vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => host.chatId }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(async () => host.isYes) }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} }, saveSettingsDebounced: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/features/settings-panel/number-setting.js', () => ({ bindNumberSetting: vi.fn() }));
 vi.mock('../src/features/settings-panel/panel-shell.js', () => ({ showPanelTab: vi.fn() }));
 vi.mock('../src/features/eventbase/index.js', async () => {

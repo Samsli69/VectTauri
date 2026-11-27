@@ -15,7 +15,7 @@ import { extension_settings } from '../../sillytavern/settings.js';
 
 /** The backend VectFox stores in now. */
 function currentBackendName() {
-    return extension_settings.vectfox?.vector_backend || 'standard';
+    return extension_settings.vecttauri?.vector_backend || 'standard';
 }
 
 /**
@@ -53,7 +53,7 @@ const HEALTH_PILL_ID = 'VectFox_health_pill';
 
 /** Probe the backend VectFox stores in now, so the numbers after it are live. */
 export async function probeCurrentBackend() {
-    await probeBackendHealth(currentBackendName(), extension_settings.vectfox);
+    await probeBackendHealth(currentBackendName(), extension_settings.vecttauri);
 }
 
 /**

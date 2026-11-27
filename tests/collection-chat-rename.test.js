@@ -10,7 +10,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ extensionSettings: { vectfox: {} }, isCleanerDown: false }));
+const host = vi.hoisted(() => ({ extensionSettings: { vecttauri: {} }, isCleanerDown: false }));
 
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: host.extensionSettings, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -32,7 +32,7 @@ const OTHER = 'qdrant:vf_eventbase_qdrant_wren_tide_bbbbbbbb-2222-4222-8222-bbbb
 beforeEach(() => {
     vi.clearAllMocks();
     host.isCleanerDown = false;
-    host.extensionSettings.vectfox = { collections: {}, chat_lock_index: {} };
+    host.extensionSettings.vecttauri = { collections: {}, chat_lock_index: {} };
     metadata.setCollectionLock(HARBOR, 'Wren - harbor');
     metadata.setCollectionLock(ARCHIVE, 'Wren - harbor');
     metadata.setCollectionLock(OTHER, 'Wren - tide');

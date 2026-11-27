@@ -156,7 +156,7 @@ function showNewCollectionChosen(isChosen) {
 
 /** The values the sliders start with: the windows at once, and the saved window size and overlap. */
 function setStartingValues() {
-    const settings = extension_settings.vectfox || {};
+    const settings = extension_settings.vecttauri || {};
     const setValue = (name, value) => {
         const control = controlOf(name);
         if (control) control.value = String(value);
@@ -254,7 +254,7 @@ function showRunState(message = '') {
 
 /** The EventBase model is set, or the user is told where to set it. */
 function hasLlmConfig() {
-    const settings = extension_settings.vectfox || {};
+    const settings = extension_settings.vecttauri || {};
     const isOnProfile = settings.chat_provider === CONNECTION_PROFILE_PROVIDER;
     log.verbose('[VectFox] LLM config check (vectorize-content):', {
         provider: settings.chat_provider,
@@ -314,7 +314,7 @@ const isStoppedError = error => error?.name === 'AbortError' || String(error?.me
  * @returns {Promise<'first'|'in-use'|'new'|null>} Null on Cancel
  */
 async function collectionOfRun({ canMakeNew, isNewCollectionChosen = false }) {
-    const settings = extension_settings.vectfox || {};
+    const settings = extension_settings.vecttauri || {};
     if (!collectionInUse(settings).collections.length) return 'first';
     if (isNewCollectionChosen) return 'new';
     const answer = await askWhichChatCollection(settings, { canMakeNew });
@@ -392,7 +392,7 @@ async function resumeChat() {
  * @returns {Promise<'catch-up'|'start-over'|'new-collection'|null>} Null on Cancel
  */
 function askVectorizeChoice(run) {
-    const { collection } = collectionInUse(extension_settings.vectfox || {});
+    const { collection } = collectionInUse(extension_settings.vecttauri || {});
     return choicePopup([
         { text: 'This chat reads into:', name: collection?.name ?? '' },
         { text: 'Catch up reads the messages it has not read.' },
@@ -406,7 +406,7 @@ function askVectorizeChoice(run) {
 }
 
 /** The dialog's Window size, which a chat's first read, New collection and Start over read with (§2.7). */
-const dialogWindowSize = () => Math.max(2, (extension_settings.vectfox || {}).eventbase_window_size || 2);
+const dialogWindowSize = () => Math.max(2, (extension_settings.vecttauri || {}).eventbase_window_size || 2);
 
 /**
  * The window size a run reads a collection with: the one the collection keeps, else the dialog's, which it keeps from
@@ -424,7 +424,7 @@ function windowSizeKeptBy(registryKey) {
 
 /** Catch up: read the messages the collection in use has not read, at its window size. */
 function catchUp(run) {
-    const registryKey = registryKeyOfRun(run.source, extension_settings.vectfox || {});
+    const registryKey = registryKeyOfRun(run.source, extension_settings.vecttauri || {});
     return runEventBaseBackfill({ ...run, resetCaches: false, windowSize: windowSizeKeptBy(registryKey) });
 }
 
@@ -435,7 +435,7 @@ function catchUp(run) {
  * @param {{resetCaches: boolean}} reading
  */
 function readFirstCollection(run, { resetCaches }) {
-    const registryKey = registryKeyOfRun(run.source, extension_settings.vectfox || {});
+    const registryKey = registryKeyOfRun(run.source, extension_settings.vecttauri || {});
     const windowSize = dialogWindowSize();
     if (registryKey) setCollectionWindowSize(registryKey, windowSize);
     return runEventBaseBackfill({ ...run, resetCaches, windowSize });
@@ -446,7 +446,7 @@ function readFirstCollection(run, { resetCaches }) {
  * at the dialog's window size, which the collection keeps.
  */
 async function vectorizeChatFile(run) {
-    const registryKey = registryKeyOfRun(run.source, extension_settings.vectfox || {});
+    const registryKey = registryKeyOfRun(run.source, extension_settings.vecttauri || {});
     if (await hasPriorExtractionState(registryKey)) {
         const isConfirmed = await confirmPopup([
             { text: 'Read this chat again from the start?' },
@@ -469,7 +469,7 @@ async function vectorizeChatFile(run) {
  * progress as it was, and says so.
  */
 async function startOver(run) {
-    const settings = extension_settings.vectfox || {};
+    const settings = extension_settings.vecttauri || {};
     const { collection: inUse } = collectionInUse(settings);
     const registryKey = inUse?.registryKey;
     if (!registryKey) return;
@@ -503,7 +503,7 @@ async function startOver(run) {
  * is off for it, as the collection it replaces may have had it on.
  */
 async function readIntoNewCollection(run) {
-    const settings = extension_settings.vectfox || {};
+    const settings = extension_settings.vecttauri || {};
     const windowSize = dialogWindowSize();
     let made;
     try {
@@ -526,7 +526,7 @@ async function readIntoNewCollection(run) {
  * into it, on the same progress panel. Nothing to read says why on the page.
  */
 async function readStretchAgain(run) {
-    const settings = extension_settings.vectfox || {};
+    const settings = extension_settings.vecttauri || {};
     const windowSize = windowSizeKeptBy(registryKeyOfRun(run.source, settings));
     const plan = await describeReadingAgain({ settings, startFromMessage: run.startFromMessage, endAtMessage: run.endAtMessage, windowSize });
     if (plan.problem) {
@@ -567,7 +567,7 @@ function registryKeyOfRun(source, settings) {
  */
 async function hasPriorExtractionState(registryKey) {
     if (!registryKey) return false;
-    await loadEventWindows(registryKey, extension_settings.vectfox || {});
+    await loadEventWindows(registryKey, extension_settings.vecttauri || {});
     return hasReadWindows(registryKey) || typeof getVectorizationTip(registryKey) === 'number';
 }
 
@@ -598,7 +598,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
     let ending = null;
 
     try {
-        const settings = extension_settings.vectfox || {};
+        const settings = extension_settings.vecttauri || {};
 
         let result = null;
         if (source?.type === 'file') {
@@ -691,7 +691,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
  * @returns {Promise<object|null>} The run's result, or null when it did not run, having said why
  */
 async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan }) {
-    const settings = extension_settings.vectfox || {};
+    const settings = extension_settings.vecttauri || {};
     const messageCount = storyMessages().length;
     if (!messageCount) {
         toastr.warning('The open chat has no messages to read.', 'EventBase');
@@ -730,7 +730,7 @@ export async function backfillCurrentChatWithProgress() {
         toastr.info('A vectorization is already running', 'VectFox');
         return { ran: false, reason: 'busy' };
     }
-    const windowSize = windowSizeKeptBy(registryKeyOfRun({ type: 'current' }, extension_settings.vectfox || {}));
+    const windowSize = windowSizeKeptBy(registryKeyOfRun({ type: 'current' }, extension_settings.vecttauri || {}));
     await runEventBaseBackfill({ source: null, startFromMessage: 1, parallelWindows: 1, resetCaches: false, windowSize });
     return { ran: true };
 }
@@ -750,7 +750,7 @@ export async function syncOpenChat() {
         toastr.info('A vectorization is already running', 'VectFox');
         return { ran: false, reason: 'busy' };
     }
-    const settings = extension_settings.vectfox;
+    const settings = extension_settings.vecttauri;
     let status = await getChatAutoSyncStatus(settings);
     if (status.state === 'none-locked') {
         const answer = await askWhichChatCollection(settings, { canMakeNew: true });
@@ -833,10 +833,10 @@ function readControl(control) {
     switch (control.id.slice(cvId(CHAT_TYPE_ID, '').length)) {
         case 'source_choice': return chooseSource();
         case 'window_size':
-            extension_settings.vectfox.eventbase_window_size = parseInt(control.value, 10) || 2;
+            extension_settings.vecttauri.eventbase_window_size = parseInt(control.value, 10) || 2;
             return saveSettingsDebounced();
         case 'window_overlap':
-            extension_settings.vectfox.eventbase_window_overlap = parseInt(control.value, 10) || 0;
+            extension_settings.vecttauri.eventbase_window_overlap = parseInt(control.value, 10) || 0;
             return saveSettingsDebounced();
         case 'start_from': control.value = String(startFromMessageOf(control.value)); return undefined;
         case 'end_at': control.value = String(endAtMessageOf(control.value) ?? ''); return undefined;

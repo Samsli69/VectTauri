@@ -21,7 +21,7 @@
 
 const MIRROR_KEY = 'vecttauri_llm_config_mirror_v1';
 
-import { extension_settings } from '../../../../extensions.js';
+import { extension_settings } from '../../sillytavern/settings.js';
 
 /** Fields mirrored. Keep in sync with index.js defaultSettings chat_* keys. */
 const MIRRORED_FIELDS = Object.freeze([

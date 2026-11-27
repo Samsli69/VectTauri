@@ -40,3 +40,12 @@ export async function readErrorBody(response, fallback = '') {
     const text = await response.text().catch(() => fallback);
     return redactKeyMaterial(text);
 }
+
+/**
+ * A response body read where the reply is content, not a failure. Kept here so
+ * only this module ever touches Response.text(), and failures still go through
+ * readErrorBody before anything is shown or logged.
+ */
+export async function readResponseBody(response, fallback = '') {
+    return response.text().catch(() => fallback);
+}

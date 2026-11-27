@@ -20,7 +20,7 @@ vi.mock('../../../../../script.js', () => ({
     chat_metadata: { integrity: ids.harbor },
 }));
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
     getContext: vi.fn(() => ({ name1: 'Wren', name2: 'Keeper', chat: [] })),
 }));
 vi.mock('../src/features/vector-backend/vector-api.js', () => ({

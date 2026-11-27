@@ -23,7 +23,7 @@ import $ from 'jquery';
 const host = vi.hoisted(() => ({
     answer: true,
     dialogs: [],
-    root: { vectfox: {} },
+    root: { vecttauri: {} },
     context: {},
     cleaningPreset: 'light',
     priorWindows: false,
@@ -207,7 +207,7 @@ beforeEach(async () => {
         stepTitles: { windows: 'Reading again, step 1 of 3: windows', newEvents: 'Reading again, step 2 of 3: linking new events', movedLinks: 'Reading again, step 3 of 3: deciding moved links again' },
     };
     host.readAgainVerdict = { isSuccess: true, message: 'Read 9 of 9 windows again, 19 events found.' };
-    host.root.vectfox = { eventbase_window_size: 4, eventbase_window_overlap: 1 };
+    host.root.vecttauri = { eventbase_window_size: 4, eventbase_window_overlap: 1 };
     host.context = {
         chatId: 'chat.jsonl',
         chat: [{ mes: 'Open the gate.' }, { mes: 'It opens.' }],
@@ -335,9 +335,9 @@ describe('the page\'s settings', () => {
     it('saves a chat\'s window size and overlap as VectFox\'s settings', () => {
         openContentVectorizer();
         change($id('vectfox_cv_chat_window_size'), '6');
-        expect(host.root.vectfox.eventbase_window_size).toBe(6);
+        expect(host.root.vecttauri.eventbase_window_size).toBe(6);
         change($id('vectfox_cv_chat_window_overlap'), '2');
-        expect(host.root.vectfox.eventbase_window_overlap).toBe(2);
+        expect(host.root.vecttauri.eventbase_window_overlap).toBe(2);
         expect(saveSettingsDebounced).toHaveBeenCalledTimes(2);
     });
 
@@ -455,7 +455,7 @@ describe('a chat\'s Vectorize', () => {
             { text: 'Events it deletes, with their StoryArc links:', name: '3' },
         ]);
         expect(options).toMatchObject({ okButton: 'Start over', isDestructive: true });
-        expect(emptyEventBaseCollection).toHaveBeenCalledWith(IN_USE.registryKey, host.root.vectfox, { windowSize: 4 });
+        expect(emptyEventBaseCollection).toHaveBeenCalledWith(IN_USE.registryKey, host.root.vecttauri, { windowSize: 4 });
         expect(emptyEventBaseCollection.mock.invocationCallOrder[0]).toBeLessThan(runEventBaseOnOpenChat.mock.invocationCallOrder[0]);
         expect(runOptions(0)).toMatchObject({ startFromMessage: 1, skipTipFallback: true, windowSizeOverride: 4, collectionIdOverride: null });
     });
@@ -485,7 +485,7 @@ describe('a chat\'s Vectorize', () => {
         change($id('vectfox_cv_chat_start_from'), '5');
         actionOn('vectorize').click();
         await vi.waitFor(() => expect(toastr.info).toHaveBeenCalledTimes(1));
-        expect(startNewChatCollection).toHaveBeenCalledWith(host.root.vectfox, { windowSize: 4 });
+        expect(startNewChatCollection).toHaveBeenCalledWith(host.root.vecttauri, { windowSize: 4 });
         expect(runOptions(0)).toMatchObject({ startFromMessage: 5, skipTipFallback: true, windowSizeOverride: 4, collectionIdOverride: 'vf_eventbase_chat-uuid_mh3k2x1a' });
         expect(toastr.info).toHaveBeenCalledWith('"Harbor Keeper 2" is in use in this chat now. Auto-sync is off for it: turn it on on the AutoSync page.', 'EventBase', { timeOut: 12000 });
     });
@@ -610,7 +610,7 @@ describe('reading a stretch again', () => {
         startReadingAgain();
         await vi.waitFor(() => expect(finishReadingAgain).toHaveBeenCalledTimes(1));
         expect(choicePopup).not.toHaveBeenCalled();
-        expect(describeReadingAgain).toHaveBeenCalledWith({ settings: host.root.vectfox, startFromMessage: 41, endAtMessage: 90, windowSize: 6 });
+        expect(describeReadingAgain).toHaveBeenCalledWith({ settings: host.root.vecttauri, startFromMessage: 41, endAtMessage: 90, windowSize: 6 });
         const [lines, options] = confirmPopup.mock.calls[0];
         expect(lines).toEqual(readAgainConfirmLines(host.readAgainPlan));
         expect(options).toMatchObject({ okButton: 'Read again', isDestructive: true });
@@ -618,7 +618,7 @@ describe('reading a stretch again', () => {
             startFromMessage: 41, endAtMessage: 90, isReadingAgain: true, shouldCompleteProgress: false,
             progressTitle: 'Reading again, step 1 of 3: windows', skipTipFallback: false, windowSizeOverride: 6, collectionIdOverride: null,
         });
-        expect(finishReadingAgain.mock.calls[0][0]).toMatchObject({ result: host.runResult, plan: host.readAgainPlan, settings: host.root.vectfox });
+        expect(finishReadingAgain.mock.calls[0][0]).toMatchObject({ result: host.runResult, plan: host.readAgainPlan, settings: host.root.vecttauri });
         await vi.waitFor(() => expect(host.dialogs).toHaveLength(0));
     });
 

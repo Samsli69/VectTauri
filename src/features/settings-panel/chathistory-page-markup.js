@@ -61,7 +61,7 @@ function retrievalCard() {
         selectOption({ value: 'summaryonly', text: 'Summary only' }),
     ];
     return `<section class="vfx-card">
-        ${cardHeader({ icon: 'fa-filter', title: 'EventBase retrieval', description: 'Which stored events reach the prompt, and how they are written there.' })}
+        ${cardHeader({ icon: 'fa-filter', title: 'EventBase retrieval', description: 'Which stored events reach the prompt, and how they are written there.', actions: buttonWithId({ id: 'VectFox_last_retrieval', text: 'Last retrieval', icon: 'fa-magnifying-glass' }) })}
         <div class="vfx-card-body vfx-grid">
             ${field([
                 fieldLabel({ text: 'Events per reply', forId: 'VectFox_eventbase_retrieval_top_k' }),

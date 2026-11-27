@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../../extensions.js', () => ({ extension_settings: { vectfox: {} }, modules: [], getContext: vi.fn(() => ({ chat: [] })) }));
+vi.mock('../../../../extensions.js', () => ({ extension_settings: { vecttauri: {} }, modules: [], getContext: vi.fn(() => ({ chat: [] })) }));
 vi.mock('../../../../../script.js', () => ({
     getRequestHeaders: vi.fn(() => ({})),
     getCurrentChatId: vi.fn(() => null),

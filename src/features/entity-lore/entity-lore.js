@@ -120,7 +120,7 @@ const oneNameRun = name => ({ pickFrom: states => entriesForName(states, name), 
  * @param {object} [settings] - VectFox settings, the live ones by default
  * @returns {{need: string, reason: string, fix: string, fixAt: string|null}|null}
  */
-export function entityLoreBlocker(settings = extension_settings.vectfox) {
+export function entityLoreBlocker(settings = extension_settings.vecttauri) {
     const connection = resolveLoreBaseLlmConfig(settings);
     return blockerOf({
         loreBaseReason: loreBaseInactiveReason(settings),
@@ -146,7 +146,7 @@ function entityLoreProblem(settings) {
  * @param {{collectionId: string, eventsAdded: number}} run - What EventBase announces
  */
 export function onEventBaseRunEnded({ collectionId, eventsAdded }) {
-    const settings = extension_settings.vectfox;
+    const settings = extension_settings.vecttauri;
     if (!(eventsAdded > 0) || entityLoreProblem(settings)) return;
     if (collectionInUse(settings).collection?.collectionId !== collectionId) return;
     if (activeRun) {
@@ -164,7 +164,7 @@ export function onEventBaseRunEnded({ collectionId, eventsAdded }) {
  *   user said no; isNothingDue when no entry was due, which turning the switch on says nothing of
  */
 export async function runEntityLoreNow() {
-    const settings = extension_settings.vectfox;
+    const settings = extension_settings.vecttauri;
     if (activeRun) {
         progressTracker.reopen();
         return { problem: WRITING_ALREADY };
@@ -189,7 +189,7 @@ export async function runEntityLoreNow() {
  * @returns {Promise<{problem: string|null}>} Why nothing ran, or null once the run ended
  */
 export async function writeEntityLoreEntryNow(name) {
-    const settings = extension_settings.vectfox;
+    const settings = extension_settings.vecttauri;
     if (activeRun) {
         progressTracker.reopen();
         return { problem: WRITING_ALREADY };
@@ -209,7 +209,7 @@ export async function writeEntityLoreEntryNow(name) {
  */
 async function changeChatRecord(change) {
     if (activeRun) return { problem: WRITING_ALREADY };
-    const { collection } = collectionInUse(extension_settings.vectfox);
+    const { collection } = collectionInUse(extension_settings.vecttauri);
     if (!collection) return { problem: 'This chat has no collection in use.' };
     return inTurn(recordTurn, () => change(collection.registryKey));
 }
@@ -272,7 +272,7 @@ export function lockEntityLoreCharacter(row, isLocked) {
  * @param {object} [settings] - VectFox settings, the live ones by default
  * @returns {Promise<{problem: string}|{chatId: string, bookName: string, isBookMade: boolean, isBookInChat: boolean, states: object[]}>}
  */
-export async function readEntityLoreCharacters(settings = extension_settings.vectfox) {
+export async function readEntityLoreCharacters(settings = extension_settings.vecttauri) {
     const chat = await readChatEntities(settings);
     if (chat.problem) return { problem: chat.problem };
     const chatId = getCurrentChatId();

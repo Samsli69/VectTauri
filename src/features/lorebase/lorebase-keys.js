@@ -158,7 +158,7 @@ async function writeOne({ bookName, entry, ask, failures, onEntryDone }) {
 
 /** Send queued entries while fewer than Entries at once are running; read each time, so a change applies as calls end. */
 function runQueue() {
-    while (runningCalls < keyCallsAtOnceOf(extension_settings.vectfox?.lorebase_key_calls_at_once) && queue.length) {
+    while (runningCalls < keyCallsAtOnceOf(extension_settings.vecttauri?.lorebase_key_calls_at_once) && queue.length) {
         const job = queue.shift();
         runningCalls += 1;
         void writeOne(job).finally(() => {

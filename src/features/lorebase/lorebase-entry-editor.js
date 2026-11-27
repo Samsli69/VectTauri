@@ -68,7 +68,7 @@ export async function editLoreBookEntry(bookName, uid) {
         const fields = { comment: form.querySelector(`#${ids.title}`).value, content: form.querySelector(`#${ids.text}`).value };
         if (fields.comment === String(entry.comment ?? '') && fields.content === String(entry.content ?? '')) return false;
         try {
-            const outcome = await saveEntryWithVectors(bookName, uid, fields, extension_settings.vectfox);
+            const outcome = await saveEntryWithVectors(bookName, uid, fields, extension_settings.vecttauri);
             reportSave(bookName, entryTitle({ ...entry, ...fields }), outcome, isDecided);
             return true;
         } catch (error) {

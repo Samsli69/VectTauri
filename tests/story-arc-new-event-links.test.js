@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const state = vi.hoisted(() => ({ extensionSettings: { vectfox: {} }, points: [] }));
+const state = vi.hoisted(() => ({ extensionSettings: { vecttauri: {} }, points: [] }));
 const linkNewStoryEventsMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../../../script.js', () => ({
@@ -96,7 +96,7 @@ describe('new events after an ingestion run', () => {
     beforeEach(() => {
         globalThis.toastr = { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() };
         state.points.length = 0;
-        state.extensionSettings.vectfox = {};
+        state.extensionSettings.vecttauri = {};
         linkNewStoryEventsMock.mockReset().mockResolvedValue(undefined);
     });
 

@@ -22,7 +22,7 @@ const keptSettings = () => ({
     insert_batch_size: 50,
     query: 2,
     eventbase_score_threshold: 0.25,
-    vectfox_collection_registry: ['qdrant:vf_eventbase_harbor_1'],
+    vecttauri_collection_registry: ['qdrant:vf_eventbase_harbor_1'],
     qdrant_host: 'localhost',
 });
 
@@ -80,10 +80,10 @@ describe('migration_remove_chunkbase_settings', () => {
             vectfox_chunk_meta_1001: { enabled: false },
             vectfox_chunk_meta_1002: {},
             vectfox_chunk_meta_1003: { keywords: [] },
-            vectfox_collection_registry: ['vf_eventbase_harbor_1'],
+            vecttauri_collection_registry: ['vf_eventbase_harbor_1'],
         };
         expect(migration_remove_chunkbase_settings(settings)).toEqual({ migrated: 3, keys: [], chunkMetadataCount: 3 });
-        expect(settings).toEqual({ vectfox_collection_registry: ['vf_eventbase_harbor_1'] });
+        expect(settings).toEqual({ vecttauri_collection_registry: ['vf_eventbase_harbor_1'] });
     });
 
     it('does nothing on a second run', () => {

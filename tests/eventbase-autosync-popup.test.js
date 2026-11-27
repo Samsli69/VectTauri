@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const state = vi.hoisted(() => ({ extensionSettings: { vectfox: {} }, points: [] }));
+const state = vi.hoisted(() => ({ extensionSettings: { vecttauri: {} }, points: [] }));
 
 vi.mock('../../../../../script.js', () => ({
     setExtensionPrompt: vi.fn(), extension_prompts: {}, getCurrentChatId: () => 'popup-chat', substituteParams: (s) => s,
@@ -95,14 +95,14 @@ describe('auto-sync popup', () => {
     beforeEach(() => {
         globalThis.toastr = { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() };
         state.points.length = 0;
-        state.extensionSettings.vectfox = {};
+        state.extensionSettings.vecttauri = {};
     });
 
     // Live case: marker stamped at 450 on a 452-message chat. The quick-exit misses
     // (window 448-449 was never extracted, it predates the marker) but the marker
     // filter leaves nothing to do.
     it('stays hidden when the start-marker filter leaves no window to extract', async () => {
-        state.extensionSettings.vectfox.collections = { 'qdrant:vf_eventbase_popup_marker-uuid': { eventbaseProgress: { autoSyncStartMarker: 450 } } };
+        state.extensionSettings.vecttauri.collections = { 'qdrant:vf_eventbase_popup_marker-uuid': { eventbaseProgress: { autoSyncStartMarker: 450 } } };
 
         const result = await autoSync(buildChat(452), 'marker-uuid');
 

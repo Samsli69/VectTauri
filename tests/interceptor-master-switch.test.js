@@ -44,7 +44,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: vi.fn(() => 'chat-1'), substituteParams: vi.fn(text => text) }));
 vi.mock('../src/sillytavern/prompt-injection.js', () => ({ setExtensionPrompt: mocks.setExtensionPrompt }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} } }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} } }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: mocks.log }));
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: vi.fn(() => 'uuid-1') }));
 vi.mock('../src/shared/retrieval-budget.js', () => ({ resolveEventBaseRetrievalTimeoutMs: vi.fn(() => 15000) }));
@@ -71,7 +71,7 @@ function seedPreviousGeneration() {
     });
 }
 
-const REPLY_STEP_TAGS = ['3_vectfox_eventbase', '3_vectfox_summarizer'];
+const REPLY_STEP_TAGS = ['3_vectfox_eventbase', '3_vecttauri_corefacts', '3_vectfox_summarizer'];
 const valueOf = (tag) => mocks.extensionPrompts[tag].value;
 const CHAT = [{ mes: 'Where did we leave the map?', is_user: true }];
 

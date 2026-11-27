@@ -33,7 +33,7 @@ export async function askToWriteMissingKeysAndVectors({ isTurningOn }) {
     const offWord = isTurningOn ? 'stays off' : 'turns off';
     let pending;
     try {
-        pending = await selectedEntriesNotReady(extension_settings.vectfox, { isRereading: isTurningOn });
+        pending = await selectedEntriesNotReady(extension_settings.vecttauri, { isRereading: isTurningOn });
     } catch (error) {
         log.warn(`LoreBase: the keys and vectors of its selected entries could not be read, so it ${offWord}:`, error);
         await noticePopup([
@@ -47,7 +47,7 @@ export async function askToWriteMissingKeysAndVectors({ isTurningOn }) {
     const meanwhile = isAnyReady
         ? `Until they are written, LoreBase goes on with the ${readyEntries(pending.readyCount)}.`
         : `Without them, LoreBase ${offWord}.`;
-    const problem = writingProblem(extension_settings.vectfox, kindsLacking(missingCountsOf(pending)));
+    const problem = writingProblem(extension_settings.vecttauri, kindsLacking(missingCountsOf(pending)));
     if (problem) {
         await noticePopup([
             ...missingKeysAndVectorsLines(pending.count),
@@ -74,7 +74,7 @@ export async function askToWriteMissingKeysAndVectors({ isTurningOn }) {
  */
 export function writeMissingKeysAndVectors(pending, { booksWithChosenLocks = [] } = {}) {
     if (!pending?.count) return false;
-    writeMissing(extension_settings.vectfox, BOTH_KINDS, { pending, booksWithChosenLocks }).catch(error => {
+    writeMissing(extension_settings.vecttauri, BOTH_KINDS, { pending, booksWithChosenLocks }).catch(error => {
         log.warn("LoreBase: the selected entries' keys and vectors were not written:", error);
         void noticePopup([{ icon: 'fa-key', text: String(error?.message || error) }]);
     });

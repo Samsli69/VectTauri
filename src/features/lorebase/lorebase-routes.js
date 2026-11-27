@@ -23,7 +23,7 @@ const QDRANT_BACKEND = 'qdrant';
  * @throws {Error} When Qdrant cannot be reached, or the route refuses the call
  */
 export async function postLoreBaseRoute(path, body, what) {
-    await getBackend(extension_settings.vectfox, QDRANT_BACKEND);
+    await getBackend(extension_settings.vecttauri, QDRANT_BACKEND);
     const response = await fetch(`${LOREBASE_ROUTE}/${path}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
     if (!response.ok) {
         const detail = await readErrorBody(response, response.statusText);

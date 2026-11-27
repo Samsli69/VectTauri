@@ -25,6 +25,7 @@ export const EVENTBASE_PROMPT_TAG = `${EXTENSION_PROMPT_TAG}_eventbase`;
 
 /** Extension prompt tag for the always-injected Story State note */
 export const STORY_STATE_PROMPT_TAG = `${EXTENSION_PROMPT_TAG}_storystate`;
+export const CORE_FACTS_PROMPT_TAG = `${EXTENSION_PROMPT_TAG}_corefacts`;
 
 /** Extension prompt tag for Summarizer Injection (most recent N EventBase events) */
 export const SUMMARIZER_PROMPT_TAG = `${EXTENSION_PROMPT_TAG}_summarizer`;

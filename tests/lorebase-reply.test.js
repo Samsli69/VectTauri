@@ -25,7 +25,7 @@ const host = vi.hoisted(() => ({
     globalBooks: [],
     charLore: [],
     books: {},
-    settings: { vectfox: {} },
+    settings: { vecttauri: {} },
     connection: null,
     isWorldInfoSearchOn: false,
     // Every entry has keys but these ("book/uid"), and a read of the keys fails with this error when one is set.
@@ -193,7 +193,7 @@ beforeEach(() => {
     host.globalBooks.splice(0, host.globalBooks.length, 'Harbor Atlas');
     host.charLore = [];
     host.books = { 'Harbor Atlas': { entries: { 0: LIGHTHOUSE, 1: TIDEWARDENS } }, 'Keeper Notes': { entries: { 7: LAMP_RULES } }, 'Voyage Log': { entries: {} } };
-    host.settings.vectfox = {
+    host.settings.vecttauri = {
         lorebase_enabled: true,
         vector_backend: 'qdrant',
         lorebase_books: { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['0', '1'], pinnedSections: [], lockedToChatIds: ['chat-harbor'], lockedToCharacterAvatars: [] }) },
@@ -311,7 +311,7 @@ describe('Fast and Cheap [Jev] (D16)', () => {
         beforeEach(() => {
             const many = Object.fromEntries(Array.from({ length: 101 }, (_, uid) => [uid, { uid, comment: `Entry ${uid}`, content: `Text of entry ${uid}.` }]));
             host.books['Harbor Atlas'] = { entries: many };
-            host.settings.vectfox.lorebase_books['Harbor Atlas'].selections[0].selectedEntries = uidRunsOf(Object.keys(many));
+            host.settings.vecttauri.lorebase_books['Harbor Atlas'].selections[0].selectedEntries = uidRunsOf(Object.keys(many));
         });
 
         it("asks Jev only about the search's pool, the search given the books, the table and the scene's messages", async () => {
@@ -402,7 +402,7 @@ describe('the books taking part (D11)', () => {
         host.charLore = [{ name: 'keeper-orrin', extraBooks: ['Tide Tables'] }];
         host.books['Tide Tables'] = { entries: { 2: { uid: 2, comment: 'Neap Tide', content: 'Neap tides come twice a month.' } } };
         host.books['Unloaded Book'] = { entries: { 0: { uid: 0, comment: 'Far Isles', content: 'Far to the west.' } } };
-        host.settings.vectfox.lorebase_books = {
+        host.settings.vecttauri.lorebase_books = {
             'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1'], pinnedSections: [], lockedToChatIds: ['chat-harbor'], lockedToCharacterAvatars: [] }),
             'Keeper Notes': oneSelectionRecord({ selectedUids: ['7'], pinnedSections: [], lockedToChatIds: [], lockedToCharacterAvatars: ['keeper-orrin.png'] }),
             // Selected but locked elsewhere, and selected and locked but not loaded by SillyTavern.
@@ -421,7 +421,7 @@ describe('the books taking part (D11)', () => {
         harbor.selections.push({ id: 'night', name: 'Night watch', selectedEntries: ['1'], pinnedSections: [], lockedToChatIds: ['chat-harbor'], lockedToCharacterAvatars: [] });
         const keeper = oneSelectionRecord({ selectedUids: ['7'] });
         keeper.selections.push({ id: 'elsewhere', name: 'Elsewhere', selectedEntries: ['7'], pinnedSections: [], lockedToChatIds: ['chat-other'], lockedToCharacterAvatars: [] });
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': harbor, 'Keeper Notes': keeper };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': harbor, 'Keeper Notes': keeper };
         postChatCompletion.mockResolvedValue(pickOf());
         await prepareLoreForReply('normal', settings);
 
@@ -462,7 +462,7 @@ describe('the books taking part (D11)', () => {
     it('says once per chat which selected entries it leaves out for not being ready, and again when their number changes', async () => {
         // A chat of its own, so what an earlier reply said in another chat does not count here.
         host.chatId = 'chat-unkeyed-once';
-        host.settings.vectfox.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds = ['chat-unkeyed-once'];
+        host.settings.vecttauri.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds = ['chat-unkeyed-once'];
         host.unkeyedUids = new Set(['Harbor Atlas/0']);
         postChatCompletion.mockResolvedValue(pickOf());
         const unkeyedToasts = () => globalThis.toastr.warning.mock.calls.filter(([message]) => message.includes('no keys or vectors'));
@@ -482,7 +482,7 @@ describe('the books taking part (D11)', () => {
 
     it('says it again in another chat, and nothing in a chat whose selected entries are all ready', async () => {
         host.chatId = 'chat-unkeyed-first';
-        host.settings.vectfox.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds = ['chat-unkeyed-first', 'chat-unkeyed-second'];
+        host.settings.vecttauri.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds = ['chat-unkeyed-first', 'chat-unkeyed-second'];
         host.unkeyedUids = new Set(['Harbor Atlas/1']);
         postChatCompletion.mockResolvedValue(pickOf());
         const unkeyedToasts = () => globalThis.toastr.warning.mock.calls.filter(([message]) => message.includes('no keys or vectors'));
@@ -506,7 +506,7 @@ describe('the books taking part (D11)', () => {
     });
 
     it('keeps a book locked to a character through a rename, which gives the character a new avatar file name', async () => {
-        host.settings.vectfox.lorebase_books = {
+        host.settings.vecttauri.lorebase_books = {
             'Keeper Notes': oneSelectionRecord({ selectedUids: ['7'], pinnedSections: [], lockedToChatIds: [], lockedToCharacterAvatars: ['keeper-orrin.png'] }),
         };
         host.handlers.character_renamed('keeper-orrin.png', 'keeper-orrin-the-elder.png');
@@ -514,7 +514,7 @@ describe('the books taking part (D11)', () => {
         postChatCompletion.mockResolvedValue(pickOf());
         await prepareLoreForReply('normal', settings);
 
-        expect(host.settings.vectfox.lorebase_books['Keeper Notes'].selections[0].lockedToCharacterAvatars).toEqual(['keeper-orrin-the-elder.png']);
+        expect(host.settings.vecttauri.lorebase_books['Keeper Notes'].selections[0].lockedToCharacterAvatars).toEqual(['keeper-orrin-the-elder.png']);
         expect(loadWorldInfo.mock.calls.map(([name]) => name)).toEqual(['Keeper Notes']);
     });
 
@@ -526,7 +526,7 @@ describe('the books taking part (D11)', () => {
         await prepareLoreForReply('normal', settings);
 
         expect(getSanitizedFilename).toHaveBeenCalledWith('Harbor: the storm?.jsonl');
-        expect(host.settings.vectfox.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds).toEqual(['Harbor the storm']);
+        expect(host.settings.vecttauri.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds).toEqual(['Harbor the storm']);
         expect(loadWorldInfo.mock.calls.map(([name]) => name)).toEqual(['Harbor Atlas']);
     });
 
@@ -535,14 +535,14 @@ describe('the books taking part (D11)', () => {
         getSanitizedFilename.mockRejectedValueOnce(failure);
         await host.handlers.chat_renamed({ avatarId: 'keeper-orrin.png', groupId: undefined, oldFileName: 'chat-harbor.jsonl', newFileName: 'chat-harbor-storm.jsonl' });
 
-        expect(host.settings.vectfox.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds).toEqual(['chat-harbor']);
+        expect(host.settings.vecttauri.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds).toEqual(['chat-harbor']);
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('saved under'), failure);
     });
 
     it('asks nothing when no book taking part has a selected entry LoreBase decides', async () => {
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['0'], pinnedSections: [], lockedToChatIds: [], lockedToCharacterAvatars: [] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['0'], pinnedSections: [], lockedToChatIds: [], lockedToCharacterAvatars: [] }) };
         expect(await prepareLoreForReply('normal', settings)).toBeNull();
-        host.settings.vectfox.lorebase_books = {};
+        host.settings.vecttauri.lorebase_books = {};
         expect(await prepareLoreForReply('normal', settings)).toBeNull();
         expect(postChatCompletion).not.toHaveBeenCalled();
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();

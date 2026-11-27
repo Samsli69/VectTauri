@@ -56,7 +56,7 @@ const copy = (settings, personaNames = ['Wren', 'Orrin']) => migration_eventbase
 function settingsBeforeTheCopy() {
     return {
         eventbase_window_size: 4,
-        vectfox_collection_registry: [HARBOR_KEY, TIDES_QDRANT_KEY, TIDES_VECTRA_KEY, TIDES_OTHER_PERSONA_KEY, ARCHIVE_KEY, LOREBASE_KEY],
+        vecttauri_collection_registry: [HARBOR_KEY, TIDES_QDRANT_KEY, TIDES_VECTRA_KEY, TIDES_OTHER_PERSONA_KEY, ARCHIVE_KEY, LOREBASE_KEY],
         collections: {
             [HARBOR_KEY]: { scope: 'chat', lockedToChatIds: ['Harbor Night'], autoSync: true },
             [TIDES_VECTRA_KEY]: { scope: 'chat', eventbaseProgress: { vectorizationTip: 7, windowSize: 2 } },
@@ -126,7 +126,7 @@ describe('the one-time copy of EventBase pointers into the collections', () => {
     it("gives a chat's later collection the chat's pointer too, as its ID holds the chat's UUID", () => {
         const harborLaterKey = `${HARBOR_KEY}_mh3k2x1a`;
         const settings = settingsBeforeTheCopy();
-        settings.vectfox_collection_registry.push(harborLaterKey);
+        settings.vecttauri_collection_registry.push(harborLaterKey);
 
         copy(settings);
 
@@ -171,7 +171,7 @@ describe('the one-time copy of EventBase pointers into the collections', () => {
     });
 
     it('leaves the stores for the next start when the registry is empty', () => {
-        const settings = { ...settingsBeforeTheCopy(), vectfox_collection_registry: [] };
+        const settings = { ...settingsBeforeTheCopy(), vecttauri_collection_registry: [] };
         const before = structuredClone(settings);
 
         const result = copy(settings);
@@ -192,9 +192,9 @@ describe('the one-time copy of EventBase pointers into the collections', () => {
     });
 
     it('is a safe no-op on settings with no stores, and on no settings', () => {
-        const settings = { vectfox_collection_registry: [HARBOR_KEY], collections: {} };
+        const settings = { vecttauri_collection_registry: [HARBOR_KEY], collections: {} };
         expect(copy(settings).storeCount).toBe(0);
-        expect(settings).toEqual({ vectfox_collection_registry: [HARBOR_KEY], collections: {} });
+        expect(settings).toEqual({ vecttauri_collection_registry: [HARBOR_KEY], collections: {} });
         expect(copy(undefined).storeCount).toBe(0);
     });
 });

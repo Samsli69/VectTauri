@@ -22,6 +22,9 @@ import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collect
 import { runEventBaseRetrieval } from './eventbase-workflow.js';
 import { isStoryArcActive } from './story-arc-core.js';
 import { applyGhosting, runSummarizerInjection } from './summarizer-injection.js';
+import { formatCoreFactsBlock } from '../../../core/eventbase-injection.js';
+import { CORE_FACTS_PROMPT_TAG } from '../../../core/constants.js';
+
 
 /**
  * The text EventBase searches with: the last `settings.query` messages that are not system messages, newest first,
@@ -65,6 +68,7 @@ function warnOfReplyWithoutCollection(inUse, settings, hasSearch) {
  */
 export function clearInterceptorPrompts(settings) {
     setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
+    setExtensionPrompt(CORE_FACTS_PROMPT_TAG, '', settings.position, settings.depth, false);
     setExtensionPrompt(SUMMARIZER_PROMPT_TAG, '', settings.position, settings.depth, false);
 }
 
@@ -131,6 +135,19 @@ export async function runEventBaseReplyStep(chat, settings, type) {
             timeoutMessage: 'Summarizer injection timed out',
             settings,
         });
+
+        if (settings.eventbase_core_facts_max > 0 || settings.story_state_enabled === true) {
+            try {
+                const vecttauri = await import('../vecttauri/index.js');
+                if (inUse.collections?.length && settings.eventbase_core_facts_max > 0) {
+                    const core = await vecttauri.fetchCoreFacts(inUse.collections, settings);
+                    setExtensionPrompt(CORE_FACTS_PROMPT_TAG, formatCoreFactsBlock(core.events, settings).text, settings.position, settings.depth, false);
+                }
+                if (settings.story_state_enabled === true) vecttauri.runStoryStateInjection(settings);
+            } catch (error) {
+                log.warn('VectTauri injection failed (non-fatal):', error);
+            }
+        }
 
         // Takes the oldest messages already vectorized out of this prompt only, after the search text was read.
         try {

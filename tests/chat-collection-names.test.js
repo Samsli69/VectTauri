@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: { collections: {} } },
+    extension_settings: { vecttauri: { collections: {} } },
     getContext: vi.fn(() => ({ characterId: '0', name1: 'Wren', chatId: 'Harbor Night' })),
 }));
 vi.mock('../../../../../script.js', () => ({
@@ -47,9 +47,9 @@ const LEGACY = `vf_eventbase_wren_keeper_${HARBOR_UUID}`;
 
 beforeEach(() => {
     resetPluginAvailableCache();
-    extension_settings.vectfox = {
+    extension_settings.vecttauri = {
         collections: { [RENAMED_LATER]: { displayName: 'Harbor Night 2' } },
-        vectfox_collection_registry: [FIRST, LATER, RENAMED_LATER, LEGACY],
+        vecttauri_collection_registry: [FIRST, LATER, RENAMED_LATER, LEGACY],
     };
 });
 

@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 // bm25-scorer.js → src/sillytavern/log.js → ../../../../extensions.js (a SillyTavern host path that doesn't resolve
 // under vitest). Mock it.
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
     getContext: vi.fn(() => ({ chat: [], characterId: null })),
 }));
 

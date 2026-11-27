@@ -1197,7 +1197,7 @@ export function pauseCollectionAutoSync(registryKey) {
  */
 export async function ensureEventBaseIndexes(settings) {
     if (settings?.vector_backend !== 'qdrant') return;
-    if (extension_settings?.vectfox?.eventbase_indexes_v1_backfilled) return;
+    if (extension_settings?.vecttauri?.eventbase_indexes_v1_backfilled) return;
 
     // Collect all EventBase + ArchiveEvent Qdrant collections from the registry, by the Qdrant collection that holds
     // their points: with "One shared collection" on, every one of them is vectfox_main, indexed once.
@@ -1218,8 +1218,8 @@ export async function ensureEventBaseIndexes(settings) {
 
     if (qdrantCollections.length === 0) {
         // No EventBase collections yet — mark done so we don't re-check every load.
-        if (extension_settings?.vectfox) {
-            extension_settings.vectfox.eventbase_indexes_v1_backfilled = true;
+        if (extension_settings?.vecttauri) {
+            extension_settings.vecttauri.eventbase_indexes_v1_backfilled = true;
             saveSettingsDebounced();
         }
         return;
@@ -1252,8 +1252,8 @@ export async function ensureEventBaseIndexes(settings) {
     }
 
     if (errors.length === 0) {
-        if (extension_settings?.vectfox) {
-            extension_settings.vectfox.eventbase_indexes_v1_backfilled = true;
+        if (extension_settings?.vecttauri) {
+            extension_settings.vecttauri.eventbase_indexes_v1_backfilled = true;
             saveSettingsDebounced();
         }
         if (typeof toastr !== 'undefined') {

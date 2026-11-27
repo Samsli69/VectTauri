@@ -524,7 +524,7 @@ describe('VECTTAURI vs OpenVault Keyword Comparison', () => {
             const ovChinese = ovTokens.filter(t => /[\u4E00-\u9FFF]/.test(t));
 
             // Count unique CJK segments from VectTauri
-            const vhCjkSegments = bm25Chinese.length;
+            const _vhCjkSegments = bm25Chinese.length;
 
             // Count CJK blobs from OpenVault (tokens > 5 chars)
             const ovCjkBlobs = ovChinese.filter(t => t.length > 5);

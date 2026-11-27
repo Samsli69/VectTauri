@@ -26,19 +26,20 @@
  * ============================================================================
  */
 
-import { setExtensionPrompt, saveSettingsDebounced } from '../../../../../script.js';
-import { extension_settings } from '../../../../extensions.js';
-import { getChatUUID } from './collection-ids.js';
-import { STORY_STATE_PROMPT_TAG } from './constants.js';
-import { isVectTauriEnabled } from './feature-gate.js';
-import { getLlmOpenRouterApiKey, getLlmCustomApiKey } from './api-keys.js';
-import { postChatCompletion, resolveModelParameterStyle, resolveLlmCredentials, LlmCallError } from './llm-provider-call.js';
-import { isInvalidModelConfigError, notifyInvalidModel } from './model-config-notifier.js';
-import { resolveLlmEffectiveSettings } from '../utils/llm-config-store.js';
-import { buildStoryStateUpdatePrompt, STORY_STATE_SECTIONS } from './prompts-i18n.js';
-import { stripReasoningBlocks, cleanText } from './text-cleaning.js';
-import StringUtils from '../utils/string-utils.js';
-import { log } from './log.js';
+import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
+import { saveSettingsDebounced } from '../../sillytavern/settings.js';
+import { extension_settings } from '../../sillytavern/settings.js';
+import { getChatUUID } from '../../shared/collection-ids.js';
+import { STORY_STATE_PROMPT_TAG } from '../../../core/constants.js';
+import { isVectTauriEnabled } from '../../../core/feature-gate.js';
+import { getLlmOpenRouterApiKey, getLlmCustomApiKey } from '../../../core/api-keys.js';
+import { postChatCompletion, resolveModelParameterStyle, resolveLlmCredentials, LlmCallError } from '../../../core/llm-provider-call.js';
+import { isInvalidModelConfigError, notifyInvalidModel } from '../../../core/model-config-notifier.js';
+import { resolveLlmEffectiveSettings } from './llm-config-store.js';
+import { buildStoryStateUpdatePrompt, STORY_STATE_SECTIONS } from '../../../core/prompts-i18n.js';
+import { stripReasoningBlocks, cleanText } from '../../../core/text-cleaning.js';
+import StringUtils from '../../../utils/string-utils.js';
+import { log } from '../../sillytavern/log.js';
 
 // ---------------------------------------------------------------------------
 // Constants / config

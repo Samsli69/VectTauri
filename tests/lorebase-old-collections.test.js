@@ -23,7 +23,7 @@ vi.mock('../src/sillytavern/chat.js', () => ({
 }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { error: vi.fn(), warn: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn() } }));
 vi.mock('../src/sillytavern/popup.js', () => ({ noticePopup: vi.fn(async () => {}) }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} }, saveSettingsDebounced: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn() }));
 // SillyTavern's live list of lorebooks: one array, changed in place.
 vi.mock('../src/sillytavern/world-info.js', () => ({ world_names: host.worldNames }));
 
@@ -46,7 +46,7 @@ const shown = line => (line.parts ? line.parts.map(part => part.text ?? part.nam
 beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(deleteCollectionWhereDiscovered).mockReset().mockResolvedValue(true);
-    extension_settings.vectfox = {};
+    extension_settings.vecttauri = {};
     Object.assign(host, {
         registry: [ATLAS, EVENTS, ATLAS_AGAIN, TIDES],
         locks: { [ATLAS]: { chats: ['chat-1'], characters: ['1'] }, [TIDES]: { chats: ['chat-2'], characters: ['5'] } },

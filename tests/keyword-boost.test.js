@@ -3,7 +3,7 @@
  * Tests keyword extraction, weighting, and boosting functionality
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 // keyword-boost.js → bm25-scorer.js → core/log.js → ../../../../extensions.js
 // (a SillyTavern host path that doesn't resolve under vitest). Mock it.

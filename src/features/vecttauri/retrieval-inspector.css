@@ -1,0 +1,11 @@
+/* VectTauri Last retrieval inspector, scoped to its popup. */
+.vfx-trace { text-align: left; }
+.vfx-trace-title { margin: 0 0 6px; }
+.vfx-trace-meta { margin: 0 0 4px; overflow-wrap: anywhere; }
+.vfx-trace-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.vfx-trace-filter { flex: 1 1 12em; min-width: 0; }
+.vfx-trace-scroll { max-height: 50vh; overflow-y: auto; }
+.vfx-trace-table { width: 100%; border-collapse: collapse; }
+.vfx-trace-table th, .vfx-trace-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.vfx-trace-summary { overflow-wrap: anywhere; }
+.vfx-trace-type, .vfx-trace-empty { opacity: 0.8; }

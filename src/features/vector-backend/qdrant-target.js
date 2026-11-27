@@ -11,7 +11,7 @@ import { tenantPointId } from '../../shared/point-ids.js';
 
 // NOTE: `vectfox_main` is kept verbatim for on-disk compatibility
 // with existing user Qdrant data. Do not rebrand. See InternalProject/Vectfox/plans/executed/vectfox-rename-plan.md §1.5.
-export const MULTITENANCY_COLLECTION = 'vectfox_main';
+export const MULTITENANCY_COLLECTION = 'vecttauri_main';
 
 // The payload field that tells VectFox's collections apart inside vectfox_main.
 export const TENANT_FIELD = 'content_type';

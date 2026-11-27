@@ -24,12 +24,12 @@ import { extension_settings } from '../../../../../extensions.js';
 const VERBOSITY_LEVELS = { off: 0, lifecycle: 1, verbose: 2, trace: 3 };
 
 function getVerbosity() {
-    const setting = extension_settings?.vectfox?.debug_verbosity;
+    const setting = extension_settings?.vecttauri?.debug_verbosity;
     return VERBOSITY_LEVELS[setting] ?? VERBOSITY_LEVELS.off;
 }
 
 function getDomain(name) {
-    return extension_settings?.vectfox?.debug_domain?.[name] === true;
+    return extension_settings?.vecttauri?.debug_domain?.[name] === true;
 }
 
 export const log = {

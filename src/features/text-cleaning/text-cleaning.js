@@ -294,19 +294,19 @@ export const CLEANING_PRESETS = {
  * @returns {object} Cleaning settings
  */
 export function getCleaningSettings() {
-    if (!extension_settings.vectfox) {
-        extension_settings.vectfox = {};
+    if (!extension_settings.vecttauri) {
+        extension_settings.vecttauri = {};
     }
-    if (!extension_settings.vectfox.cleaning) {
+    if (!extension_settings.vecttauri.cleaning) {
         // Default: the MVU preset. Custom mode starts from the same selection
         // (a copy, so toggling a builtin never edits the preset).
-        extension_settings.vectfox.cleaning = {
+        extension_settings.vecttauri.cleaning = {
             selectedPreset: 'mvu_game_maker',
             customPatterns: [],
             enabledBuiltins: [...CLEANING_PRESETS.mvu_game_maker.patterns],
         };
     }
-    return extension_settings.vectfox.cleaning;
+    return extension_settings.vecttauri.cleaning;
 }
 
 /**
@@ -314,10 +314,10 @@ export function getCleaningSettings() {
  * @param {object} settings - Settings to save
  */
 export function saveCleaningSettings(settings) {
-    if (!extension_settings.vectfox) {
-        extension_settings.vectfox = {};
+    if (!extension_settings.vecttauri) {
+        extension_settings.vecttauri = {};
     }
-    extension_settings.vectfox.cleaning = settings;
+    extension_settings.vecttauri.cleaning = settings;
 }
 
 /** The preset that cleans with the built-ins and custom patterns the user picks. */

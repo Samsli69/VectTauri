@@ -689,7 +689,7 @@ describe('QdrantBackend', () => {
             await backend.getSavedHashes('vf_chat_abc123', settings);
 
             const callBody = JSON.parse(fetchMock.mock.calls[0][1].body);
-            expect(callBody.collectionId).toBe('vectfox_main');
+            expect(callBody.collectionId).toBe('vecttauri_main');
             expect(callBody.filters).toEqual({ content_type: 'vf_chat_abc123' });
             expect(callBody.filter).toBeUndefined();
         });
@@ -712,8 +712,8 @@ describe('QdrantBackend', () => {
         const tenant = { content_type: 'vf_chat_abc123' };
         const bodyOf = call => JSON.parse(fetchMock.mock.calls[call][1].body);
 
-        it('routes a collection, or its registry key, to vectfox_main with the collection as the tenant', () => {
-            expect(qdrantTarget('qdrant:vf_chat_abc123', shared)).toEqual({ collectionId: 'vectfox_main', filters: tenant });
+        it('routes a collection, or its registry key, to vecttauri_main with the collection as the tenant', () => {
+            expect(qdrantTarget('qdrant:vf_chat_abc123', shared)).toEqual({ collectionId: 'vecttauri_main', filters: tenant });
             expect(qdrantTarget('qdrant:vf_chat_abc123', defaultSettings)).toEqual({ collectionId: 'vf_chat_abc123', filters: {} });
         });
 
@@ -727,7 +727,7 @@ describe('QdrantBackend', () => {
             await backend.getStats('vf_chat_abc123', shared);
 
             for (const call of [0, 1, 2, 3, 4]) {
-                expect(bodyOf(call)).toMatchObject({ collectionId: 'vectfox_main', filters: tenant });
+                expect(bodyOf(call)).toMatchObject({ collectionId: 'vecttauri_main', filters: tenant });
                 expect(bodyOf(call).filter).toBeUndefined();
             }
         });
@@ -738,7 +738,7 @@ describe('QdrantBackend', () => {
             await backend.getChunk('vf_chat_abc123', 1, shared);
 
             const url = new URL(fetchMock.mock.calls[0][0], 'http://localhost');
-            expect(url.searchParams.get('collectionId')).toBe('vectfox_main');
+            expect(url.searchParams.get('collectionId')).toBe('vecttauri_main');
             expect(JSON.parse(url.searchParams.get('filters'))).toEqual(tenant);
         });
 
@@ -752,16 +752,16 @@ describe('QdrantBackend', () => {
             const searches = fetchMock.mock.calls.filter(([url]) => /chunks\/(hybrid-query|query)$/.test(url));
             expect(searches).toHaveLength(2);
             for (const [, options] of searches) {
-                expect(JSON.parse(options.body)).toMatchObject({ collectionId: 'vectfox_main', filters: tenant });
+                expect(JSON.parse(options.body)).toMatchObject({ collectionId: 'vecttauri_main', filters: tenant });
             }
         });
 
-        it('purges the points of the collection from vectfox_main by its tenant', async () => {
+        it('purges the points of the collection from vecttauri_main by its tenant', async () => {
             fetchMock.mockResolvedValueOnce(mockFetchResponse({ success: true }));
 
             await backend.purgeVectorIndex('vf_chat_abc123', shared);
 
-            expect(bodyOf(0)).toMatchObject({ collectionId: 'vectfox_main', filters: tenant });
+            expect(bodyOf(0)).toMatchObject({ collectionId: 'vecttauri_main', filters: tenant });
         });
 
         it('deletes nothing and says why when Similharity is older than the floor, which would ignore the tenant', async () => {
@@ -778,7 +778,7 @@ describe('QdrantBackend', () => {
             const book = { content_type: 'vf_lorebase_qdrant_rabbit_harbor_atlas_1x' };
             expect(qdrantTarget('vf_lorebase_qdrant_rabbit_harbor_atlas_1x', ownShared)).toEqual({ collectionId: 'vf_lorebase_rabbit', filters: book });
             expect(qdrantTarget('vf_lorebase_qdrant_rabbit_harbor_atlas_1x', { ...ownShared, qdrant_shared_collection: null }))
-                .toEqual({ collectionId: 'vectfox_main', filters: book });
+                .toEqual({ collectionId: 'vecttauri_main', filters: book });
 
             fetchMock.mockImplementation(async () => mockFetchResponse({ success: true, items: [] }));
             await backend.purgeVectorIndex('vf_lorebase_qdrant_rabbit_harbor_atlas_1x', ownShared);
@@ -812,7 +812,7 @@ describe('QdrantBackend', () => {
 
             expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/plugins/similharity/chunks/changes', '/api/plugins/similharity/chunks/changes']);
             expect(bodyOf(0)).toEqual({ backend: 'qdrant', collectionId: 'vf_chat_abc123', filters: {}, after: 4, limit: 100 });
-            expect(bodyOf(1)).toEqual({ backend: 'qdrant', collectionId: 'vectfox_main', filters: { content_type: 'vf_chat_abc123' }, after: null, limit: 100 });
+            expect(bodyOf(1)).toEqual({ backend: 'qdrant', collectionId: 'vecttauri_main', filters: { content_type: 'vf_chat_abc123' }, after: null, limit: 100 });
             expect(answer).toEqual(page);
         });
 

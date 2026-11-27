@@ -64,7 +64,7 @@ async function runScan() {
         // loadAllCollections handles plugin discovery, (backend, collectionId) collisions, scope
         // migration and each entry's source and model, so each entry carries
         // { id, registryKey, backend, source, model, chunkCount }. See Doc/collection_helper.md.
-        const settings = extension_settings?.vectfox;
+        const settings = extension_settings?.vecttauri;
         if (!settings) {
             throw new Error("VectFox settings not initialized");
         }

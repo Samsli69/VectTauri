@@ -11,7 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const state = vi.hoisted(() => ({ extensionSettings: { vectfox: {} }, turn: null }));
+const state = vi.hoisted(() => ({ extensionSettings: { vecttauri: {} }, turn: null }));
 
 vi.mock('../../../../../script.js', () => ({
     setExtensionPrompt: vi.fn(), extension_prompts: {}, getCurrentChatId: () => 'lost-memory-chat', substituteParams: (s) => s,

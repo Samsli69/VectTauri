@@ -9,12 +9,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => () => {} }) }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} }, saveSettingsDebounced: vi.fn(), saveSettings: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn(), saveSettings: vi.fn() }));
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({}), getCurrentChatId: () => 'chat-1', chat_metadata: {} }));
 vi.mock('../src/sillytavern/secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {} }));
 vi.mock('../src/sillytavern/connection-settings.js', () => ({}));
 vi.mock('../../../../utils.js', () => ({}));
 vi.mock('../../../../popup.js', () => ({}));
+vi.mock('\0sillytavern-host:/scripts/extensions.js', () => ({ extension_settings: {} }));
+vi.mock('\0sillytavern-host:/script.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('\0sillytavern-host:/extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
+vi.mock('\0sillytavern-host:/utils.js', () => ({ getStringHash: text => String(text).length }));
+vi.mock('\0sillytavern-host:/popup.js', () => ({}));
 
 const { validateImportData } = await import('../src/features/collections/collection-export.js');
 

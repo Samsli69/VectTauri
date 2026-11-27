@@ -26,7 +26,7 @@ export function bindNumberSetting(settings, { id, key, initial, isInteger = fals
             const min = this.min === '' ? -Infinity : Number(this.min);
             const max = this.max === '' ? Infinity : Number(this.max);
             settings[key] = Math.min(max, Math.max(min, typed));
-            Object.assign(extension_settings.vectfox, settings);
+            Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         })
         .on('change', function () {

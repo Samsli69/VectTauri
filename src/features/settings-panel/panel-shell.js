@@ -115,7 +115,7 @@ export async function openSettingsPanel(name = shownTabName) {
  * exists, before any dialog opens, and on every pick.
  */
 export function applyPanelTheme() {
-    const theme = panelThemeOf(extension_settings.vectfox?.panel_theme);
+    const theme = panelThemeOf(extension_settings.vecttauri?.panel_theme);
     document.documentElement.dataset.vfxTheme = theme;
     $(`#${PANEL_ROOT_ID} [data-vfx-theme-option]`).each(function () {
         const isChosen = this.dataset.vfxThemeOption === theme;
@@ -144,7 +144,7 @@ export function wireSettingsPanel(tabs, settings) {
         });
     $(`#${PANEL_ROOT_ID} [data-vfx-theme-option]`).on('click', function () {
         settings.panel_theme = panelThemeOf(this.dataset.vfxThemeOption);
-        Object.assign(extension_settings.vectfox, settings);
+        Object.assign(extension_settings.vecttauri, settings);
         saveSettingsDebounced();
         applyPanelTheme();
     });

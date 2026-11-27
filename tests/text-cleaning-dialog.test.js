@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
 const host = vi.hoisted(() => ({
-    root: { vectfox: {} },
+    root: { vecttauri: {} },
     answer: true,
     files: [],
     dialogs: [],
@@ -53,7 +53,7 @@ const change = (element, value) => {
     element.dispatchEvent(new Event('change', { bubbles: true }));
 };
 const record = id => document.querySelector(`[data-tc-pattern="${id}"]`);
-const cleaning = () => host.root.vectfox.cleaning;
+const cleaning = () => host.root.vecttauri.cleaning;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 async function closeDialog() {
@@ -68,7 +68,7 @@ beforeEach(async () => {
     await closeDialog();
     vi.stubGlobal('$', $);
     vi.clearAllMocks();
-    host.root.vectfox = {};
+    host.root.vecttauri = {};
     host.answer = true;
     host.files = [];
     host.nextId = 0;
@@ -97,7 +97,7 @@ describe('a pattern box', () => {
 
 describe('cleaning with custom patterns', () => {
     it('skips a custom pattern that does not compile or is empty, so cleaning never warns per text', () => {
-        host.root.vectfox.cleaning = {
+        host.root.vecttauri.cleaning = {
             selectedPreset: 'custom',
             enabledBuiltins: [],
             customPatterns: [
@@ -112,7 +112,7 @@ describe('cleaning with custom patterns', () => {
 
 describe('the Text Cleaning dialog', () => {
     it('opens on the saved preset with the built-ins locked to it, and Custom unlocks them, saved at once', async () => {
-        host.root.vectfox.cleaning = { selectedPreset: 'mvu_game_maker', enabledBuiltins: [], customPatterns: [] };
+        host.root.vecttauri.cleaning = { selectedPreset: 'mvu_game_maker', enabledBuiltins: [], customPatterns: [] };
         void openTextCleaningDialog();
         expect($id('vectfox_tc_preset').value).toBe('mvu_game_maker');
         const boxes = [...document.querySelectorAll('[data-tc-builtin]')];
@@ -135,7 +135,7 @@ describe('the Text Cleaning dialog', () => {
     });
 
     it('adds a pattern, applies each field as it changes, and flags a pattern that does not compile', async () => {
-        host.root.vectfox.cleaning = { selectedPreset: 'custom', enabledBuiltins: [], customPatterns: [] };
+        host.root.vecttauri.cleaning = { selectedPreset: 'custom', enabledBuiltins: [], customPatterns: [] };
         void openTextCleaningDialog();
         expect(part('patterns').textContent).toContain('No custom patterns yet');
 
@@ -160,7 +160,7 @@ describe('the Text Cleaning dialog', () => {
     });
 
     it('asks before deleting a pattern, and Cancel keeps it', async () => {
-        host.root.vectfox.cleaning = { selectedPreset: 'custom', enabledBuiltins: [], customPatterns: [{ id: 'gulls', name: 'Gulls', pattern: 'gull', flags: 'gi', enabled: true }] };
+        host.root.vecttauri.cleaning = { selectedPreset: 'custom', enabledBuiltins: [], customPatterns: [{ id: 'gulls', name: 'Gulls', pattern: 'gull', flags: 'gi', enabled: true }] };
         void openTextCleaningDialog();
         host.answer = false;
         record('gulls').querySelector('[data-tc-action="delete-pattern"]').click();
@@ -175,7 +175,7 @@ describe('the Text Cleaning dialog', () => {
     });
 
     it('exports the whole setup under the name typed', () => {
-        host.root.vectfox.cleaning = { selectedPreset: 'custom', enabledBuiltins: ['strip_font_tags'], customPatterns: [{ id: 'gulls', name: 'Gulls', pattern: 'gull', flags: 'gi', enabled: true }] };
+        host.root.vecttauri.cleaning = { selectedPreset: 'custom', enabledBuiltins: ['strip_font_tags'], customPatterns: [{ id: 'gulls', name: 'Gulls', pattern: 'gull', flags: 'gi', enabled: true }] };
         void openTextCleaningDialog();
         $id('vectfox_tc_export_name').value = 'Harbor setup';
         click('export');
@@ -186,7 +186,7 @@ describe('the Text Cleaning dialog', () => {
     });
 
     it('imports a setup, shows what it added and skipped, and says when a file cannot be read', async () => {
-        host.root.vectfox.cleaning = { selectedPreset: 'none', enabledBuiltins: [], customPatterns: [] };
+        host.root.vecttauri.cleaning = { selectedPreset: 'none', enabledBuiltins: [], customPatterns: [] };
         void openTextCleaningDialog();
         const setup = { name: 'Docks', preset: 'custom', enabledBuiltins: ['strip_font_tags'], customPatterns: [{ name: 'Gulls', pattern: 'gull' }, { name: 'Greedy', pattern: '(a+)+' }] };
         host.files = [{ name: 'docks.json', text: async () => JSON.stringify(setup) }];
@@ -203,7 +203,7 @@ describe('the Text Cleaning dialog', () => {
     });
 
     it('leaves out and names a preset and built-ins this VectFox does not have, so the setup never cleans less than it says', async () => {
-        host.root.vectfox.cleaning = { selectedPreset: 'none', enabledBuiltins: [], customPatterns: [] };
+        host.root.vecttauri.cleaning = { selectedPreset: 'none', enabledBuiltins: [], customPatterns: [] };
         void openTextCleaningDialog();
         const setup = { name: 'Campaign', preset: 'campaign_dice', enabledBuiltins: ['strip_font_tags', 'strip_campaign_dice', 'strip_campaign_footer'], customPatterns: [] };
         host.files = [{ name: 'campaign.json', text: async () => JSON.stringify(setup) }];
@@ -220,7 +220,7 @@ describe('the Text Cleaning dialog', () => {
     });
 
     it('says when the saved preset is not in this VectFox, which then cleans nothing, and reports it once', () => {
-        host.root.vectfox.cleaning = { selectedPreset: 'saved_elsewhere', enabledBuiltins: [], customPatterns: [] };
+        host.root.vecttauri.cleaning = { selectedPreset: 'saved_elsewhere', enabledBuiltins: [], customPatterns: [] };
         void openTextCleaningDialog();
         expect(part('preset-description').textContent).toBe('The saved preset "saved_elsewhere" is not in this VectFox, so nothing is cleaned. Pick a preset.');
         expect(getActivePatterns()).toEqual([]);
@@ -233,7 +233,7 @@ describe('the Text Cleaning dialog', () => {
     });
 
     it('cleans with the saved built-ins it has and reports each it does not have once', () => {
-        host.root.vectfox.cleaning = { selectedPreset: 'custom', enabledBuiltins: ['strip_bold_italic', 'strip_saved_elsewhere'], customPatterns: [] };
+        host.root.vecttauri.cleaning = { selectedPreset: 'custom', enabledBuiltins: ['strip_bold_italic', 'strip_saved_elsewhere'], customPatterns: [] };
         expect(getActivePatterns().map(pattern => pattern.id)).toEqual(['strip_bold_italic']);
         getActivePatterns();
         expect(log.warn).toHaveBeenCalledTimes(1);
@@ -241,7 +241,7 @@ describe('the Text Cleaning dialog', () => {
     });
 
     it('tests a pattern on sample text without saving it', () => {
-        host.root.vectfox.cleaning = { selectedPreset: 'none', enabledBuiltins: [], customPatterns: [] };
+        host.root.vecttauri.cleaning = { selectedPreset: 'none', enabledBuiltins: [], customPatterns: [] };
         void openTextCleaningDialog();
         click('test');
         expect(part('test-result').textContent).toContain('Type a pattern and some sample text first.');

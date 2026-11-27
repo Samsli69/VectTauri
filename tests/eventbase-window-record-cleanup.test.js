@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const host = vi.hoisted(() => ({ registry: [], progress: {}, answers: {} }));
-vi.mock('../../../../extensions.js', () => ({ extension_settings: { vectfox: {} }, getContext: vi.fn(() => ({})) }));
+vi.mock('../../../../extensions.js', () => ({ extension_settings: { vecttauri: {} }, getContext: vi.fn(() => ({})) }));
 vi.mock('../../../../../script.js', () => ({ characters: [], saveSettingsDebounced: vi.fn(), getRequestHeaders: vi.fn(() => ({})), getCurrentChatId: vi.fn(() => null) }));
 vi.mock('../src/features/collections/index.js', () => ({ getCollectionRegistry: () => host.registry }));
 vi.mock('../src/features/eventbase/index.js', () => ({

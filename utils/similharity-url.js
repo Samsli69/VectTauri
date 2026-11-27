@@ -2,7 +2,7 @@
  * VectTauri - Similharity Transport
  *
  * Single choke point for every Similharity plugin request. There is exactly
- * one transport: the built-in shim (utils/builtin-similharity.js), which
+ * one transport: the built-in shim (src/features/vector-backend/builtin-similharity.js), which
  * serves the plugin contract in-WebView — vectors via native /api/vector/*
  * (Rust, on-device), rich metadata via the TT store API. No network, no TLS,
  * no CORS, no configuration.
@@ -10,7 +10,7 @@
  * VectTauri ships to TauriTavern users; SillyTavern users install VectFox.
  */
 
-import { builtinFetch, isBuiltinRoute } from "./builtin-similharity.js";
+import { builtinFetch, isBuiltinRoute } from "../src/features/vector-backend/builtin-similharity.js";
 
 /**
  * Resolves the request path as-is (kept for compatibility with existing

@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: { collections: {} } },
+    extension_settings: { vecttauri: { collections: {} } },
     getContext: vi.fn(() => ({})),
 }));
 

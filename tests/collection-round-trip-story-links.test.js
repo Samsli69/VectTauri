@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const COLLECTION_ID = 'vf_eventbase_qdrant_rabbit_kagami_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
     getContext: vi.fn(() => ({ name1: 'Rabbit', name2: 'Kagami', chat: [] })),
 }));
 vi.mock('../../../../../script.js', () => ({
@@ -106,7 +106,7 @@ describe('a Database Browser export and import of a linked collection', () => {
 
     beforeEach(async () => {
         vi.clearAllMocks();
-        extension_settings.vectfox = { collections: {}, vectfox_collection_registry: [] };
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
         vi.stubGlobal('fetch', fakePluginFetch);
         purgeVectorIndex.mockImplementation(async () => {
             storedItems = [];
@@ -145,7 +145,7 @@ describe('a Database Browser export and import of a linked collection', () => {
         const registryKey = buildRegistryKey(COLLECTION_ID, SETTINGS);
         setCollectionMeta(registryKey, { storyEntityMerges: { Rose: ['Rosie'] }, storyEntityHiddenNames: ['Waitress'] });
         const fileWithNames = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
-        extension_settings.vectfox.collections = {};
+        extension_settings.vecttauri.collections = {};
 
         await importCollection(fileWithNames, SETTINGS, { overwrite: true });
 
@@ -158,12 +158,12 @@ describe('a Database Browser export and import of a linked collection', () => {
         setCollectionMeta(registryKey, { entityLore });
         const fileWithRecord = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
         expect(fileWithRecord.settings.entityLore).toEqual(entityLore);
-        extension_settings.vectfox.collections = {};
+        extension_settings.vecttauri.collections = {};
 
         await importCollection(fileWithRecord, SETTINGS, { overwrite: true });
         expect(getCollectionMeta(registryKey).entityLore).toEqual(entityLore);
 
-        extension_settings.vectfox.collections = {};
+        extension_settings.vecttauri.collections = {};
         await importCollection(exportFile, SETTINGS, { overwrite: true });
         expect(getCollectionMeta(registryKey).entityLore).toBeUndefined();
     });

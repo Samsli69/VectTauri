@@ -10,7 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const state = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     points: [],
     clock: 1000,
     eventCountFor: () => 1,
@@ -167,7 +167,7 @@ describe('a window extracted again', () => {
         state.clock = 1000;
         state.eventCountFor = () => 1;
         state.listChunks = vi.fn(async () => listedPoints());
-        state.extensionSettings.vectfox = {};
+        state.extensionSettings.vecttauri = {};
         vi.mocked(deleteVectorItems).mockClear();
         vi.mocked(log.warn).mockClear();
         heard.runs.length = 0;

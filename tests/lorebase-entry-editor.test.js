@@ -14,7 +14,7 @@ const SETTINGS = { vector_backend: 'qdrant' };
 const host = vi.hoisted(() => ({ entries: [], decidedUids: [], readError: null, answers: [], outcomes: [], shownForms: [] }));
 
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn() } }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: { vector_backend: 'qdrant' } } }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: { vector_backend: 'qdrant' } } }));
 vi.mock('../src/sillytavern/popup.js', () => ({
     // Each answer edits the form as the user would, then says whether Save was pressed.
     formPopup: vi.fn(async (lines, form) => {

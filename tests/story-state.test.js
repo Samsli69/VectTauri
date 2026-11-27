@@ -39,8 +39,10 @@ vi.mock('../../../../../script.js', () => ({
     extension_prompts: mocks.extensionPrompts,
 }));
 vi.mock('../../../../extensions.js', () => ({ extension_settings: mocks.extensionSettings }));
+vi.mock('../src/sillytavern/prompt-injection.js', () => ({ setExtensionPrompt: mocks.setExtensionPrompt }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: mocks.extensionSettings, saveSettingsDebounced: mocks.saveSettingsDebounced }));
 vi.mock('../../../../utils.js', () => ({ uuidv4: vi.fn(() => 'x') }));
-vi.mock('../core/collection-ids.js', () => ({ getChatUUID: () => mocks.chatUUID.value }));
+vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: () => mocks.chatUUID.value }));
 vi.mock('../core/api-keys.js', () => ({ getLlmOpenRouterApiKey: vi.fn(() => 'key'), getLlmCustomApiKey: vi.fn(() => 'key') }));
 vi.mock('../core/llm-provider-call.js', () => ({
     postChatCompletion: mocks.postChatCompletion,
@@ -52,7 +54,7 @@ vi.mock('../core/model-config-notifier.js', () => ({
     isInvalidModelConfigError: (e) => e?.code === 'invalid_model_config',
     notifyInvalidModel: mocks.notifyInvalidModel,
 }));
-vi.mock('../utils/llm-config-store.js', () => ({ resolveLlmEffectiveSettings: (s) => ({ ...(s || {}) }) }));
+vi.mock('../src/features/vecttauri/llm-config-store.js', () => ({ resolveLlmEffectiveSettings: (s) => ({ ...(s || {}) }) }));
 vi.mock('../core/log.js', () => ({ log: mocks.log }));
 
 import {
@@ -60,7 +62,7 @@ import {
     getStoryStateRecord, getStoryStateText, setStoryStateText, clearStoryState, undoStoryState,
     updateStoryState, onExtractionRun, runStoryStateInjection, formatMessagesForStoryState,
     rebuildStoryState, takeBackfillChunk, estimateRebuildCalls, onFullIngestionRun,
-} from '../core/story-state.js';
+} from '../src/features/vecttauri/story-state.js';
 import { STORY_STATE_PROMPT_TAG } from '../core/constants.js';
 
 const NOTE_A = 'SITUATION\n- Night, the tavern; Mara is present.\nPLAYER CHARACTER\n- Arrived on Earth about a week ago.';

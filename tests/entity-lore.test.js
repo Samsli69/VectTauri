@@ -57,7 +57,7 @@ vi.mock('../src/sillytavern/events.js', () => ({
     eventSource: { on: vi.fn((_name, handler) => host.chatChangeHandlers.add(handler)), removeListener: vi.fn((_name, handler) => host.chatChangeHandlers.delete(handler)) },
 }));
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(async () => host.isYes) }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { get vectfox() { return host.settings; } } }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { get vecttauri() { return host.settings; } } }));
 // SillyTavern's lorebooks, as src/sillytavern/world-info.js hands them out: a copy of each book.
 vi.mock('../src/sillytavern/world-info.js', () => ({
     get world_names() { return host.worldNames; },

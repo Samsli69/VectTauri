@@ -93,7 +93,7 @@ export function migration_eventbase_progress_into_collections(settings, isAccoun
     const stores = Object.keys(EVENTBASE_PROGRESS_STORES).filter(store => Object.prototype.hasOwnProperty.call(settings, store));
     if (!stores.length) return none;
 
-    const registry = Array.isArray(settings.vectfox_collection_registry) ? settings.vectfox_collection_registry : [];
+    const registry = Array.isArray(settings.vecttauri_collection_registry) ? settings.vecttauri_collection_registry : [];
     if (!registry.length) return none;
 
     const chatUUIDs = new Set();

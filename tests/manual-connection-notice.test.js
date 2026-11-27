@@ -16,7 +16,7 @@ vi.mock('../src/sillytavern/events.js', () => ({
 }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { error: vi.fn(), warn: vi.fn(), lifecycle: vi.fn() } }));
 vi.mock('../src/sillytavern/popup.js', () => ({ noticePopup: vi.fn(async () => {}) }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} }, saveSettingsDebounced: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn() }));
 
 const { manualConnectionNoticeLines, manualConnections } = await import('../src/features/settings-panel/manual-connection-notice-core.js');
 const { scheduleManualConnectionNotice, showManualConnectionNotice } = await import('../src/features/settings-panel/manual-connection-notice.js');

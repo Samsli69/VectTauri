@@ -236,9 +236,9 @@ async function isSavedInSillyTavern(slot, value) {
  * @returns {Promise<{summary: string}>}
  */
 export async function migrateLegacyApiKeys() {
-    const vf = extension_settings?.vectfox;
+    const vf = extension_settings?.vecttauri;
     if (!vf) {
-        log.warn('[VectFox migrate] extension_settings.vectfox not initialized — skipping');
+        log.warn('[VectFox migrate] extension_settings.vecttauri not initialized — skipping');
         return { summary: 'not-initialized' };
     }
 

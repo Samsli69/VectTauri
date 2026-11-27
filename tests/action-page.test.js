@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
 const host = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     saveSettingsDebounced: vi.fn(),
     confirmPopup: vi.fn(),
     noticePopup: vi.fn(),
@@ -76,7 +76,7 @@ describe('Action page', () => {
             ${panelPageMarkup('core', '<section class="vfx-card"></section>')}
         </div>`;
         settings = { enabled: true, embedding_provider: 'openrouter', debug_domain: { story_arc: true } };
-        host.extensionSettings.vectfox = settings;
+        host.extensionSettings.vecttauri = settings;
         actions = { refreshAutoSyncCheckbox: vi.fn(), runNetworkStartup: vi.fn() };
         ({ wireActionPage } = await import('../src/features/settings-panel/action-page.js'));
     });
@@ -105,7 +105,7 @@ describe('Action page', () => {
         wireActionPage(settings, actions);
         $(`#${ID.masterSwitch}`).prop('checked', false).trigger('change');
         await settle();
-        expect(host.extensionSettings.vectfox.enabled).toBe(false);
+        expect(host.extensionSettings.vecttauri.enabled).toBe(false);
         expect(host.saveSettingsDebounced).toHaveBeenCalled();
         expect(host.clearInterceptorPrompts).toHaveBeenCalledWith(settings);
         expect(actions.refreshAutoSyncCheckbox).toHaveBeenCalledWith(settings);
@@ -179,15 +179,15 @@ describe('Action page', () => {
         expect($('#VectFox_injection_debug_logging').prop('checked')).toBe(false);
 
         $(`#${ID.debugVerbosity}`).val('trace').trigger('change');
-        expect(host.extensionSettings.vectfox.debug_verbosity).toBe('trace');
+        expect(host.extensionSettings.vecttauri.debug_verbosity).toBe('trace');
         for (const { id, domain, setting } of DEBUG_SWITCHES) {
             $(`#${id}`).prop('checked', true).trigger('change');
-            if (domain) expect(host.extensionSettings.vectfox.debug_domain[domain], id).toBe(true);
-            else expect(host.extensionSettings.vectfox[setting], id).toBe(true);
+            if (domain) expect(host.extensionSettings.vecttauri.debug_domain[domain], id).toBe(true);
+            else expect(host.extensionSettings.vecttauri[setting], id).toBe(true);
         }
-        expect(host.extensionSettings.vectfox.debug_domain.story_arc).toBe(true);
+        expect(host.extensionSettings.vecttauri.debug_domain.story_arc).toBe(true);
         $('#VectFox_debug_domain_raw_llm').prop('checked', false).trigger('change');
-        expect(host.extensionSettings.vectfox.debug_domain.raw_llm).toBe(false);
+        expect(host.extensionSettings.vecttauri.debug_domain.raw_llm).toBe(false);
     });
 
     it('purges nothing when the user cancels', async () => {
@@ -197,7 +197,7 @@ describe('Action page', () => {
         await settle();
         expect(host.confirmPopup).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ okButton: 'Purge everything', isDestructive: true }));
         expect(host.deleteVectorsFolder).not.toHaveBeenCalled();
-        expect(host.extensionSettings.vectfox.embedding_provider).toBe('openrouter');
+        expect(host.extensionSettings.vecttauri.embedding_provider).toBe('openrouter');
     });
 
     it('purges the vectors, then resets every setting but the master switch', async () => {
@@ -207,7 +207,7 @@ describe('Action page', () => {
         $(`#${ID.purge}`).trigger('click');
         await vi.waitFor(() => expect(toastr.success).toHaveBeenCalled());
         expect(host.deleteVectorsFolder).toHaveBeenCalledTimes(1);
-        expect(host.extensionSettings.vectfox).toEqual({ enabled: true });
+        expect(host.extensionSettings.vecttauri).toEqual({ enabled: true });
         expect(host.saveSettingsDebounced).toHaveBeenCalled();
     });
 
@@ -217,7 +217,7 @@ describe('Action page', () => {
         wireActionPage(settings, actions);
         $(`#${ID.purge}`).trigger('click');
         await vi.waitFor(() => expect(toastr.error).toHaveBeenCalledWith(expect.stringContaining('404'), 'VectFox'));
-        expect(host.extensionSettings.vectfox.embedding_provider).toBe('openrouter');
+        expect(host.extensionSettings.vecttauri.embedding_provider).toBe('openrouter');
         expect(host.saveSettingsDebounced).not.toHaveBeenCalled();
         expect(toastr.success).not.toHaveBeenCalled();
     });

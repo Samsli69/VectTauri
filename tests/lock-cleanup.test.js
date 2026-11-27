@@ -8,7 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     saveSettingsDebounced: vi.fn(),
     getContext: vi.fn(),
     getCurrentChatId: vi.fn(),
@@ -79,7 +79,7 @@ function staleSettings() {
 beforeEach(() => {
     for (const mock of [...Object.values(host).filter(value => typeof value === 'function'), ...Object.values(toastr)]) mock.mockReset();
     vi.stubGlobal('toastr', toastr);
-    host.extensionSettings.vectfox = staleSettings();
+    host.extensionSettings.vecttauri = staleSettings();
     host.getContext.mockReturnValue({ characters: [WREN, ORRIN], groups: [{ id: 'harbor-night', chats: ['Harbor night group'] }] });
     host.getCurrentChatId.mockReturnValue('Wren - harbor');
     answerChatLists({ 'wren.png': [{ file_name: 'Wren - harbor.jsonl', file_id: 'Wren - harbor' }], 'orrin.png': { error: true } });
@@ -104,7 +104,7 @@ describe('Clean up locks', () => {
             "Clean up locks removes those locks and rebuilds the chat lock index, VectFox's list of the collections locked to each chat. Cancel keeps them.",
         ]);
 
-        const settings = host.extensionSettings.vectfox;
+        const settings = host.extensionSettings.vecttauri;
         expect(settings.collections[HARBOR].lockedToChatIds).toEqual(['Wren - harbor']);
         expect(settings.collections[LIGHTHOUSE].lockedToChatIds).toEqual(['Harbor night group']);
         expect(settings.collections[LIGHTHOUSE].lockedToCharacterIds).toEqual([]);
@@ -121,7 +121,7 @@ describe('Clean up locks', () => {
         host.confirmPopup.mockResolvedValue(false);
         await cleanUpLocks();
 
-        expect(host.extensionSettings.vectfox).toEqual(staleSettings());
+        expect(host.extensionSettings.vecttauri).toEqual(staleSettings());
         expect(host.saveSettingsDebounced).not.toHaveBeenCalled();
         expect(toastr.success).not.toHaveBeenCalled();
     });
@@ -141,7 +141,7 @@ describe('Clean up locks', () => {
             'Chat locks were not checked: SillyTavern could not list the chats of Wren.',
             "Clean up locks removes those locks and rebuilds the chat lock index, VectFox's list of the collections locked to each chat. Cancel keeps them.",
         ]);
-        const settings = host.extensionSettings.vectfox;
+        const settings = host.extensionSettings.vecttauri;
         expect(settings.collections[HARBOR].lockedToChatIds).toEqual(['Wren - harbor', 'Wren - deleted']);
         expect(settings.lorebase_books['Harbor Lore'].selections[0].lockedToChatIds).toEqual(['Wren - harbor', 'Orrin - deleted']);
         expect(settings.chat_lock_index).toEqual({ 'Wren - harbor': [HARBOR], 'Wren - deleted': [HARBOR], 'Harbor night group': [LIGHTHOUSE] });
@@ -149,7 +149,7 @@ describe('Clean up locks', () => {
     });
 
     it('asks only to rebuild the chat lock index when no lock is on what no longer exists, and rebuilds it', async () => {
-        host.extensionSettings.vectfox = {
+        host.extensionSettings.vecttauri = {
             collections: { [HARBOR]: { lockedToChatIds: ['Wren - harbor'] } },
             chat_lock_index: { 'Wren - harbor': [HARBOR], 'Wren - long gone': ['qdrant:vf_eventbase_qdrant_wren_gone'] },
         };
@@ -161,7 +161,7 @@ describe('Clean up locks', () => {
             '1 chat lock index entry has no lock behind it.',
             "The chat lock index is VectFox's list of the collections locked to each chat. Clean up locks rebuilds it; Cancel keeps it as it is.",
         ]);
-        expect(host.extensionSettings.vectfox.chat_lock_index).toEqual({ 'Wren - harbor': [HARBOR] });
+        expect(host.extensionSettings.vecttauri.chat_lock_index).toEqual({ 'Wren - harbor': [HARBOR] });
         expect(toastr.success).toHaveBeenCalledWith('Rebuilt the chat lock index: 1 entry removed, 0 entries added.', 'Locks cleaned up');
     });
 
@@ -174,7 +174,7 @@ describe('Clean up locks', () => {
     });
 
     it('says so when every lock names what exists and the index matches, asking nothing', async () => {
-        host.extensionSettings.vectfox = {
+        host.extensionSettings.vecttauri = {
             collections: { [HARBOR]: { lockedToChatIds: ['Wren - harbor'] } },
             chat_lock_index: { 'Wren - harbor': [HARBOR] },
             lorebase_books: { 'Harbor Lore': { selections: [{ id: 'first', name: 'Harbor Lore', selectedEntries: [], pinnedSections: [], lockedToChatIds: ['Harbor night group'], lockedToCharacterAvatars: ['orrin.png'] }] } },
@@ -186,7 +186,7 @@ describe('Clean up locks', () => {
     });
 
     it('warns when nothing else is stale but the chat locks were not checked', async () => {
-        host.extensionSettings.vectfox = { collections: { [HARBOR]: { lockedToChatIds: ['Wren - harbor'] } }, chat_lock_index: { 'Wren - harbor': [HARBOR] } };
+        host.extensionSettings.vecttauri = { collections: { [HARBOR]: { lockedToChatIds: ['Wren - harbor'] } }, chat_lock_index: { 'Wren - harbor': [HARBOR] } };
         answerChatLists({ 'wren.png': 503, 'orrin.png': [] });
         await cleanUpLocks();
 
@@ -203,6 +203,6 @@ describe('Clean up locks', () => {
 
         expect(host.logError).toHaveBeenCalledWith('VectFox: Clean up locks failed:', expect.any(Error));
         expect(toastr.error).toHaveBeenCalledWith('Clean up locks failed: the popup broke', 'VectFox');
-        expect(host.extensionSettings.vectfox).toEqual(staleSettings());
+        expect(host.extensionSettings.vecttauri).toEqual(staleSettings());
     });
 });

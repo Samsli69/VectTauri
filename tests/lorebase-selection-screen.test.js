@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
 const host = vi.hoisted(() => ({
-    books: {}, worldNames: [], globalBooks: [], context: null, chatId: 'chat-harbor', settings: { vectfox: {} }, noticePopup: vi.fn(),
+    books: {}, worldNames: [], globalBooks: [], context: null, chatId: 'chat-harbor', settings: { vecttauri: {} }, noticePopup: vi.fn(),
     formPopup: vi.fn(), confirmPopup: vi.fn(), closeScreen: null,
     // The key store: each entry's state by "book/uid", why keys cannot be written, its listeners, the missing keys it
     // counts once the screen closes, and the writings asked.
@@ -111,7 +111,7 @@ const rowUids = () => [...document.querySelectorAll('[data-lorebase-entry]')].ma
 const actionButton = (name, extra = '') => document.querySelector(`[data-lorebase-action="${name}"]${extra}`);
 const entryToggle = uid => document.querySelector(`[data-lorebase-action="toggle-entry"][data-lorebase-uid="${uid}"]`);
 const tickBox = uid => document.querySelector(`[data-lorebase-tick="${uid}"]`);
-const record = (name = 'Harbor Atlas') => host.settings.vectfox.lorebase_books?.[name];
+const record = (name = 'Harbor Atlas') => host.settings.vecttauri.lorebase_books?.[name];
 // The book's first selection, the one the screen shows on a book of one selection.
 const selection = (name = 'Harbor Atlas') => record(name)?.selections?.[0];
 const change = (element, value) => {
@@ -134,7 +134,7 @@ beforeEach(() => {
     host.globalBooks.splice(0, host.globalBooks.length);
     host.chatId = 'chat-harbor';
     host.context = { characters: { 3: { name: 'Keeper Orrin', avatar: 'keeper-orrin.png', data: { extensions: { world: 'Harbor Atlas' } } } }, characterId: '3', chatMetadata: {}, powerUserSettings: {} };
-    host.settings.vectfox = { lorebase_enabled: true };
+    host.settings.vecttauri = { lorebase_enabled: true };
     host.noticePopup.mockReset();
     host.formPopup.mockReset();
     host.confirmPopup.mockReset();
@@ -170,7 +170,7 @@ describe('opening the screen', () => {
     });
 
     it('counts in the book list the selected entries LoreBase decides, as the WorldInfo page does, never one SillyTavern keeps', async () => {
-        host.settings.vectfox.lorebase_books = {
+        host.settings.vecttauri.lorebase_books = {
             'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1', '3'] }), 'Voyage Log': oneSelectionRecord({ selectedUids: ['7'] }),
         };
         await openScreen();
@@ -179,7 +179,7 @@ describe('opening the screen', () => {
     });
 
     it('marks an entry added since the last opening as new, and drops deleted entries from the selection', async () => {
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1', '9'], seenEntries: ['0-3'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1', '9'], seenEntries: ['0-3'] }) };
         await openScreen();
         const newRows = [...document.querySelectorAll('[data-lorebase-entry]')].filter(element => element.textContent.includes('New'));
         expect(newRows.map(element => element.dataset.lorebaseEntry)).toEqual(['4']);
@@ -220,7 +220,7 @@ describe('keys (D17)', () => {
     });
 
     it("shows a failed entry's reason on its row", async () => {
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1'] }) };
         host.keyStates.set('Harbor Atlas/1', { status: 'failed', detail: 'its answer held no list of keys' });
         await openScreen();
         expect(rowText('1')).toContain('Keys failed');
@@ -229,7 +229,7 @@ describe('keys (D17)', () => {
     });
 
     it('shows No keys found on a row the model found nothing to key in, counted as written', async () => {
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1'] }) };
         host.keyStates.set('Harbor Atlas/1', { status: 'ready', keys: [] });
         await openScreen();
         expect(rowText('1')).toContain('No keys found');
@@ -251,7 +251,7 @@ describe('keys (D17)', () => {
     });
 
     it('counts an entry ready on the keys it has while they are written anew, as a reply sends it, and never one whose vectors are not read', async () => {
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['0', '1'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['0', '1'] }) };
         host.keyStates.set('Harbor Atlas/0', { status: 'writing' });
         host.storedKeyUids.add('Harbor Atlas/0');
         host.keyStates.set('Harbor Atlas/1', { status: 'ready', keys: ['tidewardens'] });
@@ -263,7 +263,7 @@ describe('keys (D17)', () => {
 
     it('leaves an entry disabled in SillyTavern out of Regenerate keys and the keys pencil, as every writing does', async () => {
         host.books['Harbor Atlas'].entries[1].disable = true;
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['0', '1'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['0', '1'] }) };
         await openScreen();
         expect(actionButton('edit-keys', '[data-lorebase-uid="0"]')).not.toBeNull();
         expect(actionButton('edit-keys', '[data-lorebase-uid="1"]')).toBeNull();
@@ -288,7 +288,7 @@ describe('keys (D17)', () => {
         const box = form => form.querySelector('#vectfox_lorebase_keys_editor');
         const status = form => form.querySelector('#vectfox_lorebase_keys_editor_status').textContent;
         const selectTidewardens = () => {
-            host.settings.vectfox.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1'] }) };
+            host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['1'] }) };
             host.keyStates.set('Harbor Atlas/1', { status: 'ready', keys: ['tidewardens', 'harbor bells'] });
         };
 
@@ -370,7 +370,7 @@ describe('keys (D17)', () => {
         entryToggle('1').click();
         actionButton('toggle-category', '[data-lorebase-category="[Harbor]"]').click();
         expect(selectedUidsOf(selection())).toEqual(['0', '1']);
-        host.settings.vectfox.lorebase_enabled = false;
+        host.settings.vecttauri.lorebase_enabled = false;
         tickBox('4').click();
         actionButton('turn-on').click();
         expect(selectedUidsOf(selection())).toEqual(['0', '1', '4']);
@@ -378,7 +378,7 @@ describe('keys (D17)', () => {
     });
 
     it('while LoreBase is off, the footer says turning it on asks to write the keys', async () => {
-        host.settings.vectfox.lorebase_enabled = false;
+        host.settings.vecttauri.lorebase_enabled = false;
         await openScreen();
         entryToggle('1').click();
         tickBox('4').click();
@@ -409,8 +409,8 @@ describe('closing the screen (D17, §4.3 and §4.4 of lorebook-multi-vector.md)'
         expect(lines[1]).toEqual({ text: 'Selected entries without keys or vectors:', name: '2' });
         expect(lines.at(-1).text).toBe('Write them now? A progress panel shows the writing. Without them, LoreBase turns off.');
         expect(buttons).toEqual({ okButton: 'Write keys and vectors', cancelButton: 'Turn LoreBase off' });
-        expect(host.writeMissing).toHaveBeenCalledWith(host.settings.vectfox, ['keys', 'vectors'], { pending: missingTwo, booksWithChosenLocks: [] });
-        expect(host.settings.vectfox.lorebase_enabled).toBe(true);
+        expect(host.writeMissing).toHaveBeenCalledWith(host.settings.vecttauri, ['keys', 'vectors'], { pending: missingTwo, booksWithChosenLocks: [] });
+        expect(host.settings.vecttauri.lorebase_enabled).toBe(true);
     });
 
     it('tells the writing which books had their lock set on the screen, so it keeps those locks as the user set them', async () => {
@@ -427,7 +427,7 @@ describe('closing the screen (D17, §4.3 and §4.4 of lorebook-multi-vector.md)'
         host.closeScreen();
 
         expect(await opened).toEqual({ missingCount: 2, missingKeyCount: 1, missingVectorCount: 2, decidedCount: 5, isWriting: true });
-        expect(host.writeMissing).toHaveBeenCalledWith(host.settings.vectfox, ['keys', 'vectors'], { pending: missingTwo, booksWithChosenLocks: ['Harbor Atlas'] });
+        expect(host.writeMissing).toHaveBeenCalledWith(host.settings.vecttauri, ['keys', 'vectors'], { pending: missingTwo, booksWithChosenLocks: ['Harbor Atlas'] });
         expect(selection().lockedToChatIds).toEqual([]);
     });
 
@@ -436,7 +436,7 @@ describe('closing the screen (D17, §4.3 and §4.4 of lorebook-multi-vector.md)'
         host.confirmPopup.mockResolvedValueOnce(false);
         expect(await closeAndAnswer()).toEqual({ missingCount: 2, missingKeyCount: 1, missingVectorCount: 2, decidedCount: 5, isWriting: false });
         expect(host.writeMissing).not.toHaveBeenCalled();
-        expect(host.settings.vectfox.lorebase_enabled).toBe(false);
+        expect(host.settings.vecttauri.lorebase_enabled).toBe(false);
     });
 
     it('keeps LoreBase on with the ready entries on Not now, writing nothing', async () => {
@@ -447,18 +447,18 @@ describe('closing the screen (D17, §4.3 and §4.4 of lorebook-multi-vector.md)'
         expect(lines.at(-1).text).toBe('Write them now? A progress panel shows the writing. Until they are written, LoreBase goes on with the 3 entries that are ready.');
         expect(buttons).toEqual({ okButton: 'Write keys and vectors', cancelButton: 'Not now' });
         expect(host.writeMissing).not.toHaveBeenCalled();
-        expect(host.settings.vectfox.lorebase_enabled).toBe(true);
+        expect(host.settings.vecttauri.lorebase_enabled).toBe(true);
     });
 
     it('asks nothing when every selected entry is ready, and keeps LoreBase on', async () => {
         host.pending = { books: [], count: 0, readyCount: 5, decidedCount: 5, unreadBooks: 0 };
         expect(await closeAndAnswer()).toEqual({ missingCount: 0, missingKeyCount: 0, missingVectorCount: 0, decidedCount: 5, isWriting: false });
-        expect(host.settings.vectfox.lorebase_enabled).toBe(true);
+        expect(host.settings.vecttauri.lorebase_enabled).toBe(true);
         expect(host.confirmPopup).not.toHaveBeenCalled();
     });
 
     it('while LoreBase is off, counts what is missing for the books card and asks nothing', async () => {
-        host.settings.vectfox.lorebase_enabled = false;
+        host.settings.vecttauri.lorebase_enabled = false;
         host.pending = missingTwo;
         expect(await closeAndAnswer()).toEqual({ missingCount: 2, missingKeyCount: 1, missingVectorCount: 2, decidedCount: 5, isWriting: false });
         expect(host.confirmPopup).not.toHaveBeenCalled();
@@ -474,7 +474,7 @@ describe('closing the screen (D17, §4.3 and §4.4 of lorebook-multi-vector.md)'
             { icon: 'fa-key', text: 'LoreBase could not read the keys and vectors of its selected entries, so it turns off.' },
             { name: failure.message },
         ]);
-        expect(host.settings.vectfox.lorebase_enabled).toBe(false);
+        expect(host.settings.vecttauri.lorebase_enabled).toBe(false);
 
         host.selectedEntriesNotReady.mockRejectedValueOnce(failure);
         expect(await closeAndAnswer()).toBeNull();
@@ -488,7 +488,7 @@ describe('closing the screen (D17, §4.3 and §4.4 of lorebook-multi-vector.md)'
         expect(host.confirmPopup).not.toHaveBeenCalled();
         expect(host.noticePopup.mock.calls[0][0]).toContainEqual({ text: 'LoreBase cannot write them yet. Without them, LoreBase turns off.' });
         expect(host.noticePopup.mock.calls[0][0].at(-1)).toEqual({ name: 'Choose a model for LoreBase first.' });
-        expect(host.settings.vectfox.lorebase_enabled).toBe(false);
+        expect(host.settings.vecttauri.lorebase_enabled).toBe(false);
     });
 
     it('keeps LoreBase on with the ready entries when its model cannot write the missing keys yet', async () => {
@@ -498,25 +498,25 @@ describe('closing the screen (D17, §4.3 and §4.4 of lorebook-multi-vector.md)'
         expect(host.noticePopup.mock.calls[0][0]).toContainEqual({
             text: 'LoreBase cannot write them yet. Until they are written, LoreBase goes on with the 3 entries that are ready.',
         });
-        expect(host.settings.vectfox.lorebase_enabled).toBe(true);
+        expect(host.settings.vecttauri.lorebase_enabled).toBe(true);
     });
 
     it("on Qdrant, reads the shown book's vectors as it opens and deletes the vectors of entries turned off as it closes", async () => {
-        host.settings.vectfox.vector_backend = 'qdrant';
+        host.settings.vecttauri.vector_backend = 'qdrant';
         await closeAndAnswer();
-        expect(host.readBookVectors).toHaveBeenCalledWith(['Harbor Atlas'], host.settings.vectfox);
-        expect(host.pruneBookVectors).toHaveBeenCalledWith('Harbor Atlas', host.settings.vectfox);
+        expect(host.readBookVectors).toHaveBeenCalledWith(['Harbor Atlas'], host.settings.vecttauri);
+        expect(host.pruneBookVectors).toHaveBeenCalledWith('Harbor Atlas', host.settings.vecttauri);
     });
 
     it('prunes no book whose selection did not change, and reads no vectors off Qdrant', async () => {
-        host.settings.vectfox.vector_backend = 'qdrant';
+        host.settings.vecttauri.vector_backend = 'qdrant';
         const opened = openLoreBaseSelection();
         await vi.waitFor(() => expect(rowUids().length).toBeGreaterThan(0));
         host.closeScreen();
         await opened;
         expect(host.pruneBookVectors).not.toHaveBeenCalled();
 
-        host.settings.vectfox.vector_backend = 'standard';
+        host.settings.vecttauri.vector_backend = 'standard';
         host.readBookVectors.mockClear();
         await closeAndAnswer();
         expect(host.readBookVectors).not.toHaveBeenCalled();
@@ -709,7 +709,7 @@ describe("a book's selections (§3.7 of vectfox-multi-collection-per-chat.md)", 
     const withTwoSelections = () => {
         const harbor = oneSelectionRecord({ selectedUids: ['0'], lockedToChatIds: ['chat-harbor'] });
         harbor.selections.push({ id: 'second', name: 'Night watch', selectedEntries: ['1', '4'], pinnedSections: [], lockedToChatIds: [], lockedToCharacterAvatars: [] });
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': harbor };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': harbor };
     };
     const renameTo = name => async (lines, form) => {
         form.querySelector('#vectfox_lorebase_rename_selection').value = name;
@@ -782,7 +782,7 @@ describe("a book's selections (§3.7 of vectfox-multi-collection-per-chat.md)", 
     });
 
     it("deletes the selection shown once confirmed, pruning the book's vectors then, shows the book's next, and keeps the last", async () => {
-        host.settings.vectfox.vector_backend = 'qdrant';
+        host.settings.vecttauri.vector_backend = 'qdrant';
         withTwoSelections();
         const opened = openLoreBaseSelection();
         await vi.waitFor(() => expect(rowUids().length).toBeGreaterThan(0));
@@ -798,7 +798,7 @@ describe("a book's selections (§3.7 of vectfox-multi-collection-per-chat.md)", 
         expect(lines).toEqual(expect.arrayContaining([{ text: 'Delete this selection?' }, { text: 'Selection:', name: 'First' }]));
         expect(buttons).toEqual({ okButton: 'Delete', isDestructive: true });
         // The one selection delete, the WorldInfo row's trash's too, prunes as it deletes, the screen still open.
-        expect(host.pruneBookVectors).toHaveBeenCalledWith('Harbor Atlas', host.settings.vectfox);
+        expect(host.pruneBookVectors).toHaveBeenCalledWith('Harbor Atlas', host.settings.vecttauri);
         expect(selectionList().value).toBe('second');
         expect(turnedOn()).toEqual(['1', '4']);
         expect(actionButton('delete-selection').disabled).toBe(true);
@@ -811,7 +811,7 @@ describe("a book's selections (§3.7 of vectfox-multi-collection-per-chat.md)", 
 describe('vectors on each row, the readiness filter, and the footer on Fast and Cheap [Jev] (§7.3 of lorebook-multi-vector.md)', () => {
     const rowText = uid => document.querySelector(`[data-lorebase-entry="${uid}"]`).textContent;
     const selectHarbor = (uids, locks = {}) => {
-        host.settings.vectfox.lorebase_books = {
+        host.settings.vecttauri.lorebase_books = {
             'Harbor Atlas': oneSelectionRecord({ selectedUids: uids, ...locks }),
         };
     };
@@ -866,11 +866,11 @@ describe('vectors on each row, the readiness filter, and the footer on Fast and 
     });
 
     it('says on Fast and Cheap [Jev] how many ready entries taking part in this chat Jev is asked about, as the reply counts them, or that the selection shown takes no part', async () => {
-        host.settings.vectfox.lorebase_accuracy = 'fast';
+        host.settings.vecttauri.lorebase_accuracy = 'fast';
         selectHarbor(['0', '1'], { lockedToChatIds: ['chat-harbor'] });
         // Voyage Log, in the global list, has its selection in use here too, 99 of its entries ready.
         host.globalBooks.push('Voyage Log');
-        host.settings.vectfox.lorebase_books['Voyage Log'] = oneSelectionRecord({ selectedUids: ['7'], lockedToChatIds: ['chat-harbor'] });
+        host.settings.vecttauri.lorebase_books['Voyage Log'] = oneSelectionRecord({ selectedUids: ['7'], lockedToChatIds: ['chat-harbor'] });
         host.otherReadyCounts.set('Voyage Log', 99);
         host.keyStates.set('Harbor Atlas/0', { status: 'ready', keys: ['lighthouse'] });
         await openScreen({ bookName: 'Harbor Atlas' });

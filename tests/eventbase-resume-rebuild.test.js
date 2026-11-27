@@ -7,7 +7,7 @@
  * Isolation: eventbase-store.js transitively imports ST modules that don't
  * resolve under vitest. Same empty-stub approach as eventbase-write-target.test.js.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 const UUID = 'cccccccc-3333-4333-8333-cccccccccccc';
 const COL = `vf_eventbase_standard_hero_${UUID}`;
@@ -42,6 +42,7 @@ vi.mock('../core/collection-metadata.js', () => ({
     isCollectionActiveForContextAnyKey: vi.fn(() => false),
 }));
 vi.mock('../core/eventbase-schema.js', () => ({ buildEmbedText: vi.fn() }));
+vi.mock('\0sillytavern-host:/scripts/extensions/core/collection-metadata.js', async () => import('../core/collection-metadata.js'));
 vi.mock('../core/log.js', () => ({
     log: {
         lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(),

@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: { collections: {} } },
+    extension_settings: { vecttauri: { collections: {} } },
     getContext: vi.fn(() => ({ characterId: '0', name1: 'TestPersona', chatId: 'chat-1' })),
 }));
 
@@ -71,7 +71,7 @@ const cleanup = vi.fn();
 
 beforeEach(async () => {
     vi.clearAllMocks();
-    extension_settings.vectfox = { collections: {}, vectfox_collection_registry: [DISCOVERED_KEY] };
+    extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [DISCOVERED_KEY] };
     resetPluginAvailableCache();
     setDeletedOrImportedCollectionCleanup(cleanup);
     mockPluginFetch(DISCOVERED_IN_TWO_FOLDERS);

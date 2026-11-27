@@ -10,7 +10,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
     getContext: vi.fn(() => ({ name1: 'Wren', name2: 'Keeper', chat: [] })),
 }));
 vi.mock('../../../../../script.js', () => ({
@@ -76,19 +76,19 @@ const SECOND_WINDOW = [103, 104];
 
 beforeEach(() => {
     vi.clearAllMocks();
-    extension_settings.vectfox = { collections: {}, vectfox_collection_registry: [] };
+    extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
 });
 
 describe("a collection's pointer, in its record", () => {
     it('merges the parts written, removes a part written as undefined, and keeps the rest of the record', () => {
         const registryKey = freshCollectionKey();
-        extension_settings.vectfox.collections[registryKey] = { scope: 'chat', lockedToChatIds: ['Harbor Night'] };
+        extension_settings.vecttauri.collections[registryKey] = { scope: 'chat', lockedToChatIds: ['Harbor Night'] };
 
         writeEventBaseProgress(registryKey, { vectorizationTip: 12, autoSyncStartMarker: 10 });
         writeEventBaseProgress(registryKey, { windowSize: 4, autoSyncStartMarker: undefined });
 
         expect(readEventBaseProgress(registryKey)).toEqual({ vectorizationTip: 12, windowSize: 4 });
-        expect(extension_settings.vectfox.collections[registryKey]).toMatchObject({ scope: 'chat', lockedToChatIds: ['Harbor Night'] });
+        expect(extension_settings.vecttauri.collections[registryKey]).toMatchObject({ scope: 'chat', lockedToChatIds: ['Harbor Night'] });
     });
 
     it('writes nothing when no part changes, so clearing a collection with no record makes none', () => {
@@ -97,7 +97,7 @@ describe("a collection's pointer, in its record", () => {
         clearExtractionCaches(registryKey);
         clearAutoSyncMarker(registryKey);
 
-        expect(extension_settings.vectfox.collections).toEqual({});
+        expect(extension_settings.vecttauri.collections).toEqual({});
         expect(saveSettingsDebounced).not.toHaveBeenCalled();
     });
 
@@ -108,7 +108,7 @@ describe("a collection's pointer, in its record", () => {
         writeEventBaseProgress(registryKey, { windowSize: undefined });
 
         expect(readEventBaseProgress(registryKey)).toEqual({});
-        expect(JSON.parse(JSON.stringify(extension_settings.vectfox.collections[registryKey]))).not.toHaveProperty('eventbaseProgress');
+        expect(JSON.parse(JSON.stringify(extension_settings.vecttauri.collections[registryKey]))).not.toHaveProperty('eventbaseProgress');
     });
 
     it("keeps every part apart for two collections of one chat, on two backends", () => {
@@ -173,7 +173,7 @@ describe("a collection's pointer, in its record", () => {
         markWindowExtracted(FIRST_WINDOW, registryKey);
         expect(isWindowAlreadyExtracted(FIRST_WINDOW, registryKey)).toBe(true);
 
-        extension_settings.vectfox.collections[registryKey].eventbaseProgress = { extractedWindows: [windowFingerprint(SECOND_WINDOW)] };
+        extension_settings.vecttauri.collections[registryKey].eventbaseProgress = { extractedWindows: [windowFingerprint(SECOND_WINDOW)] };
 
         expect(isWindowAlreadyExtracted(FIRST_WINDOW, registryKey)).toBe(false);
         expect(isWindowAlreadyExtracted(SECOND_WINDOW, registryKey)).toBe(true);
@@ -287,7 +287,7 @@ describe('a collection deleted or imported', () => {
         setVectorizationTip(registryKey, 8);
         setVectorizationTip(otherKey, 6);
         // The record is gone, as deleting the collection deletes it; only the tip in memory is left.
-        extension_settings.vectfox.collections = {};
+        extension_settings.vecttauri.collections = {};
 
         clearCachesForDeletedOrImportedCollection(registryKey.slice('qdrant:'.length));
 

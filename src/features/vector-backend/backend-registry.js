@@ -13,6 +13,11 @@ import { extension_settings } from '../../sillytavern/settings.js';
 import { StandardBackend } from './standard.js';
 import { QdrantBackend } from './qdrant.js';
 import { log } from '../../sillytavern/log.js';
+import { installBuiltinSimilharityTransport } from './builtin-transport.js';
+
+// The Node Similharity plugin does not exist in TauriTavern; the host marks its
+// WebView before page scripts run. Install before any backend can probe it.
+if (globalThis.window?.__TAURI_RUNNING__ === true) installBuiltinSimilharityTransport();
 
 // Backend registry - add new backends here
 const BACKENDS = {
@@ -363,7 +368,7 @@ export async function getBackend(settings, preferredBackend = null) {
     // Priority: explicit parameter > settings.vector_backend > global setting > 'standard'
     const backendName = preferredBackend
         || settings?.vector_backend
-        || extension_settings.vectfox?.vector_backend
+        || extension_settings.vecttauri?.vector_backend
         || 'standard';
 
     // Try to get/initialize the requested backend - throw on failure

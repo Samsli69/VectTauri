@@ -53,7 +53,7 @@ export async function turnLoreBaseOn() {
         ]);
         return { isOn: false, missing: null };
     }
-    const replyProblem = replyModelProblem(extension_settings.vectfox);
+    const replyProblem = replyModelProblem(extension_settings.vecttauri);
     if (replyProblem) {
         await noticePopup([
             { icon: 'fa-plug', text: "LoreBase stays off: the model that picks each reply's entries cannot run yet." },

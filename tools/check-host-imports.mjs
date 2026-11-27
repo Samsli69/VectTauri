@@ -22,7 +22,11 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shown = (file) => relative(repoRoot, file).replaceAll('\\', '/');
 
 const SERVED_AT = ['scripts', 'extensions', 'third-party', 'VectFox'];
-const sillyTavernFolder = findSillyTavernFolder('host-imports');
+const sillyTavernFolder = findSillyTavernFolder('host-imports', { optional: true });
+if (!sillyTavernFolder) {
+    console.log('[host-imports] SKIP: no SillyTavern checkout available');
+    process.exit(0);
+}
 const publicFolder = join(sillyTavernFolder, 'public');
 const servedFolder = join(publicFolder, ...SERVED_AT);
 console.log(`[host-imports] resolving as served from ${servedFolder}`);

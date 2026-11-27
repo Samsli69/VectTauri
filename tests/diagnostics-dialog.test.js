@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
 const host = vi.hoisted(() => ({
-    root: { vectfox: {} },
+    root: { vecttauri: {} },
     dialogs: [],
     runner: null,
     query: null,
@@ -83,7 +83,7 @@ beforeEach(async () => {
     await closeDialog();
     vi.stubGlobal('$', $);
     vi.clearAllMocks();
-    host.root.vectfox = { vector_backend: 'qdrant', qdrant_mode: 'local', qdrant_url: 'http://qdrant:6333', embedding_provider: 'openrouter', openrouter_model: 'baai/bge-m3', query: 2, eventbase_score_threshold: 0 };
+    host.root.vecttauri = { vector_backend: 'qdrant', qdrant_mode: 'local', qdrant_url: 'http://qdrant:6333', embedding_provider: 'openrouter', openrouter_model: 'baai/bge-m3', query: 2, eventbase_score_threshold: 0 };
     host.runner = structuredClone(RUNNER_RESULTS);
     host.embeddingProfile = null;
     host.metrics = {
@@ -116,7 +116,7 @@ describe('the Diagnostics dialog', () => {
         void openDiagnostics('checks');
         click('run');
         await vi.waitFor(() => expect(part('results').textContent).toContain('Results'));
-        expect(runDiagnostics).toHaveBeenCalledWith(host.root.vectfox, false);
+        expect(runDiagnostics).toHaveBeenCalledWith(host.root.vecttauri, false);
         const results = part('results').textContent;
         expect(results).toContain('Infrastructure');
         expect(results).toContain('Configuration');
@@ -130,7 +130,7 @@ describe('the Diagnostics dialog', () => {
         $id('vectfox_diag_production').checked = true;
         click('run');
         await vi.waitFor(() => expect(runDiagnostics).toHaveBeenCalledTimes(2));
-        expect(runDiagnostics).toHaveBeenLastCalledWith(host.root.vectfox, true);
+        expect(runDiagnostics).toHaveBeenLastCalledWith(host.root.vecttauri, true);
         await vi.waitFor(() => expect(part('results').textContent).toContain('Production tests'));
     });
 
@@ -160,7 +160,7 @@ describe('the Diagnostics dialog', () => {
     });
 
     it('names the embedding profile in the report, or why it cannot be used, and the URL the profile names', async () => {
-        host.root.vectfox = { ...host.root.vectfox, embedding_provider: 'ollama', embedding_connection_profile_id: 'p-harbor', ollama_model: 'manual-embed' };
+        host.root.vecttauri = { ...host.root.vecttauri, embedding_provider: 'ollama', embedding_connection_profile_id: 'p-harbor', ollama_model: 'manual-embed' };
         host.embeddingProfile = { profileName: 'Harbor Ollama', url: 'http://harbor:11434', model: 'harbor-embed', problem: '' };
         void openDiagnostics('checks');
         click('run');
@@ -181,7 +181,7 @@ describe('the Diagnostics dialog', () => {
     });
 
     it('names a llama.cpp or Custom profile and its URL, and its model or the server\'s choice of one', async () => {
-        host.root.vectfox = { ...host.root.vectfox, embedding_provider: 'llamacpp', embedding_connection_profile_id: 'p-lantern' };
+        host.root.vecttauri = { ...host.root.vecttauri, embedding_provider: 'llamacpp', embedding_connection_profile_id: 'p-lantern' };
         host.embeddingProfile = { profileName: 'Lantern llama', url: 'http://lantern:8080', model: '', storesKey: true, problem: '' };
         void openDiagnostics('checks');
         click('run');
@@ -193,7 +193,7 @@ describe('the Diagnostics dialog', () => {
         expect(llama).toMatch(/Model:\s+chosen by the provider\n/);
         expect(llama).toMatch(/Provider URL:\s+http:\/\/lantern:8080\n/);
 
-        host.root.vectfox = { ...host.root.vectfox, embedding_provider: 'custom' };
+        host.root.vecttauri = { ...host.root.vecttauri, embedding_provider: 'custom' };
         host.embeddingProfile = { profileName: 'Lantern Custom', url: 'https://embed.example.test/v1', model: 'lantern-embed', storesKey: false, problem: '' };
         click('copy');
         await vi.waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(2));

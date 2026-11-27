@@ -19,7 +19,7 @@ const host = vi.hoisted(() => ({
     readyListeners: [],
     chatId: 'chat-harbor',
     context: null,
-    settings: { vectfox: {} },
+    settings: { vecttauri: {} },
     isWorldInfoSearchOn: false,
     worldNames: [],
     books: {},
@@ -93,7 +93,7 @@ beforeEach(() => {
     host.chatId = 'chat-harbor';
     host.context = { characters: { 3: { name: 'Keeper Orrin', avatar: 'keeper-orrin.png' } }, characterId: '3' };
     host.isWorldInfoSearchOn = false;
-    host.settings.vectfox = {
+    host.settings.vecttauri = {
         enabled: true,
         lorebase_enabled: true,
         vector_backend: 'qdrant',
@@ -180,22 +180,22 @@ describe('a reply and the scan that follows (§5.7)', () => {
 describe('where LoreBase leaves the scan alone', () => {
     it('leaves every key and forces nothing while VectFox is off, and drops the picks held', async () => {
         holdLoreForNextScan({ reviewedPicks: [lighthousePick([1])] });
-        host.settings.vectfox.enabled = false;
+        host.settings.vecttauri.enabled = false;
         const loaded = await scan();
         expect(keysOf(loaded)).toEqual([['lighthouse'], ['tidewarden'], ['bell'], ['lamp']]);
 
-        host.settings.vectfox.enabled = true;
+        host.settings.vecttauri.enabled = true;
         await scan();
         expect(forcedActivations()).toEqual([]);
     });
 
     it('leaves every key and forces nothing while LoreBase is off, its selections kept', async () => {
         holdLoreForNextScan({ reviewedPicks: [lighthousePick([1])] });
-        host.settings.vectfox.lorebase_enabled = false;
+        host.settings.vecttauri.lorebase_enabled = false;
         const loaded = await scan();
         expect(keysOf(loaded)).toEqual([['lighthouse'], ['tidewarden'], ['bell'], ['lamp']]);
         expect(forcedActivations()).toEqual([]);
-        expect(host.settings.vectfox.lorebase_books['Harbor Atlas'].selections[0].selectedEntries).toEqual(['0-1']);
+        expect(host.settings.vecttauri.lorebase_books['Harbor Atlas'].selections[0].selectedEntries).toEqual(['0-1']);
     });
 
     it("leaves every key and forces nothing while Vector Storage's World Info search is on, as LoreBase sits out", async () => {
@@ -207,14 +207,14 @@ describe('where LoreBase leaves the scan alone', () => {
     });
 
     it('leaves the books locked nowhere here to their keys', async () => {
-        host.settings.vectfox.lorebase_books['Keeper Notes'].selections[0].lockedToCharacterAvatars = ['someone-else.png'];
-        host.settings.vectfox.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds = [];
+        host.settings.vecttauri.lorebase_books['Keeper Notes'].selections[0].lockedToCharacterAvatars = ['someone-else.png'];
+        host.settings.vecttauri.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds = [];
         const loaded = await scan();
         expect(keysOf(loaded)).toEqual([['lighthouse'], ['tidewarden'], ['bell'], ['lamp']]);
     });
 
     it("blanks the keys of a book's selection in use here alone, the chat's lock before the character's, and leaves a book with none in use to its keys", async () => {
-        const { 'Harbor Atlas': harbor, 'Keeper Notes': keeper } = host.settings.vectfox.lorebase_books;
+        const { 'Harbor Atlas': harbor, 'Keeper Notes': keeper } = host.settings.vecttauri.lorebase_books;
         Object.assign(harbor.selections[0], { lockedToChatIds: [], lockedToCharacterAvatars: ['keeper-orrin.png'] });
         harbor.selections.push({ id: 'night', name: 'Night watch', selectedEntries: ['1'], pinnedSections: [], lockedToChatIds: ['chat-harbor'], lockedToCharacterAvatars: [] });
         keeper.selections[0].lockedToCharacterAvatars = [];
@@ -282,7 +282,7 @@ describe("the books added to the chat through LoreBase's Add to this chat (L1 of
     beforeEach(() => {
         host.worldNames.splice(0, host.worldNames.length, 'Harbor Atlas', 'Keeper Notes', 'Coral Index', 'Tide Tables');
         host.books = { 'Coral Index': CORAL_INDEX, 'Tide Tables': { entries: { 1: { uid: 1, key: ['tide'], content: 'High tide at noon.' } } } };
-        host.settings.vectfox.lorebase_books['Coral Index'] = oneSelectionRecord({
+        host.settings.vecttauri.lorebase_books['Coral Index'] = oneSelectionRecord({
             selectedUids: ['4'], pinnedSections: [], lockedToChatIds: ['chat-harbor'], lockedToCharacterAvatars: [],
         });
     });
@@ -307,12 +307,12 @@ describe("the books added to the chat through LoreBase's Add to this chat (L1 of
 
     it("adds nothing while LoreBase does not act: VectFox off, LoreBase's switch off, or Vector Storage's World Info search on (D12)", async () => {
         addedTo('Coral Index');
-        host.settings.vectfox.enabled = false;
+        host.settings.vecttauri.enabled = false;
         expect((await loadAdded(loadedScan())).chatLore).toEqual([]);
-        host.settings.vectfox.enabled = true;
-        host.settings.vectfox.lorebase_enabled = false;
+        host.settings.vecttauri.enabled = true;
+        host.settings.vecttauri.lorebase_enabled = false;
         expect((await loadAdded(loadedScan())).chatLore).toEqual([]);
-        host.settings.vectfox.lorebase_enabled = true;
+        host.settings.vecttauri.lorebase_enabled = true;
         host.isWorldInfoSearchOn = true;
         expect((await loadAdded(loadedScan())).chatLore).toEqual([]);
         expect(loadWorldInfo).not.toHaveBeenCalled();

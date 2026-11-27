@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => () => {} }) }));
 vi.mock('../src/sillytavern/installed-extensions.js', () => ({ extensionNames: [] }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} }, saveSettingsDebounced: vi.fn(), saveSettings: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn(), saveSettings: vi.fn() }));
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({}), getCurrentChatId: () => 'chat-1', chat_metadata: {} }));
 vi.mock('../src/sillytavern/secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {} }));
 vi.mock('../src/sillytavern/connection-settings.js', () => ({}));
@@ -16,6 +16,11 @@ vi.mock('../src/features/vector-backend/sparse-vector-encoder.js', () => ({ enco
 vi.mock('../../../../utils.js', () => ({}));
 vi.mock('../../../../popup.js', () => ({}));
 vi.mock('../../../../world-info.js', () => ({}));
+vi.mock('\0sillytavern-host:/scripts/extensions.js', () => ({ extension_settings: {} }));
+vi.mock('\0sillytavern-host:/script.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('\0sillytavern-host:/extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
+vi.mock('\0sillytavern-host:/utils.js', () => ({ getStringHash: text => String(text).length }));
+vi.mock('\0sillytavern-host:/popup.js', () => ({}));
 
 const { fetchPortableChunks, insertChunksWithVectors } = await import('../src/features/collections/collection-export.js');
 const { tenantPointId } = await import('../src/shared/point-ids.js');
@@ -34,7 +39,7 @@ describe('export and import with the shared Qdrant collection', () => {
         await fetchPortableChunks('qdrant:vf_eventbase_qdrant_tester_source', SHARED);
 
         expect(bodyOf('/api/plugins/similharity/chunks/list')).toMatchObject({
-            collectionId: 'vectfox_main',
+            collectionId: 'vecttauri_main',
             filters: { content_type: 'vf_eventbase_qdrant_tester_source' },
         });
     });
@@ -45,7 +50,7 @@ describe('export and import with the shared Qdrant collection', () => {
         await insertChunksWithVectors('vf_eventbase_qdrant_tester_fork', [exported], SHARED);
 
         const insert = bodyOf('/api/plugins/similharity/chunks/insert');
-        expect(insert.collectionId).toBe('vectfox_main');
+        expect(insert.collectionId).toBe('vecttauri_main');
         expect(insert.items[0].metadata.content_type).toBe('vf_eventbase_qdrant_tester_fork');
     });
 

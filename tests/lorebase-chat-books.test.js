@@ -22,7 +22,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
-    worldNames: [], globalBooks: [], charLore: [], context: null, chatId: 'chat-harbor', settings: { vectfox: {} }, books: {},
+    worldNames: [], globalBooks: [], charLore: [], context: null, chatId: 'chat-harbor', settings: { vecttauri: {} }, books: {},
     isLinkMade: true, isPanelShown: true,
 }));
 
@@ -108,7 +108,7 @@ beforeEach(() => {
         chatMetadata: { world_info: 'Harbor Atlas' },
         powerUserSettings: {},
     };
-    host.settings.vectfox = {};
+    host.settings.vecttauri = {};
     host.books = { 'Harbor Atlas': bookWith(0, 1), 'Keeper Notes': bookWith(7), 'Tide Tables': bookWith(2), 'Voyage Log': bookWith(5) };
     host.isLinkMade = true;
     host.isPanelShown = true;
@@ -117,7 +117,7 @@ beforeEach(() => {
 
 describe('chatBookLocks', () => {
     it("lists the books this chat loads in the scan's order, each with its selection in use here, its count, its locks and Unlink", async () => {
-        host.settings.vectfox.lorebase_books = {
+        host.settings.vecttauri.lorebase_books = {
             'Harbor Atlas': recordOf({ selected: ['0', '1'], chats: ['chat-harbor'] }),
             'Keeper Notes': recordOf({ selected: ['7'], characters: ['keeper-orrin.png'] }),
             // Locked elsewhere only.
@@ -145,7 +145,7 @@ describe('chatBookLocks', () => {
         const tide = recordOf({ selected: ['2'] });
         host.books['Tide Tables'] = bookWith(2, 3);
         tide.selections.push({ id: 'second', name: 'Second', selectedEntries: ['3'], pinnedSections: [], lockedToChatIds: [], lockedToCharacterAvatars: [] });
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': harbor, 'Tide Tables': tide };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': harbor, 'Tide Tables': tide };
 
         const both = [...ONE_SELECTION, { id: 'second', name: 'Second' }];
         const { books } = await chatBookLocks();
@@ -165,14 +165,14 @@ describe('chatBookLocks', () => {
     it('counts only the selected entries LoreBase decides, as the keys line does', async () => {
         // Entry 1 was emptied and entry 9 deleted since they were selected.
         host.books['Harbor Atlas'] = { entries: { 0: { uid: 0, content: 'The harbor bells.' }, 1: { uid: 1, content: '' } } };
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': recordOf({ selected: ['0', '1', '9'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': recordOf({ selected: ['0', '1', '9'] }) };
         expect((await chatBookLocks()).books.at(-1)).toEqual(bookOf('Harbor Atlas', 1, false, false, true, ONE_SELECTION));
     });
 
     it('counts the saved selection of a book that cannot be loaded, and logs why', async () => {
         const failure = new Error('HTTP 500');
         host.books['Harbor Atlas'] = failure;
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': recordOf({ selected: ['0', '1', '9'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': recordOf({ selected: ['0', '1', '9'] }) };
         expect((await chatBookLocks()).books.at(-1)).toEqual(bookOf('Harbor Atlas', 3, false, false, true, ONE_SELECTION));
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('could not be loaded'), failure);
     });
@@ -180,7 +180,7 @@ describe('chatBookLocks', () => {
     it('locks nothing to a character in a group chat, whose chat lock still counts', async () => {
         host.chatId = 'group-harbor';
         host.context = { characters: host.context.characters, characterId: undefined, chatMetadata: {}, powerUserSettings: {} };
-        host.settings.vectfox.lorebase_books = { 'Tide Tables': recordOf({ chats: ['group-harbor'], characters: ['keeper-orrin.png'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Tide Tables': recordOf({ chats: ['group-harbor'], characters: ['keeper-orrin.png'] }) };
 
         expect(await chatBookLocks()).toEqual({ hasChat: true, books: [bookOf('Tide Tables', 0, true, false, true, ONE_SELECTION, 'first')] });
     });
@@ -195,7 +195,7 @@ describe('chatBookLocks', () => {
 
 describe('the entries LoreBase decides in the open chat (decidedUidsHere)', () => {
     it('names those of the selection in use here that LoreBase decides, and none for a book with no selection in use here', () => {
-        host.settings.vectfox.lorebase_books = {
+        host.settings.vecttauri.lorebase_books = {
             'Harbor Atlas': recordOf({ selected: ['0', '1', '2'], chats: ['chat-harbor'] }),
             'Tide Tables': recordOf({ selected: ['2'], chats: ['chat-other'] }),
         };
@@ -210,7 +210,7 @@ describe('the entries LoreBase decides in the open chat (decidedUidsHere)', () =
 });
 
 describe('the lock a key run makes', () => {
-    const firstOf = bookName => host.settings.vectfox.lorebase_books[bookName].selections[0];
+    const firstOf = bookName => host.settings.vecttauri.lorebase_books[bookName].selections[0];
 
     it('is read as the run starts: the open chat, and the books the chat loads with where each is in use, but those whose lock the user set', () => {
         const place = keyRunLockPlace(['Keeper Notes']);
@@ -222,7 +222,7 @@ describe('the lock a key run makes', () => {
     });
 
     it('locks the one selection of each keyed book the chat loads to the chat, unless one is in use here, and names them', () => {
-        host.settings.vectfox.lorebase_books = {
+        host.settings.vecttauri.lorebase_books = {
             'Harbor Atlas': recordOf({ selected: ['0'] }),
             // Locked to another chat only.
             'Tide Tables': recordOf({ selected: ['2'], chats: ['chat-other'] }),
@@ -233,20 +233,20 @@ describe('the lock a key run makes', () => {
         expect(lockKeyedBooks(keyRunLockPlace(), ['Harbor Atlas', 'Tide Tables', 'Keeper Notes', 'Voyage Log']))
             .toEqual({ chatId: 'chat-harbor', bookNames: ['Harbor Atlas', 'Tide Tables'] });
         expect([firstOf('Harbor Atlas').lockedToChatIds, firstOf('Tide Tables').lockedToChatIds]).toEqual([['chat-harbor'], ['chat-other', 'chat-harbor']]);
-        expect(host.settings.vectfox.lorebase_books['Keeper Notes']).toEqual(recordOf({ selected: ['7'], characters: ['keeper-orrin.png'] }));
-        expect(host.settings.vectfox.lorebase_books['Voyage Log']).toEqual(recordOf({ selected: ['5'] }));
+        expect(host.settings.vecttauri.lorebase_books['Keeper Notes']).toEqual(recordOf({ selected: ['7'], characters: ['keeper-orrin.png'] }));
+        expect(host.settings.vecttauri.lorebase_books['Voyage Log']).toEqual(recordOf({ selected: ['5'] }));
     });
 
     it('leaves a book with more than one selection as the user set it', () => {
         const harbor = recordOf({ selected: ['0'] });
         harbor.selections.push({ id: 'second', name: 'Second', selectedEntries: ['1'], pinnedSections: [], lockedToChatIds: [], lockedToCharacterAvatars: [] });
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': harbor };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': harbor };
         expect(lockKeyedBooks(keyRunLockPlace(), ['Harbor Atlas'])).toBeNull();
         expect(harbor.selections.map(selection => selection.lockedToChatIds)).toEqual([[], []]);
     });
 
     it('locks to the chat the run started in, never to one opened while it went', () => {
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': recordOf({ selected: ['0'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': recordOf({ selected: ['0'] }) };
         const place = keyRunLockPlace();
         host.chatId = 'chat-later';
         expect(lockKeyedBooks(place, ['Harbor Atlas'])).toEqual({ chatId: 'chat-harbor', bookNames: ['Harbor Atlas'] });
@@ -254,7 +254,7 @@ describe('the lock a key run makes', () => {
     });
 
     it('leaves a book whose lock the user set on the screen, so a lock turned off stays off, and locks nothing with no chat', () => {
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': recordOf({ selected: ['0'] }), 'Tide Tables': recordOf({ selected: ['2'], chats: ['chat-harbor'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': recordOf({ selected: ['0'] }), 'Tide Tables': recordOf({ selected: ['2'], chats: ['chat-harbor'] }) };
         expect(lockKeyedBooks(keyRunLockPlace(['Harbor Atlas']), ['Harbor Atlas', 'Tide Tables'])).toBeNull();
         expect([firstOf('Harbor Atlas').lockedToChatIds, firstOf('Tide Tables').lockedToChatIds]).toEqual([[], ['chat-harbor']]);
         expect(lockKeyedBooks(null, ['Harbor Atlas'])).toBeNull();
@@ -264,7 +264,7 @@ describe('the lock a key run makes', () => {
     it('locks to a group chat, where no one character holds a lock', () => {
         host.chatId = 'group-harbor';
         host.context = { characters: host.context.characters, characterId: undefined, chatMetadata: {}, powerUserSettings: {} };
-        host.settings.vectfox.lorebase_books = { 'Tide Tables': recordOf({ selected: ['2'], characters: ['keeper-orrin.png'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Tide Tables': recordOf({ selected: ['2'], characters: ['keeper-orrin.png'] }) };
         const place = keyRunLockPlace();
         expect(place).toEqual({ chatId: 'group-harbor', whereByBook: new Map([['Tide Tables', { chatId: 'group-harbor', characterAvatar: null, characterName: '' }]]) });
         expect(lockKeyedBooks(place, ['Tide Tables'])).toEqual({ chatId: 'group-harbor', bookNames: ['Tide Tables'] });
@@ -295,7 +295,7 @@ describe('a group chat: each member\'s books, in use through that member (option
     });
 
     it("lists every unmuted member's books between replies, each in use through the member that loads it", async () => {
-        host.settings.vectfox.lorebase_books = {
+        host.settings.vecttauri.lorebase_books = {
             'Wren Journal': recordOf({ selected: ['9'], characters: ['wren.png'] }),
             'Keeper Notes': recordOf({ selected: ['7'], characters: ['wren.png'] }),
         };
@@ -307,7 +307,7 @@ describe('a group chat: each member\'s books, in use through that member (option
     });
 
     it("reads the drafted member alone on that member's turn, as SillyTavern's scan loads its books", async () => {
-        host.settings.vectfox.lorebase_books = { 'Tide Tables': recordOf({ selected: ['2'], characters: ['wren.png'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Tide Tables': recordOf({ selected: ['2'], characters: ['wren.png'] }) };
         host.context.characterId = 1;
         expect(chatBookNames()).toEqual(['Tide Tables', 'Wren Journal', 'Voyage Log']);
         expect((await chatBookLocks()).books[0]).toMatchObject({ bookName: 'Tide Tables', selectionInUseId: 'first', isLockedToCharacter: true });
@@ -316,7 +316,7 @@ describe('a group chat: each member\'s books, in use through that member (option
     });
 
     it("reads each book's member where a key run locks, and locks to the group chat", () => {
-        host.settings.vectfox.lorebase_books = { 'Wren Journal': recordOf({ selected: ['9'], characters: ['wren.png'] }), 'Voyage Log': recordOf({ selected: ['5'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Wren Journal': recordOf({ selected: ['9'], characters: ['wren.png'] }), 'Voyage Log': recordOf({ selected: ['5'] }) };
         const place = keyRunLockPlace();
         expect(place.whereByBook.get('Voyage Log')).toEqual({ chatId: 'group-harbor', characterAvatar: 'wren.png', characterName: 'Wren' });
         expect(place.whereByBook.get('Tide Tables')).toEqual({ chatId: 'group-harbor', characterAvatar: null, characterName: '' });
@@ -332,12 +332,12 @@ describe('a group chat: each member\'s books, in use through that member (option
 });
 
 describe("the WorldInfo page's switcher", () => {
-    const selectionsOf = bookName => host.settings.vectfox.lorebase_books[bookName].selections;
+    const selectionsOf = bookName => host.settings.vecttauri.lorebase_books[bookName].selections;
 
     beforeEach(() => {
         const harbor = recordOf({ selected: ['0', '1'], chats: ['chat-harbor'] });
         harbor.selections.push({ id: 'second', name: 'Second', selectedEntries: ['1'], pinnedSections: [], lockedToChatIds: [], lockedToCharacterAvatars: [] });
-        host.settings.vectfox.lorebase_books = { 'Harbor Atlas': harbor };
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': harbor };
     });
 
     it("puts a selection in use in this chat, taking the chat off the book's other selection", () => {
@@ -385,7 +385,7 @@ describe("the chat's books added through LoreBase (L1 of entity-lore.md)", () =>
 
     it('says which books only the added books load, so they load while LoreBase is on alone, then each SillyTavern no longer has, missing', async () => {
         host.context.chatMetadata[ADDED_KEY] = ['Voyage Log', 'Tide Tables', 'Coral Index'];
-        host.settings.vectfox.lorebase_books = { 'Voyage Log': recordOf({ selected: ['5'], chats: ['chat-harbor'] }) };
+        host.settings.vecttauri.lorebase_books = { 'Voyage Log': recordOf({ selected: ['5'], chats: ['chat-harbor'] }) };
         const { books } = await chatBookLocks();
         expect(books.map(book => [book.bookName, book.isAddedToChat, book.isMissing])).toEqual([
             ['Tide Tables', false, false], ['Keeper Notes', false, false], ['Harbor Atlas', false, false], ['Voyage Log', true, false], ['Coral Index', true, true],
@@ -399,7 +399,7 @@ describe("the chat's books added through LoreBase (L1 of entity-lore.md)", () =>
 });
 
 describe('Add a lorebook', () => {
-    const books = () => host.settings.vectfox.lorebase_books;
+    const books = () => host.settings.vecttauri.lorebase_books;
     const firstOf = bookName => books()[bookName].selections[0];
     const inGroupChat = () => {
         host.chatId = 'group-harbor';

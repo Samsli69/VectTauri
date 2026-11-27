@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(() => ({ chat: mocks.chat })), getCurrentChatId: vi.fn(() => 'chat-1') }));
 vi.mock('../src/sillytavern/generation.js', () => ({ is_send_press: false }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: mocks.log }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} } }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} } }));
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: vi.fn(() => 'uuid-1'), getRegistryBackend: vi.fn(backend => backend || 'standard') }));
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: { complete: vi.fn() } }));
 vi.mock('../src/features/collections/index.js', () => ({ isCollectionAutoSyncEnabled: vi.fn(() => false) }));

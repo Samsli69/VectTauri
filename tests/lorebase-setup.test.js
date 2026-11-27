@@ -14,7 +14,7 @@ vi.mock('../src/features/lorebase/lorebase-connection.js', () => ({
     describeLoreBaseConnectionProblem: (reason, problem) => `LoreBase: ${problem ?? reason}`,
 }));
 vi.mock('../src/features/lorebase/lorebase-jev.js', () => ({ resolveJevConnection: () => host.jev }));
-vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vectfox: {} }, saveSettingsDebounced: vi.fn() }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/sillytavern/vector-storage.js', () => ({ isVectorStorageWorldInfoOn: () => false }));
 
 const { keyWritingProblem, loreBaseSetupProblem, replyModel, replyModelProblem, writingProblem } = await import('../src/features/lorebase/lorebase-setup.js');

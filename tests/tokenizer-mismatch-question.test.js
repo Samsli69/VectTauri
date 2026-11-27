@@ -25,7 +25,7 @@ vi.mock('../src/shared/constants.js', () => ({
     AGENTIC_TIMEOUT_MAX_MS: 60000,
 }));
 
-const host = vi.hoisted(() => ({ answers: [], root: { vectfox: {} } }));
+const host = vi.hoisted(() => ({ answers: [], root: { vecttauri: {} } }));
 vi.mock('../src/sillytavern/popup.js', () => ({
     // Each question waits until the test answers it, as the user does.
     choicePopup: vi.fn(() => new Promise(resolve => host.answers.push(resolve))),
@@ -56,7 +56,7 @@ const REVERT = 'revert';
 const CANCEL = null;
 const SAVED_SETTINGS = { cjk_tokenizer_mode: 'intl', score_threshold: 0.25, keyword_scoring_method: 'keyword_boost', eventbase_score_threshold: 0 };
 // What EventBase search hands each search: a copy with its own threshold and keyword method (eventSearchSettings).
-const searchCopy = () => ({ ...host.root.vectfox, keyword_scoring_method: 'bm25', score_threshold: host.root.vectfox.eventbase_score_threshold });
+const searchCopy = () => ({ ...host.root.vecttauri, keyword_scoring_method: 'bm25', score_threshold: host.root.vecttauri.eventbase_score_threshold });
 
 const backend = new QdrantBackend();
 const search = settings => backend.hybridQueryWithRerank(COLLECTION_ID, 'where is the gate', 5, settings, {}, {}, [0.1, 0.2]);
@@ -66,7 +66,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 beforeEach(() => {
     vi.clearAllMocks();
     host.answers.length = 0;
-    host.root.vectfox = { ...SAVED_SETTINGS };
+    host.root.vecttauri = { ...SAVED_SETTINGS };
     invalidateCollectionMetadata(COLLECTION_ID);
     vi.stubGlobal('fetch', vi.fn(async (url) => {
         if (String(url).endsWith('/chunks/collection-metadata')) return { ok: true, json: async () => ({ payload: { cjk_tokenizer_mode: 'jieba_tw' } }) };
@@ -87,7 +87,7 @@ describe('a reply whose searches meet a collection made with another CJK tokeniz
         const results = await Promise.all(searches);
         expect(results.map(result => result.hashes)).toEqual([[7], [7]]);
         expect(rerankRequests()).toBe(2);
-        expect(host.root.vectfox.cjk_tokenizer_mode).toBe('jieba_tw');
+        expect(host.root.vecttauri.cjk_tokenizer_mode).toBe('jieba_tw');
         expect(setCjkTokenizerMode).toHaveBeenCalledTimes(1);
         expect(ensureJiebaTwLoaded).toHaveBeenCalledTimes(1);
     });
@@ -113,7 +113,7 @@ describe('a reply whose searches meet a collection made with another CJK tokeniz
         expect(results).toEqual([{ hashes: [], metadata: [] }, { hashes: [], metadata: [] }]);
         expect(rerankRequests()).toBe(0);
         expect(stopGeneration).toHaveBeenCalledTimes(1);
-        expect(host.root.vectfox.cjk_tokenizer_mode).toBe('intl');
+        expect(host.root.vecttauri.cjk_tokenizer_mode).toBe('intl');
     });
 
     // A Revert once copied the search's whole copy into the saved settings, so ChunkBase's similarity threshold and
@@ -124,7 +124,7 @@ describe('a reply whose searches meet a collection made with another CJK tokeniz
         host.answers[0](REVERT);
         await first;
 
-        expect(host.root.vectfox).toEqual({ ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' });
+        expect(host.root.vecttauri).toEqual({ ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' });
         expect(saveSettingsDebounced).toHaveBeenCalled();
     });
 });

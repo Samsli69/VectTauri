@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
     getContext: vi.fn(() => ({ name1: 'Rabbit', name2: 'Kagami', chat: [] })),
 }));
 vi.mock('../../../../../script.js', () => ({
@@ -87,14 +87,14 @@ function eventsOfOneRun(lastEnd, startTime = 1000) {
 function pointerOf(registryKey) {
     return {
         tip: getVectorizationTip(registryKey),
-        savedTip: extension_settings.vectfox.collections?.[registryKey]?.eventbaseProgress?.vectorizationTip,
+        savedTip: extension_settings.vecttauri.collections?.[registryKey]?.eventbaseProgress?.vectorizationTip,
         isWindowRemembered: isWindowAlreadyExtracted(OLD_WINDOW, registryKey),
     };
 }
 
 beforeEach(() => {
     vi.clearAllMocks();
-    extension_settings.vectfox = {};
+    extension_settings.vecttauri = {};
 });
 
 describe('countWindowsBehind', () => {
@@ -257,7 +257,7 @@ describe('reads that give no sync progress', () => {
 
         expect(listChunks).toHaveBeenCalledTimes(1);
         expect(listChunks).toHaveBeenCalledWith(collectionIdOf(coldKey), SETTINGS, expect.anything());
-        expect(extension_settings.vectfox.collections?.[coldKey]).toBeUndefined();
+        expect(extension_settings.vecttauri.collections?.[coldKey]).toBeUndefined();
     });
 
     it('report no tip for a cold collection that is empty', async () => {

@@ -114,7 +114,7 @@ describe('isCollectionIdOfHandle', () => {
     });
 
     it('reads no handle, so no owner, in an ID with no VectFox prefix, and none for no handle', () => {
-        expect(isCollectionIdOfHandle('vectfox_main', 'wren')).toBe(false);
+        expect(isCollectionIdOfHandle('vecttauri_main', 'wren')).toBe(false);
         expect(isCollectionIdOfHandle('vf_eventbase_qdrant_wren_harbor_aaaaaaaa', '')).toBe(false);
         expect(isCollectionIdOfHandle(undefined, 'wren')).toBe(false);
     });

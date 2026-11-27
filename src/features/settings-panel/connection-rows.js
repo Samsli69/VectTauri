@@ -81,7 +81,7 @@ const CHAT_CONSUMERS = [
 ];
 
 function save(settings) {
-    Object.assign(extension_settings.vectfox, settings);
+    Object.assign(extension_settings.vecttauri, settings);
     saveSettingsDebounced();
 }
 

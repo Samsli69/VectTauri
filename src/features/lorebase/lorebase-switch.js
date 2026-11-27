@@ -19,7 +19,7 @@ const switchListeners = new Set();
  * @param {object} [settings] - VectFox settings, the live ones by default
  * @returns {boolean}
  */
-export function isLoreBaseSwitchedOn(settings = extension_settings.vectfox) {
+export function isLoreBaseSwitchedOn(settings = extension_settings.vecttauri) {
     return settings?.[SWITCH_KEY] === true;
 }
 
@@ -28,7 +28,7 @@ export function isLoreBaseSwitchedOn(settings = extension_settings.vectfox) {
  * @param {object} [settings] - VectFox settings, the live ones by default
  * @returns {boolean}
  */
-export function isLoreBaseBackend(settings = extension_settings.vectfox) {
+export function isLoreBaseBackend(settings = extension_settings.vecttauri) {
     return settings?.vector_backend === 'qdrant';
 }
 
@@ -38,7 +38,7 @@ export function isLoreBaseBackend(settings = extension_settings.vectfox) {
  * @param {object} [settings] - VectFox settings, the live ones by default
  * @returns {string|null}
  */
-export function loreBaseInactiveReason(settings = extension_settings.vectfox) {
+export function loreBaseInactiveReason(settings = extension_settings.vecttauri) {
     if (!isVectFoxEnabled(settings)) return 'VectFox is turned off.';
     if (!isLoreBaseSwitchedOn(settings)) return 'Use LoreBase is off.';
     if (!isLoreBaseBackend(settings)) return 'LoreBase runs on the Qdrant backend only.';
@@ -51,7 +51,7 @@ export function loreBaseInactiveReason(settings = extension_settings.vectfox) {
  * @param {object} [settings] - VectFox settings, the live ones by default
  * @returns {boolean}
  */
-export function isLoreBaseActive(settings = extension_settings.vectfox) {
+export function isLoreBaseActive(settings = extension_settings.vecttauri) {
     return loreBaseInactiveReason(settings) === null;
 }
 
@@ -60,7 +60,7 @@ export function isLoreBaseActive(settings = extension_settings.vectfox) {
  * @param {boolean} isOn
  */
 export function saveLoreBaseSwitch(isOn) {
-    extension_settings.vectfox[SWITCH_KEY] = isOn;
+    extension_settings.vecttauri[SWITCH_KEY] = isOn;
     saveSettingsDebounced();
     for (const listener of switchListeners) listener(isOn);
 }

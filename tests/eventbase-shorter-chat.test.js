@@ -13,7 +13,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const state = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     points: [],
     clock: 1000,
     // The open chat, which story order reads (src/shared/chat-messages.js).
@@ -141,7 +141,7 @@ beforeEach(() => {
     globalThis.toastr = { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() };
     state.points = [];
     state.clock = 1000;
-    state.extensionSettings.vectfox = {};
+    state.extensionSettings.vecttauri = {};
     state.chat = [];
     vi.clearAllMocks();
 });

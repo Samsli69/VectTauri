@@ -20,7 +20,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: { collections: {} } },
+    extension_settings: { vecttauri: { collections: {} } },
     getContext: vi.fn(() => ({ characterId: '0', name1: 'TestPersona', chatId: 'chat-1' })),
 }));
 
@@ -63,7 +63,7 @@ const SETTINGS = { vector_backend: 'qdrant' };
 const VECTRA_LIVE = { id: 'vf_chat_testpersona_alpha_1760000000000', backend: 'standard', source: 'transformers', chunkCount: 12, model: '' };
 
 function seedRegistry(keys) {
-    extension_settings.vectfox.vectfox_collection_registry = [...keys];
+    extension_settings.vecttauri.vecttauri_collection_registry = [...keys];
 }
 
 /** fetch stub: /health ok, /collections returns the given payload (or rejects). */
@@ -81,7 +81,7 @@ function mockPluginFetch(collectionsPayload) {
 
 beforeEach(() => {
     vi.clearAllMocks();
-    extension_settings.vectfox = { collections: {}, vectfox_collection_registry: [] };
+    extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
     resetPluginAvailableCache();
     delete global.fetch;
 });
@@ -137,7 +137,7 @@ describe('discoverViaPlugin × the shared Qdrant collection', () => {
         mockPluginFetch({
             success: true,
             qdrantScanned: true,
-            collections: [VECTRA_LIVE, { id: 'vectfox_main', backend: 'qdrant', source: 'custom', chunkCount: 300 }],
+            collections: [VECTRA_LIVE, { id: 'vecttauri_main', backend: 'qdrant', source: 'custom', chunkCount: 300 }],
         });
 
         await discoverExistingCollections(SHARED_SETTINGS);
@@ -152,7 +152,7 @@ describe('discoverViaPlugin × the shared Qdrant collection', () => {
             success: true,
             qdrantScanned: true,
             qdrantTenantsScanned: true,
-            collections: [VECTRA_LIVE, { id: QDRANT_ID, backend: 'qdrant', source: 'custom', chunkCount: 40, sharedCollection: 'vectfox_main' }],
+            collections: [VECTRA_LIVE, { id: QDRANT_ID, backend: 'qdrant', source: 'custom', chunkCount: 40, sharedCollection: 'vecttauri_main' }],
         });
 
         await discoverExistingCollections(SHARED_SETTINGS);
@@ -160,7 +160,7 @@ describe('discoverViaPlugin × the shared Qdrant collection', () => {
         const registry = getCollectionRegistry();
         expect(registry).toContain(QDRANT_KEY);
         expect(registry).not.toContain(GONE_KEY);
-        expect(registry).not.toContain('qdrant:vectfox_main');
+        expect(registry).not.toContain('qdrant:vecttauri_main');
     });
 });
 
@@ -169,7 +169,7 @@ describe('discoverViaPlugin × the shared Qdrant collection', () => {
 // ---------------------------------------------------------------------------
 describe('cleanupOrphanedMeta outage refusal', () => {
     it('refuses to delete anything when discovery returned zero collections', () => {
-        extension_settings.vectfox.collections = {
+        extension_settings.vecttauri.collections = {
             [QDRANT_KEY]: { lockedToChatIds: ['chat-1'] },
             [VECTRA_KEY]: { lockedToCharacterIds: ['2'] },
         };
@@ -179,18 +179,18 @@ describe('cleanupOrphanedMeta outage refusal', () => {
         expect(result.refused).toBe(true);
         expect(result.removed).toBe(0);
         // The locks — the irreplaceable part — are untouched.
-        expect(extension_settings.vectfox.collections[QDRANT_KEY].lockedToChatIds).toEqual(['chat-1']);
-        expect(extension_settings.vectfox.collections[VECTRA_KEY].lockedToCharacterIds).toEqual(['2']);
+        expect(extension_settings.vecttauri.collections[QDRANT_KEY].lockedToChatIds).toEqual(['chat-1']);
+        expect(extension_settings.vecttauri.collections[VECTRA_KEY].lockedToCharacterIds).toEqual(['2']);
         expect(saveSettingsDebounced).not.toHaveBeenCalled();
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('refused'));
     });
 
     it('still prunes a real orphan when survivors exist, its chat lock index entries with it, and names it in the log', () => {
-        extension_settings.vectfox.collections = {
+        extension_settings.vecttauri.collections = {
             [QDRANT_KEY]: { lockedToChatIds: ['chat-1'] },
             'standard:vf_eventbase_gone_123': { name: 'deleted chat', lockedToChatIds: ['chat-1', 'chat-2'] },
         };
-        extension_settings.vectfox.chat_lock_index = {
+        extension_settings.vecttauri.chat_lock_index = {
             'chat-1': [QDRANT_KEY, 'standard:vf_eventbase_gone_123'],
             'chat-2': ['standard:vf_eventbase_gone_123'],
         };
@@ -200,14 +200,14 @@ describe('cleanupOrphanedMeta outage refusal', () => {
         expect(result.refused).toBe(false);
         expect(result.removed).toBe(1);
         expect(result.orphanedIds).toEqual(['standard:vf_eventbase_gone_123']);
-        expect(extension_settings.vectfox.collections[QDRANT_KEY]).toBeDefined();
-        expect(extension_settings.vectfox.collections['standard:vf_eventbase_gone_123']).toBeUndefined();
-        expect(extension_settings.vectfox.chat_lock_index).toEqual({ 'chat-1': [QDRANT_KEY] });
+        expect(extension_settings.vecttauri.collections[QDRANT_KEY]).toBeDefined();
+        expect(extension_settings.vecttauri.collections['standard:vf_eventbase_gone_123']).toBeUndefined();
+        expect(extension_settings.vecttauri.chat_lock_index).toEqual({ 'chat-1': [QDRANT_KEY] });
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('standard:vf_eventbase_gone_123'));
     });
 
     it('no-ops cleanly when nothing is orphaned', () => {
-        extension_settings.vectfox.collections = { [QDRANT_KEY]: { lockedToChatIds: ['chat-1'] } };
+        extension_settings.vecttauri.collections = { [QDRANT_KEY]: { lockedToChatIds: ['chat-1'] } };
 
         const result = cleanupOrphanedMeta([QDRANT_KEY]);
 

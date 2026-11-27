@@ -21,7 +21,11 @@ import { boundNames, importsOf, isFunction, nameOf, programOf, walk } from './es
 import { findSillyTavernFolder } from './sillytavern-folder.mjs';
 
 const TAG = 'profile-request-signal';
-const sillyTavernFolder = findSillyTavernFolder(TAG);
+const sillyTavernFolder = findSillyTavernFolder(TAG, { optional: true });
+if (!sillyTavernFolder) {
+    console.log(`[${TAG}] SKIP: no SillyTavern checkout available`);
+    process.exit(0);
+}
 const scriptsFolder = join(sillyTavernFolder, 'public', 'scripts');
 const CONTEXT_FILE = join(scriptsFolder, 'st-context.js');
 const MANAGER_FILE = join(scriptsFolder, 'extensions', 'shared.js');

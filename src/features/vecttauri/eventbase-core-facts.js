@@ -15,14 +15,14 @@
  * ============================================================================
  */
 
-import { getBackendForCollection, getBackend } from '../backends/backend-manager.js';
-import { resolveBackendForCollection } from './collection-ids.js';
-import { getPinnedHashes, resolveCoreFactsMax, selectCoreFacts } from './eventbase-pins.js';
-import { formatCoreFactsBlock } from './eventbase-injection.js';
-import { getCachedCoreFacts, setCachedCoreFacts, pinSignature } from './core-facts-cache.js';
-import { log } from './log.js';
+import { getBackendForCollection, getBackend } from '../../../backends/backend-manager.js';
+import { resolveBackendForCollection } from '../../../core/collection-ids.js';
+import { getPinnedHashes, resolveCoreFactsMax, selectCoreFacts } from '../../../core/eventbase-pins.js';
+import { formatCoreFactsBlock } from '../../../core/eventbase-injection.js';
+import { getCachedCoreFacts, setCachedCoreFacts, pinSignature } from '../../../core/core-facts-cache.js';
+import { log } from '../../../core/log.js';
 
-export { dedupeAgainstCoreFacts } from './eventbase-pins.js';
+
 
 // ---------------------------------------------------------------------------
 // Fetch (no embedding call)

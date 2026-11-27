@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 // bm25-scorer.js (transitively imported by some helpers) pulls in log.js which
 // references the SillyTavern host path. Mock it so the module graph loads.
 vi.mock('../../../../extensions.js', () => ({
-    extension_settings: { vectfox: {} },
+    extension_settings: { vecttauri: {} },
     getContext: vi.fn(() => ({ chat: [], characterId: null })),
 }));
 

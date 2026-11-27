@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const state = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     points: [],
     sends: [],
     failureFor: () => null,
@@ -126,7 +126,7 @@ describe('window re-send', () => {
         state.points.length = 0;
         state.sends.length = 0;
         state.failureFor = () => null;
-        state.extensionSettings.vectfox = {};
+        state.extensionSettings.vecttauri = {};
         requestedDelays = [];
         vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, delay) => {
             requestedDelays.push(delay);

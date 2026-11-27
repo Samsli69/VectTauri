@@ -68,6 +68,8 @@ import {
 } from './features/public-api/index.js';
 import { CJK_TOKENIZER_MODES, setCjkTokenizerMode, ensureJiebaTokenizerLoaded, ensureJiebaTwLoaded } from './features/keyword-search/index.js';
 
+
+
 // Calls a lower layer makes into a higher one, wired here before anything can delete or insert.
 setDeletedOrImportedCollectionCleanup(clearCachesForDeletedOrImportedCollection);
 setEventBaseWindowsForExport(windowsReadForExport);
@@ -242,7 +244,7 @@ const defaultSettings = {
     collections: {},
 
     // Collection registry (list of known collection IDs)
-    vectfox_collection_registry: [],
+    vecttauri_collection_registry: [],
 
     // LoreBase (lorebook plan B6): its own model, a profile none chosen on a new install, and its Accuracy (plan D6)
     lorebase_provider: CONNECTION_PROFILE_PROVIDER,
@@ -465,12 +467,12 @@ const onChatEvent = debounce(async () => await moduleWorker.update(), debounce_t
  * held for SillyTavern's World Info scan once both are done. The chat and context size are the scan's, which LoreBase's
  * tester keeps.
  */
-async function vectfox_rearrangeChat(chat, contextSize, _abort, type) {
+async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
     await prepareLoreBesideRetrieval(type, settings, () => runEventBaseReplyStep(chat, settings, type), { chat, maxContext: contextSize });
 }
 
 // Export to window for ST to call
-window['vectfox_rearrangeChat'] = vectfox_rearrangeChat;
+window['vecttauri_rearrangeChat'] = vecttauri_rearrangeChat;
 
 // The VectFox object other extensions call, there from now on; it says it is ready when initialization ends, below.
 publishPublicApi();
@@ -482,8 +484,8 @@ jQuery(async () => {
     log.lifecycle('VectFox: Initializing...');
 
     // Load saved settings
-    if (!extension_settings.vectfox) {
-        extension_settings.vectfox = defaultSettings;
+    if (!extension_settings.vecttauri) {
+        extension_settings.vecttauri = defaultSettings;
     }
 
     // Migrate old scattered enabled keys to new collections structure
@@ -499,7 +501,7 @@ jQuery(async () => {
     // legacy keys behind as stale empty strings in settings.json.
     // (Targets are the post-rename `chat_*` names — see the connection-key
     // rename migration just below; this maps eventbase_* straight to chat_*.)
-    const _ebs = extension_settings.vectfox;
+    const _ebs = extension_settings.vecttauri;
     const _ebLegacyMap = [
         ['eventbase_model', 'chat_model'],
         ['eventbase_provider', 'chat_provider'],
@@ -532,7 +534,7 @@ jQuery(async () => {
     // only. See src/app/settings-migration-connection-setting-names.js and
     // InternalProject/Vectfox/plans/executed/settings-naming-convention-migration.md. The `source` →
     // `embedding_provider` rename is its own migration, below.
-    const _connRename = migration_setting_name_for_connection(extension_settings.vectfox);
+    const _connRename = migration_setting_name_for_connection(extension_settings.vecttauri);
     if (_connRename.migrated > 0) {
         log.lifecycle(`VectFox: Renamed ${_connRename.migrated} connection setting key(s): ${_connRename.keys.join(', ')}`);
         // Persist immediately (not debounced) — same reload-safety reason as the
@@ -543,7 +545,7 @@ jQuery(async () => {
 
     // Rename the embedding key `source` → `embedding_provider`. Idempotent, in-memory only.
     // See src/app/settings-migration-embedding-provider-key.js.
-    const _srcRename = migration_embedding_source_key(extension_settings.vectfox);
+    const _srcRename = migration_embedding_source_key(extension_settings.vecttauri);
     if (_srcRename.migrated > 0) {
         log.lifecycle('VectFox: Renamed embedding `source` → `embedding_provider`');
         const { saveSettings } = await import('./sillytavern/settings.js');
@@ -552,7 +554,7 @@ jQuery(async () => {
 
     // Delete the settings of the vectorized lorebook search LoreBase replaced. Idempotent.
     // See src/app/settings-migration-semantic-world-info-settings.js.
-    const _semanticWorldInfoRemoval = migration_remove_semantic_world_info_settings(extension_settings.vectfox);
+    const _semanticWorldInfoRemoval = migration_remove_semantic_world_info_settings(extension_settings.vecttauri);
     if (_semanticWorldInfoRemoval.migrated > 0) {
         log.lifecycle(`VectFox: Removed ${_semanticWorldInfoRemoval.migrated} semantic World Info setting(s): ${_semanticWorldInfoRemoval.keys.join(', ')}`);
         const { saveSettings } = await import('./sillytavern/settings.js');
@@ -562,8 +564,8 @@ jQuery(async () => {
     // Delete the settings only ChunkBase read, with every per-chunk metadata key, and the fields of each collection's
     // metadata that retired with it and with triggers and conditions. Idempotent. See
     // src/app/settings-migration-chunkbase-settings.js and src/app/settings-migration-collection-retired-fields.js.
-    const _chunkBaseRemoval = migration_remove_chunkbase_settings(extension_settings.vectfox);
-    const _collectionFieldRemoval = migration_remove_retired_collection_fields(extension_settings.vectfox);
+    const _chunkBaseRemoval = migration_remove_chunkbase_settings(extension_settings.vecttauri);
+    const _collectionFieldRemoval = migration_remove_retired_collection_fields(extension_settings.vecttauri);
     if (_chunkBaseRemoval.migrated > 0 || _collectionFieldRemoval.migrated > 0) {
         log.lifecycle(`VectFox: Removed ${_chunkBaseRemoval.keys.length} ChunkBase setting(s) (${_chunkBaseRemoval.keys.join(', ')}), ${_chunkBaseRemoval.chunkMetadataCount} per-chunk metadata key(s), and ${_collectionFieldRemoval.migrated} retired field(s) from ${_collectionFieldRemoval.collectionCount} collection(s)`);
         const { saveSettings } = await import('./sillytavern/settings.js');
@@ -580,9 +582,9 @@ jQuery(async () => {
         log.warn('VectFox: EventBase\'s record migrations wait for the next start: no persona name is known yet, which says whose a collection is');
     } else {
         const _accountHandles = accountHandlesOf(_personaNames);
-        const isAccountCollection = registryKey => isCollectionOfAccount(extension_settings.vectfox, registryKey, _accountHandles);
-        const _eventBaseProgressCopy = migration_eventbase_progress_into_collections(extension_settings.vectfox, isAccountCollection);
-        const _otherAccountsRecords = migration_drop_eventbase_records_of_other_accounts(extension_settings.vectfox, isAccountCollection);
+        const isAccountCollection = registryKey => isCollectionOfAccount(extension_settings.vecttauri, registryKey, _accountHandles);
+        const _eventBaseProgressCopy = migration_eventbase_progress_into_collections(extension_settings.vecttauri, isAccountCollection);
+        const _otherAccountsRecords = migration_drop_eventbase_records_of_other_accounts(extension_settings.vecttauri, isAccountCollection);
         if (_eventBaseProgressCopy.storeCount > 0) {
             log.lifecycle(`VectFox: Copied EventBase's pointer of ${_eventBaseProgressCopy.chatCount} chat(s) onto ${_eventBaseProgressCopy.migrated} collection(s), dropped ${_eventBaseProgressCopy.droppedChatCount} chat(s) no collection of this account holds, and deleted ${_eventBaseProgressCopy.storeCount} per-chat store(s)`);
         }
@@ -598,7 +600,7 @@ jQuery(async () => {
     // Apply each forced setting value this install has not applied yet, over any value the user saved, once per push.
     // Last of the settings migrations, so a push names a key in its newest shape; before the defaults merge, so an
     // existing install with no record applies every push. See src/app/settings-migration-forced-values.js.
-    const _forcedValues = migration_apply_forced_setting_values(extension_settings.vectfox);
+    const _forcedValues = migration_apply_forced_setting_values(extension_settings.vecttauri);
     if (_forcedValues.migrated > 0) {
         log.lifecycle(`VectFox: Applied ${_forcedValues.migrated} forced setting value(s) (${_forcedValues.ids.join(', ')}), changing ${_forcedValues.keys.length ? _forcedValues.keys.join(', ') : 'no saved value'}`);
         const { saveSettings } = await import('./sillytavern/settings.js');
@@ -621,7 +623,7 @@ jQuery(async () => {
     // Object.assign(extension_settings.vectfox, settings), so a copy would undo them with its
     // page-load values. The defaults go in only now because the migrations above decide by which
     // keys are missing.
-    settings = Object.assign(extension_settings.vectfox, { ...defaultSettings, ...extension_settings.vectfox });
+    settings = Object.assign(extension_settings.vecttauri, { ...defaultSettings, ...extension_settings.vecttauri });
 
     // Initialize CJK tokenizer mode before any extraction happens.
     setCjkTokenizerMode(settings.cjk_tokenizer_mode || CJK_TOKENIZER_MODES.intl);

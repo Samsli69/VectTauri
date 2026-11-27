@@ -69,8 +69,8 @@ async function purgeEverything() {
         toastr.error(`Purge failed: ${error.message}`, TOAST_TITLE);
         return;
     }
-    for (const key of Object.keys(extension_settings.vectfox)) {
-        if (key !== 'enabled') delete extension_settings.vectfox[key];
+    for (const key of Object.keys(extension_settings.vecttauri)) {
+        if (key !== 'enabled') delete extension_settings.vecttauri[key];
     }
     saveSettingsDebounced();
     toastr.success('Every local vector is deleted and the settings are reset. Reload the page to start from the defaults.', 'Purge complete');
@@ -159,7 +159,7 @@ async function previewSummarizerInjection(settings) {
  */
 export function wireActionPage(settings, { refreshAutoSyncCheckbox, runNetworkStartup }) {
     const save = () => {
-        Object.assign(extension_settings.vectfox, settings);
+        Object.assign(extension_settings.vecttauri, settings);
         saveSettingsDebounced();
     };
 

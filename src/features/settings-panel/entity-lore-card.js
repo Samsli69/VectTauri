@@ -144,7 +144,7 @@ async function runNow({ isTurningOn = false } = {}) {
 
 async function turnEntityLore(isOn) {
     card.settings[ENTITY_LORE_SETTING.enabled] = isOn;
-    Object.assign(extension_settings.vectfox, card.settings);
+    Object.assign(extension_settings.vecttauri, card.settings);
     saveSettingsDebounced();
     paintStanding();
     if (isOn) await runNow({ isTurningOn: true });

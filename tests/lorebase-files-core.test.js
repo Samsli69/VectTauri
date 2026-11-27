@@ -235,7 +235,7 @@ describe("Remove from LoreBase's words, the same on both pages, and Unlink's", (
 
     it("counts the collections a book's vectors are in, and offers no export for a book with nothing stored", () => {
         const spread = holdingsOf({ tenants: [
-            { collection: 'vf_lorebase_rook', tenant: TENANT, pointCount: 504 }, { collection: 'vectfox_main', tenant: TENANT, pointCount: 30 },
+            { collection: 'vf_lorebase_rook', tenant: TENANT, pointCount: 504 }, { collection: 'vecttauri_main', tenant: TENANT, pointCount: 30 },
         ] });
         expect(sentencesOf(files.removalConfirmLines(spread))).toContain('534 parts in 2 collections');
 

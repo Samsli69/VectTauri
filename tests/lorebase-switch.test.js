@@ -13,7 +13,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { oneSelectionRecord } from './lorebase-book-record.js';
 
-const host = vi.hoisted(() => ({ settings: { vectfox: {} }, isWorldInfoSearchOn: false, canTurnOff: true, pending: null, keyProblem: null, replyProblem: '' }));
+const host = vi.hoisted(() => ({ settings: { vecttauri: {} }, isWorldInfoSearchOn: false, canTurnOff: true, pending: null, keyProblem: null, replyProblem: '' }));
 
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: host.settings, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { verbose: vi.fn(), warn: vi.fn() } }));
@@ -50,7 +50,7 @@ const HARBOR_RECORD = oneSelectionRecord({ selectedUids: ['0'], lockedToChatIds:
 beforeEach(() => {
     vi.clearAllMocks();
     globalThis.toastr = { warning: vi.fn() };
-    host.settings.vectfox = { vector_backend: 'qdrant', lorebase_books: { 'Harbor Atlas': HARBOR_RECORD } };
+    host.settings.vecttauri = { vector_backend: 'qdrant', lorebase_books: { 'Harbor Atlas': HARBOR_RECORD } };
     host.isWorldInfoSearchOn = false;
     host.canTurnOff = true;
     host.pending = { books: [], count: 0, readyCount: 0, unreadBooks: 0 };
@@ -63,7 +63,7 @@ describe('when LoreBase acts', () => {
         expect(isLoreBaseSwitchedOn()).toBe(false);
         expect(isLoreBaseActive()).toBe(false);
 
-        host.settings.vectfox.lorebase_enabled = true;
+        host.settings.vecttauri.lorebase_enabled = true;
         expect(isLoreBaseActive()).toBe(true);
         expect(isLoreBaseActive({ enabled: false, lorebase_enabled: true, vector_backend: 'qdrant' })).toBe(false);
         expect(isLoreBaseActive({ lorebase_enabled: true, vector_backend: 'standard' })).toBe(false);
@@ -87,7 +87,7 @@ describe('turning LoreBase on and off', () => {
     it("turns on with no question when every selected entry is ready and Vector Storage's World Info search is off", async () => {
         expect((await turnLoreBaseOn()).isOn).toBe(true);
         expect(confirmPopup).not.toHaveBeenCalled();
-        expect(host.settings.vectfox.lorebase_enabled).toBe(true);
+        expect(host.settings.vecttauri.lorebase_enabled).toBe(true);
         expect(saveSettingsDebounced).toHaveBeenCalled();
         expect(showsSwitch).toHaveBeenCalledWith(true);
         expect(writeMissing).not.toHaveBeenCalled();
@@ -98,13 +98,13 @@ describe('turning LoreBase on and off', () => {
         confirmPopup.mockResolvedValueOnce(true);
 
         expect((await turnLoreBaseOn()).isOn).toBe(true);
-        expect(selectedEntriesNotReady).toHaveBeenCalledWith(host.settings.vectfox, { isRereading: true });
+        expect(selectedEntriesNotReady).toHaveBeenCalledWith(host.settings.vecttauri, { isRereading: true });
         expect(confirmPopup).toHaveBeenCalledWith(expect.any(Array), { okButton: 'Write keys and vectors', cancelButton: 'Leave off' });
         expect(confirmPopup.mock.calls[0][0]).toContainEqual({ text: 'Selected entries without keys or vectors:', name: '311' });
         expect(confirmPopup.mock.calls[0][0].at(-1).text)
             .toBe('Write them and turn LoreBase on? A progress panel shows the writing. Without them, LoreBase stays off.');
         // No selection screen set a lock, so the books it writes keys for lock to the open chat as §6.1 says.
-        expect(writeMissing).toHaveBeenCalledWith(host.settings.vectfox, ['keys', 'vectors'], { pending: host.pending, booksWithChosenLocks: [] });
+        expect(writeMissing).toHaveBeenCalledWith(host.settings.vecttauri, ['keys', 'vectors'], { pending: host.pending, booksWithChosenLocks: [] });
         expect(isLoreBaseSwitchedOn()).toBe(true);
     });
 
@@ -166,7 +166,7 @@ describe('turning LoreBase on and off', () => {
         confirmPopup.mockResolvedValueOnce(true);
 
         expect((await turnLoreBaseOn()).isOn).toBe(true);
-        expect(writingProblem).toHaveBeenCalledWith(host.settings.vectfox, ['vectors']);
+        expect(writingProblem).toHaveBeenCalledWith(host.settings.vecttauri, ['vectors']);
     });
 
     it('stays off, saying why, when the keys and vectors cannot be read', async () => {
@@ -214,7 +214,7 @@ describe('turning LoreBase on and off', () => {
     });
 
     it('stays off on the Standard backend, and says LoreBase needs Qdrant, reading nothing', async () => {
-        host.settings.vectfox.vector_backend = 'standard';
+        host.settings.vecttauri.vector_backend = 'standard';
         expect(await turnLoreBaseOn()).toEqual({ isOn: false, missing: null });
         expect(noticePopup.mock.calls[0][0][0].text).toContain('LoreBase needs Qdrant');
         expect(isLoreBaseSwitchedOn()).toBe(false);
@@ -228,7 +228,7 @@ describe('turning LoreBase on and off', () => {
         expect((await turnLoreBaseOn()).isOn).toBe(true);
         expect(confirmPopup).toHaveBeenCalledWith(expect.any(Array), { okButton: 'Turn it off', cancelButton: 'Keep it on' });
         expect(turnOffVectorStorageWorldInfo).toHaveBeenCalledTimes(1);
-        expect(host.settings.vectfox.lorebase_enabled).toBe(true);
+        expect(host.settings.vecttauri.lorebase_enabled).toBe(true);
         expect(isLoreBaseActive()).toBe(true);
     });
 
@@ -254,16 +254,16 @@ describe('turning LoreBase on and off', () => {
     });
 
     it('turns off keeping the selections, pins and locks, and tells whoever shows the switch', () => {
-        host.settings.vectfox.lorebase_enabled = true;
+        host.settings.vecttauri.lorebase_enabled = true;
         turnLoreBaseOff();
-        expect(host.settings.vectfox).toEqual({ vector_backend: 'qdrant', lorebase_books: { 'Harbor Atlas': HARBOR_RECORD }, lorebase_enabled: false });
+        expect(host.settings.vecttauri).toEqual({ vector_backend: 'qdrant', lorebase_books: { 'Harbor Atlas': HARBOR_RECORD }, lorebase_enabled: false });
         expect(showsSwitch).toHaveBeenCalledWith(false);
     });
 });
 
 describe("a reply that finds Vector Storage's World Info search on again", () => {
     beforeEach(() => {
-        host.settings.vectfox.lorebase_enabled = true;
+        host.settings.vecttauri.lorebase_enabled = true;
         host.isWorldInfoSearchOn = true;
     });
 
@@ -271,9 +271,9 @@ describe("a reply that finds Vector Storage's World Info search on again", () =>
         host.isWorldInfoSearchOn = false;
         await settleVectorStorageConflict();
         host.isWorldInfoSearchOn = true;
-        host.settings.vectfox.lorebase_enabled = false;
+        host.settings.vecttauri.lorebase_enabled = false;
         await settleVectorStorageConflict();
-        host.settings.vectfox = { enabled: false, lorebase_enabled: true };
+        host.settings.vecttauri = { enabled: false, lorebase_enabled: true };
         await settleVectorStorageConflict();
         expect(choicePopup).not.toHaveBeenCalled();
     });

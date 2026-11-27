@@ -11,7 +11,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const state = vi.hoisted(() => ({
-    extensionSettings: { vectfox: {} },
+    extensionSettings: { vecttauri: {} },
     points: [],
     chat: [],
     clock: 1000,
@@ -136,7 +136,7 @@ beforeEach(() => {
     state.points = [];
     state.chat = [];
     state.clock = 1000;
-    state.extensionSettings.vectfox = {};
+    state.extensionSettings.vecttauri = {};
     vi.clearAllMocks();
 });
 

@@ -18,7 +18,7 @@ import {
     storeSetJson,
     storeListKeys,
     resetBuiltinStoreProbe,
-} from '../utils/builtin-store.js';
+} from '../src/features/vector-backend/builtin-store.js';
 
 describe('sanitizeStoreComponent — TT store contract [A-Za-z0-9_.-]', () => {
     beforeEach(() => {

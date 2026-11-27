@@ -537,7 +537,7 @@ export function forgetVectorWriteFailures() {
  * @returns {Promise<void>}
  */
 async function refreshEditedBook(bookName) {
-    const settings = extension_settings.vectfox;
+    const settings = extension_settings.vecttauri;
     if (!isVectFoxEnabled(settings) || !isLoreBaseSwitchedOn(settings) || !isLoreBaseBackend(settings) || !getLoreBook(bookName)) return;
     await pruneBookKeys(bookName);
     try {
