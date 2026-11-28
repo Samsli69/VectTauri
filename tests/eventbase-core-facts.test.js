@@ -30,7 +30,6 @@ vi.mock('../core/collection-metadata.js', () => ({
 vi.mock('../core/log.js', () => ({ log: { warn: vi.fn(), error() {}, domain() {}, trace() {}, verbose() {}, lifecycle: vi.fn(), enabled: () => false } }));
 vi.mock('\0sillytavern-host:/scripts/extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
 vi.mock('\0sillytavern-host:/script.js', () => ({ getRequestHeaders: () => ({}) }));
-vi.mock('\0sillytavern-host:/scripts/extensions/core/collection-metadata.js', async () => import('../core/collection-metadata.js'));
 
 import {
     resolveCoreFactsMax, getPinnedHashes, isEventPinned, setEventPinned, setEventsPinned,

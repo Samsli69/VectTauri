@@ -24,7 +24,10 @@ module.exports = {
             comment: 'An import whose file does not exist stops the extension loading in the browser. Paths that '
                 + 'leave this repo are SillyTavern\'s own modules; tools/check-host-imports.mjs checks those.',
             from: {},
-            to: { couldNotResolve: true, pathNot: '^(\\.\\./){3,}' },
+            to: {
+                couldNotResolve: true,
+                pathNot: '^(\\.\\./){3,}(scripts/)?(script|extensions|constants|itemized-prompts|shared|openai|popup|secrets|textgen-settings|tokenizers|user|utils|world-info)\\.js$',
+            },
         },
         {
             name: 'host-layer-imports-only-itself',

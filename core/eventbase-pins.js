@@ -21,7 +21,7 @@
  * ============================================================================
  */
 
-import { getCollectionMeta, setCollectionMeta } from '../../../core/collection-metadata.js';
+import { getCollectionMeta, setCollectionMeta } from './collection-metadata.js';
 
 /** Setting bounds for `eventbase_core_facts_max` (0 = off). */
 export const CORE_FACTS_MAX_DEFAULT = 8;

@@ -57,9 +57,10 @@ vi.mock('../core/collection-loader.js', () => ({
 vi.mock('../core/collection-metadata.js', () => ({
     getChatLockedCollections: vi.fn(() => []),
     isCollectionActiveForContextAnyKey: vi.fn(keys => keys.some(k => lockedKeys.has(k))),
+    getCollectionMeta: vi.fn(() => ({})),
+    setCollectionMeta: vi.fn(),
 }));
 vi.mock('../core/eventbase-schema.js', () => ({ buildEmbedText: vi.fn() }));
-vi.mock('\0sillytavern-host:/scripts/extensions/core/collection-metadata.js', async () => import('../core/collection-metadata.js'));
 vi.mock('../core/log.js', () => ({
     log: {
         lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(),
