@@ -1,8 +1,8 @@
 // .dependency-cruiser.cjs — the import rules `npm test` holds the shipped code to (dependency-cruiser).
 //
-// `npm run check:import-graph` walks the import graph from the manifest's entry, src/index.js, static and dynamic
+// `npm run check:import-graph` walks the import graph from the manifest's entry, index.js, static and dynamic
 // imports alike, and checks that every in-repo import resolves, that no module imports itself back through a cycle,
-// that the layers import downward only (src/index.js and src/app/ over the features, features/public-api/ over the
+// that the layers import downward only (index.js and src/app/ over the features, features/public-api/ over the
 // other features, the features over src/shared/, everything over src/sillytavern/), and that code outside a feature
 // imports it through its index.js.
 //
@@ -38,14 +38,14 @@ module.exports = {
             name: 'shared-not-to-features-or-bootstrap',
             severity: 'error',
             comment: 'src/shared/ holds ownerless primitives under the features: it never imports a feature, src/app/ '
-                + 'or src/index.js. A call upward goes through a hook that src/index.js registers.',
+                + 'or index.js. A call upward goes through a hook that index.js registers.',
             from: { path: '^src/shared/' },
             to: { path: '^src/(features/|app/|index\\.js$)' },
         },
         {
             name: 'feature-not-to-bootstrap',
             severity: 'error',
-            comment: 'src/index.js and src/app/ wire the features together; a feature never imports them.',
+            comment: 'index.js and src/app/ wire the features together; a feature never imports them.',
             from: { path: '^src/features/' },
             to: { path: '^src/(app/|index\\.js$)' },
         },
@@ -59,8 +59,8 @@ module.exports = {
         {
             name: 'bootstrap-to-feature-through-barrel',
             severity: 'error',
-            comment: 'src/index.js and src/app/ import a feature through its index.js, like the features do.',
-            from: { path: '^src/(index\\.js$|app/)' },
+            comment: 'index.js and src/app/ import a feature through its index.js, like the features do.',
+            from: { path: '^(index\\.js$|src/app/)' },
             to: { path: '^src/features/', pathNot: '^src/features/[^/]+/index\\.js$' },
         },
         {

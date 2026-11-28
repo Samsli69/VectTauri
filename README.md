@@ -109,13 +109,13 @@ https://github.com/Samsli69/VectTauri.git
 4. Configurer le moteur ci-dessous.
 
 
-Utilisez exactement l’URL Git ci-dessus. Une URL de page GitHub (`.../tree/main`) ou un ancien dossier d’extension peut laisser un install sans `src/index.js` ; le WebView reçoit alors du HTML au lieu du JavaScript :
+Utilisez exactement l’URL Git ci-dessus. Une URL de page GitHub (`.../tree/main`) ou un ancien dossier d’extension peut laisser un install sans `index.js` ; le WebView reçoit alors du HTML au lieu du JavaScript :
 
 ```text
 Extension "VectTauri" failed to load: TypeError: 'text/html' is not a valid JavaScript MIME type
 ```
 
-Si l’erreur apparaît, désactivez puis supprimez l’ancienne extension, vérifiez que le dossier installé contient `manifest.json`, `src/index.js` et `src/vecttauri.css`, puis réinstallez depuis l’URL `.git`.
+Si l’erreur apparaît, désactivez puis supprimez l’ancienne extension, vérifiez que le dossier installé contient `manifest.json`, `index.js` et `vecttauri.css`, puis réinstallez depuis l’URL `.git`.
 
 Il n’y a rien à installer côté serveur pour VectTauri.
 
