@@ -17,6 +17,7 @@ import {
     KEY_SLOTS,
     forgetBuiltinKey,
     rememberBuiltinKey,
+    resetHostSecretProbe,
     resolveBuiltinKey,
 } from '../src/features/vector-backend/builtin-credentials.js';
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
@@ -26,6 +27,7 @@ describe('builtin-credentials', () => {
 
     beforeEach(() => {
         resetBuiltinStoreProbe();
+        resetHostSecretProbe();
         vi.unstubAllGlobals();
         globalThis.fetch = vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }));
     });
@@ -132,5 +134,13 @@ describe('builtin-credentials', () => {
     it('returns empty string when neither local copy nor host secret exists', async () => {
         globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ value: '*******xyz' }) }));
         expect(await resolveBuiltinKey(KEY_SLOTS.custom)).toBe('');
+    });
+
+    it('stops asking the host for secrets after it refuses key exposure', async () => {
+        globalThis.fetch = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({}) }));
+        expect(await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: 'profile-secret' })).toBe('');
+        expect(await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: 'profile-secret' })).toBe('');
+        expect(await resolveBuiltinKey(KEY_SLOTS.openrouter)).toBe('');
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     });
 });

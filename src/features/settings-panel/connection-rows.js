@@ -28,6 +28,7 @@ import {
     FAST_AND_CHEAP, JEV_PROFILE_SETTING, loreBaseAccuracyOf, resolveJevConnection, testJevConnection, testLoreBaseConnection,
 } from '../lorebase/index.js';
 import { getBackend } from '../vector-backend/index.js';
+import { wireJevKeyBox } from './jev-key-box.js';
 import { CHAT_CONSUMER_CONNECTIONS, chatProfileReadoutLines, embeddingProfileReadoutLines, ownProviderOf, profileSelectOptions } from './connection-rows-core.js';
 
 const EMBEDDING_PREFIX = 'VectFox_embedding';
@@ -295,6 +296,7 @@ export function wireConnectionRows(settings, { onEmbeddingProviderChange }) {
     $(`#${jevIds.testButton}`).on('click', function () {
         runConnectionTest(this, 'Jev', () => testJevConnection(settings));
     });
+    wireJevKeyBox();
     $(`#${ACCURACY_SELECT_ID}`).on('change', function () {
         shownAccuracy = String($(this).val());
         refreshAccuracy();

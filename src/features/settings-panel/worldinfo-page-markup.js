@@ -22,6 +22,7 @@ import {
     select, selectOption, stack, statusPill, subTabs,
 } from '../../shared/gui-dna/gui-dna-core.js';
 import { buttonWithId, cardHeader, sliderNumber, switchRow } from '../../shared/gui-dna/panel-page-genes.js';
+import { clearKeyButton, keyInput } from './api-key-markup.js';
 import { inUseSwitcherMarkup } from './in-use-switcher-markup.js';
 
 const formatCount = count => Number(count).toLocaleString('en-US');
@@ -112,6 +113,13 @@ function loreBaseModelCard() {
             <div id="VectFox_lorebase_jev_group" class="vfx-grid vfx-span" style="display:none;">
                 ${groupTitle({ icon: 'fa-bolt', text: 'Jev' })}
                 ${connectionProfileRows('VectFox_lorebase_jev', { hintText: 'An OpenRouter or Custom profile whose model is Jev. Its key stays in SillyTavern.' })}
+                <div id="VectFox_lorebase_jev_key_row" class="vfx-grid vfx-span" style="display:none;">
+                    ${field([
+                        fieldLabel({ text: 'Jev API key', forId: 'VectFox_lorebase_jev_apikey' }),
+                        controlRow([keyInput({ id: 'VectFox_lorebase_jev_apikey', placeholder: 'Not set' }), clearKeyButton('VectFox_lorebase_jev_apikey_clear')]),
+                        hint({ text: 'TauriTavern keeps profile keys hidden, so Jev uses this key, kept in VectTauri.' }),
+                    ])}
+                </div>
                 ${testConnectionButton('VectFox_lorebase_jev', { hintText: 'Asks Jev one made-up question, never your chat.' })}
                 ${field([
                     fieldLabel({ text: 'Lore budget', forId: 'VectFox_lorebase_lore_budget_tokens' }),

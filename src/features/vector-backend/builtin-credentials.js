@@ -17,10 +17,29 @@ export const KEY_SLOTS = Object.freeze({
     openrouter: 'api_key_openrouter',
     custom: 'api_key_custom',
     vllm: 'api_key_vllm',
+    // Not a SillyTavern slot: kept only in VectTauri's own store, for Jev's calls,
+    // since TauriTavern will not expose a profile's key to the WebView.
+    jev: 'vecttauri_jev_key',
 });
 
 function isTauriTavern() {
     return globalThis.window?.__TAURI_RUNNING__ === true;
+}
+
+/** Whether VectTauri can keep its own copy of a key (TauriTavern only). */
+export function canKeepBuiltinKeys() {
+    return isTauriTavern();
+}
+
+/**
+ * Whether VectTauri holds its own copy of a key in this slot. Presence only.
+ *
+ * @param {string} slot
+ * @returns {Promise<boolean>}
+ */
+export async function hasBuiltinKey(slot) {
+    if (!isTauriTavern()) return false;
+    return Boolean(await readLocalCopy(slot));
 }
 
 /**
@@ -67,14 +86,28 @@ async function readLocalCopy(slot) {
     }
 }
 
+// TauriTavern refuses /api/secrets/find with 403 unless key exposure is allowed, and shows a
+// "Backend error" toast for each refusal. Once refused, stop asking for the rest of the session.
+let hostSecretsForbidden = false;
+
+/** Test hook: forget a host refusal of /api/secrets/find. */
+export function resetHostSecretProbe() {
+    hostSecretsForbidden = false;
+}
+
 async function lookupHostSecret(slot, secretId) {
-    if (!slot) return '';
+    if (!slot || hostSecretsForbidden) return '';
     try {
         const response = await fetch('/api/secrets/find', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify(secretId ? { key: slot, id: secretId } : { key: slot }),
         });
+        if (response.status === 403) {
+            hostSecretsForbidden = true;
+            log.warn('VectTauri: the host refuses to expose saved keys; paste the key in a VectTauri key box so the built-in shim can use it.');
+            return '';
+        }
         if (!response.ok) return '';
         const data = await response.json();
         const value = typeof data?.value === 'string' ? data.value.trim() : '';

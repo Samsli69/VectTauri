@@ -192,7 +192,7 @@ function eventModelCard() {
                     selectOption({ value: 'low', text: 'Low' }),
                     selectOption({ value: 'default', text: 'Model default (omit the parameter)' }),
                 ] }),
-                hint({ text: 'Choose the value your model accepts. NanoGPT DeepSeek V4.1 Flash uses Low or Model default, not None or Minimal.' }),
+                hint({ text: 'Pick what your model accepts: NanoGPT DeepSeek V4.1 Flash needs Low or Model default.' }),
             ], { isSpan: true })}
         </div>
     </section>`;

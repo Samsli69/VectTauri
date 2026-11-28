@@ -35,6 +35,7 @@ const host = vi.hoisted(() => ({
 vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../src/sillytavern/secrets.js', () => ({ SECRET_KEYS: {}, deleteSecret: vi.fn(), readSecretState: vi.fn(), secret_state: {}, writeSecret: vi.fn() }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => () => {} }) }));
+vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(async () => false) }));
 vi.mock('../src/sillytavern/installed-extensions.js', () => ({ extensionNames: [] }));
 vi.mock('../src/sillytavern/settings.js', () => ({
     extension_settings: host.extensionSettings,
@@ -57,7 +58,14 @@ vi.mock('../src/features/lorebase/index.js', async () => {
         resolveJevConnection: () => (host.jevProblem ? { ok: false, problem: host.jevProblem } : { ok: true, fields: {} }),
     };
 });
-vi.mock('../src/features/vector-backend/index.js', () => ({ getBackend: vi.fn(async () => host.backend) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({
+    getBackend: vi.fn(async () => host.backend),
+    KEY_SLOTS: { jev: 'vecttauri_jev_key' },
+    canKeepBuiltinKeys: () => false,
+    forgetBuiltinKey: vi.fn(),
+    hasBuiltinKey: vi.fn(async () => false),
+    rememberBuiltinKey: vi.fn(),
+}));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: () => host.probe }));
 vi.mock('../src/features/embedding/index.js', async () => {
     const core = await vi.importActual('../src/features/embedding/embedding-profile-core.js');
