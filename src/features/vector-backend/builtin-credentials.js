@@ -90,10 +90,15 @@ async function lookupHostSecret(slot, secretId) {
  * is available (never returns masked values).
  *
  * @param {string} slot
- * @param {{secretId?: string}} [options]
+ * @param {{secretId?: string, preferLocal?: boolean}} [options] - preferLocal avoids a forbidden host-secret lookup
+ *   when a caller such as Jev can use VectTauri's own copy.
  * @returns {Promise<string>}
  */
-export async function resolveBuiltinKey(slot, { secretId } = {}) {
+export async function resolveBuiltinKey(slot, { secretId, preferLocal = false } = {}) {
+    if (preferLocal) {
+        const local = await readLocalCopy(slot);
+        if (local) return local;
+    }
     if (secretId) {
         return (await lookupHostSecret(slot, secretId)) || (await readLocalCopy(slot));
     }

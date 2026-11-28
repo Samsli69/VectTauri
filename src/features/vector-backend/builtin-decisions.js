@@ -89,7 +89,9 @@ export async function askDecisionsInWebView({ source, apiUrl, model, secret_id: 
     }
     const checked = checkedQuestions(questions);
 
-    const key = await resolveBuiltinKey(kind.slot, { secretId });
+    // TauriTavern can reject /api/secrets/find before the caller gets a chance
+    // to fall back. Jev's documented key-box setup makes the local copy sufficient.
+    const key = await resolveBuiltinKey(kind.slot, { secretId, preferLocal: true });
     if (!key && source === 'openrouter') {
         throw Object.assign(
             new Error('Jev on OpenRouter in TauriTavern needs your OpenRouter key in VectTauri: paste it again in an OpenRouter key box.'),

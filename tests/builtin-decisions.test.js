@@ -101,6 +101,54 @@ describe('builtin-decisions', () => {
         expect(j.init.redirect).toBe('error');
     });
 
+    it('uses the Custom local key without asking TauriTavern to expose the profile secret', async () => {
+        const memory = new Map();
+        vi.stubGlobal('window', {
+            __TAURI_RUNNING__: true,
+            __TAURITAVERN__: {
+                api: {
+                    extension: {
+                        store: {
+                            setJson: vi.fn(async ({ namespace, key, value }) => { memory.set(`${namespace}:${key}`, value); }),
+                            tryGetJson: vi.fn(async ({ namespace, key }) => (
+                                memory.has(`${namespace}:${key}`)
+                                    ? { found: true, value: memory.get(`${namespace}:${key}`) }
+                                    : { found: false }
+                            )),
+                            getJson: vi.fn(),
+                            deleteJson: vi.fn(),
+                        },
+                    },
+                },
+            },
+        });
+        await rememberBuiltinKey(KEY_SLOTS.custom, 'sk-nano-local');
+
+        const calls = [];
+        globalThis.fetch = vi.fn(async (url, init) => {
+            calls.push({ url: String(url), init });
+            if (url === '/api/secrets/find') return { ok: false, status: 403, json: async () => ({}) };
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({ answers: { e1: { noul: 0.8 }, e2: { noul: 0.2 } }, usage: {} }),
+            };
+        });
+
+        await askDecisionsInWebView({
+            source: 'custom',
+            apiUrl: 'https://nano-gpt.com/api/v1',
+            model: 'typesafe/jev-1.14',
+            secret_id: 'nano-profile-secret',
+            state: 'Scene text',
+            questions: QUESTIONS,
+        });
+
+        expect(calls.some(call => call.url === '/api/secrets/find')).toBe(false);
+        const request = calls.find(call => call.url === 'https://nano-gpt.com/api/v1/systemone');
+        expect(request.init.headers.Authorization).toBe('Bearer sk-nano-local');
+    });
+
     it('sends OpenRouter Bearer key from local store and scrubs raw non-OK server replies', async () => {
         const memory = new Map();
         vi.stubGlobal('window', {
