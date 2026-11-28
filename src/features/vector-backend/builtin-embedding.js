@@ -1,0 +1,212 @@
+/**
+ * WebView embedding helpers for the built-in Similharity shim.
+ *
+ * Handles OpenAI-compatible (`/embeddings`), llama.cpp/KoboldCPP/vLLM
+ * (`/v1/embeddings` vs trailing `/embeddings`), and Ollama (`/api/embeddings`)
+ * requests directly from the WebView, respecting `body.apiUrl` and `body.model`
+ * while falling back to `extension_settings.vecttauri` for Custom / Electron Hub
+ * credentials when available.
+ */
+
+import { extension_settings } from '../../../../../../extensions.js';
+import { createOpenAiCompatibleEmbeddings } from '../../../core/embeddings-openai.js';
+import { readResponseBody } from '../../shared/server-error-text.js';
+import { assertSendableHeaders, sanitizeEmbeddingError, serverFailureText } from './builtin-safety.js';
+
+export const CLIENT_SIDE_SOURCES = ['electronhub', 'custom'];
+const OPENAI_STYLE_SOURCES = new Set(['llamacpp', 'koboldcpp', 'vllm']);
+const WEBVIEW_SOURCES = new Set([...CLIENT_SIDE_SOURCES, ...OPENAI_STYLE_SOURCES, 'ollama']);
+const OPENAI_BATCH_LIMIT = 32;
+
+const SOURCE_LABELS = {
+    llamacpp: 'llama.cpp',
+    koboldcpp: 'KoboldCPP',
+    vllm: 'vLLM',
+    custom: 'Custom',
+    electronhub: 'Electron Hub',
+    ollama: 'Ollama',
+};
+
+/**
+ * Whether `source` can be embedded directly from the WebView shim.
+ * @param {string} source
+ * @returns {boolean}
+ */
+export function canEmbedInWebView(source) {
+    return WEBVIEW_SOURCES.has(source);
+}
+
+/**
+ * Normalizes a server URL into the source's embeddings endpoint.
+ * Preserves URLs already ending in `/embeddings` (case-insensitive), appends
+ * `/v1/embeddings` (after stripping any trailing `/v1`) for llama.cpp /
+ * KoboldCPP / vLLM, `/embeddings` for Custom / Electron Hub, and
+ * `/api/embeddings` for Ollama.
+ *
+ * @param {string} apiUrl
+ * @param {string} source
+ * @returns {string}
+ */
+export function normalizeEmbeddingsEndpoint(apiUrl, source) {
+    const trimmed = String(apiUrl || '').trim().replace(/\/+$/, '');
+    if (!trimmed) return '';
+    if (source === 'ollama') {
+        return trimmed.toLowerCase().endsWith('/api/embeddings')
+            ? trimmed
+            : `${trimmed}/api/embeddings`;
+    }
+    if (trimmed.toLowerCase().endsWith('/embeddings')) return trimmed;
+    if (OPENAI_STYLE_SOURCES.has(source)) {
+        return `${trimmed.replace(/\/v1$/i, '')}/v1/embeddings`;
+    }
+    return `${trimmed}/embeddings`;
+}
+
+function assertValidUrl(endpoint, rawUrl, label) {
+    try {
+        return new URL(endpoint).href;
+    } catch (error) {
+        throw Object.assign(new Error(`${label} embedding: "${rawUrl}" is not a URL.`), { status: 400, cause: error });
+    }
+}
+
+async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix) {
+    const headers = { 'Content-Type': 'application/json' };
+    assertSendableHeaders(headers, headerLabel);
+    const response = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+    });
+    const raw = await readResponseBody(response);
+    if (!response.ok) {
+        const summary = serverFailureText({ status: response.status, statusText: response.statusText, reply: raw });
+        throw Object.assign(new Error(`${errorPrefix}${summary}`), { status: 502 });
+    }
+    try {
+        return raw ? JSON.parse(raw) : null;
+    } catch {
+        return null;
+    }
+}
+
+async function fetchOpenAiBatch(endpoint, texts, model, label) {
+    const embeddings = [];
+    for (let start = 0; start < texts.length; start += OPENAI_BATCH_LIMIT) {
+        const input = texts.slice(start, start + OPENAI_BATCH_LIMIT);
+        const data = await postEmbeddingJson(
+            endpoint,
+            model ? { input, model } : { input },
+            `${label} embedding`,
+            `${label} embedding: `,
+        );
+        if (!Array.isArray(data?.data)) {
+            throw Object.assign(new Error(`${label} embedding: the server's reply holds no data array.`), { status: 502 });
+        }
+        const sorted = [...data.data].sort((a, b) => (a?.index ?? 0) - (b?.index ?? 0)).map(item => item?.embedding);
+        if (sorted.length !== input.length || sorted.some(vec => !Array.isArray(vec) || vec.length === 0)) {
+            throw Object.assign(
+                new Error(`${label} embedding: the server returned ${sorted.filter(Array.isArray).length} embeddings for ${input.length} texts.`),
+                { status: 502 },
+            );
+        }
+        embeddings.push(...sorted);
+    }
+    return embeddings;
+}
+
+async function fetchOllamaBatch(endpoint, texts, model, keep) {
+    const embeddings = [];
+    for (const prompt of texts) {
+        const data = await postEmbeddingJson(
+            endpoint,
+            { model, prompt, ...(keep ? { keep_alive: -1 } : {}) },
+            'Ollama',
+            'Ollama: Failed to get vector: ',
+        );
+        if (!Array.isArray(data?.embedding) || data.embedding.length === 0) {
+            throw Object.assign(new Error('Ollama: API response missing embedding array'), { status: 502 });
+        }
+        embeddings.push(data.embedding);
+    }
+    return embeddings;
+}
+
+/**
+ * Embeds an array of texts in the WebView for supported sources.
+ * Respects `body.apiUrl` and `body.model` when supplied.
+ *
+ * @param {string[]} texts
+ * @param {object} body
+ * @returns {Promise<number[][]>}
+ */
+export async function embedTextsInWebView(texts, body = {}) {
+    const source = body?.source;
+    const model = String(body?.model || '').trim();
+    const rawApiUrl = String(body?.apiUrl || '').trim();
+    const label = SOURCE_LABELS[source] || source;
+
+    if (!canEmbedInWebView(source)) {
+        throw Object.assign(
+            new Error(`source "${source}" needs the plugin's host-side embedding bridge; pass pre-computed vectors in builtin mode`),
+            { status: 501 },
+        );
+    }
+
+    if (CLIENT_SIDE_SOURCES.includes(source)) {
+        const baseSettings = extension_settings?.vecttauri ?? {};
+        const keyField = source === 'electronhub' ? 'embedding_electronhub_api_key' : 'embedding_custom_api_key';
+        const urlField = source === 'electronhub' ? 'embedding_electronhub_url' : 'embedding_custom_url';
+        const modelField = source === 'electronhub' ? 'embedding_electronhub_model' : 'embedding_custom_model';
+        const hasStoredKey = Boolean(String(baseSettings[keyField] || '').trim());
+
+        // Keyless Custom endpoint when body.apiUrl is passed (e.g. local OpenAI-compatible server on a profile).
+        if (!hasStoredKey && source === 'custom' && rawApiUrl) {
+            const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(rawApiUrl, source), rawApiUrl, label);
+            return fetchOpenAiBatch(endpoint, texts, model, label);
+        }
+
+        const effectiveSettings = {
+            ...baseSettings,
+            embedding_provider: source,
+            ...(rawApiUrl ? { [urlField]: rawApiUrl } : {}),
+            ...(model ? { [modelField]: model } : {}),
+        };
+        try {
+            const byText = await createOpenAiCompatibleEmbeddings(texts, effectiveSettings);
+            const embeddings = texts.map(text => byText[text]);
+            if (embeddings.some(vector => !Array.isArray(vector) || vector.length === 0)) {
+                throw Object.assign(new Error(`${source} returned an incomplete batch`), { status: 502 });
+            }
+            return embeddings;
+        } catch (error) {
+            throw sanitizeEmbeddingError(error);
+        }
+    }
+
+    if (OPENAI_STYLE_SOURCES.has(source)) {
+        const apiUrl = rawApiUrl || (source === 'vllm' ? 'http://127.0.0.1:8000' : '');
+        if (!apiUrl) {
+            throw Object.assign(new Error(`${label} embedding: the request names no server URL.`), { status: 400 });
+        }
+        const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(apiUrl, source), apiUrl, label);
+        return fetchOpenAiBatch(endpoint, texts, model, label);
+    }
+
+    // Ollama
+    const apiUrl = rawApiUrl || 'http://127.0.0.1:11434';
+    const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(apiUrl, 'ollama'), apiUrl, label);
+    return fetchOllamaBatch(endpoint, texts, model, !!body?.keep);
+}
+
+/**
+ * Embeds a single text in the WebView for supported sources.
+ *
+ * @param {string} text
+ * @param {object} body
+ * @returns {Promise<number[]>}
+ */
+export async function embedSingleInWebView(text, body = {}) {
+    const [embedding] = await embedTextsInWebView([String(text)], body);
+    return embedding;
+}

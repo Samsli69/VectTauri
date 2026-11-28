@@ -8,7 +8,7 @@
  * on-device candle embeddings). Rich chunk metadata (importance, keywords,
  * conditions, ...) lives in the built-in store, keyed by collection + hash.
  *
- * The public surface is similharityFetch(path, init): a drop-in replacement for
+ * The public surface is builtinFetch(path, init): a drop-in replacement for
  * the `fetch(getPluginUrl(path), init)` calls that every consumer already uses.
  * It returns a synthetic Response-like object so consumers need zero changes.
  */
@@ -17,9 +17,15 @@ import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { log } from '../../sillytavern/log.js';
 import { applyKeywordBoosts, getOverfetchAmount } from '../../../core/keyword-boost.js';
 import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
-import { getBuiltinQdrantCollections, handleBuiltinQdrant } from './builtin-qdrant.js';
-import { extension_settings } from '../../../../../../extensions.js';
-import { createOpenAiCompatibleEmbeddings } from '../../../core/embeddings-openai.js';
+import { scanBuiltinQdrantCollections, handleBuiltinQdrant } from './builtin-qdrant.js';
+import { formatError } from './builtin-safety.js';
+import { createCollectionWriteOrder, itemsStillToWrite } from './builtin-write-order.js';
+import {
+    CLIENT_SIDE_SOURCES,
+    canEmbedInWebView,
+    embedSingleInWebView,
+    embedTextsInWebView,
+} from './builtin-embedding.js';
 import {
     storeSetJson,
     storeGetJson,
@@ -45,9 +51,14 @@ const REGISTRY_NS = '__vecttauri_registry';
 // delete/purge/stats read the same namespace insert wrote — otherwise the prefixed
 // ID looks in a namespace that has no data and every route reports 0 chunks.
 const BACKEND_PREFIX_RE = /^(standard|vectra|qdrant|builtin):/i;
+const writeOrder = createCollectionWriteOrder();
 
 function bareCollectionId(collectionId) {
     return String(collectionId ?? '').replace(BACKEND_PREFIX_RE, '');
+}
+
+function vectraWriteKey(collectionId) {
+    return JSON.stringify(['vectra', bareCollectionId(collectionId)]);
 }
 
 // ---------------------------------------------------------------------------
@@ -133,11 +144,16 @@ function nativeBody(body) {
 }
 
 async function nativeVector(endpoint, body) {
-    const response = await fetch(`/api/vector/${endpoint}`, {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify(body ?? {}),
-    });
+    let response;
+    try {
+        response = await fetch(`/api/vector/${endpoint}`, {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify(body ?? {}),
+        });
+    } catch (error) {
+        throw new Error(`/api/vector/${endpoint} failed: ${formatError(error)}`);
+    }
     const raw = await readResponseBody(response);
     if (!response.ok) {
         const errBody = redactKeyMaterial(raw).slice(0, 200) || '(no body)';
@@ -157,11 +173,6 @@ async function nativeVector(endpoint, body) {
     }
 }
 
-// Sources embedded client-side by the extension itself (core/embeddings-openai.js).
-// Their base URL is unknown to the native store, so the native store cannot
-// (re-)embed their text; the vector persisted in the shim store is the only copy.
-const CLIENT_SIDE_SOURCES = ['electronhub', 'custom'];
-
 // ---------------------------------------------------------------------------
 // Endpoint implementations
 // ---------------------------------------------------------------------------
@@ -178,42 +189,51 @@ async function handleInsert(body) {
         return fail(400, 'chunks/insert: collectionId and items[] are required');
     }
 
+    const writeKey = vectraWriteKey(collectionId);
+    const registered = writeOrder.startInsert(writeKey, items.map(it => ({ hash: it.hash })));
     try {
-        // Client-side sources: a native insert would fail (see CLIENT_SIDE_SOURCES) —
-        // the vector persisted below is the only copy, and handleQuery scores it
-        // client-side with cosine.
-        const skipNativeInsert = CLIENT_SIDE_SOURCES.includes(source);
+        await writeOrder.queueWrite(writeKey, async () => {
+            const itemsToWrite = itemsStillToWrite(items, registered);
+            if (itemsToWrite.length === 0) return;
 
-        if (!skipNativeInsert) {
-            await nativeVector('insert', {
-                ...nativeBody(body),
-                collectionId,
-                items: items.map(it => ({ hash: it.hash, text: it.text || '', index: it.index ?? 0 })),
-            });
-        } else {
-            log.verbose(`[builtin] insert: ${items.length} pre-embedded item(s) for ${collectionId} — native insert skipped (source=${source})`);
-        }
+            // Client-side sources: a native insert would fail (see CLIENT_SIDE_SOURCES) —
+            // the vector persisted below is the only copy, and handleQuery scores it
+            // client-side with cosine.
+            const skipNativeInsert = CLIENT_SIDE_SOURCES.includes(source);
 
-        // Rich metadata: keep the vector here too, so builtin query can score
-        // even when the native query path lacks the same model subfolder.
-        const ns = chunkNamespace(collectionId);
-        for (const it of items) {
-            const existing = (await storeGetJson(ns, it.hash)) ?? {};
-            await storeSetJson(ns, it.hash, {
-                ...existing,
-                hash: it.hash,
-                text: it.text || '',
-                index: it.index ?? 0,
-                vector: Array.isArray(it.vector) ? it.vector : existing.vector,
-                metadata: { ...(existing.metadata ?? {}), ...(it.metadata ?? {}) },
-            });
-        }
+            if (!skipNativeInsert) {
+                await nativeVector('insert', {
+                    ...nativeBody(body),
+                    collectionId,
+                    items: itemsToWrite.map(it => ({ hash: it.hash, text: it.text || '', index: it.index ?? 0 })),
+                });
+            } else {
+                log.verbose(`[builtin] insert: ${itemsToWrite.length} pre-embedded item(s) for ${collectionId} — native insert skipped (source=${source})`);
+            }
 
-        await updateRegistryOnInsert(collectionId, model, source);
+            // Rich metadata: keep the vector here too, so builtin query can score
+            // even when the native query path lacks the same model subfolder.
+            const ns = chunkNamespace(collectionId);
+            for (const it of itemsToWrite) {
+                const existing = (await storeGetJson(ns, it.hash)) ?? {};
+                await storeSetJson(ns, it.hash, {
+                    ...existing,
+                    hash: it.hash,
+                    text: it.text || '',
+                    index: it.index ?? 0,
+                    vector: Array.isArray(it.vector) ? it.vector : existing.vector,
+                    metadata: { ...(existing.metadata ?? {}), ...(it.metadata ?? {}) },
+                });
+            }
+
+            await updateRegistryOnInsert(collectionId, model, source);
+        });
         return ok({ success: true, inserted: items.length });
     } catch (e) {
         log.error(`[builtin] insert failed for ${collectionId}: ${e.message}`);
         return fail(500, e.message);
+    } finally {
+        registered.finish();
     }
 }
 
@@ -282,15 +302,7 @@ function cosine(a, b) {
 /**
  * POST /chunks/query
  * Body: { backend, collectionId, topK, threshold, source, model, queryVector?, searchText? }
- * Returns { success, results: [{hash, score, text, metadata}] }.
- *
- * Strategy (hybrid, client-side):
- *  1. Dense scoring — cosine against stored vectors (queryVector) or via the
- *     native on-device embedding query (searchText).
- *  2. Keyword boost — the same additive keyword-boost math used by bridge mode
- *     (core/keyword-boost.js): chunk keywords matched against the query text
- *     lift their score, with diminishing returns and a per-keyword cap.
- *  3. Merge + rank — boosted scores re-sorted before the topK cut.
+ * Returns { success, results: [{hash, score, text, metadata}], timings: {embedMs, queryMs} }.
  */
 async function handleQuery(body) {
     const { topK = 10, threshold = 0, queryVector, searchText } = body ?? {};
@@ -306,17 +318,23 @@ async function handleQuery(body) {
             if (rec) records.push(rec);
         }
 
+        let denseVector = Array.isArray(queryVector) && queryVector.length > 0 ? queryVector : null;
+        let embedMs = null;
+        if (!denseVector && searchText && CLIENT_SIDE_SOURCES.includes(body?.source)) {
+            const tEmbed = performance.now();
+            denseVector = await embedSingleInWebView(searchText, body);
+            embedMs = performance.now() - tEmbed;
+        }
+
+        const tQuery = performance.now();
         let results = [];
         // True when at least one hit got a rank-derived score instead of a real cosine.
-        // TauriTavern's /api/vector/query computes cosine internally but returns only
-        // hashes + metadata, so today every native-path score is synthetic: the ORDER
-        // and the threshold cut are real, the score magnitudes are not.
         let usedSyntheticScores = false;
 
-        if (Array.isArray(queryVector) && queryVector.length > 0) {
+        if (denseVector) {
             // Fully client-side dense scoring.
             for (const rec of records) {
-                const score = cosine(queryVector, rec.vector);
+                const score = cosine(denseVector, rec.vector);
                 if (score >= threshold) {
                     results.push({
                         hash: rec.hash ?? null,
@@ -329,7 +347,6 @@ async function handleQuery(body) {
             results.sort((a, b) => b.score - a.score);
         } else if (searchText) {
             // Native query embeds searchText on-device/server-side and returns hashes/scores.
-            // Overfetch so keyword-boosted items below the cut can resurface.
             const overfetch = getOverfetchAmount(topK);
             const native = await nativeVector('query', {
                 ...nativeBody(body),
@@ -338,17 +355,11 @@ async function handleQuery(body) {
                 topK: overfetch,
                 threshold,
             });
-            // TauriTavern's native query answers { hashes: [i64, ...], metadata: [...] }:
-            // the hashes are NUMBERS and there is no score field. The old code assumed
-            // strings or objects and read `.hash` off a number (undefined), so every
-            // hit was dropped and retrieval always looked like "no events matched".
             const nativeHashes = Array.isArray(native)
                 ? native
                 : (native?.hashes ?? native?.results ?? []);
             const nativeMeta = Array.isArray(native?.metadata) ? native.metadata : [];
             const nativeScores = Array.isArray(native?.scores) ? native.scores : null;
-            // Store keys are strings while native hashes are numbers — normalize both
-            // so the lookup cannot silently miss on a number-vs-string mismatch.
             const byHash = new Map(records.map(r => [String(r.hash), r]));
             nativeHashes.forEach((raw, i) => {
                 const isObject = raw !== null && typeof raw === 'object';
@@ -356,12 +367,6 @@ async function handleQuery(body) {
                 if (rawHash === undefined || rawHash === null) return;
                 const rec = byHash.get(String(rawHash));
                 if (!rec) return;
-                // Native results are already threshold-filtered and ordered by
-                // similarity (desc). /api/vector/query does not expose scores, so
-                // synthesize a monotonic ramp that preserves that ordering.
-                // If a future TauriTavern returns real scores (`scores: [...]` parallel to
-                // `hashes`, or `score` on each hit) they are used as-is — see
-                // nativeScoresAvailable below.
                 const explicitScore = isObject && typeof raw.score === 'number'
                     ? raw.score
                     : (typeof nativeScores?.[i] === 'number' ? nativeScores[i] : null);
@@ -386,13 +391,19 @@ async function handleQuery(body) {
             try {
                 results = applyKeywordBoosts(results, queryText, topK);
             } catch (boostErr) {
-                // Boost is an enhancement — a failure must not break retrieval.
                 log.warn(`[builtin] keyword boost skipped: ${boostErr.message}`);
             }
         }
 
         results = results.slice(0, topK);
-        return ok({ success: true, count: results.length, scoresSynthetic: usedSyntheticScores, results });
+        const queryMs = performance.now() - tQuery;
+        return ok({
+            success: true,
+            count: results.length,
+            scoresSynthetic: usedSyntheticScores,
+            results,
+            timings: { embedMs, queryMs },
+        });
     } catch (e) {
         log.error(`[builtin] query failed for ${collectionId}: ${e.message}`);
         return fail(500, e.message);
@@ -408,12 +419,16 @@ async function handleDelete(body) {
     if (!collectionId || !Array.isArray(hashes)) {
         return fail(400, 'chunks/delete: collectionId and hashes[] are required');
     }
+    const writeKey = vectraWriteKey(collectionId);
+    writeOrder.overtake(writeKey, { hashes });
     try {
-        await nativeVector('delete', { collectionId, source: source || 'transformers', model, hashes });
-        const ns = chunkNamespace(collectionId);
-        for (const hash of hashes) {
-            await storeDeleteJson(ns, hash);
-        }
+        await writeOrder.queueWrite(writeKey, async () => {
+            await nativeVector('delete', { collectionId, source: source || 'transformers', model, hashes });
+            const ns = chunkNamespace(collectionId);
+            for (const hash of hashes) {
+                await storeDeleteJson(ns, hash);
+            }
+        });
         return ok({ success: true, deleted: hashes.length });
     } catch (e) {
         return fail(500, e.message);
@@ -427,27 +442,26 @@ async function handlePurge(body) {
     const { source, model } = body ?? {};
     const collectionId = bareCollectionId(body?.collectionId);
     if (!collectionId) return fail(400, 'chunks/purge: collectionId is required');
-    // Always drop the local metadata + registry, even when the native vector purge
-    // fails. Previously a native failure aborted before the metadata was removed,
-    // so a half-deleted collection stayed in the Database Browser forever and every
-    // retry failed the same way ("Vectors: purge failed"). Report the native error
-    // as a warning instead of hiding it.
-    let nativeError = null;
-    try {
-        await nativeVector('purge', { collectionId, source: source || 'transformers', model });
-    } catch (e) {
-        nativeError = e?.message || String(e);
-    }
-    try {
-        await storeDropNamespace(chunkNamespace(collectionId));
-        await globalDeleteJson(REGISTRY_NS, collectionId);
-    } catch (e) {
-        return fail(500, `local purge failed: ${e?.message || e}`);
-    }
-    if (nativeError) {
-        return ok({ success: true, warning: `native vector purge failed: ${nativeError}` });
-    }
-    return ok({ success: true });
+    const writeKey = vectraWriteKey(collectionId);
+    writeOrder.overtake(writeKey);
+    return writeOrder.queueWrite(writeKey, async () => {
+        let nativeError = null;
+        try {
+            await nativeVector('purge', { collectionId, source: source || 'transformers', model });
+        } catch (e) {
+            nativeError = e?.message || String(e);
+        }
+        try {
+            await storeDropNamespace(chunkNamespace(collectionId));
+            await globalDeleteJson(REGISTRY_NS, collectionId);
+        } catch (e) {
+            return fail(500, `local purge failed: ${e?.message || e}`);
+        }
+        if (nativeError) {
+            return ok({ success: true, warning: `native vector purge failed: ${nativeError}` });
+        }
+        return ok({ success: true });
+    });
 }
 
 /**
@@ -455,6 +469,7 @@ async function handlePurge(body) {
  */
 async function handlePurgeAll() {
     try {
+        writeOrder.overtakeWhere(key => key.startsWith('["vectra",'));
         await nativeVector('purge-all', {});
         const regKeys = await globalListKeys(REGISTRY_NS);
         for (const collectionId of regKeys) {
@@ -499,9 +514,6 @@ async function handleStats(body) {
             stats: {
                 collectionId,
                 chunkCount: keys.length,
-                // Plugin-shaped fields. totalTokens is the same rough chars/4 estimate
-                // the plugin uses. embeddingDimensions is only known when the vector
-                // is kept here (client-side sources); native vectors are not readable.
                 totalCharacters: totalChars,
                 totalTokens: Math.ceil(totalChars / 4),
                 avgChunkSize: keys.length ? Math.round(totalChars / keys.length) : 0,
@@ -548,8 +560,8 @@ async function handleCollectionMetadata(body) {
 }
 
 /**
- * GET /collections — unified collection list from the registry.
- * Consumers read {success, collections:[{id, source, backend, chunkCount, modelCount}]}.
+ * GET /collections — unified collection list from the registry + Qdrant discovery.
+ * Consumers read {success, collections, qdrantScanned, qdrantTenantsScanned}.
  */
 async function handleCollections() {
     try {
@@ -558,22 +570,30 @@ async function handleCollections() {
         for (const id of ids) {
             const reg = await getRegistryEntry(id);
             const chunkCount = (await storeListKeys(chunkNamespace(id))).length;
+            const model = reg?.model || '';
             collections.push({
                 id,
                 source: reg?.source ?? 'transformers',
-                backend: 'builtin',
+                backend: 'vectra',
                 chunkCount,
-                modelCount: reg?.model ? 1 : 0,
+                modelCount: model ? 1 : 0,
+                model,
+                models: model ? [{ name: model, path: model, chunkCount }] : [],
             });
         }
+        let qdrantScanned = false;
+        let qdrantTenantsScanned = false;
         try {
-            collections.push(...await getBuiltinQdrantCollections());
+            const qdrant = await scanBuiltinQdrantCollections();
+            collections.push(...qdrant.collections);
+            qdrantScanned = qdrant.qdrantScanned;
+            qdrantTenantsScanned = qdrant.qdrantTenantsScanned;
         } catch (error) {
             // A Qdrant outage must not hide healthy built-in collections or make
             // the discovery flow prune unrelated local metadata.
             log.warn(`[builtin] Qdrant collection scan failed: ${error.message}`);
         }
-        return ok({ success: true, count: collections.length, collections });
+        return ok({ success: true, count: collections.length, collections, qdrantScanned, qdrantTenantsScanned });
     } catch (e) {
         return fail(500, e.message);
     }
@@ -588,12 +608,22 @@ async function handleEnsureIndexes() {
 }
 
 /**
- * POST /get-embedding
- * Builtin mode has no standalone embedding route; consumers that can pass a
- * pre-computed queryVector should do so. Return a clear error otherwise.
+ * POST /get-embedding — embeds a single text for WebView-supported sources.
  */
-async function handleGetEmbedding() {
-    return fail(501, 'get-embedding is not available in builtin mode; pass queryVector instead');
+async function handleGetEmbedding(body) {
+    const { text, source } = body ?? {};
+    if (!text) return fail(400, 'get-embedding: text is required');
+    if (!source || !canEmbedInWebView(source)) {
+        return fail(501, source
+            ? `get-embedding: source "${source}" needs the plugin's host-side embedding bridge; pass queryVector instead`
+            : 'get-embedding is not available without a WebView-supported source in builtin mode; pass queryVector instead');
+    }
+    try {
+        const embedding = await embedSingleInWebView(String(text), body);
+        return ok({ success: true, embedding });
+    } catch (e) {
+        return fail(e?.status || 502, `get-embedding: ${e?.message || e}`);
+    }
 }
 
 /**
@@ -612,27 +642,23 @@ async function handleChangesUnsupported(body) {
 }
 
 /**
- * POST /batch-embeddings. Custom and Electron Hub embed in the WebView through
- * core/embeddings-openai.js; other sources need the plugin's host-side bridge.
+ * POST /batch-embeddings — embeds texts in the WebView for supported sources
+ * (custom, electronhub, llamacpp, koboldcpp, vllm, ollama), honoring body.apiUrl
+ * and body.model.
  */
 async function handleBatchEmbeddings(body) {
     const { texts, source } = body ?? {};
     if (!Array.isArray(texts) || texts.length === 0 || !source) {
         return fail(400, 'batch-embeddings: texts[] and source are required');
     }
-    if (!CLIENT_SIDE_SOURCES.includes(source)) {
+    if (!canEmbedInWebView(source)) {
         return fail(501, `batch-embeddings: source "${source}" needs the plugin's host-side embedding bridge; pass pre-computed vectors in builtin mode`);
     }
     try {
-        const strings = texts.map(text => String(text));
-        const byText = await createOpenAiCompatibleEmbeddings(strings, extension_settings?.vecttauri ?? {});
-        const embeddings = strings.map(text => byText[text]);
-        if (embeddings.some(vector => !Array.isArray(vector) || vector.length === 0)) {
-            return fail(502, `batch-embeddings: ${source} returned an incomplete batch`);
-        }
+        const embeddings = await embedTextsInWebView(texts.map(text => String(text)), body);
         return ok({ success: true, embeddings });
     } catch (e) {
-        return fail(502, `batch-embeddings: ${e?.message || e}`);
+        return fail(e?.status || 502, `batch-embeddings: ${e?.message || e}`);
     }
 }
 
@@ -640,7 +666,7 @@ async function handleBatchEmbeddings(body) {
 async function handleSources() {
     return ok({
         success: true,
-        sources: ['transformers', 'ollama', 'vllm', 'openrouter', 'electronhub', 'custom'],
+        sources: ['transformers', 'ollama', 'vllm', 'llamacpp', 'koboldcpp', 'openrouter', 'electronhub', 'custom'],
     });
 }
 
@@ -658,14 +684,8 @@ async function handleLorebaseDecisions() {
 // Per-chunk routes: GET /chunks/:hash, PATCH /chunks/:hash/text, PATCH /chunks/:hash/metadata
 // ---------------------------------------------------------------------------
 
-// Hashes are integers (possibly negative); matching only those keeps the fixed
-// routes (/chunks/insert, /chunks/list, ...) from ever being read as a hash.
 const CHUNK_ROUTE_RE = /^\/api\/plugins\/similharity\/chunks\/(-?\d+)(\/text|\/metadata)?(?:\?(.*))?$/;
 
-// A text edit changes the hash (it is the hash OF the text). Callers such as the
-// chunk visualizer save text and then metadata in one pass using the OLD hash, so
-// remember old -> new for a short while and resolve it, instead of 404-ing the
-// metadata write that follows a successful text write.
 const HASH_ALIAS_TTL_MS = 60_000;
 const _hashAliases = new Map();
 
@@ -709,6 +729,21 @@ async function handleGetChunk(hash, query) {
     }
 }
 
+function updateChunkInTurn(collectionId, hash, onFound, errorLabel = '') {
+    const writeKey = vectraWriteKey(collectionId);
+    writeOrder.overtake(writeKey, { hashes: [hash] });
+    return writeOrder.queueWrite(writeKey, async () => {
+        try {
+            const found = await loadChunk(collectionId, hash);
+            if (!found) return fail(404, 'Chunk not found');
+            return await onFound(found);
+        } catch (e) {
+            if (errorLabel) log.error(`[builtin] ${errorLabel} failed for ${collectionId}: ${e.message}`);
+            return fail(500, e.message);
+        }
+    });
+}
+
 /**
  * PATCH /chunks/:hash/metadata — shallow-merge metadata, no re-embedding.
  * `hash` and `text` belong to the chunk itself and are never overwritten.
@@ -719,18 +754,14 @@ async function handlePatchMetadata(hash, body) {
     if (!collectionId || !patch || typeof patch !== 'object' || Array.isArray(patch)) {
         return fail(400, 'chunks/:hash/metadata: collectionId and metadata{} are required');
     }
-    try {
-        const found = await loadChunk(collectionId, hash);
-        if (!found) return fail(404, 'Chunk not found');
+    return updateChunkInTurn(collectionId, hash, async (found) => {
         const incoming = { ...patch };
         delete incoming.hash;
         delete incoming.text;
         const merged = { ...(found.rec.metadata ?? {}), ...incoming };
         await storeSetJson(chunkNamespace(collectionId), found.hash, { ...found.rec, metadata: merged });
         return ok({ success: true, backend: 'vectra', hash: found.hash, metadata: merged });
-    } catch (e) {
-        return fail(500, e.message);
-    }
+    });
 }
 
 /**
@@ -746,18 +777,11 @@ async function handlePatchText(hash, body) {
         return fail(400, 'chunks/:hash/text: collectionId and non-empty text are required');
     }
     if (CLIENT_SIDE_SOURCES.includes(body?.source)) {
-        // The native store cannot embed these sources, and this route has no way to
-        // receive a vector. Fail clearly instead of writing a chunk with no vector.
         return fail(501, `chunks/:hash/text: re-embedding is not supported for source "${body.source}" in builtin mode — delete and re-insert the chunk instead`);
     }
-    try {
-        const found = await loadChunk(collectionId, hash);
-        if (!found) return fail(404, 'Chunk not found');
+    return updateChunkInTurn(collectionId, hash, async (found) => {
         const { rec } = found;
         const oldHash = rec.hash ?? found.hash;
-        // Loaded lazily: the host's own hash must match what the extension computes for
-        // new chunks, and a static import would pull SillyTavern's utils into every
-        // module that merely loads this shim.
         const { getStringHash } = await import('../../../../../../utils.js');
         const newHash = getStringHash(text);
         if (String(newHash) === String(oldHash)) {
@@ -771,7 +795,6 @@ async function handlePatchText(hash, body) {
             collectionId,
             items: [{ hash: newHash, text, index }],
         });
-        // The stored vector (if any) belonged to the old text — drop it.
         await storeSetJson(ns, newHash, { hash: newHash, text, index, metadata: rec.metadata ?? {} });
         await nativeVector('delete', {
             collectionId,
@@ -783,10 +806,7 @@ async function handlePatchText(hash, body) {
 
         _hashAliases.set(_aliasKey(collectionId, hash), { newHash, ts: Date.now() });
         return ok({ success: true, backend: 'vectra', oldHash, newHash, text });
-    } catch (e) {
-        log.error(`[builtin] chunk text update failed for ${collectionId}: ${e.message}`);
-        return fail(500, e.message);
-    }
+    }, 'chunk text update');
 }
 
 // ---------------------------------------------------------------------------

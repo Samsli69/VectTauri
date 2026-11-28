@@ -300,7 +300,7 @@ describe('builtin shim chunks contract', () => {
             expect(data.success).toBe(true);
             const entry = data.collections.find(c => c.id === 'similharity_global');
             expect(entry).toBeTruthy();
-            expect(entry.backend).toBe('builtin');
+            expect(entry.backend).toBe('vectra');
             expect(entry.chunkCount).toBe(1);
         } finally {
             globalThis.fetch = realFetch;
@@ -831,5 +831,99 @@ describe('builtin shim alpha routes', () => {
         expect(response.status).toBe(501);
         const invalid = await post(`${H}/batch-embeddings`, { texts: [], source: 'custom' });
         expect(invalid.status).toBe(400);
+    });
+
+    it('supports get-embedding and batch-embeddings with body.apiUrl, body.model, and URL normalization', async () => {
+        const calls = [];
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = vi.fn(async (endpoint, init) => {
+            calls.push({ endpoint: String(endpoint), body: JSON.parse(init.body) });
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({ data: [{ index: 0, embedding: [0.5, 0.5] }] }),
+                text: async () => JSON.stringify({ data: [{ index: 0, embedding: [0.5, 0.5] }] }),
+            };
+        });
+        try {
+            const single = await post(`${H}/get-embedding`, {
+                text: 'hello', source: 'llamacpp', apiUrl: 'http://127.0.0.1:8080/v1', model: 'nomic',
+            });
+            expect(single.ok).toBe(true);
+            expect((await single.json()).embedding).toEqual([0.5, 0.5]);
+            expect(calls[0].endpoint).toBe('http://127.0.0.1:8080/v1/embeddings');
+            expect(calls[0].body).toEqual({ input: ['hello'], model: 'nomic' });
+
+            const exactUrl = await post(`${H}/batch-embeddings`, {
+                texts: ['world'], source: 'koboldcpp', apiUrl: 'http://127.0.0.1:5001/custom/embeddings', model: 'bge',
+            });
+            expect(exactUrl.ok).toBe(true);
+            expect(calls[1].endpoint).toBe('http://127.0.0.1:5001/custom/embeddings');
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
+    it('redacts masked keys from core/embeddings-openai.js errors via serverFailureText', async () => {
+        const settings = extension_settings.vecttauri;
+        settings.embedding_custom_url = 'https://embed.example/v1';
+        settings.embedding_custom_model = 'm';
+        settings.embedding_custom_api_key = 'sk-real-secret';
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = vi.fn(async () => ({
+            ok: false,
+            status: 401,
+            statusText: 'Unauthorized',
+            text: async () => 'Incorrect API key provided: sk-real***cret',
+        }));
+        try {
+            const res = await post(`${H}/batch-embeddings`, { texts: ['hi'], source: 'custom' });
+            expect(res.status).toBe(502);
+            const data = await res.json();
+            expect(data.error).toMatch(/refused the API key/i);
+            expect(data.error).not.toContain('sk-real');
+        } finally {
+            globalThis.fetch = realFetch;
+            delete settings.embedding_custom_url;
+            delete settings.embedding_custom_model;
+            delete settings.embedding_custom_api_key;
+        }
+    });
+
+    it('includes timings in handleQuery and lets delete overtake slow insert on Vectra', async () => {
+        const realFetch = globalThis.fetch;
+        let releaseNativeInsert;
+        globalThis.fetch = vi.fn(async (url) => {
+            if (String(url).includes('/api/vector/insert')) {
+                await new Promise(resolve => { releaseNativeInsert = resolve; });
+            }
+            return { ok: true, status: 200, text: async () => '', json: async () => ({}) };
+        });
+        try {
+            const slowInsert = post(`${H}/chunks/insert`, {
+                collectionId: 'c-timings', source: 'transformers', model: 'm',
+                items: [{ hash: 'h1', text: 'one', index: 0, vector: [1, 0] }],
+            });
+            await vi.waitFor(() => expect(releaseNativeInsert).toBeTypeOf('function'));
+            const delPromise = post(`${H}/chunks/delete`, { collectionId: 'c-timings', hashes: ['h1'] });
+            releaseNativeInsert();
+            expect((await slowInsert).ok).toBe(true);
+            expect((await delPromise).ok).toBe(true);
+
+            const listed = await (await post(`${H}/chunks/list`, { collectionId: 'c-timings' })).json();
+            expect(listed.items).toHaveLength(0);
+
+            await post(`${H}/chunks/insert`, {
+                collectionId: 'c-timings', source: 'custom', model: 'm',
+                items: [{ hash: 'h2', text: 'two', index: 0, vector: [1, 0] }],
+            });
+            const q = await (await post(`${H}/chunks/query`, {
+                collectionId: 'c-timings', queryVector: [1, 0], topK: 5,
+            })).json();
+            expect(q.timings).toMatchObject({ embedMs: null });
+            expect(q.timings.queryMs).toBeTypeOf('number');
+        } finally {
+            globalThis.fetch = realFetch;
+        }
     });
 });

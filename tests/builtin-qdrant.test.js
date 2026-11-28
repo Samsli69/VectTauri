@@ -10,6 +10,10 @@ vi.mock('../../../../secrets.js', () => ({
     findSecret: vi.fn(async () => null),
     secret_state: {},
 }));
+let mockUserHandle = null;
+vi.mock('../src/sillytavern/user.js', () => ({
+    getCurrentUserHandle: () => mockUserHandle,
+}));
 vi.mock('../../../../utils.js', () => ({
     getStringHash: (str) => String(str).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000003, 7),
 }));
@@ -68,6 +72,7 @@ async function initializeLocal() {
 beforeEach(() => {
     vi.clearAllMocks();
     resetBuiltinStoreProbe();
+    mockUserHandle = null;
 });
 
 afterEach(() => {
@@ -578,5 +583,382 @@ describe('builtin Qdrant metadata change numbers', () => {
         expect(patched.ok).toBe(true);
         const payloadCall = calls.filter(call => call.path === '/collections/c/points/payload' && call.method === 'POST').at(-1);
         expect(payloadCall.body.payload).toMatchObject({ importance: 9, change_number: 2 });
+    });
+});
+
+describe('builtin Qdrant Similharity-Plugin-Dev parity (gaps 1-10)', () => {
+    it('supports content_type_any on hybrid routes and validates non-empty string[]', async () => {
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections/vecttauri_main/points/query') {
+                return json({ result: { points: [{ score: 0.5, payload: { hash: 1, text: 'hit' } }] } });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const res = await post(`${H}/chunks/hybrid-query`, {
+            backend: 'qdrant',
+            collectionId: 'vecttauri_main',
+            queryVector: [1, 0],
+            sparseQueryVector: { indices: [1], values: [1] },
+            filters: { content_type_any: ['book-a', 'book-b'] },
+        });
+        expect(res.ok).toBe(true);
+        const queryCall = calls.find(c => c.path === '/collections/vecttauri_main/points/query');
+        expect(queryCall.body.prefetch[0].filter.must).toContainEqual({
+            key: 'content_type',
+            match: { any: ['book-a', 'book-b'] },
+        });
+
+        const badEmpty = await post(`${H}/chunks/hybrid-query`, {
+            backend: 'qdrant',
+            collectionId: 'vecttauri_main',
+            queryVector: [1, 0],
+            sparseQueryVector: { indices: [1], values: [1] },
+            filters: { content_type_any: [] },
+        });
+        expect(badEmpty.status).toBe(400);
+
+        const badType = await post(`${H}/chunks/hybrid-query-rerank`, {
+            backend: 'qdrant',
+            collectionId: 'vecttauri_main',
+            queryVector: [1, 0],
+            sparseQueryVector: { indices: [1], values: [1] },
+            rerankParams: { weights: { cosine: 0.4, importance: 0.2, persist: 0.2, recency: 0.2 } },
+            filters: { content_type_any: ['ok', 42] },
+        });
+        expect(badType.status).toBe(400);
+    });
+
+    it('accepts client-supplied UUID/integer item.id, rejects invalid id, and preserves content_type on updateText', async () => {
+        const uuid = '11111111-2222-4333-8444-555555555555';
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: [{ name: 'vecttauri_main' }] } });
+            }
+            if (call.path === '/collections/vecttauri_main' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 } } } } });
+            }
+            if (call.path === '/collections/vecttauri_main/points/scroll') {
+                return json({
+                    result: {
+                        points: [{
+                            id: uuid,
+                            payload: { hash: 1, text: 'old', type: 'chat', sourceId: 's1', content_type: 'tenant-1' },
+                            vector: [1, 0],
+                        }],
+                    },
+                });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const badId = await post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', source: 'custom',
+            items: [{ id: 'not-a-uuid', hash: 1, text: 'x', vector: [1, 0] }],
+        });
+        expect(badId.status).toBe(400);
+
+        const ins = await post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', source: 'custom',
+            items: [{ id: uuid, hash: 1, text: 'x', vector: [1, 0], metadata: { content_type: 'tenant-1' } }],
+        });
+        expect(ins.ok).toBe(true);
+        const upsert = calls.filter(c => c.path === '/collections/vecttauri_main/points' && c.method === 'PUT').at(-1);
+        expect(upsert.body.points[0].id).toBe(uuid);
+        expect(upsert.body.points[0].payload.hash).toBe(1);
+        expect(calls.some(c => c.path === '/collections/vecttauri_main/index' && c.body?.field_name === 'content_type')).toBe(true);
+
+        const updated = await builtinFetch(`${H}/chunks/1/text`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+                backend: 'qdrant',
+                collectionId: 'vecttauri_main',
+                text: 'new text',
+                vector: [0, 1],
+                filters: { content_type: 'tenant-1' },
+            }),
+        });
+        expect(updated.ok).toBe(true);
+        const reUpsert = calls.filter(c => c.path === '/collections/vecttauri_main/points' && c.method === 'PUT').at(-1);
+        expect(reUpsert.body.points[0].id).toBe(uuid);
+        expect(reUpsert.body.points[0].payload.content_type).toBe('tenant-1');
+        const deleteCall = calls.filter(c => c.path === '/collections/vecttauri_main/points/delete').at(-1);
+        expect(deleteCall.body.filter.must).toEqual(expect.arrayContaining([
+            { key: 'content_type', match: { value: 'tenant-1' } },
+            { key: 'hash', match: { any: [1] } },
+        ]));
+    });
+
+    it('discovers Qdrant tenants via /facet, uses countPoints + 1-point sample, and handles truncation/errors', async () => {
+        mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: [{ name: 'vecttauri_main' }, { name: 'solo_col' }] } });
+            }
+            if (call.path === '/collections/vecttauri_main/facet') {
+                return json({ result: { hits: [{ value: 'tenant_a', count: 5 }, { value: 'tenant_empty', count: 0 }] } });
+            }
+            if (call.path === '/collections/vecttauri_main/points/scroll') {
+                return json({ result: { points: [{ payload: { embeddingSource: 'custom', embeddingModel: 'm-a' } }] } });
+            }
+            if (call.path === '/collections/solo_col/points/scroll') {
+                return json({ result: { points: [{ payload: { embeddingSource: 'ollama', embeddingModel: 'm-solo' } }] } });
+            }
+            if (call.path === '/collections/solo_col/points/count') {
+                return json({ result: { count: 12 } });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const res = await builtinFetch(`${H}/collections`, { method: 'GET' });
+        const data = await res.json();
+        expect(data.qdrantScanned).toBe(true);
+        expect(data.qdrantTenantsScanned).toBe(true);
+        expect(data.collections).toEqual(expect.arrayContaining([
+            expect.objectContaining({
+                id: 'tenant_a', backend: 'qdrant', chunkCount: 5, sharedCollection: 'vecttauri_main',
+                source: 'custom', model: 'm-a', models: [{ name: 'm-a', path: 'm-a', chunkCount: 5 }],
+            }),
+            expect.objectContaining({
+                id: 'solo_col', backend: 'qdrant', chunkCount: 12,
+                source: 'ollama', model: 'm-solo', models: [{ name: 'm-solo', path: 'm-solo', chunkCount: 12 }],
+            }),
+        ]));
+        expect(data.collections.some(c => c.id === 'tenant_empty')).toBe(false);
+
+        // Facet >= 10000 sets qdrantTenantsScanned=false and falls back to whole vecttauri_main
+        mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: [{ name: 'vecttauri_main' }] } });
+            }
+            if (call.path === '/collections/vecttauri_main/facet') {
+                return json({
+                    result: { hits: Array.from({ length: 10000 }, (_, i) => ({ value: `t-${i}`, count: 1 })) },
+                });
+            }
+            if (call.path === '/collections/vecttauri_main/points/count') {
+                return json({ result: { count: 10000 } });
+            }
+            return null;
+        });
+        await initializeLocal();
+        const truncated = await (await builtinFetch(`${H}/collections`, { method: 'GET' })).json();
+        expect(truncated.qdrantScanned).toBe(true);
+        expect(truncated.qdrantTenantsScanned).toBe(false);
+        expect(truncated.collections.map(c => c.id)).toEqual(['vecttauri_main']);
+    });
+
+    it('enforces tenant-safety on purge/delete and rejects internal collections on chunk routes', async () => {
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: [{ name: 'vecttauri_main' }] } });
+            }
+            if (call.path === '/collections/vecttauri_main' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 } } }, payload_schema: {} } });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const badPurge = await post(`${H}/chunks/purge`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', filters: { minImportance: 10 },
+        });
+        expect(badPurge.status).toBe(400);
+        expect((await badPurge.json()).error).toMatch(/needs a tenant/i);
+
+        // Delete with non-tenant filter uses point IDs rather than unfiltered filter
+        const del = await post(`${H}/chunks/delete`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', hashes: [7], filters: { minImportance: 10 },
+        });
+        expect(del.ok).toBe(true);
+        const delCall = calls.filter(c => c.path === '/collections/vecttauri_main/points/delete').at(-1);
+        expect(delCall.body.points).toEqual([7]);
+
+        for (const internal of ['vecttauri_changes', 'vecttauri_lorebase_keys']) {
+            expect((await post(`${H}/chunks/insert`, {
+                backend: 'qdrant', collectionId: internal, items: [{ hash: 1, text: 'a', vector: [1, 0] }],
+            })).status).toBe(400);
+            expect((await post(`${H}/chunks/list`, { backend: 'qdrant', collectionId: internal })).status).toBe(400);
+            expect((await post(`${H}/chunks/purge`, { backend: 'qdrant', collectionId: internal })).status).toBe(400);
+        }
+    });
+
+    it('diffs payload_schema on startup backfill and auto-heals missing should_persist index on rerank', async () => {
+        let rerankAttempts = 0;
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: [{ name: 'vecttauri_main' }] } });
+            }
+            if (call.path === '/collections/vecttauri_main' && call.method === 'GET') {
+                // Report content_type WITHOUT is_tenant:true so only non-matching / missing indexes are rebuilt
+                return json({
+                    result: {
+                        config: { params: { vectors: { size: 2 } } },
+                        payload_schema: {
+                            content_type: { data_type: 'keyword' },
+                            hash: { data_type: 'integer' },
+                        },
+                    },
+                });
+            }
+            if (call.path === '/collections/vecttauri_main/points/query') {
+                rerankAttempts++;
+                if (rerankAttempts === 1) {
+                    return json({ status: { error: 'Index required but not found for "should_persist"' } }, 400);
+                }
+                return json({ result: { points: [{ score: 0.9, payload: { hash: 5, text: 'healed' } }] } });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const indexPuts = calls.filter(c => c.path === '/collections/vecttauri_main/index' && c.method === 'PUT');
+        // hash matched {data_type:'integer'}, so it was skipped; content_type lacked is_tenant:true so it WAS rebuilt
+        expect(indexPuts.some(c => c.body.field_name === 'hash')).toBe(false);
+        expect(indexPuts.some(c => c.body.field_name === 'content_type')).toBe(true);
+
+        const rerank = await post(`${H}/chunks/hybrid-query-rerank`, {
+            backend: 'qdrant',
+            collectionId: 'vecttauri_main',
+            queryVector: [1, 0],
+            sparseQueryVector: { indices: [1], values: [1] },
+            rerankParams: { weights: { cosine: 0.4, importance: 0.2, persist: 0.2, recency: 0.2 } },
+        });
+        expect(rerank.ok).toBe(true);
+        expect(rerankAttempts).toBe(2);
+        const healPut = calls.filter(c => c.path === '/collections/vecttauri_main/index' && c.body?.field_name === 'should_persist');
+        expect(healPut.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('serializes writes and lets later delete overtake slow in-flight insert', async () => {
+        let resolveEmbed;
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: [{ name: 'c' }] } });
+            }
+            if (call.path === '/collections/c' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 } } }, payload_schema: {} } });
+            }
+            return null;
+        });
+        await initializeLocal();
+        const prevFetch = globalThis.fetch;
+        globalThis.fetch = vi.fn(async (url, init = {}) => {
+            if (String(url).includes('/v1/embeddings')) {
+                await new Promise(resolve => { resolveEmbed = resolve; });
+                return json({ data: [{ index: 0, embedding: [1, 0] }] });
+            }
+            return prevFetch(url, init);
+        });
+
+        const slowInsert = post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'c', source: 'llamacpp', apiUrl: 'http://127.0.0.1:8080',
+            items: [{ hash: 77, text: 'slow', index: 0 }],
+        });
+        await vi.waitFor(() => expect(resolveEmbed).toBeTypeOf('function'));
+
+        const del = await post(`${H}/chunks/delete`, { backend: 'qdrant', collectionId: 'c', hashes: [77] });
+        expect(del.ok).toBe(true);
+
+        resolveEmbed();
+        expect((await slowInsert).ok).toBe(true);
+        expect(calls.some(c => c.path === '/collections/c/points' && c.method === 'PUT')).toBe(false);
+    });
+
+    it('uses getCurrentUserHandle() for lorebase and throws on bookTenantsIn facet errors or limit', async () => {
+        mockUserHandle = 'handle_user';
+        globalThis.SillyTavern = { getContext: () => ({ name1: 'Persona Display Name' }) };
+        mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: [{ name: 'vf_lorebase_handle-user' }] } });
+            }
+            if (call.path === '/collections/vf_lorebase_handle-user/facet') {
+                return json({ status: { error: 'facet unsupported' } }, 404);
+            }
+            return null;
+        });
+        await initializeLocal();
+        const failed = await post(`${H}/lorebase/books`, {});
+        expect(failed.ok).toBe(false);
+        expect(failed.status).toBe(404);
+
+        // >= 10000 limit guard in keyCountsByBook
+        mockQdrant(call => {
+            if (call.path === '/collections/vecttauri_lorebase_keys/facet') {
+                return json({
+                    result: { hits: Array.from({ length: 10000 }, (_, i) => ({ value: `b-${i}`, count: 1 })) },
+                });
+            }
+            return null;
+        });
+        await initializeLocal();
+        const tooManyBooks = await post(`${H}/lorebase/books`, {});
+        expect(tooManyBooks.status).toBe(500);
+        expect((await tooManyBooks.json()).error).toMatch(/10000/);
+    });
+
+    it('embeds searchText in hybridQuery when queryVector is absent, validates headers, exposes cause, and returns KEY_SAVED_MARK', async () => {
+        mockQdrant(call => {
+            if (call.path === '/collections/c/points/query') {
+                return json({ result: { points: [{ score: 0.4, payload: { hash: 9, text: 'match' } }] } });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const prevFetch = globalThis.fetch;
+        globalThis.fetch = vi.fn(async (url, init = {}) => {
+            if (String(url).includes('/v1/embeddings')) {
+                return json({ data: [{ index: 0, embedding: [1, 0] }] });
+            }
+            return prevFetch(url, init);
+        });
+
+        const hybrid = await post(`${H}/chunks/hybrid-query`, {
+            backend: 'qdrant',
+            collectionId: 'c',
+            source: 'llamacpp',
+            apiUrl: 'http://127.0.0.1:8080',
+            searchText: 'dragon',
+            sparseQueryVector: { indices: [1], values: [1] },
+        });
+        expect(hybrid.ok).toBe(true);
+        const hybridData = await hybrid.json();
+        expect(hybridData.timings.embedMs).toBeTypeOf('number');
+        expect(hybridData.results[0].hash).toBe(9);
+
+        // KEY_SAVED_MARK
+        const { secret_state } = await import('../../../../secrets.js');
+        secret_state.api_key_qdrant = [{ label: 'key' }];
+        const statusSet = await (await builtinFetch(`${H}/qdrant/key-status`, { method: 'GET' })).json();
+        expect(statusSet).toMatchObject({ set: true, masked: '********' });
+        delete secret_state.api_key_qdrant;
+
+        // assertSendableHeaders rejects newline in api-key without quoting it
+        const badHeader = await post(`${H}/backend/init/qdrant`, {
+            url: 'https://qdrant.example', apiKey: 'bad\nkey',
+        });
+        expect(badHeader.status).toBe(500);
+        const badHeaderData = await badHeader.json();
+        expect(badHeaderData.error).toMatch(/line break or another control character/i);
+        expect(badHeaderData.error).not.toContain('bad\nkey');
+
+        // 401 redacts masked key material via serverFailureText
+        globalThis.fetch = vi.fn(async () => json({ status: { error: 'Invalid api-key sk-abc***xyz' } }, 401));
+        const refused = await post(`${H}/backend/init/qdrant`, { url: 'https://qdrant.example', apiKey: 'secret' });
+        const refusedData = await refused.json();
+        expect(refusedData.error).toMatch(/refused the API key/i);
+        expect(refusedData.error).not.toContain('sk-abc');
+
+        // error.cause + code preserved on network failure
+        globalThis.fetch = vi.fn(async () => {
+            const cause = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:6333'), { code: 'ECONNREFUSED' });
+            throw Object.assign(new TypeError('fetch failed'), { cause });
+        });
+        const netErr = await post(`${H}/backend/init/qdrant`, { host: '127.0.0.1', port: 6333 });
+        const netErrData = await netErr.json();
+        expect(netErrData.error).toContain('ECONNREFUSED');
     });
 });

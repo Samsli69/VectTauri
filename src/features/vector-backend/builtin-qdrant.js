@@ -1,15 +1,21 @@
 /**
  * Direct Qdrant REST adapter for the built-in Similharity transport.
  *
- * Ported from VectFox's Similharity-Plugin/qdrant-backend.js. The Node plugin
+ * Ported from VectFox's Similharity-Plugin-Dev/qdrant-backend.js (and
+ * qdrant-changes.js, lorebase-books.js, lorebase-keys.js). The Node plugin
  * is not available in TauriTavern, so the WebView performs the same Qdrant
  * operations itself. Standard/Vectra requests never enter this module.
  */
 
 import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
+import { assertSendableHeaders, formatError, serverFailureText } from './builtin-safety.js';
+import { createCollectionWriteOrder, itemsStillToWrite, TENANT_FIELDS } from './builtin-write-order.js';
+import { canEmbedInWebView, embedSingleInWebView, embedTextsInWebView } from './builtin-embedding.js';
 
 const PLUGIN_PREFIX = '/api/plugins/similharity';
 const MULTITENANCY_COLLECTION = 'vecttauri_main';
+const TENANT_FIELD = 'content_type';
+const TENANTS_ANY_FILTER = `${TENANT_FIELD}_any`;
 const SENTINEL_POINT_TYPE = '_vecttauri_meta';
 const SENTINEL_FLAG_KEY = '_vecttauri_sentinel';
 const SENTINEL_ID = '00000000-0000-0000-0000-0000feedf00d';
@@ -21,16 +27,21 @@ const RECORD_COLLECTION_FIELD = 'collection';
 const RECORD_KIND_FIELD = 'kind';
 const CHANGE_REMOVED = 'removed';
 const CHANGE_EMPTIED = 'emptied';
-const TENANT_FIELDS = ['content_type', 'type', 'sourceId'];
 const DEFAULT_CHANGES_PER_READ = 100;
 const MOST_CHANGES_PER_READ = 1000;
+const TENANT_FACET_LIMIT = 10000;
+const UUID_FORMAT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KEY_SAVED_MARK = '********';
 
 let baseUrl = null;
 let apiKey = null;
 let serverVersion = null;
 const changeCounters = new Map();
-let changesCollectionReady = false;
+const tenantIndexed = new Set();
+const readyChangeLogs = new Set();
+const checkedChangeCollections = new Set();
 let loreKeysCollectionReady = false;
+const writeOrder = createCollectionWriteOrder();
 
 class QdrantRequestError extends Error {
     constructor(message, status = 0) {
@@ -52,8 +63,31 @@ function failure(status, message) {
     return result(status, { success: false, error: String(message || 'Unknown Qdrant error') });
 }
 
+function parseCollectionName(collectionName) {
+    if (!collectionName || typeof collectionName !== 'string') return collectionName;
+    if (collectionName.startsWith('qdrant:')) return collectionName.substring(7);
+    const colon = collectionName.indexOf(':');
+    if (colon !== -1) return collectionName.slice(colon + 1);
+    return collectionName;
+}
+
 function collectionPath(collectionId, suffix = '') {
-    return `/collections/${encodeURIComponent(collectionId)}${suffix}`;
+    return `/collections/${encodeURIComponent(parseCollectionName(collectionId))}${suffix}`;
+}
+
+function qdrantWriteKey(collectionId) {
+    return JSON.stringify(['qdrant', parseCollectionName(collectionId)]);
+}
+
+function assertNotInternalCollection(collectionId) {
+    const resolved = parseCollectionName(collectionId);
+    if (resolved === CHANGES_COLLECTION || resolved === LORE_KEYS_COLLECTION) {
+        throw new QdrantRequestError(
+            `${resolved} is an internal collection; chunk routes cannot read or modify it`,
+            400,
+        );
+    }
+    return resolved;
 }
 
 function parseVersion(value) {
@@ -79,8 +113,9 @@ function supportsChangeNumbers() {
 }
 
 function changeNumbersEnabled(collectionId) {
+    const resolved = parseCollectionName(collectionId);
     return !!baseUrl && supportsChangeNumbers()
-        && collectionId !== CHANGES_COLLECTION && collectionId !== LORE_KEYS_COLLECTION;
+        && resolved !== CHANGES_COLLECTION && resolved !== LORE_KEYS_COLLECTION;
 }
 
 function normalizePointId(hash) {
@@ -91,10 +126,37 @@ function normalizePointId(hash) {
     return value;
 }
 
-async function request(method, endpoint, body = undefined, { signal = null, retries = 3 } = {}) {
+function pointIdOf(item) {
+    if (item?.id === undefined || item?.id === null) {
+        return normalizePointId(item?.hash);
+    }
+    if (Number.isSafeInteger(item.id) && item.id >= 0) return item.id;
+    if (typeof item.id === 'string' && UUID_FORMAT.test(item.id)) return item.id;
+    throw new QdrantRequestError(
+        `Point ID ${JSON.stringify(item.id)} is neither a whole number nor a UUID, so nothing was stored.`,
+        400,
+    );
+}
+
+function isMissingCollectionError(error) {
+    return error?.status === 404 || /\bfailed: 404\b/.test(error?.message ?? '');
+}
+
+function isAlreadyExistsError(error) {
+    return error?.status === 409 || Boolean(error?.message?.includes('409') || /already exists/i.test(error?.message ?? ''));
+}
+
+async function request(method, endpoint, body = undefined, { signal = null, retries = 3, extraHeaders = null } = {}) {
     if (!baseUrl) throw new QdrantRequestError('Qdrant not initialized');
     const headers = { 'Content-Type': 'application/json' };
     if (apiKey) headers['api-key'] = apiKey;
+    if (extraHeaders) {
+        const reserved = new Set(Object.keys(headers).map(name => name.toLowerCase()));
+        for (const [name, value] of Object.entries(extraHeaders)) {
+            if (!reserved.has(name.toLowerCase())) headers[name] = value;
+        }
+    }
+    assertSendableHeaders(headers, 'Qdrant');
 
     let lastError;
     for (let attempt = 0; attempt <= retries; attempt++) {
@@ -106,23 +168,41 @@ async function request(method, endpoint, body = undefined, { signal = null, retr
                 headers,
                 body: body === undefined ? undefined : JSON.stringify(body),
                 signal: requestSignal,
-                // A custom api-key header is not guaranteed to be stripped on a
-                // cross-origin redirect. Require the final Qdrant URL instead.
+                // WebView Fetch turns redirect:'manual' into an opaque redirect with no
+                // readable Location header, so redirect:'error' is the safest WebView guard
+                // against leaking the api-key header across hosts.
                 redirect: 'error',
             });
             const text = await readResponseBody(response);
             if (!response.ok) {
-                let detail = redactKeyMaterial(text) || response.statusText;
-                try {
-                    const parsed = text ? JSON.parse(text) : {};
-                    detail = parsed.status?.error || parsed.error || parsed.message || detail;
-                } catch {
-                    // Qdrant's plain-text error is already the useful detail.
+                let detail = '';
+                if (response.status === 401 || response.status === 403) {
+                    detail = serverFailureText({
+                        status: response.status,
+                        statusText: response.statusText,
+                        reply: text,
+                    });
+                } else {
+                    detail = redactKeyMaterial(text) || response.statusText;
+                    try {
+                        const parsed = text ? JSON.parse(text) : {};
+                        const parsedMsg = parsed.status?.error || parsed.error || parsed.message;
+                        if (parsedMsg) detail = redactKeyMaterial(parsedMsg);
+                    } catch {
+                        // Qdrant's plain-text error is already the useful detail.
+                    }
+                    if (!detail && (response.status === 429 || response.status >= 500)) {
+                        detail = serverFailureText({
+                            status: response.status,
+                            statusText: response.statusText,
+                            reply: text,
+                        });
+                    }
                 }
-                const error = new QdrantRequestError(
-                    `Qdrant ${method} ${endpoint} failed: ${response.status} ${detail}`,
-                    response.status,
-                );
+                const message = (response.status === 401 || response.status === 403) && detail
+                    ? `Qdrant ${method} ${endpoint} failed: ${detail}`
+                    : `Qdrant ${method} ${endpoint} failed: ${response.status} ${detail}`;
+                const error = new QdrantRequestError(message, response.status);
                 if ((response.status === 429 || response.status >= 500) && attempt < retries) {
                     lastError = error;
                     await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 10_000)));
@@ -144,12 +224,100 @@ async function request(method, endpoint, body = undefined, { signal = null, retr
                 await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 10_000)));
                 continue;
             }
-            throw new QdrantRequestError(`Qdrant ${method} ${endpoint} failed: ${error.message}`);
+            throw new QdrantRequestError(`Qdrant ${method} ${endpoint} failed: ${formatError(error)}`);
         }
     }
     throw lastError;
 }
 
+const INDEX_CONFIGS = [
+    { field: TENANT_FIELD, schema: { type: 'keyword', is_tenant: true } },
+    { field: 'type', schema: { type: 'keyword', is_tenant: true } },
+    { field: 'sourceId', schema: { type: 'keyword', is_tenant: true } },
+    { field: 'embeddingSource', schema: 'keyword' },
+    { field: 'embeddingModel', schema: 'keyword' },
+    { field: 'characterName', schema: 'keyword' },
+    { field: 'chatId', schema: 'keyword' },
+    { field: 'keywords', schema: 'keyword' },
+    { field: 'text', schema: 'text' },
+    { field: 'hash', schema: 'integer' },
+    { field: 'timestamp', schema: 'integer' },
+    { field: 'importance', schema: 'integer' },
+    { field: 'source_window_end', schema: 'integer' },
+    { field: 'timeline_sort_key', schema: 'integer' },
+    { field: CHANGE_NUMBER_FIELD, schema: 'integer' },
+    { field: 'should_persist', schema: 'bool' },
+    { field: 'characters', schema: 'keyword' },
+    { field: 'locations', schema: 'keyword' },
+    { field: 'factions', schema: 'keyword' },
+    { field: 'concepts', schema: 'keyword' },
+    { field: 'items', schema: 'keyword' },
+    { field: 'event_type', schema: 'keyword' },
+];
+
+function isIndexAsConfigured(reported, schema) {
+    if (!reported) return false;
+    const configuredType = typeof schema === 'object' ? schema.type : schema;
+    if (reported.data_type && reported.data_type !== configuredType) return false;
+    const isTenantField = typeof schema === 'object' && schema.is_tenant === true;
+    return !isTenantField || reported.params?.is_tenant === true;
+}
+
+async function diffPayloadIndexes(collectionId, configs, { wait = false, ...options } = {}) {
+    const resolved = parseCollectionName(collectionId);
+    let payloadSchema = null;
+    try {
+        const info = await request('GET', collectionPath(resolved), undefined, {
+            ...options,
+            extraHeaders: { 'accept-encoding': 'identity' },
+        });
+        payloadSchema = info?.result?.payload_schema || {};
+    } catch (error) {
+        if (isMissingCollectionError(error)) return false;
+        payloadSchema = null;
+    }
+
+    const suffix = wait ? '/index?wait=true' : '/index';
+    for (const { field, schema } of configs) {
+        if (payloadSchema && isIndexAsConfigured(payloadSchema[field], schema)) continue;
+        try {
+            await request('PUT', collectionPath(resolved, suffix), {
+                field_name: field,
+                field_schema: schema,
+            }, options);
+        } catch (error) {
+            if (!isAlreadyExistsError(error)) throw error;
+        }
+    }
+    return true;
+}
+
+async function createPayloadIndexes(collectionId, options = {}) {
+    return diffPayloadIndexes(collectionId, INDEX_CONFIGS, options);
+}
+
+async function ensurePayloadIndexes(collectionId, options = {}) {
+    try {
+        await createPayloadIndexes(collectionId, options);
+    } catch {
+        // Non-fatal startup backfill: missing or unready collections are skipped.
+    }
+}
+
+async function ensureTenantIndex(collectionId, options = {}) {
+    const resolved = parseCollectionName(collectionId);
+    const key = `${baseUrl}\u0000${resolved}`;
+    if (tenantIndexed.has(key)) return;
+    try {
+        await request('PUT', collectionPath(resolved, '/index?wait=true'), {
+            field_name: TENANT_FIELD,
+            field_schema: { type: 'keyword', is_tenant: true },
+        }, options);
+    } catch (error) {
+        if (!isAlreadyExistsError(error)) throw error;
+    }
+    tenantIndexed.add(key);
+}
 
 async function initialize(config = {}) {
     const cloudUrl = String(config.url || '').trim().replace(/\/+$/, '');
@@ -171,7 +339,9 @@ async function initialize(config = {}) {
     apiKey = resolvedKey;
     serverVersion = null;
     changeCounters.clear();
-    changesCollectionReady = false;
+    tenantIndexed.clear();
+    readyChangeLogs.clear();
+    checkedChangeCollections.clear();
     loreKeysCollectionReady = false;
     try {
         await request('GET', '/collections');
@@ -185,54 +355,25 @@ async function initialize(config = {}) {
         const root = await request('GET', '/', undefined, { retries: 0 });
         serverVersion = root?.version || root?.result?.version || null;
     } catch {
-        // Formula rerank has an explicit version gate; an unknown version uses
-        // the normal hybrid + client-side rerank path.
         serverVersion = null;
+    }
+
+    await ensurePayloadIndexes(MULTITENANCY_COLLECTION);
+    const collections = await getCollections();
+    const ensured = new Set([MULTITENANCY_COLLECTION]);
+    for (const collectionName of collections || []) {
+        const storedName = parseCollectionName(collectionName);
+        if (ensured.has(storedName)) continue;
+        ensured.add(storedName);
+        await ensurePayloadIndexes(storedName);
     }
 }
 
 async function getCollections() {
     if (!baseUrl) return [];
     const response = await request('GET', '/collections');
-    return response?.result?.collections?.map(collection => collection.name) || [];
-}
-
-const INDEX_CONFIGS = [
-    { field: 'type', schema: { type: 'keyword', is_tenant: true } },
-    { field: 'sourceId', schema: { type: 'keyword', is_tenant: true } },
-    { field: 'content_type', schema: { type: 'keyword', is_tenant: true } },
-    { field: 'embeddingSource', schema: 'keyword' },
-    { field: 'embeddingModel', schema: 'keyword' },
-    { field: 'characterName', schema: 'keyword' },
-    { field: 'chatId', schema: 'keyword' },
-    { field: 'keywords', schema: 'keyword' },
-    { field: 'text', schema: 'text' },
-    { field: 'hash', schema: 'integer' },
-    { field: 'timestamp', schema: 'integer' },
-    { field: 'importance', schema: 'integer' },
-    { field: 'source_window_end', schema: 'integer' },
-    { field: 'timeline_sort_key', schema: 'integer' },
-    { field: 'should_persist', schema: 'bool' },
-    { field: 'characters', schema: 'keyword' },
-    { field: 'locations', schema: 'keyword' },
-    { field: 'factions', schema: 'keyword' },
-    { field: 'concepts', schema: 'keyword' },
-    { field: 'items', schema: 'keyword' },
-    { field: 'event_type', schema: 'keyword' },
-    { field: CHANGE_NUMBER_FIELD, schema: 'integer' },
-];
-
-async function createPayloadIndexes(collectionId, options = {}) {
-    for (const { field, schema } of INDEX_CONFIGS) {
-        try {
-            await request('PUT', collectionPath(collectionId, '/index'), {
-                field_name: field,
-                field_schema: schema,
-            }, options);
-        } catch (error) {
-            if (!error.message.includes('409') && !/already exists/i.test(error.message)) throw error;
-        }
-    }
+    return (response?.result?.collections?.map(collection => collection.name) || [])
+        .filter(name => name !== CHANGES_COLLECTION && name !== LORE_KEYS_COLLECTION);
 }
 
 function denseDimension(info) {
@@ -241,10 +382,11 @@ function denseDimension(info) {
 }
 
 async function ensureCollection(collectionId, vectorSize, nativeSparse, options = {}) {
+    const resolved = parseCollectionName(collectionId);
     const collections = await request('GET', '/collections', undefined, options);
-    const exists = collections?.result?.collections?.some(collection => collection.name === collectionId);
+    const exists = collections?.result?.collections?.some(collection => collection.name === resolved);
     if (exists) {
-        const info = await request('GET', collectionPath(collectionId), undefined, options);
+        const info = await request('GET', collectionPath(resolved), undefined, options);
         const storedDimension = denseDimension(info);
         if (storedDimension && storedDimension !== vectorSize) {
             throw new QdrantRequestError(`Vector dimension error: expected dim: ${storedDimension}, got ${vectorSize}`, 400);
@@ -255,11 +397,11 @@ async function ensureCollection(collectionId, vectorSize, nativeSparse, options 
     const body = { vectors: { size: vectorSize, distance: 'Cosine' } };
     if (nativeSparse) body.sparse_vectors = { text_sparse: { modifier: 'idf' } };
     try {
-        await request('PUT', collectionPath(collectionId), body, options);
+        await request('PUT', collectionPath(resolved), body, options);
     } catch (error) {
-        if (error.status !== 409 && !/already exists/i.test(error.message)) throw error;
+        if (!isAlreadyExistsError(error)) throw error;
     }
-    await createPayloadIndexes(collectionId, options);
+    await createPayloadIndexes(resolved, options);
     return null;
 }
 
@@ -295,7 +437,21 @@ async function setCollectionMetadata(collectionId, metadata, vectorSize, options
     }, options);
 }
 
-function hasTenantFilters(body) {
+function namesTenant(filters = {}) {
+    return Boolean(filters?.[TENANT_FIELD] || filters?.type || filters?.sourceId);
+}
+
+function filterClauseNamesTenant(clause) {
+    if (!clause || typeof clause !== 'object') return false;
+    if (TENANT_FIELDS.includes(clause.key)) return true;
+    return Array.isArray(clause.must) && clause.must.some(filterClauseNamesTenant);
+}
+
+function hasTenantScope(body) {
+    return namesTenant(body?.filters) || filterClauseNamesTenant(body?.filter);
+}
+
+function hasAnyFilter(body) {
     const direct = body?.filter;
     const simple = body?.filters;
     return !!(
@@ -304,7 +460,31 @@ function hasTenantFilters(body) {
     );
 }
 
-function buildFilter(body = {}, collectionId = '', extraMust = []) {
+function extractTenantFromBody(body) {
+    const out = {};
+    for (const field of TENANT_FIELDS) {
+        if (body?.filters?.[field]) out[field] = body.filters[field];
+    }
+    for (const clause of body?.filter?.must ?? []) {
+        if (TENANT_FIELDS.includes(clause?.key) && clause?.match?.value !== undefined) {
+            out[clause.key] = clause.match.value;
+        }
+    }
+    return out;
+}
+
+function tenantsAnyClause(tenants) {
+    if (!Array.isArray(tenants) || !tenants.length || !tenants.every(tenant => typeof tenant === 'string' && tenant)) {
+        throw new QdrantRequestError(
+            `${TENANTS_ANY_FILTER} needs a list of at least one collection ID, and got ${JSON.stringify(tenants)}.`,
+            400,
+        );
+    }
+    return { key: TENANT_FIELD, match: { any: tenants } };
+}
+
+function buildFilter(body = {}, collectionId = '', extraMust = [], { allowTenantsAny = false } = {}) {
+    const resolved = parseCollectionName(collectionId);
     const direct = body.filter && typeof body.filter === 'object' ? body.filter : {};
     const simple = body.filters && typeof body.filters === 'object' ? body.filters : {};
     const must = [...(Array.isArray(direct.must) ? direct.must : []), ...extraMust];
@@ -313,15 +493,17 @@ function buildFilter(body = {}, collectionId = '', extraMust = []) {
     const should = Array.isArray(direct.should) ? [...direct.should] : [];
     const add = (key, clause) => must.push({ key, ...clause });
 
-    const legacySharedSource = collectionId === MULTITENANCY_COLLECTION && simple.sourceId && !simple.content_type;
-    for (const key of ['type', 'sourceId', 'characterName', 'chatId', 'embeddingSource', 'content_type']) {
+    const hasTenantsAny = allowTenantsAny && simple[TENANTS_ANY_FILTER] !== undefined;
+    const legacySharedSource = resolved === MULTITENANCY_COLLECTION && simple.sourceId && !simple.content_type && !hasTenantsAny;
+    for (const key of ['type', 'sourceId', 'characterName', 'chatId', 'embeddingSource', TENANT_FIELD]) {
         // VectTauri's shared collection writes content_type, while its legacy purge
         // call names the same logical tenant sourceId. Do not also require the
         // payload's sourceId:"unknown" fallback, which would match no points.
         if (key === 'sourceId' && legacySharedSource) continue;
         if (simple[key]) add(key, { match: { value: simple[key] } });
     }
-    if (legacySharedSource) add('content_type', { match: { value: simple.sourceId } });
+    if (legacySharedSource) add(TENANT_FIELD, { match: { value: simple.sourceId } });
+    if (hasTenantsAny) must.push(tenantsAnyClause(simple[TENANTS_ANY_FILTER]));
     if (simple.minImportance !== undefined) add('importance', { range: { gte: simple.minImportance } });
     if (simple.importance_gte !== undefined) add('importance', { range: { gte: simple.importance_gte } });
     if (simple.timestampAfter !== undefined) add('timestamp', { range: { gte: simple.timestampAfter } });
@@ -343,34 +525,53 @@ function buildFilter(body = {}, collectionId = '', extraMust = []) {
     return filter;
 }
 
-async function insertVectors(collectionId, items, body, options = {}) {
-    if (!Array.isArray(items)) throw new QdrantRequestError('items array is required', 400);
-    if (items.length === 0) return;
+async function resolveItemsWithVectors(items, body) {
     const missing = items.filter(item => !Array.isArray(item.vector) || item.vector.length === 0);
-    if (missing.length) {
+    if (missing.length === 0) return items;
+    if (!canEmbedInWebView(body?.source)) {
         throw new QdrantRequestError(
             `${missing.length} item(s) have no dense vector. This built-in Qdrant path requires a client-side embedding provider (Custom or Electron Hub).`,
             501,
         );
     }
+    const vectors = await embedTextsInWebView(missing.map(item => String(item.text || '')), body);
+    let idx = 0;
+    return items.map(item => (
+        Array.isArray(item.vector) && item.vector.length > 0 ? item : { ...item, vector: vectors[idx++] }
+    ));
+}
+
+function validateVectors(items) {
     const vectorSize = items[0].vector.length;
+    if (vectorSize === 0) {
+        throw new QdrantRequestError('First item has empty vector (dimension 0)', 400);
+    }
     if (items.some(item => item.vector.length !== vectorSize)) {
         throw new QdrantRequestError('Vector dimension mismatch inside the insert batch', 400);
     }
     if (items.some(item => item.vector.some(value => !Number.isFinite(value)))) {
         throw new QdrantRequestError('Dense vectors contain a non-finite value', 400);
     }
+    return vectorSize;
+}
 
-    await ensureCollection(collectionId, vectorSize, !!body.nativeSparse, options);
+async function insertVectorsInTurn(collectionId, items, pointIds, body, options = {}) {
+    const resolved = parseCollectionName(collectionId);
+    const vectorSize = validateVectors(items);
+
+    await ensureCollection(resolved, vectorSize, !!body.nativeSparse, options);
+    if (items.some(item => item.metadata?.[TENANT_FIELD])) {
+        await ensureTenantIndex(resolved, options);
+    }
     if (body.nativeSparse && body.cjkTokenizerMode) {
-        const existing = await getCollectionMetadata(collectionId, options);
+        const existing = await getCollectionMetadata(resolved, options);
         if (!existing?.cjk_tokenizer_mode) {
-            await setCollectionMetadata(collectionId, {
+            await setCollectionMetadata(resolved, {
                 cjk_tokenizer_mode: body.cjkTokenizerMode,
             }, vectorSize, options);
         } else if (existing.cjk_tokenizer_mode !== body.cjkTokenizerMode) {
             throw new QdrantRequestError(
-                `Tokenizer mode mismatch: collection "${collectionId}" uses "${existing.cjk_tokenizer_mode}", not "${body.cjkTokenizerMode}". Delete and re-vectorize to change it.`,
+                `Tokenizer mode mismatch: collection "${resolved}" uses "${existing.cjk_tokenizer_mode}", not "${body.cjkTokenizerMode}". Delete and re-vectorize to change it.`,
                 400,
             );
         }
@@ -379,13 +580,13 @@ async function insertVectors(collectionId, items, body, options = {}) {
     const tenant = body.filters && typeof body.filters === 'object' ? body.filters : {};
     const source = body.source || 'transformers';
     const model = body.model || '';
-    const changeNumbers = changeNumbersEnabled(collectionId)
-        ? await takeNumbers(collectionId, items.length, options)
+    const changeNumbers = changeNumbersEnabled(resolved)
+        ? await takeNumbers(resolved, items.length, options)
         : null;
     const points = items.map((item, index) => {
         const hash = normalizePointId(item.hash);
         return {
-            id: hash,
+            id: pointIds[index],
             vector: body.nativeSparse && item.sparseVector
                 ? { '': item.vector, text_sparse: item.sparseVector }
                 : item.vector,
@@ -408,12 +609,49 @@ async function insertVectors(collectionId, items, body, options = {}) {
             },
         };
     });
-    await request('PUT', collectionPath(collectionId, '/points?wait=true'), { points }, options);
+    await request('PUT', collectionPath(resolved, '/points?wait=true'), { points }, options);
+}
+
+async function insertVectors(collectionId, items, body, options = {}) {
+    if (!Array.isArray(items)) throw new QdrantRequestError('items array is required', 400);
+    if (items.length === 0) return;
+    const resolved = assertNotInternalCollection(collectionId);
+    const pointIds = items.map(pointIdOf);
+    const tenantFilters = body.filters && typeof body.filters === 'object' ? body.filters : {};
+    const writeKey = qdrantWriteKey(resolved);
+    const registered = writeOrder.startInsert(writeKey, items.map(item => ({
+        hash: item.hash,
+        tenant: {
+            [TENANT_FIELD]: item.metadata?.[TENANT_FIELD] ?? tenantFilters[TENANT_FIELD],
+            type: tenantFilters.type || 'chat',
+            sourceId: tenantFilters.sourceId || 'unknown',
+        },
+    })));
+    try {
+        const itemsWithVectors = await resolveItemsWithVectors(items, body);
+        await writeOrder.queueWrite(writeKey, async () => {
+            const keptEntries = itemsStillToWrite(
+                itemsWithVectors.map((item, position) => ({ item, id: pointIds[position] })),
+                registered,
+            );
+            if (keptEntries.length === 0) return;
+            await insertVectorsInTurn(
+                resolved,
+                keptEntries.map(entry => entry.item),
+                keptEntries.map(entry => entry.id),
+                body,
+                options,
+            );
+        });
+    } finally {
+        registered.finish();
+    }
 }
 
 function formatPoint(point, includeVectors = false) {
     const payload = point.payload || {};
     return {
+        id: point.id,
         hash: payload.hash,
         text: payload.text || '',
         index: payload.messageIndex
@@ -428,10 +666,11 @@ function formatPoint(point, includeVectors = false) {
 }
 
 async function listItems(collectionId, body = {}, options = {}) {
+    const resolved = assertNotInternalCollection(collectionId);
     const items = [];
     let offset = null;
     const includeVectors = !!body.includeVectors;
-    const filter = buildFilter(body, collectionId);
+    const filter = buildFilter(body, resolved);
     try {
         do {
             const scrollBody = {
@@ -441,7 +680,7 @@ async function listItems(collectionId, body = {}, options = {}) {
                 filter,
                 ...(offset !== null ? { offset } : {}),
             };
-            const response = await request('POST', collectionPath(collectionId, '/points/scroll'), scrollBody, options);
+            const response = await request('POST', collectionPath(resolved, '/points/scroll'), scrollBody, options);
             items.push(...(response?.result?.points || []).map(point => formatPoint(point, includeVectors)));
             offset = response?.result?.next_page_offset;
         } while (offset !== null && offset !== undefined);
@@ -452,20 +691,34 @@ async function listItems(collectionId, body = {}, options = {}) {
     }
 }
 
-async function queryCollection(collectionId, body, options = {}) {
-    if (!Array.isArray(body.queryVector) || body.queryVector.length === 0) {
+async function resolveQueryVector(body) {
+    if (Array.isArray(body?.queryVector) && body.queryVector.length > 0) {
+        return { vector: body.queryVector, embedMs: null };
+    }
+    if (!body?.searchText) {
+        throw new QdrantRequestError('queryVector or searchText is required', 400);
+    }
+    if (!canEmbedInWebView(body?.source)) {
         throw new QdrantRequestError(
-            'queryVector is required. Custom and Electron Hub queries embed in the extension before calling Qdrant.',
-            400,
+            `queryVector is required; source "${body?.source || 'transformers'}" needs the plugin's host-side embedding bridge.`,
+            501,
         );
     }
     const started = performance.now();
+    const vector = await embedSingleInWebView(body.searchText, body);
+    return { vector, embedMs: performance.now() - started };
+}
+
+async function queryCollection(collectionId, body, options = {}) {
+    const resolved = assertNotInternalCollection(collectionId);
+    const { vector, embedMs } = await resolveQueryVector(body);
+    const started = performance.now();
     try {
-        const response = await request('POST', collectionPath(collectionId, '/points/search'), {
-            vector: body.queryVector,
+        const response = await request('POST', collectionPath(resolved, '/points/search'), {
+            vector,
             limit: Number(body.topK) || 10,
             with_payload: true,
-            filter: buildFilter(body, collectionId),
+            filter: buildFilter(body, resolved),
         }, options);
         const threshold = Number(body.threshold) || 0;
         const results = (response?.result || [])
@@ -476,18 +729,19 @@ async function queryCollection(collectionId, body, options = {}) {
                 score: point.score,
                 metadata: point.payload || {},
             }));
-        return { results, queryMs: performance.now() - started };
+        return { results, embedMs, queryMs: performance.now() - started };
     } catch (error) {
-        if (error.status === 404) return { results: [], queryMs: performance.now() - started };
+        if (error.status === 404) return { results: [], embedMs, queryMs: performance.now() - started };
         throw error;
     }
 }
 
 async function getItem(collectionId, hash, body = {}, options = {}) {
+    const resolved = assertNotInternalCollection(collectionId);
     const numericHash = normalizePointId(hash);
     try {
-        const response = await request('POST', collectionPath(collectionId, '/points/scroll'), {
-            filter: buildFilter(body, collectionId, [{ key: 'hash', match: { value: numericHash } }]),
+        const response = await request('POST', collectionPath(resolved, '/points/scroll'), {
+            filter: buildFilter(body, resolved, [{ key: 'hash', match: { value: numericHash } }]),
             limit: 1,
             with_payload: true,
             with_vector: true,
@@ -503,83 +757,111 @@ async function getItem(collectionId, hash, body = {}, options = {}) {
 async function deleteVectors(collectionId, hashes, body, options = {}) {
     if (!Array.isArray(hashes)) throw new QdrantRequestError('hashes array is required', 400);
     if (hashes.length === 0) return;
+    const resolved = assertNotInternalCollection(collectionId);
     const numericHashes = hashes.map(normalizePointId);
-    if (changeNumbersEnabled(collectionId)) {
-        const events = (await pointsDeleted(collectionId, numericHashes, body, options))
-            .filter(point => typeof point?.payload?.event_id === 'string' && point.payload.event_id);
-        if (events.length) {
-            const numbers = await takeNumbers(collectionId, events.length, options);
-            await writeRecords(events.map((point, position) => ({
-                [RECORD_COLLECTION_FIELD]: collectionId,
-                [RECORD_KIND_FIELD]: CHANGE_REMOVED,
-                [CHANGE_NUMBER_FIELD]: numbers[position],
-                ...tenantFieldsOf(point.payload),
-                hash: point.payload.hash,
-                event_id: point.payload.event_id,
-            })), options);
+    const writeKey = qdrantWriteKey(resolved);
+    writeOrder.overtake(writeKey, { hashes: numericHashes, tenant: extractTenantFromBody(body) });
+    await writeOrder.queueWrite(writeKey, async () => {
+        if (changeNumbersEnabled(resolved)) {
+            const events = (await pointsDeleted(resolved, numericHashes, body, options))
+                .filter(point => typeof point?.payload?.event_id === 'string' && point.payload.event_id);
+            if (events.length) {
+                const numbers = await takeNumbers(resolved, events.length, options);
+                await writeRecords(events.map((point, position) => ({
+                    [RECORD_COLLECTION_FIELD]: resolved,
+                    [RECORD_KIND_FIELD]: CHANGE_REMOVED,
+                    [CHANGE_NUMBER_FIELD]: numbers[position],
+                    ...tenantFieldsOf(point.payload),
+                    hash: point.payload.hash,
+                    event_id: point.payload.event_id,
+                })), options);
+            }
         }
-    }
-    const selector = hasTenantFilters(body)
-        ? { filter: buildFilter(body, collectionId, [{ key: 'hash', match: { any: numericHashes } }]) }
-        : { points: numericHashes };
-    await request('POST', collectionPath(collectionId, '/points/delete?wait=true'), selector, options);
+        const selector = hasTenantScope(body)
+            ? { filter: buildFilter(body, resolved, [{ key: 'hash', match: { any: numericHashes } }]) }
+            : { points: numericHashes };
+        await request('POST', collectionPath(resolved, '/points/delete?wait=true'), selector, options);
+    });
 }
 
 async function updateMetadata(collectionId, hash, metadata, body, options = {}) {
+    const resolved = assertNotInternalCollection(collectionId);
     const numericHash = normalizePointId(hash);
-    const metadataToWrite = changeNumbersEnabled(collectionId)
-        ? { ...metadata, [CHANGE_NUMBER_FIELD]: (await takeNumbers(collectionId, 1, options))[0] }
-        : metadata;
-    const selector = hasTenantFilters(body)
-        ? { filter: buildFilter(body, collectionId, [{ key: 'hash', match: { value: numericHash } }]) }
-        : { points: [numericHash] };
-    await request('POST', collectionPath(collectionId, '/points/payload?wait=true'), {
-        payload: metadataToWrite,
-        ...selector,
-    }, options);
+    const writeKey = qdrantWriteKey(resolved);
+    writeOrder.overtake(writeKey, { hashes: [numericHash], tenant: extractTenantFromBody(body) });
+    await writeOrder.queueWrite(writeKey, async () => {
+        const metadataToWrite = changeNumbersEnabled(resolved)
+            ? { ...metadata, [CHANGE_NUMBER_FIELD]: (await takeNumbers(resolved, 1, options))[0] }
+            : metadata;
+        const selector = hasTenantScope(body)
+            ? { filter: buildFilter(body, resolved, [{ key: 'hash', match: { value: numericHash } }]) }
+            : { points: [numericHash] };
+        await request('POST', collectionPath(resolved, '/points/payload?wait=true'), {
+            payload: metadataToWrite,
+            ...selector,
+        }, options);
+    });
 }
 
 async function updateText(collectionId, hash, body, options = {}) {
     if (!body.text) throw new QdrantRequestError('collectionId and text are required', 400);
-    if (!Array.isArray(body.vector) || body.vector.length === 0) {
-        throw new QdrantRequestError('A re-embedded vector is required to update Qdrant chunk text', 501);
-    }
-    const existing = await getItem(collectionId, hash, body, options);
-    if (!existing) throw new QdrantRequestError('Chunk not found', 404);
-
-    const { getStringHash } = await import('../../../../../../utils.js');
+    const resolved = assertNotInternalCollection(collectionId);
     const oldHash = normalizePointId(hash);
-    const newHash = normalizePointId(getStringHash(body.text));
-    const named = !!existing.vector && !Array.isArray(existing.vector);
-    let sparseVector = body.sparseVector;
-    if (named && !sparseVector) {
-        const { encodeSparseVector } = await import('./sparse-vector-encoder.js');
-        sparseVector = encodeSparseVector(body.text);
+    const writeKey = qdrantWriteKey(resolved);
+    writeOrder.overtake(writeKey, { hashes: [oldHash], tenant: extractTenantFromBody(body) });
+
+    let denseVector = body.vector;
+    if (!Array.isArray(denseVector) || denseVector.length === 0) {
+        if (!canEmbedInWebView(body?.source)) {
+            throw new QdrantRequestError('A re-embedded vector is required to update Qdrant chunk text', 501);
+        }
+        denseVector = await embedSingleInWebView(body.text, body);
     }
-    const metadata = { ...(existing.metadata || {}), hash: newHash, text: body.text };
-    await insertVectors(collectionId, [{
-        hash: newHash,
-        text: body.text,
-        index: existing.index,
-        vector: body.vector,
-        sparseVector,
-        metadata,
-    }], {
-        ...body,
-        nativeSparse: named,
-        filters: {
+
+    return writeOrder.queueWrite(writeKey, async () => {
+        const existing = await getItem(resolved, oldHash, body, options);
+        if (!existing) throw new QdrantRequestError('Chunk not found', 404);
+
+        const { getStringHash } = await import('../../../../../../utils.js');
+        const newHash = normalizePointId(getStringHash(body.text));
+        const named = !!existing.vector && !Array.isArray(existing.vector);
+        let sparseVector = body.sparseVector;
+        if (named && !sparseVector) {
+            const { encodeSparseVector } = await import('./sparse-vector-encoder.js');
+            sparseVector = encodeSparseVector(body.text);
+        }
+        const metadata = { ...(existing.metadata || {}), hash: newHash, text: body.text };
+        const mergedFilters = {
+            ...(body.filters && typeof body.filters === 'object' ? body.filters : {}),
+            ...(existing.metadata?.[TENANT_FIELD] ? { [TENANT_FIELD]: existing.metadata[TENANT_FIELD] } : {}),
             type: existing.metadata?.type,
             sourceId: existing.metadata?.sourceId,
-        },
-        // Updating text must not overwrite the tokenizer lock.
-        cjkTokenizerMode: null,
-    }, options);
-    if (newHash !== oldHash) {
-        await request('POST', collectionPath(collectionId, '/points/delete?wait=true'), {
-            points: [oldHash],
+        };
+        const targetId = body.id !== undefined ? body.id : existing.id;
+        const item = {
+            ...(targetId !== undefined && targetId !== null ? { id: targetId } : {}),
+            hash: newHash,
+            text: body.text,
+            index: existing.index,
+            vector: denseVector,
+            sparseVector,
+            metadata,
+        };
+        await insertVectorsInTurn(resolved, [item], [pointIdOf(item)], {
+            ...body,
+            nativeSparse: named,
+            filters: mergedFilters,
+            // Updating text must not overwrite the tokenizer lock.
+            cjkTokenizerMode: null,
         }, options);
-    }
-    return { oldHash, newHash, text: body.text };
+        if (newHash !== oldHash) {
+            const deleteSelector = hasTenantScope(body)
+                ? { filter: buildFilter(body, resolved, [{ key: 'hash', match: { any: [oldHash] } }]) }
+                : { points: [existing.id ?? oldHash] };
+            await request('POST', collectionPath(resolved, '/points/delete?wait=true'), deleteSelector, options);
+        }
+        return { oldHash, newHash, text: body.text };
+    });
 }
 
 function mapHybridPoints(points, extra = {}) {
@@ -595,32 +877,36 @@ function mapHybridPoints(points, extra = {}) {
 }
 
 async function hybridQuery(collectionId, body, options = {}) {
-    if (!Array.isArray(body.queryVector) || !body.sparseQueryVector) {
-        throw new QdrantRequestError('queryVector and sparseQueryVector are required', 400);
+    const resolved = assertNotInternalCollection(collectionId);
+    if (!body.sparseQueryVector) {
+        throw new QdrantRequestError('sparseQueryVector is required', 400);
     }
+    const { vector, embedMs } = await resolveQueryVector(body);
     const hybridOptions = { ...(body.hybridOptions || {}), ...(body.options || {}) };
-    const filter = buildFilter(body, collectionId);
+    const filter = buildFilter(body, resolved, [], { allowTenantsAny: true });
     const prefetchLimit = hybridOptions.prefetchLimit || (Number(body.topK) || 10) * 4;
-    const dense = { query: body.queryVector, limit: prefetchLimit, filter };
+    const dense = { query: vector, limit: prefetchLimit, filter };
     const sparse = { query: body.sparseQueryVector, using: 'text_sparse', limit: prefetchLimit, filter };
     const started = performance.now();
-    const response = await request('POST', collectionPath(collectionId, '/points/query'), {
+    const response = await request('POST', collectionPath(resolved, '/points/query'), {
         prefetch: [dense, sparse],
         query: { fusion: 'rrf' },
         limit: Number(body.topK) || 10,
         with_payload: true,
     }, options);
     const results = mapHybridPoints(response?.result?.points);
-    return { results, queryMs: performance.now() - started };
+    return { results, embedMs, queryMs: performance.now() - started };
 }
 
 async function hybridQueryWithRerank(collectionId, body, options = {}) {
+    const resolved = assertNotInternalCollection(collectionId);
     if (!supportsFormulaQuery()) {
         throw new QdrantRequestError(`Qdrant ${serverVersion || '(unknown)'} does not support formula queries; requires 1.13+.`, 400);
     }
-    if (!Array.isArray(body.queryVector) || !body.sparseQueryVector || !body.rerankParams) {
-        throw new QdrantRequestError('queryVector, sparseQueryVector and rerankParams are required', 400);
+    if (!body.sparseQueryVector || !body.rerankParams) {
+        throw new QdrantRequestError('sparseQueryVector and rerankParams are required', 400);
     }
+    const { vector, embedMs } = await resolveQueryVector(body);
     const params = body.rerankParams;
     const weights = params.weights || { cosine: 0.4, importance: 0.2, persist: 0.2, recency: 0.2 };
     const chatLength = params.chatLength ?? 0;
@@ -632,8 +918,8 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     const hybridOptions = { ...(body.hybridOptions || {}), ...(body.options || {}) };
     const topK = Number(body.topK) || 16;
     const prefetchLimit = hybridOptions.prefetchLimit || topK * 4;
-    const tenantFilter = buildFilter(body, collectionId);
-    const dense = { query: body.queryVector, limit: prefetchLimit, filter: tenantFilter };
+    const tenantFilter = buildFilter(body, resolved, [], { allowTenantsAny: true });
+    const dense = { query: vector, limit: prefetchLimit, filter: tenantFilter };
     const sparse = { query: body.sparseQueryVector, using: 'text_sparse', limit: prefetchLimit, filter: tenantFilter };
     const outerMust = [...(tenantFilter.must || [])];
     if (typeof minImportance === 'number' && minImportance > 0) {
@@ -643,8 +929,7 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
         outerMust.push({ key: 'source_window_end', range: { lt: visibleThreshold } });
     }
 
-    const started = performance.now();
-    const response = await request('POST', collectionPath(collectionId, '/points/query'), {
+    const queryBody = {
         prefetch: [{
             prefetch: [dense, sparse],
             query: { fusion: 'rrf' },
@@ -667,20 +952,37 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
         },
         limit: topK,
         with_payload: true,
-    }, options);
+    };
+
+    const started = performance.now();
+    let response;
+    try {
+        response = await request('POST', collectionPath(resolved, '/points/query'), queryBody, options);
+    } catch (error) {
+        if (error.message?.includes('should_persist')) {
+            await request('PUT', collectionPath(resolved, '/index'), {
+                field_name: 'should_persist',
+                field_schema: 'bool',
+            }, options);
+            response = await request('POST', collectionPath(resolved, '/points/query'), queryBody, options);
+        } else {
+            throw error;
+        }
+    }
     const results = mapHybridPoints(response?.result?.points, { rerankApplied: true })
         .map(row => ({ ...row, formulaScore: row.score }));
-    return { results, queryMs: performance.now() - started };
+    return { results, embedMs, queryMs: performance.now() - started };
 }
 
 async function getStats(collectionId, body, options = {}) {
+    const resolved = assertNotInternalCollection(collectionId);
     let info = null;
     try {
-        info = await request('GET', collectionPath(collectionId), undefined, options);
+        info = await request('GET', collectionPath(resolved), undefined, options);
     } catch (error) {
         if (error.status !== 404) throw error;
     }
-    const items = await listItems(collectionId, body, options);
+    const items = await listItems(resolved, body, options);
     let totalCharacters = 0;
     const sources = {};
     const messages = new Set();
@@ -740,39 +1042,47 @@ async function uuidFrom(input) {
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-async function ensureVectorlessCollection(collectionId, options = {}) {
+async function ensureVectorlessWithIndexes(collectionId, indexConfigs, options = {}) {
+    let payloadSchema = null;
     try {
-        await request('GET', collectionPath(collectionId), undefined, options);
+        const info = await request('GET', collectionPath(collectionId), undefined, {
+            ...options,
+            extraHeaders: { 'accept-encoding': 'identity' },
+        });
+        payloadSchema = info?.result?.payload_schema ?? {};
     } catch (error) {
-        if (error.status !== 404) throw error;
+        if (!isMissingCollectionError(error)) throw error;
+    }
+    if (payloadSchema === null) {
         try {
             await request('PUT', collectionPath(collectionId), { vectors: {} }, options);
         } catch (createError) {
-            if (createError.status !== 409 && !/already exists/i.test(createError.message)) throw createError;
+            if (!isAlreadyExistsError(createError)) throw createError;
+        }
+        payloadSchema = {};
+    }
+    for (const { field, schema } of indexConfigs) {
+        if (isIndexAsConfigured(payloadSchema[field], schema)) continue;
+        try {
+            await request('PUT', collectionPath(collectionId, '/index?wait=true'), {
+                field_name: field,
+                field_schema: schema,
+            }, options);
+        } catch (error) {
+            if (!isAlreadyExistsError(error)) throw error;
         }
     }
 }
 
 async function ensureChangeLog(options = {}) {
-    if (changesCollectionReady) return;
-    await ensureVectorlessCollection(CHANGES_COLLECTION, options);
-    const indexes = [
-        [RECORD_COLLECTION_FIELD, 'keyword'],
-        [RECORD_KIND_FIELD, 'keyword'],
-        [CHANGE_NUMBER_FIELD, 'integer'],
-        ...TENANT_FIELDS.map(field => [field, { type: 'keyword', is_tenant: true }]),
-    ];
-    for (const [field, fieldSchema] of indexes) {
-        try {
-            await request('PUT', collectionPath(CHANGES_COLLECTION, '/index?wait=true'), {
-                field_name: field,
-                field_schema: fieldSchema,
-            }, options);
-        } catch (error) {
-            if (error.status !== 409 && !/already exists/i.test(error.message)) throw error;
-        }
-    }
-    changesCollectionReady = true;
+    if (readyChangeLogs.has(baseUrl)) return;
+    await ensureVectorlessWithIndexes(CHANGES_COLLECTION, [
+        { field: RECORD_COLLECTION_FIELD, schema: 'keyword' },
+        { field: RECORD_KIND_FIELD, schema: 'keyword' },
+        { field: CHANGE_NUMBER_FIELD, schema: 'integer' },
+        ...TENANT_FIELDS.map(field => ({ field, schema: { type: 'keyword', is_tenant: true } })),
+    ], options);
+    readyChangeLogs.add(baseUrl);
 }
 
 async function scrollAll(collectionId, filter, withPayload = true, options = {}) {
@@ -820,25 +1130,26 @@ async function highestNumber(collectionId, filter, options = {}) {
 
 async function prepareChanges(collectionId, options = {}) {
     await ensureChangeLog(options);
-    if (changeCounters.has(collectionId)) return;
-    // order_by on change_number needs a range index, also on collections made
-    // before this route existed. A missing collection has nothing to index.
-    try {
-        await createPayloadIndexes(collectionId, options);
-    } catch (error) {
-        if (error.status !== 404) throw error;
+    const key = `${baseUrl}\u0000${collectionId}`;
+    if (!checkedChangeCollections.has(key)) {
+        if (await createPayloadIndexes(collectionId, options)) {
+            checkedChangeCollections.add(key);
+        }
     }
-    const [inPoints, inRecords] = await Promise.all([
-        highestNumber(collectionId, undefined, options),
-        highestNumber(CHANGES_COLLECTION, { must: [recordsOf(collectionId)] }, options),
-    ]);
-    changeCounters.set(collectionId, Math.max(inPoints, inRecords));
 }
 
 async function takeNumbers(collectionId, count, options = {}) {
-    await prepareChanges(collectionId, options);
-    const last = changeCounters.get(collectionId) ?? 0;
-    changeCounters.set(collectionId, last + count);
+    const key = `${baseUrl}\u0000${collectionId}`;
+    if (!changeCounters.has(key)) {
+        await prepareChanges(collectionId, options);
+        const [inPoints, inRecords] = await Promise.all([
+            highestNumber(collectionId, undefined, options),
+            highestNumber(CHANGES_COLLECTION, { must: [recordsOf(collectionId)] }, options),
+        ]);
+        changeCounters.set(key, Math.max(inPoints, inRecords));
+    }
+    const last = changeCounters.get(key) ?? 0;
+    changeCounters.set(key, last + count);
     return Array.from({ length: count }, (_, position) => last + position + 1);
 }
 
@@ -859,7 +1170,7 @@ async function writeRecords(records, options = {}) {
 
 async function pointsDeleted(collectionId, hashes, body, options = {}) {
     const include = ['hash', 'event_id', ...TENANT_FIELDS];
-    if (hasTenantFilters(body)) {
+    if (hasTenantScope(body)) {
         return scrollAll(collectionId, buildFilter(body, collectionId, [{ key: 'hash', match: { any: hashes } }]), { include }, options);
     }
     try {
@@ -868,7 +1179,7 @@ async function pointsDeleted(collectionId, hashes, body, options = {}) {
             with_payload: { include },
             with_vector: false,
         }, options);
-        return response?.result ?? [];
+        return Array.isArray(response?.result) ? response.result : [];
     } catch (error) {
         if (error.status === 404) return [];
         throw error;
@@ -890,9 +1201,7 @@ function recordsFilter(collectionId, filters, after = null) {
 }
 
 async function readChanges(collectionId, filters = {}, { after = null, limit = DEFAULT_CHANGES_PER_READ } = {}, options = {}) {
-    if (collectionId === CHANGES_COLLECTION || collectionId === LORE_KEYS_COLLECTION) {
-        throw new QdrantRequestError(`${collectionId} is an internal collection; changes are not read from it`, 400);
-    }
+    const resolved = assertNotInternalCollection(collectionId);
     if (after !== null && !(Number.isSafeInteger(after) && after >= 0)) {
         throw new QdrantRequestError('after must be a whole number of 0 or more, or left out for a full read', 400);
     }
@@ -906,11 +1215,11 @@ async function readChanges(collectionId, filters = {}, { after = null, limit = D
             reason: `Change numbers need Qdrant 1.8 or newer, and this Qdrant's version is ${serverVersion || 'unknown'}.`,
         };
     }
-    await prepareChanges(collectionId, options);
-    const scope = buildFilter({ filters }, collectionId);
+    await prepareChanges(resolved, options);
+    const scope = buildFilter({ filters }, resolved);
     if (after === null) {
-        const points = await scrollAll(collectionId, scope, true, options);
-        const inRecords = await highestNumber(CHANGES_COLLECTION, recordsFilter(collectionId, filters), options);
+        const points = await scrollAll(resolved, scope, true, options);
+        const inRecords = await highestNumber(CHANGES_COLLECTION, recordsFilter(resolved, filters), options);
         return {
             supported: true,
             points: points.map(point => ({
@@ -926,8 +1235,8 @@ async function readChanges(collectionId, filters = {}, { after = null, limit = D
     }
     const numberMust = { key: CHANGE_NUMBER_FIELD, range: { gt: after } };
     const [points, records] = await Promise.all([
-        byNumber(collectionId, { ...scope, must: [...(scope.must ?? []), numberMust] }, 'asc', limit + 1, true, options),
-        byNumber(CHANGES_COLLECTION, recordsFilter(collectionId, filters, after), 'asc', limit + 1, true, options),
+        byNumber(resolved, { ...scope, must: [...(scope.must ?? []), numberMust] }, 'asc', limit + 1, true, options),
+        byNumber(CHANGES_COLLECTION, recordsFilter(resolved, filters, after), 'asc', limit + 1, true, options),
     ]);
     const changes = [
         ...points.map(point => ({ number: numberOf(point), point })),
@@ -958,9 +1267,8 @@ async function readChanges(collectionId, filters = {}, { after = null, limit = D
 
 async function recordEmptied(collectionId, body, options = {}) {
     if (!changeNumbersEnabled(collectionId)) return;
-    const filters = body?.filters && typeof body.filters === 'object' ? body.filters : body?.filter;
-    const tenant = tenantFieldsOf(filters);
-    if (hasTenantFilters(body) && !Object.keys(tenant).length) return;
+    const tenant = extractTenantFromBody(body);
+    if (hasAnyFilter(body) && !Object.keys(tenant).length) return;
     try {
         await request('GET', collectionPath(collectionId), undefined, options);
     } catch (error) {
@@ -976,6 +1284,142 @@ async function recordEmptied(collectionId, body, options = {}) {
     }], options);
 }
 
+async function purgeCollection(collectionId, body, options = {}) {
+    const resolved = assertNotInternalCollection(collectionId);
+    const filteredPurge = hasAnyFilter(body);
+    if (filteredPurge) {
+        let exists = true;
+        try {
+            await request('GET', collectionPath(resolved), undefined, options);
+        } catch (error) {
+            if (isMissingCollectionError(error)) exists = false;
+            else throw error;
+        }
+        if (!exists) return;
+        if (!hasTenantScope(body)) {
+            const filterKeys = Object.keys(body.filters || body.filter || {});
+            throw new QdrantRequestError(
+                `A purge of ${resolved} by filter needs a tenant (${TENANT_FIELD}, type or sourceId), and these filters name none: ${JSON.stringify(filterKeys)}. Nothing was deleted.`,
+                400,
+            );
+        }
+        await recordEmptied(resolved, body, options);
+        await request('POST', collectionPath(resolved, '/points/delete?wait=true'), {
+            filter: buildFilter(body, resolved),
+        }, options);
+        return;
+    }
+
+    await recordEmptied(resolved, body, options);
+    try {
+        await request('DELETE', collectionPath(resolved), undefined, options);
+    } catch (error) {
+        if (error.status !== 404) throw error;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Discovery: listTenants, countPoints, samplePayload, describeCollections
+// ---------------------------------------------------------------------------
+
+function modelFields(model, chunkCount) {
+    return model ? { model, models: [{ name: model, path: model, chunkCount }] } : {};
+}
+
+async function listTenants(collectionId, options = {}) {
+    const resolved = parseCollectionName(collectionId);
+    await ensureTenantIndex(resolved, options);
+    const response = await request('POST', collectionPath(resolved, '/facet'), {
+        key: TENANT_FIELD,
+        limit: TENANT_FACET_LIMIT,
+        exact: true,
+    }, options);
+    const hits = response?.result?.hits ?? [];
+    if (hits.length >= TENANT_FACET_LIMIT) {
+        throw new QdrantRequestError(
+            `${resolved} has at least ${TENANT_FACET_LIMIT} tenants, more than one discovery lists`,
+            500,
+        );
+    }
+    return hits.filter(hit => (hit.count ?? 0) > 0).map(hit => ({ tenant: String(hit.value), count: hit.count }));
+}
+
+async function countPoints(collectionId, filters = {}, options = {}) {
+    const resolved = parseCollectionName(collectionId);
+    const response = await request('POST', collectionPath(resolved, '/points/count'), {
+        filter: buildFilter({ filters }, resolved),
+        exact: true,
+    }, options);
+    return response?.result?.count ?? 0;
+}
+
+async function samplePayload(collectionId, filters = {}, fields = [], options = {}) {
+    const resolved = parseCollectionName(collectionId);
+    const response = await request('POST', collectionPath(resolved, '/points/scroll'), {
+        filter: buildFilter({ filters }, resolved),
+        limit: 1,
+        with_payload: { include: fields },
+        with_vector: false,
+    }, options);
+    return response?.result?.points?.[0]?.payload ?? null;
+}
+
+async function sampleEmbedding(collectionId, filters = {}, options = {}) {
+    const payload = await samplePayload(collectionId, filters, ['embeddingSource', 'embeddingModel'], options);
+    return { source: payload?.embeddingSource || 'unknown', model: payload?.embeddingModel || '' };
+}
+
+async function describeCollections() {
+    const collections = [];
+    let tenantsListed = true;
+    for (const name of await getCollections()) {
+        if (name === MULTITENANCY_COLLECTION) {
+            try {
+                for (const { tenant, count } of await listTenants(name)) {
+                    const { source, model } = await sampleEmbedding(name, { [TENANT_FIELD]: tenant });
+                    collections.push({
+                        id: tenant,
+                        source,
+                        chunkCount: count,
+                        sharedCollection: name,
+                        ...modelFields(model, count),
+                    });
+                }
+                continue;
+            } catch {
+                tenantsListed = false;
+            }
+        }
+        const parts = name.split(':');
+        const { source, model } = parts.length === 2 ? { source: parts[0], model: '' }
+            : parts.length === 3 ? { source: parts[1], model: '' }
+                : await sampleEmbedding(name);
+        const chunkCount = await countPoints(name);
+        collections.push({ id: name, source, chunkCount, ...modelFields(model, chunkCount) });
+    }
+    return { collections, tenantsListed };
+}
+
+/**
+ * Scans Qdrant collections for `/collections`, returning `{ collections, qdrantScanned, qdrantTenantsScanned }`.
+ */
+export async function scanBuiltinQdrantCollections() {
+    if (!baseUrl) {
+        return { collections: [], qdrantScanned: false, qdrantTenantsScanned: false };
+    }
+    try {
+        await request('GET', '/collections', undefined, { retries: 0 });
+    } catch {
+        return { collections: [], qdrantScanned: false, qdrantTenantsScanned: false };
+    }
+    const { collections, tenantsListed } = await describeCollections();
+    return {
+        collections: collections.map(collection => ({ ...collection, backend: 'qdrant', modelCount: 1 })),
+        qdrantScanned: true,
+        qdrantTenantsScanned: tenantsListed,
+    };
+}
+
 // ---------------------------------------------------------------------------
 // LoreBase keys and books: vectorless Qdrant collection, one point per entry
 // ---------------------------------------------------------------------------
@@ -988,21 +1432,10 @@ function assertLoreName(value, what) {
 
 async function ensureLoreKeysCollection(options = {}) {
     if (loreKeysCollectionReady) return;
-    await ensureVectorlessCollection(LORE_KEYS_COLLECTION, options);
-    const indexes = [
-        ['user', { type: 'keyword', is_tenant: true }],
-        ['book', 'keyword'],
-    ];
-    for (const [field, fieldSchema] of indexes) {
-        try {
-            await request('PUT', collectionPath(LORE_KEYS_COLLECTION, '/index?wait=true'), {
-                field_name: field,
-                field_schema: fieldSchema,
-            }, options);
-        } catch (error) {
-            if (error.status !== 409 && !/already exists/i.test(error.message)) throw error;
-        }
-    }
+    await ensureVectorlessWithIndexes(LORE_KEYS_COLLECTION, [
+        { field: 'user', schema: { type: 'keyword', is_tenant: true } },
+        { field: 'book', schema: 'keyword' },
+    ], options);
     loreKeysCollectionReady = true;
 }
 
@@ -1106,7 +1539,7 @@ async function facetValues(collectionId, key, filter, options = {}) {
         const response = await request('POST', collectionPath(collectionId, '/facet'), {
             key,
             ...(filter ? { filter } : {}),
-            limit: 10000,
+            limit: TENANT_FACET_LIMIT,
             exact: true,
         }, options);
         return response?.result?.hits ?? [];
@@ -1120,9 +1553,14 @@ async function keyCountsByBook(user, options = {}) {
     await ensureLoreKeysCollection(options);
     const hits = await facetValues(LORE_KEYS_COLLECTION, 'book', { must: [{ key: 'user', match: { value: user } }] }, options);
     if (hits) {
+        if (hits.length >= TENANT_FACET_LIMIT) {
+            throw new QdrantRequestError(
+                `The user has LoreBase keys in at least ${TENANT_FACET_LIMIT} books, more than one count lists.`,
+                500,
+            );
+        }
         return hits.filter(hit => (hit.count ?? 0) > 0).map(hit => ({ book: String(hit.value), entryCount: hit.count }));
     }
-    // A Qdrant without facet still answers with a scroll over the user's keys.
     const points = await scrollAll(LORE_KEYS_COLLECTION, { must: [{ key: 'user', match: { value: user } }] }, { include: ['book'] }, options);
     const counts = new Map();
     for (const point of points) {
@@ -1138,26 +1576,21 @@ function loreBaseAccountSegment(handle) {
 
 async function bookTenantsIn(collectionId, prefix, existing, options = {}) {
     if (!existing.has(collectionId)) return [];
-    const hits = await facetValues(collectionId, 'content_type', undefined, options) ?? [];
-    const tenants = hits
-        .filter(hit => (hit.count ?? 0) > 0)
-        .map(hit => String(hit.value))
-        .filter(tenant => tenant.startsWith(prefix));
+    const tenants = (await listTenants(collectionId, options))
+        .filter(({ tenant }) => tenant.startsWith(prefix));
     const described = [];
-    for (const tenant of tenants) {
-        const filter = buildFilter({ filter: { must: [{ key: 'content_type', match: { value: tenant } }] } }, collectionId);
-        const response = await request('POST', collectionPath(collectionId, '/points/scroll'), {
-            filter,
-            limit: 1,
-            with_payload: { include: ['lorebookName', 'embeddingSource', 'embeddingModel'] },
-            with_vector: false,
-        }, options);
-        const sample = response?.result?.points?.[0]?.payload ?? {};
+    for (const { tenant, count } of tenants) {
+        const sample = await samplePayload(
+            collectionId,
+            { [TENANT_FIELD]: tenant },
+            ['lorebookName', 'embeddingSource', 'embeddingModel'],
+            options,
+        ) ?? {};
         described.push({
             collection: collectionId,
             tenant,
             book: typeof sample.lorebookName === 'string' ? sample.lorebookName : null,
-            pointCount: hits.find(hit => String(hit.value) === tenant)?.count ?? 0,
+            pointCount: count,
             embeddingSource: sample.embeddingSource || 'unknown',
             embeddingModel: sample.embeddingModel || '',
         });
@@ -1180,31 +1613,25 @@ async function listLoreBooks(user, options = {}) {
     return { keys, vectors };
 }
 
-function loreUserFrom(body) {
-    return body?.user || globalThis.SillyTavern?.getContext?.()?.name1 || '';
-}
-
-/** Return Qdrant collections for the built-in /collections aggregation. */
-export async function getBuiltinQdrantCollections() {
-    const names = await getCollections();
-    const collections = [];
-    for (const id of names.filter(name => name !== CHANGES_COLLECTION && name !== LORE_KEYS_COLLECTION)) {
-        const items = await listItems(id, {});
-        collections.push({
-            id,
-            source: items[0]?.metadata?.embeddingSource || 'unknown',
-            backend: 'qdrant',
-            chunkCount: items.length,
-            modelCount: new Set(items.map(item => item.metadata?.embeddingModel).filter(Boolean)).size,
-        });
+async function loreUserFrom(body) {
+    if (body?.user) return body.user;
+    try {
+        const { getCurrentUserHandle } = await import('../../sillytavern/user.js');
+        const handle = getCurrentUserHandle?.();
+        if (handle) return handle;
+    } catch {
+        // Test environments without host user.js fall through to SillyTavern global context.
     }
-    return collections;
+    return globalThis.SillyTavern?.getContext?.()?.currentUser?.handle
+        || globalThis.SillyTavern?.getContext?.()?.name1
+        || '';
 }
 
 async function keyStatus() {
     const { secret_state } = await import('../../../../../../secrets.js');
     const state = secret_state?.api_key_qdrant;
-    return success({ set: Array.isArray(state) && state.length > 0, masked: '' });
+    const isSet = Array.isArray(state) ? state.length > 0 : Boolean(state);
+    return success({ set: isSet, masked: isSet ? KEY_SAVED_MARK : '' });
 }
 
 function parseBody(init) {
@@ -1220,7 +1647,7 @@ async function execute(callback) {
     try {
         return await callback();
     } catch (error) {
-        const status = error.status === 400 || error.status === 403 || error.status === 404 || error.status === 501
+        const status = error.status === 400 || error.status === 403 || error.status === 404 || error.status === 501 || error.status === 502
             ? error.status
             : 500;
         return failure(status, error.message);
@@ -1286,8 +1713,9 @@ export async function handleBuiltinQdrant(path, init = {}) {
         }
         if (path === `${PLUGIN_PREFIX}/qdrant/key-status`) return keyStatus();
 
-        const collectionId = isChunkRead ? query.collectionId : body.collectionId;
-        if (!lorebaseRoutes.has(route) && !collectionId) return failure(400, 'collectionId is required');
+        const rawCollectionId = isChunkRead ? query.collectionId : body.collectionId;
+        if (!lorebaseRoutes.has(route) && !rawCollectionId) return failure(400, 'collectionId is required');
+        const collectionId = lorebaseRoutes.has(route) ? rawCollectionId : assertNotInternalCollection(rawCollectionId);
 
         if (chunkMatch) {
             const hash = chunkMatch[1];
@@ -1311,69 +1739,70 @@ export async function handleBuiltinQdrant(path, init = {}) {
         switch (route) {
             case '/chunks/insert':
                 await insertVectors(collectionId, body.items, body, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId, inserted: body.items.length });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, inserted: body.items.length });
             case '/chunks/list': {
                 const all = await listItems(collectionId, body, { signal: init.signal });
                 const offset = Math.max(0, Number(body.offset) || 0);
                 const limit = Math.max(0, Number(body.limit) || 0);
                 const items = limit > 0 ? all.slice(offset, offset + limit) : all.slice(offset);
-                return success({ backend: 'qdrant', collectionId, items, total: all.length, offset, limit, hasMore: limit > 0 && offset + limit < all.length });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, items, total: all.length, offset, limit, hasMore: limit > 0 && offset + limit < all.length });
             }
             case '/chunks/query': {
-                const { results, queryMs } = await queryCollection(collectionId, body, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId, count: results.length, results, timings: { embedMs: null, queryMs } });
+                const { results, embedMs, queryMs } = await queryCollection(collectionId, body, { signal: init.signal });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, results, timings: { embedMs, queryMs } });
             }
             case '/chunks/delete':
                 await deleteVectors(collectionId, body.hashes, body, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId, deleted: body.hashes.length });
-            case '/chunks/purge':
-                await recordEmptied(collectionId, body, { signal: init.signal });
-                if (hasTenantFilters(body)) {
-                    await request('POST', collectionPath(collectionId, '/points/delete?wait=true'), {
-                        filter: buildFilter(body, collectionId),
-                    }, { signal: init.signal });
-                } else {
-                    try {
-                        await request('DELETE', collectionPath(collectionId), undefined, { signal: init.signal });
-                    } catch (error) {
-                        if (error.status !== 404) throw error;
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, deleted: body.hashes.length });
+            case '/chunks/purge': {
+                const writeKey = qdrantWriteKey(collectionId);
+                if (hasAnyFilter(body)) {
+                    if (hasTenantScope(body)) {
+                        writeOrder.overtake(writeKey, { tenant: extractTenantFromBody(body) });
                     }
+                } else {
+                    writeOrder.overtake(writeKey);
                 }
-                return success({ backend: 'qdrant', collectionId, message: `Collection ${collectionId} purged` });
+                await writeOrder.queueWrite(writeKey, () => purgeCollection(collectionId, body, { signal: init.signal }));
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, message: `Collection ${rawCollectionId} purged` });
+            }
             case '/chunks/stats':
-                return success({ backend: 'qdrant', collectionId, stats: await getStats(collectionId, body, { signal: init.signal }) });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, stats: await getStats(collectionId, body, { signal: init.signal }) });
             case '/chunks/collection-metadata':
                 return success({ payload: await getCollectionMetadata(collectionId, { signal: init.signal }), supported: true });
             case '/chunks/ensure-eventbase-indexes':
                 await createPayloadIndexes(collectionId, { signal: init.signal });
-                return success({ ensured: true, collectionId });
+                return success({ ensured: true, collectionId: rawCollectionId });
             case '/chunks/hybrid-query': {
-                const { results, queryMs } = await hybridQuery(collectionId, body, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId, count: results.length, results, timings: { embedMs: null, queryMs } });
+                const { results, embedMs, queryMs } = await hybridQuery(collectionId, body, { signal: init.signal });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, results, timings: { embedMs, queryMs } });
             }
             case '/chunks/hybrid-query-rerank': {
-                const { results, queryMs } = await hybridQueryWithRerank(collectionId, body, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId, count: results.length, rerankApplied: true, results, timings: { embedMs: null, queryMs } });
+                const { results, embedMs, queryMs } = await hybridQueryWithRerank(collectionId, body, { signal: init.signal });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, rerankApplied: true, results, timings: { embedMs, queryMs } });
             }
             case '/chunks/changes': {
-                const changes = await readChanges(collectionId, body.filters ?? {}, {
-                    after: body.after ?? null,
-                    limit: body.limit ?? DEFAULT_CHANGES_PER_READ,
-                }, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId, ...changes });
+                const changes = await writeOrder.queueWrite(
+                    qdrantWriteKey(collectionId),
+                    () => readChanges(collectionId, body.filters ?? {}, {
+                        after: body.after ?? null,
+                        limit: body.limit ?? DEFAULT_CHANGES_PER_READ,
+                    }, { signal: init.signal }),
+                );
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, ...changes });
             }
             case '/lorebase/books':
-                return success(await listLoreBooks(loreUserFrom(body), { signal: init.signal }));
+                return success(await listLoreBooks(await loreUserFrom(body), { signal: init.signal }));
             case '/lorebase/keys/read': {
-                const { books, titles } = await readLoreKeys(loreUserFrom(body), body.books, { signal: init.signal });
+                const { books, titles } = await readLoreKeys(await loreUserFrom(body), body.books, { signal: init.signal });
                 return success({ books, titles });
             }
             case '/lorebase/keys/write': {
-                const written = await writeLoreKeys(loreUserFrom(body), body.book, body.entries, { signal: init.signal });
+                const written = await writeLoreKeys(await loreUserFrom(body), body.book, body.entries, { signal: init.signal });
                 return success({ written });
             }
             case '/lorebase/keys/delete': {
-                const deleted = await deleteLoreKeys(loreUserFrom(body), body.books, body.uids, { signal: init.signal });
+                const deleted = await deleteLoreKeys(await loreUserFrom(body), body.books, body.uids, { signal: init.signal });
                 return success({ deleted });
             }
             default:
