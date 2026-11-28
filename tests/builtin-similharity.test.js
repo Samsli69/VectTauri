@@ -770,10 +770,24 @@ describe('builtin shim alpha routes', () => {
         }
     });
 
-    it('refuses LoreBase decisions clearly instead of touching a provider key', async () => {
-        const response = await post(`${H}/lorebase/decisions`, { state: {}, questions: [] });
-        expect(response.status).toBe(501);
-        expect((await response.json()).error).toMatch(/credential bridge.*not available in builtin mode/);
+    it('validates LoreBase decisions requests and returns 501 when OpenRouter has no key', async () => {
+        const bad = await post(`${H}/lorebase/decisions`, { state: {}, questions: [] });
+        expect(bad.status).toBe(400);
+
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({}) }));
+        try {
+            const noKey = await post(`${H}/lorebase/decisions`, {
+                source: 'openrouter',
+                model: 'typesafe/jev-1.14',
+                state: 'Scene text',
+                questions: { e1: { type: 'noul', instructions: 'Need lighthouse?' } },
+            });
+            expect(noKey.status).toBe(501);
+            expect((await noKey.json()).error).toMatch(/OpenRouter key/i);
+        } finally {
+            globalThis.fetch = realFetch;
+        }
     });
 
     it('serves sources and Vectra initialization locally', async () => {

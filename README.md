@@ -188,8 +188,8 @@ Elles restent visibles dans le Database Browser et ne sont **pas supprimées aut
 ## Limites actuelles
 
 - **Qdrant Cloud** n’est pas activé : le WebView ne lit pas la clé enregistrée dans TauriTavern. Aucune clé n’est extraite du gestionnaire de secrets.
-- **LoreBase Fast and Cheap [Jev]** répond `501` : le protocole `/systemone` exigerait un pont côté hôte. Le mode **High Accuracy** fonctionne.
-- Certaines routes qui demandent un embedding côté serveur (`/get-embedding`, `/batch-embeddings`) répondent `501` pour les sources qui exigent ce pont.
+- **LoreBase Fast and Cheap [Jev]** fonctionne dans VectTauri sur un profil OpenRouter ou Custom lorsque la clé a été collée dans une boîte de clé VectTauri (copie conservée localement dans le store d’extension TauriTavern) ou exposée par l’hôte. Les clés enregistrées avant cette mise à jour doivent être recollées une fois dans la boîte de clé VectTauri (l’hôte ne renvoie que la version masquée).
+- **Embeddings OpenRouter / OpenAI-compatible (Custom, vLLM, ex. NanoGPT) avec Qdrant** fonctionnent de la même façon après avoir collé la clé une fois dans la boîte correspondante (**Core → Embedding**, boîte OpenRouter ou vLLM). Seul `transformers` (et les clés OpenRouter absentes) répond encore `501` sur `/get-embedding` et `/batch-embeddings`.
 - Aucun module Rust n’est fourni dans cette extension.
 - Les tests GUI-DNA nécessitant un checkout `mvu-helper` sont ignorés quand ce dépôt voisin est absent.
 

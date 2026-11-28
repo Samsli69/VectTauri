@@ -1,22 +1,24 @@
 /**
  * WebView embedding helpers for the built-in Similharity shim.
  *
- * Handles OpenAI-compatible (`/embeddings`), llama.cpp/KoboldCPP/vLLM
+ * Handles OpenAI-compatible (`/embeddings`), OpenRouter, llama.cpp/KoboldCPP/vLLM
  * (`/v1/embeddings` vs trailing `/embeddings`), and Ollama (`/api/embeddings`)
  * requests directly from the WebView, respecting `body.apiUrl` and `body.model`
  * while falling back to `extension_settings.vecttauri` for Custom / Electron Hub
- * credentials when available.
+ * credentials and the built-in credential store for OpenRouter.
  */
 
 import { extension_settings } from '../../../../../../extensions.js';
 import { createOpenAiCompatibleEmbeddings } from '../../../core/embeddings-openai.js';
 import { readResponseBody } from '../../shared/server-error-text.js';
+import { KEY_SLOTS, resolveBuiltinKey } from './builtin-credentials.js';
 import { assertSendableHeaders, sanitizeEmbeddingError, serverFailureText } from './builtin-safety.js';
 
 export const CLIENT_SIDE_SOURCES = ['electronhub', 'custom'];
 const OPENAI_STYLE_SOURCES = new Set(['llamacpp', 'koboldcpp', 'vllm']);
-const WEBVIEW_SOURCES = new Set([...CLIENT_SIDE_SOURCES, ...OPENAI_STYLE_SOURCES, 'ollama']);
+const WEBVIEW_SOURCES = new Set([...CLIENT_SIDE_SOURCES, ...OPENAI_STYLE_SOURCES, 'ollama', 'openrouter']);
 const OPENAI_BATCH_LIMIT = 32;
+const OPENROUTER_EMBEDDINGS_URL = 'https://openrouter.ai/api/v1/embeddings';
 
 const SOURCE_LABELS = {
     llamacpp: 'llama.cpp',
@@ -25,6 +27,7 @@ const SOURCE_LABELS = {
     custom: 'Custom',
     electronhub: 'Electron Hub',
     ollama: 'Ollama',
+    openrouter: 'OpenRouter',
 };
 
 /**
@@ -70,13 +73,14 @@ function assertValidUrl(endpoint, rawUrl, label) {
     }
 }
 
-async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix) {
-    const headers = { 'Content-Type': 'application/json' };
+async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix, extraHeaders = {}) {
+    const headers = { 'Content-Type': 'application/json', ...extraHeaders };
     assertSendableHeaders(headers, headerLabel);
     const response = await fetch(endpoint, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
+        redirect: 'error',
     });
     const raw = await readResponseBody(response);
     if (!response.ok) {
@@ -90,7 +94,7 @@ async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix) {
     }
 }
 
-async function fetchOpenAiBatch(endpoint, texts, model, label) {
+async function fetchOpenAiBatch(endpoint, texts, model, label, extraHeaders = {}) {
     const embeddings = [];
     for (let start = 0; start < texts.length; start += OPENAI_BATCH_LIMIT) {
         const input = texts.slice(start, start + OPENAI_BATCH_LIMIT);
@@ -99,6 +103,7 @@ async function fetchOpenAiBatch(endpoint, texts, model, label) {
             model ? { input, model } : { input },
             `${label} embedding`,
             `${label} embedding: `,
+            extraHeaders,
         );
         if (!Array.isArray(data?.data)) {
             throw Object.assign(new Error(`${label} embedding: the server's reply holds no data array.`), { status: 502 });
@@ -113,6 +118,15 @@ async function fetchOpenAiBatch(endpoint, texts, model, label) {
         embeddings.push(...sorted);
     }
     return embeddings;
+}
+
+async function fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, extraHeaders = {}) {
+    const headers = { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...extraHeaders };
+    try {
+        return await fetchOpenAiBatch(endpoint, texts, model, label, headers);
+    } catch (error) {
+        throw sanitizeEmbeddingError(error);
+    }
 }
 
 async function fetchOllamaBatch(endpoint, texts, model, keep) {
@@ -160,10 +174,11 @@ export async function embedTextsInWebView(texts, body = {}) {
         const modelField = source === 'electronhub' ? 'embedding_electronhub_model' : 'embedding_custom_model';
         const hasStoredKey = Boolean(String(baseSettings[keyField] || '').trim());
 
-        // Keyless Custom endpoint when body.apiUrl is passed (e.g. local OpenAI-compatible server on a profile).
+        // Custom endpoint with body.apiUrl (e.g. local or OpenAI-compatible server on a profile such as NanoGPT).
         if (!hasStoredKey && source === 'custom' && rawApiUrl) {
             const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(rawApiUrl, source), rawApiUrl, label);
-            return fetchOpenAiBatch(endpoint, texts, model, label);
+            const key = await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: body?.secret_id });
+            return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key);
         }
 
         const effectiveSettings = {
@@ -190,7 +205,33 @@ export async function embedTextsInWebView(texts, body = {}) {
             throw Object.assign(new Error(`${label} embedding: the request names no server URL.`), { status: 400 });
         }
         const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(apiUrl, source), apiUrl, label);
-        return fetchOpenAiBatch(endpoint, texts, model, label);
+        const key = source === 'vllm'
+            ? (await resolveBuiltinKey(KEY_SLOTS.vllm, { secretId: body?.secret_id }))
+                || (await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: body?.secret_id }))
+            : '';
+        return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key);
+    }
+
+    if (source === 'openrouter') {
+        const effectiveModel = model || String(extension_settings?.vecttauri?.embedding_openrouter_model || '').trim();
+        if (!effectiveModel) {
+            throw Object.assign(new Error('OpenRouter embedding: no model is set.'), { status: 400 });
+        }
+        const key = await resolveBuiltinKey(KEY_SLOTS.openrouter, { secretId: body?.secret_id });
+        if (!key) {
+            throw Object.assign(
+                new Error('OpenRouter embedding in TauriTavern needs your key in VectTauri: paste it again in the OpenRouter key box (Core → Embedding).'),
+                { status: 501 },
+            );
+        }
+        return fetchAuthorizedOpenAiBatch(
+            OPENROUTER_EMBEDDINGS_URL,
+            texts,
+            effectiveModel,
+            'OpenRouter',
+            key,
+            { 'X-Title': 'VectTauri' },
+        );
     }
 
     // Ollama

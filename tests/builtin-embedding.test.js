@@ -1,0 +1,216 @@
+/**
+ * Unit tests for WebView OpenRouter embeddings in builtin-embedding.js.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../../../extensions.js', () => ({
+    extension_settings: { vecttauri: {} },
+}));
+vi.mock('\0sillytavern-host:/script.js', () => ({
+    getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+}));
+vi.mock('\0sillytavern-host:/scripts/extensions.js', () => ({
+    extension_settings: { vecttauri: {} },
+}));
+vi.mock('\0sillytavern-host:/extensions.js', () => ({
+    extension_settings: { vecttauri: {} },
+}));
+
+import { extension_settings } from '../../../../extensions.js';
+import {
+    CLIENT_SIDE_SOURCES,
+    canEmbedInWebView,
+    embedTextsInWebView,
+} from '../src/features/vector-backend/builtin-embedding.js';
+import { KEY_SLOTS, rememberBuiltinKey } from '../src/features/vector-backend/builtin-credentials.js';
+import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
+
+describe('builtin-embedding (OpenRouter)', () => {
+    const realFetch = globalThis.fetch;
+
+    beforeEach(() => {
+        resetBuiltinStoreProbe();
+        extension_settings.vecttauri = {};
+        vi.unstubAllGlobals();
+    });
+
+    afterEach(() => {
+        globalThis.fetch = realFetch;
+        vi.unstubAllGlobals();
+    });
+
+    it('includes openrouter in WEBVIEW_SOURCES but not CLIENT_SIDE_SOURCES', () => {
+        expect(canEmbedInWebView('openrouter')).toBe(true);
+        expect(CLIENT_SIDE_SOURCES).not.toContain('openrouter');
+    });
+
+    it('throws 501 when no OpenRouter key is available in local store or host', async () => {
+        globalThis.fetch = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({}) }));
+        await expect(embedTextsInWebView(['hello'], {
+            source: 'openrouter',
+            model: 'openai/text-embedding-3-large',
+        })).rejects.toMatchObject({ status: 501 });
+    });
+
+    it('throws 400 when no OpenRouter model is configured', async () => {
+        await expect(embedTextsInWebView(['hello'], { source: 'openrouter' }))
+            .rejects.toMatchObject({ status: 400 });
+    });
+
+    it('embeds batches of 32 with Authorization Bearer key, sorts by index, and enforces redirect: error', async () => {
+        const memory = new Map();
+        vi.stubGlobal('window', {
+            __TAURI_RUNNING__: true,
+            __TAURITAVERN__: {
+                api: {
+                    extension: {
+                        store: {
+                            setJson: vi.fn(async ({ namespace, key, value }) => { memory.set(`${namespace}:${key}`, value); }),
+                            tryGetJson: vi.fn(async ({ namespace, key }) => (
+                                memory.has(`${namespace}:${key}`)
+                                    ? { found: true, value: memory.get(`${namespace}:${key}`) }
+                                    : { found: false }
+                            )),
+                            getJson: vi.fn(),
+                            deleteJson: vi.fn(),
+                        },
+                    },
+                },
+            },
+        });
+        await rememberBuiltinKey(KEY_SLOTS.openrouter, 'sk-or-embed-123');
+        extension_settings.vecttauri.embedding_openrouter_model = 'openai/text-embedding-3-small';
+
+        const calls = [];
+        globalThis.fetch = vi.fn(async (url, init) => {
+            const payload = JSON.parse(init.body);
+            calls.push({ url: String(url), init, payload });
+            const data = payload.input
+                .map((_, index) => ({ index, embedding: [index + 1, calls.length] }))
+                .reverse();
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ data }),
+            };
+        });
+
+        const texts = Array.from({ length: 35 }, (_, i) => `text-${i}`);
+        const vectors = await embedTextsInWebView(texts, { source: 'openrouter' });
+
+        expect(calls).toHaveLength(2);
+        expect(calls[0].url).toBe('https://openrouter.ai/api/v1/embeddings');
+        expect(calls[0].init.headers.Authorization).toBe('Bearer sk-or-embed-123');
+        expect(calls[0].init.headers['X-Title']).toBe('VectTauri');
+        expect(calls[0].init.redirect).toBe('error');
+        expect(calls[0].payload).toEqual({
+            input: texts.slice(0, 32),
+            model: 'openai/text-embedding-3-small',
+        });
+        expect(calls[1].payload.input).toEqual(texts.slice(32));
+        expect(vectors).toHaveLength(35);
+        expect(vectors[0]).toEqual([1, 1]);
+        expect(vectors[31]).toEqual([32, 1]);
+        expect(vectors[32]).toEqual([1, 2]);
+        expect(vectors[34]).toEqual([3, 2]);
+    });
+
+    it('sends Authorization Bearer key for Custom OpenAI-compatible endpoints (e.g. NanoGPT) and omits it when keyless', async () => {
+        const memory = new Map();
+        vi.stubGlobal('window', {
+            __TAURI_RUNNING__: true,
+            __TAURITAVERN__: {
+                api: {
+                    extension: {
+                        store: {
+                            setJson: vi.fn(async ({ namespace, key, value }) => { memory.set(`${namespace}:${key}`, value); }),
+                            tryGetJson: vi.fn(async ({ namespace, key }) => (
+                                memory.has(`${namespace}:${key}`)
+                                    ? { found: true, value: memory.get(`${namespace}:${key}`) }
+                                    : { found: false }
+                            )),
+                            getJson: vi.fn(),
+                            deleteJson: vi.fn(),
+                        },
+                    },
+                },
+            },
+        });
+
+        const calls = [];
+        globalThis.fetch = vi.fn(async (url, init) => {
+            calls.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+            if (url === '/api/secrets/find') return { ok: false, status: 404, json: async () => ({}) };
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ data: [{ index: 0, embedding: [0.1, 0.2] }] }),
+            };
+        });
+
+        // Keyless custom profile omits Authorization
+        const keyless = await embedTextsInWebView(['hi'], {
+            source: 'custom',
+            apiUrl: 'http://127.0.0.1:8080/v1',
+            model: 'local-embed',
+        });
+        expect(keyless).toEqual([[0.1, 0.2]]);
+        const keylessCall = calls.find(c => c.url === 'http://127.0.0.1:8080/v1/embeddings');
+        expect(keylessCall.headers.Authorization).toBeUndefined();
+
+        // With stored KEY_SLOTS.custom (e.g. NanoGPT), attaches Authorization Bearer
+        await rememberBuiltinKey(KEY_SLOTS.custom, 'nano-secret-key');
+        const authed = await embedTextsInWebView(['hi'], {
+            source: 'custom',
+            apiUrl: 'https://nano-gpt.com/api/v1',
+            model: 'text-embedding-3-small',
+        });
+        expect(authed).toEqual([[0.1, 0.2]]);
+        const nanoCall = calls.find(c => c.url === 'https://nano-gpt.com/api/v1/embeddings');
+        expect(nanoCall).toBeDefined();
+        expect(nanoCall.headers.Authorization).toBe('Bearer nano-secret-key');
+    });
+
+    it('sends Authorization Bearer key for vLLM OpenAI-compatible endpoints (e.g. NanoGPT)', async () => {
+        const memory = new Map();
+        vi.stubGlobal('window', {
+            __TAURI_RUNNING__: true,
+            __TAURITAVERN__: {
+                api: {
+                    extension: {
+                        store: {
+                            setJson: vi.fn(async ({ namespace, key, value }) => { memory.set(`${namespace}:${key}`, value); }),
+                            tryGetJson: vi.fn(async ({ namespace, key }) => (
+                                memory.has(`${namespace}:${key}`)
+                                    ? { found: true, value: memory.get(`${namespace}:${key}`) }
+                                    : { found: false }
+                            )),
+                            getJson: vi.fn(),
+                            deleteJson: vi.fn(),
+                        },
+                    },
+                },
+            },
+        });
+        await rememberBuiltinKey(KEY_SLOTS.vllm, 'vllm-nano-key');
+
+        const calls = [];
+        globalThis.fetch = vi.fn(async (url, init) => {
+            calls.push({ url: String(url), headers: init.headers });
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ data: [{ index: 0, embedding: [0.3, 0.4] }] }),
+            };
+        });
+
+        const vectors = await embedTextsInWebView(['hi'], {
+            source: 'vllm',
+            apiUrl: 'https://nano-gpt.com/api/v1',
+            model: 'text-embedding-3-small',
+        });
+        expect(vectors).toEqual([[0.3, 0.4]]);
+        expect(calls[0].url).toBe('https://nano-gpt.com/api/v1/embeddings');
+        expect(calls[0].headers.Authorization).toBe('Bearer vllm-nano-key');
+    });
+});

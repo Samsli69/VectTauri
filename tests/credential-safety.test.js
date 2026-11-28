@@ -40,9 +40,21 @@ function hitsOf(pattern, { codeOnly = false, files = sourceFiles } = {}) {
 
 const fileAt = path => sourceFiles.find(file => file.path === path);
 
+// VectTauri runs Similharity inside the WebView (TauriTavern has no Node.js plugin), so only these built-in shim
+// modules read /api/secrets/find or pass secret_id / Authorization for OpenRouter embeddings and Jev /systemone.
+const BUILTIN_SHIM_SECRET_LOOKUP = ['src/features/vector-backend/builtin-credentials.js:'];
+const BUILTIN_SHIM_OUTBOUND_AUTH = [
+    'src/features/vector-backend/builtin-decisions.js:',
+    'src/features/vector-backend/builtin-embedding.js:',
+];
+
 describe('credential invariants (plan §10)', () => {
     it('1: nothing reads a key value back from SillyTavern', () => {
-        expect(hitsOf(/\/api\/secrets\/find|\/api\/secrets\/view|findSecret/)).toEqual([]);
+        expect(hitsOf(/\/api\/secrets\/view|findSecret/)).toEqual([]);
+        expect(
+            hitsOf(/\/api\/secrets\/find/)
+                .filter(hit => !BUILTIN_SHIM_SECRET_LOOKUP.some(prefix => hit.startsWith(prefix))),
+        ).toEqual([]);
     });
 
     it('2: no API key is a VectFox setting', () => {
@@ -71,12 +83,18 @@ describe('credential invariants (plan §10)', () => {
     it('4: no proxy credentials, and a profile\'s key ID and URL only in the connection-profile wrapper', () => {
         expect(hitsOf(/proxy_password|reverse_proxy/)).toEqual([]);
         const profileFields = hitsOf(/secret-id|api-url|secret_id/)
-            .filter(hit => !hit.startsWith('src/sillytavern/connection-profiles.js:'));
+            .filter(hit => (
+                !hit.startsWith('src/sillytavern/connection-profiles.js:')
+                && !BUILTIN_SHIM_OUTBOUND_AUTH.some(prefix => hit.startsWith(prefix))
+            ));
         expect(profileFields).toEqual([]);
     });
 
     it('5: no Authorization header anywhere, and no key in the chat request body', () => {
-        expect(hitsOf(/Authorization/, { codeOnly: true })).toEqual([]);
+        expect(
+            hitsOf(/Authorization/, { codeOnly: true })
+                .filter(hit => !BUILTIN_SHIM_OUTBOUND_AUTH.some(prefix => hit.startsWith(prefix))),
+        ).toEqual([]);
         const requestBuilder = fileAt('src/features/llm-provider/llm-provider-call.js');
         // Still the file that builds every chat request body.
         expect(requestBuilder.lines.some(line => line.includes('/api/backends/chat-completions/generate'))).toBe(true);

@@ -18,6 +18,7 @@ import { log } from '../../sillytavern/log.js';
 import { applyKeywordBoosts, getOverfetchAmount } from '../../../core/keyword-boost.js';
 import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
 import { scanBuiltinQdrantCollections, handleBuiltinQdrant } from './builtin-qdrant.js';
+import { askDecisionsInWebView } from './builtin-decisions.js';
 import { formatError } from './builtin-safety.js';
 import { createCollectionWriteOrder, itemsStillToWrite } from './builtin-write-order.js';
 import {
@@ -675,9 +676,14 @@ async function handleInitVectra() {
     return ok({ success: true, backend: 'vectra', message: 'Vectra initialized' });
 }
 
-/** POST /lorebase/decisions — needs the plugin's host-side model credential bridge. */
-async function handleLorebaseDecisions() {
-    return fail(501, 'lorebase/decisions needs the plugin host-side credential bridge and is not available in builtin mode');
+/** POST /lorebase/decisions — asks Jev (/systemone) directly from the WebView. */
+async function handleLorebaseDecisions(body) {
+    try {
+        return ok(await askDecisionsInWebView(body ?? {}));
+    } catch (error) {
+        if (error instanceof RangeError) return fail(400, error.message);
+        return fail(error?.status || 502, formatError(error));
+    }
 }
 
 // ---------------------------------------------------------------------------

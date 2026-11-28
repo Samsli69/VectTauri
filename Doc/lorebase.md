@@ -18,7 +18,7 @@ In the prompt, everything LoreBase sends sits inside a `<VectLorebook>` block, e
 
 Everything is on VectTauri's **WorldInfo** page. The **Main** tab has the **LoreBase books** card, for your books and their entries, and the **LoreBase model** card, for how it picks. The **LoreBase tester** tab shows what it did on each reply.
 
-> **VectTauri note:** In VectTauri, **Fast and Cheap [Jev]** currently returns `501` because the `/systemone` protocol would require a host-side bridge. Use **High Accuracy**, which works end-to-end with your LoreBase model and Qdrant.
+> **VectTauri note:** **Fast and Cheap [Jev]** works in VectTauri on an OpenRouter or Custom profile once your key has been pasted into a VectTauri key box (VectTauri stores a local copy in TauriTavern's extension store; keys saved prior to this update must be pasted once more). **High Accuracy** also works end-to-end.
 
 ## How it picks
 
@@ -119,7 +119,7 @@ A few things have to be set first:
 - VectTauri runs on Qdrant, the vector backend you pick on the **Core** page. LoreBase keeps every entry's keys and vectors there.
 - VectTauri's embedding model works (**Core** > **Embedding**, the same one your chat memory uses).
 - The **LoreBase model** card has a model. It writes the keys, whichever way LoreBase picks. I tested LoreBase on GPT-6 Luna.
-- On Fast and Cheap [Jev], the card's **Jev** group has a profile for Jev too. (Note: not active in VectTauri; use **High Accuracy**.)
+- On Fast and Cheap [Jev], the card's **Jev** group has a profile for Jev too. (In VectTauri, paste your OpenRouter or Custom key in a VectTauri key box so the built-in shim has a local copy.)
 - SillyTavern/TauriTavern's Vector Storage has **Enabled for World Info** off. That one sends whole entries on its own, whatever LoreBase picks, and LoreBase can't take them back. VectTauri asks about it when you turn LoreBase on.
 
 If something is missing, the notice at the top of the model card names it.

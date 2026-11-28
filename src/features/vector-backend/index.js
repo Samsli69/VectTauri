@@ -1,6 +1,6 @@
 // features/vector-backend — where vectors live: the Standard (Vectra) and Qdrant backends behind one registry,
 // the vector API every feature stores and queries through, hybrid and sparse search, corpus statistics for BM25,
-// and time-bounded retrieval.
+// time-bounded retrieval, and the built-in shim credential hooks used by the key boxes.
 //
 // DynamicRateLimiter is exported because eventbase's generation rate limiter builds on it.
 // setInsertedCollectionRegistrar lets src/index.js register the collections Qdrant inserts into without this
@@ -43,3 +43,4 @@ export {
     setPurgedCollectionListener,
     updateChunkMetadata,
 } from './vector-api.js';
+export { forgetBuiltinKey, rememberBuiltinKey } from './builtin-credentials.js';

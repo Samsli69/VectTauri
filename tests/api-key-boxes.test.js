@@ -19,6 +19,8 @@ const host = vi.hoisted(() => ({
     deleteSecret: vi.fn(),
     confirmPopup: vi.fn(),
     logWarn: vi.fn(),
+    rememberBuiltinKey: vi.fn(),
+    forgetBuiltinKey: vi.fn(),
     // SillyTavern's secret_state as the page holds it, and the list its server holds, which readSecretState copies.
     secretState: {},
     serverState: {},
@@ -33,6 +35,10 @@ vi.mock('../src/sillytavern/secrets.js', () => ({
 }));
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: host.confirmPopup }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: host.logWarn, lifecycle: () => {}, error: () => {} } }));
+vi.mock('../src/features/vector-backend/index.js', () => ({
+    rememberBuiltinKey: host.rememberBuiltinKey,
+    forgetBuiltinKey: host.forgetBuiltinKey,
+}));
 
 const toastr = { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() };
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -73,7 +79,7 @@ describe('key boxes', () => {
         vi.resetModules();
         vi.stubGlobal('$', $);
         vi.stubGlobal('toastr', toastr);
-        for (const mock of [host.writeSecret, host.readSecretState, host.deleteSecret, host.confirmPopup, host.logWarn, ...Object.values(toastr)]) mock.mockReset();
+        for (const mock of [host.writeSecret, host.readSecretState, host.deleteSecret, host.confirmPopup, host.logWarn, host.rememberBuiltinKey, host.forgetBuiltinKey, ...Object.values(toastr)]) mock.mockReset();
         host.readSecretState.mockImplementation(async () => replaceWith(host.secretState, host.serverState));
         holdKeys({});
         $(document).off();
@@ -89,6 +95,7 @@ describe('key boxes', () => {
             host.writeSecret.mockResolvedValue('saved-id');
             expect(await boxes.saveKeyInSillyTavern(MADE_UP_KEY, boxes.VLLM_KEY_BOX)).toBe('saved');
             expect(host.writeSecret.mock.calls).toEqual([['api_key_custom', MADE_UP_KEY], ['api_key_vllm', MADE_UP_KEY]]);
+            expect(host.rememberBuiltinKey.mock.calls).toEqual([['api_key_custom', MADE_UP_KEY], ['api_key_vllm', MADE_UP_KEY]]);
             expect(host.readSecretState).toHaveBeenCalledTimes(1);
             expect(toastr.error).not.toHaveBeenCalled();
             expect(toastr.warning).not.toHaveBeenCalled();
@@ -97,6 +104,7 @@ describe('key boxes', () => {
         it('says the key was not saved when SillyTavern answers null, without the key', async () => {
             host.writeSecret.mockResolvedValue(null);
             expect(await boxes.saveKeyInSillyTavern(MADE_UP_KEY, boxes.OPENROUTER_KEY_BOX)).toBe('notSaved');
+            expect(host.rememberBuiltinKey).not.toHaveBeenCalled();
             expect(toastr.error).toHaveBeenCalledWith('SillyTavern did not save your OpenRouter key. Paste it again to try once more.', 'Key not saved');
             expect(JSON.stringify([toastr.error.mock.calls, host.logWarn.mock.calls])).not.toContain(MADE_UP_KEY);
         });

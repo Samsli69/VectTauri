@@ -9,6 +9,7 @@
 import { deleteSecret, readSecretState, secret_state, writeSecret, SECRET_KEYS } from '../../sillytavern/secrets.js';
 import { confirmPopup } from '../../sillytavern/popup.js';
 import { log } from '../../sillytavern/log.js';
+import { forgetBuiltinKey, rememberBuiltinKey } from '../vector-backend/index.js';
 
 /**
  * @typedef {{ slot: string, use: string }} KeySlot - A SillyTavern key slot, and what VectFox sends its key for
@@ -66,6 +67,7 @@ export async function saveKeyInSillyTavern(value, { label, slots, shouldReadSecr
             log.warn(`VectFox: SillyTavern did not save the ${label} key in ${slot}.`);
             unsavedUses.push(use);
         } else {
+            await rememberBuiltinKey(slot, value);
             savedUses.push(use);
         }
     }
@@ -144,6 +146,9 @@ export async function clearKeyBox({ label, slots, changedEvent }) {
     // By its ID, so a key that became the one in use meanwhile is not the one deleted.
     for (const { slot, key } of saved) await deleteSecret(slot, key.id ?? undefined);
     await readSecretState();
+    for (const { slot, key } of saved) {
+        if (!isStillSaved(slot, key)) await forgetBuiltinKey(slot);
+    }
     const keptUses = saved.filter(({ slot, key }) => isStillSaved(slot, key)).map(({ use }) => use);
     const deletedUses = saved.filter(({ use }) => !keptUses.includes(use)).map(({ use }) => use);
     $(document).trigger(changedEvent);

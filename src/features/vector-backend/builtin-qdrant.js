@@ -530,7 +530,7 @@ async function resolveItemsWithVectors(items, body) {
     if (missing.length === 0) return items;
     if (!canEmbedInWebView(body?.source)) {
         throw new QdrantRequestError(
-            `${missing.length} item(s) have no dense vector. This built-in Qdrant path requires a client-side embedding provider (Custom or Electron Hub).`,
+            `${missing.length} item(s) have no dense vector. This built-in Qdrant path requires a client-side embedding provider (OpenRouter, Custom, vLLM, or Electron Hub).`,
             501,
         );
     }
