@@ -224,7 +224,8 @@ const defaultSettings = {
     // in src/features/llm-provider/llm-provider-call.js. Defaults keep the classic OpenAI shape.
     should_send_temperature: true,            // false = omit `temperature` from the request entirely
     should_use_max_completion_tokens: false,  // true = send `max_completion_tokens` instead of `max_tokens`
-    should_disable_thinking: true,            // true sends `reasoning_effort: 'none'`, false sends 'minimal', or 'low' for StoryArc's router
+    should_disable_thinking: true,            // legacy fallback: true = 'none', false = 'minimal' ('low' for StoryArc's router)
+    // model_reasoning_effort is absent until the Core select is changed: 'none' | 'minimal' | 'low' | 'default' (omit the field).
 
     // Hybrid Search fusion settings.
     // A1 (BM25 re-rank, Vectra) reads hybrid_fusion_method/weights when invoked via A2 client-side hybrid.

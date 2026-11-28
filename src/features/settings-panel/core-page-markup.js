@@ -184,7 +184,16 @@ function eventModelCard() {
             })}
             ${switchRow({ id: 'VectFox_should_send_temperature', title: 'Send temperature', description: 'Turn off for a model that answers "Unsupported value: \'temperature\'".' })}
             ${switchRow({ id: 'VectFox_should_use_max_completion_tokens', title: 'Use max_completion_tokens', description: 'Turn on for a model that says to use max_completion_tokens.' })}
-            ${switchRow({ id: 'VectFox_should_disable_thinking', title: 'Turn off model thinking', description: 'Reasoning effort "none"; off: "minimal". Flip it if every call says Bad Request.', isSpan: true })}
+            ${field([
+                fieldLabel({ text: 'Reasoning effort', forId: 'VectFox_model_reasoning_effort' }),
+                select({ id: 'VectFox_model_reasoning_effort', options: [
+                    selectOption({ value: 'none', text: 'None (turn thinking off)' }),
+                    selectOption({ value: 'minimal', text: 'Minimal' }),
+                    selectOption({ value: 'low', text: 'Low' }),
+                    selectOption({ value: 'default', text: 'Model default (omit the parameter)' }),
+                ] }),
+                hint({ text: 'Choose the value your model accepts. NanoGPT DeepSeek V4.1 Flash uses Low or Model default, not None or Minimal.' }),
+            ], { isSpan: true })}
         </div>
     </section>`;
 }

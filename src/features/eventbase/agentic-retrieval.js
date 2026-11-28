@@ -497,12 +497,14 @@ function _linkModelAtLowEffort(linkConnection) {
 
 /**
  * The link model for the router, which runs on every message, so it follows Core's
- * `Turn off model thinking`. Off, it takes low effort rather than the switch's `minimal`,
- * because GPT-6 Luna, the default link model, rejects `minimal`. On, it takes `none`, which
- * newer Gemini rejects, so a link model there needs the switch off.
+ * Reasoning effort. With only the former boolean setting, off takes low effort rather
+ * than minimal, because GPT-6 Luna, the default link model, rejects minimal.
  */
 function _linkModelForRouter(linkConnection, settings) {
-    return _linkModelAtEffort(linkConnection, settings.should_disable_thinking === false ? 'low' : 'none');
+    const effort = settings.model_reasoning_effort
+        ? resolveModelParameterStyle(settings).reasoningEffort
+        : settings.should_disable_thinking === false ? 'low' : 'none';
+    return _linkModelAtEffort(linkConnection, effort);
 }
 
 /**

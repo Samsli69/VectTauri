@@ -195,6 +195,16 @@ describe('postChatCompletion — request body', () => {
         expect(JSON.parse(fetchMock.mock.calls[0][1].body).reasoning_effort).toBe('minimal');
     });
 
+    it('carries the configured low effort and omits the field on model default', async () => {
+        const fetchMock = vi.fn(async () => okResponse());
+        vi.stubGlobal('fetch', fetchMock);
+        await postChatCompletion({ ...baseArgs(), ...resolveModelParameterStyle({ model_reasoning_effort: 'low' }) });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body).reasoning_effort).toBe('low');
+
+        await postChatCompletion({ ...baseArgs(), ...resolveModelParameterStyle({ model_reasoning_effort: 'default' }) });
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty('reasoning_effort');
+    });
+
     it('carries reasoning_effort on the vLLM/custom route too', async () => {
         const fetchMock = vi.fn(async () => okResponse());
         vi.stubGlobal('fetch', fetchMock);
@@ -388,20 +398,25 @@ describe('resolveModelParameterStyle', () => {
             .toMatchObject({ sendTemperature: true, tokenLimitParameter: 'max_completion_tokens' });
     });
 
-    // On by default — thinking earns nothing on schema-filling work. Only an
-    // explicit false steps down to 'minimal', which is the same shape as the
-    // temperature switch beside it, so there is no third state to reason about.
-    it('asks for no thinking unless should_disable_thinking is explicitly false', () => {
+    // The former boolean remains the fallback for settings saved before the
+    // Reasoning effort select. New installs still default to no thinking.
+    it('asks for no thinking unless the legacy should_disable_thinking is explicitly false', () => {
         expect(resolveModelParameterStyle({}).reasoningEffort).toBe('none');
         expect(resolveModelParameterStyle({ should_disable_thinking: true }).reasoningEffort).toBe('none');
         expect(resolveModelParameterStyle({ should_disable_thinking: false }).reasoningEffort).toBe('minimal');
     });
 
-    // Unchecking must still BOUND thinking, never leave it unbounded: omitting the
-    // parameter is what lets a Gemini model spend its whole output budget reasoning
-    // and return empty content (measured 96 of 97 completion tokens on 3.8-flash).
-    it('never leaves thinking unbounded by omitting the parameter', () => {
+    it('resolves low for models that reject both none and minimal', () => {
+        expect(resolveModelParameterStyle({ model_reasoning_effort: 'low' }).reasoningEffort).toBe('low');
+        expect(resolveModelParameterStyle({ should_disable_thinking: true, model_reasoning_effort: 'low' }).reasoningEffort).toBe('low');
+    });
+
+    // Model default deliberately omits the parameter. The legacy false still
+    // bounds thinking with minimal, avoiding Gemini spending the output budget
+    // on reasoning and returning empty content.
+    it('omits the parameter only when model default is explicitly chosen', () => {
         expect(resolveModelParameterStyle({ should_disable_thinking: false }).reasoningEffort).toBeTruthy();
+        expect(resolveModelParameterStyle({ model_reasoning_effort: 'default' }).reasoningEffort).toBeNull();
     });
 });
 

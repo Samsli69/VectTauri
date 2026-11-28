@@ -198,32 +198,20 @@ function _budgetSpentWithoutAnswerDetail(data) {
  *          into the postChatCompletion argument object
  */
 export function resolveModelParameterStyle(settings = {}) {
+    const configuredEffort = settings?.model_reasoning_effort;
     return {
         sendTemperature: settings?.should_send_temperature !== false,
         tokenLimitParameter: settings?.should_use_max_completion_tokens
             ? 'max_completion_tokens'
             : 'max_tokens',
-        // CHECKED sends 'none' — thinking earns nothing on the schema-filling
-        // work every one of these features does, while costing latency, tokens,
-        // and (measured) whole runs that return nothing. 'none' is the only
-        // value that means OFF: 'minimal' and 'low' still think, just less, so
-        // a switch labelled "turn off thinking" may not send them.
-        //
-        // UNCHECKED sends 'minimal', NOT nothing. Omitting the parameter leaves
-        // thinking unbounded, and on Google that eats the output budget before
-        // the answer starts: gemini-3.8-flash spent 96 of 97 completion tokens
-        // reasoning its way to the word "ok", and at a 32-token cap returned
-        // empty content with finish_reason "length". 'minimal' bounds it —
-        // measured reasoning_tokens 0 on Gemini, with byte-identical extraction
-        // yield to sending nothing across all 8 windows of a real chat.
-        //
-        // Neither value is universally accepted, which is why the switch exists.
-        // google/gemini-3.5-flash-lite, 3.5-flash and 3.8-flash reject 'none'
-        // with an upstream "Bad Request" on every single call (newer Gemini
-        // cannot have thinking switched off at all), while gemini-3.1-flash-lite,
-        // gpt-4o-mini, claude-haiku-4.5 and deepseek-chat all accept it.
-        // gpt-6-luna is the reverse: it takes 'none' and rejects 'minimal'.
-        reasoningEffort: settings?.should_disable_thinking !== false ? 'none' : 'minimal',
+        // 'default' omits the field for models whose own default is the only
+        // working choice. The explicit efforts bound thinking; 'none' remains
+        // the default because schema-filling earns nothing from reasoning.
+        // The boolean fallback keeps saved settings from the former two-way
+        // switch working: true/undefined = 'none', false = 'minimal'.
+        reasoningEffort: configuredEffort === 'default'
+            ? null
+            : configuredEffort || (settings?.should_disable_thinking !== false ? 'none' : 'minimal'),
     };
 }
 

@@ -38,7 +38,7 @@ const WIRED_IDS = [
     'VectFox_summarize_openrouter_row', 'VectFox_summarize_openrouter_apikey', 'VectFox_summarize_openrouter_apikey_clear', 'VectFox_summarize_vllm_url_row',
     'VectFox_summarize_vllm_url', 'VectFox_summarize_vllm_apikey', 'VectFox_summarize_vllm_apikey_clear', 'VectFox_summarize_model',
     'VectFox_summarize_model_choose', 'VectFox_summarize_model_list', 'VectFox_generation_rate_limit_calls', 'VectFox_generation_rate_limit_interval',
-    'VectFox_should_send_temperature', 'VectFox_should_use_max_completion_tokens', 'VectFox_should_disable_thinking', 'VectFox_query_depth',
+    'VectFox_should_send_temperature', 'VectFox_should_use_max_completion_tokens', 'VectFox_model_reasoning_effort', 'VectFox_query_depth',
     'VectFox_min_chat_length', 'VectFox_deduplication_depth', 'VectFox_eventbase_dedup_window_gap', 'VectFox_eventbase_anchor_boost',
     'VectFox_retrieval_timeout_ms', 'VectFox_eventbase_native_rerank_wrapper', 'VectFox_eventbase_native_rerank', 'VectFox_retrieval_popup_on_start',
     'VectFox_retrieval_popup_on_result', 'VectFox_injection_position', 'VectFox_injection_depth_row', 'VectFox_injection_depth',
@@ -60,6 +60,12 @@ describe('Core page markup', () => {
         for (const id of WIRED_IDS) expect(document.querySelectorAll(`#${id}`), id).toHaveLength(1);
         const ids = [...document.querySelectorAll('[id]')].map(element => element.id);
         expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('offers low and the model default for models that reject none and minimal', () => {
+        const options = [...document.querySelectorAll('#VectFox_model_reasoning_effort option')];
+        expect(options.map(option => option.value)).toEqual(['none', 'minimal', 'low', 'default']);
+        expect(document.querySelector('label[for="VectFox_model_reasoning_effort"]').textContent).toBe('Reasoning effort');
     });
 
     it('starts every row the wiring shows on demand hidden', () => {

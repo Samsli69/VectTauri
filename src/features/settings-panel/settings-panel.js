@@ -575,10 +575,11 @@ function bindSettingsEvents(settings, callbacks) {
             saveSettingsDebounced();
         });
 
-    $('#VectFox_should_disable_thinking')
-        .prop('checked', settings.should_disable_thinking !== false)
+    const legacyReasoningEffort = settings.should_disable_thinking === false ? 'minimal' : 'none';
+    $('#VectFox_model_reasoning_effort')
+        .val(settings.model_reasoning_effort || legacyReasoningEffort)
         .on('change', function() {
-            settings.should_disable_thinking = $(this).prop('checked');
+            settings.model_reasoning_effort = String($(this).val());
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });

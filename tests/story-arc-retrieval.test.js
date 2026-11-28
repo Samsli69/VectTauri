@@ -52,7 +52,12 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
     return {
         postChatCompletion: (...args) => postChatCompletionMock(...args),
         LLM_CALL_FEATURES: (await vi.importActual('../src/features/llm-provider/llm-call-report.js')).LLM_CALL_FEATURES,
-        resolveModelParameterStyle: () => ({ sendTemperature: true, reasoningEffort: 'none' }),
+        resolveModelParameterStyle: settings => ({
+            sendTemperature: true,
+            reasoningEffort: settings?.model_reasoning_effort === 'default'
+                ? null
+                : settings?.model_reasoning_effort || (settings?.should_disable_thinking === false ? 'minimal' : 'none'),
+        }),
         resolveConnectionProfileId: (await import('../src/features/llm-provider/connection-profile-core.js')).resolveConnectionProfileId,
         resolveLlmConnection: connection.resolveLlmConnection,
         shownVllmUrl: connection.shownVllmUrl,
@@ -438,6 +443,12 @@ describe('retrieveEventsForTurn with StoryArc mode', () => {
         llmReplies({ shape: 'scene', subject: '' });
         await callAgent({ ...storyArcOn, should_disable_thinking: false });
         expect(routerCalls()[0][0].reasoningEffort).toBe('low');
+    });
+
+    it('follows Core\'s explicit model default for the router', async () => {
+        llmReplies({ shape: 'scene', subject: '' });
+        await callAgent({ ...storyArcOn, model_reasoning_effort: 'default' });
+        expect(routerCalls()[0][0].reasoningEffort).toBeNull();
     });
 
     it('asks the router on the link model with no thinking while Core\'s thinking switch is on, with no event hits in its prompt', async () => {
