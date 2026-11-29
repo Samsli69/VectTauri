@@ -45,7 +45,7 @@ import { readErrorBody } from '../../shared/server-error-text.js';
 // ============================================================================
 
 // Scope resolution: getEffectiveScope in src/features/collections/collection-metadata.js, the single
-// source of truth — see Doc/collection_helper.md (scope handling).
+// source of truth — see Doc/technical/collection_helper.md (scope handling).
 
 // ============================================================================
 // CONSTANTS
@@ -67,7 +67,7 @@ export function exportFileKind(data) {
 }
 
 // Backend-name helpers (normalizeBackendForId, remapCollectionIdToBackend) come from
-// src/shared/collection-ids.js, the single source of truth — see Doc/collection_helper.md
+// src/shared/collection-ids.js, the single source of truth — see Doc/technical/collection_helper.md
 // (single-source-of-truth rule).
 
 // ============================================================================
@@ -241,7 +241,7 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
                 description: collectionMeta.description || '',
                 contentType: collectionMeta.contentType || detectContentType(collectionId),
                 // collectionMeta.scope is auto-resolved by getCollectionMeta
-                // — see Doc/collection_helper.md (scope handling).
+                // — see Doc/technical/collection_helper.md (scope handling).
                 scope: collectionMeta.scope,
                 tags: collectionMeta.tags || [],
                 color: collectionMeta.color,
@@ -547,7 +547,7 @@ export async function importCollection(exportData, settings, options = {}) {
     // Re-home the imported collection onto the current setup by rewriting both
     // identity segments of the ID to match local state:
     //   backend — e.g. vf_eventbase_qdrant_wanderer_... → vf_eventbase_standard_wanderer_...
-    //   handle  — e.g. vf_eventbase_standard_wanderer_... → vf_eventbase_standard_rabbit_...
+    //   handle  — e.g. vf_eventbase_standard_wanderer_... → vf_eventbase_standard_heron_...
     // Without the handle rewrite the collection keeps the exporter's persona and the
     // DB-browser persona filter hides it from the importing user (creatorHandle never
     // matches). See remapCollectionIdToHandle + the creatorHandle stamp below.
@@ -699,9 +699,9 @@ export async function importCollection(exportData, settings, options = {}) {
         progressTracker.updateProgress(4, 'Saving metadata...');
 
         // Import is treated as a conversion → activation state must start fresh.
-        // Clear any chat locks from a prior collection with the same ID first so the
-        // chat_lock_index reverse map stays consistent; lockedToCharacterIds + autoSync
-        // are zeroed via importedMeta below (no reverse map to maintain).
+        // Clear the chat locks of a prior collection with the same ID first, so the
+        // chat_lock_index reverse map stays consistent; its character locks and autoSync
+        // are zeroed via importedMeta below.
         clearCollectionLock(registryKey);
 
         // An export of a collection with no typed name carries its ID as the name. Only a
@@ -716,7 +716,7 @@ export async function importCollection(exportData, settings, options = {}) {
             description: sourceCollection.description || '',
             // Import side: sourceCollection comes from the export file payload
             // (not getCollectionMeta), so its scope is untrusted. Use the
-            // canonical resolver explicitly. See Doc/collection_helper.md.
+            // canonical resolver explicitly. See Doc/technical/collection_helper.md.
             scope: getEffectiveScope(collectionId, sourceCollection),
             tags: sourceCollection.tags || [],
             color: sourceCollection.color,

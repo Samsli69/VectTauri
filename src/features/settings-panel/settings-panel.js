@@ -314,7 +314,7 @@ export async function refreshAutoSyncCheckbox(settings) {
         isOnForChat,
         chatMessageCount: typeof status.chatMessageCount === 'number' ? status.chatMessageCount : null,
         vectorizedCount,
-        isLatestTurnSettling: status.state === 'fully-vectorized' && settleGap > 0,
+        isLatestTurnSettling: isVectFoxOn && status.state === 'fully-vectorized' && settleGap > 0,
         unfinishedWindowCount: status.unfinishedWindowCount,
     }));
 }
@@ -1009,10 +1009,10 @@ function bindSettingsEvents(settings, callbacks) {
             // one the user briefly clicked.
             await _refreshQdrantPluginAvailability();
 
-            // No feature is switched off on the standard backend: _vectraWriteQueues in
-            // src/features/vector-backend/standard.js serializes inserts per collection, so hedge,
-            // parallel-split and pipelined mode stay on. Hedge duplicates queue behind the primary instead
-            // of racing it, so a hedge helps less here than on Qdrant.
+            // The hedge and pipelined mode stay on with the standard backend: _vectraWriteQueues in
+            // src/features/vector-backend/standard.js serializes inserts per collection, so hedge
+            // duplicates queue behind the primary instead of racing it, and a hedge helps less here
+            // than on Qdrant.
             applyBackendHybridDefaults(settings.vector_backend);
             updateNativeHybridUI();
             log.lifecycle(`VectFox: Vector backend changed to ${settings.vector_backend}`);
@@ -1635,20 +1635,6 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.eventbase_disable_pipeline ?? false)
         .on('change', function() {
             settings.eventbase_disable_pipeline = $(this).prop('checked');
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
-
-    // Group embedding-call toggle (default unchecked = parallel-split per item).
-    // Checked = legacy batched POST. Path-agnostic — affects both EventBase ingestion
-    // and document vectorization via the shared insertVectorItems entry point.
-    // UI lives on the Core page → Embedding card (the setting's actual scope).
-    // Skipped automatically for local providers (Ollama uses batch=1 per item;
-    // rate-limit forces serial via dynamicRateLimiter).
-    $('#VectFox_vector_group_embedding_call')
-        .prop('checked', !!settings.vector_group_embedding_call)
-        .on('change', function() {
-            settings.vector_group_embedding_call = $(this).prop('checked');
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });

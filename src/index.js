@@ -35,6 +35,7 @@ import { migrateLegacyApiKeys } from './shared/api-keys.js';
 import { migration_setting_name_for_connection } from './app/settings-migration-connection-setting-names.js';
 import { migration_embedding_source_key } from './app/settings-migration-embedding-provider-key.js';
 import { migration_remove_semantic_world_info_settings } from './app/settings-migration-semantic-world-info-settings.js';
+import { migration_remove_retired_settings } from './app/settings-migration-retired-settings.js';
 import { migration_remove_chunkbase_settings } from './app/settings-migration-chunkbase-settings.js';
 import { migration_remove_retired_collection_fields } from './app/settings-migration-collection-retired-fields.js';
 import { migration_eventbase_progress_into_collections } from './app/settings-migration-eventbase-progress.js';
@@ -275,7 +276,7 @@ const defaultSettings = {
     [ENTITY_LORE_SETTING.catchUpEveryEvents]: CATCH_UP_EVERY_EVENTS.default, // Catch up every: caught up after this many more events, 10 to 100
 
     // How text splits into words for BM25
-    cjk_tokenizer_mode: CJK_TOKENIZER_MODES.intl, // intl | jieba | jieba_tw | tiny_segmenter
+    cjk_tokenizer_mode: CJK_TOKENIZER_MODES.intl, // intl | jieba | jieba_tw | tiny_segmenter | korean | others
 
     // EventBase workflow
     // Legacy fields (eventbase_provider, eventbase_model, eventbase_openrouter_api_key,
@@ -364,7 +365,6 @@ const defaultSettings = {
     // debug_domain only.
     eventbase_debug_logging: false,
     eventbase_raw_llm_debug: false,
-    vector_group_embedding_call: true,           // Path-agnostic insert toggle. true = legacy batched POST (1 POST per batch, cheaper, default — proven safe in production wire conditions when paired with hedge). false = parallel-split (1 POST per item, failure-contained, but N× the connection surface area which can amplify upstream routing stalls). Affects every call to insertVectorItems (EventBase ingestion AND content/document vectorization).
     vector_hedge_after_ms: 15000,                // 0 = hedge disabled. Default 15000 (15s) fires a duplicate request when an embedding POST hasn't returned by the threshold; race-first-wins. Helps multi-upstream gateways (OpenRouter, SiliconFlow via vllm slot) recover from connection-level routing stalls in seconds instead of 120s. Skipped for local providers (ollama/transformers/llamacpp/koboldcpp). See InternalProject/Vectfox/plans/executed/embedding-resilience-hedge-and-diagnostics.md §6.
     eventbase_disable_pipeline: false,           // false = pipelined extract↔insert (default, ~35% faster). true = serial (each batch finishes embedding before the next starts extracting; safer on slower vector DB backends). Read-site (eventbase-workflow.js) treats anything except explicit true as pipelined.
     eventbase_debug_qdrant_backend: false,
@@ -395,13 +395,8 @@ const defaultSettings = {
     // falls back to the JS re-rank pipeline when the route returns an error.
     // See InternalProject/Vectfox/plans/executed/qdrant-native-eventbase-rerank-formula.md.
     eventbase_native_rerank: true,
-    // Compare mode: when native rerank is on, also run the JS pipeline in
-    // parallel and log per-(collection,queryText) rank correlation + overlap.
-    // Doubles per-collection cost when on — debug only. Requires
-    // eventbase_debug_logging to surface logs.
-    eventbase_compare_rerank: false,
-    // Verbose compare-mode logging: also print per-event score breakdowns for
-    // events present in both top-K lists.
+    // Compare per event: with Compare re-rank on (its switch saves the `rerank` log domain), also print the
+    // per-event score breakdowns of the events present in both top-K lists.
     eventbase_compare_rerank_verbose: false,
 
     // ─── AgentMode (Agentic Retrieval) ──────────────────────────────────
@@ -573,6 +568,15 @@ jQuery(async () => {
     const _semanticWorldInfoRemoval = migration_remove_semantic_world_info_settings(extension_settings.vecttauri);
     if (_semanticWorldInfoRemoval.migrated > 0) {
         log.lifecycle(`VectFox: Removed ${_semanticWorldInfoRemoval.migrated} semantic World Info setting(s): ${_semanticWorldInfoRemoval.keys.join(', ')}`);
+        const { saveSettings } = await import('./sillytavern/settings.js');
+        await saveSettings();
+    }
+
+    // Delete the settings nothing reads any more, each named in its list with what replaced it. Idempotent.
+    // See src/app/settings-migration-retired-settings.js.
+    const _retiredSettingRemoval = migration_remove_retired_settings(extension_settings.vecttauri);
+    if (_retiredSettingRemoval.migrated > 0) {
+        log.lifecycle(`VectFox: Removed ${_retiredSettingRemoval.migrated} retired setting(s): ${_retiredSettingRemoval.keys.join(', ')}`);
         const { saveSettings } = await import('./sillytavern/settings.js');
         await saveSettings();
     }

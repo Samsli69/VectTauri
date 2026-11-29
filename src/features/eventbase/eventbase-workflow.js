@@ -30,6 +30,7 @@ import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
+import { waitUnlessAborted } from '../../shared/abortable-wait.js';
 import { isInvalidModelConfigError, notifyInvalidModel, notifyMemoryNotInjected } from '../../shared/model-config-notifier.js';
 import { log } from '../../sillytavern/log.js';
 import { announceRunEnded } from './eventbase-announcements.js';
@@ -45,23 +46,6 @@ const MAX_WINDOWS_TO_RESEND_WITHOUT_PROGRESS = 8;
 
 /** A notice that stays until the user closes it. */
 const STICKY_TOAST_OPTIONS = { timeOut: 0, extendedTimeOut: 0 };
-
-/**
- * Waits before a re-send pass, ending early when the user presses Stop.
- * @param {number} delayMs
- * @param {AbortSignal|null} abortSignal
- * @returns {Promise<void>}
- */
-function _waitBeforeResendPass(delayMs, abortSignal) {
-    return new Promise((resolve) => {
-        let timer = null;
-        abortSignal?.addEventListener('abort', () => {
-            clearTimeout(timer);
-            resolve();
-        }, { once: true });
-        timer = setTimeout(resolve, delayMs);
-    });
-}
 
 /**
  * Resolve the auto-sync extraction window size in MESSAGES from the per-user
@@ -219,7 +203,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // different character speaks, scattering events across siblings that nothing reading the collection in
     // use ever sees. The route takes only the chat's own collections, so another chat's collection locked in
     // for retrieval never captures this chat's events. Trusting the registry instead of recomputing the ID is
-    // the rule in Doc/collection_helper.md: the registry is the source of truth for which collection holds a
+    // the rule in Doc/technical/collection_helper.md: the registry is the source of truth for which collection holds a
     // chat's data.
     const collectionId = collectionIdOverride || resolveEventBaseRunTarget(settings, uuid)?.collectionId;
     if (!collectionId) {
@@ -238,13 +222,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
         useChatCollection(registryKey, { chatId: _startChatId });
     }
 
-    const candidateKeys = [
-        registryKey,
-        collectionId,  // fallback for bare-ID entries written by older versions
-    ].filter(Boolean);
-    const disabledKey = candidateKeys.find(key => key && !isCollectionEnabled(key));
-    if (disabledKey) {
-        log.lifecycle(`[EventBase] Collection paused (key="${disabledKey}") — skipping ingestion`);
+    if (!isCollectionEnabled(registryKey)) {
+        log.lifecycle(`[EventBase] Collection paused (key="${registryKey}") — skipping ingestion`);
         return { eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 };
     }
 
@@ -373,7 +352,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // TEST 015 (this marker filter, window-size-change protection) in
     // tests/Eventbase-test.spec.js, with tests/eventbase-autosync-marker.test.js
     // for the windows built from the marker, cover the two-layer auto-sync
-    // safety story. Doc/collection_helper.md → "Auto-sync" explains the
+    // safety story. Doc/technical/auto-sync.md, "Where auto-sync starts", explains the
     // contract. Any change here — guard, operator (>= vs >), or filter shape
     // — must be reviewed against those tests and the doc. The boundary `>=`
     // is load-bearing: a window starts exactly AT the marker, so `>` would
@@ -978,7 +957,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             const backoffMs = WINDOW_RESEND_BACKOFF_MS[resendPassesDone];
             log.warn(`[EventBase] Sending ${windowsToResend.length} failed window(s) again in ${backoffMs / 1000}s, pass ${pass}/${WINDOW_RESEND_BACKOFF_MS.length}`);
             progressTracker.updateProgress(windows.length, `Sending ${windowsToResend.length} failed window(s) again, pass ${pass}/${WINDOW_RESEND_BACKOFF_MS.length}...`);
-            await _waitBeforeResendPass(backoffMs, abortSignal);
+            await waitUnlessAborted(backoffMs, abortSignal);
             if (abortSignal?.aborted) continue; // the top of the loop ends the run
 
             // These windows are in flight again: a tally counts them if they fail again.
@@ -1263,7 +1242,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         // The story's length, in the message numbers the events' windows hold, for recency and "already in context".
         chatLength: storyMessages().length,
         settings,
-        // Canonical routing (Doc/collection_helper.md): the registry-key form
+        // Canonical routing (Doc/technical/collection_helper.md): the registry-key form
         // ("backend:id") searches each locked collection on the backend it was
         // created with, so a Standard and a Qdrant EventBase can be locked together.
         liveCollectionIds: lockedLiveCollections.map(c => c.registryKey),
@@ -1433,10 +1412,11 @@ export function isChatFullyVectorized(messages, settings, registryKey, windowSiz
  * Evaluate chat auto-sync state for the current chat. Used by the AutoSync page's
  * switch and status, and by the switch's enable flow.
  *
- * Reads the registry and the collection's pointer, in its record. The one
- * backend call is the vectorization-tip probe (ensureVectorizationTip), which runs
- * when the tip is not cached yet or is far behind the chat. Passive refreshes while VectFox is disabled
- * pass `shouldProbeBackend: false` (report the cached tip alone, never call the backend).
+ * Reads the registry and the collection's pointer, in its record. Its backend calls are 2: the listing of the
+ * collection's events, once a page load (loadEventWindows), and the vectorization-tip probe (ensureVectorizationTip),
+ * when the tip is not cached yet or is far behind the chat. Passive refreshes while VectFox is off pass
+ * `shouldProbeBackend: false`: neither runs, and the status reads the record, the windows this page load listed
+ * already, and the cached tip.
  * The collection is the chat's collection in use, through the one route every reader and writer asks (collectionInUse).
  *
  * Returns one of:
@@ -1470,7 +1450,7 @@ export function isChatFullyVectorized(messages, settings, registryKey, windowSiz
  *
  * @param {object} settings - extension_settings.vecttauri
  * @param {object} [options]
- * @param {boolean} [options.shouldProbeBackend=true] - false = never query the backend for the tip
+ * @param {boolean} [options.shouldProbeBackend=true] - false: call no backend, neither the events' listing nor the tip's probe
  * @returns {Promise<object>}
  */
 export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = true } = {}) {
@@ -1507,8 +1487,9 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
     const commitBoundary = getCommitBoundary(messages, settings);
     const committedMessages = commitBoundary < messages.length ? messages.slice(0, commitBoundary) : messages;
     const autoSyncWindowSize = getAutoSyncWindowSize(settings);
-    // The windows the collection's events show count as read; unread, the status reads the record alone.
-    await loadEventWindows(match.registryKey, settings);
+    // The windows the collection's events show count as read; unread, the status reads the record alone. While
+    // probing is off nothing is listed, so the windows an earlier listing of this page load kept count, and no others.
+    if (shouldProbeBackend) await loadEventWindows(match.registryKey, settings);
     const fullyVectorized = isChatFullyVectorized(committedMessages, settings, match.registryKey, autoSyncWindowSize, 0,
         autoSyncFirstWindowStart(match.registryKey, autoSyncWindowSize));
 

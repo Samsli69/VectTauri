@@ -151,7 +151,7 @@ Dans ce cas, désactivez puis supprimez l’ancienne extension, vérifiez que le
 VectTauri s’appuie sur les **profils de connexion** de TauriTavern : un profil enregistre une API, un modèle, une URL et une clé. VectTauri ne retient que le profil choisi. Il vous faut en général deux profils : un pour l’**embedding**, un pour le **modèle EventBase** (qui écrit les événements).
 
 1. **Créer les profils** dans TauriTavern : **API Connections**, configurer la connexion, puis **Create a new connection profile**.
-2. **Core → Vector backend** : **Standard** pour démarrer ou pour un petit chat ; **Qdrant** pour les grandes conversations (hôte `127.0.0.1`, port `6333`, puis **Test connection**). VectTauri a été validé avec Qdrant `1.20.2`. Installation de Qdrant : [Doc/Qdrant_install.md](Doc/Qdrant_install.md).
+2. **Core → Vector backend** : **Standard** pour démarrer ou pour un petit chat ; **Qdrant** pour les grandes conversations (hôte `127.0.0.1`, port `6333`, puis **Test connection**). VectTauri a été validé avec Qdrant `1.20.2`. Installation de Qdrant : [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md).
 3. **Core → Embedding** : choisir le fournisseur ou **SillyTavern profile**, puis **Test connection**. Recommandé : `baai/bge-m3` ou `qwen/qwen3-embedding-8b` via OpenRouter (très bon marché, multilingue). C’est le modèle le plus important pour la qualité du rappel. **Ne changez plus de modèle** après la première vectorisation d’une collection.
 4. **Core → EventBase model** : choisir le profil du LLM qui écrit les événements, puis **Test connection**. Modèles rapides et économiques : `openai/gpt-4o-mini`, `google/gemini-3.1-flash-lite`. Réglez **Reasoning effort** selon ce que votre modèle accepte.
 5. **Core → Keywords → CJK tokenizer** : choisir la langue de l’histoire **avant** de vectoriser. Les événements sont toujours écrits dans la langue du chat ; ce réglage ne change que le découpage des mots-clés.
@@ -426,7 +426,7 @@ Dans le prompt, tout ce que LoreBase envoie est dans un bloc `<VectLorebook>`, c
 
 Si **Vector Storage → Enabled for World Info** de TauriTavern est actif, VectTauri propose de le couper : il enverrait sinon en entier les entrées confiées à LoreBase. Tant qu’il reste actif, LoreBase reste éteint.
 
-Guide complet : [Doc/lorebase.md](Doc/lorebase.md).
+Guide complet : [Doc/features/lorebase.md](Doc/features/lorebase.md).
 
 ### Entity-Lore
 
@@ -441,7 +441,7 @@ Une entrée contient cinq sections : **[Identity]**, **[Personality]**, **[Backg
 | **Catch up every** | 30 événements | Après ce nombre d’événements supplémentaires, l’entrée est mise à jour avec les événements écrits depuis sa dernière écriture (10–100). |
 | **Run now** | — | Écrit toutes les entrées dues maintenant, après confirmation du nombre. |
 
-Le modèle LoreBase vérifie d’abord les nouveaux noms : « Mira » et « Capitaine Reyes » ont une entrée, « le garde » non. « Reyes » et « Capitaine Reyes » donnent une seule entrée. Un nom déjà présent dans un lorebook du chat est relié à cette entrée au lieu d’en créer une seconde. Vos modifications manuelles d’une entrée sont conservées. Détails : [Doc/entity-lore.md](Doc/entity-lore.md).
+Le modèle LoreBase vérifie d’abord les nouveaux noms : « Mira » et « Capitaine Reyes » ont une entrée, « le garde » non. « Reyes » et « Capitaine Reyes » donnent une seule entrée. Un nom déjà présent dans un lorebook du chat est relié à cette entrée au lieu d’en créer une seconde. Vos modifications manuelles d’une entrée sont conservées. Détails : [Doc/features/entity-lore.md](Doc/features/entity-lore.md).
 
 ---
 
@@ -566,7 +566,7 @@ Le menu baguette de TauriTavern (à côté de la zone de saisie) contient une li
 
 ## Slash commands
 
-Six commandes permettent à une Quick Reply ou à un script de faire ce que font les boutons. `/help slash` les liste avec leurs arguments. Doc complète : [Doc/slash-commands.md](Doc/slash-commands.md).
+Six commandes permettent à une Quick Reply ou à un script de faire ce que font les boutons. `/help slash` les liste avec leurs arguments. Doc complète : [Doc/features/slash-commands.md](Doc/features/slash-commands.md).
 
 | Commande | But |
 |---|---|
@@ -795,19 +795,19 @@ Oui, ils appartenaient à l’ancien découpage en chunks ; le chat passe mainte
 - la **modification et suppression** d’événements, la **lecture et modification** de LoreBase (livres, entrées, sélections, épingles, verrous, clés) et d’Entity-Lore ;
 - la déclaration d’une *message source* (un résumeur qui indique quels messages ses résumés représentent, pour que le ghosting ne les retire pas).
 
-Chaque écriture d’une autre extension attend l’accord de l’utilisateur : une question par extension et par groupe d’écritures, valable jusqu’au rechargement (**Suppress all warnings** les saute). Référence complète : [Doc/public-api.md](Doc/public-api.md).
+Chaque écriture d’une autre extension attend l’accord de l’utilisateur : une question par extension et par groupe d’écritures, valable jusqu’au rechargement (**Suppress all warnings** les saute). Référence complète : [Doc/developers/public-api.md](Doc/developers/public-api.md).
 
 ### Documentation
 
 | Fichier | Contenu |
 |---|---|
-| [Doc/slash-commands.md](Doc/slash-commands.md) | Toutes les slash commands, avec exemples. |
-| [Doc/lorebase.md](Doc/lorebase.md) | LoreBase : fonctionnement, coûts, écran de sélection, clés. |
+| [Doc/features/slash-commands.md](Doc/features/slash-commands.md) | Toutes les slash commands, avec exemples. |
+| [Doc/features/lorebase.md](Doc/features/lorebase.md) | LoreBase : fonctionnement, coûts, écran de sélection, clés. |
 | [Doc/lorebase-choose-entries.md](Doc/lorebase-choose-entries.md) | Bien choisir ses entrées. |
-| [Doc/entity-lore.md](Doc/entity-lore.md) | Entity-Lore : contenu, déclenchement, appels LLM. |
-| [Doc/public-api.md](Doc/public-api.md) | API publique pour les extensions. |
-| [Doc/Qdrant_install.md](Doc/Qdrant_install.md) | Installer Qdrant localement. |
-| [Doc/collection_helper.md](Doc/collection_helper.md), [Doc/dev_helper.md](Doc/dev_helper.md) | Notes internes de développement. |
+| [Doc/features/entity-lore.md](Doc/features/entity-lore.md) | Entity-Lore : contenu, déclenchement, appels LLM. |
+| [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
+| [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
+| [Doc/technical/collection_helper.md](Doc/technical/collection_helper.md), [Doc/technical/dev_helper.md](Doc/technical/dev_helper.md) | Notes internes de développement. |
 
 ### Vérification
 

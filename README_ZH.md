@@ -246,7 +246,7 @@ A3 是真正的大升級。它不再只先抓 ~100 個事件，而是讓 Qdrant 
 
 如果你使用 **AgentMode**，它還會更進一步：把你的問題拆成多個角度（*這是怎麼發生的？前因是什麼？還有誰參與？*），這些搜尋會再加入幾個你的字面詞語沒有找到的事件。
 
-**取捨：** 準確度最好，在大規模資料下速度也最快。需要一個 Qdrant 實例（免費、開源）。→ [Qdrant 安裝指南](Doc/Qdrant_install.md)
+**取捨：** 準確度最好，在大規模資料下速度也最快。需要一個 Qdrant 實例（免費、開源）。→ [Qdrant 安裝指南](Doc/getting-started/qdrant-local.md)
 
 <details>
 <summary>⚙️ 技術細節</summary>
@@ -409,7 +409,7 @@ Auto-Sync 卡片會顯示目前聊天是否已向量化，以及有多少事件�
 
 ### ⌨️ 給 Quick Reply 和腳本用的斜線指令
 
-`/vf-search` 會用你給的任何文字，取出 EventBase 會給 AI 的記憶，放進一個變數，讓你放在任何地方，例如作者備註（Author's Note）。在 Core 頁面關掉 **Search memory on each reply**，記憶就只會出現在你放的地方。`/vf-status`、`/vf-enable`、`/vf-sync`、`/vf-vectorize` 和 `/vf-browser` 則讓 Quick Reply 或腳本做到 VectFox 按鈕能做的事。每個指令與範例見 [Doc/slash-commands.md](Doc/slash-commands.md)（英文）。
+`/vf-search` 會用你給的任何文字，取出 EventBase 會給 AI 的記憶，放進一個變數，讓你放在任何地方，例如作者備註（Author's Note）。在 Core 頁面關掉 **Search memory on each reply**，記憶就只會出現在你放的地方。`/vf-status`、`/vf-enable`、`/vf-sync`、`/vf-vectorize` 和 `/vf-browser` 則讓 Quick Reply 或腳本做到 VectFox 按鈕能做的事。每個指令與範例見 [Doc/features/slash-commands.md](Doc/features/slash-commands.md)（英文）。
 
 ### 🧹 多語言關鍵字品質
 CJK 的單字元過濾更完善，並針對高訊號的單字 RPG/日常生活/校園詞彙，提供依模式區分的例外規則。
@@ -472,7 +472,7 @@ CJK 的單字元過濾更完善，並針對高訊號的單字 RPG/日常生活/�
 | 編輯個別區塊 | ❌ 不支援 | ✅ 支援 | ✅ 支援 |
 | 搜尋演算法 | A1/A2 混合 | A1/A2 混合 | **A3 混合（準確度最佳）** |
 | 擴展至大型資料集 | ⚠️ 長篇故事下效能下降 | ⚠️ 長篇故事下效能下降 | ✅ 1 萬+ 訊息仍保持快速 |
-| 安裝設定 | 無需 | 安裝插件 | 安裝插件 + 免費雲端帳號 **或** [本機安裝](Doc/Qdrant_install.md) |
+| 安裝設定 | 無需 | 安裝插件 | 安裝插件 + 免費雲端帳號 **或** [本機安裝](Doc/getting-started/qdrant-local.md) |
 
 在 Standard 後端不安裝插件時，事件搜尋與注入仍可正常運作。只是無法使用 Summarizer Injection、事件重要性、區塊檢視，也不能用 llama.cpp、KoboldCPP、Custom 設定檔做嵌入。若追求最佳的檢索品質，我強烈建議使用 **Qdrant**。https://qdrant.tech/ 的免費雲端方案完全不需要本機設定。
 

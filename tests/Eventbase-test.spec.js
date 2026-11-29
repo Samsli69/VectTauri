@@ -213,7 +213,7 @@ test.beforeAll(async ({ browser }) => {
         const { deleteCollectionWhereDiscovered, getCollectionListing } = await import(base + 'src/features/collections/collection-loader.js');
         const { extension_settings } = await import('/scripts/extensions.js');
         const { saveSettingsDebounced } = await import('/script.js');
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) return { leftover: [], indexOrphans: 0, indexChatsScanned: 0 };
 
         const listing = getCollectionListing(vf);
@@ -389,7 +389,7 @@ async function hasQdrantConfig() {
     try {
         const result = await sharedPage.evaluate(async () => {
             const { extension_settings } = await import('/scripts/extensions.js');
-            const vf = extension_settings?.vectfox;
+            const vf = extension_settings?.vecttauri;
             return {
                 hasConfig: !!(vf?.qdrant_url || vf?.qdrant_host),
                 qdrant_url: vf?.qdrant_url || null,
@@ -432,7 +432,7 @@ async function isQdrantReachable() {
         const probe = await sharedPage.evaluate(async () => {
             try {
                 const { extension_settings } = await import('/scripts/extensions.js');
-                const vf = extension_settings?.vectfox;
+                const vf = extension_settings?.vecttauri;
                 if (!vf) return { ok: false, reason: 'no_settings' };
                 // Use ST's getRequestHeaders — it includes the CSRF token that
                 // ST's auth middleware requires for POST. Without this, the
@@ -477,9 +477,9 @@ async function isQdrantReachable() {
  * (test marked ⏭️ in report, not failed) when ANY of these are true:
  *
  *   1. The Similharity plugin isn't installed — qdrant requires it
- *      (see Doc/dev_helper.md §15 plugin-dependency policy).
+ *      (see "The Similharity plugin" in Doc/technical/dev_helper.md).
  *   2. VectFox settings have no `qdrant_url` / `qdrant_host` configured —
- *      this is case 2 in §15's 3-environment matrix (plugin installed but
+ *      this is setup 2 of "The e2e tests in 3 setups" there (plugin installed but
  *      user runs standard backend only).
  *   3. Qdrant config is present but qdrant is not reachable — user had
  *      qdrant at some point but isn't actively using it now. Emits a
@@ -490,7 +490,7 @@ async function isQdrantReachable() {
  */
 async function skipIfQdrantUnavailable() {
     if (!(await isSimilharityPluginAvailable())) {
-        test.skip(true, 'Similharity plugin not installed — qdrant requires it. See Doc/dev_helper.md §15.');
+        test.skip(true, 'Similharity plugin not installed — qdrant requires it. See "The Similharity plugin" in Doc/technical/dev_helper.md.');
     }
     if (!(await hasQdrantConfig())) {
         test.skip(true, 'Qdrant URL/host not configured in VectFox settings (case 2: plugin-only standard backend usage).');
@@ -561,7 +561,7 @@ test('TEST 002 — Qdrant EventBase: insert + field check', async () => {
         const { deleteCollection } = await import(base + 'src/features/collections/collection-loader.js');
         const { getBackend } = await import(base + 'src/features/vector-backend/backend-registry.js');
         const { extension_settings } = await import('/scripts/extensions.js');
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
 
         const settings = { ...vf, vector_backend: 'qdrant' };
@@ -629,7 +629,7 @@ test('TEST 002 — Qdrant EventBase: insert + field check', async () => {
         console.log(`${TEST} Insert complete ✓`);
 
         try {
-            // Per Doc/collection_helper.md (canonical-API rule): use
+            // Per Doc/technical/collection_helper.md (canonical-API rule): use
             // getBackend so the shared singleton (with pluginAvailable +
             // Qdrant init already done) is returned.
             // A fresh `new QdrantBackend()` would skip that initialization.
@@ -702,7 +702,7 @@ test('TEST 003 — E2E qdrant: locked EventBase returns results', async () => {
         const { getBackend } = await import(base + 'src/features/vector-backend/backend-registry.js');
         const { extension_settings } = await import('/scripts/extensions.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
         if (!(vf.qdrant_url || vf.qdrant_host)) { console.warn(`${TEST} [SKIP] Qdrant not configured`); return; }
 
@@ -821,7 +821,7 @@ test('TEST 004 — DB Browser: listing + delete (qdrant)', async () => {
         const { extension_settings } = await import('/scripts/extensions.js');
         const { getStringHash } = await import('/scripts/utils.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
         if (!(vf.qdrant_url || vf.qdrant_host)) { console.warn(`${TEST} [SKIP] Qdrant not configured`); return; }
 
@@ -852,7 +852,7 @@ test('TEST 004 — DB Browser: listing + delete (qdrant)', async () => {
         console.log(`${TEST} Inserted ${testItems.length} chunks → ${registryKey}`);
 
         try {
-            // Per Doc/collection_helper.md (canonical-API rule): use
+            // Per Doc/technical/collection_helper.md (canonical-API rule): use
             // getBackend so the shared, initialized singleton is returned. A
             // fresh `new QdrantBackend()` would skip the plugin probe and
             // Qdrant init that happens at first use.
@@ -928,7 +928,7 @@ test('TEST 006 — Standard EventBase: insert + parseEmbedText recovery', async 
         const { parseEmbedText } = await import(base + 'src/features/eventbase/eventbase-schema.js');
         const { extension_settings } = await import('/scripts/extensions.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
 
         const settings = { ...vf, vector_backend: 'standard' };
@@ -996,7 +996,7 @@ test('TEST 006 — Standard EventBase: insert + parseEmbedText recovery', async 
         console.log(`${TEST} Insert complete ✓`);
 
         try {
-            // Per Doc/collection_helper.md (canonical-API rule): use
+            // Per Doc/technical/collection_helper.md (canonical-API rule): use
             // getBackend so the shared, initialized singleton is returned. A
             // fresh `new StandardBackend()` would have pluginAvailable=false
             // until initialize() runs — silently routing every call to the
@@ -1076,7 +1076,7 @@ test('TEST 007 — E2E standard: locked EventBase returns results', async () => 
         const { getBackend } = await import(base + 'src/features/vector-backend/backend-registry.js');
         const { extension_settings } = await import('/scripts/extensions.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
 
         const ctx = window.SillyTavern?.getContext?.() ?? window.getContext?.() ?? {};
@@ -1219,7 +1219,7 @@ test('TEST 008 — DB Browser standard + plugin: listing + delete', async () => 
         const { extension_settings } = await import('/scripts/extensions.js');
         const { getStringHash } = await import('/scripts/utils.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
 
         const settings = { ...vf, vector_backend: 'standard' };
@@ -1352,7 +1352,7 @@ test('TEST 009 — DB Browser standard, no plugin: graceful degradation', async 
         const { extension_settings } = await import('/scripts/extensions.js');
         const { getStringHash } = await import('/scripts/utils.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
 
         const settings = { ...vf, vector_backend: 'standard' };
@@ -1514,7 +1514,7 @@ test('TEST 012 — Cross-backend import: qdrant ↔ standard rename', async () =
         const { getBackend } = await import(base + 'src/features/vector-backend/backend-registry.js');
         const { extension_settings } = await import('/scripts/extensions.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
         if (!(vf.qdrant_url || vf.qdrant_host)) { console.warn(`${TEST} [SKIP] Qdrant not configured — need both backends to test the rename`); return; }
 
@@ -1697,7 +1697,7 @@ test('TEST 013 — Synthetic E2E qdrant: EventBase round-trip', async () => {
         const { getBackend } = await import(base + 'src/features/vector-backend/backend-registry.js');
         const { extension_settings } = await import('/scripts/extensions.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
         if (!(vf.qdrant_url || vf.qdrant_host)) { console.warn(`${TEST} [SKIP] Qdrant not configured`); return; }
 
@@ -1818,7 +1818,7 @@ test('TEST 013 — Synthetic E2E qdrant: EventBase round-trip', async () => {
 //
 // Why this test exists:
 //   Auto-sync's correctness rests on the WINDOW FINGERPRINT CACHE (see
-//   Doc/dev_helper.md §4 and Doc/collection_helper.md "Chat Auto-Sync").
+//   "The window record" in Doc/technical/auto-sync.md).
 //   Without it, every auto-sync trigger would re-extract every window from
 //   the beginning of chat — burning LLM tokens and duplicating events.
 //
@@ -1965,7 +1965,7 @@ test('TEST 014 — Auto-sync backfill: fingerprint cache prevents duplicate wind
             // The Set is rebuilt from this array on the next page load, so
             // length-correctness here is what makes auto-sync survive a reload.
             console.log(`${TEST} Phase 6: verifying the window record in the collection's record`);
-            const persisted = extension_settings?.vectfox?.collections?.[testKey]?.eventbaseProgress?.extractedWindows;
+            const persisted = extension_settings?.vecttauri?.collections?.[testKey]?.eventbaseProgress?.extractedWindows;
             if (!Array.isArray(persisted)) {
                 console.error(`${TEST} [FAIL] Phase 6: persisted entry is not an array — type=${typeof persisted}`);
                 return;
@@ -1992,7 +1992,7 @@ test('TEST 014 — Auto-sync backfill: fingerprint cache prevents duplicate wind
             // Real user data is never touched — testKey is synthetic and unique.
             try {
                 clearWindowCache(testKey);
-                const after = extension_settings?.vectfox?.collections?.[testKey]?.eventbaseProgress?.extractedWindows;
+                const after = extension_settings?.vecttauri?.collections?.[testKey]?.eventbaseProgress?.extractedWindows;
                 deleteCollectionMeta(testKey);
                 if (after !== undefined) {
                     console.warn(`${TEST} [WARN] clearWindowCache left a stale entry: ${JSON.stringify(after)}`);
@@ -2231,7 +2231,7 @@ test('TEST 016 — stampAutoSyncMarker smart placement (production-function smok
         const { extension_settings } = await import('/scripts/extensions.js');
 
         const ctx = window.SillyTavern?.getContext?.() ?? window.getContext?.() ?? {};
-        const settings = extension_settings?.vectfox || {};
+        const settings = extension_settings?.vecttauri || {};
         // The chat's length as a run counts it, its messages with text, which the stamp uses.
         const chatLengthOf = () => (ctx?.chat ?? []).filter(message => message.mes && message.mes.trim().length > 0).length;
         const backend = (settings.vector_backend || 'standard').toLowerCase();
@@ -2247,14 +2247,14 @@ test('TEST 016 — stampAutoSyncMarker smart placement (production-function smok
             // ═══ Phase 1 — Branch A: empty registry key returns 0, no write ═══
             console.log(`${TEST} Phase 1: stampAutoSyncMarker('') should return 0 and NOT touch the records`);
             // Capture the records so we can prove no spurious write happened.
-            const recordsBefore = JSON.stringify(extension_settings?.vectfox?.collections || {});
+            const recordsBefore = JSON.stringify(extension_settings?.vecttauri?.collections || {});
 
             const sentinel = await stampAutoSyncMarker('', settings);
             if (sentinel !== 0) {
                 console.error(`${TEST} [FAIL] Phase 1: empty key returned ${sentinel} instead of 0`);
                 return;
             }
-            const recordsAfter = JSON.stringify(extension_settings?.vectfox?.collections || {});
+            const recordsAfter = JSON.stringify(extension_settings?.vecttauri?.collections || {});
             if (recordsBefore !== recordsAfter) {
                 console.error(`${TEST} [FAIL] Phase 1: the collection records were changed by an empty-key call`);
                 return;
@@ -2364,7 +2364,7 @@ test('TEST 016 — stampAutoSyncMarker smart placement (production-function smok
 //  `isCollectionEnabled` / `setCollectionEnabled` are the pause button.
 //  EventBase retrieval searches a live collection only when it is not paused
 //  and is locked to the current chat (`isCollectionEnabled`, then
-//  `isCollectionActiveForContextAnyKey`, in eventbase-workflow.js). A paused
+//  `isCollectionActiveHere`, in eventbase-chat-collections.js). A paused
 //  collection stays out even with its lock in place, and pausing never
 //  touches the lock.
 //
@@ -2402,7 +2402,7 @@ test('TEST 017 — Pause button (enabled=false) keeps a locked EventBase out of 
         const { getBackend } = await import(base + 'src/features/vector-backend/backend-registry.js');
         const { extension_settings } = await import('/scripts/extensions.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
 
         const ctx = window.SillyTavern?.getContext?.() ?? window.getContext?.() ?? {};
@@ -2564,7 +2564,7 @@ test('TEST 017 — Pause button (enabled=false) keeps a locked EventBase out of 
 //  TEST 019 — AutoSync refresh smoke: the refresh path does not mutate locks
 // ═══════════════════════════════════════════════════════════════════
 //
-//  Doc/collection_helper.md → "Manual vs auto-sync paths" calls out the
+//  Doc/technical/auto-sync.md, "Manual and automatic paths", calls out the
 //  load-bearing rule: `refreshAutoSyncCheckbox` must NEVER mutate lock
 //  state. It is a pure UI mirror — it reads collection state and updates
 //  `prop('checked', …)` / status text only. The forbidden footgun is
@@ -2607,7 +2607,7 @@ test('TEST 019 — AutoSync refresh smoke: the refresh path does not mutate lock
         const { extension_settings } = await import('/scripts/extensions.js');
 
         const ctx = window.SillyTavern?.getContext?.() ?? window.getContext?.() ?? {};
-        const settings = extension_settings?.vectfox || {};
+        const settings = extension_settings?.vecttauri || {};
         const currentChatId = ctx?.chatId ? String(ctx.chatId) : null;
         if (!currentChatId) {
             console.error(`${TEST} [FAIL] No active chat — open a chat first`);
@@ -2636,14 +2636,14 @@ test('TEST 019 — AutoSync refresh smoke: the refresh path does not mutate lock
         const snapshot = () => ({
             // The forward lock arrays inside meta.
             lockedToChatIds: JSON.stringify(
-                extension_settings?.vectfox?.collections?.[registryKey]?.lockedToChatIds || []
+                extension_settings?.vecttauri?.collections?.[registryKey]?.lockedToChatIds || []
             ),
             lockedToCharacterIds: JSON.stringify(
-                extension_settings?.vectfox?.collections?.[registryKey]?.lockedToCharacterIds || []
+                extension_settings?.vecttauri?.collections?.[registryKey]?.lockedToCharacterIds || []
             ),
             // The reverse-index entry for our chat (registryKeys locked to currentChatId).
             chatLockIndex: JSON.stringify(
-                (extension_settings?.vectfox?.chat_lock_index?.[currentChatId] || [])
+                (extension_settings?.vecttauri?.chat_lock_index?.[currentChatId] || [])
                     .slice().sort()
             ),
             autoSync: isCollectionAutoSyncEnabled(registryKey),
@@ -2824,7 +2824,7 @@ test('TEST 023 — Auto-sync settle/commit lag: swipes on active turn never extr
         } finally {
             try {
                 clearWindowCache(testKey);
-                const after = extension_settings?.vectfox?.collections?.[testKey]?.eventbaseProgress?.extractedWindows;
+                const after = extension_settings?.vecttauri?.collections?.[testKey]?.eventbaseProgress?.extractedWindows;
                 deleteCollectionMeta(testKey);
                 if (after !== undefined) console.warn(`${TEST} [WARN] clearWindowCache left a stale entry: ${JSON.stringify(after)}`);
                 else console.log(`${TEST} Cleanup ✓ window record cleared for ${testKey}`);
@@ -2836,21 +2836,17 @@ test('TEST 023 — Auto-sync settle/commit lag: swipes on active turn never extr
 
 
 // ═══════════════════════════════════════════════════════════════════
-// TESTS 024–026 — LLM-call path coverage (postChatCompletion)
+// TEST 024 — LLM-call path coverage (postChatCompletion)
 // ═══════════════════════════════════════════════════════════════════
 // TESTS 002–023 use SYNTHETIC inserts — they never touch the chat-completions
-// wire path. These three exercise the real path introduced when the four LLM
-// features (summarizer / EventBase / agentic / Auto-Reformat) were unified onto
+// wire path. This one exercises the real path the LLM features share,
 // src/features/llm-provider/llm-provider-call.js (postChatCompletion + parseJsonArrayFromLlm):
 //
 //   024  EventBase LLM extraction — real provider round-trip + parse/validate
-//   025  Auto-Reformat            — real provider, multi-entity split
-//   026  Acronym glossary         — pure, deployed-module smoke (no LLM)
 //
-// 024/025 make REAL LLM calls (cost tokens + a few seconds each). They soft-
-// SKIP when no summarization model is configured (Core → LLM Summarization),
-// so a box without a chat model keeps the serial suite moving. 026 is
-// deterministic and always runs.
+// 024 makes a REAL LLM call (costs tokens + a few seconds). It soft-
+// SKIPs when no summarization model is configured (Core → LLM Summarization),
+// so a box without a chat model keeps the serial suite moving.
 // ═══════════════════════════════════════════════════════════════════
 
 test('TEST 024 — EventBase LLM extraction: real provider round-trip (postChatCompletion)', async () => {
@@ -2860,7 +2856,7 @@ test('TEST 024 — EventBase LLM extraction: real provider round-trip (postChatC
         const { extractEvents } = await import(base + 'src/features/eventbase/eventbase-extractor.js');
         const { extension_settings } = await import('/scripts/extensions.js');
 
-        const vf = extension_settings?.vectfox;
+        const vf = extension_settings?.vecttauri;
         if (!vf) { console.error(`${TEST} [FAIL] VectFox settings not found`); return; }
 
         // Real extraction needs a summarization model. Soft-skip (not fail) when

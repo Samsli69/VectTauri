@@ -81,7 +81,7 @@ A search costs the same as a reply's search. That's an embedding call, plus the 
 
 `/vf-search` works whatever **Search memory on each reply** says. That switch only decides whether a reply searches by itself.
 
-`return=object` gives you the events as JSON instead of the text. Each one has `eventId`, `summary`, `cause`, `result`, `characters`, `locations`, `importance`, `storyTime`, `sceneTime`, `windowStart`, `windowEnd` and `cursor`, in the order the search ranked them. [Doc/public-api.md](public-api.md) says what each field holds. This one shows the first event's summary in a toast:
+`return=object` gives you the events as JSON instead of the text. Each one has `eventId`, `summary`, `cause`, `result`, `characters`, `locations`, `importance`, `storyTime`, `sceneTime`, `windowStart`, `windowEnd` and `cursor`, in the order the search ranked them. [Doc/developers/public-api.md](../developers/public-api.md) says what each field holds. This one shows the first event's summary in a toast:
 
 ```
 /vf-search return=object Mira's compass | /setvar key=found |
@@ -120,6 +120,7 @@ The `state` is one of these:
 - `behind`: messages are waiting to be read.
 - `up-to-date`: EventBase has read everything it can.
 - `read-past-chat-end`: EventBase read further than the chat goes now, like after you deleted messages.
+- `paused`: VectFox is off, so EventBase reads nothing. The counts are what it knew last.
 
 Every field from `collectionName` down is `null` when no collection is in use. The counts are `null` too before EventBase is known to have read anything. So check a count isn't `null` before you compare it with a number, or SillyTavern's `/if` stops the script.
 

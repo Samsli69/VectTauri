@@ -246,7 +246,7 @@ A3 は本当の大型アップグレードです。まず ~100 件を取得す�
 
 **AgentMode** を使うと、さらに踏み込みます：あなたの質問を複数の角度（*これはどう起きたのか？前に何があったのか？他に誰が関与したのか？*）に分解し、それらの検索が、あなたの言葉では届かなかったイベントをいくつか追加します。
 
-**トレードオフ：** 精度は最高で、大規模データでは速度も最速です。ただし、Qdrant インスタンスが必要です（無料・オープンソース）。→ [Qdrant インストールガイド](Doc/Qdrant_install.md)
+**トレードオフ：** 精度は最高で、大規模データでは速度も最速です。ただし、Qdrant インスタンスが必要です（無料・オープンソース）。→ [Qdrant インストールガイド](Doc/getting-started/qdrant-local.md)
 
 <details>
 <summary>⚙️ 技術詳細</summary>
@@ -406,7 +406,7 @@ Auto-Sync カードには、現在のチャットがベクトル化済みかど�
 
 ### ⌨️ Quick Reply とスクリプト用のスラッシュコマンド
 
-`/vf-search` は、好きなテキストで EventBase が AI に渡す記憶を取り出し、変数に入れます。その変数は、著者の注意（Author's Note）など、どこにでも置けます。Core ページで **Search memory on each reply** をオフにすれば、記憶は置いた場所にだけ入ります。`/vf-status`、`/vf-enable`、`/vf-sync`、`/vf-vectorize`、`/vf-browser` は、VectFox のボタンと同じことを Quick Reply やスクリプトから行います。各コマンドと例は [Doc/slash-commands.md](Doc/slash-commands.md)（英語）にあります。
+`/vf-search` は、好きなテキストで EventBase が AI に渡す記憶を取り出し、変数に入れます。その変数は、著者の注意（Author's Note）など、どこにでも置けます。Core ページで **Search memory on each reply** をオフにすれば、記憶は置いた場所にだけ入ります。`/vf-status`、`/vf-enable`、`/vf-sync`、`/vf-vectorize`、`/vf-browser` は、VectFox のボタンと同じことを Quick Reply やスクリプトから行います。各コマンドと例は [Doc/features/slash-commands.md](Doc/features/slash-commands.md)（英語）にあります。
 
 ### 🧹 多言語キーワード品質
 CJK の 1 文字フィルタリングを改善し、信号の強い 1 文字の RPG/日常生活/学校系語彙には、モード別の例外を用意しています。
@@ -469,7 +469,7 @@ CJK の 1 文字フィルタリングを改善し、信号の強い 1 文字の 
 | 個別チャンクの編集 | ❌ 利用不可 | ✅ 利用可能 | ✅ 利用可能 |
 | 検索アルゴリズム | A1/A2 ハイブリッド | A1/A2 ハイブリッド | **A3 ハイブリッド（最高精度）** |
 | 大規模データセットへのスケール | ⚠️ 長編で性能低下 | ⚠️ 長編で性能低下 | ✅ 1 万件以上のメッセージでも高速 |
-| セットアップ | 不要 | プラグインのインストール | プラグインのインストール + 無料クラウドアカウント **または** [ローカルインストール](Doc/Qdrant_install.md) |
+| セットアップ | 不要 | プラグインのインストール | プラグインのインストール + 無料クラウドアカウント **または** [ローカルインストール](Doc/getting-started/qdrant-local.md) |
 
 Standard バックエンドでプラグインがなくても、イベント検索と注入は動作します。ただし、Summarizer Injection、イベント重要度、チャンクの閲覧、llama.cpp・KoboldCPP・Custom プロファイルでの埋め込みは使えません。最良の検索品質を求めるなら、**Qdrant** を強くおすすめします。https://qdrant.tech/ の無料クラウド枠はローカルセットアップが一切不要です。
 
