@@ -49,6 +49,14 @@ Portés depuis `vectfox/alpha` après le rebase :
 - **Ordre des écritures EventBase** (`eventbase-write-turns.js`) : par collection, une modification de texte s’exécute seule et les écritures de champs (liens StoryArc, importance…) attendent leur tour, pour qu’aucune ne soit écrasée.
 - **Public API, groupe `eventBase`** : flux des événements et suppressions d’une collection, collections du chat ouvert, modification et suppression d’un événement. Chaque écriture d’une autre extension attend l’accord de l’utilisateur (une question par extension et par groupe d’écritures, pour le chargement de la page ; **Suppress all warnings** les saute). Écritures disponibles sur Qdrant uniquement (`backend-unsupported` ailleurs).
 
+Deuxième passe depuis `vectfox/alpha` (3.6.281 → 3.6.295) :
+
+- **Slash commands** pour les Quick Replies et les scripts : `/vf-search` (les souvenirs qu’EventBase donnerait à l’IA, pour le texte de votre choix, dans une variable à placer où vous voulez, par exemple dans l’Author’s Note), `/vf-status`, `/vf-enable`, `/vf-sync`, `/vf-vectorize` et `/vf-browser`. Détails et exemples : [Doc/slash-commands.md](Doc/slash-commands.md).
+- **Search memory on each reply** (page Core, carte Retrieval) : désactivé, une réponse ne lance plus de recherche EventBase et les souvenirs ne vont que là où `/vf-search` les place. Summarizer, Core Facts, Story State et ghosting gardent leurs propres interrupteurs.
+- **Public API, écritures LoreBase et Entity-Lore** : les autres extensions peuvent lire les livres et entrées LoreBase, modifier sélections, épingles, verrous et clés, et lire ou modifier Entity-Lore ; `eventBase.search()` lance une recherche comme une réponse. La page PublicAPI liste vos réponses aux autres extensions, avec **Suppress all warnings**.
+- **LoreBase High Accuracy** : les entrées choisies sont envoyées entières dans le budget de lore, et le menu Accuracy règle lui-même Pick limit et Lore budget. L’étape de révision des passages a disparu.
+- **Vectorize Content** : `/vf-sync` et `/vf-vectorize` lisent une plage nommée par IDs de message via Catch up et Read again.
+
 ---
 
 ## Ajouts propres à VectTauri
@@ -276,7 +284,8 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `e4718f9` | Clés OpenAI-compatible, OpenRouter et Jev dans le shim intégré, copie locale des clés. |
 | `a18b11e` | Menu **Reasoning effort** (Low et Model default ajoutés). |
 | `f15bf3f` | Jev utilise la copie locale de la clé avant de demander l’hôte. |
-| *(ce commit)* | Champ **Jev API key** sous TauriTavern, refus de l’hôte mémorisé pour la session, README complété. |
+| `012851d` | Champ **Jev API key** sous TauriTavern, refus de l’hôte mémorisé pour la session, README complété. |
+| *(ce commit)* | Portage depuis `vectfox/alpha` jusqu’à `68a6d663` (3.6.295) : slash commands, Search memory on each reply, écritures LoreBase et Entity-Lore de l’API publique, High Accuracy. |
 
 ---
 

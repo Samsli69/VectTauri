@@ -3,7 +3,7 @@
  * VECTFOX CLEANUP — EventBase's window records, trimmed once to what their collections cannot show
  * ============================================================================
  * EventBase's window record (each collection's eventbaseProgress.extractedWindows) keeps only the windows read that the
- * collection's events do not show (InternalProject/Vectfox/plans/eventbase-window-record.md). Records written before
+ * collection's events do not show (InternalProject/Vectfox/plans/executed/eventbase-window-record.md). Records written before
  * list every window read: still right, only bigger than needed. This one-time cleanup (§3.6) loads the events of every
  * EventBase and archive collection on the backend in use whose record lists windows, and loading trims the record of
  * the windows they show. Once every one of them read, or came back without payload, which no later start changes,
@@ -29,7 +29,7 @@ const isEventBaseCollection = collectionId => collectionId.startsWith(COLLECTION
 /**
  * Trim, once, every window record on the backend in use of the windows its collection's events show.
  *
- * @param {object} settings - extension_settings.vectfox
+ * @param {object} settings - extension_settings.vecttauri
  * @returns {Promise<{trimmedCount: number, failedCount: number, collectionCount: number}|null>} How many of the
  *   collections read had windows trimmed and how many could not be read; null once the flag is set
  */

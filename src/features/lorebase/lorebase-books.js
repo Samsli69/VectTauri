@@ -1,24 +1,26 @@
 /**
  * What VectFox keeps per lorebook for LoreBase (plan §5.2, §5.4, and §3.7 of InternalProject/Vectfox/plans/
  * executed/vectfox-multi-collection-per-chat.md): the book's selections, each with the entries the user selected for LoreBase to
- * decide, the section names whose parts are kept whenever their entry is picked (pins, D10), and the chats and
- * characters it is locked to (D11), each character by its avatar file name; and the entries the book held when the
+ * decide and the chats and characters it is locked to (D11), each character by its avatar file name; and the entries the book held when the
  * selection screen last opened it, so a later one shows as new. Both kinds of entries are kept short, as uid runs
  * (lorebase-uid-runs-core.js). A chat uses one selection of a book at a time, the one
  * locked to it, else the one locked to its character (selectionInUse), and locking a selection takes that lock off the
  * book's others (setLoreSelectionLock). One record per book, keyed by the book's exact name, in VectFox's settings:
  * never a key per entry (§3.3), and never in the lorebook file. A book's selected entries LoreBase decides are read here
  * too, against the book as SillyTavern loads it (loadDecidedEntries): what the reply sends from, and the one count of
- * them every LoreBase page shows (decidedCountOf). Clean up locks,
- * on the Action page, drops the locks on chats and characters that no longer exist, and Remove from LoreBase deletes a
- * book's record once its keys and vectors are deleted.
+ * them every LoreBase page shows (decidedCountOf). The public API lists every book's record with its selections
+ * (loreBookRecords) and changes them through the setters here. Every save of a book's selections notes the book as
+ * changed (noteLoreBookChanged), the seen entries alone left out, as no reader of that notification reads them. Clean up
+ * locks, on the Action page, drops the locks on chats and characters that no longer exist, and Remove from LoreBase
+ * deletes a book's record once its keys and vectors are deleted.
  */
 
 import { log } from '../../sillytavern/log.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
-import { loadWorldInfo } from '../../sillytavern/world-info.js';
+import { loadWorldInfo, world_names } from '../../sillytavern/world-info.js';
 import { newTimeId, numberedName } from '../../shared/new-group-member.js';
 import { oneInUseLockChanges } from '../../shared/one-in-use-locks.js';
+import { noteLoreBookChanged } from './lorebase-book-changes.js';
 import { decidedEntries } from './lorebase-reply-core.js';
 import { emptySelection, selectedUidsOf, selectionInUseOf, unionOfSelections } from './lorebase-selections-core.js';
 import { uidRunsOf } from './lorebase-uid-runs-core.js';
@@ -36,7 +38,16 @@ function allBooks() {
 }
 
 /**
- * A book's record, or null when the user never selected, pinned, locked or opened anything in it. Reading writes
+ * Save the records changed, and note each of their books as changed (noteLoreBookChanged).
+ * @param {...string} bookNames - The books whose records changed
+ */
+function saveLoreBookRecords(...bookNames) {
+    saveSettingsDebounced();
+    for (const bookName of bookNames) noteLoreBookChanged(bookName);
+}
+
+/**
+ * A book's record, or null when the user never selected, locked or opened anything in it. Reading writes
  * nothing: each reply reads the records of the books it loads. `seenEntries` is missing until the selection screen
  * first opens the book.
  * @param {string} bookName
@@ -136,6 +147,17 @@ export async function loadBookEntries(bookName) {
 }
 
 /**
+ * Whether SillyTavern has a lorebook of this name now, by its list of books: it loads a missing book as one with no
+ * entries (readWorldInfoFile in its src/endpoints/worldinfo.js), so loading tells nothing. What the public API's reads
+ * and writes answer `no-book` by.
+ * @param {string} bookName
+ * @returns {boolean}
+ */
+export function hasSillyTavernBook(bookName) {
+    return world_names.includes(bookName);
+}
+
+/**
  * Every book with a record, by name, with how many entries its selections hold together and how many selections it
  * has: the Database Browser's lorebooks with a record, and which of them selects none.
  * @returns {Record<string, {selectedCount: number, selectionCount: number}>}
@@ -145,6 +167,15 @@ export function loreBookRecordCounts() {
         selectedCount: selectedUidsOf(unionOfSelections(record)).length,
         selectionCount: record?.selections?.length ?? 0,
     }]));
+}
+
+/**
+ * Every book with a record, by name, each with its selections in the order they were made: the books the public API's
+ * listBooks gives (§3.1 of InternalProject/Vectfox/plans/executed/public-api-writes.md).
+ * @returns {Array<{bookName: string, selections: LoreSelection[]}>}
+ */
+export function loreBookRecords() {
+    return Object.keys(extension_settings.vecttauri[BOOKS_KEY] ?? {}).map(bookName => ({ bookName, selections: loreSelectionsOf(bookName) }));
 }
 
 /**
@@ -173,29 +204,31 @@ export function ensureLoreSelection(bookName) {
     const record = recordFor(bookName);
     if (!record.selections.length) {
         record.selections.push(emptySelection(newTimeId([]), bookName));
-        saveSettingsDebounced();
+        saveLoreBookRecords(bookName);
     }
     return record.selections[0];
 }
 
 /**
- * New selection: a copy of one of the book's selections, its selected entries and pinned sections but none of its locks,
- * named by numberedName from the book's name ("Harbor Atlas 2").
+ * New selection: a copy of one of the book's selections, its selected entries but none of its locks,
+ * named by numberedName from the book's name ("Harbor Atlas 2"); on a book with none and no selection named, its first,
+ * named after it with nothing selected (ensureLoreSelection).
  * @param {string} bookName
- * @param {string|null} sourceSelectionId - The selection to copy; null copies the book's first, made when it has none
+ * @param {string|null} sourceSelectionId - The selection to copy; null copies the book's first, or makes it when the
+ *   book has none
  * @returns {LoreSelection} The new selection, locked nowhere
  * @throws {Error} When the book has no selection of that ID
  */
 export function newLoreSelection(bookName, sourceSelectionId) {
+    if (!sourceSelectionId && !loreSelectionsOf(bookName).length) return ensureLoreSelection(bookName);
     const source = sourceSelectionId ? getLoreSelection(bookName, sourceSelectionId) : ensureLoreSelection(bookName);
     const { selections } = recordFor(bookName);
     const selection = {
         ...emptySelection(newTimeId(selections.map(item => item.id)), numberedName(bookName, selections.map(item => item.name))),
         selectedEntries: [...source.selectedEntries],
-        pinnedSections: [...source.pinnedSections],
     };
     selections.push(selection);
-    saveSettingsDebounced();
+    saveLoreBookRecords(bookName);
     return selection;
 }
 
@@ -210,11 +243,11 @@ export function renameLoreSelection(bookName, selectionId, name) {
     const trimmed = String(name ?? '').trim();
     if (!trimmed) throw new Error('A selection needs a name.');
     getLoreSelection(bookName, selectionId).name = trimmed;
-    saveSettingsDebounced();
+    saveLoreBookRecords(bookName);
 }
 
 /**
- * Delete one of a book's selections, with its selected entries, pinned sections and locks; the vectors of the entries
+ * Delete one of a book's selections, with its selected entries and locks; the vectors of the entries
  * no other selection holds go with the book's next prune (pruneBookVectors). A book's last selection stays: Remove from
  * LoreBase removes the book.
  * @param {string} bookName
@@ -226,7 +259,7 @@ export function deleteLoreSelection(bookName, selectionId) {
     const { selections } = getLoreBook(bookName);
     if (selections.length === 1) throw new Error(`"${selection.name}" is the only selection of "${bookName}": Remove from LoreBase removes the book.`);
     selections.splice(selections.indexOf(selection), 1);
-    saveSettingsDebounced();
+    saveLoreBookRecords(bookName);
 }
 
 /**
@@ -238,22 +271,12 @@ export function deleteLoreSelection(bookName, selectionId) {
  */
 export function setLoreBookSelection(bookName, selectionId, entryUids) {
     getLoreSelection(bookName, selectionId).selectedEntries = uidRunsOf(entryUids);
-    saveSettingsDebounced();
+    saveLoreBookRecords(bookName);
 }
 
 /**
- * Set a selection's section names whose parts are kept whenever their entry is picked, whatever its review says (D10).
- * @param {string} bookName
- * @param {string} selectionId
- * @param {Iterable<string>} sectionNames
- */
-export function setLoreBookPins(bookName, selectionId, sectionNames) {
-    getLoreSelection(bookName, selectionId).pinnedSections = [...new Set([...sectionNames].map(name => String(name).trim()).filter(Boolean))];
-    saveSettingsDebounced();
-}
-
-/**
- * Keep the entries a book holds as the selection screen opens it, so an entry added later shows as new there.
+ * Keep the entries a book holds as the selection screen opens it, so an entry added later shows as new there. Saved
+ * with no note of a change: the readers of that notification read no seen entries.
  * @param {string} bookName
  * @param {Iterable<string|number>} entryUids
  */
@@ -291,7 +314,7 @@ export function setLoreSelectionLock(bookName, selectionId, where, isLocked) {
             if (unlockIds.includes(selection.id)) selection[list] = selection[list].filter(item => item !== place);
         }
     }
-    saveSettingsDebounced();
+    saveLoreBookRecords(bookName);
 }
 
 /**
@@ -303,12 +326,12 @@ export function deleteLoreBookRecord(bookName) {
     const books = extension_settings.vecttauri[BOOKS_KEY];
     if (!books || !Object.hasOwn(books, bookName)) return;
     delete books[bookName];
-    saveSettingsDebounced();
+    saveLoreBookRecords(bookName);
 }
 
-// Every selection of every book, for the functions that act on the locks of all of them.
-const everySelection = () => Object.values(extension_settings.vecttauri[BOOKS_KEY] ?? {})
-    .flatMap(record => (Array.isArray(record?.selections) ? record.selections : []));
+// Every selection of every book with its book's name, for the functions that act on the locks of all of them.
+const everySelection = () => Object.entries(extension_settings.vecttauri[BOOKS_KEY] ?? {})
+    .flatMap(([bookName, record]) => (Array.isArray(record?.selections) ? record.selections.map(selection => ({ bookName, selection })) : []));
 
 /**
  * Move every selection's lock on one chat or character to its new name, saving only when a lock moved.
@@ -316,14 +339,14 @@ const everySelection = () => Object.values(extension_settings.vecttauri[BOOKS_KE
  */
 function moveLocks(lockList, oldName, newName) {
     if (!oldName || !newName || oldName === newName) return false;
-    let hasMoved = false;
-    for (const selection of everySelection()) {
+    const movedBookNames = new Set();
+    for (const { bookName, selection } of everySelection()) {
         if (!selection[lockList].includes(oldName)) continue;
         selection[lockList] = [...new Set(selection[lockList].map(name => (name === oldName ? newName : name)))];
-        hasMoved = true;
+        movedBookNames.add(bookName);
     }
-    if (hasMoved) saveSettingsDebounced();
-    return hasMoved;
+    if (movedBookNames.size) saveLoreBookRecords(...movedBookNames);
+    return movedBookNames.size > 0;
 }
 
 const chatLocksMovedListeners = new Set();
@@ -379,7 +402,8 @@ export function renameLoreBookChat(oldChatId, newChatId) {
 export function cleanUpLoreBookLocks({ isChatPresent, isCharacterPresent }, { shouldApply }) {
     let goneChatLockCount = 0;
     let goneCharacterLockCount = 0;
-    for (const selection of everySelection()) {
+    const changedBookNames = new Set();
+    for (const { bookName, selection } of everySelection()) {
         if (!selection || typeof selection !== 'object') continue;
         const chatLocks = Array.isArray(selection.lockedToChatIds) ? selection.lockedToChatIds : [];
         const characterLocks = Array.isArray(selection.lockedToCharacterAvatars) ? selection.lockedToCharacterAvatars : [];
@@ -388,9 +412,12 @@ export function cleanUpLoreBookLocks({ isChatPresent, isCharacterPresent }, { sh
         goneChatLockCount += chatLocks.length - keptChats.length;
         goneCharacterLockCount += characterLocks.length - keptCharacters.length;
         if (!shouldApply) continue;
-        if (keptChats.length < chatLocks.length) selection.lockedToChatIds = keptChats;
-        if (keptCharacters.length < characterLocks.length) selection.lockedToCharacterAvatars = keptCharacters;
+        const hasGoneChats = keptChats.length < chatLocks.length;
+        const hasGoneCharacters = keptCharacters.length < characterLocks.length;
+        if (hasGoneChats) selection.lockedToChatIds = keptChats;
+        if (hasGoneCharacters) selection.lockedToCharacterAvatars = keptCharacters;
+        if (hasGoneChats || hasGoneCharacters) changedBookNames.add(bookName);
     }
-    if (shouldApply && (goneChatLockCount || goneCharacterLockCount)) saveSettingsDebounced();
+    if (changedBookNames.size) saveLoreBookRecords(...changedBookNames);
     return { goneChatLockCount, goneCharacterLockCount };
 }

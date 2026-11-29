@@ -4,14 +4,19 @@
  * evaluated, so it exists before VectFox's initialization ends, and announces readiness when that ends, handing over
  * the settings store the calls answer from (§5.2): until then every call answers `not-ready`. The `eventBase` group
  * (public-api-eventbase.js) reads EventBase's feed (§5.3) and the open chat's collections, and edits and deletes
- * events. Another extension's write first waits on the user's answer (§2 of
- * InternalProject/Vectfox/plans/public-api-writes.md): the write questions kept here for the page load, opened in
- * SillyTavern's popup one at a time, so a reload forgets every answer. `chat.registerMessageSource` keeps the message
- * sources story order asks about each message it reads (§5.4), which src/index.js hands src/shared/chat-messages.js as
- * askMessageSources. It also hands the other features' listeners the announcements below, which send EventBase's runs,
- * removals and collection in use, and each LLM call, on as `vectfox_*` events, and the LLM calls the marker that marks
- * their requests while the PublicAPI page's switch is on. VectFox never awaits its own events: SillyTavern's emit
- * awaits each listener in turn, so a listener that never resolves would hold VectFox up.
+ * events; the `loreBase` group (public-api-lorebase.js) reads LoreBase's books and one book's entries, and changes
+ * their selections, locks and keys; the `entityLore` group (public-api-entitylore.js) reads the open chat's
+ * characters and writes their Entity-Lore entries and locks (§3.1, §3.2, §4.1 and §4.2 of
+ * InternalProject/Vectfox/plans/executed/public-api-writes.md). Another
+ * extension's write first waits on the user's answer (§2 of InternalProject/Vectfox/plans/executed/public-api-writes.md): the
+ * write questions kept here for the page load, opened in SillyTavern's popup one at a time, so a reload forgets every
+ * answer, and the PublicAPI page lists the answers, denies a group at once and asks its question again (§2.2), drawn
+ * again as each answer is kept. `chat.registerMessageSource` keeps the message sources story order asks about each
+ * message it reads (§5.4), which src/index.js hands src/shared/chat-messages.js as askMessageSources. It also hands the other features'
+ * listeners the announcements below, which send EventBase's runs, removals and collection in use, LoreBase's changed
+ * books, Entity-Lore's changed chats, and each LLM call, on as `vectfox_*` events, and the LLM calls the marker that marks their requests while the
+ * PublicAPI page's switch is on. VectFox never awaits its own events: SillyTavern's emit awaits each listener in turn,
+ * so a listener that never resolves would hold VectFox up.
  */
 import { eventSource } from '../../sillytavern/events.js';
 import { log } from '../../sillytavern/log.js';
@@ -22,11 +27,13 @@ import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { openChatCollectionInUse } from '../eventbase/index.js';
 import {
     PUBLIC_API_REASONS, PUBLIC_EVENTS, areWriteQuestionsSuppressed, buildPublicApi, chatIdAnswer, collectionInUseAnswer,
-    createReadiness, eventBaseCollectionChangedPayload, eventBaseEventsDeletedPayload, eventBaseSyncedPayload,
-    isOwnRequestMarkOn, isPublicEventName, llmCallFinishedPayload, markOwnRequest, messageSourceAnswerOf, readyPayload,
-    refusal, settingsSnapshotAnswer,
+    createReadiness, entityLoreChangedPayload, eventBaseCollectionChangedPayload, eventBaseEventsDeletedPayload, eventBaseSyncedPayload,
+    isOwnRequestMarkOn, isPublicEventName, llmCallFinishedPayload, loreBaseBookChangedPayload, markOwnRequest, messageSourceAnswerOf,
+    readyPayload, refusal, settingsSnapshotAnswer,
 } from './public-api-core.js';
+import { createEntityLoreGroup } from './public-api-entitylore.js';
 import { chatIdOfCollection, createEventBaseGroup, isEventBaseCollection } from './public-api-eventbase.js';
+import { createLoreBaseGroup } from './public-api-lorebase.js';
 import { PUBLIC_WRITE_GROUPS, createWriteQuestions } from './public-api-questions-core.js';
 
 const readiness = createReadiness();
@@ -44,6 +51,20 @@ let settingsStore = null;
  */
 const messageSources = [];
 
+/** The PublicAPI page's listeners to the page load's answers (onWriteAnswersChange). */
+const answerListeners = new Set();
+
+/** Tell each listener an answer was kept; one that throws is logged, the others still told. */
+function tellAnswersChanged() {
+    for (const listener of answerListeners) {
+        try {
+            listener();
+        } catch (error) {
+            log.warn("VectFox public API: a listener to the write questions' answers failed:", error);
+        }
+    }
+}
+
 /**
  * The page load's answers to other extensions' writes, each question opened in SillyTavern's popup, over any dialog
  * already open, and skipped while Suppress all warnings is on.
@@ -52,7 +73,46 @@ const writeQuestions = createWriteQuestions({
     groups: PUBLIC_WRITE_GROUPS,
     askUser: ({ lines, ...options }) => confirmPopup(lines, options),
     isSuppressed: () => areWriteQuestionsSuppressed(settingsStore),
+    onAnswerChange: tellAnswersChanged,
 });
+
+/**
+ * Each extension that got an answer this page load, with its answer for each group, for the PublicAPI page (§2.2).
+ * @returns {Array<{owner: string, groups: Array<{id: string, label: string, changes: string, isAllowed: boolean}>}>}
+ */
+export function listWriteAnswers() {
+    return writeQuestions.listAnswers();
+}
+
+/**
+ * The PublicAPI page's switch of a group turned off: a Deny at once, with no question.
+ * @param {string} owner
+ * @param {string} groupId
+ */
+export function denyWriteGroup(owner, groupId) {
+    writeQuestions.denyGroup(owner, groupId);
+}
+
+/**
+ * The PublicAPI page's switch of a group turned on: the group's question again, in its turn; with Suppress all warnings
+ * on, allowed with no question.
+ * @param {string} owner
+ * @param {string} groupId
+ * @returns {Promise<boolean>} Whether the group is allowed now
+ */
+export function askWriteGroupQuestion(owner, groupId) {
+    return writeQuestions.askGroupQuestion(owner, groupId);
+}
+
+/**
+ * Hear each answer kept this page load, given to an extension's question or by the PublicAPI page's switches.
+ * @param {() => void} listener
+ * @returns {() => void} Stops it
+ */
+export function onWriteAnswersChange(listener) {
+    answerListeners.add(listener);
+    return () => answerListeners.delete(listener);
+}
 
 /**
  * `chat.getChatId()`: the ID VectFox keys the open chat's EventBase collections by.
@@ -201,6 +261,8 @@ export function publishPublicApi() {
         readiness, readExtensionVersion: () => extensionVersion, on, off, chat: { getChatId, getCollectionInUse, registerMessageSource },
         getSettingsSnapshot,
         eventBase: createEventBaseGroup({ isReady: readiness.isReady, readSettings: () => settingsStore, writeQuestions }),
+        loreBase: createLoreBaseGroup({ isReady: readiness.isReady, readSettings: () => settingsStore, writeQuestions }),
+        entityLore: createEntityLoreGroup({ isReady: readiness.isReady, readSettings: () => settingsStore, writeQuestions }),
     });
 }
 
@@ -259,6 +321,24 @@ export function announcePurgedCollection(collectionId) {
  */
 export function announceCollectionInUseChanged(inUse) {
     emitWithoutWaiting(PUBLIC_EVENTS.eventBaseCollectionChanged, eventBaseCollectionChangedPayload(inUse));
+}
+
+/**
+ * Sends `vectfox_lorebase_book_changed`: a lorebook's LoreBase record or keys changed, through VectFox's own pages or
+ * the public API, and the changes settled (onLoreBookChange in features/lorebase).
+ * @param {string} bookName
+ */
+export function announceLoreBookChanged(bookName) {
+    emitWithoutWaiting(PUBLIC_EVENTS.loreBaseBookChanged, loreBaseBookChangedPayload({ bookName }));
+}
+
+/**
+ * Sends `vectfox_entitylore_changed`: a chat's Entity-Lore changed, as a run ended or its record changed, through the
+ * Entity-Lore card, StoryArc's Entity tab or the public API (onEntityLoreChange in features/entity-lore).
+ * @param {string|null} chatId - The chat's UUID, null with no chat open
+ */
+export function announceEntityLoreChanged(chatId) {
+    emitWithoutWaiting(PUBLIC_EVENTS.entityLoreChanged, entityLoreChangedPayload({ chatId }));
 }
 
 /**

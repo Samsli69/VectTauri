@@ -4,9 +4,12 @@
  * waiting for its listeners; its events (A2, §4.3); its chat group and settings snapshot (R1, §5.2); its eventBase
  * group, the feed of a collection's events and removals (R2, §5.3), which answer `not-ready` until then; and the marker
  * that marks the LLM calls' requests while the PublicAPI page's switch is on (U1). Its writes (W2 and W6 of
- * InternalProject/Vectfox/plans/public-api-writes.md): the open chat's collections, an event's edit and delete, each
- * after the user's answer, and Suppress all warnings. The emitter here behaves as SillyTavern's does: it awaits each
- * listener in turn. EventBase's feed, its route for an edit of its events and SillyTavern's popup are stand-ins.
+ * InternalProject/Vectfox/plans/executed/public-api-writes.md): the open chat's collections, an event's edit and delete, each
+ * after the user's answer, and Suppress all warnings; and the answers the PublicAPI page lists, denies at once and asks
+ * again (W7). Its LoreBase reads (W3): every book with a record and its
+ * selections, and one book's entries with where their keys and vectors stand. The emitter here behaves as
+ * SillyTavern's does: it awaits each listener in turn. EventBase's feed, its route for an edit of its events, LoreBase's
+ * records and its reader of a book's entries, and SillyTavern's popup are stand-ins.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,9 +35,20 @@ const host = vi.hoisted(() => ({
     deletes: [],
     readError: null,
     writeError: null,
+    // What EventBase's search as a reply finds, or the error it throws, and what it was asked.
+    found: null,
+    searchError: null,
+    searches: [],
     // The questions the popup opened, each answered at once with `answer`, or held open when it is null.
     questions: [],
     answer: true,
+    // LoreBase's records, the selection each book uses in the open chat by its ID, and each book's entries as
+    // LoreBase's reader gives them (none for a book SillyTavern lacks), with the reads it was asked for.
+    loreBooks: [],
+    selectionsInUse: {},
+    bookStates: {},
+    bookReadError: null,
+    bookReads: [],
 }));
 
 vi.mock('../src/sillytavern/events.js', () => ({
@@ -93,10 +107,36 @@ vi.mock('../src/features/eventbase/index.js', () => ({
         host.deletes.push({ collectionId, points });
         if (host.writeError) throw host.writeError;
     },
+    searchEventBaseAsReply: async (settings, request) => {
+        host.searches.push({ settings, request });
+        if (host.searchError) throw host.searchError;
+        return host.found;
+    },
 }));
 // The name the Database Browser gives a collection, by its registry key.
 vi.mock('../src/features/collections/index.js', () => ({ collectionNameOf: registryKey => `Harbor events (${registryKey})` }));
+// LoreBase's records and its reader of a book's entries; a selection's uid runs and an entry's title are read by the
+// real pure functions.
+vi.mock('../src/features/lorebase/index.js', async () => {
+    const { selectedUidsOf } = await import('../src/features/lorebase/lorebase-selections-core.js');
+    const { entryTitle } = await import('../src/features/lorebase/lorebase-splitter.js');
+    return {
+        isLoreBaseBackend: settings => settings?.vector_backend === 'qdrant',
+        loreBookRecords: () => host.loreBooks,
+        selectionInUseHere: bookName => host.loreBooks.find(book => book.bookName === bookName)
+            ?.selections.find(selection => selection.id === host.selectionsInUse[bookName]) ?? null,
+        selectedUidsOf,
+        entryTitle,
+        readBookEntryStates: async (bookName, settings) => {
+            host.bookReads.push({ bookName, settings });
+            if (host.bookReadError) throw host.bookReadError;
+            return host.bookStates[bookName] ?? null;
+        },
+    };
+});
 // SillyTavern's popup: each question kept with its lines as the dialog shows them.
+// Entity-Lore, none of whose calls this file makes: its buttons' names, which the entityLore group reads as it loads.
+vi.mock('../src/features/entity-lore/index.js', async () => ({ ENTITY_LORE_ACTION: (await import('../src/features/entity-lore/entity-lore-ui.js')).ENTITY_LORE_ACTION }));
 vi.mock('../src/sillytavern/popup.js', () => ({
     confirmPopup: (lines, options) => new Promise((resolve) => {
         const text = lines.map(line => (line.parts ? line.parts.map(part => part.text ?? part.name).join('') : [line.text, line.name].filter(Boolean).join(' ')));
@@ -147,8 +187,16 @@ beforeEach(() => {
     host.deletes = [];
     host.readError = null;
     host.writeError = null;
+    host.found = null;
+    host.searchError = null;
+    host.searches = [];
     host.questions = [];
     host.answer = true;
+    host.loreBooks = [];
+    host.selectionsInUse = {};
+    host.bookStates = {};
+    host.bookReadError = null;
+    host.bookReads = [];
     delete globalThis.VectFox;
 });
 
@@ -169,6 +217,7 @@ describe('the VectFox object', () => {
         expect(Object.isFrozen(api.capabilities)).toBe(true);
         expect(Object.isFrozen(api.chat)).toBe(true);
         expect(Object.isFrozen(api.eventBase)).toBe(true);
+        expect(Object.isFrozen(api.loreBase)).toBe(true);
         expect(api.isReady()).toBe(false);
         expect(api.extensionVersion).toBeNull();
         expect(() => { api.apiVersion = '2.0.0'; }).toThrow(TypeError);
@@ -810,6 +859,74 @@ describe('the eventBase group: the open chat\'s collections (§3.3 of the writes
     });
 });
 
+describe('the eventBase group: the search a reply runs (§3.1 of slash-commands.md)', () => {
+    const found = parts => ({ injectionText: '<VectFoxMemory>\nMara finds a brass key\n</VectFoxMemory>', events: [], searchedCollectionCount: 1, failureMessage: '', ...parts });
+
+    it('gives the text a reply would inject for the text given, and its events by their public names, frozen', async () => {
+        const { api, store } = await readyPublicApi();
+        store.vector_backend = 'qdrant';
+        host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
+        const pier = feedEvent('eb-pier', 7);
+        host.found = found({ events: [pier] });
+
+        const answer = await api.eventBase.search({ text: 'who holds the key', chatId: HARBOR_UUID });
+
+        expect(answer).toEqual({ ok: true, chatId: HARBOR_UUID, injectionText: host.found.injectionText, events: [publicEvent(pier)] });
+        expect([answer, answer.events, ...answer.events, answer.events[0].characters].every(Object.isFrozen)).toBe(true);
+        expect(host.searches).toEqual([{ settings: store, request: { text: 'who holds the key' } }]);
+    });
+
+    it('searches with what a reply would when given no text, and answers an empty text when nothing was found', async () => {
+        const { api, store } = await readyPublicApi();
+        store.vector_backend = 'qdrant';
+        host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
+        host.found = found({ injectionText: '' });
+
+        expect(await api.eventBase.search()).toEqual({ ok: true, chatId: HARBOR_UUID, injectionText: '', events: [] });
+        expect(await api.eventBase.search({ text: null })).toEqual({ ok: true, chatId: HARBOR_UUID, injectionText: '', events: [] });
+        host.found = found({ injectionText: '', searchedCollectionCount: null });
+        expect((await api.eventBase.search()).ok).toBe(true);
+        expect(host.searches.map(({ request }) => request)).toEqual([{ text: '' }, { text: '' }, { text: '' }]);
+    });
+
+    it('answers not-ready, no-chat, backend-unsupported off Qdrant, no-collection with none to search and read-failed for a search that failed', async () => {
+        const { publishPublicApi, announcePublicApiReady } = await loadPublicApi();
+        publishPublicApi();
+        const store = settingsStore();
+        host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
+        host.found = found();
+        const answers = [await globalThis.VectFox.eventBase.search()];
+        await announcePublicApiReady(store);
+        answers.push(await globalThis.VectFox.eventBase.search());
+        store.vector_backend = 'qdrant';
+        answers.push(await globalThis.VectFox.eventBase.search({ chatId: ARCHIVE_UUID }));
+        host.inUse = { chatId: null, collectionId: null };
+        answers.push(await globalThis.VectFox.eventBase.search());
+        expect(host.searches).toEqual([]);
+        host.inUse = { chatId: HARBOR_UUID, collectionId: null };
+        host.found = found({ searchedCollectionCount: 0, injectionText: '' });
+        answers.push(await globalThis.VectFox.eventBase.search());
+        host.found = found({ failureMessage: "Query embedding via 'openrouter' failed: 500" });
+        answers.push(await globalThis.VectFox.eventBase.search());
+        host.searchError = new Error('Qdrant is down');
+        answers.push(await globalThis.VectFox.eventBase.search());
+
+        expect(answers.map(answer => answer.reason)).toEqual(['not-ready', 'backend-unsupported', 'no-chat', 'no-chat', 'no-collection', 'read-failed', 'read-failed']);
+        expect(answers.every(answer => answer.ok === false && Object.isFrozen(answer))).toBe(true);
+    });
+
+    it('rejects with a TypeError a request that cannot be right', async () => {
+        const { api, store } = await readyPublicApi();
+        store.vector_backend = 'qdrant';
+        host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
+        host.found = found();
+        for (const request of ['harbor', null, [], { text: 7 }, { text: ['key'] }, { chatId: '' }, { chatId: 7 }]) {
+            await expect(api.eventBase.search(request), JSON.stringify(request)).rejects.toThrow(TypeError);
+        }
+        expect(host.searches).toEqual([]);
+    });
+});
+
 /** The object published and ready on Qdrant, where EventBase's events can be written. */
 async function writableApi() {
     const ready = await readyPublicApi();
@@ -1085,5 +1202,182 @@ describe('Suppress all warnings (§2.3 of the writes plan)', () => {
         expect(host.questions).toHaveLength(1);
         expect(host.fieldWrites).toEqual([]);
         expect(host.deletes).toEqual([]);
+    });
+});
+
+describe("the PublicAPI page's answers (§2.2 of the writes plan)", () => {
+    beforeEach(() => {
+        host.storedEvents = { 'eb-1': storedEvent(1, 'Harbor event 1') };
+    });
+
+    it('lists each answer as it is kept, denies a group at once with no question, and asks its question again', async () => {
+        const { api, askWriteGroupQuestion, denyWriteGroup, listWriteAnswers, onWriteAnswersChange } = await writableApi();
+        const told = [];
+        const stop = onWriteAnswersChange(() => told.push(listWriteAnswers()[0].groups[0].isAllowed));
+        expect(listWriteAnswers()).toEqual([]);
+
+        const allowed = await api.eventBase.updateEvent(pierEdit({ eventId: 'eb-1' }));
+        expect(listWriteAnswers()).toEqual([
+            { owner: 'Lore Organizer', groups: [{ id: 'eventbase', label: 'EventBase', changes: 'your EventBase events', isAllowed: true }] },
+        ]);
+        denyWriteGroup('Lore Organizer', 'eventbase');
+        const denied = await api.eventBase.updateEvent(pierEdit({ eventId: 'eb-1' }));
+        expect(host.questions).toHaveLength(1);
+        const askedAgain = await askWriteGroupQuestion('Lore Organizer', 'eventbase');
+        const allowedAgain = await api.eventBase.updateEvent(pierEdit({ eventId: 'eb-1' }));
+
+        expect([allowed, denied, askedAgain, allowedAgain]).toEqual([{ ok: true }, { ok: false, reason: 'declined' }, true, { ok: true }]);
+        expect(host.questions.map(question => question.text[0])).toEqual([
+            'Lore Organizer wants to change your EventBase events.', 'Lore Organizer wants to change your EventBase events.',
+        ]);
+        expect(host.fieldWrites).toHaveLength(2);
+        expect(told).toEqual([true, false, true]);
+        stop();
+        denyWriteGroup('Lore Organizer', 'eventbase');
+        expect(told).toHaveLength(3);
+    });
+
+    it('says in the console when a listener throws, and still tells the others', async () => {
+        const { denyWriteGroup, log, onWriteAnswersChange } = await writableApi();
+        const failure = new Error('the page was taken down');
+        let told = 0;
+        onWriteAnswersChange(() => { throw failure; });
+        onWriteAnswersChange(() => { told += 1; });
+
+        denyWriteGroup('Lore Organizer', 'eventbase');
+
+        expect(told).toBe(1);
+        expect(log.warn).toHaveBeenCalledWith("VectFox public API: a listener to the write questions' answers failed:", failure);
+    });
+});
+
+/** A selection as LoreBase's record keeps it, its entries as uid runs. */
+const loreSelection = (id, name, parts = {}) => ({
+    id, name, selectedEntries: [], lockedToChatIds: [], lockedToCharacterAvatars: [], ...parts,
+});
+
+/** One entry of a book as LoreBase's reader gives it: none of its keys or vectors stored, unless the parts say so. */
+const entryState = (uid, comment, parts = {}) => ({
+    entry: { uid, comment, content: `${comment} stands by the harbor.` },
+    isDecided: true, keys: [], keyState: { status: 'missing' }, vectorState: { status: 'missing' }, isReady: false, ...parts,
+});
+
+/** The object published and ready on Qdrant, where LoreBase keeps its keys and vectors. */
+async function loreBaseApi() {
+    const ready = await readyPublicApi();
+    ready.store.vector_backend = 'qdrant';
+    return ready;
+}
+
+describe('the loreBase group: LoreBase\'s books and entries (§3.1 of the writes plan)', () => {
+    const harborBook = {
+        bookName: 'Harbor Atlas',
+        selections: [
+            loreSelection('first', 'Harbor Atlas', { selectedEntries: ['0-2', '7'], lockedToCharacterAvatars: ['Mara.png'] }),
+            loreSelection('night', 'Night watch', { selectedEntries: ['3'], lockedToChatIds: ['Mara - 2026-11-20@10h00m00s000ms'] }),
+        ],
+    };
+    const desertBook = { bookName: 'Desert Atlas', selections: [loreSelection('dunes', 'Desert Atlas')] };
+
+    it('lists every book with a record, each selection by its public names with whether the open chat uses it, frozen', async () => {
+        const { api } = await loreBaseApi();
+        host.loreBooks = [harborBook, desertBook];
+        host.selectionsInUse = { 'Harbor Atlas': 'night' };
+
+        const answer = api.loreBase.listBooks();
+
+        const unlocked = { lockedToChatFileNames: [], lockedToCharacterAvatars: [], isInUse: false };
+        expect(answer).toEqual({
+            ok: true,
+            books: [
+                {
+                    bookName: 'Harbor Atlas',
+                    selections: [
+                        { ...unlocked, selectionId: 'first', name: 'Harbor Atlas', entryUids: [0, 1, 2, 7], lockedToCharacterAvatars: ['Mara.png'] },
+                        { ...unlocked, selectionId: 'night', name: 'Night watch', entryUids: [3], lockedToChatFileNames: ['Mara - 2026-11-20@10h00m00s000ms'], isInUse: true },
+                    ],
+                },
+                { bookName: 'Desert Atlas', selections: [{ ...unlocked, selectionId: 'dunes', name: 'Desert Atlas', entryUids: [] }] },
+            ],
+        });
+        const [first, night] = answer.books[0].selections;
+        expect([answer, answer.books, answer.books[0], answer.books[0].selections, first, night, first.entryUids, first.lockedToCharacterAvatars, night.lockedToChatFileNames]
+            .every(Object.isFrozen)).toBe(true);
+        expect(first.lockedToCharacterAvatars).not.toBe(harborBook.selections[0].lockedToCharacterAvatars);
+    });
+
+    it('answers not-ready until VectFox is ready, and backend-unsupported off Qdrant, reading no book', async () => {
+        const { publishPublicApi, announcePublicApiReady } = await loadPublicApi();
+        publishPublicApi();
+        host.loreBooks = [harborBook];
+        host.bookStates = { 'Harbor Atlas': [entryState(0, 'Lighthouse')] };
+        const readBoth = async () => [globalThis.VectFox.loreBase.listBooks(), await globalThis.VectFox.loreBase.readBook({ bookName: 'Harbor Atlas' })];
+        const notReady = await readBoth();
+        await announcePublicApiReady(settingsStore());
+        const offQdrant = await readBoth();
+
+        expect([...notReady, ...offQdrant]).toEqual([
+            { ok: false, reason: 'not-ready' }, { ok: false, reason: 'not-ready' },
+            { ok: false, reason: 'backend-unsupported' }, { ok: false, reason: 'backend-unsupported' },
+        ]);
+        expect([...notReady, ...offQdrant].every(Object.isFrozen)).toBe(true);
+        expect(host.bookReads).toEqual([]);
+    });
+
+    it('reads every entry of a book, selected or not, by public names: its title, whether LoreBase decides it, its keys and states, frozen', async () => {
+        const { api, store } = await loreBaseApi();
+        host.bookStates = {
+            'Harbor Atlas': [
+                entryState(0, '[Places] Lighthouse', {
+                    keys: ['lighthouse', 'lamp'], keyState: { status: 'ready', keys: ['lighthouse', 'lamp'] }, vectorState: { status: 'ready' }, isReady: true,
+                }),
+                entryState(1, 'Tidewardens', { keyState: { status: 'writing' }, vectorState: { status: 'writing' } }),
+                entryState(2, 'Tide clock', { keyState: { status: 'failed', detail: 'upstream timeout' }, vectorState: { status: 'other-model' } }),
+                entryState(4, '', { isDecided: false, vectorState: { status: 'failed', detail: 'upstream timeout' } }),
+                entryState(5, 'Pier', { vectorState: { status: 'unknown' } }),
+            ],
+        };
+
+        const answer = await api.loreBase.readBook({ bookName: 'Harbor Atlas' });
+
+        const unwritten = { isDecided: true, keys: [], keyState: 'missing', vectorState: 'missing', isReady: false };
+        expect(answer).toEqual({
+            ok: true,
+            bookName: 'Harbor Atlas',
+            entries: [
+                { uid: 0, title: 'Lighthouse', isDecided: true, keys: ['lighthouse', 'lamp'], keyState: 'ready', vectorState: 'ready', isReady: true },
+                { ...unwritten, uid: 1, title: 'Tidewardens', keyState: 'writing', vectorState: 'writing' },
+                { ...unwritten, uid: 2, title: 'Tide clock', keyState: 'failed', vectorState: 'other-model' },
+                { ...unwritten, uid: 4, title: 'entry 4', isDecided: false, vectorState: 'failed' },
+                { ...unwritten, uid: 5, title: 'Pier', vectorState: 'unknown' },
+            ],
+        });
+        expect([answer, answer.entries, ...answer.entries, answer.entries[0].keys].every(Object.isFrozen)).toBe(true);
+        expect(host.bookReads).toEqual([{ bookName: 'Harbor Atlas', settings: store }]);
+    });
+
+    it('answers no-book for a book SillyTavern lacks, and read-failed for a read that failed or a state with no public name, saying why', async () => {
+        const { api, log } = await loreBaseApi();
+        const lacking = await api.loreBase.readBook({ bookName: 'Lost Atlas' });
+        host.bookStates = { 'Harbor Atlas': [entryState(0, 'Lighthouse', { keyState: { status: 'queued' } })] };
+        const unnamed = await api.loreBase.readBook({ bookName: 'Harbor Atlas' });
+        host.bookReadError = new Error('Similharity is not answering');
+        const failed = await api.loreBase.readBook({ bookName: 'Harbor Atlas' });
+
+        expect([lacking, unnamed, failed]).toEqual([
+            { ok: false, reason: 'no-book' }, { ok: false, reason: 'read-failed' }, { ok: false, reason: 'read-failed' },
+        ]);
+        const said = 'VectFox public API: readBook could not read lorebook "Harbor Atlas", so it answers read-failed:';
+        expect(log.warn).toHaveBeenCalledWith(said, expect.objectContaining({ message: expect.stringContaining("'queued'") }));
+        expect(log.warn).toHaveBeenCalledWith(said, host.bookReadError);
+    });
+
+    it('rejects with a TypeError a read of a book that cannot be right, ready or not, reading no book', async () => {
+        const { publishPublicApi } = await loadPublicApi();
+        publishPublicApi();
+        for (const request of [undefined, null, 'Harbor Atlas', [], {}, { bookName: '' }, { bookName: 7 }]) {
+            await expect(globalThis.VectFox.loreBase.readBook(request), JSON.stringify(request)).rejects.toThrow(TypeError);
+        }
+        expect(host.bookReads).toEqual([]);
     });
 });

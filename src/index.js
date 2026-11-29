@@ -57,14 +57,20 @@ import { runNetworkStartup } from './app/network-startup.js';
 // VectFox modules - UI
 import { mountSettingsPanel, mountWandMenu, refreshAutoSyncCheckbox, scheduleManualConnectionNotice } from './features/settings-panel/index.js';
 import { initializeDatabaseBrowser } from './features/database-browser/index.js';
-import { KEY_CALLS_AT_ONCE_DEFAULT, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, prepareLoreBesideRetrieval } from './features/lorebase/index.js';
-import { initializeReplyLore } from './features/reply-lore/index.js';
 import {
-    CATCH_UP_EVERY_EVENTS, ENTITY_LORE_SETTING, WRITE_AT_EVENTS, onEntityNameSplit, onEntityNamesMerged, onEventBaseRunEnded,
+    KEY_CALLS_AT_ONCE_DEFAULT, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, onLoreBookChange, prepareLoreBesideRetrieval,
+} from './features/lorebase/index.js';
+import { initializeReplyLore } from './features/reply-lore/index.js';
+import { registerSlashCommands } from './features/slash-commands/index.js';
+import {
+    CATCH_UP_EVERY_EVENTS, ENTITY_LORE_SETTING, WRITE_AT_EVENTS, onEntityLoreChange, onEntityNameSplit, onEntityNamesMerged,
+    onEventBaseRunEnded,
 } from './features/entity-lore/index.js';
 import {
-    announceCollectionInUseChanged, announceEventBaseEventsRemoved, announceEventBaseRunEnded, announceLlmCallFinished,
-    announcePublicApiReady, announcePurgedCollection, askMessageSources, markOwnRequestWhenSwitchedOn, publishPublicApi,
+    announceCollectionInUseChanged, announceEntityLoreChanged, announceEventBaseEventsRemoved, announceEventBaseRunEnded,
+    announceLlmCallFinished, announceLoreBookChanged, announcePublicApiReady, announcePurgedCollection, areWriteQuestionsSuppressed,
+    askMessageSources, askWriteGroupQuestion, denyWriteGroup, listWriteAnswers, markOwnRequestWhenSwitchedOn, onWriteAnswersChange,
+    publishPublicApi,
 } from './features/public-api/index.js';
 import { CJK_TOKENIZER_MODES, setCjkTokenizerMode, ensureJiebaTokenizerLoaded, ensureJiebaTwLoaded } from './features/keyword-search/index.js';
 
@@ -74,12 +80,12 @@ import { CJK_TOKENIZER_MODES, setCjkTokenizerMode, ensureJiebaTokenizerLoaded, e
 setDeletedOrImportedCollectionCleanup(clearCachesForDeletedOrImportedCollection);
 setEventBaseWindowsForExport(windowsReadForExport);
 setInsertedCollectionRegistrar(registerCollection);
-// What EventBase, the vector backend and the LLM calls tell the public API, which sends it on as vectfox_* events, the
-// public API's mark on the signal of each LLM call's request, written while the PublicAPI page's switch is on, and the
-// message sources other extensions register, which story order asks about each message it reads. An EventBase run that
-// ends is told to Entity-Lore too, which writes the entries it made due, the public API's failure leaving it told; and
-// names merged on StoryArc's Entity tab, or split off there, are told to Entity-Lore alone, which keys the entity's
-// entry to match and has it written again.
+// What EventBase, the vector backend, LoreBase, Entity-Lore and the LLM calls tell the public API, which sends it on as
+// vectfox_* events, the public API's mark on the signal of each LLM call's request, written while the PublicAPI page's
+// switch is on, and the message sources other extensions register, which story order asks about each message it reads.
+// An EventBase run that ends is told to Entity-Lore too, which writes the entries it made due, the public API's failure
+// leaving it told; and names merged on StoryArc's Entity tab, or split off there, are told to Entity-Lore alone, which
+// keys the entity's entry to match and has it written again.
 setEventBaseListeners({
     onRunEnded: (run) => {
         try {
@@ -94,6 +100,8 @@ setEventBaseListeners({
     onEntityNameSplit,
 });
 setPurgedCollectionListener(announcePurgedCollection);
+onLoreBookChange(announceLoreBookChanged);
+onEntityLoreChange(announceEntityLoreChanged);
 setLlmCallFinishedListener(announceLlmCallFinished);
 setOwnRequestMarker(markOwnRequestWhenSwitchedOn);
 setMessageSource(askMessageSources);
@@ -166,6 +174,9 @@ const defaultSettings = {
     position: extension_prompt_types.IN_CHAT,
     protect: 5,
     min_chat_length: 0, // Minimum number of messages in chat before injection starts (0 = no minimum)
+    // Search memory on each reply (Core page → Retrieval): false = a reply neither searches EventBase nor sends its
+    // memory block, which /vf-search then gives a Quick Reply to place; Summarizer Injection and ghosting keep their own switches.
+    should_search_eventbase_on_reply: true,
     retrieval_popup_on_start: true,    // Show popup when retrieval starts
     retrieval_popup_on_result: true,   // Show popup with number of retrieved results
     // How long one turn may spend on any single retrieval (EventBase, the
@@ -251,10 +262,10 @@ const defaultSettings = {
     lorebase_provider: CONNECTION_PROFILE_PROVIDER,
     lorebase_model: 'openai/gpt-6-luna',    // the model the route trials ran; read only on OpenRouter or vLLM
     lorebase_connection_profile_id: '',     // read only while lorebase_provider is 'connection_profile'
-    lorebase_accuracy: 'fast',              // 'fast', Fast and Cheap [Jev], asks Jev (plan D16); 'high', High Accuracy, is Luna's pick and reviews
+    lorebase_accuracy: 'fast',              // 'fast', Fast and Cheap [Jev], asks Jev (plan D16); 'high', High Accuracy, is Luna's pick (D18)
     lorebase_jev_connection_profile_id: '', // Jev's SillyTavern profile, read only on 'fast'
-    lorebase_lore_budget_tokens: LORE_BUDGET_DEFAULT, // Lore budget on the WorldInfo page: the most tokens Jev's picks send a reply, read only on 'fast'
-    lorebase_pick_limit: PICK_LIMIT_DEFAULT, // Pick limit on the WorldInfo page: the most entries the pick names a reply, 1 to 12, read only on 'high'
+    lorebase_lore_budget_tokens: LORE_BUDGET_DEFAULT, // Lore budget on the WorldInfo page: the most tokens a reply's picks send, on both choices; choosing one sets its own
+    lorebase_pick_limit: PICK_LIMIT_DEFAULT, // Pick limit on the WorldInfo page: the most entries the pick names a reply, 1 to 12, read only on 'high'; choosing one sets its own
     lorebase_enabled: false,                // LoreBase's switch on the WorldInfo page: off until the user turns it on
     lorebase_key_calls_at_once: KEY_CALLS_AT_ONCE_DEFAULT, // Entries at once on the WorldInfo page: entries keyed at once, 1 to 8
 
@@ -450,7 +461,7 @@ const defaultSettings = {
     forced_setting_values_applied: forcedSettingValueIds(),
 };
 
-// Runtime settings: the defaults until start-up makes this extension_settings.vectfox itself.
+// Runtime settings: the defaults until start-up makes this extension_settings.vecttauri itself.
 let settings = { ...defaultSettings };
 
 // Module worker for automatic syncing
@@ -468,7 +479,7 @@ const onChatEvent = debounce(async () => await moduleWorker.update(), debounce_t
 
 /**
  * The generation interceptor, which SillyTavern runs after slash commands and never on a dry run: EventBase's reply
- * step (retrieval, the Summarizer and ghosting), and side by side with it LoreBase's pick and reviews, whose picks are
+ * step (retrieval, the Summarizer and ghosting), and side by side with it LoreBase's pick, whose picks are
  * held for SillyTavern's World Info scan once both are done. The chat and context size are the scan's, which LoreBase's
  * tester keeps.
  */
@@ -527,7 +538,7 @@ jQuery(async () => {
     if (_ebMutated) {
         // Persist deletions synchronously, not debounced: migrations run once at
         // init, and a reload before a debounced save flushes would leave the
-        // deleted legacy fields in settings.json although extension_settings.vectfox
+        // deleted legacy fields in settings.json although extension_settings.vecttauri
         // is clean in memory.
         const { saveSettings } = await import('./sillytavern/settings.js');
         await saveSettings();
@@ -624,8 +635,8 @@ jQuery(async () => {
     }
 
     // `settings` IS the store, never a copy of it. Collection locks, the collection registry and
-    // other values are written straight to extension_settings.vectfox, and every panel handler runs
-    // Object.assign(extension_settings.vectfox, settings), so a copy would undo them with its
+    // other values are written straight to extension_settings.vecttauri, and every panel handler runs
+    // Object.assign(extension_settings.vecttauri, settings), so a copy would undo them with its
     // page-load values. The defaults go in only now because the migrations above decide by which
     // keys are missing.
     settings = Object.assign(extension_settings.vecttauri, { ...defaultSettings, ...extension_settings.vecttauri });
@@ -651,8 +662,12 @@ jQuery(async () => {
         });
     }
 
-    // The settings panel, in SillyTavern's Extensions drawer
-    mountSettingsPanel('extensions_settings2', settings, { runNetworkStartup });
+    // The settings panel, in SillyTavern's Extensions drawer, its PublicAPI page handed the public API's answers to
+    // other extensions' writes and its reader of Suppress all warnings, as no feature imports the public API.
+    mountSettingsPanel('extensions_settings2', settings, {
+        runNetworkStartup,
+        publicApiWrites: { listWriteAnswers, denyWriteGroup, askWriteGroupQuestion, onWriteAnswersChange, areWriteQuestionsSuppressed },
+    });
 
     // VectFox's row in SillyTavern's wand menu: Menu opens the panel, Last reply's lore the latest reply's entries
     mountWandMenu();
@@ -677,6 +692,9 @@ jQuery(async () => {
 
     // The latest reply's lorebook entries, for the wand menu's Last reply's lore
     initializeReplyLore();
+
+    // VectFox's slash commands (/vf-*), for a Quick Reply or an STscript
+    registerSlashCommands();
 
     // Off-box startup work (discovery, EventBase index backfill, plugin version check).
     // Master switch OFF → skip it entirely; the switch re-runs this when turned back ON,

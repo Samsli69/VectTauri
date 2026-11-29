@@ -2,8 +2,9 @@
  * LoreBase's storage: the one module every page calls to count, write, export, import or delete the keys and vectors of
  * LoreBase's books (§3.1 of InternalProject/Vectfox/plans/executed/vectfox-multi-collection-per-chat.md), so a change to how one
  * kind is written or deleted reaches each page. The WorldInfo page's books card, the selection screen, turning LoreBase
- * on and the Database Browser all call it. It counts what the selected entries lack (selectedEntriesNotReady) and what
- * each book's selected entries have, are ready with, lack or failed to get (storedCountsOfBooks); runs the progress
+ * on, the Database Browser and the public API's LoreBase calls all call it. It counts what the selected entries lack
+ * (selectedEntriesNotReady) and what each book's selected entries have, are ready with, lack or failed to get
+ * (storedCountsOfBooks); reads where each entry of one book stands, selected or not (readBookEntryStates); runs the progress
  * panel's writing of keys, vectors or both (writeMissing), and Regenerate keys, one run at a time, brought to the front
  * with its Stop, which drops what is not yet sent, telling the books card the book it writes and how far it is
  * (onWritingProgress); and deletes every book's keys or vectors (deleteStored). For the Database Browser it reads a Keys row and
@@ -26,8 +27,8 @@ import { exportFileHeader } from '../../shared/export-file-header.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import {
-    decidedCountOf, deleteLoreBookRecord, getLoreBook, getLoreSelection, loadBookEntries, loadDecidableEntries, loadDecidedEntries,
-    loreBookRecordCounts, selectedLoreBookNames,
+    decidedCountOf, deleteLoreBookRecord, getLoreBook, getLoreSelection, hasSillyTavernBook, loadBookEntries, loadDecidableEntries,
+    loadDecidedEntries, loreBookRecordCounts, selectedLoreBookNames,
 } from './lorebase-books.js';
 import { keyRunLockPlace, lockKeyedBooks } from './lorebase-chat-books.js';
 import { keysFileOf, planKeysImport, planVectorsImport, vectorsFileOf } from './lorebase-files-core.js';
@@ -163,7 +164,7 @@ export async function saveEntryWithVectors(bookName, uid, fields, settings) {
 /**
  * Add names to the LoreBase keys of some entries, or take them off, in any case, each entry's other keys kept: as
  * Entity-Lore links a chat's own name for a character to that character's entry in a book it did not write, or the user
- * allows the name again (E2 of InternalProject/Vectfox/plans/entity-lore-names-across-languages.md). An entry LoreBase
+ * allows the name again (E2 of InternalProject/Vectfox/plans/executed/entity-lore-names-across-languages.md). An entry LoreBase
  * holds no keys for is left as it is: keys stored for it would read as written, so its own would never be written
  * (writeMissing writes those of the entries with none), and a name joins them once they are. The keys are read from
  * Similharity first, each book once, as a Regenerate keys may have rewritten them. No model call. Refused while LoreBase
@@ -282,6 +283,37 @@ export async function storedCountsOfBooks(books, settings) {
 }
 
 /**
+ * Where each entry of a book stands, selected or not, for the public API's readBook (§3.1 of
+ * InternalProject/Vectfox/plans/executed/public-api-writes.md): whether LoreBase decides it in any of the book's selections
+ * (loadDecidedEntries), the keys stored for it, where its keys and its vectors stand, and whether it is ready
+ * (isEntryReady). Its keys are read from Similharity and its vectors from Qdrant now, as the selection screen reads them
+ * when it opens a book, so the books card and the selection screen then count from the same read. Reads only Qdrant's
+ * vectors: the caller checks the backend first. A book SillyTavern lacks is known by its list of books
+ * (hasSillyTavernBook).
+ * @param {string} bookName
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<Array<{entry: object, isDecided: boolean, keys: string[], keyState: {status: string},
+ *   vectorState: {status: string}, isReady: boolean}>|null>} Each entry in the book's own order; null when SillyTavern
+ *   has no book of that name
+ * @throws {Error} When SillyTavern cannot load the book, or Similharity cannot read its keys or vectors
+ */
+export async function readBookEntryStates(bookName, settings) {
+    if (!hasSillyTavernBook(bookName)) return null;
+    // One after the other: the first load keeps the book in SillyTavern's cache, which the second reads.
+    const entries = await loadBookEntries(bookName);
+    const decidedUids = new Set((await loadDecidedEntries(bookName)).map(uidOf));
+    const [storedKeys] = await Promise.all([readBookKeys([bookName]), readBookVectors([bookName], settings)]);
+    return entries.map(entry => ({
+        entry,
+        isDecided: decidedUids.has(uidOf(entry)),
+        keys: storedKeys[bookName][uidOf(entry)] ?? [],
+        keyState: keyStateOf(bookName, uidOf(entry)),
+        vectorState: vectorStateOf(bookName, entry, settings),
+        isReady: isEntryReady(bookName, entry, settings),
+    }));
+}
+
+/**
  * Write each book's keys, then its vectors, as `pending` names them, under VectFox's progress panel, brought to the
  * front with its Stop, which drops what is not yet sent; then lock each book it wrote keys for where `lockPlace` says
  * (lockKeyedBooks), and tell the run listeners as it starts and ends. An entry counts once on the panel, done when the
@@ -377,8 +409,9 @@ async function runOnPanel(settings, { books, count, unreadBooks = 0 }, { kinds, 
  * @param {readonly string[]} kinds - KEYS, VECTORS or BOTH_KINDS
  * @param {{pending?: Awaited<ReturnType<typeof selectedEntriesNotReady>>|null, booksWithChosenLocks?: Iterable<string>,
  *   bookNames?: string[]|null}} [options] - pending: what the caller read, else read now, the vectors from Qdrant;
- *   booksWithChosenLocks: the books whose lock the user set on the selection screen that started the run, which keep
- *   the locks the user set; bookNames: the books to write, as Entity-Lore writes its own book's, every one when null
+ *   booksWithChosenLocks: the books whose locks were chosen where the run started, by the user on the selection screen
+ *   or by the extension that asked through the public API, which sets them itself (setLock): they keep their locks as
+ *   set; bookNames: the books to write, as Entity-Lore and the public API write theirs, every one when null
  * @returns {Promise<WritingRunOutcome>}
  * @throws {Error} When Similharity cannot read the keys or vectors, or while LoreBase writes already
  */
@@ -622,13 +655,12 @@ export async function deleteStoredRow(row, settings) {
 
 /**
  * What a book holds in LoreBase, for the confirm of Remove from LoreBase and Unlink (removalConfirmLines in
- * lorebase-files-core.js): its selections, how many entries they hold together, their pinned sections, their locks on
- * chats and on characters, how many of its entries have keys, and each collection holding its vectors with their parts,
+ * lorebase-files-core.js): its selections, how many entries they hold together, their locks on chats and on characters, how many of its entries have keys, and each collection holding its vectors with their parts,
  * from Similharity's listing. Refused while LoreBase writes and off Qdrant, as the removal is, so no confirm offers what
  * would be refused.
  * @param {string} bookName
  * @param {object} settings - VectFox settings
- * @returns {Promise<{bookName: string, selectionCount: number, selectedCount: number, pinnedCount: number,
+ * @returns {Promise<{bookName: string, selectionCount: number, selectedCount: number,
  *   chatLockCount: number, characterLockCount: number, keyCount: number,
  *   tenants: Array<{collection: string, tenant: string, pointCount: number}>}>}
  * @throws {Error} While LoreBase writes, off Qdrant, or when Similharity cannot list them
@@ -644,7 +676,6 @@ export async function loreBookHoldings(bookName, settings) {
         bookName,
         selectionCount: selections.length,
         selectedCount: selectedUidsOf(unionOfSelections(record)).length,
-        pinnedCount: new Set(selections.flatMap(selection => selection.pinnedSections)).size,
         chatLockCount: selections.reduce((sum, selection) => sum + selection.lockedToChatIds.length, 0),
         characterLockCount: selections.reduce((sum, selection) => sum + selection.lockedToCharacterAvatars.length, 0),
         keyCount,
@@ -656,7 +687,7 @@ export async function loreBookHoldings(bookName, settings) {
  * Remove a book from LoreBase (§3.6 of vectfox-multi-collection-per-chat.md), the one removal the Database Browser's
  * lorebook row and the WorldInfo page's book row both run, its Remove and its Unlink, through
  * removeLoreBookAfterConfirm: its vectors in every collection holding them, the cheapest to write again, then its keys,
- * those edited by hand included, then its record, with every selection's selected entries, pinned sections and locks,
+ * those edited by hand included, then its record, with every selection's selected entries and locks,
  * so a delete that fails leaves the book listed with what it still holds. What this session knew of its keys and
  * vectors goes with them. It never changes the lorebook in SillyTavern.
  * @param {string} bookName

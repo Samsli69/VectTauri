@@ -26,7 +26,7 @@ module.exports = {
             from: {},
             to: {
                 couldNotResolve: true,
-                pathNot: '^(\\.\\./){3,}(scripts/)?(script|extensions|constants|itemized-prompts|shared|openai|popup|secrets|textgen-settings|tokenizers|user|utils|world-info)\\.js$',
+                pathNot: '^(\\.\\./){3,}(scripts/)?(script|extensions|constants|itemized-prompts|shared|openai|popup|secrets|textgen-settings|tokenizers|user|utils|world-info|slash-commands/[A-Za-z]+)\\.js$',
             },
         },
         {
