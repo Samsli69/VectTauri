@@ -475,6 +475,12 @@ Coût indicatif : ~0,0004 $ par tour sur GPT-6 Luna, ~2 s de planification.
 
 **But :** répondre aux questions sur le passé de l’histoire. StoryArc relie chaque événement à ceux qui l’ont causé ou qu’il prolonge, suit les **fils narratifs** dans l’ordre chronologique, et oriente (*route*) chaque message : une question sur le passé lance des recherches chronologiques le long des fils, au lieu d’une simple recherche par similarité. Nécessite **Qdrant**.
 
+Exemple (capture de l’auteur de VectFox, en anglais) : une seule demande de raconter toute une histoire depuis le départ pour l’Atlantide. StoryArc retrouve la chaîne complète d’événements, éparpillée sur plus de 500 messages, dans l’ordre.
+
+![Exemple StoryArc](image/story-arc-example.jpg)
+
+Inutile d’activer Agent Mode en plus : StoryArc fait le même travail, en mieux.
+
 | Réglage | Usage |
 |---|---|
 | **Enable StoryArc mode** | Active le mode : un petit appel LLM par message, sur le modèle de liens. |
