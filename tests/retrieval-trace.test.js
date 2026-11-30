@@ -1,37 +1,44 @@
 /**
  * Retrieval Inspector tests: trace builder (status assignment, caps, robustness),
- * the last-trace-per-chat store, and proof that retrieveEvents returns identical
- * events with the inspector on or off. Mocks mirror eventbase-retrieval.test.js.
+ * the last-trace-per-chat store, and proof that the live retrieveEvents
+ * (src/features/eventbase/eventbase-retrieval.js) returns identical events with the
+ * inspector on or off and records a trace only when it is on. Mocks mirror
+ * eventbase-retrieval.test.js.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const queryCollectionMock = vi.fn();
-vi.mock('../core/core-vector-api.js', () => ({
+vi.mock('../src/features/vector-backend/vector-api.js', () => ({
     queryCollection: (...a) => queryCollectionMock(...a),
     getQueryVector: vi.fn(async (_b, text) => [text.length, 0.5]),
 }));
-vi.mock('../backends/backend-manager.js', () => ({
+vi.mock('../src/features/vector-backend/backend-registry.js', () => ({
     getBackendForCollection: vi.fn(async () => null),
     getBackend: vi.fn(async () => null),
 }));
-vi.mock('../core/collection-ids.js', () => ({
+vi.mock('../src/shared/collection-ids.js', () => ({
     parseRegistryKey: vi.fn((id) => ({ backend: null, collectionId: id })),
+    resolveBackendForCollection: vi.fn((id) => ({ backend: id.includes(':') ? id.split(':')[0] : null, collectionId: id })),
 }));
-vi.mock('../core/eventbase-schema.js', () => ({ parseEmbedText: vi.fn(() => ({})) }));
-vi.mock('../core/collection-loader.js', () => ({ checkPluginAvailable: vi.fn(async () => true) }));
-vi.mock('../core/log.js', () => ({
+vi.mock('../src/features/eventbase/eventbase-schema.js', () => ({ parseEmbedText: vi.fn(() => ({})) }));
+vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: vi.fn(async () => true) }));
+vi.mock('../src/sillytavern/log.js', () => ({
     log: {
         enabled: () => false, domainEnabled: () => false,
         error: () => {}, warn: () => {}, lifecycle: () => {}, verbose: () => {}, trace: () => {}, domain: () => {},
     },
-    LOG_DOMAINS: [],
 }));
+vi.mock('../../../../extensions.js', () => ({}));
+vi.mock('../../../../../script.js', () => ({}));
+vi.mock('../../../../openai.js', () => ({}));
+vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
+vi.mock('../../../../textgen-settings.js', () => ({}));
 
 import {
     buildRetrievalTrace, recordRetrievalTrace, getLastRetrievalTrace, clearRetrievalTraces,
     isInspectorEnabled, MAX_CANDIDATES, MAX_SUMMARY_CHARS, TRACE_STATUS,
 } from '../core/retrieval-trace.js';
-import { retrieveEvents } from '../core/eventbase-retrieval.js';
+import { retrieveEvents } from '../src/features/eventbase/eventbase-retrieval.js';
 
 const ev = (i, extra = {}) => ({ event_id: `e${i}`, summary: `summary ${i}`, importance: 5, _finalScore: 1 - i * 0.01, ...extra });
 
@@ -119,6 +126,7 @@ describe('trace store and setting', () => {
 });
 
 describe('retrieveEvents integration', () => {
+    const CHAT = 'chat-inspector';
     const run = (settings) => retrieveEvents({
         searchText: 'what happened to the hero', keywordQuery: 'hero', chatLength: 50,
         settings: { vector_backend: 'standard', eventbase_retrieval_top_k: 2, eventbase_retrieval_min_importance: 3, ...settings },
@@ -126,6 +134,8 @@ describe('retrieveEvents integration', () => {
     });
 
     beforeEach(() => {
+        clearRetrievalTraces();
+        globalThis.SillyTavern = { getContext: () => ({ chatMetadata: { integrity: CHAT } }) };
         queryCollectionMock.mockReset();
         const metadata = [1, 2, 3, 4].map(i => ({
             event_id: `evt_${i}`, event_type: `type_${i}`, text: `Event ${i}`, importance: i === 4 ? 1 : 6,
@@ -134,6 +144,8 @@ describe('retrieveEvents integration', () => {
         queryCollectionMock.mockImplementation(async () => ({ hashes: metadata.map((_, i) => `h${i}`), metadata: metadata.map(m => ({ ...m })) }));
     });
 
+    afterEach(() => { delete globalThis.SillyTavern; });
+
     it('returns identical events with the inspector on or off', async () => {
         const on = await run({ eventbase_inspector_enabled: true });
         const off = await run({ eventbase_inspector_enabled: false });
@@ -141,15 +153,20 @@ describe('retrieveEvents integration', () => {
         expect(on.events.length).toBe(2);
     });
 
-    it('attaches a trace only when enabled', async () => {
-        const on = await run({});
-        const off = await run({ eventbase_inspector_enabled: false });
-        expect(off.debug.trace).toBeUndefined();
-        const byKey = Object.fromEntries(on.debug.trace.candidates.map(c => [c.key, c.status]));
+    it('records no trace when the inspector is off', async () => {
+        await run({ eventbase_inspector_enabled: false });
+        expect(getLastRetrievalTrace(CHAT)).toBeNull();
+    });
+
+    it('records the open chat\'s trace, each candidate with its status, when on', async () => {
+        await run({});
+        const trace = getLastRetrievalTrace(CHAT);
+        expect(trace).not.toBeNull();
+        const byKey = Object.fromEntries(trace.candidates.map(c => [c.key, c.status]));
         expect(byKey.evt_1).toBe('injected');
         expect(byKey.evt_2).toBe('injected');
         expect(byKey.evt_3).toBe('below_top_k');
         expect(byKey.evt_4).toBe('below_min_importance');
-        expect(on.debug.trace.candidates[0].components).toHaveProperty('cosine');
+        expect(trace.candidates[0].components).toHaveProperty('cosine');
     });
 });

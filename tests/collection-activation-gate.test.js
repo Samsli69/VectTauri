@@ -15,9 +15,7 @@
  *     LOCKED collection was a no-op that could never gate anything
  *
  * The gate is shared: documents/files/URLs/characters reach it via
- * filterActiveCollections (core/chat-vectorization.js, core/core-vector-api.js),
- * lorebooks via core/world-info-integration.js. These tests are the contract for
- * all of them.
+ * filterActiveCollections (core/core-vector-api.js). These tests are its contract.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

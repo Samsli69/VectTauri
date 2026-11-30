@@ -1,6 +1,6 @@
 // eslint.config.js — the guard for the defect class the test suite cannot see.
 //
-// vitest loads only the modules a unit test imports. Most of ui/, and every path that needs a live
+// vitest loads only the modules a unit test imports. Most of the settings panel, and every path that needs a live
 // SillyTavern page, never loads there, so a reference to a deleted or renamed helper stays invisible
 // until it throws in the browser. `no-undef` catches that in milliseconds; `no-unused-vars` catches
 // the other half of a move: an import or helper left behind after its last use.
