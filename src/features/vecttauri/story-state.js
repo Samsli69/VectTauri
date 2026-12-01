@@ -32,8 +32,9 @@ import { extension_settings } from '../../sillytavern/settings.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
 import { STORY_STATE_PROMPT_TAG } from '../../../core/constants.js';
 import { isVectTauriEnabled } from '../../../core/feature-gate.js';
-import { getLlmOpenRouterApiKey, getLlmCustomApiKey } from '../../../core/api-keys.js';
-import { postChatCompletion, resolveModelParameterStyle, resolveLlmCredentials, LlmCallError } from '../../../core/llm-provider-call.js';
+import { getOpenRouterApiKey } from '../../shared/api-keys.js';
+import { CONNECTION_PROFILE_PROVIDER } from '../../shared/constants.js';
+import { LLM_CALL_FEATURES, LlmCallError, postChatCompletion, resolveModelParameterStyle } from '../llm-provider/index.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../../core/model-config-notifier.js';
 import { resolveLlmEffectiveSettings } from './llm-config-store.js';
 import { buildStoryStateUpdatePrompt, STORY_STATE_SECTIONS } from '../../../core/prompts-i18n.js';
@@ -263,34 +264,46 @@ class StoryStateConfigError extends Error {
     constructor(message) { super(message); this.name = 'StoryStateConfigError'; }
 }
 
-async function _callLlm(prompt, settings, maxTokens) {
+/**
+ * The route of the provider chosen in Core → EventBase model, the one Story State shares with EventBase extraction:
+ * its connection profile, vLLM/Custom at its URL, or OpenRouter. A provider VectFox does not know stops the update
+ * rather than running on OpenRouter unasked.
+ * @param {object} settings
+ * @returns {{provider: string, model?: string, vllmUrl?: string, connectionProfileId?: string, connectionProfilePage?: string}}
+ * @throws {StoryStateConfigError}
+ */
+function _routeOfChosenProvider(settings) {
     const provider = (settings.chat_provider || 'openrouter').toLowerCase();
-    const isCustom = provider === 'vllm' || provider === 'custom';
-
-    const model = (settings.chat_model || '').trim();
-    if (!model) throw new StoryStateConfigError('Story State: no model configured. Set the Summarization Model in Core → LLM Summarization settings.');
-
-    let vllmUrl = '';
-    if (isCustom) {
-        vllmUrl = (settings.chat_vllm_url || '').trim();
-        if (!vllmUrl) throw new StoryStateConfigError('Story State: Base URL not configured. Set it in Core → LLM Summarization settings.');
-        if (!getLlmCustomApiKey(settings)) throw new StoryStateConfigError('Story State: API key not configured. Enter it in Core → LLM Summarization settings.');
-    } else if (!getLlmOpenRouterApiKey(settings)) {
-        throw new StoryStateConfigError('Story State: OpenRouter API key not found. Add it in EventBase settings.');
+    if (provider === CONNECTION_PROFILE_PROVIDER) {
+        // The call checks the profile before sending and names Core when it cannot be used.
+        return { provider, connectionProfileId: settings.chat_connection_profile_id, connectionProfilePage: 'Core' };
     }
+    if (provider !== 'openrouter' && provider !== 'vllm' && provider !== 'custom') {
+        throw new StoryStateConfigError(`Story State: provider "${provider}" is not one VectFox knows. Choose one in Core → EventBase model.`);
+    }
+    const model = (settings.chat_model || '').trim();
+    if (!model) throw new StoryStateConfigError('Story State: no model configured. Set the Model in Core → EventBase model.');
+    if (provider === 'openrouter') {
+        // Presence only: SillyTavern's server reads the real key.
+        if (!getOpenRouterApiKey()) throw new StoryStateConfigError('Story State: OpenRouter API key not found. Add it in Core → EventBase model.');
+        return { provider, model };
+    }
+    const vllmUrl = (settings.chat_vllm_url || '').trim();
+    if (!vllmUrl) throw new StoryStateConfigError('Story State: Base URL not configured. Set it in Core → EventBase model.');
+    // No key check: the key is optional, as a server such as KoboldCpp needs none.
+    return { provider: 'vllm', model, vllmUrl };
+}
 
+async function _callLlm(prompt, settings, maxTokens) {
     const { content } = await postChatCompletion({
+        feature: LLM_CALL_FEATURES.eventBase,
         messages: [{ role: 'user', content: prompt }],
-        model,
-        provider: isCustom ? 'vllm' : 'openrouter',
-        ...(isCustom ? { vllmUrl } : {}),
+        ..._routeOfChosenProvider(settings),
         maxTokens,
         temperature: settings.eventbase_temperature ?? DEFAULT_TEMPERATURE,
         timeoutMs: settings.eventbase_timeout_ms || DEFAULT_TIMEOUT_MS,
         contextLabel: 'Story State',
-        backupModel: settings.chat_model_backup || '',
         ...resolveModelParameterStyle(settings),
-        ...resolveLlmCredentials(settings),
     });
     return content;
 }

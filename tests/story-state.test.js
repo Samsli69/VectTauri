@@ -43,12 +43,12 @@ vi.mock('../src/sillytavern/prompt-injection.js', () => ({ setExtensionPrompt: m
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: mocks.extensionSettings, saveSettingsDebounced: mocks.saveSettingsDebounced }));
 vi.mock('../../../../utils.js', () => ({ uuidv4: vi.fn(() => 'x') }));
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: () => mocks.chatUUID.value }));
-vi.mock('../core/api-keys.js', () => ({ getLlmOpenRouterApiKey: vi.fn(() => 'key'), getLlmCustomApiKey: vi.fn(() => 'key') }));
-vi.mock('../core/llm-provider-call.js', () => ({
+vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: vi.fn(() => 'key') }));
+vi.mock('../src/features/llm-provider/index.js', () => ({
     postChatCompletion: mocks.postChatCompletion,
     resolveModelParameterStyle: vi.fn(() => ({})),
-    resolveLlmCredentials: vi.fn(() => ({})),
     LlmCallError: mocks.LlmCallError,
+    LLM_CALL_FEATURES: { eventBase: 'eventbase' },
 }));
 vi.mock('../core/model-config-notifier.js', () => ({
     isInvalidModelConfigError: (e) => e?.code === 'invalid_model_config',
@@ -227,6 +227,17 @@ describe('updateStoryState', () => {
         reply(NOTE_A);
         await updateStoryState({ uuid: 'uuid-1', messages: msgs(2), settings: BASE_SETTINGS({ chat_provider: 'vllm', chat_vllm_url: 'http://x:8000' }) });
         expect(mocks.postChatCompletion.mock.calls[0][0]).toMatchObject({ provider: 'vllm', vllmUrl: 'http://x:8000' });
+    });
+
+    it('runs on the Core connection profile when EventBase runs on one, never on OpenRouter', async () => {
+        reply(NOTE_A);
+        const res = await updateStoryState({ uuid: 'uuid-1', messages: msgs(2), settings: BASE_SETTINGS({
+            chat_provider: 'connection_profile', chat_connection_profile_id: 'prof-1', chat_api_key: 'sk-nan-dedicated',
+        }) });
+        expect(res.status).toBe('updated');
+        const call = mocks.postChatCompletion.mock.calls[0][0];
+        expect(call).toMatchObject({ provider: 'connection_profile', connectionProfileId: 'prof-1', connectionProfilePage: 'Core', feature: 'eventbase' });
+        expect(call).not.toHaveProperty('apiKey');
     });
 
     it.each([
