@@ -40,7 +40,7 @@ import {
 } from './builtin-store.js';
 
 // HTTP contract level implemented by this shim, not the Node plugin's package version.
-export const BUILTIN_PLUGIN_VERSION = '3.4.20';
+export const BUILTIN_PLUGIN_VERSION = '4.0.0';
 
 const CHUNK_NS_PREFIX = 'chunkmeta::';
 const REGISTRY_NS = '__vecttauri_registry';

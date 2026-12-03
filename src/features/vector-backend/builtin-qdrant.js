@@ -1451,12 +1451,14 @@ function checkedKeyEntries(entries) {
             || keys.some(key => typeof key !== 'string' || !key.trim() || key.length > 300)) {
             throw new QdrantRequestError(`Entry ${uid}'s keys must be 0 to 200 strings of up to 300 characters`, 400);
         }
-        const title = entry?.title;
-        if (title === undefined) return { uid, keys };
-        if (typeof title !== 'string' || title.length > 2000) {
+        const { title, description } = entry;
+        if (title !== undefined && (typeof title !== 'string' || title.length > 2000)) {
             throw new QdrantRequestError(`Entry ${uid}'s title must be a string of up to 2000 characters`, 400);
         }
-        return { uid, keys, title };
+        if (description !== undefined && (typeof description !== 'string' || description.length > 2000)) {
+            throw new QdrantRequestError(`Entry ${uid}'s description must be a string of up to 2000 characters`, 400);
+        }
+        return { uid, keys, ...(title === undefined ? {} : { title }), ...(description === undefined ? {} : { description }) };
     });
 }
 
@@ -1468,11 +1470,11 @@ async function writeLoreKeys(user, book, entries, options = {}) {
     const writtenAt = new Date().toISOString();
     for (let start = 0; start < checked.length; start += 256) {
         const points = [];
-        for (const { uid, keys, title } of checked.slice(start, start + 256)) {
+        for (const { uid, ...stored } of checked.slice(start, start + 256)) {
             points.push({
                 id: await uuidFrom(`${user}\u0000${book}\u0000${uid}`),
                 vector: {},
-                payload: { user, book, uid, keys, ...(title === undefined ? {} : { title }), written_at: writtenAt },
+                payload: { user, book, uid, ...stored, written_at: writtenAt },
             });
         }
         await request('PUT', collectionPath(LORE_KEYS_COLLECTION, '/points?wait=true'), { points }, options);
@@ -1484,10 +1486,8 @@ async function readLoreKeys(user, books, options = {}) {
     assertLoreName(user, 'The user');
     if (!Array.isArray(books) || books.length > 2000) throw new QdrantRequestError('books must be a list of book names', 400);
     books.forEach(book => assertLoreName(book, 'A book'));
-    const found = {
-        books: Object.fromEntries(books.map(book => [book, {}])),
-        titles: Object.fromEntries(books.map(book => [book, {}])),
-    };
+    const byBook = () => Object.fromEntries(books.map(book => [book, {}]));
+    const found = { books: byBook(), titles: byBook(), descriptions: byBook() };
     if (!books.length) return found;
     await ensureLoreKeysCollection(options);
     const points = await scrollAll(LORE_KEYS_COLLECTION, {
@@ -1495,12 +1495,13 @@ async function readLoreKeys(user, books, options = {}) {
             { key: 'user', match: { value: user } },
             { key: 'book', match: { any: books } },
         ],
-    }, { include: ['book', 'uid', 'keys', 'title'] }, options);
+    }, { include: ['book', 'uid', 'keys', 'title', 'description'] }, options);
     for (const point of points) {
-        const { book, uid, keys, title } = point.payload ?? {};
+        const { book, uid, keys, title, description } = point.payload ?? {};
         if (!Object.hasOwn(found.books, book) || !Array.isArray(keys)) continue;
         found.books[book][String(uid)] = keys;
         if (typeof title === 'string') found.titles[book][String(uid)] = title;
+        if (typeof description === 'string') found.descriptions[book][String(uid)] = description;
     }
     return found;
 }
@@ -1794,8 +1795,8 @@ export async function handleBuiltinQdrant(path, init = {}) {
             case '/lorebase/books':
                 return success(await listLoreBooks(await loreUserFrom(body), { signal: init.signal }));
             case '/lorebase/keys/read': {
-                const { books, titles } = await readLoreKeys(await loreUserFrom(body), body.books, { signal: init.signal });
-                return success({ books, titles });
+                const { books, titles, descriptions } = await readLoreKeys(await loreUserFrom(body), body.books, { signal: init.signal });
+                return success({ books, titles, descriptions });
             }
             case '/lorebase/keys/write': {
                 const written = await writeLoreKeys(await loreUserFrom(body), body.book, body.entries, { signal: init.signal });
