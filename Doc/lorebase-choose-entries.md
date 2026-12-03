@@ -1,19 +1,19 @@
 # Choosing entries for LoreBase
 
-This screen is where you tell LoreBase which lorebook entries it decides. Every entry you don't turn on here stays SillyTavern's, and fires by its keys like it always did.
+This screen is where you tell LoreBase which lorebook entries it decides. Every entry you don't turn on here stays TauriTavern's, and fires by its keys like it always did.
 
 ## Before you open it
 
-You open it from VectFox's **WorldInfo** page. In the **LoreBase books** card, **Choose entries** opens the first book of your chat, and the list button on a book's row opens that book. Both open on the selection your chat uses, or on the book's first if it uses none. Selections are explained in **More than one selection of a book**, below.
+You open it from VectTauri's **WorldInfo** page. In the **LoreBase books** card, **Choose entries** opens the first book of your chat, and the list button on a book's row opens that book. Both open on the selection your chat uses, or on the book's first if it uses none. Selections are explained in **More than one selection of a book**, below.
 
 A few things have to be set first:
 
 - **Use LoreBase** is on.
-- VectFox runs on Qdrant, the vector backend you pick on the **Core** page. LoreBase keeps every entry's keys and vectors there.
-- VectFox's embedding model works (**Core** > **Embedding**, the same one your chat memory uses).
+- VectTauri runs on Qdrant, the vector backend you pick on the **Core** page. LoreBase keeps every entry's keys and vectors there.
+- VectTauri's embedding model works (**Core** > **Embedding**, the same one your chat memory uses).
 - The **LoreBase model** card has a model. It writes the keys, whichever way LoreBase picks.
 - On Fast and Cheap [Jev], the card's Jev group has a profile for Jev too.
-- SillyTavern's Vector Storage has **Enabled for World Info** off. VectFox asks about that one when you turn LoreBase on.
+- TauriTavern's Vector Storage has **Enabled for World Info** off. VectTauri asks about that one when you turn LoreBase on.
 
 If Qdrant or one of the models is missing, the notice at the top of the model card names it.
 
@@ -26,13 +26,13 @@ Pick the book, then one of the 2 buttons:
 - **Add to this chat** adds it to this chat only. You can add as many books as you like this way, and LoreBase locks each one to this chat.
 - **Add to this character** puts it in the character's Additional Lorebooks. It loads in every chat with this character, and LoreBase locks it to the character.
 
-A book you add to this chat belongs to LoreBase, not to SillyTavern. So it only loads while **Use LoreBase** is on. Turn LoreBase off, and nothing from it goes into your prompt. Whatever you set up in SillyTavern itself keeps working exactly like before, LoreBase on or off.
+A book you add to this chat belongs to LoreBase, not to TauriTavern. So it only loads while **Use LoreBase** is on. Turn LoreBase off, and nothing from it goes into your prompt. Whatever you set up in TauriTavern itself keeps working exactly like before, LoreBase on or off.
 
-Why not SillyTavern's Chat Lorebook? Because a chat only gets 1 of those, and a lot of you already use it. I didn't want **Add to this chat** to kick your book out of that slot, or to leave you stuck at 1 book. And it doesn't use **Active World(s) for all chats** either. That one loads a book in EVERY chat, so a book for this story would show up in all your other stories too.
+Why not TauriTavern's Chat Lorebook? Because a chat only gets 1 of those, and a lot of you already use it. I didn't want **Add to this chat** to kick your book out of that slot, or to leave you stuck at 1 book. And it doesn't use **Active World(s) for all chats** either. That one loads a book in EVERY chat, so a book for this story would show up in all your other stories too.
 
-To take a book out again, press **Unlink**, the broken-link button on the book's row. After asking, it takes the book back out of where it went AND deletes what LoreBase keeps for it. A book you added to the character can also be taken out in SillyTavern, like any other book, but then LoreBase keeps what it had for the book.
+To take a book out again, press **Unlink**, the broken-link button on the book's row. After asking, it takes the book back out of where it went AND deletes what LoreBase keeps for it. A book you added to the character can also be taken out in TauriTavern, like any other book, but then LoreBase keeps what it had for the book.
 
-If you rename or delete a book in SillyTavern after adding it to this chat, its row says **Missing from SillyTavern**, and it sends nothing. Press **Unlink** on it to clear it out, then add the book again under its new name.
+If you rename or delete a book in TauriTavern after adding it to this chat, its row says **Missing from TauriTavern**, and it sends nothing. Press **Unlink** on it to clear it out, then add the book again under its new name.
 
 Right after you add a book, this screen opens on it, with nothing turned on. You pick its entries like any other book's.
 
@@ -42,7 +42,7 @@ A group chat has no one character, so it only gets **Add to this chat**.
 
 An entry you turn on goes in only when LoreBase picks it for the next reply. On High Accuracy, only with the parts of it the reply needs.
 
-Say your book Harbor Atlas has an entry Lighthouse of Vell, 1,500 tokens, with the key "lighthouse". With SillyTavern's keys, every time someone says "lighthouse", all 1,500 tokens go in. Even when Wren only says "I can see the lighthouse from here".
+Say your book Harbor Atlas has an entry Lighthouse of Vell, 1,500 tokens, with the key "lighthouse". With TauriTavern's keys, every time someone says "lighthouse", all 1,500 tokens go in. Even when Wren only says "I can see the lighthouse from here".
 
 Turn it on, and its keys stop firing it. Before each reply, LoreBase reads the last few messages and picks the entries the reply needs. So when Keeper Orrin is about to tell the lighthouse's history, Lighthouse of Vell goes in, and on High Accuracy only its history part. When nobody needs it, nothing goes in. The exact steps are in **How LoreBase works**, at the end.
 
@@ -50,13 +50,13 @@ It's like asking a librarian instead of a search box. The search box gives you e
 
 On one of my test chats, the keys fired 8 of the entries I gave LoreBase, 5,729 tokens. LoreBase sent 2 of them, cut down to 1,162 tokens.
 
-In the prompt, everything LoreBase sends sits inside a `<VectLorebook>` block, each entry in a tag named after it, like `<Lighthouse_of_Vell>`. So you can tell it apart from SillyTavern's own entries, and so can the AI.
+In the prompt, everything LoreBase sends sits inside a `<VectLorebook>` block, each entry in a tag named after it, like `<Lighthouse_of_Vell>`. So you can tell it apart from TauriTavern's own entries, and so can the AI.
 
 ## Keys and vectors
 
-An entry you turn on takes part only once it has 2 things. Its keys, which the LoreBase model writes, one call per entry. And its vectors, which VectFox's embedding model writes from the entry's title and text.
+An entry you turn on takes part only once it has 2 things. Its keys, which the LoreBase model writes, one call per entry. And its vectors, which VectTauri's embedding model writes from the entry's title and text.
 
-So when you close this screen with new entries on, VectFox asks to write them, and a progress panel counts them. Until an entry has both, it sends nothing. The entries that are ready keep working meanwhile.
+So when you close this screen with new entries on, VectTauri asks to write them, and a progress panel counts them. Until an entry has both, it sends nothing. The entries that are ready keep working meanwhile.
 
 Say "Not now", and LoreBase goes on with the ready ones. It only turns off when no entry is ready at all. **Generate all** on the WorldInfo page writes whatever is missing later.
 
@@ -66,7 +66,7 @@ Under the books, one line adds up the books locked to this chat, like `2 books l
 
 Need only one of the 2? **Generate keys** writes just the missing keys, and **Generate vectors** just the missing vectors. Generate vectors never calls the LoreBase model, so it costs almost nothing. It's the one to press after you switch your embedding model.
 
-You don't have to keep them up to date. Edit an entry in World Info, and VectFox writes the vectors of the parts you changed again by itself. Turn an entry off, and its vectors are deleted when you close this screen, unless another selection of the book still has it on. Its keys stay, in case you turn it back on. Delete an entry in World Info while LoreBase is on, and its keys and vectors go with it. So the next entry you make there gets keys of its own, never the old one's.
+You don't have to keep them up to date. Edit an entry in World Info, and VectTauri writes the vectors of the parts you changed again by itself. Turn an entry off, and its vectors are deleted when you close this screen, unless another selection of the book still has it on. Its keys stay, in case you turn it back on. Delete an entry in World Info while LoreBase is on, and its keys and vectors go with it. So the next entry you make there gets keys of its own, never the old one's.
 
 ## Saving them, putting them back, deleting one book
 
@@ -78,17 +78,17 @@ Each row has its own Export, Import and Delete. Export saves that one kind to a 
 
 Want the whole book gone from LoreBase, not just one kind? Press the trash button on the book's own row, **Remove from LoreBase**. It deletes everything LoreBase keeps for that book: all its selections, with their entries, pinned sections and locks, its keys AND its vectors. It asks first, in red, and names each part, so you see what goes before it goes. Only want 1 of its selections gone? That's **Delete** in **Choose entries**, and the question says so in green when the book has more than 1. The trash on the book's WorldInfo row does it too, for the selection in use there.
 
-The book itself stays in SillyTavern. So its entries just fire by their keys again, like any book LoreBase doesn't use. Leftovers don't get the button: you clean those up one row at a time.
+The book itself stays in TauriTavern. So its entries just fire by their keys again, like any book LoreBase doesn't use. Leftovers don't get the button: you clean those up one row at a time.
 
 The **LoreBase books** card on the WorldInfo page has a trash button too, on each book LoreBase keeps something for. When the book has 2 or more selections and one of them is in use here, the one its dropdown shows, the trash deletes just that selection, like **Delete** in **Choose entries**: its entries, pins and locks, and the vectors no other selection needs. The book and its other selections stay. Otherwise the trash is **Remove from LoreBase**, the same as above, and the book stays in your chat, with nothing selected and no lock.
 
-Want the book out of the chat too? That's **Unlink**, the broken-link button right before the trash. It's on each book your chat loads through its Chat Lorebook, the character's Additional Lorebooks or SillyTavern's global list. It deletes everything **Remove from LoreBase** deletes, AND unlinks the book from those places. So it's gone from the card, and **Add a lorebook** offers it again. It asks first, in red, and tells you unlinking deletes its keys and vectors too. Careful with the global list: a book there loads in EVERY chat, so it leaves all of them. The character's own lorebook and your persona's have no Unlink, since they load in other chats too. Take those out in SillyTavern.
+Want the book out of the chat too? That's **Unlink**, the broken-link button right before the trash. It's on each book your chat loads through its Chat Lorebook, the character's Additional Lorebooks or TauriTavern's global list. It deletes everything **Remove from LoreBase** deletes, AND unlinks the book from those places. So it's gone from the card, and **Add a lorebook** offers it again. It asks first, in red, and tells you unlinking deletes its keys and vectors too. Careful with the global list: a book there loads in EVERY chat, so it leaves all of them. The character's own lorebook and your persona's have no Unlink, since they load in other chats too. Take those out in TauriTavern.
 
 The vectors row also has **View chunks**, the eye button. It opens the book's chunks the way a chat collection's open, one chunk for each part of an entry: the entry's title, then that part's text. They're listed by entry and part, and you can search them.
 
-You can't edit a chunk itself, since LoreBase writes them from your entries. To change one, open it and press **Edit entry**. That opens the entry it came from, its title and its text. **Save** writes them into the lorebook, then writes that entry's vectors again, so the chunks you see after it are the new ones. That works even while LoreBase is off. The entry's LoreBase keys stay as they are: the pencil on the selection screen writes new ones. Editing the entry in SillyTavern's World Info works too, and while LoreBase is on, it writes that entry's chunks again by itself.
+You can't edit a chunk itself, since LoreBase writes them from your entries. To change one, open it and press **Edit entry**. That opens the entry it came from, its title and its text. **Save** writes them into the lorebook, then writes that entry's vectors again, so the chunks you see after it are the new ones. That works even while LoreBase is off. The entry's LoreBase keys stay as they are: the pencil on the selection screen writes new ones. Editing the entry in TauriTavern's World Info works too, and while LoreBase is on, it writes that entry's chunks again by itself.
 
-Leftovers have View chunks too, but no Edit entry: their book isn't in SillyTavern, or their vectors aren't where LoreBase writes them now.
+Leftovers have View chunks too, but no Edit entry: their book isn't in TauriTavern, or their vectors aren't where LoreBase writes them now.
 
 This matters MOST for keys. They cost a LoreBase model call for every entry, so a book of 313 entries is 313 calls. Export them once, and after a reinstall, a new PC or a Delete you regret, Import brings them all back with no LLM call at all. Vectors work the same way, and Import puts them back with no embedding call.
 
@@ -100,11 +100,11 @@ If you switched your embedding model since the export, Import says so, and embed
 
 A book isn't in the list at all when it has nothing stored and you never opened its selection screen, like after a fresh install. Use **Import a collection**, at the top of the list. Give it a keys or vectors file, and it puts it into the lorebook the file names, with the same check before it writes. The book shows up in the list right after, with its ⚠ until you select entries. So after a fresh install:
 
-1. Bring the lorebook into SillyTavern, as always.
+1. Bring the lorebook into TauriTavern, as always.
 2. Import its keys file, then its vectors file, with Import a collection.
 3. Select its entries. The ones you had before already have their keys and vectors, so nothing gets written for them, and no model gets called.
 
-Some keys and vectors LoreBase can't use here at all: those of a book you deleted from SillyTavern, vectors marked "Not read" that sit in the other collection from before you switched One shared collection, and points that name no book. They wait behind **Show leftovers**, under the list, which only shows up when there are some. Each has Export and Delete, so you can keep a copy and clean up. There's no Import there, since nothing here could take it.
+Some keys and vectors LoreBase can't use here at all: those of a book you deleted from TauriTavern, vectors marked "Not read" that sit in the other collection from before you switched One shared collection, and points that name no book. They wait behind **Show leftovers**, under the list, which only shows up when there are some. Each has Export and Delete, so you can keep a copy and clean up. There's no Import there, since nothing here could take it.
 
 ## Ticked is NOT on
 
@@ -153,7 +153,7 @@ You don't even need this screen to switch. On the WorldInfo page, each book's ro
 
 ## Finding entries: the book and the filters
 
-The dropdown at the top lists every lorebook in SillyTavern. The books your open chat loads come first, marked "(this chat)", then the rest by name. A book with entries on says how many of them LoreBase decides, the same number its WorldInfo row shows, like "Harbor Atlas (this chat), 12 selected".
+The dropdown at the top lists every lorebook in TauriTavern. The books your open chat loads come first, marked "(this chat)", then the rest by name. A book with entries on says how many of them LoreBase decides, the same number its WorldInfo row shows, like "Harbor Atlas (this chat), 12 selected".
 
 The row under the locks narrows the list. Filters only change what you see. They never turn anything on or off, and they stay as you set them until you close the screen.
 
@@ -174,7 +174,7 @@ Each category row says how many entries it has and how many are on, with a pill:
 - The **filter button** shows only that category's entries in the list. **All categories**, at the top, shows them all again.
 - The **wand button** turns LoreBase on for every entry in the category. On an All on category it does the opposite, and turns the whole category off, any engine entry you turned on by hand included.
 
-The category's wand skips engine entries (see the pills below), and entries SillyTavern keeps. You turn engine entries on one by one. So a category of nothing but those has its wand greyed out.
+The category's wand skips engine entries (see the pills below), and entries TauriTavern keeps. You turn engine entries on one by one. So a category of nothing but those has its wand greyed out.
 
 Nothing is saved per category. An entry you add to [Places] later shows up off, with a New pill, so you decide on it yourself.
 
@@ -196,9 +196,9 @@ An entry you turned on also shows where its keys and vectors stand: **Writing ke
 
 The buttons above the list work on your ticks:
 
-- **Tick all matching** ticks every entry your filters show, even the ones further down that the list hasn't drawn yet. It skips engine entries and the ones SillyTavern keeps.
+- **Tick all matching** ticks every entry your filters show, even the ones further down that the list hasn't drawn yet. It skips engine entries and the ones TauriTavern keeps.
 - **Untick all** clears every tick.
-- **Invert** flips the tick of every entry your filters show. It never ticks an engine entry, or one SillyTavern keeps.
+- **Invert** flips the tick of every entry your filters show. It never ticks an engine entry, or one TauriTavern keeps.
 - **Turn on** and **Turn off** turn LoreBase on or off for every ticked entry.
 
 Hold Shift and click a checkbox, and every row between it and the last one you clicked gets the same tick.
@@ -215,15 +215,15 @@ Some pills say why an entry can't be turned on. The rest are there to help you c
 
 | Pill | What it means |
 |---|---|
-| Constant, Sticky, Cooldown | SillyTavern keeps this entry. A constant entry always goes in, and sticky and cooldown timers only work when SillyTavern fires the entry itself. So it can't be turned on, and it can't be ticked. If it was on before it became one, you can still turn it off. |
-| `@@activate`, `@@dont_activate` | SillyTavern keeps this entry too. That line at the top of the entry tells SillyTavern to send it on every reply, or never, and SillyTavern follows it whatever LoreBase sends. So it can't be turned on, and it can't be ticked. If it was on before the line was added, you can still turn it off. |
+| Constant, Sticky, Cooldown | TauriTavern keeps this entry. A constant entry always goes in, and sticky and cooldown timers only work when TauriTavern fires the entry itself. So it can't be turned on, and it can't be ticked. If it was on before it became one, you can still turn it off. |
+| `@@activate`, `@@dont_activate` | TauriTavern keeps this entry too. That line at the top of the entry tells TauriTavern to send it on every reply, or never, and TauriTavern follows it whatever LoreBase sends. So it can't be turned on, and it can't be ticked. If it was on before the line was added, you can still turn it off. |
 | Disabled | Turned off in World Info. You can turn it on here, but LoreBase skips it until you enable it again. |
 | New | Added to the book since you last opened it on this screen. The first time you open a book, nothing is new. |
 | Template code | Has template code, like `<% %>` blocks. When picked, it goes in whole, never cut. |
 | Mostly code | At least half of it is template code. |
 | Engine | A game engine's entry, like MVU's state entries. |
 | Code keys | Every key looks like a code, such as `#0765792`, not a word. |
-| No keys | Fine for LoreBase. It reads the title and the keys its own model writes, not SillyTavern's. Turned on, LoreBase can even send an entry no key ever fired. |
+| No keys | Fine for LoreBase. It reads the title and the keys its own model writes, not TauriTavern's. Turned on, LoreBase can even send an entry no key ever fired. |
 | Long | 1,000 tokens or more. On High Accuracy, this is where LoreBase saves the most, since it leaves out the parts the reply doesn't need. On Fast and Cheap [Jev] it goes in whole, so it takes a big bite of the lore budget. |
 | No title | The pick sees it only as "entry" and its UID, with its keys, so it has way less to go on. Give it a title in World Info first. |
 
@@ -235,27 +235,27 @@ I go through a book in the same order every time. Even a book of 300+ entries is
 
 **1. Start with the categories.** The author already sorted the book for you. Ask each category one question: does a reply need this only when the story is about it? Characters, places, monsters, items, magic, history, that's lore. Turn the whole category on with its wand.
 
-**2. Leave the rules to SillyTavern.** World rules, writing style, the card's setting... every reply must follow those, whatever the scene is about. Most of them are constant anyway, so the screen won't even let you turn them on. Engine entries stay SillyTavern's too, which is why the category wands skip them.
+**2. Leave the rules to TauriTavern.** World rules, writing style, the card's setting... every reply must follow those, whatever the scene is about. Most of them are constant anyway, so the screen won't even let you turn them on. Engine entries stay TauriTavern's too, which is why the category wands skip them.
 
 **3. Go through No category by hand.** Authors park their odd entries there: credits, dividers, rules, and lore they never sorted. Turn on the lore. Leave the dividers off, and anything with 0 tokens. An empty entry has nothing to send, but the LoreBase model still reads its title, and it may pick it and waste a call on it.
 
-**4. Leave the big overviews to SillyTavern.** Some books have an overview for each topic, like one entry that explains how all the magic works. The LoreBase model picks the specific entries instead, so it almost never picks an overview. In my test, the magic overview wasn't picked once in 12 replies, even when the whole scene was a lesson about magic, and even after I gave it a clear title. If your story needs those overviews, leave them to SillyTavern.
+**4. Leave the big overviews to TauriTavern.** Some books have an overview for each topic, like one entry that explains how all the magic works. The LoreBase model picks the specific entries instead, so it almost never picks an overview. In my test, the magic overview wasn't picked once in 12 replies, even when the whole scene was a lesson about magic, and even after I gave it a clear title. If your story needs those overviews, leave them to TauriTavern.
 
-**5. Leave the main character to SillyTavern.** I mean the one every reply is about, usually the one you play. Their sheet is needed in most replies, so it works like a rule. In my test the main character's sheet was needed in 7 of 12 replies, and LoreBase picked it in only 2 of those.
+**5. Leave the main character to TauriTavern.** I mean the one every reply is about, usually the one you play. Their sheet is needed in most replies, so it works like a rule. In my test the main character's sheet was needed in 7 of 12 replies, and LoreBase picked it in only 2 of those.
 
 **6. Turn on the small ones too.** Monster and item entries are often 100 tokens or so, but their keys are common words like "King" or "dog". With keys, they ride along on lots of replies just because someone said the word. Turned on, they go in only when the scene is about them. On High Accuracy, each one adds its title and keys to every pick, about 30 tokens on my test book, and the line at the bottom of the screen adds them up for you.
 
-**7. Try it on one chat first.** Writing the keys locks the book to the chat you're in, and only that one. Play 10 replies or so there, and open the **LoreBase tester** card on the WorldInfo page. It shows what was picked and why, which parts went in, and the tokens next to what SillyTavern's keys would have sent. Happy with it? Lock the book to the character too.
+**7. Try it on one chat first.** Writing the keys locks the book to the chat you're in, and only that one. Play 10 replies or so there, and open the **LoreBase tester** card on the WorldInfo page. It shows what was picked and why, which parts went in, and the tokens next to what TauriTavern's keys would have sent. Happy with it? Lock the book to the character too.
 
 ## What to expect
 
-LoreBase is picky. On my test book, with 311 of its 320 entries turned on, SillyTavern's keys would have sent 12,000 to 35,000 tokens of those entries on every reply, and only about a quarter of it was useful. LoreBase sent 700 to 2,300 tokens, and almost all of it was useful.
+LoreBase is picky. On my test book, with 311 of its 320 entries turned on, TauriTavern's keys would have sent 12,000 to 35,000 tokens of those entries on every reply, and only about a quarter of it was useful. LoreBase sent 700 to 2,300 tokens, and almost all of it was useful.
 
-But picky cuts both ways. LoreBase sends what it is sure the next reply needs, and sometimes it leaves out something that would have helped, most often when a scene has many people or many topics at once. So if a reply forgets something, open the tester card and look. If LoreBase left that entry out, you can leave it to SillyTavern.
+But picky cuts both ways. LoreBase sends what it is sure the next reply needs, and sometimes it leaves out something that would have helped, most often when a scene has many people or many topics at once. So if a reply forgets something, open the tester card and look. If LoreBase left that entry out, you can leave it to TauriTavern.
 
 If you play in another language than your book, like Chinese against an English book, turn on more. Keys miss across languages, the LoreBase model doesn't.
 
-Basically, turn on the lore, leave the rules, the overviews and the main character to SillyTavern, and let LoreBase decide what goes in. Everything you don't turn on keeps working the old way.
+Basically, turn on the lore, leave the rules, the overviews and the main character to TauriTavern, and let LoreBase decide what goes in. Everything you don't turn on keeps working the old way.
 
 ## How LoreBase works
 

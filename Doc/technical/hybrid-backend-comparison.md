@@ -1,6 +1,6 @@
 # Hybrid search: the 3 paths, inside
 
-These are my notes on how VectFox's search really runs, for whoever works on its code. [The search](../features/search.md) explains A1, A2 and A3 in plain words. This page is the inside: which path a search takes, where each step runs, and which setting reaches which path.
+These are my notes on how VectTauri's search really runs, for whoever works on its code. [The search](../features/search.md) explains A1, A2 and A3 in plain words. This page is the inside: which path a search takes, where each step runs, and which setting reaches which path.
 
 ## What's on this page
 
@@ -118,7 +118,7 @@ That's the real difference. A1 and A2 can only score again what the meaning sear
 <details>
 <summary>What's stored, and searching several collections</summary>
 
-- Every Qdrant collection VectFox writes is created with `sparse_vectors: { text_sparse: { modifier: 'idf' } }` (the insert sends `nativeSparse: true`), and every point gets both vectors, the unnamed dense one and `text_sparse`.
+- Every Qdrant collection VectTauri writes is created with `sparse_vectors: { text_sparse: { modifier: 'idf' } }` (the insert sends `nativeSparse: true`), and every point gets both vectors, the unnamed dense one and `text_sparse`.
 - The browser builds the sparse vector at insert (`encodeSparseVector`), from the event's text with its keywords. A token's index is its 32-bit FNV-1a hash, and its value is how many times it occurs. Qdrant works out the word rarity across the collection.
 - A collection made before sparse vectors has no `text_sparse`, so its hybrid request fails, and each search of it falls back to A2's fusion. Nothing adds the vectors to it. Reading the chat again into a new collection does.
 - LoreBase searches every book of a reply in 1 request per text (`searchCollectionsTogether` in `vector-api.js`, then `QdrantBackend.hybridQueryCollections`): all the books' tenants listed in 1 filter (`content_type_any`, Similharity 3.4.13 on). Its scores are the RRF scores, as no threshold reads them.
@@ -195,7 +195,7 @@ While `eventbase_native_rerank` is on, the default, `_runOneLiveQuery` in `src/f
 
 On Standard, how good A1 and A2 are depends on 1 thing: whether the Similharity plugin is installed.
 
-With the plugin, the vector search sends back real similarity scores, so both A1 and A2 blend a real meaning score with BM25. Without it, SillyTavern's own vector route keeps the scores to itself and sends back only the order. So every vector score is 0, and A1 and A2 each make do in their own way.
+With the plugin, the vector search sends back real similarity scores, so both A1 and A2 blend a real meaning score with BM25. Without it, TauriTavern's own vector route keeps the scores to itself and sends back only the order. So every vector score is 0, and A1 and A2 each make do in their own way.
 
 <details>
 <summary>The 2 cases</summary>
@@ -203,7 +203,7 @@ With the plugin, the vector search sends back real similarity scores, so both A1
 | Path | When | What `vectorScore` looks like |
 | --- | --- | --- |
 | With the plugin | `StandardBackend.pluginAvailable` is true, the common case | Real cosine values from `/api/plugins/similharity/chunks/query`, usable by A2's fusion |
-| Without it | A fresh SillyTavern with no plugin, or `pluginAvailable` forced false, as TEST 009 does | SillyTavern's `/api/vector/query` works out the cosine but strips it from its answer, so VectFox gets hashes and text, and every `vectorScore` is 0. That's a limit of SillyTavern itself |
+| Without it | A fresh TauriTavern with no plugin, or `pluginAvailable` forced false, as TEST 009 does | TauriTavern's `/api/vector/query` works out the cosine but strips it from its answer, so VectTauri gets hashes and text, and every `vectorScore` is 0. That's a limit of TauriTavern itself |
 
 `StandardBackend.queryCollection` picks the route by `pluginAvailable`. Which of A1 or A2 runs doesn't change.
 
@@ -211,17 +211,17 @@ With the plugin, the vector search sends back real similarity scores, so both A1
 
 **Without it**, they part ways:
 
-- A1's `0.5 × vectorScore + 0.5 × BM25` turns into `0.5 × BM25`. It's BM25 alone by accident, not by design. SillyTavern's similarity still decides which candidates come back, and A1 orders them by their words. Its sort keeps the order it got where the words tie, and it drops nothing but what's past `topK`.
-- A2 can't use a score of 0, so SillyTavern's order comes in through the RRF rank instead, `1 / (k + rank)`. A words-only result is `words × 0.60`, nudged by its rank, and a result with no word match scores `0.25 ×` its RRF rank.
+- A1's `0.5 × vectorScore + 0.5 × BM25` turns into `0.5 × BM25`. It's BM25 alone by accident, not by design. TauriTavern's similarity still decides which candidates come back, and A1 orders them by their words. Its sort keeps the order it got where the words tie, and it drops nothing but what's past `topK`.
+- A2 can't use a score of 0, so TauriTavern's order comes in through the RRF rank instead, `1 / (k + rank)`. A words-only result is `words × 0.60`, nudged by its rank, and a result with no word match scores `0.25 ×` its RRF rank.
 
 | | A1 | A2 |
 | --- | --- | --- |
-| Uses SillyTavern's order | Only where the words tie | Yes, as the RRF rank: a nudge on a word match, and the whole score without one |
+| Uses TauriTavern's order | Only where the words tie | Yes, as the RRF rank: a nudge on a word match, and the whole score without one |
 | Uses BM25 | Yes, as the only signal | Yes, as `words × 0.60` |
-| A result with no word match | Scores 0, below every word match, in SillyTavern's order | Scores `0.25 ×` its RRF rank, so SillyTavern's top results can beat a weak word match |
+| A result with no word match | Scores 0, below every word match, in TauriTavern's order | Scores `0.25 ×` its RRF rank, so TauriTavern's top results can beat a weak word match |
 | Predictable | Very | Less, as rank fusion is noisy without real scores |
 
-So on a search with no shared words, both keep SillyTavern's order: A1 because every score is 0, A2 through the RRF rank. On a search with word matches, both rank by BM25 first. A1 lets SillyTavern's order break exact ties only, while A2 lets it nudge every result. The ×0.60 hits every words-only result alike, so it changes their scores, not their order among themselves. That matters for the Database Browser's search, whose threshold reads those scores (`queryMultipleCollections`), so A2 may hide a result A1 would show. A reply's events aren't affected: `eventbase_score_threshold` reads similarity only, never a fused score.
+So on a search with no shared words, both keep TauriTavern's order: A1 because every score is 0, A2 through the RRF rank. On a search with word matches, both rank by BM25 first. A1 lets TauriTavern's order break exact ties only, while A2 lets it nudge every result. The ×0.60 hits every words-only result alike, so it changes their scores, not their order among themselves. That matters for the Database Browser's search, whose threshold reads those scores (`queryMultipleCollections`), so A2 may hide a result A1 would show. A reply's events aren't affected: `eventbase_score_threshold` reads similarity only, never a fused score.
 
 </details>
 
@@ -231,7 +231,7 @@ So on a search with no shared words, both keep SillyTavern's order: A1 because e
 | Setup | Best path | Why |
 | --- | --- | --- |
 | Standard with the plugin, the common case | A2 | Same inputs as A1, and its blend with the bonus and penalties handles 2 uneven signals better than a flat 0.5 and 0.5 |
-| Standard without the plugin | A2, by a little | It lets SillyTavern's order nudge every result, where A1 uses it only for ties. Installing the plugin matters way more than A1 against A2 here |
+| Standard without the plugin | A2, by a little | It lets TauriTavern's order nudge every result, where A1 uses it only for ties. Installing the plugin matters way more than A1 against A2 here |
 | Qdrant | A3 | The path there, with A2 only when Qdrant's request fails. It has the word rarity of the whole collection and a keyword search of its own |
 
 A1 still has 1 use on Standard: it's simpler to read when you debug a threshold or want BM25 on its own.
@@ -302,7 +302,7 @@ These reach every path. On A3 with EventBase's ranking on the server, the minimu
 | `deduplication_depth`, Skip visible events | 0, off | Drops events whose window is in the last N messages, already in the prompt |
 | `eventbase_retrieval_top_k` | 10 | How many events go in, plus up to 5 from Agent Mode. A StoryArc block keeps its own count |
 | `eventbase_retrieval_min_importance` | 1 | Drops events below this importance |
-| `eventbase_score_threshold`, Similarity threshold | 0 | The similarity an event needs. Standard applies it inside its query, and on Qdrant VectFox drops the hits below it. The new-event link pass searches with 0 |
+| `eventbase_score_threshold`, Similarity threshold | 0 | The similarity an event needs. Standard applies it inside its query, and on Qdrant VectTauri drops the hits below it. The new-event link pass searches with 0 |
 | `eventbase_rerank_w_cosine`, `_w_importance`, `_w_persist`, `_w_recency` | 0.55, 0.20, 0.15, 0.10 | The 4 ranking weights. A3 with native ranking applies them in Qdrant, the others in `eventbase-retrieval.js` |
 | `eventbase_native_rerank` | `true` | A3 only: ranks inside Qdrant's query, which needs Qdrant 1.13 |
 | Compare re-rank, the `rerank` log domain, and Compare per event, `eventbase_compare_rerank_verbose` | off | A3 only: logs the JavaScript ranking beside the server's, the second with a line per event. Both are on the Action page |
@@ -326,10 +326,10 @@ These reach every path. On A3 with EventBase's ranking on the server, the minimu
 
 ## What isn't wired
 
-2 things Qdrant can do that VectFox doesn't use:
+2 things Qdrant can do that VectTauri doesn't use:
 
-- **DBSF fusion.** Qdrant has a second way to fuse, Distribution-Based Score Fusion, and the plugin's `hybridQueryNative` takes `fusion: 'dbsf'`. But the `/chunks/hybrid-query` route always sends `'rrf'`, and VectFox's `hybrid_fusion_method` travels as `hybridOptions.fusionMethod`, which the route ignores. Wiring it means passing the choice through the route and putting it in the UI.
-- **A cross-encoder re-rank** inside the hybrid query. Qdrant can prefetch, then re-rank with an outside model. VectFox has no such stage. EventBase's 4-weight formula is the only ranking after the search.
+- **DBSF fusion.** Qdrant has a second way to fuse, Distribution-Based Score Fusion, and the plugin's `hybridQueryNative` takes `fusion: 'dbsf'`. But the `/chunks/hybrid-query` route always sends `'rrf'`, and VectTauri's `hybrid_fusion_method` travels as `hybridOptions.fusionMethod`, which the route ignores. Wiring it means passing the choice through the route and putting it in the UI.
+- **A cross-encoder re-rank** inside the hybrid query. Qdrant can prefetch, then re-rank with an outside model. VectTauri has no such stage. EventBase's 4-weight formula is the only ranking after the search.
 
 ## When A1 or A2 is good enough
 

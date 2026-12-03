@@ -2,7 +2,7 @@
 
 The search answers 1 question: "which old event matters for this message?". But every reply needs a second one answered too: "what just happened over the last few turns?". Who's in the room, the deal struck 2 replies ago, the thread you're in the middle of.
 
-That shouldn't have to win a search to get in. It should just always be there. So VectFox has 2 things for it, both on the **AutoSync** page and both off by default: **Summarizer Injection** keeps the latest events in every prompt, and **Ghosting** then takes the old raw messages out.
+That shouldn't have to win a search to get in. It should just always be there. So VectTauri has 2 things for it, both on the **AutoSync** page and both off by default: **Summarizer Injection** keeps the latest events in every prompt, and **Ghosting** then takes the old raw messages out.
 
 ## What's on this page
 
@@ -32,8 +32,8 @@ A few things to know:
 
 - **It turns auto-sync on, and holds its window at 1 turn.** "The newest events" only means something when the database is current. Auto-sync reads a turn once you've sent the message after it, so a swipe you throw away is never read. That read runs while the reply is written, and those messages are still in the prompt word for word, so nothing is missed. With Ghosting on, the reply waits for the read, as below.
 - **A size cap keeps it in check.** **Max size**, 10,000 characters by default, caps the block. When the events run over, the oldest are left out and the newest stay. 0 means no cap.
-- **It needs the Similharity plugin on Standard**, since it reads each event's details. On Qdrant it just works.
-- **Summarizer preview**, on the **Action** page, shows the exact block it would put in, without putting it in.
+- **Nothing to install for it.** Summarizer Injection reads each event's details through the Similharity transport, which is built into VectTauri, on Standard and Qdrant alike.
+- **[Summarizer preview](action-page-tools.md#summarizer-preview)**, on the **Action** page, shows the exact block it would put in, without putting it in.
 
 ## Ghosting
 
@@ -46,8 +46,8 @@ So Ghosting keeps the newest messages word for word, and takes the older message
 - **It scales to any length.** "Keep the last N" means a 2,000-message chat sends about the same number of raw messages as a 200-message one. Everything older comes from memory. So the cost stops growing with the chat.
 - **The memory is the dial.** The fewer raw messages you keep, the more the AI relies on what the search brings back. So check how well it remembers as you keep fewer, and stop where the AI still follows the scene well.
 - **World Info is safe.** Ghosting never takes out a message World Info still needs to scan, and it waits while World Info can scan the whole chat. So keyword triggers keep firing at any setting.
-- **Edited messages stay.** Edit the words of a message after EventBase read it, and it stays in the prompt word for word, since its events no longer say what it says. It goes once EventBase reads it again: in **Vectorize Content**, set **Start from message** and **End at message** around it and turn on **Read windows already read again**. Re-rolling a picture or a background doesn't count as an edit, as VectFox looks at the words, not the markup around them. The 1 exception is a message an earlier version of VectFox read and you re-rolled since: read that part again once.
-- **Summaries stay.** When a summarizer tells VectFox which messages its summaries stand for, Ghosting never takes a summary out. It takes out the messages EventBase read around it, so you keep the summarizer's recap and still save the raw turns after it. That's done through the public API, in [VectFox for extension developers](../developers/public-api.md).
+- **Edited messages stay.** Edit the words of a message after EventBase read it, and it stays in the prompt word for word, since its events no longer say what it says. It goes once EventBase reads it again: in **Vectorize Content**, set **Start from message** and **End at message** around it and turn on **Read windows already read again**. Re-rolling a picture or a background doesn't count as an edit, as VectTauri looks at the words, not the markup around them. The 1 exception is a message an earlier version of VectTauri read and you re-rolled since: read that part again once.
+- **Summaries stay.** When a summarizer tells VectTauri which messages its summaries stand for, Ghosting never takes a summary out. It takes out the messages EventBase read around it, so you keep the summarizer's recap and still save the raw turns after it. That's done through the public API, in [VectFox for extension developers](../developers/public-api.md).
 
 Ghosting needs Summarizer Injection on, and it's right under it on the **AutoSync** page.
 

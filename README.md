@@ -1,6 +1,6 @@
 # VectTauri — mémoire longue durée pour TauriTavern
 
-> Fork de **VectFox alpha** (KritBlade), adapté à **TauriTavern**. VectTauri reprend toutes les fonctionnalités de VectFox jusqu’à la version **3.6.295** (`vectfox/alpha` `68a6d663`) et y ajoute un transport Similharity intégré au WebView (aucun plugin serveur à installer), Qdrant en direct, des appels d’embedding et de Jev depuis le WebView, Story State, Core Facts et Last retrieval.
+> Fork de **VectFox** (KritBlade), adapté à **TauriTavern**. VectTauri reprend toutes les fonctionnalités de VectFox jusqu’à la version **4.0.0** (`vectfox/Dev` `c4e3cf74`) et y ajoute un transport Similharity intégré au WebView (aucun plugin serveur à installer), Qdrant en direct, des appels d’embedding et de Jev depuis le WebView, Story State, Core Facts et Last retrieval.
 >
 > **Compatibilité :** l’objet public reste nommé `VectFox`, les événements gardent le préfixe `vectfox_*`, les slash commands restent `/vf-*` et les identifiants d’interface gardent le préfixe `VectFox_`. Les extensions écrites pour l’API publique de VectFox fonctionnent donc sans changement. Seuls les réglages sont stockés sous `extension_settings.vecttauri`.
 
@@ -57,13 +57,27 @@ DateTime:       1492-08-15T14:00:00
 cause:          Tav avait besoin d’une meilleure armure avant l’expédition
 result:         Tav porte le plastron ; 80 po dépensées sur la caisse commune
 characters:     [Tav, Astarion]
-locations:      [Porte de Baldur, quartier des Sorcelleries]
-items:          [plastron de cuir, 80 po]
-concepts:       [achat d’armure, économie du groupe]
+locations:      [Porte de Baldur]
+items:          [plastron de cuir]
+concepts:       [elf, magie d’ombre, guerre de la Pierre]
+sub_tags:       [la Reine des Marées: title]
 keywords:       [armure, cuir, plastron, or, achats]
 open_threads:   [préparation de l’expédition]
 should_persist: false
 ```
+
+**Champs d’un événement (schéma 1.4) :**
+
+| Champ | Sens |
+|---|---|
+| `characters` | Les **personnages nommés** de l’événement, chacun sous le nom que l’histoire lui donne. Un grade reste avec son nom (« Commandeur Voss »). Une personne que l’histoire ne connaît que par un rôle (« le garde ») n’y est pas : elle est décrite dans `summary`. Le personnage du joueur y figure sous le nom de ses messages, même s’il est raconté à la première personne. Une personne connue **par un seul titre** (« la Reine des Marées ») y reste, marquée `title` dans `sub_tags` : la recherche et l’IA la voient, mais StoryArc et Entity-Lore la laissent hors des « personnes ». |
+| `locations` | Les **lieux nommés où l’événement se passe**, un nom par lieu, le plus précis : une pièce dans un bâtiment nommé est ce bâtiment, une ligne d’état qui cite plusieurs lieux ne donne que le plus précis. Une nation ou un royaume est un lieu. Un lieu dont on parle seulement va dans `keywords`. |
+| `items` | Les **objets** que les personnages de l’événement tiennent, utilisent, donnent ou trouvent. |
+| `concepts` | Les **choses nommées du monde** qu’un lorebook expliquerait : organisations (armée, guilde, église, société secrète), races, kinds de créatures, types et rangs de magie, styles de combat, technologies, guerres et ères, maladies, malédictions, lois et coutumes, termes du monde. Jamais une personne, un lieu ni un objet tenu. Les thèmes (« confiance ») restent dans `keywords`. |
+| `sub_tags` | Les **marques** sur un nom : `title` pour un personnage connu par un seul titre. `faction` existe pour un lieu qui est une faction, mais le modèle ne le demande jamais. |
+| `factions` | **Champ retiré** en 1.4 : un groupe nommé est un `concept`, une nation une `location`. Les événements enregistrés avant 1.4 le conservent, mais plus rien ne le lit. |
+
+Depuis le schéma 1.4, les `concepts` sont des noms : le contrôle de langue de l’histoire les laisse de côté, comme les autres champs de noms. Ils restent pourtant fusionnés dans `keywords`, pour que la recherche par mot-clé trouve un événement par la race, la magie ou la guerre qu’il nomme.
 
 Autour de cette mémoire, VectTauri propose :
 
@@ -71,7 +85,7 @@ Autour de cette mémoire, VectTauri propose :
 |---|---|
 | **EventBase** | Extraire, stocker et retrouver les événements de la conversation. |
 | **Summarizer Injection** | Garantir que les N derniers événements sont toujours dans le prompt. |
-| **Ghosting** | Retirer du prompt les vieux messages déjà mémorisés, pour économiser des tokens. |
+| **Ghosting** | Retirer du prompt les vieux messages déjà **lus** par EventBase, pour économiser des tokens. |
 | **Agent Mode** | Un petit LLM planifie des recherches sous plusieurs angles (Qdrant). |
 | **StoryArc** | Suivre les fils narratifs et relier les événements entre eux pour répondre aux questions sur le passé. |
 | **LoreBase** | Laisser un LLM choisir les entrées de lorebook utiles à chaque réponse, au lieu des seuls mots-clés. |
@@ -164,6 +178,22 @@ VectTauri s’appuie sur les **profils de connexion** de TauriTavern : un profil
 Le reste fonctionne bien avec les valeurs par défaut.
 
 **Disabled** est le premier choix de chaque liste de profils (EventBase model, Agent Mode, StoryArc, LoreBase, Jev) : il efface le profil de ce modèle, qui n’est alors plus appelé.
+
+### Mise à jour depuis une version antérieure
+
+Au **premier démarrage après une mise à jour**, VectTauri réimpose **une seule fois** quatre valeurs, pour mettre le prompt en accord avec le cache du fournisseur :
+
+| Réglage | Valeur imposée | Pourquoi |
+|---|---|---|
+| **AutoSync → Events to inject** | `15` | Le résumé court que le chat voit toujours. |
+| **AutoSync → Messages kept verbatim** | `1` | Un seul message récent reste verbatim. |
+| **Core → Injection → position** | `In chat` | Les blocs de VectTauri sont dans le chat. |
+| **Core → Injection → depth** | `2` | Le bloc garde le début du prompt stable d’un tour à l’autre, ce qui profite au cache de prompt. |
+| **ChatHistory → EventBase extraction prompt** | *(vide)* | L’extraction repart du prompt intégré du tokenizer CJK choisi, au lieu d’une copie enregistrée d’une version plus ancienne. |
+
+Les **interrupteurs** de Summarizer Injection et de Ghosting ne sont pas touchés : ils restent comme vous les aviez laissés. Une installation neuve n’a rien à appliquer, elle démarre sur ces mêmes valeurs.
+
+**Nettoyage des réglages morts :** au même démarrage, VectTauri efface huit réglages que les anciennes versions enregistraient et que plus rien ne lit — `agentic_filters_enabled`, `agentic_retrieval_candidates_to_show`, `chunking_strategy`, `batch_size`, `chunk_size`, `enabled_chats`, `summarize_timeout_ms` et `webllm_model`. Seuls ceux de VectTauri sont visés : le `enabled_chats` du Vector Storage de TauriTavern n’est pas touché.
 
 ---
 
@@ -354,7 +384,7 @@ Voir [Story State](#story-state).
 | **Toast on extraction** | Toast à chaque nouvelle fenêtre. |
 | **Progress window** | Affiche la progression pendant l’auto-sync. |
 
-La ligne d’état indique : pas de chat ouvert, pas encore vectorisé, en pause (VectTauri éteint), désactivé pour ce chat, à jour, en retard, ou chat plus court que ce qu’EventBase a lu. Le dernier tour attend d’être stabilisé avant lecture (pour ne pas lire une réponse qu’on va encore *swiper*).
+La ligne d’état indique : pas de chat ouvert, pas encore vectorisé, en pause (VectTauri éteint), désactivé pour ce chat, à jour, en retard, ou chat plus court que ce qu’EventBase a lu. Le dernier tour attend d’être stabilisé avant lecture (pour ne pas lire une réponse qu’on va encore *swiper*) : avec Ghosting actif, c’est la réponse elle-même qui attend cette lecture avant de composer son prompt (voir [Ghosting](#ghosting)).
 
 **Collection in use here** : la collection qu’EventBase lit et écrit dans ce chat, quand plusieurs sont verrouillées dessus. Les autres restent intactes.
 
@@ -373,13 +403,19 @@ Prévisualisation : **Action → Summarizer preview**.
 
 ### Ghosting
 
-**But :** économiser des tokens. Les anciens messages déjà vectorisés sortent du prompt envoyé ; leurs événements les remplacent. Nécessite Summarizer Injection.
+**But :** économiser des tokens. Les anciens messages **que EventBase a déjà lus** sortent du prompt envoyé ; leurs événements les remplacent. Nécessite Summarizer Injection.
 
 | Réglage | Défaut | Usage |
 |---|---|---|
 | **Ghost vectorized messages** | Off | Active le ghosting. Le chat et son fichier ne sont **jamais modifiés** ; l’effet est recalculé à chaque tour. |
 | **Messages kept verbatim** | 1 | Messages récents gardés tels quels. Plus bas = plus d’économie, mais vérifiez que le rappel suit. |
 | **Take out in batches of** | 1 | Au-dessus de 1, attend qu’autant de messages puissent sortir et les retire ensemble : le début du prompt reste identique plusieurs tours, ce qui profite au cache de prompt (DeepSeek, OpenAI). |
+
+**Ce qui décide du retrait :** le message sort quand EventBase l’a **lu**, c’est-à-dire quand ses événements sont dans la collection — pas quand il a été vectorisé. Le contrôle se fait **message par message**, à chaque tour : un *Regenerate*, ou la suppression d’une réponse, ne renvoie donc plus tout le chat. Restent dans le prompt un message **modifié après** avoir été lu, un résumé, et un message de prompt qui ne reprend aucun message du chat. Sur un chat de 2 600 messages, ce contrôle coûte environ 120 ms par tour.
+
+**Le prompt attend l’auto-sync :** avec Ghosting actif, la réponse attend la lecture de l’auto-sync (au plus le **Retrieval timeout**, page Core). Auto-sync retient le dernier tour pour ne pas lire une réponse que vous allez encore *swiper* ; l’attente laisse cette lecture finir, et le tour qui vient d’être lu peut alors sortir du prompt. Le dernier tour reste toujours mot pour mot, puisqu’il n’est pas encore lu. Au-delà du délai, la réponse part quand même, les messages non encore lus restant dans le prompt, avec une ligne dans la console. L’auto-sync ne tourne plus qu’**une fois à la fois** : la course de la réponse et celle des événements du chat rejoignent la même.
+
+**L’empreinte d’un message ignore le balisage :** elle ne compte que le **nom et les mots**. Les commentaires HTML et toutes les balises avec leurs attributs sont retirés, les suites d’espaces comptent pour une. Refaire une image (`mvu-helper`) ou changer de fond (`galgame-companion`) dans une vieille réponse ne change donc plus son empreinte : le message reste lu, le ghosting continue de l’écarter et Vectorize ne le recompte pas comme non lu. Modifier les **mots** après la lecture, si, compte comme non lu. Les empreintes entières enregistrées avant restent acceptées partout : le journal des fenêtres, le compteur de messages non lus, la marque d’auto-sync, le ghosting et la relecture d’une plage. Ce que VectTauri écrit maintenant utilise la nouvelle empreinte.
 
 Les messages que World Info doit scanner sont toujours conservés, pour que les déclencheurs par mots-clés continuent de fonctionner. Les résumés d’une extension qui se déclare comme *message source* (voir l’API publique) ne sont jamais retirés.
 
@@ -402,23 +438,35 @@ Les messages que World Info doit scanner sont toujours conservés, pour que les 
 | Élément | Usage |
 |---|---|
 | **Use LoreBase** | Off : chaque entrée se déclenche par ses clés, comme d’habitude. Les sélections sont conservées. |
-| **Choose entries** | Écran de sélection : livre, filtres et recherche, catégories, **sections épinglées**, liste des entrées avec pastilles d’état, éditeur de clés, plusieurs **sélections** par livre (renommables), verrou **sur ce chat** ou **sur ce personnage**. Détails : [Doc/lorebase-choose-entries.md](Doc/lorebase-choose-entries.md). |
+| **Choose entries** | Écran de sélection : livre, filtres et recherche, catégories, **sections épinglées**, liste des entrées avec pastilles d’état, éditeur de clés **et de description**, plusieurs **sélections** par livre (renommables), verrou **sur ce chat** ou **sur ce personnage**. Détails : [Doc/lorebase-choose-entries.md](Doc/lorebase-choose-entries.md). |
 | **Entries at once** | Entrées dont les clés sont écrites en parallèle (1–8). |
 | **Generate keys / Generate vectors / Generate all** | Écrit ce qui manque. |
 | **Delete all** | Supprime toutes les clés et vecteurs LoreBase et désactive LoreBase. Les clés éditées à la main sont perdues. |
 | **Add a lorebook** | Ajoute un livre à ce chat ou à ce personnage. Les livres ajoutés au chat ne se chargent que dans ce chat, et seulement quand LoreBase est actif. |
 
+**Les clés et la description d’une entrée :** un seul appel du modèle LoreBase écrit les deux. La **description** est une ligne qui dit ce qu’est l’entrée et quand une réponse en a besoin ; **High Accuracy** la lit à côté du titre et des clés, ainsi que les personnages présents dans la scène. Elle est éditable à la main dans l’écran de sélection, et **Regenerate keys** remplit les deux cases. Une entrée écrite sans description n’en a pas : le champ reste vide.
+
+**Fast and Cheap s’arrête au premier refus :** les entrées que Jev note pareil sont envoyées dans l’ordre de la recherche, et le remplissage s’arrête à la première entrée qui ne tient pas dans le Lore budget — au lieu d’en sauter une et de continuer. **High Accuracy** garde son comportement : il saute une entrée qui ne tient pas et essaye la suivante. Sur le banc d’essai de l’auteur, la précision de Fast and Cheap passe de 0,583 à 0,679, pour 394 tokens de moins par réponse.
+
+**Exporter et importer un livre entier :** sur la ligne d’un lorebook dans le [Database Browser](#database-browser), **Export** (icône flèche, *« Export the lorebook with its keys, vectors and selections »*) écrit **un seul fichier** `<livre>-lorebook.vectfox.json` contenant le lorebook de TauriTavern, ses clés et descriptions, ses vecteurs et ses sélections — **sans leurs verrous**. **Import a collection** relit ce fichier : après une confirmation qui nomme ce qu’il écrit et ce qu’il remplace, il écrit le lorebook par-dessus celui du même nom — en gardant ses liens aux personnages, aux chats, à la persona et à la liste globale, ou en le créant s’il n’existe pas — puis ajoute ses sélections (un nom déjà pris est numéroté, « Harbor Atlas 2 »), puis écrit les clés et les vecteurs comme leurs imports le font. Les lignes **keys** et **vectors** gardent leurs propres **Export** et **Import**.
+
+![Entrée de lorebook avec ses clés et sa description](image/lorebook-entry.webp)
+
+**La sélection importée est verrouillée sur le chat** quand le chat ouvert charge ce livre, qu’il n’utilise encore aucune de ses sélections et que le fichier n’en contient qu’une : LoreBase s’en sert alors ici. Quand le chat utilise déjà une sélection, la sienne garde son verrou et celle importée arrive verrouillée nulle part ; quand le fichier en contient deux ou plus, aucune n’est mise en use. La confirmation et le toast disent dans quel cas on est.
+
 **Carte LoreBase model :**
 
 | Réglage | Usage |
 |---|---|
-| **Accuracy** | **Fast and Cheap [Jev]** (défaut) : Jev, un modèle de décision, note chaque entrée en moins d’une seconde pour une fraction du coût ; les entrées notées au-dessus de 0,25 partent entières, meilleures d’abord, dans le Lore budget. Au-delà de 100 entrées choisies, une recherche vectorielle trouve d’abord les 100 à soumettre à Jev. **High Accuracy** : le modèle LoreBase choisit les entrées lui-même, envoyées entières dans le Lore budget. Choisir une Accuracy règle aussi ses valeurs de Pick limit et Lore budget. |
-| **Keys and picks / Keys** | Fournisseur et modèle LoreBase, qui écrit les clés de chaque entrée (et choisit en High Accuracy). Testé sur GPT-6 Luna. |
+| **Accuracy** | **Fast and Cheap [Jev]** (défaut) : Jev, un modèle de décision, note chaque entrée en moins d’une seconde pour une fraction du coût ; les entrées notées au-dessus de 0,25 partent entières, meilleures d’abord, dans le Lore budget, et le remplissage s’arrête à la première entrée qui n’y tient pas. Au-delà de 100 entrées choisies, une recherche vectorielle trouve d’abord les 100 à soumettre à Jev. **High Accuracy** : le modèle LoreBase choisit les entrées lui-même, lisant leur titre, leurs clés, leur description et les personnages de la scène, et les envoie entières dans le Lore budget. Choisir une Accuracy règle aussi ses valeurs de Pick limit et Lore budget. |
+| **Keys and picks / Keys** | Fournisseur et modèle LoreBase, qui écrit les clés et la description de chaque entrée (et choisit en High Accuracy). Testé sur GPT-6 Luna. |
 | **Pick limit** | Nombre maximum d’entrées choisies par réponse en High Accuracy (défaut 6). |
 | **Lore budget** | Tokens maximum envoyés par réponse (défaut 4000). |
 | **Jev** | Profil OpenRouter ou Custom de Jev. |
 | **Jev API key** *(VectTauri)* | Voir [Clé API Jev](#clé-api-jev). |
 | **Vectors** | Le modèle d’embedding, réglé sur la page Core. |
+
+**Le panneau de progression avance pendant l’écriture :** la barre bouge à chaque clé et à chaque vecteur écrit, et la ligne sous les pastilles nomme le livre et la phase — « Harbor Atlas: writing keys, 72 of 83 », puis « Harbor Atlas: vectorizing, 10 of 83 ». La pastille **Entries** ne compte, elle, que les entrées entièrement finies.
 
 **Carte LoreBase tester :** ce que LoreBase a fait à chaque réponse de la session : entrées choisies et pourquoi (note de Jev, motif), ce qui a été envoyé, tokens comparés à ce que World Info seul aurait envoyé, entrées coupées par le budget. **Try a pick** simule un choix sur le chat ouvert sans envoyer de réponse. Conservé jusqu’au rechargement.
 
@@ -441,7 +489,17 @@ Une entrée contient cinq sections : **[Identity]**, **[Personality]**, **[Backg
 | **Catch up every** | 30 événements | Après ce nombre d’événements supplémentaires, l’entrée est mise à jour avec les événements écrits depuis sa dernière écriture (10–100). |
 | **Run now** | — | Écrit toutes les entrées dues maintenant, après confirmation du nombre. |
 
-Le modèle LoreBase vérifie d’abord les nouveaux noms : « Mira » et « Capitaine Reyes » ont une entrée, « le garde » non. « Reyes » et « Capitaine Reyes » donnent une seule entrée. Un nom déjà présent dans un lorebook du chat est relié à cette entrée au lieu d’en créer une seconde. Vos modifications manuelles d’une entrée sont conservées. Détails : [Doc/features/entity-lore.md](Doc/features/entity-lore.md).
+Le modèle LoreBase vérifie d’abord les nouveaux noms : « Mira » et « Capitaine Reyes » ont une entrée, « le garde » non. « Reyes » et « Capitaine Reyes » donnent une seule entrée. Un nom déjà présent dans un lorebook du chat est relié à cette entrée au lieu d’en créer une seconde. Vos modifications manuelles d’une entrée sont conservées.
+
+**Allow again / Disallow again :**
+
+- **Allow again**, sur une ligne *Not a named character*, **nomme** le personnage : la vérification des noms n’est plus posée sur lui, et son entrée est écrite comme celle d’un personnage nommé. La marque reste sur l’entrée écrite, même après une suppression ou un livre recommencé à zéro.
+- **Disallow again**, sur la ligne d’un nom que vous avez nommé, le lit **à nouveau comme non nommé**. Son entrée, si elle est encore dans le livre, est supprimée après une question en rouge — sa suppression, ses clés LoreBase et ses vecteurs compris. Une suppression ratée laisse l’enregistrement intact.
+- Un nom **masqué** sur l’onglet **Entity** de StoryArc est **laissé de côté** par Entity-Lore : pas de ligne, pas dans le compte de **Run now**, pas dans la liste de l’API publique, jamais envoyé à la vérification des noms, jamais écrit ni rattrapé. Une entrée déjà écrite reste telle quelle.
+
+**Chaque entrée écrite rejoint la sélection en usage :** une entrée écrite, rattrapée ou réécrite est ajoutée à la **sélection en usage dans ce chat** — y compris une entrée que vous aviez désactivée dans Choose entries, que l’écriture réactive. Un livre sans sélection en usage (par exemple retiré de LoreBase) reçoit la sienne, verrouillée sur le chat, et elle tient **toutes** les entrées que le livre contient : il revient ainsi entier. Un rattrapage ou une réécriture ajoute aussi le livre au chat si vous l’en aviez retiré. **Lock** laisse une entrée telle quelle. L’écran Choose entries, lui, ne perd plus une entrée écrite dans le livre pendant qu’il était ouvert.
+
+Détails : [Doc/features/entity-lore.md](Doc/features/entity-lore.md).
 
 ---
 
@@ -495,9 +553,18 @@ Onglets de la page :
 
 - **Main** : réglages ci-dessus.
 - **LinkGraph** (*Story web*) : graphe interactif de tous les événements et de leurs liens. La recherche n’appelle aucun LLM. **Find links**, **Show all**, **Go back**, **Reload events**.
-- **Entity** : noms de personnes, lieux et factions avec leur nombre d’événements. **Fusionner** les noms d’une même entité ou en **masquer** un ; rien de stocké n’est modifié. Entity-Lore part de ces comptes.
 
-Les liens se modifient, s’exportent et s’importent aussi depuis le Database Browser.
+  ![Onglet LinkGraph : les événements du chat en points, les liens en traits](image/story-arc-linkgraph.webp)
+
+- **Entity** : les **personnages** du conte, avec leur nombre d’événements. Les kinds d’entité viennent d’une table unique, `ENTITY_KINDS`, qui ne contient que *People* pour l’instant : l’onglet **Entity** ne propose donc plus le choix *Places* ni *Factions* — le sélecteur de kind **revient tout seul** quand la table contiendra un second kind. **Fusionner** les noms d’une même entité ou en **masquer** un ; rien de stocké n’est modifié. **Start over** montre de nouveau tous les noms masqués, en gardant les fusions, et sa confirmation en rouge indique combien. Entity-Lore part de ces comptes, et laisse de côté les noms masqués.
+
+  ![Onglet Entity : les personnes du conte et leur nombre d’événements](image/story-arc-entity.webp)
+
+![Le réglage Block size, qui règle la taille des blocs d’histoire](image/story-arc-block-size.webp)
+
+**La ligne des liens** dit d’abord **combien d’événements sont décidés**, puis **combien ont des liens** : « 1911 of 1911 events decided, 1864 with links ». Un événement qui ouvre un fil de son propre est décidé sans lien, il n’est donc pas inachevé.
+
+**Vider une recherche** remet la liste là où elle était : l’onglet **Entity** de StoryArc, la liste **Characters** d’Entity-Lore, **Choose entries** de LoreBase et le **Chunk Visualizer** du Database Browser reviennent à la page qu’ils montraient, et les deux derniers à leur nombre de lignes affichées et à leur position de défilement. Une recherche de seulement des espaces ne compte pas comme une recherche. Changer de livre, de catégorie, de filtre, d’ordre, de chat, de kind ou de **Show hidden** repart de zéro.
 
 ---
 
@@ -545,7 +612,7 @@ Ouvert par **Action → Open browser** ou `/vf-browser`. **But :** voir et gére
 
 - **Filtres** : par type, par verrou (*Active here*, *Active here only*, *A chat*, *A character*), en pause ou non, par nom ou ID.
 - Sur chaque ligne : **pause** (une collection en pause sort des recherches), **Edit collection settings** (nom, **Active for this chat**, gestion des verrous chat et personnage, **Embedding model** utilisé pour la recherche), **Rename**, **Export as JSON**, **Export as PNG card**, **Compact collection** (Qdrant, collections EventBase et archives : retire les événements en double, sans appel LLM et sans retour arrière ; exportez avant), **Delete**.
-- **Import a collection** : réimporte un export JSON ou PNG.
+- **Import a collection** : réimporte un export JSON ou PNG. Un import **conserve les listes StoryArc** qu’un fichier ne contient pas (un fichier 4.0.0 les remplace, listes vides comprises ; un fichier 3.6.x les laisse intactes), et sa confirmation nomme tout ce qu’il remplace : les chunks et leurs liens StoryArc, les fusions et les noms masqués, l’enregistrement d’Entity-Lore, le nom affiché, les verrous chat et personnage (déverrouillés), l’auto-sync (coupée) et la pause (levée) — et ce qu’il **conserve** parce que le fichier ne le porte pas. Après l’import, les collections sont relues, donc la ligne remplacée compte de nouveau ses chunks.
 - **Resync registry** : reconstruit le registre des collections depuis le backend.
 - Liens StoryArc : **Export links**, **Import links**, **Delete links**.
 
@@ -556,6 +623,13 @@ Ouvert par **Action → Open browser** ou `/vf-browser`. **But :** voir et gére
 **Collections by size** : classe les collections par leur plus grosse entrée, pour repérer celles qui gonflent le prompt (*Refresh scan*).
 
 **LoreBase** : pour chaque livre, ses clés et ses vecteurs avec **Export**, **Import** et **Delete**. **View chunks** ouvre les vecteurs ; **Edit entry** modifie l’entrée de lorebook d’origine puis réécrit ses vecteurs. Exportez vos clés une fois (chacune coûte un appel au modèle LoreBase) : **Import** les remet sans appel LLM. **LoreBase leftovers** liste les clés et vecteurs inutilisables ici (autre modèle d’embedding, livre disparu), à exporter ou supprimer.
+
+Deux icônes d’œil sur les lignes **LoreBase** :
+
+- l’œil de la ligne **keys** ouvre **Choose entries** sur ce livre, par-dessus le browser, sur la sélection que ce chat utilise (ou la première du livre). Chaque entrée y a son crayon pour lire et modifier ses clés et sa description ; à la fermeture, le browser relit ses lignes LoreBase ;
+- l’œil de la ligne du **lorebook** exporte le livre entier en un seul fichier (lorebook, clés, descriptions, vecteurs, sélections), que **Import a collection** relit ensuite.
+
+Un reste dont TauriTavern n’a plus le lorebook n’a pas d’œil : ses clés n’ont plus de livre où aller.
 
 ⚠️ **Supprimez toujours les collections depuis le Database Browser**, jamais à la main dans Qdrant ou dans les réglages : sinon le registre et les métadonnées restent orphelins.
 
@@ -625,12 +699,13 @@ Aucun plugin Node Similharity, Node.js, Termux ou serveur supplémentaire n’es
 - Qdrant utilise le REST direct ;
 - toutes les autres requêtes passent par le `fetch` d’origine de l’hôte.
 
-Le shim intégré est à parité avec **Similharity-Plugin-Dev `7927b32`** :
+Le shim intégré est à parité avec **Similharity 4.0.0** (la version sortie avec VectFox 4.0.0) :
 
 - **ordre des écritures par collection** (`builtin-write-order.js`) : les insertions s’enregistrent dès leur arrivée ; suppressions, modifications et purges marquent les insertions en cours comme dépassées, pour qu’une tentative lente ou doublée (*hedge*) ne fasse pas réapparaître un élément supprimé ;
 - **sécurité des requêtes** (`builtin-safety.js`) : en-têtes vérifiés avant envoi, messages d’erreur serveur explicites, clés masquées dans tout texte d’erreur ;
 - **embeddings depuis le WebView** (`builtin-embedding.js`) : OpenRouter, Custom/OpenAI-compatible (ex. NanoGPT) et vLLM, appelés directement, y compris sur un profil de connexion ;
-- **décisions Jev** (`builtin-decisions.js`) : la route `/systemone` de LoreBase **Fast and Cheap [Jev]**, sur un profil OpenRouter ou Custom.
+- **décisions Jev** (`builtin-decisions.js`) : la route `/systemone` de LoreBase **Fast and Cheap [Jev]**, sur un profil OpenRouter ou Custom ;
+- **clés et descriptions LoreBase** (`builtin-qdrant.js`) : l’enregistrement d’une entrée porte son titre, ses clés **et sa description**, comme Similharity 3.4.22 ; la relecture les rend tous les trois. Une description qui n’est pas une chaîne, ou qui dépasse 2 000 caractères, est refusée avant que Qdrant ne soit appelé.
 
 ### Clés API dans le WebView
 
@@ -808,9 +883,14 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | Fichier | Contenu |
 |---|---|
 | [Doc/features/slash-commands.md](Doc/features/slash-commands.md) | Toutes les slash commands, avec exemples. |
-| [Doc/features/lorebase.md](Doc/features/lorebase.md) | LoreBase : fonctionnement, coûts, écran de sélection, clés. |
+| [Doc/features/lorebase.md](Doc/features/lorebase.md) | LoreBase : fonctionnement, coûts, écran de sélection, clés et descriptions. |
 | [Doc/lorebase-choose-entries.md](Doc/lorebase-choose-entries.md) | Bien choisir ses entrées. |
 | [Doc/features/entity-lore.md](Doc/features/entity-lore.md) | Entity-Lore : contenu, déclenchement, appels LLM. |
+| [Doc/features/story-arc.md](Doc/features/story-arc.md) | StoryArc : onglets, liens, entités, blocs. |
+| [Doc/features/action-page-tools.md](Doc/features/action-page-tools.md) | Les outils de la page Action : Database Browser, Text Cleaning, Query Tester, aperçu du résumé. |
+| [Doc/getting-started/types-of-memory.md](Doc/getting-started/types-of-memory.md) | Les quatre mémoires de TauriTavern, et ce que VectTauri y ajoute. |
+| [Doc/getting-started/writing-lorebook-entries.md](Doc/getting-started/writing-lorebook-entries.md) | Écrire des entrées de lorebook que LoreBase et Entity-Lore pourront utiliser. |
+| [Doc/technical/benchmarking.md](Doc/technical/benchmarking.md) | Le banc d’essai complet de LoreBase, face à DeepLore, WorldsApart et aux mots-clés de TauriTavern. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/collection_helper.md](Doc/technical/collection_helper.md), [Doc/technical/dev_helper.md](Doc/technical/dev_helper.md) | Notes internes de développement. |
@@ -821,11 +901,11 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 npm test
 ```
 
-Lance ESLint, knip, la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat observé (29/11/2026) :
+Lance ESLint, knip, la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat observé (03/12/2026) :
 
 ```text
-278 fichiers de tests passés, 1 ignoré
-4496 tests passés, 6 ignorés
+279 fichiers de tests passés, 1 ignoré
+4406 tests passés, 6 ignorés
 ```
 
 Les contrôles `host-imports` et `profile-request-signal` sont ignorés sans checkout SillyTavern/TauriTavern voisin. Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri.
@@ -851,7 +931,8 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `f15bf3f` | Jev utilise la copie locale de la clé avant de demander l’hôte. |
 | `012851d` | Champ **Jev API key** sous TauriTavern, refus de l’hôte mémorisé pour la session. |
 | `5afbbfe` | Portage depuis `vectfox/alpha` jusqu’à `68a6d663` (3.6.295) : slash commands, Search memory on each reply, écritures LoreBase et Entity-Lore de l’API publique, High Accuracy. |
-| *(ce commit)* | README réécrit : toutes les fonctionnalités, leur but et leur utilisation. |
+| `a8724ec` | Portage depuis `vectfox/alpha` jusqu’à `29cfe7df` (3.6.304) : images de l’exemple StoryArc. |
+| *(ce commit)* | Portage depuis `vectfox/Dev` jusqu’à `c4e3cf74` (**VectFox 4.0.0**) : descriptions LoreBase, High Accuracy qui les lit, export/import d’un lorebook entier, Allow again / Disallow again, concepts et `sub_tags` de l’événement (schéma 1.4), onglet Entity réduit aux personnes, ghosting sur les messages lus, empreinte de message sur les mots, attente de l’auto-sync, valeurs réimposées une fois à la mise à jour, nettoyage de 8 réglages morts ; parité du shim intégré avec **Similharity 4.0.0**. |
 
 ---
 

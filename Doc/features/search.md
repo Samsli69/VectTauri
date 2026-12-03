@@ -1,6 +1,6 @@
 # The search
 
-Before each reply, VectFox searches your events 2 ways at once: by meaning, and by the exact words. How well those 2 work together depends on your backend, and that's what this page is about.
+Before each reply, VectTauri searches your events 2 ways at once: by meaning, and by the exact words. How well those 2 work together depends on your backend, and that's what this page is about.
 
 ## What's on this page
 
@@ -13,7 +13,7 @@ Before each reply, VectFox searches your events 2 ways at once: by meaning, and 
 
 A vector search is like a really smart "find". It doesn't match exact words, it matches meaning. Type "I'm hungry", and it can find the message that said "let's grab lunch", because they mean about the same thing.
 
-But meaning alone misses names and rare words. "Astrid" and "Agnes" can look close to a vector, and the one event that says "Fireball" can lose to 10 events about magic in general. So VectFox also scores the exact words, with BM25, the same kind of scoring a search engine uses.
+But meaning alone misses names and rare words. "Astrid" and "Agnes" can look close to a vector, and the one event that says "Fireball" can lose to 10 events about magic in general. So VectTauri also scores the exact words, with BM25, the same kind of scoring a search engine uses.
 
 The trick is how the 2 scores get together. There are 3 ways, and you get one of them by your backend and 1 setting.
 
@@ -29,7 +29,7 @@ The trick is how the 2 scores get together. There are 3 ways, and you get one of
 
 ### A1: Standard, with BM25
 
-VectFox first finds about 100 events that *feel* related to your message, by meaning. Then it checks only those 100 for your exact words, and blends the 2 scores. It's fast and light, so it suits a slow computer.
+VectTauri first finds about 100 events that *feel* related to your message, by meaning. Then it checks only those 100 for your exact words, and blends the 2 scores. It's fast and light, so it suits a slow computer.
 
 The catch: if the event with the perfect word wasn't in that first 100, it never gets looked at.
 
@@ -70,7 +70,7 @@ It's the difference between asking a shop clerk who only checks the front shelf,
 Everything runs inside Qdrant, in 1 call:
 
 1. **Meaning and words over the WHOLE collection.** Every event is stored with a keyword vector next to its meaning vector. A search runs both indexes, in parallel, over every event, and fuses the 2 lists with Qdrant's native RRF. BM25's word weights are counted over the whole collection, on the server, so a rare word scores right.
-2. **The ranking, on the server.** Qdrant then scores those results with VectFox's 4 weights, in the same call: `w_cosine × RRF + w_importance × (importance / 10) + w_persist × (1 if should_persist) + w_recency × decay(source window → chat length)`. The 4 weights are on the **ChatHistory** page, and the list comes back sorted.
+2. **The ranking, on the server.** Qdrant then scores those results with VectTauri's 4 weights, in the same call: `w_cosine × RRF + w_importance × (importance / 10) + w_persist × (1 if should_persist) + w_recency × decay(source window → chat length)`. The 4 weights are on the **ChatHistory** page, and the list comes back sorted.
 3. **The filters, on the server.** The minimum importance, and the events already visible in the recent chat, are dropped inside Qdrant. They never leave the server.
 
 The browser only boosts exact phrases, removes near-duplicates, and merges the results of several collections. Native re-rank needs Qdrant 1.13 or newer.
@@ -97,14 +97,14 @@ The browser only boosts exact phrases, removes near-duplicates, and merges the r
 
 | Backend | Best for | What it needs |
 | --- | --- | --- |
-| **Standard**, SillyTavern's own vector storage | A short story, or trying VectFox out | Nothing. A1 or A2 only |
-| **Qdrant** | A long story, in any language | Qdrant, cloud or local, and the Similharity plugin |
+| **Standard**, TauriTavern's own vector storage | A short story, or trying VectTauri out | Nothing. The Similharity transport is built in. A1 or A2 only |
+| **Qdrant** | A long story, in any language | Qdrant, cloud or local. The Similharity transport is built in |
 
 On a long story, Qdrant is materially better, most of all for CJK and mixed languages. 2000+ events come back in under 3 seconds a search. And StoryArc, LoreBase, Entity-Lore and Agent Mode only run on it.
 
 Here's what that looks like on 1 question. On a 1,500-event chat, I asked about a debt 2 ways. The well-worded question put the debt events at #1 and #2 on A3. On A1 and A2, they came back at about #3 and #5, often outside the few that actually go into the prompt. The word you pick matters on every backend. A3 is just more forgiving when you guess wrong.
 
-[Install](../getting-started/install.md#what-you-get-without-qdrant-or-the-plugin) lists what each backend can do, with and without the plugin.
+[Install](../getting-started/install.md#what-you-get-without-qdrant) lists what each backend can do.
 
 ## Agent Mode
 

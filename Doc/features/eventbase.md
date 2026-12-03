@@ -1,6 +1,6 @@
 # EventBase
 
-EventBase is how VectFox remembers. It reads your chat a few messages at a time, pulls out the events that actually happened, and keeps each one as its own record in the vector database. Before each reply, it brings back the few that matter for it.
+EventBase is how VectTauri remembers. It reads your chat a few messages at a time, pulls out the events that actually happened, and keeps each one as its own record in the vector database. Before each reply, it brings back the few that matter for it.
 
 ## What's on this page
 
@@ -73,7 +73,7 @@ Events change that. 2,000 replies can give 1,000 to 3,000 events, since some rep
 
 That's the exact job a vector database like Qdrant is built for: lots of small records, searched by meaning and by keyword at once, with filters, over the whole collection. A flat file of summaries would mean reading every line every time, with no keyword index and no filters, and no way past a few hundred entries.
 
-You don't have to run Qdrant. The Standard backend runs EventBase on SillyTavern's own vector storage. But once a chat passes a few hundred events, Qdrant is the storage that was actually built for this. [The search](search.md) explains the difference.
+You don't have to run Qdrant. The Standard backend runs EventBase on TauriTavern's own vector storage. But once a chat passes a few hundred events, Qdrant is the storage that was actually built for this. [The search](search.md) explains the difference.
 
 ## Next to the other ways to remember
 
@@ -90,11 +90,11 @@ Most memory extensions do 1 of 2 things, and both lose detail as the chat grows:
 
 So a rolling summary loses detail because it throws old content away to make room. Raw chunks lose it because the search breaks at scale. EventBase keeps every event forever, and the search decides which few the AI gets to see right now. Detail isn't squeezed. Only what doesn't matter right now is left out.
 
-The 1 thing a rolling summary gets right is that it always keeps the latest turns in front of the AI. VectFox does that too, with Summarizer Injection, without squeezing anything. [Recent memory and ghosting](recent-memory.md) explains it.
+The 1 thing a rolling summary gets right is that it always keeps the latest turns in front of the AI. VectTauri does that too, with Summarizer Injection, without squeezing anything. [Recent memory and ghosting](recent-memory.md) explains it.
 
 ## What goes into the prompt
 
-Before each reply, VectFox searches with your recent messages, ranks what it finds, and puts the best events into the prompt. Where they go is set on the **Core** page, under **Injection**.
+Before each reply, VectTauri searches with your recent messages, ranks what it finds, and puts the best events into the prompt. Where they go is set on the **Core** page, under **Injection**.
 
 The **RAG** page sets the text around them. **Context prompt** goes before the events, like "The following may be relevant to your conversation with {{user}}", and macros work there. **XML tag** wraps them in a tag, so the AI can tell them apart from the rest of the prompt.
 

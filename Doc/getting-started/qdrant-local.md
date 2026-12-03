@@ -12,7 +12,7 @@ Qdrant listens on port `6333`, and it has its own web page at `http://localhost:
 - [Linux](#linux)
 - [macOS](#macos)
 - [Docker Compose, if you prefer it](#docker-compose-if-you-prefer-it)
-- [Point VectFox at it](#point-vectfox-at-it)
+- [Point VectTauri at it](#point-vectfox-at-it)
 
 ## Windows
 
@@ -126,10 +126,10 @@ services:
 
 In that folder, `docker compose up -d` starts it, and `docker compose down` stops it. With `restart: unless-stopped`, it also starts again when your computer does.
 
-## Point VectFox at it
+## Point VectTauri at it
 
-On VectFox's **Core** page, under **Vector backend**, pick **Qdrant** and leave **Use Qdrant Cloud** off. **Host** starts at `127.0.0.1`, which is your own computer, and **Port** at `6333`. So leave them, unless Qdrant runs on another machine or you changed the port above.
+On VectTauri's **Core** page, under **Vector backend**, pick **Qdrant** and leave **Use Qdrant Cloud** off. **Host** starts at `127.0.0.1`, which is your own computer, and **Port** at `6333`. So leave them, unless Qdrant runs on another machine or you changed the port above.
 
-Don't forget the Similharity plugin. VectFox talks to Qdrant through it, so Qdrant alone is not enough. [Install](install.md#3-install-the-similharity-plugin) shows how.
+Nothing else to install: VectTauri talks to Qdrant through its built-in Similharity transport, in the WebView. Qdrant alone is enough. [Install](install.md) shows the whole setup.
 
 [Back to Install](install.md) · [Back to the README](../../README.md)

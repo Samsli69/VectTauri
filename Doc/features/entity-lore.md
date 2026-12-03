@@ -46,7 +46,7 @@ Stories move on. So every 30 more events that name a character, their entry catc
 
 Why not rewrite it from the whole story every time? Because a rewrite reads every event of that character, every single time, and that adds up fast. On my longest test story, the main character is in 1,600+ events. Rewriting every entry every 30 events, from the start of that story, would read about 9 million tokens, and almost all of it is that one character read over and over again. Catching up reads about 0.6 million tokens. Same entries, about 15 times less.
 
-A full rewrite still happens when a character's names change. You merge 2 names on StoryArc's **Entity** tab, you split a name off and choose **Write again**, or the name check finds out a new name is someone who already has an entry. Then the entry needs the events of every name, so it reads the whole story. And you can always press **Rewrite now** yourself.
+A full rewrite still happens when a character's names change. You merge 2 names on StoryArc's [Entity](story-arc.md#entity) tab, you split a name off and choose **Write again**, or the name check finds out a new name is someone who already has an entry. Then the entry needs the events of every name, so it reads the whole story. And you can always press **Rewrite now** yourself.
 
 ## The Entity-Lore tab
 
@@ -69,7 +69,7 @@ Under that is the list of characters, 1 row each. The row says where they stand,
 | Catch-up due | 30 more events since its last write | Open entry, Catch up now, Rewrite now, Lock |
 | Rewrite due | Its names changed, so the next run rewrites it | Open entry, Rewrite now, Lock |
 | Edited by you | You changed the entry by hand | Open entry, Catch up anyway, Rewrite anyway, Lock |
-| Deleted by you | You deleted the entry in SillyTavern | Allow again |
+| Deleted by you | You deleted the entry in TauriTavern | Allow again |
 | Not a named character | The name check called it a role | Allow again |
 | Same as Captain Reyes | Another name of a character who has an entry | Allow again |
 | Already in a lorebook | The character is in one of the chat's lorebooks | Allow again, when the name check linked it |
@@ -86,7 +86,7 @@ A name you allowed on a **Not a named character** row also gets **Disallow again
 
 If you edit an entry by hand, Entity-Lore never catches it up or rewrites it on its own again. Its row says **Edited by you**. **Catch up anyway** and **Rewrite anyway** are there for when you want it to, and each one asks first.
 
-If you delete an entry in SillyTavern, it stays deleted. Its row says **Deleted by you**, and nothing writes it again until you press **Allow again**.
+If you delete an entry in TauriTavern, it stays deleted. Its row says **Deleted by you**, and nothing writes it again until you press **Allow again**.
 
 **Lock** is for a character you don't want touched at all. Like your main heroine, whose entry you wrote yourself. A locked character gets no entry, no catch-up and no rewrite, so no calls either. The padlock shows which way it is: open and green while Entity-Lore writes them, closed while they're locked. Press it again to unlock.
 

@@ -4,7 +4,7 @@ StoryArc answers questions about your story's past by following the story's thre
 
 Think about asking a friend "how did you two end up together?". They don't hand you 10 random photos from their phone. They start from the day they met and walk you through it, step by step. The normal search is the photos. StoryArc is your friend telling the story.
 
-This matters MOST on a long chat. On a 2,000+ message story, "how did Elena become queen?" has its answer spread over 20 or 30 scenes across the whole chat. A normal search finds the few scenes that sound the most like your question, and the AI model fills the rest with guesses. StoryArc finds the whole thread, from where it started to where it is now.
+This matters MOST on a long chat. On a 2,000+ message story, "how did Elena become queen?" has its answer spread over 20 or 30 scenes across the whole chat. A normal search finds the few scenes that sound the most like your question, and the AI model fills the rest with guesses. StoryArc finds the whole thread, from where it started to where it is now. So, there is no need to have open and close thread because the whole chain is given to the AI. The AI can read the whole chain and see if it is still open or closed.
 
 StoryArc needs Qdrant, and it's on its own **StoryArc** page.
 
@@ -15,6 +15,9 @@ StoryArc needs Qdrant, and it's on its own **StoryArc** page.
 - [How big the block is](#how-big-the-block-is)
 - [What it costs](#what-it-costs)
 - [The StoryArc page](#the-storyarc-page)
+  - [Main](#main)
+  - [LinkGraph](#linkgraph)
+  - [Entity](#entity)
 - [When a step breaks](#when-a-step-breaks)
 
 ## What happens on every message
@@ -50,7 +53,7 @@ While the router decides, StoryArc already lists the chat's events and runs the 
 
 ## Links: how StoryArc knows the threads
 
-Every event gets links to the earlier events it belongs with. There are 3 kinds:
+Every event gets links to the earlier events it belongs with, or none when it starts a thread of its own, like your chat's very first event. There are 3 kinds:
 
 - **continues**: this is the next step of the same thread.
 - **caused_by**: that earlier event made this one happen.
@@ -65,6 +68,10 @@ Use a link model that thinks. A cheap one links too loosely to help.
 ## How big the block is
 
 **Block size** sets how much of the story a block reads and keeps, from 0.4 to 1.0, 0.5 by default. Both grow with the square root of your story's events, so a bigger story reads more, but not twice as much for twice the events.
+
+![The Block size slider on the StoryArc page](../../image/story-arc-block-size.webp)
+
+**Rule of thumb:** when your story has just started, under 500 messages, just keep the default 0.5. As you slowly get more messages, you can raise it. I use 0.7 at 2,500 replies. Please note that the higher the value, the more events will be sent to the AI, so the cost will be higher. You can always keep it at 0.5 if you want. It just means that when a thread has hundreds of steps from step 1 to now, it will only find the more relevant steps, not all of them.
 
 At 1,800 events, 0.5 keeps 28 lines from 53 windows, 0.7 keeps 40 lines from 75, and 1.0 keeps 40 lines from 100.
 
@@ -83,26 +90,57 @@ The router follows **Turn off model thinking**, on the **Core** page. With it on
 
 ## The StoryArc page
 
-It has 3 tabs.
+It has 3 tabs: **Main** for the switch and the settings, **LinkGraph** to see your story's threads, and **Entity** to keep your characters' names in order. Here's LinkGraph, with every event of a 1,822-event chat and the links between them:
+
+![The LinkGraph tab, showing every event of a chat as a dot and every link as a line](../../image/story-arc-linkgraph.webp)
+
+### Main
 
 **Main** holds the switch and the settings:
 
 ![The StoryArc mode card](../../image/story-arc.webp)
 
-- **Enable StoryArc mode**: the switch. It adds 1 small LLM call per message, on the link model, and needs Qdrant.
-- **Regenerate links**, and **Events at once**, above. The line under it says how far this chat's collection is linked.
+- **Enable StoryArc mode**: the switch. It adds 1 small LLM call per message, on the link model, and needs Qdrant. While it's on, Agent Mode doesn't run. StoryArc answers questions about the past way better, and running both would only cost more.
+- **Regenerate links**, and **Events at once**, above. The line under it says how many of this chat's events the link model has decided, and how many of them got links. Once every event is decided, the line turns green and the links are done, even if some events got no link. The **Database Browser** shows the same count under each chat's collection, and can export each chat's links to a file and import them back, so you never pay to link the same chat twice.
 - **Block size**, above.
 - **Max tokens**: the most each call on the link model may write, thinking included, from 1,000 to 32,000, 9,000 by default. Raise it when a thinking model runs out of tokens before its answer.
 - **Route rules**, under **Debug**: logs each turn's route, so you can see what StoryArc did and why.
 - **API connection**: the link model, which writes the links, routes each message, picks threads and cuts the blocks.
 
-**LinkGraph** shows the **Story web**: every event and its links, as a map you can search. Searching there calls no LLM. **Find links** searches it, **Show all** brings everything back, and **Go back** undoes a step.
+### LinkGraph
 
-**Entity** lists the people, places and factions the events name, with how many events name each. **Merge** puts 2 names of 1 person together, like "Reyes" and "Captain Reyes", so StoryArc reads them as 1. **Split** undoes it, and hiding a name keeps it off the list. Nothing stored changes, only how StoryArc reads it. [Entity-Lore](entity-lore.md) uses these counts to write NPC entries.
+**LinkGraph** shows the **Story web**. Every event is a dot, and every link is a line between 2 dots. A dot's colour says how many links it has, and a line's colour says what kind of link it is: **Continues**, **Caused by** or **Reveals**. It's how you see whether your chat's threads make sense.
 
-The **Database Browser** can export each chat's links to a file and import them back, so you never pay to link the same chat twice.
+- Hover near a dot, and the web stops and lights that dot, its links and the events they lead to.
+- Click a dot to go into it: you see that event and the events linked to it, with the event itself written out under the web. Click another one to go on from there, and **Go back** undoes a step.
+- Type a question and press **Find links**. It rings the events closest to your question, and lights every event along their links. Searching here calls no LLM. **Show all** brings the whole web back.
+- **Pause** stops the web from floating, and **Resume** starts it again.
 
-While StoryArc mode is on, Agent Mode doesn't run. StoryArc answers questions about the past way better, and running both would only cost more.
+### Entity
+
+**Entity** lists the people your events name, with how many events name each, the most named first. Search for a name at the top.
+
+People are listed by their names. Someone the story never names, like a guard or an old man in the street, gets no row: the event's summary says who they were. Someone the story only knows by a title, like the Demon King, gets no row either, though the event still names them by that title, for the search and the AI. Events written by an older VectTauri can still list such a role as if it were a name. **Hide this name from the list** takes those rows off.
+
+This tab needs you from time to time. StoryArc follows a person by their name, and over a long story the events often call the same person by different names: "Rudeus", "Rudeus Greyrat", "Rudy". To StoryArc, those are 3 different people. So when you ask about Rudeus Greyrat, it can miss the events that only say Rudeus. Names that differ only in upper and lower case are already 1 name. Everything else is up to you.
+
+Merge them, and StoryArc reads them as 1 person. A question with any of the names searches with all of them, and the events go to the AI under the 1 name you kept.
+
+Here's the Entity tab on a Mushoku Tensei chat. "Rudeus" and "Rudeus Greyrat" are still 2 rows, and the **Merge into another name** panel is open under "Rudeus Greyrat", with "Rudeus" typed in as the name to keep. Pressing **Merge** there would make them 1:
+
+![The Entity tab, with the Merge panel open under "Rudeus Greyrat"](../../image/story-arc-entity.webp)
+
+To merge:
+
+1. Find the name to fold in, like "Rudeus Greyrat", and press **Merge into another name** on its row.
+2. Pick or type the name to keep, like "Rudeus", and press **Merge**.
+3. The row of the name you kept now says **Also known as**, with the other names, and counts the events of all of them.
+
+Merged the wrong name? **Split a name off** takes it back out. **Hide this name from the list** keeps a name you already checked off the list, and StoryArc still reads it. [Entity-Lore](entity-lore.md#who-gets-an-entry) leaves it out too. **Show hidden** lists those names, and **Show again** puts one back. [Start over](vectorizing.md), which reads the chat's events again, shows every hidden name again and keeps your merges. **Regenerate links** changes neither.
+
+Nothing stored changes. A merge only changes how StoryArc reads the events, so it's free, and you can always split it again. Your merges and hidden names are kept with the chat's collection, so its export in the Database Browser carries them, and its import puts them back as they are. When a collection with the same ID is already here, the import first lists everything it replaces, your merges and hidden names included. A file from VectFox 3.6 or earlier has none, so the collection keeps yours.
+
+Check the list now and then, and every time someone in your story picks up a new name or title. With Entity-Lore on, a merge also gives that person 1 entry, written from the events of every name. [Entity-Lore](entity-lore.md#keeping-it-up-to-date) explains when it writes again.
 
 ## When a step breaks
 
