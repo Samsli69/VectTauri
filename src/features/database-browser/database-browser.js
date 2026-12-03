@@ -7,9 +7,10 @@
  * ticked ones), Search (a search across collections with a keyword filter) and
  * Size Inspector (size-inspector.js). The Collections list also holds each
  * lorebook's LoreBase rows, its keys and its vectors, each exported, imported and
- * deleted through LoreBase's storage module (features/lorebase), a vectors row's
- * chunks read only in the Chunk Visualizer, each with Edit entry, LoreBase's
- * entry editor, on a row of the list, what LoreBase
+ * deleted through LoreBase's storage module (features/lorebase), a keys row of the
+ * list opening LoreBase's Choose entries on its lorebook, a vectors row's chunks
+ * read only in the Chunk Visualizer, each with Edit entry, LoreBase's entry
+ * editor, on a row of the list, what LoreBase
  * cannot use here behind Show leftovers; Import a collection takes a collection
  * file, and a LoreBase keys or vectors file into the lorebook it names, and names
  * the row whose Import takes a StoryArc links file. The browser opens in a
@@ -17,8 +18,8 @@
  * (sillytavern/popup.js openPanelPopup), drawn fresh on each open from
  * database-browser-markup.js, and its handlers are delegated on its root. Rename,
  * Switch model and Collection Settings, which opens Manage locks, are dialogs of
- * their own over it (collection-dialogs.js), and so is the Chunk Visualizer that
- * View chunks opens (chunk-visualizer.js).
+ * their own over it (collection-dialogs.js), and so are Choose entries and the
+ * Chunk Visualizer that View chunks opens (chunk-visualizer.js).
  *
  * @author Kritblade
  * ============================================================================
@@ -37,8 +38,11 @@ import {
   exportCollection,
   exportFileKind,
   importCollection,
+  describeImportOverCollection,
   downloadExport,
   readImportFile,
+  readImportTarget,
+  storyArcListsLine,
   validateImportData,
   getExportInfo,
   MAX_IMPORT_FILE_BYTES,
@@ -70,6 +74,7 @@ import {
 import {
   KEYS,
   LOREBASE_KEYS_FILE_TYPE,
+  LOREBASE_LOREBOOK_FILE_TYPE,
   LOREBASE_VECTORS_FILE_TYPE,
   VECTORS,
   currentEmbeddingModel,
@@ -78,6 +83,12 @@ import {
   describeExport,
   describeImport,
   describeImported,
+  describeLorebookExport,
+  describeLorebookImport,
+  describeLorebookImported,
+  exportLoreBook,
+  planLoreBookImport,
+  writeLoreBookImport,
   describeRemovedLoreBook,
   editLoreBookEntry,
   exportStored,
@@ -85,6 +96,7 @@ import {
   loreBaseStorageRows,
   modelWords,
   nothingToImportText,
+  openLoreBaseSelection,
   planImport,
   removeLoreBookAfterConfirm,
   tenantChunkSource,
@@ -299,6 +311,9 @@ function bindBrowserEvents(root) {
   $root.on("click", "[data-lorebase-remove]", function () {
     void removeLoreBookOfRow(this.dataset.lorebaseRemove);
   });
+  $root.on("click", "[data-lorebase-export-book]", function () {
+    void exportLoreBookOfRow(this.dataset.lorebaseExportBook);
+  });
   $root.on("click", "[data-lorebase-flag]", function () {
     toggleLoreBaseFlag(this.dataset.lorebaseFlag);
   });
@@ -394,7 +409,10 @@ async function importFromPicker() {
 }
 
 /**
- * Imports a collection from a JSON file or a PNG card, after showing what it holds and asking.
+ * Imports a collection from a JSON file or a PNG card, after showing what it holds, what it replaces in the collection
+ * here with its ID and what of that collection it keeps, and asking. Done or stopped, it scans again, as opening does,
+ * so the collection's row counts the chunks it holds now. A LoreBase lorebook file goes to importLoreBookFile, and a
+ * LoreBase keys or vectors file into the lorebook it names.
  * @param {File} file
  */
 async function importCollectionFile(file) {
@@ -419,6 +437,10 @@ async function importCollectionFile(file) {
     }
 
     const kind = exportFileKind(data);
+    if (kind === LOREBASE_LOREBOOK_FILE_TYPE) {
+      await importLoreBookFile(data);
+      return;
+    }
     if (LOREBASE_FILE_KINDS[kind]) {
       await importLoreBaseFileByBook(data, LOREBASE_FILE_KINDS[kind]);
       return;
@@ -435,11 +457,17 @@ async function importCollectionFile(file) {
       return;
     }
 
+    // What the import writes over in the collection here with the file's ID, or keeps because the file carries none.
+    const target = await readImportTarget(data, browserState.settings);
+    const hasStoryLinks = hasStoryLinksRow({ id: target.collectionId, backend: browserState.settings.vector_backend });
+    const { replaced, kept } = describeImportOverCollection({ ...target.here, hasStoryLinks }, target.file);
+
     const lines = [
       { text: "Import this collection?" },
       { text: "Name:", name: info.collections[0]?.name || "collection" },
       { text: "Chunks:", name: `${info.totalChunks}, ${info.totalChunksWithVectors} with vectors` },
-    ];
+      storyArcListsLine(data.settings),
+    ].filter(Boolean);
     if (info.embedding) {
       // The backend move tells the user whether the data changes backend on the way in.
       const normalBackend = b => (String(b || "standard").toLowerCase() === "vectra" ? "standard" : String(b || "standard").toLowerCase());
@@ -456,20 +484,28 @@ async function importCollectionFile(file) {
         name: `${info.embedding?.source || "unknown"}/${info.embedding?.model || "default"}`,
       });
     }
-    lines.push({ text: "A collection with the same ID is replaced." });
-    lines.push({ text: "Import adds it. Cancel leaves everything as it is." });
+    if (replaced.length) {
+      lines.push({ text: "Import replaces, in the collection here with this ID:", name: target.here.name });
+      lines.push(...replaced);
+    }
+    lines.push(...kept);
+    lines.push({
+      text: replaced.length
+        ? "Import replaces them. Cancel leaves everything as it is."
+        : "Import adds it and replaces nothing here. Cancel leaves everything as it is.",
+    });
     if (!await confirmPopup(lines, { okButton: "Import", isDestructive: true })) return;
 
     const result = await importCollection(data, browserState.settings, { overwrite: true });
     if (result.success) {
       toastr.success(`Imported ${result.chunkCount} chunks ${result.usedVectors ? "(used existing vectors)" : "(re-embedded)"}`, "VectFox Import");
-      await refreshCollections();
+      await refreshCollections(true);
     }
   } catch (error) {
     const isStopped = error?.name === "AbortError" || String(error?.message || "").toLowerCase().includes("stopped by user");
     if (isStopped) {
       toastr.info("Import stopped", "VectFox");
-      await refreshCollections();
+      await refreshCollections(true);
       return;
     }
     log.error("VectFox: Import failed", error);
@@ -585,6 +621,12 @@ function _filterCollectionsByCurrentPersona(collections) {
   });
 }
 
+/**
+ * Reads the collection list again and redraws it, each StoryArc links row read afresh.
+ * @param {boolean} [withScan] Asks the plugin again for every collection and its count, as opening, Refresh scan,
+ *   Resync and an import do. Without it, a collection the last scan listed keeps the count that scan read.
+ * @returns {Promise<void>}
+ */
 async function refreshCollections(withScan = false) {
   try {
     browserState.storyLinkCoverage.clear();
@@ -724,10 +766,11 @@ function noSelectionWords(hasVectors) {
 /**
  * A lorebook's LoreBase rows as plain values, for loreBaseBookMarkup (§3.2 of vectfox-multi-collection-per-chat.md):
  * the lorebook's row, with its selected entries in the list, where its vectors are stored and their ID, its ⚠ while
- * none of its entries is selected, and Remove from LoreBase on a lorebook of the list, a leftover's rows being deleted
- * one at a time (D13); then each of its rows in one line. Export and Delete need something stored, and so does a
+ * none of its entries is selected, Export of the whole lorebook in one file on a lorebook of the list SillyTavern has,
+ * and Remove from LoreBase on a lorebook of the list, a leftover's rows being deleted one at a time (D13); then each of
+ * its rows in one line. Export and Delete need something stored, and so does a
  * vectors row's View chunks; Import needs a row of the list and, for vectors, the collection LoreBase reads now, which
- * an import writes to.
+ * an import writes to; a keys row of the list opens Choose entries on its lorebook, which SillyTavern has.
  * @param {object[]} rows - One book's rows, from loreBaseStorageRows
  * @returns {object}
  */
@@ -741,6 +784,7 @@ function loreBaseBookView(rows) {
     name: `📖 Lorebook: ${first.book ?? "none named"}`,
     bookName: first.book,
     canRemove: !first.isLeftover,
+    canExport: !first.isLeftover && first.isInSillyTavern,
     isInSillyTavern: first.isInSillyTavern,
     selectedCount: first.isLeftover ? null : first.selectedCount,
     selectionCount: first.isLeftover ? null : first.selectionCount,
@@ -755,6 +799,7 @@ function loreBaseBookView(rows) {
         kind: row.kind,
         line: row.kind === KEYS ? counted(count, "entry with keys", "entries with keys") : vectorsLine(row, shownEmbedding),
         isElsewhere: row.kind === VECTORS && !row.isHere,
+        canChooseEntries: row.kind === KEYS && !row.isLeftover,
         canViewChunks: row.kind === VECTORS && count > 0,
         canExport: count > 0,
         canImport: !row.isLeftover && (row.kind === KEYS || row.isHere),
@@ -1097,12 +1142,30 @@ async function runLoreBaseAction(action, key) {
   const row = browserState.loreBaseRows.find((each) => each.key === key);
   if (!row) return;
   switch (action) {
+    case "choose-entries": return chooseLoreBaseEntries(row);
     case "view-chunks": return viewLoreBaseChunks(row);
     case "export": return exportLoreBaseRow(row);
     case "import": return importLoreBaseFromPicker(row);
     case "delete": return deleteLoreBaseRow(row);
     default: log.warn(`VectFox Database Browser: no LoreBase row button runs "${action}"`);
   }
+}
+
+/**
+ * Opens Choose entries on a keys row's lorebook, over the browser, on the selection in use here, else the book's first:
+ * there each entry's keys and description are read and edited. It closes as it does from the WorldInfo page
+ * (openLoreBaseSelection), and the rows are read again then, as the keys and vectors it holds may have changed.
+ * @param {object} row
+ * @returns {Promise<void>}
+ */
+async function chooseLoreBaseEntries(row) {
+  try {
+    await openLoreBaseSelection({ bookName: row.book });
+  } catch (error) {
+    log.error("VectFox Database Browser: Choose entries failed:", error);
+    toastr.error(`Choose entries failed: ${error.message}`, LOREBASE_TOAST);
+  }
+  await refreshLoreBaseRows();
 }
 
 /**
@@ -1267,6 +1330,59 @@ async function removeLoreBookOfRow(bookName) {
     log.error(`VectFox: Remove of lorebook "${bookName}" from LoreBase failed`, error);
     toastr.error(`Remove failed: ${error.message}`, LOREBASE_TOAST);
   }
+}
+
+/**
+ * Saves a lorebook to one file from its row: SillyTavern's lorebook, its LoreBase keys, vectors and selections
+ * (exportLoreBook), and says how much it holds and what it left out.
+ * @param {string} bookName
+ * @returns {Promise<void>}
+ */
+async function exportLoreBookOfRow(bookName) {
+  try {
+    const exported = await exportLoreBook(bookName, browserState.settings);
+    downloadExport(exported.file, `${bookName}-lorebook`);
+    toastr.success(describeLorebookExport(bookName, exported), LOREBASE_TOAST);
+  } catch (error) {
+    log.error(`VectFox: Export of lorebook "${bookName}" failed`, error);
+    toastr.error(`Export failed: ${error.message}`, LOREBASE_TOAST);
+  }
+}
+
+/**
+ * Imports a lorebook file Import a collection took: after a confirm that names what it writes into SillyTavern's
+ * lorebook of the file's name, or that it makes one, and what it writes of keys, vectors and selections, each with what
+ * it replaces and keeps, the lorebook and then the rest are written (writeLoreBookImport), and the rows read again.
+ * @param {object} data The file, parsed
+ * @returns {Promise<void>}
+ */
+async function importLoreBookFile(data) {
+  let plan;
+  try {
+    plan = await planLoreBookImport(data, browserState.settings);
+  } catch (error) {
+    log.warn("VectFox: LoreBase lorebook file not imported:", error);
+    toastr.error(error.message, LOREBASE_TOAST);
+    return;
+  }
+  const sections = describeLorebookImport(plan, currentEmbeddingModel(browserState.settings));
+  const isConfirmed = await confirmPopup([
+    { text: "Import this lorebook with its LoreBase keys, vectors and selections?" },
+    ...sections.flatMap(({ heading, sentences }) => [{ text: `${heading}:` }, ...sentences.map((sentence) => ({ parts: [{ name: sentence }] }))]),
+    { text: "Saved from:", name: `${data.book?.name ?? plan.bookName}, on ${String(plan.exportDate ?? "an unknown date").slice(0, 10)}` },
+    { text: "Import lorebook writes all of it. Cancel leaves everything as it is." },
+  ], { okButton: "Import lorebook", isDestructive: !plan.book.isNew });
+  if (!isConfirmed) return;
+  try {
+    const outcome = await writeLoreBookImport(plan, browserState.settings);
+    const failed = (outcome.keys?.failed ?? 0) + (outcome.vectors?.failed ?? 0);
+    if (failed) toastr.warning(describeLorebookImported(outcome), LOREBASE_TOAST);
+    else toastr.success(describeLorebookImported(outcome), LOREBASE_TOAST);
+  } catch (error) {
+    log.error(`VectFox: Import of lorebook "${plan.bookName}" failed`, error);
+    toastr.error(`Import failed: ${error.message}`, LOREBASE_TOAST);
+  }
+  await refreshLoreBaseRows();
 }
 
 /**

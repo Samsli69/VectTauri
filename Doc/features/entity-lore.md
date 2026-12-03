@@ -12,7 +12,9 @@ It's like a game master's notes on every NPC the players ever met. Nobody rememb
 
 The entries go in a book of their own, `VectFox NPCs - <your chat's name>`, and that book is added to this chat only. Another chat with the same character card never loads it. That's on purpose. 2 stories with the same card can each have their own Mira.
 
-LoreBase writes each entry's keys and vectors and turns the entry on for this chat, the same as for any book you give it. So the entry goes in only when LoreBase picks it for a reply, not every time someone says "Mira". How LoreBase picks is in [LoreBase](lorebase.md).
+Each time Entity-Lore writes an entry, new, caught up or rewritten, it turns the entry on for this chat, and LoreBase writes its keys and vectors, the same as for any book you give it. That's true even for an entry you turned off in **Choose entries**: the next write turns it back on. To keep a character's entry as it is, **Lock** them. And if you removed the book from LoreBase, the next write brings it back with every entry Entity-Lore wrote turned on.
+
+The entry goes in only when LoreBase picks it for a reply, not every time someone says "Mira". How LoreBase picks is in [LoreBase](lorebase.md).
 
 ## What goes in an entry
 
@@ -30,11 +32,13 @@ What never goes in: where they are right now, what they wear, how they look or f
 
 ## Who gets an entry
 
-Only named characters. Before Entity-Lore writes anyone new, LoreBase's model checks the new names. Mira and Captain Reyes get an entry. "The guard" and "a waitress" don't. Those are roles, not names.
+Only named characters. Before Entity-Lore writes anyone new, LoreBase's model checks the new names. Mira and Captain Reyes get an entry. "The guard" and "a waitress" don't. Those are roles, not names. Someone the story only knows by a title, like "the Demon King", doesn't get an entry either.
 
 The check also catches 1 person under 2 names. If your story says both "Reyes" and "Captain Reyes", that's 1 entry, keyed by both. And if a name belongs to someone who is already in one of the chat's lorebooks, it links the name to that entry instead of writing a second one.
 
 Some names never even get to the check: the chat's character (or a group chat's members), your persona, anyone whose name is already a title or key in one of the chat's lorebooks, and names in the character card's description. They're covered already, so their rows just say why.
+
+A name you hid on StoryArc's [Entity](story-arc.md#entity) tab gets no row here at all. Entity-Lore leaves it alone: no name check, no entry, no catch-up. If it already has an entry, that entry stays in the lorebook as it is, and LoreBase still uses it. **Show again** on the Entity tab brings its row back, as it stood.
 
 ## Keeping it up to date
 
@@ -42,7 +46,7 @@ Stories move on. So every 30 more events that name a character, their entry catc
 
 Why not rewrite it from the whole story every time? Because a rewrite reads every event of that character, every single time, and that adds up fast. On my longest test story, the main character is in 1,600+ events. Rewriting every entry every 30 events, from the start of that story, would read about 9 million tokens, and almost all of it is that one character read over and over again. Catching up reads about 0.6 million tokens. Same entries, about 15 times less.
 
-A full rewrite still happens when a character's names change. You merge 2 names on StoryArc's **Entity** tab, you split a name off and choose **Write again**, or the name check finds out a new name is someone who already has an entry. Then the entry needs the events of every name, so it reads the whole story. And you can always press **Rewrite now** yourself.
+A full rewrite still happens when a character's names change. You merge 2 names on StoryArc's [Entity](story-arc.md#entity) tab, you split a name off and choose **Write again**, or the name check finds out a new name is someone who already has an entry. Then the entry needs the events of every name, so it reads the whole story. And you can always press **Rewrite now** yourself.
 
 ## The Entity-Lore tab
 
@@ -65,20 +69,24 @@ Under that is the list of characters, 1 row each. The row says where they stand,
 | Catch-up due | 30 more events since its last write | Open entry, Catch up now, Rewrite now, Lock |
 | Rewrite due | Its names changed, so the next run rewrites it | Open entry, Rewrite now, Lock |
 | Edited by you | You changed the entry by hand | Open entry, Catch up anyway, Rewrite anyway, Lock |
-| Deleted by you | You deleted the entry in SillyTavern | Allow again |
+| Deleted by you | You deleted the entry in TauriTavern | Allow again |
 | Not a named character | The name check called it a role | Allow again |
 | Same as Captain Reyes | Another name of a character who has an entry | Allow again |
 | Already in a lorebook | The character is in one of the chat's lorebooks | Allow again, when the name check linked it |
 | This chat's character, Your persona, In the character card | Left out on purpose | none |
 | Locked | Entity-Lore leaves this character alone | Open entry, when there is one, and Lock |
 
-**Open entry** opens the entry in LoreBase's editor. **Allow again** takes back what happened to that name. On **Deleted by you**, the entry gets written again. On a name the check turned down, the next run asks about it again. On a **Same as** row, it also keeps the 2 names apart for good, so the check won't match them again.
+A name you allowed on a **Not a named character** row also gets **Disallow again**, before Lock, whatever its row says.
+
+**Open entry** opens the entry in LoreBase's editor. **Allow again** takes back what happened to that name. On **Deleted by you**, the entry gets written again. On **Not a named character**, you're saying it IS one: the check would only answer the same, so it's never asked about that name again, and the next run writes its entry. Handy for a group the story keeps coming back to, like "the three brothers". On a **Same as** row, it also keeps the 2 names apart for good, so the check won't match them again.
+
+**Disallow again** changes your mind back: the name reads as **Not a named character** again, and no entry gets written for it. If its entry is already written, it asks first, in red, then deletes the entry from the lorebook with its LoreBase keys and vectors. Allow again on that row names it again.
 
 ## Your edits win
 
 If you edit an entry by hand, Entity-Lore never catches it up or rewrites it on its own again. Its row says **Edited by you**. **Catch up anyway** and **Rewrite anyway** are there for when you want it to, and each one asks first.
 
-If you delete an entry in SillyTavern, it stays deleted. Its row says **Deleted by you**, and nothing writes it again until you press **Allow again**.
+If you delete an entry in TauriTavern, it stays deleted. Its row says **Deleted by you**, and nothing writes it again until you press **Allow again**.
 
 **Lock** is for a character you don't want touched at all. Like your main heroine, whose entry you wrote yourself. A locked character gets no entry, no catch-up and no rewrite, so no calls either. The padlock shows which way it is: open and green while Entity-Lore writes them, closed while they're locked. Press it again to unlock.
 
@@ -104,7 +112,7 @@ A name the check turns down costs nothing more. No entry, no calls.
 
 **Long stories.** A character with more than about 30,000 tokens of events takes a few more calls for a first entry or a rewrite. Entity-Lore takes notes on each part of about 30,000 tokens first, 1 call per part, then writes the entry from the notes. A catch-up of 30 events never gets that big.
 
-**What costs nothing.** A locked character. An entry you edited or deleted, until you press a button on its row. A catch-up with no new events to read. And every name that's left out before the check.
+**What costs nothing.** A locked character. A name you hid on StoryArc's Entity tab. An entry you edited or deleted, until you press a button on its row. A catch-up with no new events to read. And every name that's left out before the check.
 
 To give you a feel for the size, here are real numbers from one of my test stories, on GPT-6 Luna, both calls together:
 

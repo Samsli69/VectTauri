@@ -54,6 +54,8 @@ const storedVectors = new Map();
 const pointsMemo = new Map();
 // Each book's refresh after an edit, waiting for SillyTavern's saves to settle: book name -> timer.
 const editTimers = new Map();
+// The books whose saves start no refresh while a lorebook file's import writes them (withBookEditsHeld).
+const heldBooks = new Set();
 // Entries whose vectors are being written or whose writing failed: book name -> uid -> {status: 'writing'} |
 // {status: 'failed', detail}.
 const writeStates = new Map();
@@ -250,13 +252,13 @@ export function hasStoredCurrentVectors(bookName, entry, settings) {
 /**
  * A reply's pool on Fast and Cheap [Jev] (§4.5): the user's last message and the message before it, each cut to its
  * newest tokens within the embedding provider's piece size, embedded in one request, each searched in one request over
- * every book taking part; the entries of the table of contents the searches rank best (searchPool).
+ * every book taking part; the entries of the table of contents the searches rank best, each with its rank (searchPool).
  * @param {Array<{bookName: string}>} books - The books taking part
  * @param {Array<{number: number, bookName: string, uid: number}>} contents - Their table of contents
  * @param {Array<{text: string}>} messages - The scene's messages, oldest first, the user's last
  * @param {object} settings - VectFox settings
- * @returns {Promise<Array<{number: number, bookName: string, uid: number}>>} At most POOL_SEATS items of `contents`, in
- *   its order
+ * @returns {Promise<Array<{number: number, bookName: string, uid: number, searchRank: number}>>} At most POOL_SEATS items
+ *   of `contents`, in its order, each with its searchRank
  * @throws {Error} When the embedding or a search fails
  */
 export async function searchReplyPool(books, contents, messages, settings) {
@@ -553,12 +555,33 @@ async function refreshEditedBook(bookName) {
 }
 
 /**
- * Follow SillyTavern's saves of edited books, each brought up to date once its saves settle (refreshEditedBook).
- * Called once at start-up.
+ * Run a lorebook file's import of a book with its saves starting no refresh, so the refresh never runs between the
+ * import's writes of the book, its selections, keys and vectors; then bring the book up to date once (refreshEditedBook),
+ * which deletes the keys and vectors of the entries the import removed, as after an edit in World Info.
+ * @template T
+ * @param {string} bookName
+ * @param {() => Promise<T>} task
+ * @returns {Promise<T>}
+ */
+export async function withBookEditsHeld(bookName, task) {
+    heldBooks.add(bookName);
+    try {
+        return await task();
+    } finally {
+        heldBooks.delete(bookName);
+        clearTimeout(editTimers.get(bookName));
+        editTimers.delete(bookName);
+        void refreshEditedBook(bookName);
+    }
+}
+
+/**
+ * Follow SillyTavern's saves of edited books, each brought up to date once its saves settle (refreshEditedBook), but
+ * for a book a lorebook file's import holds (withBookEditsHeld). Called once at start-up.
  */
 export function followEditedBooks() {
     eventSource.on(event_types.WORLDINFO_UPDATED, bookName => {
-        if (!bookName) return;
+        if (!bookName || heldBooks.has(bookName)) return;
         clearTimeout(editTimers.get(bookName));
         editTimers.set(bookName, setTimeout(() => {
             editTimers.delete(bookName);

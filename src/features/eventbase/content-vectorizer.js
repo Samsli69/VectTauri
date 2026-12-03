@@ -50,7 +50,7 @@ import {
 } from './content-vectorizer-core.js';
 import { CHAT_TYPE_ID, contentVectorizerMarkup, cvId, cvPageId, loadedSourceMarkup } from './content-vectorizer-markup.js';
 import { runEventBaseOnOpenChat } from './eventbase-chat-sync.js';
-import { hashSourceMessage } from './eventbase-message-hash.js';
+import { sourceMessageHashes } from './eventbase-message-hash.js';
 import { describeReadingAgain, finishReadingAgain } from './eventbase-read-again.js';
 import { readAgainConfirmLines } from './eventbase-read-again-core.js';
 import {
@@ -60,8 +60,9 @@ import {
     countUnreadMessages, emptyEventBaseCollection, getCollectionWindowSize, getUnfinishedWindowFingerprints,
     getVectorizationTip, hasReadWindows, loadEventWindows, prepareForFreshExtraction, setCollectionWindowSize,
 } from './eventbase-store.js';
+import { readHiddenEntityNames } from './story-arc-entities.js';
 import { stretchWindowsOf } from './eventbase-window-grid-core.js';
-import { windowFingerprint } from './eventbase-window-record-core.js';
+import { windowFingerprintsOf } from './eventbase-window-record-core.js';
 import {
     EVENT_WINDOWS_UNREAD, countUnfinishedWindows, getChatAutoSyncStatus, notifyUnfinishedWindows, runEventBaseIngestion,
 } from './eventbase-workflow.js';
@@ -480,9 +481,10 @@ async function vectorizeChatFile(run) {
 }
 
 /**
- * Start over (§2.6): after a red confirm, empty the collection in use, its StoryArc links with its events, then read
- * the chat again from the Start from message at the dialog's window size. A delete that fails leaves the collection's
- * progress as it was, and says so.
+ * Start over (§2.6): after a red confirm, empty the collection in use, its StoryArc links with its events, and show
+ * again the names StoryArc's Entity tab hides (emptyEventBaseCollection), then read the chat again from the Start from
+ * message at the dialog's window size. The confirm counts the events and the hidden names. A delete that fails leaves
+ * the collection's progress and hidden names as they were, and says so.
  */
 async function startOver(run) {
     const settings = extension_settings.vecttauri || {};
@@ -495,9 +497,11 @@ async function startOver(run) {
     } catch (error) {
         log.warn('[EventBase] Start over could not count the events it would delete:', error);
     }
+    const hiddenNameCount = readHiddenEntityNames(registryKey).length;
     const isConfirmed = await confirmPopup([
         { text: 'Start this collection over?', name: inUse?.name ?? '' },
         ...(eventCount === null ? [] : [{ text: 'Events it deletes, with their StoryArc links:', name: formatCount(eventCount) }]),
+        ...(hiddenNameCount ? [{ text: "Names hidden on StoryArc's Entity tab, shown again:", name: formatCount(hiddenNameCount) }] : []),
         { text: `EventBase then reads the chat again ${stretchWords(run)}, paying for each window.` },
         { text: 'New collection keeps these events, and reads the chat into a new collection instead.' },
     ], { okButton: 'Start over', isDestructive: true });
@@ -860,11 +864,11 @@ export async function syncOpenChat() {
  */
 async function unreadOfStretch({ registryKey, windows, windowSize, messages, settings }) {
     await loadEventWindows(registryKey, settings);
-    const hashesOf = ({ start, end }) => messages.slice(start, end + 1).map(hashSourceMessage);
+    const hashesOf = ({ start, end }) => messages.slice(start, end + 1).map(sourceMessageHashes);
     const unfinished = getUnfinishedWindowFingerprints(registryKey, windowSize);
-    const failedWindowCount = windows.filter(window => unfinished.has(windowFingerprint(hashesOf(window)))).length;
+    const failedWindowCount = windows.filter(window => windowFingerprintsOf(hashesOf(window)).some(fingerprint => unfinished.has(fingerprint))).length;
     const storyPositions = new Set(windows.flatMap(({ start, end }) => Array.from({ length: end - start + 1 }, (_, offset) => start + offset)));
-    return { unreadMessageCount: countUnreadMessages([...storyPositions].map(position => hashSourceMessage(messages[position])), registryKey), failedWindowCount };
+    return { unreadMessageCount: countUnreadMessages([...storyPositions].map(position => sourceMessageHashes(messages[position])), registryKey), failedWindowCount };
 }
 
 /**

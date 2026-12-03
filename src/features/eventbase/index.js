@@ -3,7 +3,7 @@
 // panel runs the Test connection of the EventBase model, Agent Mode's planner and StoryArc's link model here.
 //
 // src/index.js runs the reply step (runEventBaseReplyStep) from the manifest's generation interceptor and auto-sync
-// (synchronizeChat) on chat events, hands clearCachesForDeletedOrImportedCollection to collection deletion and
+// (runAutoSync) on chat events, hands clearCachesForDeletedOrImportedCollection to collection deletion and
 // import, and sets the listeners told of runs, removals and the collection in use (setEventBaseListeners,
 // followCollectionInUse); the Database Browser's Chunk Visualizer writes an event's new text, a field alone and deletes
 // events through EventBase's route for an edit of its events (writeEventText, writeStoredFields, deleteEventPoints),
@@ -28,7 +28,7 @@ export {
 } from './eventbase-chat-collections.js';
 export { describeCompaction } from './eventbase-compaction-core.js';
 export { compactCollection, planCollectionCompaction } from './eventbase-compaction.js';
-export { synchronizeChat } from './eventbase-chat-sync.js';
+export { runAutoSync } from './eventbase-chat-sync.js';
 export { deleteEventPoints, readEventsById, writeEventFields, writeEventText } from './eventbase-event-edits.js';
 export { testEventBaseConnection } from './eventbase-extractor.js';
 export { readEventFeed } from './eventbase-feed.js';
@@ -56,7 +56,7 @@ export {
 export { formatStoryLine } from './eventbase-injection.js';
 export { chineseScriptNameOf, getEventBaseExtractionPrompt } from './prompts-i18n.js';
 export { isStoryArcActive } from './story-arc-core.js';
-export { readEntityMerges } from './story-arc-entities.js';
+export { readEntityMerges, shownEntityRows } from './story-arc-entities.js';
 export { buildEntityNameWriter, eventsNamingEntity, filterEntities, holdsName, listEntities, withKeptEntityNames } from './story-arc-entity-core.js';
 export { readStoryLanguage } from './story-language.js';
 export { STORY_LINKS_FILE_TYPE, describeStoryLinkCoverage, describeStoryLinksImport, inTimelineOrder, linkParallelCallsOf, timelineValueOf } from './story-arc-links-core.js';

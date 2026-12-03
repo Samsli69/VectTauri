@@ -7,7 +7,8 @@
  * in use; New selection copies the one shown and puts the copy in use here, Rename renames it, and Delete, once
  * confirmed, deletes it with the vectors no other selection holds, the WorldInfo row's trash's one delete
  * (deleteLoreSelectionAfterConfirm), a book's last selection staying. Its lock switches are the shown selection's. Every
- * control saves as it changes, as GUI-DNA asks. Turning entries on only selects them: once the screen closes while LoreBase is
+ * control saves as it changes, as GUI-DNA asks, keeping selected an entry written into the book while it is open, which
+ * it does not list. Turning entries on only selects them: once the screen closes while LoreBase is
  * on, it asks to write the keys and vectors the selected entries lack (D17, §4.3 of InternalProject/Vectfox/plans/
  * executed/lorebook-multi-vector.md), under the progress panel, and turns LoreBase off when they are not written and no entry is
  * ready, by the question turning LoreBase on asks (lorebase-keys-question.js). The books that writing keys lock to the
@@ -17,9 +18,9 @@
  * where its keys and vectors stand, redrawn as they are written or fail, and a filter shows the ready entries or those
  * without keys or vectors (§7.3 of lorebook-multi-vector.md). The footer says, on High Accuracy, what the pick reads
  * from the book, and on Fast and Cheap [Jev], how many of the selected entries taking part in the open chat Jev is asked
- * about on every reply. Regenerate keys writes the ticked entries' keys anew under the progress panel, brought in front
- * of the screen with its Stop; a selected row's pencil edits its keys in a dialog, where Regenerate fills the box from
- * the model for the user to read before saving.
+ * about on every reply. Regenerate keys writes the ticked entries' keys and descriptions anew under the progress panel,
+ * brought in front of the screen with its Stop; a selected row's pencil edits its keys and description in a dialog,
+ * where Regenerate fills both boxes from the model for the user to read before saving.
  * Opening a book keeps the uids it holds, so an entry added later shows as new, drops the uids of deleted entries from
  * each of its selections, and reads its vectors from Qdrant again, so edits made while SillyTavern was closed are found.
  * While it is open, it says which book it shows (selectionScreenBookName), whose selections the public API leaves alone.
@@ -30,14 +31,15 @@ import { notifyInvalidModel } from '../../shared/model-config-notifier.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { loadWorldInfo, world_names } from '../../sillytavern/world-info.js';
 import { bindGeneBehaviours } from '../../shared/gui-dna/gene-behaviours.js';
+import { listViewAfterSearchWord } from '../../shared/list-view-on-search.js';
 import {
     decidedCountOf, ensureLoreSelection, getLoreBook, getLoreSelection, loreBookRecordCounts, loreSelectionsOf, renameLoreSelection,
     setLoreBookSeenEntries, setLoreBookSelection, setLoreSelectionLock,
 } from './lorebase-books.js';
 import { chatBookLocks, chatBookNames, lockTarget, newLoreSelectionHere, selectionInUseHere, whereFor } from './lorebase-chat-books.js';
 import { deleteLoreSelectionAfterConfirm } from './lorebase-removal.js';
-import { editedKeys } from './lorebase-keys-core.js';
-import { keyStateOf, onKeyStateChange, readBookKeys, regenerateKeys, saveEditedKeys } from './lorebase-keys.js';
+import { editedDescription, editedKeys } from './lorebase-keys-core.js';
+import { keyStateOf, onKeyStateChange, readBookKeys, regenerateKeys, saveEditedKeys, storedDescriptionsOf } from './lorebase-keys.js';
 import { keyWritingProblem } from './lorebase-setup.js';
 import { askToWriteMissingKeysAndVectors, writeMissingKeysAndVectors } from './lorebase-keys-question.js';
 import { FAST_AND_CHEAP, decidedEntries, loreBaseAccuracyOf } from './lorebase-reply-core.js';
@@ -61,11 +63,15 @@ import {
 
 const PAGE_SIZE = 100;
 const SEARCH_DELAY_MS = 200;
+// The entries list's view as a search starts it, and as a book, a category or a filter shows (list-view-on-search.js).
+const ENTRIES_START_VIEW = Object.freeze({ shownLimit: PAGE_SIZE, scrollTop: 0 });
 
 // The screen's session while it is open, for the book it shows (selectionScreenBookName).
 let openSession = null;
 
 const byId = (root, id) => root.querySelector(`#${id}`);
+/** The entries pane's body, which scrolls the list under the controls card's search. */
+const entriesPaneBody = root => byId(root, ids.entries).closest('.vfx-card-body');
 const entryElementOf = (root, uid) => [...root.querySelectorAll('[data-lorebase-entry]')].find(element => element.dataset.lorebaseEntry === uid);
 /** The uids of the rows the screen shows selected. */
 const selectedRowUidsOf = session => session.rows.filter(row => row.isSelected).map(row => row.uid);
@@ -224,8 +230,9 @@ function renderSummaryText(root, session) {
         const state = keyStateOf(session.bookName, uid);
         return state.status === 'ready' ? state.keys : [];
     };
+    const descriptions = storedDescriptionsOf(session.bookName);
     const footer = selectionFooter(session.book, shownSelectionOf(session), {
-        keysOf, isReady: entry => isEntryReady(session.bookName, entry, extension_settings.vecttauri),
+        keysOf, descriptionOf: uid => descriptions[uid] ?? '', isReady: entry => isEntryReady(session.bookName, entry, extension_settings.vecttauri),
     });
     const choice = {
         isFastAndCheap: loreBaseAccuracyOf(extension_settings.vecttauri?.lorebase_accuracy) === FAST_AND_CHEAP,
@@ -279,9 +286,15 @@ function renderLocks(root, session) {
     byId(root, ids.lockNotice).innerHTML = lockNoticeMarkup({ hasChat: Boolean(target.chatId), hasCharacter: Boolean(target.characterAvatar), groupMemberName });
 }
 
-/** Save the selection shown, noting its book, so the vectors of the entries turned off go as the screen closes. */
+/**
+ * Save the selection shown, noting its book, so the vectors of the entries turned off go as the screen closes. A selected
+ * entry the screen does not list stays selected: one written into the book while the screen is open, as Entity-Lore
+ * puts each entry it writes in the selection, is never turned off by a change made here.
+ */
 function saveBookSelection(session, bookName, selectedUids) {
-    setLoreBookSelection(bookName, session.selectionId, selectedUids);
+    const listedUids = new Set(session.rows.map(row => row.uid));
+    const unlistedUids = selectedUidsOf(getLoreSelection(bookName, session.selectionId)).filter(uid => !listedUids.has(uid));
+    setLoreBookSelection(bookName, session.selectionId, [...selectedUids, ...unlistedUids]);
     session.booksWithChangedSelection.add(bookName);
 }
 
@@ -375,20 +388,24 @@ async function showEntry(session, uid) {
     await noticePopup(entryDetailLines(row, entry), { body: text, isWide: true });
 }
 
-/** Fill the keys dialog's box with the keys LoreBase's model writes for the entry now, saying how it went. */
+/**
+ * Fill the keys dialog's boxes with the keys and the description LoreBase's model writes for the entry now, saying how
+ * it went. With no keys found, both boxes keep what they held.
+ */
 async function regenerateInto(form, entry) {
     const button = form.querySelector('[data-lorebase-keys-regenerate]');
     const status = form.querySelector(`#${ids.keysEditorStatus}`);
     button.disabled = true;
-    status.textContent = "LoreBase's model is writing keys…";
+    status.textContent = "LoreBase's model is writing keys and a description…";
     try {
-        const keys = await regenerateKeys(entry, extension_settings.vecttauri);
+        const { keys, description } = await regenerateKeys(entry, extension_settings.vecttauri);
         if (!keys.length) {
             status.textContent = "LoreBase's model found nothing in this entry to key. Type keys to save, or Cancel to keep the old ones.";
             return;
         }
         form.querySelector(`#${ids.keysEditor}`).value = keys.join('\n');
-        status.textContent = `${keys.length} keys from LoreBase's model. Read them, then Save keys, or Cancel to keep the old ones.`;
+        form.querySelector(`#${ids.descriptionEditor}`).value = description;
+        status.textContent = `${keys.length} keys and a description from LoreBase's model. Read them, then Save keys, or Cancel to keep the old ones.`;
     } catch (error) {
         log.warn(`LoreBase: the model could not write keys for "${entryTitle(entry)}":`, error);
         if (error?.kind === 'model_config') notifyInvalidModel(error.message);
@@ -399,9 +416,10 @@ async function regenerateInto(form, entry) {
 }
 
 /**
- * Edit one selected entry's keys in a dialog over the screen (D17): the box holds its keys, one per line, and
- * Regenerate fills it from LoreBase's model. Save keys stores them; keys Similharity would not store, or a save that
- * failed, keep the dialog open with the user's text and the reason.
+ * Edit one selected entry's keys and description in a dialog over the screen (D17): one box holds its keys, one per
+ * line, the other its description, and Regenerate fills both from LoreBase's model. Save keys stores them; keys or a
+ * description Similharity would not store, or a save that failed, keep the dialog open with the user's text and the
+ * reason.
  */
 async function editKeys(session, uid) {
     const row = session.rows.find(candidate => candidate.uid === uid);
@@ -411,7 +429,7 @@ async function editKeys(session, uid) {
         return;
     }
     const holder = document.createElement('div');
-    holder.innerHTML = keysEditorMarkup(keyStateOf(session.bookName, uid).keys ?? []);
+    holder.innerHTML = keysEditorMarkup(keyStateOf(session.bookName, uid).keys ?? [], storedDescriptionsOf(session.bookName)[uid] ?? '');
     const form = holder.firstElementChild;
     const status = form.querySelector(`#${ids.keysEditorStatus}`);
     form.querySelector('[data-lorebase-keys-regenerate]').addEventListener('click', () => { void regenerateInto(form, entry); });
@@ -419,12 +437,14 @@ async function editKeys(session, uid) {
         const isSaved = await formPopup(keysEditorLines(row.title), form, { okButton: 'Save keys', isWide: true, focusSelector: `#${ids.keysEditor}` });
         if (!isSaved) return;
         const edited = editedKeys(form.querySelector(`#${ids.keysEditor}`).value);
-        if (edited.problem) {
-            status.textContent = edited.problem;
+        const described = editedDescription(form.querySelector(`#${ids.descriptionEditor}`).value);
+        const problem = edited.problem ?? described.problem;
+        if (problem) {
+            status.textContent = problem;
             continue;
         }
         try {
-            await saveEditedKeys(session.bookName, entry, edited.keys);
+            await saveEditedKeys(session.bookName, entry, edited.keys, described.description);
             return;
         } catch (error) {
             log.warn(`LoreBase: the keys edited for "${row.title}" in lorebook "${session.bookName}" could not be saved:`, error);
@@ -445,7 +465,7 @@ async function editKeys(session, uid) {
 async function showBook(root, session, bookName, selectionId = null) {
     Object.assign(session, {
         bookName, selectionId: null, book: null, rows: [], entryByUid: new Map(), ticked: new Set(), anchorUid: null, shownCategory: null,
-        shownLimit: PAGE_SIZE, keyReadProblem: '', otherTakingPartCount: null,
+        shownLimit: PAGE_SIZE, entriesViewBeforeSearch: ENTRIES_START_VIEW, keyReadProblem: '', otherTakingPartCount: null,
     });
     let book;
     try {
@@ -553,7 +573,7 @@ function onAction(root, session, element, event) {
     const matching = () => matchingRows(root, session);
     if (name === 'show-all-categories' || name === 'show-category') {
         session.shownCategory = name === 'show-category' ? element.dataset.lorebaseCategory : null;
-        session.shownLimit = PAGE_SIZE;
+        Object.assign(session, { shownLimit: PAGE_SIZE, entriesViewBeforeSearch: ENTRIES_START_VIEW });
         renderCategories(root, session);
         renderEntries(root, session);
     } else if (name === 'toggle-category') {
@@ -627,16 +647,26 @@ function bindScreen(root, session) {
             renderSummaryText(root, session);
             renderSelectionList(root, session);
         } else if ([ids.size, ids.readiness, ids.badge, ids.newness].includes(target.id) && session.book) {
-            session.shownLimit = PAGE_SIZE;
+            Object.assign(session, { shownLimit: PAGE_SIZE, entriesViewBeforeSearch: ENTRIES_START_VIEW });
             renderEntries(root, session);
         }
     });
+    // A search shows its first rows from the top, and clearing its word shows again as many rows as the list showed when
+    // it was typed, scrolled as far.
     root.addEventListener('input', event => {
         if (event.target.id !== ids.search || !session.book) return;
         clearTimeout(session.searchTimer);
         session.searchTimer = setTimeout(() => {
-            session.shownLimit = PAGE_SIZE;
+            const word = byId(root, ids.search).value;
+            const paneBody = entriesPaneBody(root);
+            const { view, viewBeforeSearch } = listViewAfterSearchWord({
+                previousWord: session.searchedWord, word,
+                view: { shownLimit: session.shownLimit, scrollTop: paneBody.scrollTop },
+                viewBeforeSearch: session.entriesViewBeforeSearch, startView: ENTRIES_START_VIEW,
+            });
+            Object.assign(session, { searchedWord: word, shownLimit: view.shownLimit, entriesViewBeforeSearch: viewBeforeSearch });
             renderEntries(root, session);
+            paneBody.scrollTop = view.scrollTop;
         }, SEARCH_DELAY_MS);
     });
 }
@@ -672,7 +702,7 @@ export async function openLoreBaseSelection({ bookName = '', selectionId = null 
     const session = {
         decidedCounts,
         bookName: first, selectionId: null, book: null, rows: [], entryByUid: new Map(), ticked: new Set(), anchorUid: null, shownCategory: null,
-        shownLimit: PAGE_SIZE,
+        shownLimit: PAGE_SIZE, entriesViewBeforeSearch: ENTRIES_START_VIEW, searchedWord: '',
         searchTimer: null, shownReadiness: new Map(), keyReadProblem: '', otherTakingPartCount: null,
         booksWithChosenLocks: new Set(), booksWithChangedSelection: new Set(),
     };

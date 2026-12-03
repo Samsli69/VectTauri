@@ -1,24 +1,24 @@
 # Slash commands
 
-VectFox has 6 slash commands, so a Quick Reply or a script can do what VectFox's buttons do. The one most people want is `/vf-search`. It gets the memories EventBase would give the AI, for any text you choose, and hands them to a variable you can put anywhere.
+VectTauri has 6 slash commands, so a Quick Reply or a script can do what VectTauri's buttons do. The one most people want is `/vf-search`. It gets the memories EventBase would give the AI, for any text you choose, and hands them to a variable you can put anywhere.
 
-## A few SillyTavern words first
+## A few TauriTavern words first
 
 You don't need to know STscript to use these. But 4 words come up a lot, so here's what I mean by each.
 
 - **A slash command** is a `/` command. You type it in the chat box, or a script runs it. `/echo hi` shows a toast that says "hi".
-- **A script** is slash commands chained with `|`. What one command gives back goes to the next one, and SillyTavern calls that **the pipe**. `/vf-search Mira | /setvar key=memories` searches, then keeps what it found in a variable.
-- **A Quick Reply** is a button that runs a script. You make them in SillyTavern's Quick Reply extension. It runs when you click it, or by itself, like on every message you send.
-- **A macro** is a `{{...}}` placeholder that SillyTavern fills in when it sends the text, like `{{user}}`. `{{getvar::memories}}` turns into whatever the variable `memories` holds.
+- **A script** is slash commands chained with `|`. What one command gives back goes to the next one, and TauriTavern calls that **the pipe**. `/vf-search Mira | /setvar key=memories` searches, then keeps what it found in a variable.
+- **A Quick Reply** is a button that runs a script. You make them in TauriTavern's Quick Reply extension. It runs when you click it, or by itself, like on every message you send.
+- **A macro** is a `{{...}}` placeholder that TauriTavern fills in when it sends the text, like `{{user}}`. `{{getvar::memories}}` turns into whatever the variable `memories` holds.
 
-`/help slash` lists every slash command, VectFox's 6 included, each with what it takes.
+`/help slash` lists every slash command, VectTauri's 6 included, each with what it takes.
 
 ## What's on this page
 
 - [Memories in your Author's Note](#memories-in-your-authors-note): the one most people want, step by step
 - [/vf-search](#vf-search): the memories for a text
 - [/vf-status](#vf-status): where the chat stands
-- [/vf-enable](#vf-enable): VectFox on or off
+- [/vf-enable](#vf-enable): VectTauri on or off
 - [/vf-sync](#vf-sync): read what EventBase hasn't read yet
 - [/vf-vectorize](#vf-vectorize): read a range of messages
 - [/vf-browser](#vf-browser): open the Database Browser
@@ -26,7 +26,7 @@ You don't need to know STscript to use these. But 4 words come up a lot, so here
 
 ## Memories in your Author's Note
 
-VectFox puts EventBase's memories in every reply by itself, at the spot the Core page's **Injection** card says. That's fine for most people. But maybe you want them inside your Author's Note, next to your own notes, in your own words around them. Here's how.
+VectTauri puts EventBase's memories in every reply by itself, at the spot the Core page's **Injection** card says. That's fine for most people. But maybe you want them inside your Author's Note, next to your own notes, in your own words around them. Here's how.
 
 **1. Turn off Search memory on each reply.** It's the first switch on the Core page's **Retrieval** card. Off, a reply searches nothing and sends no memory block, because your Quick Reply does the search instead. Skip this step, and the AI gets the same memories twice, and you pay for the search twice.
 
@@ -45,9 +45,9 @@ Open its editor, and under **Auto-Execute**, tick **Execute on user message**. T
 {{getvar::memories}}
 ```
 
-That's it. Say you send "Mira, did you find the compass?". The Quick Reply runs, VectFox searches with your message, and the memories go in the variable. Then SillyTavern builds the prompt, and your Author's Note puts them right where you wrote the macro.
+That's it. Say you send "Mira, did you find the compass?". The Quick Reply runs, VectTauri searches with your message, and the memories go in the variable. Then TauriTavern builds the prompt, and your Author's Note puts them right where you wrote the macro.
 
-Why is it always the right memories? Because SillyTavern finishes the Quick Reply BEFORE it builds the prompt. So the memories are the ones for the message you just sent, not the one before it.
+Why is it always the right memories? Because TauriTavern finishes the Quick Reply BEFORE it builds the prompt. So the memories are the ones for the message you just sent, not the one before it.
 
 A swipe or a regenerate sends no new message, so the Quick Reply doesn't run again. That's fine. The variable still holds the memories for your last message, and that's the same message the AI is answering again.
 
@@ -57,7 +57,7 @@ Two things keep running on their own switches. Summarizer Injection still sends 
 
 `/vf-search [return=…] [text]`
 
-It gives you the text VectFox would inject from EventBase for the text you give it. It searches the same way a reply does: the collection in use, the re-rank, and StoryArc and Agent Mode as you set them. Nothing goes in the prompt by itself. The text goes to the pipe, and you decide where it ends up.
+It gives you the text VectTauri would inject from EventBase for the text you give it. It searches the same way a reply does: the collection in use, the re-rank, and StoryArc and Agent Mode as you set them. Nothing goes in the prompt by itself. The text goes to the pipe, and you decide where it ends up.
 
 ```
 /vf-search Where did Mira hide the compass? | /setvar key=memories
@@ -89,7 +89,7 @@ A search costs the same as a reply's search. That's an embedding call, plus the 
 /getvar key=first index=summary | /echo
 ```
 
-It also takes SillyTavern's usual `return=` choices, like `toast-text` or `console`.
+It also takes TauriTavern's usual `return=` choices, like `toast-text` or `console`.
 
 ## /vf-status
 
@@ -97,7 +97,7 @@ It also takes SillyTavern's usual `return=` choices, like `toast-text` or `conso
 
 Where the open chat stands, the same as the AutoSync page shows it. Typed alone, it shows one line in a toast:
 
-> VectFox is on. Collection in use: Mira's tavern, auto-sync on. Chat: 412 messages, read: 410, not read: 2, failed windows: 0. Up to date. The latest turn waits to settle.
+> VectTauri is on. Collection in use: Mira's tavern, auto-sync on. Chat: 412 messages, read: 410, not read: 2, failed windows: 0. Up to date. The latest turn waits to settle.
 
 `return=object` gives a script the same thing as JSON, and `return=pipe` gives it the line as text.
 
@@ -120,9 +120,9 @@ The `state` is one of these:
 - `behind`: messages are waiting to be read.
 - `up-to-date`: EventBase has read everything it can.
 - `read-past-chat-end`: EventBase read further than the chat goes now, like after you deleted messages.
-- `paused`: VectFox is off, so EventBase reads nothing. The counts are what it knew last.
+- `paused`: VectTauri is off, so EventBase reads nothing. The counts are what it knew last.
 
-Every field from `collectionName` down is `null` when no collection is in use. The counts are `null` too before EventBase is known to have read anything. So check a count isn't `null` before you compare it with a number, or SillyTavern's `/if` stops the script.
+Every field from `collectionName` down is `null` when no collection is in use. The counts are `null` too before EventBase is known to have read anything. So check a count isn't `null` before you compare it with a number, or TauriTavern's `/if` stops the script.
 
 Here's one that does that. Run it on each AI message (**Execute on AI message**), and it syncs once 20 messages are waiting:
 
@@ -140,20 +140,20 @@ Here's one that does that. Run it on each AI message (**Execute on AI message**)
 
 `/vf-enable [return=…] [on|off|toggle]`
 
-Turns VectFox on or off, the same as the master switch on the Action page. Off takes every VectFox block out of the prompt at once and stops auto-sync. On does again what it skipped while it was off.
+Turns VectTauri on or off, the same as the master switch on the Action page. Off takes every VectTauri block out of the prompt at once and stops auto-sync. On does again what it skipped while it was off.
 
 ```
 /vf-enable off
 ```
 
-It takes `on`, `off` and `toggle`. With no word, it only tells you whether VectFox is on, in a toast: "VectFox is on." It says the same after it switches.
+It takes `on`, `off` and `toggle`. With no word, it only tells you whether VectTauri is on, in a toast: "VectTauri is on." It says the same after it switches.
 
-`return=object` gives a script `true` or `false`, and `/vf-enable` takes those back as on and off. So a script can turn VectFox off for a while, then put it back the way it was:
+`return=object` gives a script `true` or `false`, and `/vf-enable` takes those back as on and off. So a script can turn VectTauri off for a while, then put it back the way it was:
 
 ```
 /vf-enable return=object | /setvar key=wasOn |
 /vf-enable off |
-/echo VectFox is off for this part. |
+/echo VectTauri is off for this part. |
 /vf-enable {{getvar::wasOn}}
 ```
 
@@ -184,13 +184,13 @@ It answers once the run ends, in one word:
 /vf-sync | /echo Sync: {{pipe}}
 ```
 
-Typed in the chat box, the box waits until the run ends, because SillyTavern sends nothing while a typed command is still running. A Quick Reply doesn't hold the box.
+Typed in the chat box, the box waits until the run ends, because TauriTavern sends nothing while a typed command is still running. A Quick Reply doesn't hold the box.
 
 ## /vf-vectorize
 
 `/vf-vectorize start=<ID> end=<ID> [again=true]`
 
-Reads the open chat from one message to another, by the IDs SillyTavern shows on each message, the same ones `/hide` takes. It reads only the windows that hold them which EventBase hasn't read, after the same question Sync asks, with how many messages are waiting.
+Reads the open chat from one message to another, by the IDs TauriTavern shows on each message, the same ones `/hide` takes. It reads only the windows that hold them which EventBase hasn't read, after the same question Sync asks, with how many messages are waiting.
 
 ```
 /vf-vectorize start=10 end=20
@@ -222,10 +222,10 @@ Opens the Database Browser, the same as its button on the Action page. Handy as 
 
 ## Things that trip people up
 
-**`return=` goes first.** SillyTavern reads the named arguments before the text. `/vf-search return=object Mira` works. `/vf-search Mira return=object` searches for "Mira return=object". And `/vf-enable off return=object` stops the script, since "off return=object" isn't a word it knows.
+**`return=` goes first.** TauriTavern reads the named arguments before the text. `/vf-search return=object Mira` works. `/vf-search Mira return=object` searches for "Mira return=object". And `/vf-enable off return=object` stops the script, since "off return=object" isn't a word it knows.
 
-**Typed alone, a command's answer is thrown away.** SillyTavern drops whatever a command typed in the chat box gives back. So `/vf-search` typed alone searches and shows you nothing. Pipe it somewhere instead, like `/vf-search Mira | /popup`. `/vf-status` and `/vf-enable` show a toast, so those two work fine typed alone.
+**Typed alone, a command's answer is thrown away.** TauriTavern drops whatever a command typed in the chat box gives back. So `/vf-search` typed alone searches and shows you nothing. Pipe it somewhere instead, like `/vf-search Mira | /popup`. `/vf-status` and `/vf-enable` show a toast, so those two work fine typed alone.
 
-**VectFox off.** `/vf-sync` and `/vf-vectorize` still work while VectFox is off, the same as their buttons. The master switch stops VectFox's own work, not what you ask it for.
+**VectTauri off.** `/vf-sync` and `/vf-vectorize` still work while VectTauri is off, the same as their buttons. The master switch stops VectTauri's own work, not what you ask it for.
 
-So, in short: VectFox still does the work, and the commands let you decide when it runs and where its memories go.
+So, in short: VectTauri still does the work, and the commands let you decide when it runs and where its memories go.

@@ -1,6 +1,6 @@
 # Dev notes
 
-These are my notes on the parts of VectFox's code that don't have a page of their own, for whoever works on it. 3 subjects do:
+These are my notes on the parts of VectTauri's code that don't have a page of their own, for whoever works on it. 3 subjects do:
 
 - [Collections, locks and routing](collection_helper.md): how a collection is named and found, which backend a search goes to, and the functions to call for all of it.
 - [Auto-sync](auto-sync.md): how EventBase keeps track of what it read, the window record, the start marker and the auto-sync switch.
@@ -24,7 +24,7 @@ These are my notes on the parts of VectFox's code that don't have a page of thei
 
 ## EventBase is the only memory path
 
-EventBase is the only thing VectFox vectorizes and searches for a chat's memory. A live chat and a chat file you upload both go through EventBase's run, into a collection of events, and the reply step searches those. Nothing else of a chat is vectorized or searched. The only other vectors VectFox writes are LoreBase's, for lorebook entries, below.
+EventBase is the only thing VectTauri vectorizes and searches for a chat's memory. A live chat and a chat file you upload both go through EventBase's run, into a collection of events, and the reply step searches those. Nothing else of a chat is vectorized or searched. The only other vectors VectTauri writes are LoreBase's, for lorebook entries, below.
 
 <details>
 <summary>Technical detail</summary>
@@ -36,7 +36,7 @@ EventBase is the only thing VectFox vectorizes and searches for a chat's memory.
 
 ## LoreBase, beside it
 
-Lorebooks aren't part of EventBase. While **Use LoreBase** is on, on the WorldInfo page, LoreBase picks the entries a reply needs and hands them to SillyTavern's own World Info scan, inside 1 `<VectLorebook>` block for each place in the prompt they take. On Fast and Cheap [Jev], it searches its entries' vectors on every reply first. It never runs beside the World Info search of SillyTavern's Vector Storage.
+Lorebooks aren't part of EventBase. While **Use LoreBase** is on, on the WorldInfo page, LoreBase picks the entries a reply needs and hands them to TauriTavern's own World Info scan, inside 1 `<VectLorebook>` block for each place in the prompt they take. On Fast and Cheap [Jev], it searches its entries' vectors on every reply first. It never runs beside the World Info search of TauriTavern's Vector Storage.
 
 Each question LoreBase answers has 1 route that every caller asks. So a fix in one place reaches every page that shows the answer.
 
@@ -54,22 +54,23 @@ Each question LoreBase answers has 1 route that every caller asks. So a fix in o
 <details>
 <summary>Where its keys and vectors live</summary>
 
-- The vectors are written by VectFox's embedding model, 1 point per part, through `insertVectorItems` (`lorebase-vectors.js`). What this session read of them is kept per Qdrant collection.
+- The vectors are written by VectTauri's embedding model, 1 point per part, through `insertVectorItems` (`lorebase-vectors.js`). What this session read of them is kept per Qdrant collection.
 - A book's record holds its selections (`lorebase-books.js`), each with its own selected entries and its locks, to chats and to characters (`LoreSelection` in `lorebase-selections-core.js`). Keys and vectors are per entry, shared by every selection, so writes and prunes cover every entry any selection holds.
-- Every book of a SillyTavern account is a tenant of 1 Qdrant collection, by its `vf_lorebase_qdrant_<account>_...` ID: `vectfox_main` while One shared collection is on, else `vf_lorebase_<account>`.
+- Every book of a TauriTavern account is a tenant of 1 Qdrant collection, by its `vf_lorebase_qdrant_<account>_...` ID: `vectfox_main` while One shared collection is on, else `vf_lorebase_<account>`.
 - Collection discovery and the registry skip every `vf_lorebase_` ID (`getCollectionFilterReason` in `collection-loader.js`), so no LoreBase tenant is ever a collection there.
 - The Database Browser draws each book's keys and vectors as LoreBase rows from Similharity's own listing, `/lorebase/books`, which LoreBase's storage module reads in 1 place (`listLoreBaseStorage` in `lorebase-storage.js`). It exports, imports and deletes them a row at a time through that module, and the WorldInfo page's books card writes and deletes them through it too. A tenant is deleted only by `deleteTenantPoints`, Delete all's included.
+- **A lorebook file**, from Export on a book's row (`exportLoreBook`), holds the whole book: TauriTavern's lorebook, its keys file, its vectors file and its selections without locks (`lorebookFileOf` in `lorebase-files-core.js`). Import a collection takes it (`planLoreBookImport`, `writeLoreBookImport`): the lorebook saved over the one of its name, never deleted first, so its links stay (`saveWholeLorebook` in `src/sillytavern/world-info.js`), then its selections added locked nowhere, the file's one selection then locked to the open chat when that chat loads the book and uses none of its selections (`importLockPlace` in `lorebase-chat-books.js`), then its keys and its vectors, as their own imports write them. The book's saves start no edit refresh until it ends (`withBookEditsHeld` in `lorebase-vectors.js`), then 1 refresh deletes what the removed entries held.
 - **Remove from LoreBase**, on a lorebook's row of the browser's list and on the books card's row of each book LoreBase holds anything of (`hasLoreBaseHoldings`: a record, keys, or vectors in the collection read now), deletes a book's vectors, keys and record, its selections with their selected entries and locks. Both go through 1 question and 1 removal (`removeLoreBookAfterConfirm` in `lorebase-removal.js`, over `loreBookHoldings` and `removeLoreBook` in the storage module). The books card's leaves the book in the chat.
-- **Unlink**, on the books card's row of a book the chat loads through its Chat Lorebook, its characters' Additional Lorebooks, SillyTavern's global list or LoreBase's own Add to this chat, runs the same question and removal, then unlinks the book from those (`unlinkLoreBookFromChat` in `lorebase-chat-books.js`). A book only the character's own lorebook or the persona's loads has no Unlink, as those reach other chats.
+- **Unlink**, on the books card's row of a book the chat loads through its Chat Lorebook, its characters' Additional Lorebooks, TauriTavern's global list or LoreBase's own Add to this chat, runs the same question and removal, then unlinks the book from those (`unlinkLoreBookFromChat` in `lorebase-chat-books.js`). A book only the character's own lorebook or the persona's loads has no Unlink, as those reach other chats.
 - **The trash on a book row** whose dropdown shows 1 of its 2 or more selections in use here deletes that selection alone, through the same selection delete as Choose entries' Delete (`deleteLoreSelectionAfterConfirm` in `lorebase-removal.js`, which prunes the vectors no other selection holds).
-- Its calls to Similharity's key and storage routes go through `lorebase-routes.js`, which gets Similharity's Qdrant connection ready first, as Similharity holds none after a SillyTavern restart until a VectFox sends one. Jev's call, `/lorebase/decisions`, fetches on its own (`lorebase-jev.js`).
+- Its calls to Similharity's key and storage routes go through `lorebase-routes.js`, which gets Similharity's Qdrant connection ready first, as Similharity holds none after a TauriTavern restart until a VectTauri sends one. Jev's call, `/lorebase/decisions`, fetches on its own (`lorebase-jev.js`).
 - Its tester (`lorebase-tester.js`) keeps a report of each reply in page memory, for the WorldInfo page's tester card.
 
 </details>
 
 ## Collections deleted at start
 
-2 kinds of collection that nothing searches anymore are deleted once, at start. That's once collection discovery has filled the registry and SillyTavern has loaded. 1 notice covers both, and a collection that couldn't be deleted is tried again at the next start.
+2 kinds of collection that nothing searches anymore are deleted once, at start. That's once collection discovery has filled the registry and TauriTavern has loaded. 1 notice covers both, and a collection that couldn't be deleted is tried again at the next start.
 
 <details>
 <summary>Technical detail</summary>
@@ -100,24 +101,24 @@ A few settings look like they matter for EventBase and barely do, or the other w
 
 ## How Similharity embeds 1 insert
 
-1 insert request carries several texts. How long it takes depends on how the plugin sends them to the embedding provider: some providers take a whole batch in 1 call, others get 1 call per text, one after another.
+1 insert request carries several texts. How long it takes depends on how the transport sends them to the embedding provider: some providers take a whole batch in 1 call, others get 1 call per text, one after another.
 
 So the same batch can cost about 1 embedding call's time, or 50 of them in a row.
 
 <details>
 <summary>Technical detail</summary>
 
-In the plugin, `getVectorsForSource(...)` in Similharity's `index.js` decides. 1 insert request carries N texts, and T is 1 embedding call:
+In VectTauri's built-in transport, `embedTextsInWebView(...)` in `builtin-embedding.js` decides, all in the WebView. 1 insert request carries N texts, and T is 1 embedding call:
 
 | Source | How the N texts are embedded | Time for 1 request |
 | --- | --- | --- |
-| `openai`, `openrouter`, `togetherai`, `mistral`, `electronhub` | 1 batched `/embeddings` call per 100 texts (`getOpenAIBatchVector`) | About T |
-| `custom`, a Custom profile's own server | 1 batched `/embeddings` call per 32 texts (`openai-style-embedding.js`) | About T |
-| `vllm` | 1 batched `/v1/embeddings` call per 32 texts (`vllm-embedding.js`) | About T |
-| `nomicai`, `cohere` | N calls of 1 text, all at once (`Promise.all`) | About T, but N calls against the provider's limits |
-| Every other source, the local `transformers`, `ollama`, `llamacpp` and `koboldcpp` included | One after another | About N × T |
+| `openrouter` | 1 batched `/embeddings` call per 32 texts (`fetchOpenAiBatch`) | About T |
+| `custom`, a Custom profile's own server, and `electronhub` | `createOpenAiCompatibleEmbeddings`, 1 batched call per 32 texts | About T |
+| `vllm`, `llamacpp`, `koboldcpp` | 1 batched `/v1/embeddings` call per 32 texts (`fetchOpenAiBatch`) | About T |
+| `ollama` | N calls of 1 text, one after another (`fetchOllamaBatch`) | About N × T |
+| `openai`, `togetherai`, `mistral`, `nomicai`, `cohere`, `transformers` | Not in the WebView (`canEmbedInWebView`): the shim's embedding routes answer 501, so a Qdrant insert stops there; on Standard, an insert without vectors goes to TauriTavern's own route, which embeds with the model it has set | — |
 
-On VectFox's side (`insertVectorItems` in `src/features/vector-backend/vector-api.js`):
+On VectTauri's side (`insertVectorItems` in `src/features/vector-backend/vector-api.js`):
 
 - The local GPU sources, `transformers`, `ollama`, `llamacpp` and `koboldcpp`, always send 1 item per insert request. So the 120 s request timeout bounds 1 embedding, and an item that fails to embed fails only its own request. `insert_batch_size` and the embedding API rate limit (`rate_limit_calls`, `rate_limit_interval`) don't apply to them.
 - API sources, `custom` included, send up to `insert_batch_size` items per request, 1 request at a time, each 1 call toward the embedding API rate limit.
@@ -175,7 +176,7 @@ Store first is what makes it work. Checking whether a read can start against the
 
 - **No queue deeper than 1.** 1 slot gets the whole steady gain. A deeper queue would only add memory and make stopping harder, as the slow phase sets the pace whatever the buffer.
 - **No second copy of a slow LLM call.** With perfect overlap, 1 window of 22 s in a batch still holds the batch to 22 s. Racing a duplicate request after a while is the next lever if speed matters more, at the cost of tokens on the slow windows.
-- **No store per window.** That breaks the plugin's embedding batches and runs N times slower, so stores stay grouped per batch.
+- **No store per window.** That breaks the transport's embedding batches and runs N times slower, so stores stay grouped per batch.
 - **No change to the data.** The pipeline doesn't touch EventBase's schema, Qdrant's payload or what a search returns.
 
 **Stopping.** Stop waits for the store in flight to finish, about 6 s, then ends with `progressTracker.complete(false, 'Stopped by user')`. A read in flight is awaited and thrown away, as its events were never stored, and so is a `queuedResult`. The next run reads those windows again from a clean state, since the window record never got them. That's the same rule again: nothing is marked read before it's stored.
@@ -207,13 +208,13 @@ They sit in `insertVectorItems` ([vector-api.js](../../src/features/vector-backe
 | Insert batch size | `insert_batch_size` | 50, from 10 to 100 | Up to 50 texts in 1 POST |
 | Wait for each batch | `eventbase_disable_pipeline` | Off (`false`) | Reads and stores overlap |
 
-**A batch goes in 1 POST,** 1 at a time: Similharity's `/chunks/insert` on Qdrant and on Standard with the plugin, SillyTavern's `/api/vector/insert` on Standard without it. Similharity embeds it in 1 provider call on OpenRouter, vLLM and a Custom profile ([How Similharity embeds 1 insert](#how-similharity-embeds-1-insert)). That's few calls, little for the hedge to cover, and 1 connection per batch, a small target when the provider's gateway routes by connection. The catch: 1 stuck text holds up its batch until the hedge fires, and 1 failing text fails it.
+**A batch goes in 1 POST,** 1 at a time: Similharity's `/chunks/insert` on Qdrant and on Standard through the built-in transport, and TauriTavern's `/api/vector/insert` only for imports. Similharity embeds it in 1 provider call on OpenRouter, vLLM and a Custom profile ([How Similharity embeds 1 insert](#how-similharity-embeds-1-insert)). That's few calls, little for the hedge to cover, and 1 connection per batch, a small target when the provider's gateway routes by connection. The catch: 1 stuck text holds up its batch until the hedge fires, and 1 failing text fails it.
 
-- **A smaller batch is the rescue on a bad day.** At 10, its minimum, a request comes back sooner, inside the hedge's 15 s and SillyTavern's 120 s, and a failing text takes 9 others with it instead of 49. 500 texts are then 50 requests, still under the default rate limit. LoreBase sizes its own batches by the same setting and marks a failed batch's entries failed together, so a smaller size also means fewer of those. EventBase inserts small batches anyway, 2 to 10 events a window.
+- **A smaller batch is the rescue on a bad day.** At 10, its minimum, a request comes back sooner, inside the hedge's 15 s and TauriTavern's 120 s, and a failing text takes 9 others with it instead of 49. 500 texts are then 50 requests, still under the default rate limit. LoreBase sizes its own batches by the same setting and marks a failed batch's entries failed together, so a smaller size also means fewer of those. EventBase inserts small batches anyway, 2 to 10 events a window.
 - **1 request per text isn't offered.** Similharity measured 8 texts as 8 requests at about 22 s and as 1 request at 3 to 5 s, each request also takes 1 call of the rate limit, and a batch of 10 holds a failing text in almost as well.
 - **The rate limit counts every POST as 1 call,** through `dynamicRateLimiter`, 60 calls every 60 s by default (`rate_limit_calls`, `rate_limit_interval`). A wait for it ends at once when the run is stopped. Local providers send 1 text per request whatever the batch size, and skip the limit. It's independent of the hedge, see the table below.
 
-**Hedge slow calls,** on at 15,000 ms: when an embedding POST hasn't answered in 15 s, the same request goes out again on a fresh HTTP connection, and the first answer wins. A late loser does no harm, as it writes the same Qdrant point with the same data, the ID coming from the event's hash. It helps gateways with many upstreams, OpenRouter, or SiliconFlow behind the `vllm` slot, get past a stalled route in seconds instead of SillyTavern's 120 s timeout. Off is 0 ms, and the insert goes out with no hedge around it.
+**Hedge slow calls,** on at 15,000 ms: when an embedding POST hasn't answered in 15 s, the same request goes out again on a fresh HTTP connection, and the first answer wins. A late loser does no harm, as it writes the same Qdrant point with the same data, the ID coming from the event's hash. It helps gateways with many upstreams, OpenRouter, or SiliconFlow behind the `vllm` slot, get past a stalled route in seconds instead of TauriTavern's 120 s timeout. Off is 0 ms, and the insert goes out with no hedge around it.
 
 - It skips the local GPU sources (`localGpuSources`: Ollama, Transformers, llama.cpp, KoboldCpp) whatever the setting, as a new connection to a single local server routes nowhere new, and hedges every other source: OpenRouter, vLLM and a Custom profile's server, as the switch's text says.
 
@@ -237,7 +238,7 @@ Auto-sync isn't a path of its own. It's the same `runEventBaseIngestion` > `inse
 
 Why searches aren't hedged:
 
-1. **A write meets a stall way more often.** A run sends hundreds of embedding POSTs over minutes, so at least 1 landing on a stuck worker is likely, and 1 stall freezes the whole run until SillyTavern's 120 s timeout. A search embeds 1 or 2 short texts, the last message and the search text, and answers well under 15 s.
+1. **A write meets a stall way more often.** A run sends hundreds of embedding POSTs over minutes, so at least 1 landing on a stuck worker is likely, and 1 stall freezes the whole run until TauriTavern's 120 s timeout. A search embeds 1 or 2 short texts, the last message and the search text, and answers well under 15 s.
 2. **15 s is longer than a healthy search.** The hedge fires only after 15 s of silence, so it would almost never fire on a search. It would be dead weight on the hot path.
 3. **A stalled search costs little. A stalled run costs a lot.** A hung search costs 1 turn with less or no memory, and the next message fixes it. A hung run wastes minutes of a long batch and leaves the user watching a frozen progress bar.
 4. **Only a write is safe to send twice.** A second write is a no-op, as it writes the same point with the same data. A second query isn't harmful, but it buys nothing on a path that's fast already. Agent Mode sends up to 6 searches at once already, so hedging each one would multiply its cost for no gain.
@@ -245,9 +246,9 @@ Why searches aren't hedged:
 **The read side's own limit.** A search has a plain timeout per turn instead. The hedge's machinery, 4 attempts over 60 s, its fatal escape, Continue to resume, is built for long write batches and would be too much for 1 read. Every search of a turn runs through `runBoundedRetrieval()` ([bounded-retrieval.js](../../src/features/vector-backend/bounded-retrieval.js)), in `runEventBaseReplyStep()` ([eventbase-reply.js](../../src/features/eventbase/eventbase-reply.js)). That's the step the generation interceptor `vectfox_rearrangeChat` in `src/index.js`, the manifest's `generate_interceptor`, runs beside LoreBase's pick. It bounds the EventBase search (`runEventBaseRetrieval`) and Summarizer Injection.
 
 - The reply goes without a search that misses its bound, and that search publishes nothing when it settles: `runBoundedRetrieval()` hands it a bounded run that ends when the bound passes, and both searches check it before they set their block or show a toast of what they found.
-- LoreBase isn't bounded by it. Its pick, and Jev's call on Fast and Cheap [Jev], each have their own 30-second limit (`CALL_TIMEOUT_MS` in [lorebase-reply-core.js](../../src/features/lorebase/lorebase-reply-core.js)), while its search on Fast and Cheap [Jev] has none. Its picks are held for SillyTavern's World Info scan once both halves are done (`prepareLoreBesideRetrieval` in [lorebase-reply.js](../../src/features/lorebase/lorebase-reply.js)).
+- LoreBase isn't bounded by it. Its pick, and Jev's call on Fast and Cheap [Jev], each have their own 30-second limit (`CALL_TIMEOUT_MS` in [lorebase-reply-core.js](../../src/features/lorebase/lorebase-reply-core.js)), while its search on Fast and Cheap [Jev] has none. Its picks are held for TauriTavern's World Info scan once both halves are done (`prepareLoreBesideRetrieval` in [lorebase-reply.js](../../src/features/lorebase/lorebase-reply.js)).
 - The bound is `retrieval_timeout_ms`, on the Core page under Retrieval, read through `resolveRetrievalTimeoutMs()` ([retrieval-budget.js](../../src/shared/retrieval-budget.js)). Its default, `RETRIEVAL_TIMEOUT_DEFAULT_MS = 15000` ([constants.js](../../src/shared/constants.js)), matches the hedge's 15 s, for 1 "too slow" number. EventBase adds more on top on Qdrant (`retrievalModeExtraBudgetMs`, through `resolveEventBaseRetrievalTimeoutMs()`): Agent Mode's planner timeout and search timeout, or with StoryArc mode on, 3 planner timeouts and 1 search timeout.
-- It's a SOFT timeout, a `Promise.race`. When it runs out, the turn goes on and the message is sent WITHOUT that memory: `runBoundedRetrieval` catches the timeout or the error, logs it, shows a toast, and gives the caller's fallback instead of throwing. The reply step passes none, and it emptied its blocks before the search, so the turn puts in nothing from that source. The `fetch` left behind keeps running until SillyTavern's server timeout ends it, as the read fetches carry no `AbortSignal`. So it's "stop waiting", not "cancel".
+- It's a SOFT timeout, a `Promise.race`. When it runs out, the turn goes on and the message is sent WITHOUT that memory: `runBoundedRetrieval` catches the timeout or the error, logs it, shows a toast, and gives the caller's fallback instead of throwing. The reply step passes none, and it emptied its blocks before the search, so the turn puts in nothing from that source. The `fetch` left behind keeps running until TauriTavern's server timeout ends it, as the read fetches carry no `AbortSignal`. So it's "stop waiting", not "cancel".
 - A stall isn't retried. 1 bounded try is the right trade, as a stalled search costs 1 turn and fixes itself on the next. A query embedding that FAILS, like a provider's 429 "The engine is currently overloaded", is different: it fails fast, so `getQueryVector` ([vector-api.js](../../src/features/vector-backend/vector-api.js)) tries it once more, then fails the search. That's the only retry on EventBase's read side, as the query is embedded once and every route and fallback reuses the vector. LoreBase's search embeds its texts the same way, with the same 1 retry (`searchCollectionsTogether`).
 
 Agent Mode's searches run inside the reply step's EventBase bound, and its planner's LLM call has a bound of its own, `AbortSignal.timeout(agentic_retrieval_timeout_ms)` ([agentic-retrieval.js](../../src/features/eventbase/agentic-retrieval.js)). That one IS a real cancel, as it's a fetch Agent Mode's own code makes.
@@ -274,14 +275,14 @@ Either way the provider's error reaches the retries, which wait. `RETRY_CONFIG` 
 | `_insertWithRetry`, the outer retry, in both modes | Retries anything but an `AbortError`, a hedge-fatal and a configuration error, 3 attempts 5 s and 10 s apart. A hedge-fatal escapes its 3 attempts, and a configuration error stops the run at once |
 | `retry` in `src/shared/retry.js`, the inner one | `shouldRetry` is false for a hedge-fatal and a configuration error. Otherwise it retries a `TimeoutError`, a rate limit and the words in `RETRY_CONFIG.shouldRetry`, up to 4 attempts, 5 s, 8 s and 8 s apart |
 | The hedge, `callWithHedge` | The first call at 0, copies at 15 s, 30 s and 45 s, and a failed attempt starts the next at once. A hard stop at 60 s. An `AbortError`, a configuration error and a rate limit end the race at once with that error. Attempts that all fail inside the first slot end it with the last one, not as hedge-fatal |
-| `insertVectorItems` on the backend, Similharity to SillyTavern to the provider to Qdrant | 1 call per hedge attempt |
+| `insertVectorItems` on the backend, Similharity to TauriTavern to the provider to Qdrant | 1 call per hedge attempt |
 
 </details>
 
 <details>
 <summary>The Standard backend, which can't take many calls at once</summary>
 
-The Standard backend, SillyTavern's Vectra through the plugin, can't take many HTTP calls at once: the plugin's answers break under load. 12 parallel POSTs with the hedge gave 2.1 MB 500s of cut-off JSON from the plugin (`[similharity] chunks/insert error: SyntaxError: Unexpected non-whitespace character after JSON at position 2140978`), and a broken Vectra index on disk, most likely from HTTP/2 mixing the answers.
+The Standard backend, TauriTavern's Vectra through the plugin, can't take many HTTP calls at once: the plugin's answers break under load. 12 parallel POSTs with the hedge gave 2.1 MB 500s of cut-off JSON from the plugin (`[similharity] chunks/insert error: SyntaxError: Unexpected non-whitespace character after JSON at position 2140978`), and a broken Vectra index on disk, most likely from HTTP/2 mixing the answers.
 
 So [standard.js](../../src/features/vector-backend/standard.js) queues its writes: each `insertVectorItems` call is 1 POST, and it waits for the one in flight for its collection, through a chain of promises (`_vectraWriteQueues: Map<collectionId, Promise>`). That covers a run's batches, a hedge copy 15 s after the first call, which would race it otherwise, and callers writing at once. The queue is keyed by `collectionId`, so different collections still run in parallel, and `insertVectorItems`'s callers never see it. So a Standard user can keep every one of these settings at its default without hitting the plugin's bug.
 
@@ -374,7 +375,7 @@ All in `src/index.js`'s defaults:
 ```js
 agentic_retrieval_enabled                false       // the switch
 agent_provider                           ''          // '' is Same as EventBase model: chat_provider and chat_vllm_url, or its profile
-agent_connection_profile_id              ''          // the SillyTavern connection profile, read only while agent_provider is 'connection_profile'
+agent_connection_profile_id              ''          // the TauriTavern connection profile, read only while agent_provider is 'connection_profile'
 agent_model                              ''          // '' is chat_model, whichever provider runs the planner
 agent_vllm_url                           ''          // read only while agent_provider is 'vllm' ('' is chat_vllm_url)
 agentic_retrieval_chat_depth             3           // past chat turns sent to the planner (slider 1 to 10)
@@ -384,7 +385,7 @@ agentic_retrieval_query_timeout_ms       10000       // each search, a straggler
 agentic_retrieval_max_tokens             2000        // the planner's output token cap
 ```
 
-- **Keys are SillyTavern's own secrets.** Manual OpenRouter and vLLM send the active key of `SECRET_KEYS.OPENROUTER`, or of `CUSTOM` or `VLLM` for vLLM, and a connection profile sends the key it names, which SillyTavern adds on its server ([connection-profiles.js](../../src/sillytavern/connection-profiles.js)). VectFox has no key settings.
+- **Keys are TauriTavern's own secrets.** Manual OpenRouter and vLLM send the active key of `SECRET_KEYS.OPENROUTER`, or of `CUSTOM` or `VLLM` for vLLM, and a connection profile sends the key it names, which TauriTavern adds on its server ([connection-profiles.js](../../src/sillytavern/connection-profiles.js)). VectTauri has no key settings.
 - Both timeouts run inside the EventBase search's bound and are added to it.
 - **Inheritance is 1 rule,** `resolveInheritedConnection` in [inherited-connection.js](../../src/features/llm-provider/inherited-connection.js), and Agent Mode is the one model that inherits. Same as EventBase model takes the EventBase model's provider and Base URL, or its profile. A blank model takes its model on any provider. The page's own Base URL counts only while the page picks vLLM itself. While the EventBase model runs on a profile, its hidden Model and Base URL are never read, so a blank box fails with a reason. `_resolveAgenticLLMConfig(settings)` is its 1 caller for the planner.
 - Each LLM model's Profile dropdown, Jev's included, opens on **Disabled**, which can be picked and stores an empty profile ID: the state with no profile chosen, which each model's check already refuses (`profileSelectOptions` with `pickableEmptyText` in [connection-rows-core.js](../../src/features/settings-panel/connection-rows-core.js)). Embedding's opens on **Choose a profile**, which can't be picked.
@@ -394,7 +395,7 @@ agentic_retrieval_max_tokens             2000        // the planner's output tok
 <details>
 <summary>The log, the failures and the debug fields</summary>
 
-Its lines go through `log.domain('agent', level, ...)` with the `[VectFox-Agentic]` prefix, so they're easy to grep and apart from `[EventBase]` and `[Qdrant]`. Steps 1, 2, 4, 10 and 11 log at `lifecycle`, the rest at `verbose`, and step 3's snippets and step 9's lines per search at `trace`. Each round logs, in order:
+Its lines go through `log.domain('agent', level, ...)` with the `[VectTauri-Agentic]` prefix, so they're easy to grep and apart from `[EventBase]` and `[Qdrant]`. Steps 1, 2, 4, 10 and 11 log at `lifecycle`, the rest at `verbose`, and step 3's snippets and step 9's lines per search at `trace`. Each round logs, in order:
 
 1. `mode=ON  trigger=user_message_len=<N>`, with 2 spaces after `ON`
 2. `Chat turns read: <depth>`
@@ -415,7 +416,7 @@ Every failure falls back to the normal search:
 | Failure | What happens |
 | --- | --- |
 | `agentic_retrieval_enabled = false` | No planner, the same as the plain search |
-| `vector_backend !== 'qdrant'` | No planner and no log line. A sticky warning titled `VectFox — Agent Mode not running` says it needs Qdrant, once a page load (`notifySetupIncomplete`), and the plain search runs |
+| `vector_backend !== 'qdrant'` | No planner and no log line. A sticky warning titled `VectTauri — Agent Mode not running` says it needs Qdrant, once a page load (`notifySetupIncomplete`), and the plain search runs |
 | No model, OpenRouter key or vLLM URL (a vLLM key is optional), an unknown provider, or a profile it can't use | Skipped, warning `mode=SKIPPED reason=<the problem>`: `missing_model`, `missing_openrouter_api_key`, `missing_vllm_url`, `unknown_provider_<name>`, or the profile's problem in a sentence. The same sticky warning says what to fix |
 | The planner's LLM call throws, times out or answers bad JSON | A warning, and the normal search alone |
 | The planner gives 0 valid searches, after `_validateAndTrimQueries` | Logged, and the normal search alone |
@@ -444,17 +445,17 @@ When it runs, the `debug` object it gives back gains these, for benchmarks and d
 
 ## The Similharity plugin
 
-Similharity is VectFox's server plugin. On Qdrant it's required, as every insert, search and listing goes through it. On Standard it's an upgrade: Standard has to work fully without it, and with it gets the keywords, importance and real scores the plugin stores and gives back.
+Similharity is VectTauri's transport, built into the WebView: nothing is installed on the server. VectTauri answers every `/api/plugins/similharity/*` request inside the page (`builtin-transport.js` intercepts `fetch`, and `builtin-similharity.js` answers), so on Qdrant every insert, search and listing goes through it, and on Standard it adds the keywords, importance and real scores it stores and gives back.
 
 <details>
 <summary>The version check</summary>
 
-VectFox warns when the installed plugin is older than it needs. The code is `checkSimilharityVersion()` in `src/app/network-startup.js`, which the network start-up runs:
+VectTauri checks the transport's version at start-up. The code is `checkSimilharityVersion()` in `src/app/network-startup.js`, which the network start-up runs:
 
-- The floor is `similharity_minimum_version` in VectFox's `manifest.json`, its 1 place. It's a floor, not an exact match (`isSimilharityVersionBehind` in `src/shared/similharity-plugin.js`), so a newer plugin passes. Raise it only when VectFox needs a newer plugin feature.
-- The installed version comes from the `/health` probe `checkPluginAvailable()` already made (`similharityStanding()`), so every plugin build reports one, at no extra request.
-- Below the floor, or with no version, it logs a `log.warn(...)` and shows a `toastr.warning` telling the user to restart SillyTavern so it updates the plugin, or to install it again with git when it came from a ZIP. It's a soft warning, and start-up carries on. Embedding on a llama.cpp, KoboldCPP or Custom profile is the exception: below the floor it stops before any request, see the rule below.
-- No plugin installed says nothing, since that's a supported setup, except for embedding on those 3 kinds of profile.
+- The floor is `similharity_minimum_version` in VectTauri's `manifest.json`, its 1 place. It's a floor, not an exact match (`isSimilharityVersionBehind` in `src/shared/similharity-plugin.js`), so a newer version passes. Raise it only when VectTauri needs a newer transport feature.
+- The version comes from the `/health` probe `checkPluginAvailable()` already made (`similharityStanding()`): the built-in transport answers it with `BUILTIN_PLUGIN_VERSION`, its contract level, at no extra request.
+- Below the floor, or with no version, it logs a `log.warn(...)` and shows a `toastr.warning`. It's a soft warning, and start-up carries on. Embedding on a llama.cpp, KoboldCPP or Custom profile is the exception: below the floor it stops before any request, see the rule below. The transport ships with VectTauri, so its version and the floor move together, and the warning only shows if they ever drift.
+- There's no "no plugin" state in TauriTavern: the built-in transport always answers `/health`, so the check always has a version.
 
 To find it, grep `similharity_minimum_version`.
 
@@ -463,53 +464,55 @@ To find it, grep `similharity_minimum_version`.
 <details>
 <summary>Built for 1 user on 1 machine</summary>
 
-VectFox with Similharity is built for 1 person's SillyTavern, on their own machine or private LAN. It's NOT built for the open internet, for several users who don't trust each other sharing 1 SillyTavern, or for hostile input. That's on purpose.
+VectTauri with Similharity is built for 1 person's TauriTavern, on their own machine or private LAN. It's NOT built for the open internet, for several users who don't trust each other sharing 1 TauriTavern, or for hostile input. That's on purpose.
 
-1 thing a reviewer might flag, and how I think about it: there's no SSRF guard on the plugin's embedding routes. Routes like `getVectorsForSource` take the URLs the user set (`apiUrl`, `ollama_url`, `vllm_url`) and fetch them on the server, with no list of allowed hosts. Those URLs are meant to be `127.0.0.1` or LAN addresses, for a self-hosted embedding server. A list of allowed hosts would either break that, or only look like security at the plugin, as anyone on the same LAN who can reach Qdrant's port already has the same read and write access whatever the plugin does.
+1 thing a reviewer might flag, and how I think about it: there's no allow-list on the transport's embedding routes. The routes take the URLs the user set (`apiUrl`, `ollama_url`, `vllm_url`) and fetch them, with no list of allowed hosts. Those URLs are meant to be `127.0.0.1` or LAN addresses, for a self-hosted embedding server. A list of allowed hosts would either break that, or only look like security at the transport, as anyone on the same LAN who can reach Qdrant's port already has the same read and write access whatever the transport does.
 
-The bigger picture is that this whole project is for personal use, not for many users. Even Qdrant's open-source build ships without users and passwords by default, and doing several users properly takes role-based access control, which is way overkill for someone who just wants a SillyTavern memory on their PC or closed LAN. Requiring it would defeat the whole "runs out of the box for personal use" point. A setup that can't trust everyone on its network needs that access control AND a list of allowed hosts in the plugin, neither alone is enough, and I'm aiming at the simpler case on purpose.
+The bigger picture is that this whole project is for personal use, not for many users. Even Qdrant's open-source build ships without users and passwords by default, and doing several users properly takes role-based access control, which is way overkill for someone who just wants a TauriTavern memory on their PC or closed LAN. Requiring it would defeat the whole "runs out of the box for personal use" point. A setup that can't trust everyone on its network needs that access control AND a list of allowed hosts, neither alone is enough, and I'm aiming at the simpler case on purpose.
 
-If you do run SillyTavern for several people, know VectFox's limits. SillyTavern itself keeps each user's data apart with `enableUserAccounts = true` (a folder per user, `vectors/` included, passwords, SSO). But Qdrant has no users by default, so a shared Qdrant has no idea who owns which collection, and 2 SillyTavern users on 1 Qdrant can read and write each other's VectFox collections. Give each user their own Qdrant, or a container each, if that matters to you.
+If you do run TauriTavern for several people, know VectTauri's limits. TauriTavern itself keeps each user's data apart with `enableUserAccounts = true` (a folder per user, `vectors/` included, passwords, SSO). But Qdrant has no users by default, so a shared Qdrant has no idea who owns which collection, and 2 TauriTavern users on 1 Qdrant can read and write each other's VectTauri collections. Give each user their own Qdrant, or a container each, if that matters to you.
 
 The full reasoning is in `InternalProject/Vectfox/plans/executed/review-fix.md` §H-4, and the plugin's header (`index.js` in Similharity) says the same.
 
 </details>
 
 <details>
-<summary>When the plugin is needed</summary>
+<summary>When the transport is used</summary>
 
-| Backend | The plugin |
+| Backend | The transport |
 | --- | --- |
-| Qdrant | Required. Every insert, search, chunk listing and management goes through it |
-| Standard (Vectra), embedding on Transformers, Ollama (by hand or on a profile), OpenRouter or vLLM | Optional, an upgrade only. Standard has to work fully without it |
-| Standard (Vectra), embedding on a llama.cpp, KoboldCPP or Custom profile | Required, at the floor or later. SillyTavern's own `/api/vector/*` routes take no key ID and would send the slot's active key, so insert, search and the search over several collections stop before any request without the plugin (`refuseSillyTavernEmbeddingRoute`), and below the floor (`resolveProviderApiUrl`) |
+| Qdrant | Built in, and everything goes through it: every insert, search, chunk listing and management |
+| Standard (Vectra), embedding on Transformers, Ollama (by hand or on a profile), OpenRouter or vLLM | Built in, and it adds the keywords, importance and real scores it stores and gives back |
+| Standard (Vectra), embedding on a llama.cpp, KoboldCPP or Custom profile | Built in, and the only route: TauriTavern's own `/api/vector/*` routes take no key ID and would send the slot's active key, so insert, search and the search over several collections go through the transport's `/chunks/*` routes (`refuseSillyTavernEmbeddingRoute` guards the host route) |
 
-What it adds on Standard, when it's installed:
+Nothing is installed on the server for any of them: the transport ships with VectTauri.
 
-| | Without the plugin | With it |
+What it adds on Standard:
+
+| | TauriTavern's own `/api/vector/*` routes | The built-in transport |
 | --- | --- | --- |
-| Insert | SillyTavern's `/api/vector/insert` | The plugin's `/chunks/insert`, which adds keywords and importance |
-| Search | SillyTavern's `/api/vector/query` | The plugin's `/chunks/query`, which gives the metadata with the results |
-| Chunk listing (View Chunks) | Not possible | The plugin's `/chunks/list`, with the whole text and metadata |
-| Chunk editing, text and metadata | Not possible | The plugin's `/chunks/{hash}/text` and `/metadata` |
-| Stats | The count of hashes only | The plugin's `/chunks/stats`, with more |
-| Finding collections | The registry only | The plugin's `/collections`, which scans the folders |
+| Insert | `/api/vector/insert`, which imports use | `/chunks/insert`, which adds keywords and importance |
+| Search | `/api/vector/query` | `/chunks/query`, which gives the metadata with the results |
+| Chunk listing (View Chunks) | Not possible | `/chunks/list`, with the whole text and metadata |
+| Chunk editing, text and metadata | Not possible | `/chunks/{hash}/text` and `/metadata` |
+| Stats | The count of hashes only | `/chunks/stats`, with more |
+| Finding collections | The registry only | `/collections`, which scans the folders |
 
-The search over several collections uses SillyTavern's `/api/vector/query-multi` with or without the plugin. On a llama.cpp, KoboldCPP or Custom profile the "without" column doesn't apply: those refuse there, and the search over several collections embeds the text once and searches each collection through the plugin's `/chunks/query`.
+The search over several collections uses TauriTavern's `/api/vector/query-multi` where the host route can carry the provider. On a llama.cpp, KoboldCPP or Custom profile it embeds the text once and searches each collection through the transport's `/chunks/query`, as the host route there would send the slot's active key.
 
 The rules for new code:
 
-- **The Standard backend** (`src/features/vector-backend/standard.js`): every plugin call MUST check `this.pluginAvailable`, and every such call MUST have a fallback to SillyTavern's own API, except on a llama.cpp, KoboldCPP or Custom profile, where the fallback is `refuseSillyTavernEmbeddingRoute`, never SillyTavern's own route. No plugin call without the check.
-- **The UI and other modules**, outside `src/features/vector-backend/`: check `browserState.pluginAvailable` in the UI, or make a health check, before calling the plugin, and show a plain message when it's not there, never an unhandled error.
-- **Import and export** (`src/features/collections/collection-export.js`): `insertChunksWithVectors` uses SillyTavern's `/api/vector/insert` on the Standard backend, never the plugin, installed or not, so a Standard import works without the plugin. A llama.cpp, KoboldCPP or Custom profile is refused first (`refuseSillyTavernEmbeddingRoute`), with the advice to import into Qdrant.
+- **The Standard backend** (`src/features/vector-backend/standard.js`): every transport call MUST check `this.pluginAvailable`, and every such call MUST have a fallback to TauriTavern's own API, except on a llama.cpp, KoboldCPP or Custom profile, where the fallback is `refuseSillyTavernEmbeddingRoute`, never TauriTavern's own route. No transport call without the check. In TauriTavern the built-in transport answers the probe, so the check passes; the fallback is what a page without it gets.
+- **The UI and other modules**, outside `src/features/vector-backend/`: check `browserState.pluginAvailable` in the UI, or make a health check, before calling the transport, and show a plain message when it's not there, never an unhandled error.
+- **Import and export** (`src/features/collections/collection-export.js`): `insertChunksWithVectors` uses TauriTavern's `/api/vector/insert` on the Standard backend, never the transport's `/chunks/insert`, so a Standard import needs nothing but the host. A llama.cpp, KoboldCPP or Custom profile is refused first (`refuseSillyTavernEmbeddingRoute`), with the advice to import into Qdrant.
 
-Why imports skip the plugin: routing them through it would make an import depend on it, and users without the plugin couldn't import a collection. SillyTavern's own route takes vectors already made, through its `embeddings` map, so an import needs no plugin. Live inserts and searches do go through the plugin when it's installed, for the keywords and importance it stores and gives back.
+Why imports skip the transport: routing them through it would make an import depend on it. TauriTavern's own route takes vectors already made, through its `embeddings` map, so an import needs no transport at all. Live inserts and searches do go through the built-in transport, for the keywords and importance it stores and gives back.
 
 </details>
 
 ## The e2e tests in 3 setups
 
-`tests/Eventbase-test.spec.js` runs against a live SillyTavern, and VectFox runs in 3 setups: no plugin, the plugin without Qdrant, and the plugin with Qdrant. Each setup can run some tests and not others.
+`tests/Eventbase-test.spec.js` runs against a live TauriTavern, and VectTauri runs in 3 setups: no plugin, the plugin without Qdrant, and the plugin with Qdrant. Each setup can run some tests and not others.
 
 A test that can't run in your setup skips softly instead of failing. That matters because the suite runs in serial mode, where 1 hard failure stops every test after it. Without the soft skip, a user with no plugin would stop at the first Qdrant test, TEST 002, and never reach the Standard tests that do work for them. So in every setup, `npm run test:e2e` runs clean.
 
@@ -518,13 +521,13 @@ A test that can't run in your setup skips softly instead of failing. That matter
 
 | # | Setup | The plugin's probe | Qdrant settings | Backend | Who runs it |
 | --- | --- | --- | --- | --- | --- |
-| 1 | No plugin | `/api/plugins/similharity/health` gives no JSON | | Standard, SillyTavern's own API only | A fresh SillyTavern, the least that works |
+| 1 | No plugin | `/api/plugins/similharity/health` gives no JSON | | Standard, TauriTavern's own API only | A fresh TauriTavern, the least that works |
 | 2 | Plugin, no Qdrant | `/health` gives `{status: 'ok'}` | `qdrant_url` and `qdrant_host` empty | Standard, with the plugin | Someone with the plugin for its metadata and scores, without Qdrant |
 | 3 | Plugin and Qdrant | `/health` gives `{status: 'ok'}` | `qdrant_url` or `qdrant_host` set, and Qdrant reachable | Qdrant, the whole A3 path | The full setup, with everything |
 
 | Test | What it checks | Setup 1 | Setup 2 | Setup 3 |
 | --- | --- | --- | --- | --- |
-| 000 | Every VectFox file loads from the deployed copy | Runs | Runs | Runs |
+| 000 | Every VectTauri file loads from the deployed copy | Runs | Runs | Runs |
 | 002 | Qdrant EventBase | Skips, no plugin | Skips, no Qdrant | Runs |
 | 003 | Qdrant end to end: a locked EventBase collection gives results | Skips, no plugin | Skips, no Qdrant | Runs |
 | 004 | The Database Browser on Qdrant, an EventBase collection | Skips, no plugin | Skips, no Qdrant | Runs |
@@ -543,7 +546,7 @@ A test that can't run in your setup skips softly instead of failing. That matter
 | 024 | EventBase's LLM read, a real provider round trip, skipping softly without a chat model | Runs | Runs | Runs |
 | In all | | 11 pass, 6 skip | 12 pass, 5 skip | 17 pass, 0 skip |
 
-"The plugin helps" means the test runs the same either way, but the plugin upgrades the path underneath: a real `vectorScore` and metadata, instead of SillyTavern's own route ([Standard, with and without Similharity](hybrid-backend-comparison.md#standard-with-and-without-similharity)).
+"The plugin helps" means the test runs the same either way, but the plugin upgrades the path underneath: a real `vectorScore` and metadata, instead of TauriTavern's own route ([Standard, with and without Similharity](hybrid-backend-comparison.md#standard-with-and-without-similharity)).
 
 </details>
 
@@ -558,19 +561,19 @@ A test that can't run in your setup skips softly instead of failing. That matter
 
 What the ones with no helper check:
 
-- **000**: every VectFox file loads from the deployed copy.
-- **006 and 007**: real backend round trips, Standard's embedding and a search through a chat lock, on SillyTavern's own path too, so they aren't "skip without the plugin".
+- **000**: every VectTauri file loads from the deployed copy.
+- **006 and 007**: real backend round trips, Standard's embedding and a search through a chat lock, on TauriTavern's own path too, so they aren't "skip without the plugin".
 - **009**: forces `pluginAvailable = false` on the shared backend, whatever is installed, to run the path without the plugin even on a machine that has everything.
 - **014 to 016**: pure functions of auto-sync, the window record, the start marker and `stampAutoSyncMarker`. See [Auto-sync](auto-sync.md#the-3-layers-together).
 - **017**: a Standard round trip. A paused collection's event stays out of EventBase's memory though it's locked, and Resume keeps the lock.
 - **019**: a contract in memory. The refresh leaves the locks, auto-sync and the pause as they were. See [Manual and automatic paths](auto-sync.md#manual-and-automatic-paths).
 - **023**: the wait for the latest turn.
 - **024**: a real LLM round trip, which logs `[SKIP]` when no model is set.
-- 014 to 016 and 019 need no plugin and no backend, as they work on `extension_settings.vectfox` and the registry directly.
+- 014 to 016 and 019 need no transport and no backend, as they work on `extension_settings.vectfox` and the registry directly.
 
 **A Qdrant that's set but down** is a soft skip with a WARNING in its reason, NOT a failure:
 
-- A common setup-2 user installed Qdrant once, took it down, and kept VectFox's settings. They're a Standard user now.
+- A common setup-2 user installed Qdrant once, took it down, and kept VectTauri's settings. They're a Standard user now.
 - Failing the Qdrant tests on them would confuse them, as nothing is wrong with their setup. They just don't use Qdrant.
 - In serial mode, 1 failure stops the rest, the exact thing we don't want for a user whose TEST 006 to 009 would all pass.
 
@@ -605,6 +608,6 @@ chatFile: SillyTavern.getContext().chatId,
 })()
 ```
 
-Basically, VectFox reads a chat into events once, searches them before every reply, and every safety net on this page is there so a slow provider or a missing plugin costs a turn, never the run.
+Basically, VectTauri reads a chat into events once, searches them before every reply, and every safety net on this page is there so a slow provider costs a turn, never the run.
 
 [Collections, locks and routing](collection_helper.md) · [Auto-sync](auto-sync.md) · [Hybrid search](hybrid-backend-comparison.md) · [Back to the README](../../README.md)

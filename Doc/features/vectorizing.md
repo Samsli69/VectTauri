@@ -1,6 +1,6 @@
 # Vectorizing a chat
 
-Vectorizing is how a chat gets into EventBase. VectFox reads the chat in windows of a few messages, the EventBase model writes the events of each window, and the embedding model turns them into vectors for the database.
+Vectorizing is how a chat gets into EventBase. VectTauri reads the chat in windows of a few messages, the EventBase model writes the events of each window, and the embedding model turns them into vectors for the database.
 
 ## What's on this page
 
@@ -17,10 +17,10 @@ Vectorizing is how a chat gets into EventBase. VectFox reads the chat in windows
 
 Open the chat, go to the **Action** page, and press **Vectorize content**. Keep **This chat** as the **Source**, or pick **A chat file** to vectorize an exported chat, and press **Vectorize**.
 
-If the chat was vectorized before, VectFox asks what to do first:
+If the chat was vectorized before, VectTauri asks what to do first:
 
 - **Catch up** reads only the messages it hasn't read yet.
-- **Start over** deletes the collection's events, with their StoryArc links, and reads the chat again from the start. You pay for every window again.
+- **Start over** deletes the collection's events, with their StoryArc links, and reads the chat again from the start. You pay for every window again. Names you hid on StoryArc's Entity tab come back, as they were hidden from the events it deleted. Your merges stay.
 - **New collection** keeps those events, and reads the chat into a new collection instead.
 
 A progress panel shows each window as it's read. Hide it, and **Show progress** on the **Action** page brings it back. **Stop** keeps what's done, and **Resume** adds only what isn't read yet.
@@ -69,7 +69,7 @@ Auto-sync waits for the latest turn to settle before it reads it. So a swipe or 
 
 In Vectorize Content, set **Start from message** and **End at message**, turn on **Read windows already read again**, and press **Vectorize**. Each end snaps to the whole window that holds it.
 
-Before anything runs, a question shows what it's about to do: the messages it reads, the windows, which are 1 EventBase call each, the events those windows hold now, and both models. It opens on **Cancel**. It shows a price only where VectFox can read the model's price, which is a model on OpenRouter picked by hand. On a connection profile it shows no price, since you can run any model there.
+Before anything runs, a question shows what it's about to do: the messages it reads, the windows, which are 1 EventBase call each, the events those windows hold now, and both models. It opens on **Cancel**. It shows a price only where VectTauri can read the model's price, which is a model on OpenRouter picked by hand. On a connection profile it shows no price, since you can run any model there.
 
 Each window's events are replaced by what the new read finds, and a window that now finds nothing loses its old events. A window whose read fails keeps its events. With StoryArc on, its links follow on the same progress panel: the new events get linked, and every event whose links pointed into that stretch is decided again. Stop, or an error, keeps what's done, and the StoryArc page's **Regenerate links** picks up any event left.
 
@@ -77,9 +77,9 @@ Each window's events are replaced by what the new read finds, and a window that 
 
 ## Built to finish
 
-Long stories on bad connections are where a simple vectorizer dies. One stuck embedding call, one flaky timeout, and a 2,000-message run is wrecked halfway. So VectFox has 3 safety nets, and each one catches a different kind of trouble.
+Long stories on bad connections are where a simple vectorizer dies. One stuck embedding call, one flaky timeout, and a 2,000-message run is wrecked halfway. So VectTauri has 3 safety nets, and each one catches a different kind of trouble.
 
-- **It remembers every window it read.** Each event carries the messages it came from, and VectFox keeps a record of the windows it read. So a run that stops, for whatever reason, picks up exactly where it stopped, even after you close the browser.
+- **It remembers every window it read.** Each event carries the messages it came from, and VectTauri keeps a record of the windows it read. So a run that stops, for whatever reason, picks up exactly where it stopped, even after you close the browser.
 - **Hedge slow calls.** A call that goes silent for 15 seconds is sent again on a fresh connection, and the first answer wins. A single stuck worker doesn't freeze the whole run anymore. It's on by default, for OpenRouter, vLLM and a Custom profile. It's skipped for Transformers, Ollama, llama.cpp and KoboldCpp, where a second connection lands on the same server anyway.
 - **Reading and storing at once.** While 1 batch of events is being stored, the next one is already being read, so the run never waits on 1 slow step. **Wait for each batch**, on the **ChatHistory** page, turns that off, if your backend needs it.
 
@@ -100,7 +100,7 @@ A collection reads in a reply only when every one of these is true:
 
 So the switch that turns a collection on is **Active for this chat**, in its settings in the **Database Browser**. A collection made from a chat file is locked to no chat at first. Switch it on in each chat that should read it.
 
-The **Database Browser**, on the **Action** page, lists every collection, with what it holds, where it's stored and when it's used. From there you can pause, rename, lock, export, import and delete a collection, look at its events, and export or import its StoryArc links. **Size Inspector** finds entries big enough to bloat the prompt.
+The **Database Browser**, on the **Action** page, lists every collection, with what it holds, where it's stored and when it's used. [Tools on the Action page](action-page-tools.md#database-browser) has everything else it does.
 
 Delete collections only in the Database Browser. The [FAQ](../getting-started/faq.md#how-do-i-delete-a-collection-safely) explains why.
 

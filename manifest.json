@@ -8,7 +8,7 @@
     "css": "vecttauri.css",
     "author": "Lunarcade Digital",
     "version": "2.0.0",
-    "similharity_minimum_version": "3.4.20",
+    "similharity_minimum_version": "4.0.0",
     "homePage": "https://github.com/KritBlade/VectFox",
     "homepage": "https://github.com/Samsli69/VectTauri",
     "description": "VectFox for TauriTavern: EventBase, StoryArc, Agent Mode, LoreBase and direct Qdrant",

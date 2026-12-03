@@ -1,6 +1,6 @@
 # Collections, locks and routing
 
-These are my notes on VectFox's collections, for whoever works on its code: how a collection is named and found, which backend a search goes to, how locks say where a collection is read, and which functions do all of that. How EventBase keeps track of what it has read is on [Auto-sync](auto-sync.md).
+These are my notes on VectTauri's collections, for whoever works on its code: how a collection is named and found, which backend a search goes to, how locks say where a collection is read, and which functions do all of that. How EventBase keeps track of what it has read is on [Auto-sync](auto-sync.md).
 
 Read this before you touch collection code. It says what the code does now, and git has every older version.
 
@@ -50,11 +50,11 @@ Everything about a collection is stored under its registry key: its locks, its p
 
 That's why every function that reads or writes a record takes the registry key, and none of them works out the registry key of a bare ID for you. A guess would only hide the caller that passed the wrong one. On an object from `findCollectionByKey` or `getCollectionListing`, pass `collection.registryKey || collection.id`.
 
-Locks and the pause follow the same rule: every function reads and writes the record of the key it's given, and a lock or a pause an older VectFox saved under the bare ID doesn't count. Opening the Database Browser deletes such a record anyway, as it belongs to no registered key (`cleanupOrphanedMeta`).
+Locks and the pause follow the same rule: every function reads and writes the record of the key it's given, and a lock or a pause an older VectTauri saved under the bare ID doesn't count. Opening the Database Browser deletes such a record anyway, as it belongs to no registered key (`cleanupOrphanedMeta`).
 
 ## Picking the backend
 
-A search, a delete or a listing has to go to the backend the collection lives on, which isn't always the one VectFox is set to. After a persona switch or an import across backends, a chat can read a Standard collection and a Qdrant one at the same time.
+A search, a delete or a listing has to go to the backend the collection lives on, which isn't always the one VectTauri is set to. After a persona switch or an import across backends, a chat can read a Standard collection and a Qdrant one at the same time.
 
 So never route by the default backend. `resolveBackendForCollection` reads the backend off the ID itself.
 
@@ -132,8 +132,8 @@ removeCollectionCharacterLock(key, String(characterId));
 - **Whose it is.** The lock functions don't check it. It's checked where collections are listed, by `getCollectionListing`'s `isOwn` and the Database Browser's persona filter, so lock controls show only on the persona's own collections, and on every collection for the superadmin.
 - **The account's collections**, of any of its personas: `isCollectionOfAccount(settings, registryKey, accountHandlesOf(accountPersonaNames()))` in [collection-ownership-core.js](../../src/features/collections/collection-ownership-core.js), with the names from `src/sillytavern/user.js`. It's true when the ID names one of the account's persona handles as its maker (`isCollectionIdOfHandle` in `src/shared/collection-ids.js`), or when the record, under either key form, has a `creatorHandle` or a chat lock. Collection discovery registers other accounts' collections too, and a chat imported from another account keeps its chat UUID, so neither the registry nor the UUID says whose a collection is. EventBase's start-up clean-ups of its progress records read it.
 - **The reverse index.** The chat-lock writes keep `chat_lock_index` (read by `getChatLockedCollections(chatId)`) in step with `lockedToChatIds`. Deleting a record, by `deleteCollectionMeta` or the Database Browser's sweep of orphaned records (`cleanupOrphanedMeta`), takes its entries out.
-- **A chat's rename.** SillyTavern's `CHAT_RENAMED` moves every collection lock on the old chat ID to the name the server saved the file under (`followChatRenameOfCollections` and `moveCollectionChatLocks`, through `renamedChatIds` in `src/shared/renamed-chat.js`, which LoreBase's book locks follow too). It goes through `removeCollectionLock` and `setCollectionLock`, so the index moves with them. SillyTavern opens the renamed chat before it says the chat was renamed, so the pages that show locks were drawn on the old name. Once the collection locks moved, `vectfox:collections-updated` draws the AutoSync page again, and once a book's locks moved, `onLoreBookChatLocksMoved` draws the WorldInfo page's book rows again.
-- **Clean up locks**, in the Action page's Stored data (`src/features/settings-panel/lock-cleanup.js`), removes the locks on chats and characters that no longer exist, the collections' (`cleanUpCollectionLocks`) and LoreBase's book locks (`cleanUpLoreBookLocks`), then builds `chat_lock_index` again from the records' chat locks. It asks first, counting each kind. It lists every character's chats through SillyTavern's `/api/characters/chats`, and every group's chats. A chat list it can't read whole leaves every chat lock alone. A collection's character lock is the character's place in SillyTavern's list (D9 of the multi-collection plan), so only a place past the end of the list counts as gone.
+- **A chat's rename.** TauriTavern's `CHAT_RENAMED` moves every collection lock on the old chat ID to the name the server saved the file under (`followChatRenameOfCollections` and `moveCollectionChatLocks`, through `renamedChatIds` in `src/shared/renamed-chat.js`, which LoreBase's book locks follow too). It goes through `removeCollectionLock` and `setCollectionLock`, so the index moves with them. TauriTavern opens the renamed chat before it says the chat was renamed, so the pages that show locks were drawn on the old name. Once the collection locks moved, `vectfox:collections-updated` draws the AutoSync page again, and once a book's locks moved, `onLoreBookChatLocksMoved` draws the WorldInfo page's book rows again.
+- **Clean up locks**, in the Action page's Stored data (`src/features/settings-panel/lock-cleanup.js`), removes the locks on chats and characters that no longer exist, the collections' (`cleanUpCollectionLocks`) and LoreBase's book locks (`cleanUpLoreBookLocks`), then builds `chat_lock_index` again from the records' chat locks. It asks first, counting each kind. It lists every character's chats through TauriTavern's `/api/characters/chats`, and every group's chats. A chat list it can't read whole leaves every chat lock alone. A collection's character lock is the character's place in TauriTavern's list (D9 of the multi-collection plan), so only a place past the end of the list counts as gone.
 
 </details>
 
@@ -151,7 +151,7 @@ Each of these looks fine in a review and breaks something without a sound.
 | Finding the registry key of a bare ID by scanning the registry | The caller passes the right form. There's no scan on purpose, as it would hide a caller passing the wrong one |
 | `isCollectionAutoSyncEnabled(collectionId)` with the bare ID: it says `false` while the UI shows the switch on, because the UI writes under the registry key and this reads another record | `isCollectionAutoSyncEnabled(registryKey)`, the form the UI and every write use |
 | `` `${getRegistryBackend(settings.vector_backend)}:${collectionId}` `` built at each call site, until one forgets and the bug above shows up | `buildRegistryKey(collectionId, settings)` |
-| `queryCollection(collection.collectionId, ...)` with the bare ID: `resolveBackendForCollection` then reads the backend off the ID's shape, and falls back to `settings.vector_backend` only when the shape names none. That works for VectFox's own IDs and sends any other ID to the default backend | `queryCollection(collection.registryKey, ...)`, whose prefix always names the backend |
+| `queryCollection(collection.collectionId, ...)` with the bare ID: `resolveBackendForCollection` then reads the backend off the ID's shape, and falls back to `settings.vector_backend` only when the shape names none. That works for VectTauri's own IDs and sends any other ID to the default backend | `queryCollection(collection.registryKey, ...)`, whose prefix always names the backend |
 | `liveCollectionIds: lockedLiveCollections.map(c => c.collectionId)` on the collections a reply reads (the one in use, or `sharedCollectionsLockedHere`'s). They carry both `.collectionId` and `.registryKey`, and `retrieveEvents` and `retrieveEventsForTurn` take the registry key | `liveCollectionIds: lockedLiveCollections.map(c => c.registryKey)` |
 | `parseRegistryKey(id).backend ?? 'qdrant'`, or `?? settings.vector_backend`, by hand: it misroutes a bare ID whose backend its shape shows | `resolveBackendForCollection(id)`: the prefix, then the shape, then `null` so the caller knows it failed |
 
@@ -159,7 +159,7 @@ Each of these looks fine in a review and breaks something without a sound.
 
 The play and pause button on each collection's row in the Database Browser stops that 1 collection from being read, whatever its locks say. It's a kill switch for 1 collection.
 
-Don't mix it up with VectFox's master switch. It's like unplugging 1 lamp against switching off the house's breaker. Same word, "enabled", but a different scope and a different place in the settings.
+Don't mix it up with VectTauri's master switch. It's like unplugging 1 lamp against switching off the house's breaker. Same word, "enabled", but a different scope and a different place in the settings.
 
 <details>
 <summary>Technical detail</summary>
@@ -167,7 +167,7 @@ Don't mix it up with VectFox's master switch. It's like unplugging 1 lamp agains
 - The pause is stored per collection, at `extension_settings.vectfox.collections[registryKey].enabled`, and read by `isCollectionEnabled(registryKey)` in `src/features/collections/collection-metadata.js`, with the registry key.
 - Writing it: `setCollectionEnabled(collection.registryKey || collection.id, false)` stores `{ enabled: false }` in that record.
 - With no record, it reads `true`.
-- The master switch is the top-level `extension_settings.vectfox.enabled`, read by `isVectFoxEnabled()` in [feature-gate.js](../../src/shared/feature-gate.js), and it stops all of VectFox's work: the memory it puts in, auto-sync, LoreBase's picks.
+- The master switch is the top-level `extension_settings.vectfox.enabled`, read by `isVectFoxEnabled()` in [feature-gate.js](../../src/shared/feature-gate.js), and it stops all of VectTauri's work: the memory it puts in, auto-sync, LoreBase's picks.
 - Every collection uses the registry key. EventBase collections are registered as `${registryBackend}:${collectionId}` in `eventbase-store.js`, and each card's `data-collection-key` is `collection.registryKey || collection.id`.
 
 </details>
@@ -197,7 +197,7 @@ StoryArc's recipes read only the collection in use (`storyArcCollectionKey`): it
 
 ## The embedding model
 
-There's no `settings.model`. The embedding model sits under a field named after the provider, like `embedding_openrouter_model` or `embedding_ollama_model`, or comes from the SillyTavern connection profile embedding runs on. So code that reads `settings.model` gets an empty string, and nothing throws.
+There's no `settings.model`. The embedding model sits under a field named after the provider, like `embedding_openrouter_model` or `embedding_ollama_model`, or comes from the TauriTavern connection profile embedding runs on. So code that reads `settings.model` gets an empty string, and nothing throws.
 
 That matters more than it sounds, because the model is part of where a collection's vectors live. Vectra keeps them in a folder per model, like a library that shelves its books by language. Store under 1 model name, search under another, and you're in the wrong section: the shelf is empty. That's the "Vectra finds nothing while Qdrant works" bug, as Qdrant doesn't split by model.
 
@@ -290,7 +290,7 @@ The rules:
 - Never write `'unknown'` to `meta.scope`. When the scope can't be told, leave the field out and let the resolver read it from the ID.
 - Don't write another scope helper of the "stored value, else parse the ID, else a default" kind. That's `getEffectiveScope`, and a private copy drifts from it.
 
-A record saved by an older VectFox may hold `scope: 'unknown'`. It keeps working, as `getCollectionMeta` reads it as `'chat'` or `'character'`, and no migration is needed. The stored string stays on disk until something writes a scope, as `setCollectionMeta` keeps every field it isn't given.
+A record saved by an older VectTauri may hold `scope: 'unknown'`. It keeps working, as `getCollectionMeta` reads it as `'chat'` or `'character'`, and no migration is needed. The stored string stays on disk until something writes a scope, as `setCollectionMeta` keeps every field it isn't given.
 
 **There's no global scope.** `COLLECTION_SCOPES` in `src/shared/collection-ids.js` holds `CHARACTER`, `CHAT` and `UNKNOWN`, the last for an ID that can't be parsed. `parseCollectionId` gives `'character'` for `vf_lorebook_*`, `'chat'` for `vf_eventbase_*` and `vf_archiveevent_*`, and `'unknown'` for anything else, which `getEffectiveScope` turns into `'character'`.
 
@@ -335,7 +335,7 @@ scope 'character' + off  >  removeCollectionCharacterLock(collectionKey, String(
 
 ### Compact collection
 
-A button on the row of each EventBase collection, a chat's or a chat file's, when the collection and VectFox both use Qdrant (`canCompactCollection` in `database-browser.js`), since that backend lists every event with its window. It removes what a collection shouldn't hold, after a question that counts it, with no LLM call.
+A button on the row of each EventBase collection, a chat's or a chat file's, when the collection and VectTauri both use Qdrant (`canCompactCollection` in `database-browser.js`), since that backend lists every event with its window. It removes what a collection shouldn't hold, after a question that counts it, with no LLM call.
 
 1. **What it removes.** Repeats: the events a window holds from reads before its newest one. Each window keeps its newest read that records `created_at`, and an earlier event goes by the rule of a window read again ([Auto-sync](auto-sync.md#when-a-window-is-read-again)): the same first and last message, a shared message, written before it. A window with no event carrying `created_at` stays as it is, since an `event_id`'s time can differ by a millisecond between the events of 1 read.
 2. **Links first.** `compactCollection` in `eventbase-compaction.js` moves the StoryArc links that pointed at a removed event to the first event of its window's newest read (`moveStoryLinks`), then removes the events. A stopped or failed move removes nothing, and pressing the button again finishes it. The removed events' own links go with them.

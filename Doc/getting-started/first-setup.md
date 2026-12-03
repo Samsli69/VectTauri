@@ -1,6 +1,6 @@
 # First setup
 
-This page takes you from a fresh install to a chat VectFox remembers. It's 4 steps, and after that you only turn on what you want.
+This page takes you from a fresh install to a chat VectTauri remembers. It's 4 steps, and after that you only turn on what you want. For a longer explanation of the 4 kinds of memory a story needs, and what keeps each one, read [Types of memory](types-of-memory.md).
 
 ## What's on this page
 
@@ -15,37 +15,37 @@ This page takes you from a fresh install to a chat VectFox remembers. It's 4 ste
 
 ## Connection profiles, first
 
-VectFox runs on SillyTavern's connection profiles. A profile is a connection you saved in SillyTavern: its API, its model, its URL and its key, all in one. VectFox only remembers which profile you picked, so your key stays in SillyTavern.
+VectTauri runs on TauriTavern's connection profiles. A profile is a connection you saved in TauriTavern: its API, its model, its URL and its key, all in one. VectTauri only remembers which profile you picked, so your key stays in TauriTavern.
 
 Think of a contact on your phone. You save the number once, and every app that needs it just picks the contact. Change the number in the contact, and every app gets the new one.
 
-A profile can be any OpenAI-compatible custom endpoint, OpenRouter, Ollama, KoboldCpp, llama.cpp, or anything else SillyTavern chats on.
+A profile can be any OpenAI-compatible custom endpoint, OpenRouter, Ollama, KoboldCpp, llama.cpp, or anything else TauriTavern chats on.
 
 ## 1. Make your 2 profiles
 
 You need 2: one for embedding, and one for the model that writes the events. Embedding needs an embedding model, so it can't share a profile with chat.
 
-Open **API Connections** in SillyTavern and set up the connection the same way you do for chat. Then press **Create a new connection profile**, under **Connection Profile**, and give it a name. Do it once for each.
+Open **API Connections** in TauriTavern and set up the connection the same way you do for chat. Then press **Create a new connection profile**, under **Connection Profile**, and give it a name. Do it once for each.
 
-**The embedding profile** has to be Ollama, llama.cpp or KoboldCPP (Text Completion), or Custom (Chat Completion). All of them but Ollama need the Similharity plugin.
+**The embedding profile** has to be Ollama, llama.cpp or KoboldCPP (Text Completion), or Custom (Chat Completion). All of them work as they are: the Similharity transport is built into VectTauri, so there's no plugin to install.
 
-I recommend `baai/bge-m3` or `qwen/qwen3-embedding-8b`, through OpenRouter. Make a Custom profile with the URL `https://openrouter.ai/api/v1/embeddings` and your OpenRouter key. With that URL, SillyTavern lists OpenRouter's embedding models, so you can pick one. It's extremely cheap and multilingual, great on CJK and Latin alike.
+I recommend `baai/bge-m3` or `qwen/qwen3-embedding-8b`, through OpenRouter. Make a Custom profile with the URL `https://openrouter.ai/api/v1/embeddings` and your OpenRouter key. With that URL, TauriTavern lists OpenRouter's embedding models, so you can pick one. It's extremely cheap and multilingual, great on CJK and Latin alike.
 
 The better the embedding model, the better your memory. This is the one model you do NOT want to go cheap on. Changing it after you vectorize breaks the search, so pick it once.
 
-**The EventBase model profile** can be any profile SillyTavern chats on. VectFox sends its own prompts, so the profile's preset isn't used.
+**The EventBase model profile** can be any profile TauriTavern chats on. VectTauri sends its own prompts, so the profile's preset isn't used.
 
-For cheap and fast events, I like `openai/gpt-4o-mini` or `google/gemini-3.1-flash-lite`. If you want better events and don't mind paying more, `x-ai/grok-4.3` is stronger. Model IDs change over time, so check the exact ID on OpenRouter before a long run. An old ID like `x-ai/grok-4.1-fast` can come back as a 404.
+I recommend `openai/gpt-6-luna`. It's cheap, fast and smart, so your events come out better for less. Model IDs change over time, so check the exact ID on OpenRouter before a long run. An old ID like `x-ai/grok-4.1-fast` can come back as a 404.
 
 ## 2. The Core page
 
-In SillyTavern's extensions panel, press **Open VectFox**, and go to the **Core** page.
+In TauriTavern's extensions panel, press **Open VectTauri**, and go to the **Core** page.
 
 ![The Core page](../../image/settings-panel.webp)
 
 1. **Vector backend.** Pick **Qdrant** or **Standard**. For Qdrant Cloud, turn on **Use Qdrant Cloud**, and paste your **Cluster URL** and **API key**. For Qdrant on your own computer, see [Qdrant on your own computer](qdrant-local.md#point-vectfox-at-it).
-2. **Embedding.** Set **Provider** to **SillyTavern profile**, pick your embedding profile in **Profile**, and press **Test connection**. **Transformers (local)** also works with no profile, inside SillyTavern itself, and so does plain **Ollama**.
-3. **EventBase model.** Set **Provider** to **SillyTavern profile**, pick your chat profile, and press **Test connection**. This model writes the events when you vectorize.
+2. **Embedding.** Set **Provider** to **SillyTavern profile**, pick the embedding profile you created in step 1 in **Profile**, and press **Test connection**. **Transformers (local)** also works with no profile, inside TauriTavern itself, and so does plain **Ollama**.
+3. **EventBase model.** Set **Provider** to **SillyTavern profile**, pick the chat profile you created in step 1 in **Profile**, and press **Test connection**. This model writes the events when you vectorize.
 4. **Keywords.** Pick your story's language in **CJK tokenizer**. Pick it before you vectorize, and stick with it, since a change means vectorizing the chat again. Whatever you pick, the events are written in the chat's own language. The tokenizer only changes how keywords are split. [Multi-language support](../features/multi-language.md) explains each choice.
 
 Most other settings work fine on their defaults. Feel free to tweak them later.
@@ -60,19 +60,21 @@ You HAVE to do this once, to build the chat's first database. A progress panel s
 
 ## 4. Keep it in sync
 
-On the **AutoSync** page, turn on **Auto-sync this chat**, and VectFox reads each new turn as you play. **Turns** sets how many turns go into each read.
+On the **AutoSync** page, turn on **Auto-sync this chat**, and VectTauri reads each new turn as you play. **Turns** sets how many turns go into each read. Turn on Summarizer and then turn on Ghosting. The default setting should serve you well.
 
-Or keep it off, and press **Sync chat** on the **Action** page whenever you want to catch up by hand.
+![Summarizer Injection and Ghosting on the AutoSync page](../../image/recent-memory.webp)
+
+If you want to keep it off, press **Sync chat** on the **Action** page whenever you want to catch up by hand. However, I highly recommend you keep auto-sync, Summarizer and Ghosting on.
 
 ## Then turn on what you want
 
 Each of these is optional, and each one has its own page:
 
-- **StoryArc**, on the **StoryArc** page: turn on **Enable StoryArc mode**, pick a link model, and press **Regenerate links** once for a chat you already have. [StoryArc](../features/story-arc.md).
-- **LoreBase**, on the **WorldInfo** page: set up the **LoreBase model** card, press **Choose entries**, and turn on **Use LoreBase**. [LoreBase](../features/lorebase.md).
-- **Entity-Lore**, on the **WorldInfo** page's **Entity-Lore** tab, once StoryArc and LoreBase both run. [Entity-Lore](../features/entity-lore.md).
-- **Summarizer Injection** and **Ghosting**, on the **AutoSync** page. [Recent memory and ghosting](../features/recent-memory.md).
-- **Agent Mode**, on the **AgentMode** page, once everything else works. Leave its **Provider** on **Same as EventBase model**, and the planner runs on the same cheap, fast model as your events. [The search](../features/search.md#agent-mode).
+- **StoryArc**, on the **StoryArc** page: turn on **Enable StoryArc mode**, pick a link model, and press **Regenerate links** once for a chat you already have. [StoryArc](../features/story-arc.md). (It hands you back a complete event chain on memory recall)
+- **LoreBase**, on the **WorldInfo** page: set up the **LoreBase model** card, press **Choose entries**, and turn on **Use LoreBase**. [LoreBase](../features/lorebase.md). (It injects your lorebook entries based on the current story state)
+- **Entity-Lore**, on the **WorldInfo** page's **Entity-Lore** tab, once StoryArc and LoreBase both run. [Entity-Lore](../features/entity-lore.md). (It automatically writes a lorebook entry for each new NPC)
+- **Summarizer Injection** and **Ghosting**, on the **AutoSync** page. [Recent memory and ghosting](../features/recent-memory.md). (Unless you have a reason, always enable this)
+- **Agent Mode**, on the **AgentMode** page, once everything else works. Leave its **Provider** on **Same as EventBase model**, and the planner runs on the same cheap, fast model as your events. [The search](../features/search.md#agent-mode). (If you have StoryArc turned on, you don't need to enable this one; StoryArc is a step up)
 
 ## NanoGPT
 
@@ -81,9 +83,9 @@ NanoGPT needs a different URL for embedding and for chat, so you make 2 Custom p
 | Profile | URL | Model |
 | --- | --- | --- |
 | Embedding | `https://nano-gpt.com/api/v1/embeddings`, the full path, since the base URL alone fails | `Qwen/Qwen3-Embedding-8B` |
-| EventBase model | `https://nano-gpt.com/api/v1`, the base, since SillyTavern adds `/chat/completions` itself | `nvidia/nemotron-3-ultra-550b-a55b`, or any chat model you like |
+| EventBase model | `https://nano-gpt.com/api/v1`, the base, since TauriTavern adds `/chat/completions` itself | `nvidia/nemotron-3-ultra-550b-a55b`, or any chat model you like |
 
-To make each one, open **API Connections**, pick **Chat Completion** and **Custom (OpenAI-compatible)**, paste the URL and your NanoGPT key, and type the model ID. Then save it under **Connection Profile**. The embedding one needs the Similharity plugin.
+To make each one, open **API Connections**, pick **Chat Completion** and **Custom (OpenAI-compatible)**, paste the URL and your NanoGPT key, and type the model ID. Then save it under **Connection Profile**. The embedding one works as it is, since the Similharity transport is built in.
 
 2 things trip people up:
 
@@ -92,10 +94,10 @@ To make each one, open **API Connections**, pick **Chat Completion** and **Custo
 
 ## The old manual connections
 
-The **OpenRouter** and **vLLM** choices in the **Provider** dropdowns still work like before, with their own key boxes. But they retire 3 months after the VectFox release that brought SillyTavern profiles. If you still use one, VectFox tells you once, and lists every dropdown to move to a profile.
+The **OpenRouter** and **vLLM** choices in the **Provider** dropdowns still work like before, with their own key boxes. But they retire 3 months after the VectTauri release that brought connection profiles. If you still use one, VectTauri tells you once, and lists every dropdown to move to a profile.
 
 If you set NanoGPT up on the vLLM slot before, it keeps working until manual vLLM goes away. Move it to the 2 profiles above before then.
 
-Next: the [FAQ and troubleshooting](faq.md), or pick a feature from the [README](../../README.md#features).
+Next: the [FAQ and troubleshooting](faq.md), or pick a feature from the [README](../../README.md#ce-que-fait-vecttauri).
 
 [Back to the README](../../README.md)

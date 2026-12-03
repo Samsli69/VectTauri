@@ -1,6 +1,6 @@
 # EventBase
 
-EventBase is how VectFox remembers. It reads your chat a few messages at a time, pulls out the events that actually happened, and keeps each one as its own record in the vector database. Before each reply, it brings back the few that matter for it.
+EventBase is how VectTauri remembers. It reads your chat a few messages at a time, pulls out the events that actually happened, and keeps each one as its own record in the vector database. Before each reply, it brings back the few that matter for it.
 
 ## What's on this page
 
@@ -33,10 +33,10 @@ DateTime:       1203-04-02T14:00:00
 cause:          Wren needed better armor before the trip to the old mill
 result:         Wren now wears the leather chestpiece, and 80 gold left the party's purse
 characters:     [Wren, Mira]
-locations:      [Vell, harbor market]
-factions:       []
+locations:      [Vell]
 items:          [leather chestpiece, 80 gold]
-concepts:       [armor shopping, party money]
+concepts:       []
+sub_tags:       {}
 keywords:       [armor, leather, chestpiece, gold, shopping]
 open_threads:   [the trip to the old mill]
 should_persist: false
@@ -44,7 +44,7 @@ should_persist: false
 
 300 replies later, you ask "remember the shopping trip?", and the search finds this event. Not 100 raw sentences, and not a blurry summary that mixed the shopping with the banter around it.
 
-And because the fields are there, a question like "armor for the dungeon" finds it through its concepts and open threads, while "Mira 80 gold" finds it through its characters, items and keywords.
+And because the fields are there, a question like "armor for the dungeon" finds it through its keywords and open threads, while "Mira 80 gold" finds it through its characters, items and keywords.
 
 <details>
 <summary>What each field means</summary>
@@ -56,8 +56,10 @@ And because the fields are there, a question like "armor for the dungeon" finds 
 | `summary` | What happened, in the chat's own language |
 | `DateTime` | When it happened in the story, as far as the story says |
 | `cause`, `result` | What made it happen, and what it changed |
-| `characters`, `locations`, `factions`, `items` | Who, where, which group, and what things |
-| `concepts`, `keywords` | What it's about, and the words to find it by |
+| `characters`, `locations`, `items` | Who, where, and what things. People and places only when the story names them, and a place only where the event happens |
+| `concepts` | The other named things of the story's world it mentions, like a guild, a race, a kind of magic or a war |
+| `sub_tags` | Marks on a name. `title` marks someone the story only knows by a title, like the Tide Queen. StoryArc's [Entity](story-arc.md#entity) tab and [Entity-Lore](entity-lore.md#who-gets-an-entry) leave them out of the people |
+| `keywords` | The words to find it by |
 | `open_threads` | What it leaves unresolved, for later |
 | `should_persist` | Whether the model thinks it matters for a long time, which gives it a small bonus in the ranking |
 
@@ -71,7 +73,7 @@ Events change that. 2,000 replies can give 1,000 to 3,000 events, since some rep
 
 That's the exact job a vector database like Qdrant is built for: lots of small records, searched by meaning and by keyword at once, with filters, over the whole collection. A flat file of summaries would mean reading every line every time, with no keyword index and no filters, and no way past a few hundred entries.
 
-You don't have to run Qdrant. The Standard backend runs EventBase on SillyTavern's own vector storage. But once a chat passes a few hundred events, Qdrant is the storage that was actually built for this. [The search](search.md) explains the difference.
+You don't have to run Qdrant. The Standard backend runs EventBase on TauriTavern's own vector storage. But once a chat passes a few hundred events, Qdrant is the storage that was actually built for this. [The search](search.md) explains the difference.
 
 ## Next to the other ways to remember
 
@@ -88,11 +90,11 @@ Most memory extensions do 1 of 2 things, and both lose detail as the chat grows:
 
 So a rolling summary loses detail because it throws old content away to make room. Raw chunks lose it because the search breaks at scale. EventBase keeps every event forever, and the search decides which few the AI gets to see right now. Detail isn't squeezed. Only what doesn't matter right now is left out.
 
-The 1 thing a rolling summary gets right is that it always keeps the latest turns in front of the AI. VectFox does that too, with Summarizer Injection, without squeezing anything. [Recent memory and ghosting](recent-memory.md) explains it.
+The 1 thing a rolling summary gets right is that it always keeps the latest turns in front of the AI. VectTauri does that too, with Summarizer Injection, without squeezing anything. [Recent memory and ghosting](recent-memory.md) explains it.
 
 ## What goes into the prompt
 
-Before each reply, VectFox searches with your recent messages, ranks what it finds, and puts the best events into the prompt. Where they go is set on the **Core** page, under **Injection**.
+Before each reply, VectTauri searches with your recent messages, ranks what it finds, and puts the best events into the prompt. Where they go is set on the **Core** page, under **Injection**.
 
 The **RAG** page sets the text around them. **Context prompt** goes before the events, like "The following may be relevant to your conversation with {{user}}", and macros work there. **XML tag** wraps them in a tag, so the AI can tell them apart from the rest of the prompt.
 

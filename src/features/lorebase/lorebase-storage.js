@@ -10,44 +10,54 @@
  * (onWritingProgress); and deletes every book's keys or vectors (deleteStored). For the Database Browser it reads a Keys row and
  * Vectors rows for each book, the list's and the leftovers' (loreBaseStorageRows, §3.2), exports a row as a file, finds
  * the row a file the global Import takes goes to (loreBaseImportRow), plans and writes a file's import onto what matches
- * (§3.3), and deletes one row. Remove from LoreBase, on the Database Browser's lorebook row and the WorldInfo page's
+ * (§3.3), and deletes one row. It exports a book as one lorebook file, SillyTavern's lorebook with its keys, vectors and
+ * selections, and plans and writes that file's import: the lorebook, then its selections, keys and vectors. Remove from LoreBase, on the Database Browser's lorebook row and the WorldInfo page's
  * book row alike, reads what a book holds for its confirm (loreBookHoldings), then deletes all of it, its record last
  * (removeLoreBook). LoreBase's entry editor saves an entry through it and has its vectors written
  * (saveEntryWithVectors), and Entity-Lore adds a name to an entry's keys or takes it off them (setNamesInLoreBaseKeys).
  * One guard refuses a run, an import, a delete, a removal, an entry's save or a change of its keys while LoreBase
  * writes. A run that writes missing keys locks each book it wrote keys for to the chat it started in (§6.1 of
- * InternalProject/Vectfox/plans/executed/lorebook-multi-vector.md); a run of vectors alone, Regenerate keys and an import lock
- * nothing. The keys and vectors themselves are written, read and kept for the session by lorebase-keys.js and
+ * InternalProject/Vectfox/plans/executed/lorebook-multi-vector.md), and a lorebook file's import the one selection it adds to
+ * the open chat, when that chat loads the book and uses none of its selections; a run of vectors alone, Regenerate keys
+ * and a keys or vectors file's import lock nothing. The keys and vectors themselves are written, read and kept for the session by lorebase-keys.js and
  * lorebase-vectors.js.
  */
 import { log } from '../../sillytavern/log.js';
-import { saveLorebookEntry, world_names } from '../../sillytavern/world-info.js';
+import {
+    deleteLorebookEntry, loadWorldInfo, lorebookNameFor, saveLorebookEntry, saveWholeLorebook, world_names,
+} from '../../sillytavern/world-info.js';
 import { counted } from '../../shared/counted.js';
 import { exportFileHeader } from '../../shared/export-file-header.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import {
-    decidedCountOf, deleteLoreBookRecord, getLoreBook, getLoreSelection, hasSillyTavernBook, loadBookEntries, loadDecidableEntries,
-    loadDecidedEntries, loreBookRecordCounts, selectedLoreBookNames,
+    addLoreSelections, decidedCountOf, deleteLoreBookRecord, getLoreBook, getLoreSelection, hasSillyTavernBook, loadBookEntries,
+    loadDecidableEntries, loadDecidedEntries, loreBookRecordCounts, loreSelectionsOf, selectedLoreBookNames, setLoreBookSelection, setLoreSelectionLock,
 } from './lorebase-books.js';
-import { keyRunLockPlace, lockKeyedBooks } from './lorebase-chat-books.js';
-import { keysFileOf, planKeysImport, planVectorsImport, vectorsFileOf } from './lorebase-files-core.js';
+import { importLockPlace, keyRunLockPlace, lockKeyedBooks } from './lorebase-chat-books.js';
+import {
+    keysFileOf, lorebookFileOf, planKeysImport, planLorebookWrite, planVectorsImport, readLorebookFile, vectorsFileOf,
+} from './lorebase-files-core.js';
 import { keysWithName } from './lorebase-keys-core.js';
 import {
-    deleteAllKeys, deleteBookKeys, hasStoredKeys, isWritingKeys, keyStateOf, readBookKeys, readBookKeysWithTitles, saveEditedKeys, stopKeyRun,
-    writeImportedKeys, writeKeys,
+    deleteAllKeys, deleteBookKeys, hasStoredKeys, isWritingKeys, keyStateOf, pruneBookKeys, readBookKeyRecords, readBookKeys, saveEditedKeys,
+    stopKeyRun, writeImportedKeys, writeKeys,
 } from './lorebase-keys.js';
 import { isEntryReady } from './lorebase-readiness.js';
+import { decidedEntries } from './lorebase-reply-core.js';
 import { postLoreBaseRoute } from './lorebase-routes.js';
-import { selectedUidsOf, unionOfSelections } from './lorebase-selections-core.js';
+import { addedSelectionNames, selectedUidsOf, unionOfSelections } from './lorebase-selections-core.js';
+import { uidRunsOf } from './lorebase-uid-runs-core.js';
 import { qdrantProblem, writingProblem } from './lorebase-setup.js';
 import {
-    KEYS, VECTORS, emptyRowOf, hasLoreBaseHoldings, listedHoldingsOf, pendingOfKinds, storageRowsOf, storedCountsOf, writingPanelTitle, writtenSummary,
+    KEYS, VECTORS, emptyRowOf, hasLoreBaseHoldings, listedHoldingsOf, pendingOfKinds, storageRowsOf, storedCountsOf, writingPanelTitle,
+    writingStepLine, writtenSummary,
 } from './lorebase-storage-core.js';
 import { isLoreBaseBackend } from './lorebase-switch.js';
 import {
     bookVectors, currentEmbeddingModelKey, deleteTenantPoints, entriesWithPoints, forgetBookVectors, forgetVectorWriteFailures, hasStoredCurrentVectors,
-    importBookPoints, loreBaseVectorsCollection, readBookVectors, readTenantPoints, showVectorFailures, vectorStateOf, writeBookVectors,
+    importBookPoints, loreBaseVectorsCollection, pruneBookVectors, readBookVectors, readTenantPoints, showVectorFailures, vectorStateOf,
+    withBookEditsHeld, writeBookVectors,
 } from './lorebase-vectors.js';
 
 const uidOf = entry => String(entry.uid);
@@ -159,6 +169,29 @@ export async function saveEntryWithVectors(bookName, uid, fields, settings) {
     const { failures } = await writeBookVectors(bookName, decidedEntries, [entry], settings);
     log.lifecycle(`LoreBase: saved entry ${uid} of lorebook "${bookName}" from its editor${failures.length ? '; its vectors failed' : ', and wrote its vectors'}`);
     return { isDecided: true, failure: failures[0] ?? null, vectorProblem: null };
+}
+
+/**
+ * Delete one entry from its lorebook through SillyTavern, then what LoreBase holds of it, whether LoreBase is on or not:
+ * its uid from every selection of the book, its keys (pruneBookKeys), and, on Qdrant, its vectors (pruneBookVectors), so
+ * an entry SillyTavern later makes at its uid starts with none of them. Keys and vectors that fail to go are logged, and
+ * the book's next save tries again. Refused while LoreBase writes, as that writing would race this one.
+ * @param {string} bookName
+ * @param {string} uid - The entry's uid
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<void>}
+ * @throws {Error} While LoreBase writes, or when SillyTavern has no such book or entry
+ */
+export async function deleteEntryWithVectors(bookName, uid, settings) {
+    refuseWhileWriting();
+    await deleteLorebookEntry(bookName, uid);
+    for (const selection of loreSelectionsOf(bookName)) {
+        const selected = selectedUidsOf(selection);
+        if (selected.includes(String(uid))) setLoreBookSelection(bookName, selection.id, selected.filter(each => each !== String(uid)));
+    }
+    await pruneBookKeys(bookName);
+    if (isLoreBaseBackend(settings)) await pruneBookVectors(bookName, settings);
+    log.lifecycle(`LoreBase: deleted entry ${uid} of lorebook "${bookName}", with its keys and vectors`);
 }
 
 /**
@@ -316,9 +349,11 @@ export async function readBookEntryStates(bookName, settings) {
 /**
  * Write each book's keys, then its vectors, as `pending` names them, under VectFox's progress panel, brought to the
  * front with its Stop, which drops what is not yet sent; then lock each book it wrote keys for where `lockPlace` says
- * (lockKeyedBooks), and tell the run listeners as it starts and ends. An entry counts once on the panel, done when the
- * last of what it lacked is written or fails; one whose keys this run asked for gets vectors only once they are
- * written, so one whose keys failed or were stopped gets none. Each book's failures get its toasts and the panel's list.
+ * (lockKeyedBooks), and tell the run listeners as it starts and ends. An entry counts once on the panel's Entries pill,
+ * done when the last of what it lacked is written or fails; its bar moves with each entry's keys and each entry's
+ * vectors, and the line under its pills names the book, what it writes there and how far it is (writingStepLine). One
+ * whose keys this run asked for gets vectors only once they are written, so one whose keys failed or were stopped gets
+ * none. Each book's failures get its toasts and the panel's list.
  * Nothing to write shows no panel. Refused while LoreBase writes, even with nothing to write.
  * @param {object} settings - VectFox settings
  * @param {{books: Array<{bookName: string, decidedEntries?: object[], keyEntries?: object[], vectorEntries?: object[]}>,
@@ -341,6 +376,18 @@ async function runOnPanel(settings, { books, count, unreadBooks = 0 }, { kinds, 
             if (failure) progressTracker.addError(`${failure.title}: ${failure.detail.slice(0, 200)}`);
             progressTracker.updateProgress(done);
         };
+        // The bar moves with each entry's keys and each entry's vectors, so a run writing both moves while it writes keys,
+        // where an entry lacking vectors too is not yet done.
+        const stepCount = books.reduce((sum, book) => sum + (book.keyEntries?.length ?? 0) + (book.vectorEntries?.length ?? 0), 0);
+        let stepsDone = 0;
+        const advanceSteps = (steps) => {
+            stepsDone += steps;
+            progressTracker.updateEmbeddingProgress(stepsDone, stepCount);
+        };
+        const showStep = (progress) => {
+            progressTracker.updateCurrentItem(writingStepLine(progress));
+            tellProgressListeners(progress);
+        };
         const keyedBookNames = [];
         progressTracker.show(writingPanelTitle(kinds), count, 'Entries', { unitLabel: 'Entries' });
         progressTracker.setCancelHandler(() => stopKeyRun(run));
@@ -353,15 +400,16 @@ async function runOnPanel(settings, { books, count, unreadBooks = 0 }, { kinds, 
             progressTracker.updateCurrentItem(bookName);
             const needsVectors = new Set(vectorEntries.map(uidOf));
             const keysAsked = new Set(keyEntries.map(uidOf));
+            let keysDone = 0;
             if (keyEntries.length) {
-                let keysDone = 0;
-                tellProgressListeners({ bookName, kind: KEYS, done: 0, total: keyEntries.length });
+                showStep({ bookName, kind: KEYS, done: 0, total: keyEntries.length });
                 const result = await writeKeys(bookName, keyEntries, settings, {
                     isRegenerating,
                     run,
                     onEntryDone: (failure, entry) => {
                         keysDone += 1;
-                        tellProgressListeners({ bookName, kind: KEYS, done: keysDone, total: keyEntries.length });
+                        showStep({ bookName, kind: KEYS, done: keysDone, total: keyEntries.length });
+                        advanceSteps(1);
                         if (failure || !needsVectors.has(uidOf(entry))) advance(failure);
                     },
                 });
@@ -372,14 +420,18 @@ async function runOnPanel(settings, { books, count, unreadBooks = 0 }, { kinds, 
             }
             // An entry whose keys failed or were stopped is counted already, and gets no vectors.
             const vectorsToWrite = vectorEntries.filter(entry => !keysAsked.has(uidOf(entry)) || keyStateOf(bookName, uidOf(entry)).status === 'ready');
+            // The keys never asked for, as a refused run's, and the vectors left out pass on the bar.
+            const skippedSteps = (keyEntries.length - keysDone) + (vectorEntries.length - vectorsToWrite.length);
+            if (skippedSteps) advanceSteps(skippedSteps);
             if (!vectorsToWrite.length) continue;
             let vectorsDone = 0;
-            tellProgressListeners({ bookName, kind: VECTORS, done: 0, total: vectorsToWrite.length });
+            showStep({ bookName, kind: VECTORS, done: 0, total: vectorsToWrite.length });
             const result = await writeBookVectors(bookName, decidedEntries, vectorsToWrite, settings, {
                 run,
                 onEntryDone: (_entry, failure) => {
                     vectorsDone += 1;
-                    tellProgressListeners({ bookName, kind: VECTORS, done: vectorsDone, total: vectorsToWrite.length });
+                    showStep({ bookName, kind: VECTORS, done: vectorsDone, total: vectorsToWrite.length });
+                    advanceSteps(1);
                     advance(failure);
                 },
             });
@@ -535,9 +587,9 @@ export function loreBaseImportRow(kind, bookName, rows, settings) {
 }
 
 /**
- * A row's file (§3.3), with how much it holds and how much it left out: a book's keys, each entry's title from
- * SillyTavern's book or the one stored with its keys, or one tenant's points with their vectors, from whichever
- * collection holds them. Reads only.
+ * A row's file (§3.3), with how much it holds and how much it left out: a book's keys and descriptions, each entry's
+ * title from SillyTavern's book or the one stored with its keys, or one tenant's points with their vectors, from
+ * whichever collection holds them. Reads only.
  * @param {object} row - From loreBaseStorageRows
  * @param {object} settings - VectFox settings
  * @returns {Promise<{file: object, count: number, leftOutCount: number}>}
@@ -545,9 +597,9 @@ export function loreBaseImportRow(kind, bookName, rows, settings) {
  */
 export async function exportStored(row, settings) {
     if (row.kind === KEYS) {
-        const { keys, titles } = await readBookKeysWithTitles(row.book);
+        const { keys, titles, descriptions } = await readBookKeyRecords(row.book);
         const entries = row.isInSillyTavern ? await loadBookEntries(row.book) : [];
-        return keysFileOf({ book: row.book, header: exportFileHeader(), keys, titles, entries });
+        return keysFileOf({ book: row.book, header: exportFileHeader(), keys, titles, descriptions, entries });
     }
     const points = row.tenant ? await readTenantPoints(row.tenant, row.collection, settings) : [];
     return vectorsFileOf({ book: row.book, header: exportFileHeader(), points });
@@ -636,6 +688,122 @@ export async function writeImport(plan, settings) {
         count: vectorEntries.length,
     }, { kinds: [VECTORS] });
     return { written: outcome.vectorsWritten, failed: outcome.failed + outcome.stopped, isEmbedded: true };
+}
+
+/**
+ * A book as one lorebook file (§3.3): SillyTavern's lorebook as it loads it, its keys and descriptions, its vectors and
+ * its selections, their locks left out. The vectors are those of its tenant in the collection LoreBase reads now, else
+ * of its tenant holding the most points. Reads only.
+ * @param {string} bookName - A book SillyTavern has
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<ReturnType<typeof lorebookFileOf>>}
+ * @throws {Error} When SillyTavern has no such book, or Similharity cannot read its keys or vectors
+ */
+export async function exportLoreBook(bookName, settings) {
+    if (!hasSillyTavernBook(bookName)) throw new Error(`SillyTavern has no lorebook named "${bookName}" to export. Its keys and vectors rows export what LoreBase holds.`);
+    const worldInfo = structuredClone(await loadWorldInfo(bookName));
+    const { keys, titles, descriptions } = await readBookKeyRecords(bookName);
+    const { tenants } = listedHoldingsOf(await listLoreBaseStorage(), bookName);
+    const hereCollection = loreBaseVectorsCollection(settings);
+    const tenant = tenants.find(row => row.collection === hereCollection)
+        ?? tenants.reduce((most, row) => (!most || row.pointCount > most.pointCount ? row : most), null);
+    const points = tenant ? await readTenantPoints(tenant.tenant, tenant.collection, settings) : [];
+    return lorebookFileOf({
+        book: bookName,
+        header: exportFileHeader(),
+        worldInfo,
+        keys: keysFileOf({ book: bookName, header: {}, keys, titles, descriptions, entries: Object.values(worldInfo?.entries ?? {}) }),
+        vectors: vectorsFileOf({ book: bookName, header: {}, points }),
+        selections: loreSelectionsOf(bookName),
+    });
+}
+
+/**
+ * What a lorebook file's import would write, without writing it (§3.3): into SillyTavern's lorebook of the file's name,
+ * or a new one; then its keys onto the entries whose number and title match, and its vectors onto the parts of the
+ * entries LoreBase would decide, each read against the file's lorebook, as the import writes it first; and the
+ * selections it adds, under the names they will take (addedSelectionNames). A part is counted selected when a selection
+ * here or in the file holds its entry. When the open chat loads the book (importLockPlace), its chatLock says so, with
+ * the book's selection in use there, which keeps its lock, and whether the import locks the one selection the file
+ * holds to that chat, as it does when the chat uses none: a file holding several locks none.
+ * @param {unknown} fileData - Parsed JSON
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<object>} What writeLoreBookImport takes and describeLorebookImport words; its chatLock:
+ *   {chatId, selectionInUseName, isLocking}, or null with no chat open or one that loads no book of the name
+ * @throws {Error} Off Qdrant, when it is not a lorebook file, or the lorebook, its keys or its vectors cannot be read
+ */
+export async function planLoreBookImport(fileData, settings) {
+    const offQdrant = qdrantProblem(settings);
+    if (offQdrant) throw new Error(offQdrant);
+    const read = readLorebookFile(fileData);
+    const bookName = await lorebookNameFor(read.bookName);
+    const fileEntries = Object.values(read.worldInfo.entries);
+    const book = planLorebookWrite(fileEntries, hasSillyTavernBook(bookName) ? await loadBookEntries(bookName) : null);
+    const selectionsHere = loreSelectionsOf(bookName);
+    const keysPlan = read.keys
+        ? planKeysImport(read.keys, { entries: fileEntries, storedKeys: (await readBookKeys([bookName]))[bookName] ?? {} })
+        : null;
+    let vectorsPlan = null;
+    if (read.vectors) {
+        const decidable = decidedEntries(read.worldInfo, { selectedEntries: uidRunsOf(fileEntries.map(entry => entry.uid)) });
+        vectorsPlan = planVectorsImport(read.vectors, {
+            candidates: entriesWithPoints(bookName, decidable),
+            selectedUids: new Set([...selectionsHere.flatMap(selection => selectedUidsOf(selection)), ...read.selections.flatMap(selection => selection.entries)]),
+            stored: (await readBookVectors([bookName], settings)).get(bookName),
+            modelKey: currentEmbeddingModelKey(settings),
+        });
+    }
+    const names = addedSelectionNames(selectionsHere.map(selection => selection.name), read.selections.map(selection => selection.name));
+    const selections = read.selections.map((selection, index) => ({ ...selection, name: names[index] }));
+    const lockPlace = importLockPlace(bookName);
+    const chatLock = lockPlace && {
+        ...lockPlace, isLocking: selections.length === 1 && !lockPlace.selectionInUseName,
+    };
+    return {
+        ...read, bookName, book, keysPlan, vectorsPlan, selections, selectionsHereCount: selectionsHere.length, chatLock, exportDate: fileData.exportDate,
+    };
+}
+
+/**
+ * Write a lorebook file's import (§3.3), behind the guard, with the book's saves starting no refresh until it ends
+ * (withBookEditsHeld): SillyTavern's lorebook first, saved over the one of its name, so its links stay; then the
+ * selections it carries, locked nowhere, but the one the plan locks to the open chat (its chatLock); then its keys and
+ * its vectors, each planned again against the book as written and written as their own imports write them
+ * (writeImport). Then the book is brought up to date once, which deletes the keys and vectors of the entries it removed.
+ * @param {object} plan - From planLoreBookImport
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<{bookName: string, book: object, selectionCount: number, isLockedHere: boolean, keys: object|null,
+ *   vectors: object|null}>} isLockedHere: whether its selection was locked to the open chat; keys and vectors: as
+ *   writeImport returns them, null when the file holds none
+ * @throws {Error} While LoreBase writes already, or when SillyTavern or Similharity cannot store them
+ */
+export async function writeLoreBookImport(plan, settings) {
+    refuseWhileWriting();
+    const { bookName } = plan;
+    return withBookEditsHeld(bookName, async () => {
+        await saveWholeLorebook(bookName, structuredClone(plan.worldInfo));
+        const selections = addLoreSelections(bookName, plan.selections);
+        const isLockedHere = Boolean(plan.chatLock?.isLocking && selections.length === 1);
+        if (isLockedHere) setLoreSelectionLock(bookName, selections[0].id, { chatId: plan.chatLock.chatId }, true);
+        const keys = await writeFileOntoBook(KEYS, bookName, plan.keys, settings);
+        const vectors = await writeFileOntoBook(VECTORS, bookName, plan.vectors, settings);
+        log.lifecycle(`LoreBase: imported lorebook "${bookName}" from a lorebook file${isLockedHere ? ', its selection locked to the open chat' : ''}`);
+        return { bookName, book: plan.book, selectionCount: selections.length, isLockedHere, keys, vectors };
+    });
+}
+
+/**
+ * A keys or vectors file a lorebook file holds, planned against its book as SillyTavern loads it now and written.
+ * @param {string} kind - KEYS or VECTORS
+ * @param {string} bookName
+ * @param {object|null} file - Null when the lorebook file holds none, which writes nothing
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<{written: number, failed: number, isEmbedded: boolean}|null>}
+ */
+async function writeFileOntoBook(kind, bookName, file, settings) {
+    if (!file) return null;
+    const filePlan = await planImport({ kind, book: bookName }, file, settings);
+    return filePlan.writes.length ? writeImport(filePlan, settings) : { written: 0, failed: 0, isEmbedded: false };
 }
 
 /**

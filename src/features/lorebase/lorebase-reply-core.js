@@ -164,20 +164,27 @@ export function loreBudgetOf(value) {
 
 /**
  * The picks that go in within the lore budget (T37's budgeted_entries), on both choices: in the order given, most
- * needed first, the first always, and each next one when it keeps the lore within the budget, one that would pass it
- * skipped and the next tried.
+ * needed first, the first always, and each next one when it keeps the lore within the budget. On High Accuracy one
+ * that would pass the budget is skipped and the next tried; Fast and Cheap [Jev]'s fill stops there
+ * (shouldStopAtFirstMisfit), as the smaller entries Jev rates lower that would still fit are mostly off the scene's
+ * topic (T54, T55 in InternalProject/Vectfox/plans/lorebase-vector-test.md).
  * @template {object} Pick
  * @param {Pick[]} picks - Most needed first
  * @param {(pick: Pick) => number} tokensOf - A pick's tokens, as it goes whole
  * @param {number} budget - The lore budget, in those tokens
+ * @param {{shouldStopAtFirstMisfit?: boolean}} [options] - shouldStopAtFirstMisfit: stop at the first pick that would
+ *   pass the budget, rather than skip it and try the next
  * @returns {Pick[]}
  */
-export function withinLoreBudget(picks, tokensOf, budget) {
+export function withinLoreBudget(picks, tokensOf, budget, { shouldStopAtFirstMisfit = false } = {}) {
     const kept = [];
     let tokens = 0;
     for (const pick of picks) {
         const size = tokensOf(pick);
-        if (kept.length && tokens + size > budget) continue;
+        if (kept.length && tokens + size > budget) {
+            if (shouldStopAtFirstMisfit) break;
+            continue;
+        }
         kept.push(pick);
         tokens += size;
     }
@@ -256,8 +263,9 @@ const secondsSince = startedAt => (performance.now() - startedAt) / 1000;
  * (withinLoreBudget). A failed pick leaves every selected entry out (D14).
  * @param {object} turn
  * @param {string} turn.scene - From sceneText
- * @param {Array<{bookName: string, entries: object[], keysByUid?: Record<string, string[]>}>} turn.books - The books
- *   taking part, in book order, each with the entries LoreBase decides in it (decidedEntries) and their keys
+ * @param {Array<{bookName: string, entries: object[], keysByUid?: Record<string, string[]>,
+ *   descriptionsByUid?: Record<string, string>}>} turn.books - The books taking part, in book order, each with the
+ *   entries LoreBase decides in it (decidedEntries), and their keys and descriptions
  * @param {(messages: Array<{role: string, content: string}>, request: {maxTokens: number, reasoningEffort: string,
  *   identKeys: string[]}) => Promise<unknown[]>} turn.ask - Sends one call and returns its answer's entries, as
  *   parseJsonArrayFromLlm reads them; throws when the call fails
