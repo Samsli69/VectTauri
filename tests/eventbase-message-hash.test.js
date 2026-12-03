@@ -119,7 +119,7 @@ function freshRegistryKey() {
 describe('a message read before', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        extension_settings.vectfox = { collections: {} };
+        extension_settings.vecttauri = { collections: {} };
     });
 
     const user = { name: 'Wren', mes: 'Light it.' };

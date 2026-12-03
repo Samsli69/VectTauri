@@ -839,7 +839,7 @@ describe("the Database Browser's rows", () => {
         const { extension_settings } = await import('../src/sillytavern/settings.js');
         await selectBooks();
         host.worldNames.push(BOOK);
-        extension_settings.vectfox.lorebase_books[BOOK].selections[0].lockedToChatIds = ['Harbor - chat 1'];
+        extension_settings.vecttauri.lorebase_books[BOOK].selections[0].lockedToChatIds = ['Harbor - chat 1'];
         host.listing = {
             keys: [{ book: BOOK, entryCount: 1 }],
             vectors: [
@@ -929,7 +929,7 @@ describe("the Database Browser's rows", () => {
             expect(saveWholeLorebook).toHaveBeenCalledWith(BOOK, fileBook());
             expect(saveWholeLorebook.mock.calls[0][1]).not.toBe(plan.worldInfo);
             expect(saveWholeLorebook.mock.invocationCallOrder[0]).toBeLessThan(vectorsModule.importBookPoints.mock.invocationCallOrder[0]);
-            expect(extension_settings.vectfox.lorebase_books[BOOK].selections.map(selection => [selection.name, selection.selectedEntries, selection.lockedToChatIds]))
+            expect(extension_settings.vecttauri.lorebase_books[BOOK].selections.map(selection => [selection.name, selection.selectedEntries, selection.lockedToChatIds]))
                 .toEqual([['First', ['0-2'], []], ['First 2', ['0', '4'], []]]);
             expect(stored[BOOK]).toEqual({ 0: ['beacon'], 4: ['gate'] });
             expect(vectorsModule.importBookPoints).toHaveBeenCalledWith(BOOK, [expect.objectContaining({ vector: [0.1, 0.2] })], OPENROUTER, expect.any(Function));
@@ -949,7 +949,7 @@ describe("the Database Browser's rows", () => {
             expect(plan.chatLock).toEqual({ chatId: 'chat-harbor', selectionInUseName: null, isLocking: true });
 
             const outcome = await storage.writeLoreBookImport(plan, QDRANT);
-            expect(extension_settings.vectfox.lorebase_books[BOOK].selections.map(selection => [selection.name, selection.lockedToChatIds]))
+            expect(extension_settings.vecttauri.lorebase_books[BOOK].selections.map(selection => [selection.name, selection.lockedToChatIds]))
                 .toEqual([['First', []], ['First 2', ['chat-harbor']]]);
             expect(outcome.isLockedHere).toBe(true);
         });
@@ -968,7 +968,7 @@ describe("the Database Browser's rows", () => {
             }, QDRANT);
             expect(several.chatLock.isLocking).toBe(false);
             const outcome = await storage.writeLoreBookImport(several, QDRANT);
-            expect(extension_settings.vectfox.lorebase_books[BOOK].selections.map(selection => [selection.name, selection.lockedToChatIds]))
+            expect(extension_settings.vecttauri.lorebase_books[BOOK].selections.map(selection => [selection.name, selection.lockedToChatIds]))
                 .toEqual([['First', []], ['Coast', []], ['Gate', []]]);
             expect(outcome.isLockedHere).toBe(false);
         });
@@ -1205,7 +1205,7 @@ describe("deleting one entry, as Entity-Lore's Disallow again does (deleteEntryW
     const selectedUidsOfBook = async () => {
         const { extension_settings } = await import('../src/sillytavern/settings.js');
         const { selectedUidsOf } = await import('../src/features/lorebase/lorebase-selections-core.js');
-        return extension_settings.vectfox.lorebase_books[BOOK].selections.map(selectedUidsOf);
+        return extension_settings.vecttauri.lorebase_books[BOOK].selections.map(selectedUidsOf);
     };
 
     beforeEach(async () => {
@@ -1217,7 +1217,7 @@ describe("deleting one entry, as Entity-Lore's Disallow again does (deleteEntryW
     it('deletes the entry through SillyTavern, then its uid from every selection of the book, its keys and, on Qdrant, its vectors', async () => {
         await selectBooks();
         const { extension_settings } = await import('../src/sillytavern/settings.js');
-        extension_settings.vectfox.lorebase_books[BOOK].selections.push({ id: 'second', name: 'Second', selectedEntries: ['0', '3'], lockedToChatIds: [], lockedToCharacterAvatars: [] });
+        extension_settings.vecttauri.lorebase_books[BOOK].selections.push({ id: 'second', name: 'Second', selectedEntries: ['0', '3'], lockedToChatIds: [], lockedToCharacterAvatars: [] });
         stored[BOOK] = { 0: ['old keys'], 1: ['tidewardens'] };
 
         await storage.deleteEntryWithVectors(BOOK, '0', QDRANT);

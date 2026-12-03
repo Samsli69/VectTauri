@@ -203,7 +203,7 @@ describe('a Database Browser export and import of a linked collection', () => {
 describe('what an import writes over, read before the Database Browser asks', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        extension_settings.vectfox = { collections: {}, vectfox_collection_registry: [] };
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
     });
 
     const fileFromAnotherAccount = () => ({

@@ -275,7 +275,7 @@ describe('the lock a key run makes', () => {
 
 describe("where a lorebook file's import may lock the selection it adds (importLockPlace)", () => {
     it('is the open chat when it loads the book, with the selection in use there, by its chat lock or its character lock', () => {
-        host.settings.vectfox.lorebase_books = {
+        host.settings.vecttauri.lorebase_books = {
             'Harbor Atlas': recordOf({ selected: ['0'], chats: ['chat-harbor'] }),
             'Keeper Notes': recordOf({ selected: ['7'], characters: ['keeper-orrin.png'] }),
             // Locked to another chat only.

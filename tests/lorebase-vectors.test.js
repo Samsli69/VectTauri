@@ -451,10 +451,10 @@ describe('an edit SillyTavern saves', () => {
 
     it("starts no refresh from a lorebook file's import while it holds the book, then brings the book up to date once", async () => {
         vi.useFakeTimers();
-        Object.assign(host.settings.vectfox, SETTINGS);
+        Object.assign(host.settings.vecttauri, SETTINGS);
         selectEntries([lighthouse, buoy]);
         vectors.followEditedBooks();
-        await vectors.writeBookVectors(BOOK, [lighthouse, buoy], [lighthouse, buoy], host.settings.vectfox);
+        await vectors.writeBookVectors(BOOK, [lighthouse, buoy], [lighthouse, buoy], host.settings.vecttauri);
         host.calls = [];
         const answer = await vectors.withBookEditsHeld(BOOK, async () => {
             await saveEdit([lighthouse]);
@@ -470,7 +470,7 @@ describe('an edit SillyTavern saves', () => {
 
     it('brings a held book up to date even when the import fails', async () => {
         vi.useFakeTimers();
-        Object.assign(host.settings.vectfox, SETTINGS);
+        Object.assign(host.settings.vecttauri, SETTINGS);
         selectEntries([buoy]);
         vectors.followEditedBooks();
         host.calls = [];

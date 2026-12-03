@@ -360,7 +360,7 @@ async function disallowAgainIn(collectionKey, name) {
         const disallowed = withNameDisallowedAgain(record, name);
         if (!disallowed) return { problem: `${name} was never allowed again, so there is nothing to disallow.` };
         const isEntryHeld = disallowed.entryUid !== null && Boolean(book?.bookEntries.some(entry => String(entry.uid) === disallowed.entryUid));
-        if (isEntryHeld) await deleteEntryWithVectors(record.bookName, disallowed.entryUid, extension_settings.vectfox);
+        if (isEntryHeld) await deleteEntryWithVectors(record.bookName, disallowed.entryUid, extension_settings.vecttauri);
         saveChatRecord(collectionKey, disallowed.record);
         log.lifecycle(`${LOG} ${name}: disallowed again, so it reads as not a named character${isEntryHeld ? `; its entry in "${record.bookName}" is deleted` : ''}`);
         return { problem: null };
