@@ -1,26 +1,24 @@
 /**
  * The reply step's independent reads run together (runEventBaseReplyStep, src/features/eventbase/eventbase-reply.js):
  * what EventBase has read (for ghosting), the Summarizer injection and the Core Facts / Story State injection all start
- * before any of them resolves, so the reply waits for the largest of their bounds rather than their sum. Ghosting still
- * waits for the read that says what EventBase has read, a failing step still lets the reply go on, and the auto-sync's
- * own wait keeps its bound and its "still reading" log line.
+ * before any of them resolves, so the reply waits for the largest of their time limits rather than their sum. Ghosting
+ * still waits for the read that says what EventBase has read, a failing step still lets the reply go on, and the
+ * auto-sync's own wait keeps its limit and its "still reading" log line.
  *
- * The module's SillyTavern wrappers and its EventBase, auto-sync and VectTauri imports are stubbed; the bounded-retrieval
- * helper is stubbed with the same shape (it runs the retrieval and swallows a failure, as the real one does).
+ * The module's SillyTavern wrappers and its EventBase, auto-sync and VectTauri imports are stubbed; each read runs in a
+ * real timed run (src/shared/timed-run.js), which swallows a failure and says why.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
     const extensionPrompts = {};
-    const boundedRun = Object.freeze({ isCurrent: () => true });
     return {
         extensionPrompts,
-        boundedRun,
         setExtensionPrompt: vi.fn((key, value) => {
             extensionPrompts[key] = { value };
         }),
-        runBoundedRetrieval: vi.fn(),
+        notifyRetrievalFailure: vi.fn(),
         runEventBaseRetrieval: vi.fn(async () => {}),
         runSummarizerInjection: vi.fn(async () => {}),
         applyGhosting: vi.fn(() => ({ takenOutCount: 0, charsRemoved: 0 })),
@@ -55,9 +53,14 @@ vi.mock('../src/shared/retrieval-budget.js', () => ({
 }));
 vi.mock('../src/shared/last-generation.js', () => ({ lastGenerationPastCommands: () => mocks.lastGeneration }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
-    runBoundedRetrieval: mocks.runBoundedRetrieval, readCollectionChanges: vi.fn(), textWithoutKeywordSuffix: text => String(text ?? ''),
+    readCollectionChanges: vi.fn(), textWithoutKeywordSuffix: text => String(text ?? ''),
 }));
-vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({ runEventBaseRetrieval: mocks.runEventBaseRetrieval }));
+vi.mock('../src/shared/model-config-notifier.js', () => ({
+    isInvalidModelConfigError: () => false, notifyRetrievalFailure: mocks.notifyRetrievalFailure,
+}));
+vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
+    EVENTBASE_SEARCH_RUN_NAME: 'EventBase search', previewEventBaseRetrieval: vi.fn(), runEventBaseRetrieval: mocks.runEventBaseRetrieval,
+}));
 vi.mock('../src/features/eventbase/summarizer-injection.js', () => ({
     applyGhosting: mocks.applyGhosting, loadMessagesReadForGhosting: mocks.loadMessagesReadForGhosting,
     runSummarizerInjection: mocks.runSummarizerInjection, messagesReadForGhosting: mocks.messagesReadForGhosting,
@@ -96,10 +99,6 @@ beforeEach(() => {
     mocks.lastGeneration = null;
     mocks.collectionInUse.mockReturnValue(IN_USE);
     mocks.resolveRetrievalTimeoutMs.mockReturnValue(12000);
-    // Behave like the real helper: run the retrieval with its bounded run, and swallow a failure as the fallback.
-    mocks.runBoundedRetrieval.mockImplementation(async (startRetrieval, options) => {
-        try { return await startRetrieval(mocks.boundedRun); } catch { return options?.fallback; }
-    });
     mocks.loadMessagesReadForGhosting.mockResolvedValue(undefined);
     mocks.runSummarizerInjection.mockResolvedValue(undefined);
     mocks.fetchCoreFacts.mockResolvedValue({ events: [] });
@@ -170,9 +169,10 @@ describe("the reply step's independent reads", () => {
         expect(mocks.fetchCoreFacts).toHaveBeenCalledTimes(1);
         expect(mocks.messagesReadForGhosting).toHaveBeenCalledWith(CORE_FACTS, IN_USE);
         expect(mocks.applyGhosting).toHaveBeenCalledWith(CHAT, CORE_FACTS, IN_USE, mocks.isMessageRead);
-        expect(globalThis.toastr.error).not.toHaveBeenCalled();
-        // Core Facts' own failure is logged and carried on, as before.
-        expect(mocks.log.warn).toHaveBeenCalledWith('VectTauri injection failed (non-fatal):', expect.any(Error));
+        // The Ghosting and Summarizer reads that failed each say so; Core Facts' listing is a step that continues, so
+        // the reply only goes without the block.
+        expect(mocks.notifyRetrievalFailure.mock.calls.map(([label]) => label).sort()).toEqual(['Ghosting', 'Summarizer']);
+        expect(mocks.extensionPrompts['3_vecttauri_corefacts']?.value).toBe('');
     });
 
     it('goes on after the auto-sync bound, logs that it is still reading, and still runs the other steps', async () => {

@@ -629,25 +629,6 @@ export async function deleteVectorItems(collectionId, hashes, settings) {
 }
 
 /**
- * Embeds a query text ONCE, so every route and fallback of the query reuses the
- * vector. Each fallback used to re-send the text and re-embed it server-side, so a
- * provider outage cost up to four embedding calls per query before it gave up —
- * retries by accident, stacked on one another.
- *
- * Retries once on failure, after QUERY_EMBEDDING_RETRY_PAUSE_MS: a provider 500 or
- * 429 ("The engine is currently overloaded") tends to clear within a second, and an
- * immediate retry usually meets the same failure. A second failure throws, because
- * every route needs the vector and no fallback could succeed without it. An
- * invalid-model error is not retried: it fails the same way every time and must
- * reach the sticky model-config popup.
- *
- * @param {object} backend - VectorBackend instance (see embedQuery)
- * @param {string} searchText - Text to embed
- * @param {object} settings - VectFox settings
- * @returns {Promise<number[]|null>} The vector, or null when the backend can only
- *   embed per request (Standard without the Similharity plugin)
- */
-/**
  * The endpoint an embedding goes to, as the settings name it: the provider's own URL when it has one, else the
  * connection profile's id, which names the server. Two servers never share a cached vector, so a Custom endpoint and
  * another one with the same model name keep their own.
@@ -713,15 +694,36 @@ function embeddingIdentity(settings) {
     return { provider, model, endpoint: embeddingEndpointIdentity(settings) };
 }
 
-export async function getQueryVector(backend, searchText, settings, options = {}) {
+/**
+ * Embeds a query text ONCE, so every route and fallback of the query reuses the
+ * vector. Each fallback used to re-send the text and re-embed it server-side, so a
+ * provider outage cost up to four embedding calls per query before it gave up —
+ * retries by accident, stacked on one another.
+ *
+ * Retries once on failure, after QUERY_EMBEDDING_RETRY_PAUSE_MS: a provider 500 or
+ * 429 ("The engine is currently overloaded") tends to clear within a second, and an
+ * immediate retry usually meets the same failure. A second failure throws, because
+ * every route needs the vector and no fallback could succeed without it. An
+ * invalid-model error is not retried: it fails the same way every time and must
+ * reach the sticky model-config popup. Nor is a request its signal cancelled.
+ *
+ * @param {object} backend - VectorBackend instance (see embedQuery)
+ * @param {string} searchText - Text to embed
+ * @param {object} settings - VectFox settings
+ * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the request, and the retry with it
+ * @returns {Promise<number[]|null>} The vector, or null when the backend can only
+ *   embed per request (Standard without the Similharity plugin)
+ */
+export async function getQueryVector(backend, searchText, settings, { signal = null } = {}) {
     const identity = embeddingIdentity(settings);
-    if (!identity) return embedWithOneRetry(() => backend.embedQuery(searchText, settings));
-    return embeddingFromCacheOr(
-        searchText,
-        identity,
-        () => embedWithOneRetry(() => backend.embedQuery(searchText, settings)),
-        options,
+    // The cache shares one request between concurrent callers and hands it a signal that fires only once every one of
+    // them has cancelled; the caller's own signal ends the retry's pause.
+    const embed = (requestSignal = signal) => embedWithOneRetry(
+        () => backend.embedQuery(searchText, settings, { signal: requestSignal }),
+        requestSignal,
     );
+    if (!identity) return embed();
+    return embeddingFromCacheOr(searchText, identity, embed, { signal });
 }
 
 /** How long a failed query embedding waits before its one retry. */
@@ -729,18 +731,20 @@ export const QUERY_EMBEDDING_RETRY_PAUSE_MS = 1000;
 
 /**
  * A query embedding, tried again once after QUERY_EMBEDDING_RETRY_PAUSE_MS when it fails for any reason but a wrong
- * configuration, which no retry fixes.
+ * configuration, which no retry fixes. Once `signal` fires there is no retry, and the pause before one ends with it.
  * @template T
  * @param {() => Promise<T>} embed
+ * @param {AbortSignal|null} [signal] - The request's signal
  * @returns {Promise<T>}
  */
-async function embedWithOneRetry(embed) {
+async function embedWithOneRetry(embed, signal = null) {
     try {
         return await embed();
     } catch (error) {
-        if (error?.code === 'invalid_model_config') throw error;
+        if (error?.code === 'invalid_model_config' || signal?.aborted) throw error;
         log.warn(`VectFox: query embedding failed, retrying once in ${QUERY_EMBEDDING_RETRY_PAUSE_MS} ms — ${error?.message || error}`);
-        await new Promise(resolve => setTimeout(resolve, QUERY_EMBEDDING_RETRY_PAUSE_MS));
+        await waitUnlessAborted(QUERY_EMBEDDING_RETRY_PAUSE_MS, signal);
+        signal?.throwIfAborted();
         return await embed();
     }
 }
@@ -785,9 +789,11 @@ export async function searchCollectionsTogether(collectionIds, searchTexts, topK
  * @param {object} settings VectFox settings object
  * @param {number[]|null} [queryVector] - The query's embedding when the caller already has
  *   it (e.g. one vector shared by several collections); otherwise embedded here
+ * @param {{signal?: AbortSignal|null}} [request] - signal: cancels every request of the query, its embedding's
+ *   included: its timed run's step signal (src/shared/timed-run.js)
  * @returns {Promise<{ hashes: number[], metadata: object[]}>} - Hashes and metadata of the results
  */
-export async function queryCollection(collectionId, searchText, topK, settings, queryVector = null) {
+export async function queryCollection(collectionId, searchText, topK, settings, queryVector = null, { signal = null } = {}) {
     // Canonical routing (Doc/technical/collection_helper.md): resolveBackendForCollection accepts either form
     //   (registry-key "backend:id" or bare ID) and returns the backend label
     //   plus the BARE collectionId for downstream calls. Falls back to
@@ -807,7 +813,7 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
     // of re-embedding the text.
     if (!queryVector) {
         try {
-            queryVector = await getQueryVector(backend, searchText, settings);
+            queryVector = await getQueryVector(backend, searchText, settings, { signal });
         } catch (error) {
             recordError(actualBackendName, error);
             throw error;
@@ -831,7 +837,7 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
         }
         const queryStart = Date.now();
         try {
-            const result = await hybridSearch(bareCollectionId, searchText, topK, settings, { queryVector });
+            const result = await hybridSearch(bareCollectionId, searchText, topK, settings, { queryVector, signal });
             const queryLatency = Date.now() - queryStart;
             recordQuery(actualBackendName, queryLatency);
             if (log.enabled('lifecycle')) {
@@ -853,7 +859,7 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
     const queryStart = Date.now();
     let rawResults;
     try {
-        rawResults = await backend.queryCollection(bareCollectionId, searchText, overfetchAmount, settings, queryVector);
+        rawResults = await backend.queryCollection(bareCollectionId, searchText, overfetchAmount, settings, queryVector, { signal });
         const queryLatency = Date.now() - queryStart;
         recordQuery(actualBackendName, queryLatency);
         if (log.enabled('lifecycle')) {
@@ -1100,7 +1106,7 @@ export async function purgeVectorIndex(collectionId, settings) {
  * not from a stale collection.model field.
  * @param {string} collectionId - Collection ID
  * @param {object} settings - VectFox settings (must include vector_backend + source)
- * @param {object} options - {offset, limit, includeVectors}
+ * @param {object} options - {offset, limit, includeVectors, signal}: signal cancels the request
  * @returns {Promise<{items: Array<{hash, text, metadata}>, total: number}>}
  */
 export async function listChunks(collectionId, settings, options = {}) {
