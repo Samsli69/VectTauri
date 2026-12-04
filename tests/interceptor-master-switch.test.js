@@ -8,8 +8,9 @@
  * retrieval and no lifecycle logging; that a quiet prompt stops there too, so it searches nothing and sends none of the
  * last reply's memory, while a quiet-to-loud generation and an impersonation run the step (D4 of
  * vectfox-public-api.md); that a live turn searches EventBase
- * with the last messages, lists and takes which messages EventBase has read, then runs the Summarizer and ghosting by
- * what it took, each read bounded, all on the one route's answer asked once (collectionInUse); that with ghosting on,
+ * with the last messages, lists and takes which messages EventBase has read while running the Summarizer and the Core
+ * Facts injection beside it, then ghosts by what it took, each read bounded, all on the one route's answer asked once
+ * (collectionInUse); that with ghosting on,
  * auto-sync reads beside the search and the Summarizer waits for it, at most the Retrieval timeout, going on when it is
  * still reading then; that with Search memory on each reply off a reply searches nothing and sends no
  * memory block, the Summarizer and ghosting still running (§3.6 of slash-commands.md); that a reply with none in use
@@ -167,7 +168,7 @@ describe('runEventBaseReplyStep with the master switch ON', () => {
         expect(mocks.runEventBaseRetrieval).toHaveBeenCalledTimes(2);
     });
 
-    it('searches EventBase with the last messages, takes which messages EventBase read, then runs the Summarizer and ghosting, each read bounded', async () => {
+    it('searches EventBase with the last messages, starts taking what EventBase read, the Summarizer injection and Core Facts together, then runs ghosting, each read bounded', async () => {
         const chat = [
             { mes: 'We camped by the river.', is_user: false },
             { mes: 'Where did we leave the map?', is_user: true },
@@ -187,9 +188,10 @@ describe('runEventBaseReplyStep with the master switch ON', () => {
         expect(mocks.loadMessagesReadForGhosting).toHaveBeenCalledWith(settings, IN_USE);
         expect(mocks.messagesReadForGhosting).toHaveBeenCalledWith(settings, IN_USE);
         expect(mocks.applyGhosting).toHaveBeenCalledWith(chat, settings, IN_USE, mocks.isMessageRead);
-        // Which messages EventBase read is listed and taken before the recap is built, and ghosting goes by it after.
+        // Which messages EventBase read is taken after the listing; the recap and that read start together, so
+        // ghosting runs only once both have settled.
         expect(mocks.messagesReadForGhosting.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.loadMessagesReadForGhosting.mock.invocationCallOrder[0]);
-        expect(mocks.runSummarizerInjection.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.messagesReadForGhosting.mock.invocationCallOrder[0]);
+        expect(mocks.applyGhosting.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.messagesReadForGhosting.mock.invocationCallOrder[0]);
         expect(mocks.applyGhosting.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.runSummarizerInjection.mock.invocationCallOrder[0]);
         expect(chat.map(message => message.mes)).toEqual(['We camped by the river.', 'Where did we leave the map?', '[The scene changes.]', 'Under the cart, I think.']);
     });
