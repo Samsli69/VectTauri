@@ -203,6 +203,7 @@ function retrievalCard({ retrievalTimeout }) {
             ${switchRow({ id: 'VectFox_should_search_eventbase_on_reply', title: 'Search memory on each reply', description: 'Off: replies search nothing and get no memory block, for /vf-search to place.', isSpan: true })}
             ${field([fieldLabel({ text: 'Query depth', forId: 'VectFox_query_depth' }), sliderNumber({ id: 'VectFox_query_depth', min: 1, max: 20, step: 1, title: 'Query depth' }), hint({ text: 'How many recent messages make up the search text.' })])}
             ${field([fieldLabel({ text: 'Start after', forId: 'VectFox_min_chat_length' }), input({ id: 'VectFox_min_chat_length', type: 'number', min: 0, max: 100, step: 1, placeholder: '0' }), hint({ text: 'Messages a chat needs before memory is injected. 0: from the first.' })])}
+            ${field([fieldLabel({ text: 'Search pieces', forId: 'VectFox_eventbase_max_search_pieces' }), input({ id: 'VectFox_eventbase_max_search_pieces', type: 'number', min: 1, max: 16, step: 1, placeholder: '4' }), hint({ text: 'How many pieces a long message is searched in. A message longer than the provider\'s piece size is cut in pieces, and the middle ones are dropped.' })])}
             ${field([
                 fieldLabel({ text: 'Skip visible events', forId: 'VectFox_deduplication_depth', hasHelp: true }),
                 input({ id: 'VectFox_deduplication_depth', type: 'number', min: 0, max: 500, step: 10 }),

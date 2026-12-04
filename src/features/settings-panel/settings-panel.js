@@ -1689,6 +1689,7 @@ function bindSettingsEvents(settings, callbacks) {
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_top_k', key: 'eventbase_retrieval_top_k', initial: settings.eventbase_retrieval_top_k ?? 10, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_min_importance', key: 'eventbase_retrieval_min_importance', initial: settings.eventbase_retrieval_min_importance ?? 1, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_score_threshold', key: 'eventbase_score_threshold', initial: settings.eventbase_score_threshold ?? 0 });
+    bindNumberSetting(settings, { id: 'VectFox_eventbase_max_search_pieces', key: 'eventbase_max_search_pieces', initial: settings.eventbase_max_search_pieces ?? 4, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_core_facts_max', key: 'eventbase_core_facts_max', initial: settings.eventbase_core_facts_max ?? 0, isInteger: true });
 
     // --- VectTauri Story State (ChatHistory page) ---
