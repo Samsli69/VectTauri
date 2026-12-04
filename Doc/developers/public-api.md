@@ -985,7 +985,7 @@ So if your setup needs EventBase to look for different things, give your users a
 
 VectTauri's 4 LLM features each pick their own connection: EventBase on the Core page, Agent Mode on the AgentMode page, StoryArc on the StoryArc page, and LoreBase on the WorldInfo page. A connection is a TauriTavern connection profile, or a provider set in VectTauri itself, and Agent Mode can also just use EventBase's. Embedding has its own, on the Core page too.
 
-Every key stays in TauriTavern's own secret store: a connection profile's, and the ones typed into VectTauri's key boxes too. TauriTavern's server reads them there when a call goes out, and VectTauri never keeps a key in its own settings. So with connection profiles, each feature can run on another vendor with another key, like a fast cheap model for EventBase and a smarter one for LoreBase.
+Every key stays in TauriTavern's own secret store: a connection profile's, and the ones typed into VectTauri's key boxes too. TauriTavern's server reads them there when a call goes out, and the built-in transport reads its own copy of a key box's key from TauriTavern's extension store, in the WebView. VectTauri never keeps a key in its own settings. So with connection profiles, each feature can run on another vendor with another key, like a fast cheap model for EventBase and a smarter one for LoreBase.
 
 ### Text Cleaning setups travel as a file
 

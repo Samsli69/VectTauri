@@ -43,7 +43,7 @@ Scenes are gone. They came from the days when chats were stored as raw chunks, a
 No. VectTauri and its Qdrant are made for your own computer, or a private network you trust. 2 reasons:
 
 - **Qdrant** has no per-user access control in its default install. Anyone who can reach its port can read and write every collection. So 2 users on 1 Qdrant can read and change each other's memories.
-- **The built-in Simiharity transport** has no per-user login either. It passes embedding and search requests on to your backend for whoever asks.
+- **The built-in Similharity transport** has no per-user login either. It passes embedding and search requests on to your backend for whoever asks.
 
 Adding that is a big job, way outside what a memory extension should do. If you need users kept apart, run a separate Qdrant and a separate TauriTavern for each user.
 

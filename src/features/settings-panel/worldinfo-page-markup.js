@@ -117,7 +117,7 @@ function loreBaseModelCard() {
             ])}
             <div id="VectFox_lorebase_jev_group" class="vfx-grid vfx-span" style="display:none;">
                 ${groupTitle({ icon: 'fa-bolt', text: 'Jev' })}
-                ${connectionProfileRows('VectFox_lorebase_jev', { hintText: 'An OpenRouter or Custom profile whose model is Jev. Its key stays in SillyTavern.' })}
+                ${connectionProfileRows('VectFox_lorebase_jev', { hintText: 'An OpenRouter or Custom profile whose model is Jev. On TauriTavern, paste its key in the Jev API key box below: TauriTavern keeps a profile key hidden from the WebView.' })}
                 <div id="VectFox_lorebase_jev_key_row" class="vfx-grid vfx-span" style="display:none;">
                     ${field([
                         fieldLabel({ text: 'Jev API key', forId: 'VectFox_lorebase_jev_apikey' }),
