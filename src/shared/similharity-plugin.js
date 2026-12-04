@@ -1,13 +1,14 @@
 /**
- * Whether the Similharity server plugin is installed, what its /health reported, and how it stands against the oldest
- * version VectFox works with: one /health probe per session, shared by every caller, so a plugin-less install sends
- * one request (one 404 in the console) however many features ask. Diagnostics asks for a fresh one on each run.
+ * What VectFox's Similharity transport reports about itself on /health, and how its version stands against the oldest
+ * one VectFox works with: one /health probe per session, shared by every caller. In this fork the transport is built
+ * into the WebView (src/features/vector-backend/builtin-similharity.js), so /health always answers and the version is
+ * the one this fork declares. Diagnostics asks for a fresh probe on each run.
  *
  * The oldest version is `similharity_minimum_version` in VectFox's manifest.json, its one place: a release that needs
- * a newer plugin changes that field and nothing else. It is a floor, not an exact match, so a plugin-only fix never
- * nags users who are up to date. It never drops below 3.4.4: 3.4.0 is the first plugin that sends a llama.cpp,
- * KoboldCPP or Custom profile's key by its ID, 3.4.3 the first that requests a profile URL already ending in
- * /embeddings as it is, and 3.4.4 the first that passes on no server reply and no part of a key
+ * a newer transport changes that field and nothing else. It is a floor, not an exact match, so a transport-only fix
+ * never nags users who are up to date. It never drops below 3.4.4: 3.4.0 is the first transport that sends a
+ * llama.cpp, KoboldCPP or Custom profile's key by its ID, 3.4.3 the first that requests a profile URL already ending
+ * in /embeddings as it is, and 3.4.4 the first that passes on no server reply and no part of a key
  * (tests/similharity-version-floor.test.js). 3.4.8 is the first that keeps the collections of the shared Qdrant
  * collection apart on every path and lists them to discovery (issue #30).
  */
@@ -23,7 +24,8 @@ let pluginAvailable = null;
 let pluginProbeInFlight = null;
 let probeGeneration = 0;
 // What the settled probe read from /health, or null when it got no reply it could read; `probeFailure` then says why.
-// /health always carries the version; the /version route is missing from older plugins, which a version check is for.
+// /health always carries the version; the /version route is missing from older transports, which a version check is
+// for.
 let pluginHealth = null;
 let probeFailure = '';
 // The oldest Similharity VectFox works with, from manifest.json; null until read, or when it cannot be.
@@ -31,10 +33,9 @@ let requiredVersion = null;
 
 const VERSION_FORMAT = /^\d+\.\d+\.\d+$/;
 
-/** How the user updates an old plugin, for every message that says it is old. */
-export const PLUGIN_UPDATE_INSTRUCTIONS = 'Restart SillyTavern so it can auto-update the server plugin. '
-    + 'If that does not help, the plugin was installed from a ZIP and cannot auto-update: delete '
-    + 'SillyTavern/plugins/similharity and reinstall it with git clone (see the VectFox README).';
+/** How the user brings the built-in transport up to date, for every message that says it is behind. */
+export const PLUGIN_UPDATE_INSTRUCTIONS = 'The Similharity transport is built into VectTauri and its version is the '
+    + 'one this fork declares: update VectTauri to a build whose transport meets the version manifest.json names.';
 
 /**
  * Whether a plugin version is older than a floor, compared number by number, so 3.10.0 is newer than 3.3.5.
@@ -81,6 +82,7 @@ async function probeHealth(generation) {
             const data = await response.json();
             health = {
                 status: typeof data.status === 'string' ? data.status : '',
+                plugin: typeof data.plugin === 'string' ? data.plugin : null,
                 version: typeof data.version === 'string' && data.version ? data.version : null,
                 backends: Array.isArray(data.backends) ? data.backends.map(String) : [],
             };
@@ -97,13 +99,13 @@ async function probeHealth(generation) {
         pluginHealth = health;
         probeFailure = failure;
         pluginAvailable = isFound;
-        log.lifecycle(`VectFox: Plugin ${isFound ? 'detected' : 'not found'} (v${health?.version || 'unknown'})`);
+        log.lifecycle(`VectFox: Similharity transport ${isFound ? 'detected' : 'not answering'} (v${health?.version || 'unknown'})`);
     }
     return isFound;
 }
 
 /**
- * Whether the Similharity plugin is installed. The first call probes /health and reads the version VectFox needs;
+ * Whether the Similharity transport answers /health. The first call probes it and reads the version VectFox needs;
  * later calls get the settled result, and calls made while a probe runs share it.
  * @returns {Promise<boolean>}
  */
@@ -125,7 +127,7 @@ export async function checkPluginAvailable() {
 }
 
 /**
- * Probe /health again now, for a caller that must see the plugin as it is rather than as it was at startup, as
+ * Probe /health again now, for a caller that must see the transport as it is rather than as it was at startup, as
  * Diagnostics does on each run. Every other caller then reads the new result.
  * @returns {Promise<boolean>}
  */
@@ -135,7 +137,7 @@ export function refreshPluginProbe() {
 }
 
 /**
- * Whether the last settled probe found the plugin; false while no probe has settled.
+ * Whether the last settled probe found the transport answering; false while no probe has settled.
  * @returns {boolean}
  */
 export function isPluginDetected() {
@@ -155,13 +157,15 @@ export function resetPluginAvailableCache() {
 }
 
 /**
- * What the last settled probe read from /health: whether it found a working plugin, the status, version and vector
- * backends it reported, and, when it found none, why.
- * @returns {{isFound: boolean, status: string|null, version: string|null, backends: string[], failure: string}}
+ * What the last settled probe read from /health: whether the transport answered, the plugin name, status, version and
+ * vector backends it reported, and, when it answered nothing readable, why. In this fork `plugin` is
+ * 'similharity-builtin', the name the built-in transport gives itself.
+ * @returns {{isFound: boolean, plugin: string|null, status: string|null, version: string|null, backends: string[], failure: string}}
  */
 export function getPluginProbe() {
     return {
         isFound: pluginAvailable === true,
+        plugin: pluginHealth?.plugin ?? null,
         status: pluginHealth?.status ?? null,
         version: pluginHealth?.version ?? null,
         backends: pluginHealth?.backends ?? [],
@@ -170,8 +174,8 @@ export function getPluginProbe() {
 }
 
 /**
- * How the plugin found stands against the oldest version VectFox works with, once checkPluginAvailable() has
- * settled. isCurrent only when a plugin was found, reported its version, and that version is not older than the
+ * How the transport found stands against the oldest version VectFox works with, once checkPluginAvailable() has
+ * settled. isCurrent only when the transport was found, reported its version, and that version is not older than the
  * floor manifest.json gives; `requiredVersion` is null when that floor could not be read.
  * @returns {{isFound: boolean, version: string|null, requiredVersion: string|null, isCurrent: boolean}}
  */

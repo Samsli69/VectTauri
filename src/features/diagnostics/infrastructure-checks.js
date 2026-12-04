@@ -2,7 +2,7 @@
  * ============================================================================
  * VectFox DIAGNOSTICS - INFRASTRUCTURE
  * ============================================================================
- * Backend, provider, and plugin availability checks
+ * Backend, provider, and transport availability checks
  *
  * @author Kritblade
  * ============================================================================
@@ -14,7 +14,6 @@ import { secret_state } from '../../sillytavern/secrets.js';
 import {
     checkPluginAvailable,
     getPluginProbe,
-    isPluginDetected,
     PLUGIN_UPDATE_INSTRUCTIONS,
     similharityStanding,
 } from '../../shared/similharity-plugin.js';
@@ -82,8 +81,8 @@ export async function checkVectorsExtension() {
  * Check: ST Vector API endpoints
  * Tests all /api/vector/* endpoints comprehensively
  * NOTE: Always uses 'transformers' source for this check because native ST
- * endpoints don't recognize VectFox's plugin-routed sources. VectFox uses
- * the Similharity plugin endpoints for actual operations, not these.
+ * endpoints don't recognize VectFox's custom sources. VectFox uses
+ * the built-in Similharity transport for actual operations, not these.
  */
 export async function checkBackendEndpoints() {
     const results = [];
@@ -149,48 +148,54 @@ export async function checkBackendEndpoints() {
 }
 
 /**
- * Check: VectFox Server Plugin (similharity), as the shared /health probe found it, against the oldest version VectFox
- * works with (similharity_minimum_version in manifest.json). It provides Qdrant, the collection browser, full
- * metadata, and embedding on a llama.cpp, KoboldCPP or Custom profile.
+ * Check: the Similharity transport built into this fork (src/features/vector-backend/builtin-similharity.js), as the
+ * shared /health probe found it, against the oldest version VectFox works with (similharity_minimum_version in
+ * manifest.json). There is no server plugin to install: the transport answers /api/plugins/similharity/* from inside
+ * the page, and Qdrant, the collection browser, full metadata and embedding on a llama.cpp, KoboldCPP or Custom
+ * profile all run through it.
  */
 export async function checkServerPlugin() {
     await checkPluginAvailable();
     const probe = getPluginProbe();
-    const result = (status, message) => ({ name: 'VectFox Plugin', status, message, category: 'infrastructure' });
+    const result = (status, message) => ({ name: 'Built-in Transport', status, message, category: 'infrastructure' });
 
-    if (probe.status === null) {
-        return result('warning', `Plugin not found (${probe.failure}). It is optional, but Qdrant, full metadata and llama.cpp, KoboldCPP or Custom profiles need it`);
+    if (!probe.isFound) {
+        const why = probe.status ? `reports status "${probe.status}"` : `did not answer /health (${probe.failure})`;
+        return result('warning', `The built-in Similharity transport ${why}, so Qdrant, full metadata and the llama.cpp, KoboldCPP or Custom embedding routes are unavailable. Reload TauriTavern; the console names the failure`);
     }
-    if (!probe.isFound) return result('warning', `Plugin unhealthy: ${probe.status}`);
 
     const { version, requiredVersion, isCurrent } = similharityStanding();
+    const isBuiltin = probe.plugin === 'similharity-builtin';
     if (!requiredVersion) return result('warning', 'VectFox could not read the Similharity version it needs from its manifest.json; the console says why');
-    if (!version) return result('warning', `The plugin reports no version, so VectFox cannot confirm it is v${requiredVersion} or later. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
-    if (!isCurrent) return result('warning', `v${version} is older than v${requiredVersion}, the oldest VectFox works with. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
-    return result('pass', probe.backends.length ? `v${version} - Backends: ${probe.backends.join(', ')}` : `v${version}`);
+    if (!version) return result('warning', `The Similharity transport reports no version, so VectFox cannot confirm it is v${requiredVersion} or later. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
+    if (!isCurrent) return result('warning', `The Similharity transport is v${version}, older than v${requiredVersion}, the oldest VectFox works with. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
+    const what = isBuiltin ? `Built-in transport v${version}` : `v${version}`;
+    return result('pass', probe.backends.length ? `${what} - Backends: ${probe.backends.join(', ')}` : what);
 }
 
 /**
- * Check: VectFox Plugin API Endpoints
- * Tests all plugin-provided endpoints for advanced functionality
+ * Check: the routes the built-in transport provides
+ * Tests the routes behind advanced functionality
  */
 export async function checkPluginEndpoints() {
     const results = [];
     const testSource = 'transformers';
 
-    // Only a plugin the shared /health probe found has endpoints to test.
+    // Only a transport the shared /health probe found has routes to test.
     await checkPluginAvailable();
-    if (!isPluginDetected()) {
+    const probe = getPluginProbe();
+    if (!probe.isFound) {
+        const why = probe.status ? `reports status "${probe.status}"` : `not answering (${probe.failure})`;
         return {
-            name: 'Plugin API Endpoints',
+            name: 'Transport Endpoints',
             status: 'skipped',
-            message: `Plugin not available (${getPluginProbe().failure}) - endpoints not tested`,
+            message: `Built-in transport ${why} - endpoints not tested`,
             category: 'infrastructure'
         };
     }
     results.push({ name: 'health', ok: true });
 
-    // Test each plugin endpoint (unified API)
+    // Test each route the built-in transport serves (src/features/vector-backend/builtin-similharity.js).
     const pluginEndpoints = [
         { name: 'collections', method: 'GET', url: `/api/plugins/similharity/collections` },
         { name: 'sources', method: 'GET', url: '/api/plugins/similharity/sources' },
@@ -198,7 +203,7 @@ export async function checkPluginEndpoints() {
           body: { backend: 'vectra', collectionId: PROBE_COLLECTION_ID, source: testSource, limit: 1 } },
         { name: 'chunks/query', method: 'POST', url: '/api/plugins/similharity/chunks/query',
           body: { backend: 'vectra', collectionId: PROBE_COLLECTION_ID, searchText: 'test', topK: 1, source: testSource } },
-        { name: 'backend/health', method: 'GET', url: '/api/plugins/similharity/backend/health/vectra' },
+        { name: 'backend/init', method: 'POST', url: '/api/plugins/similharity/backend/init/vectra' },
     ];
 
     for (const ep of pluginEndpoints) {
@@ -222,21 +227,21 @@ export async function checkPluginEndpoints() {
 
     if (failed.length === 0) {
         return {
-            name: 'Plugin API Endpoints',
+            name: 'Transport Endpoints',
             status: 'pass',
             message: `${passed.length} endpoints: ${summary}`,
             category: 'infrastructure'
         };
     } else if (passed.length > 0) {
         return {
-            name: 'Plugin API Endpoints',
+            name: 'Transport Endpoints',
             status: 'warning',
             message: `${passed.length}/${results.length}: ${summary}`,
             category: 'infrastructure'
         };
     } else {
         return {
-            name: 'Plugin API Endpoints',
+            name: 'Transport Endpoints',
             status: 'fail',
             message: `All failed: ${summary}`,
             category: 'infrastructure'
@@ -296,10 +301,9 @@ export async function checkQdrantBackend(settings) {
                 category: 'infrastructure'
             };
         }
-        // The Qdrant API key lives in ST's secret slot 'api_key_qdrant', a custom
-        // slot that client-side secret_state does not surface, so it cannot be
-        // presence-checked here; a missing key surfaces as an auth failure from
-        // the plugin's /backend/init/qdrant handler.
+        // The Qdrant API key is not presence-checked here: it cannot be read
+        // from this side, and a missing or wrong key surfaces as an auth
+        // failure from the built-in /backend/init/qdrant handler in the page.
     } else {
         if (!settings.qdrant_host || !settings.qdrant_port) {
             return {
@@ -317,7 +321,7 @@ export async function checkQdrantBackend(settings) {
             host: settings.qdrant_host || '127.0.0.1',
             port: settings.qdrant_port || 6333,
             url: isCloud ? settings.qdrant_url : null,
-            // The plugin reads the key server-side from the secret_state slot 'api_key_qdrant'.
+            // Not sent from here: the built-in transport handles the key on its own path in the page.
             apiKey: null,
         };
 
@@ -356,7 +360,7 @@ export async function checkQdrantBackend(settings) {
             return {
                 name: backendName,
                 status: 'fail',
-                message: 'Qdrant plugin health check failed',
+                message: 'Qdrant health check failed',
                 category: 'infrastructure'
             };
         }

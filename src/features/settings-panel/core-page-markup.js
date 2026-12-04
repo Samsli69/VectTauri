@@ -54,7 +54,7 @@ function vectorBackendCard() {
                 </div>
                 <div id="VectFox_qdrant_cloud_settings" class="vfx-grid vfx-span"${HIDDEN}>
                     ${field([fieldLabel({ text: 'Cluster URL', forId: 'VectFox_qdrant_url' }), input({ id: 'VectFox_qdrant_url', placeholder: 'https://xxx.cloud.qdrant.io' }), hint({ text: 'Your cluster\'s URL, from the Qdrant Cloud console.' })])}
-                    ${field([fieldLabel({ text: 'API key', forId: 'VectFox_qdrant_api_key' }), keyInput({ id: 'VectFox_qdrant_api_key', placeholder: 'Your Qdrant Cloud API key' }), hint({ text: 'Kept in SillyTavern\'s secret store, where Similharity reads it on the server.' })])}
+                    ${field([fieldLabel({ text: 'API key', forId: 'VectFox_qdrant_api_key' }), keyInput({ id: 'VectFox_qdrant_api_key', placeholder: 'Your Qdrant Cloud API key' }), hint({ text: 'Kept in TauriTavern\'s extension store, where the built-in transport reads it in the page.' })])}
                 </div>
                 ${switchRow({ id: 'VectFox_qdrant_multitenancy', title: 'One shared collection', description: 'Every chat in one collection, kept apart by filters. Off: one per chat.', isSpan: true })}
             </div>

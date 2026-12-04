@@ -3,10 +3,11 @@
  * the shared /health probe (src/shared/similharity-plugin.js), and the startup warning checkSimilharityVersion raises
  * from it (src/app/network-startup.js).
  *
- * The version comes from the /health probe, which every plugin build answers with its version; the /version route is
- * missing from older plugins, the very ones the warning is for. These tests pin that a too-old plugin is always
- * surfaced, that "no plugin" stays silent, and that the floor never drops below 3.4.4, the first plugin that passes on
- * no server reply and no part of a key. Raising the floor is a manifest.json edit these tests follow without a change.
+ * The version comes from the /health probe, which every transport build answers with its version; the /version route
+ * is missing from older ones, the very ones the warning is for. These tests pin that a too-old transport is always
+ * surfaced, that one which does not answer stays silent, and that the floor never drops below 3.4.4, the first
+ * transport that passes on no server reply and no part of a key. Raising the floor is a manifest.json edit these
+ * tests follow without a change.
  */
 
 import { readFileSync } from 'node:fs';
@@ -154,14 +155,14 @@ describe('checkSimilharityVersion', () => {
         expect(otherRequests()).toEqual([]);
     });
 
-    it('tells the user how to fix it, including the ZIP-install trap', async () => {
+    it('tells the user how to fix it, without sending them to install or delete a server plugin', async () => {
         plugin.health = { status: 'ok', version: '3.0.0' };
 
         await checkSimilharityVersion();
 
-        expect(toastText()).toContain('Restart SillyTavern');
-        expect(toastText()).toMatch(/ZIP/i);
-        expect(toastText()).toContain('git clone');
+        expect(toastText()).toContain('built into VectTauri');
+        expect(toastText()).toContain('update VectTauri');
+        expect(toastText()).not.toMatch(/install|restart|reinstall|delete/i);
     });
 
     it('warns when the plugin answers without a version instead of assuming it is fine', async () => {
@@ -174,7 +175,7 @@ describe('checkSimilharityVersion', () => {
         expect(log.warn).toHaveBeenCalledTimes(1);
     });
 
-    it('stays silent when no plugin is installed — a supported setup, not an error', async () => {
+    it('stays silent when no /health answer comes back', async () => {
         plugin.health = null;
 
         await checkSimilharityVersion();

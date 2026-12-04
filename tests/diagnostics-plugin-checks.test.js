@@ -1,8 +1,9 @@
 /**
- * Diagnostics' view of the Similharity plugin (src/features/diagnostics/infrastructure-checks.js and
+ * Diagnostics' view of the built-in Similharity transport (src/features/diagnostics/infrastructure-checks.js and
  * diagnostics-runner.js): one fresh /health probe per run, through the shared probe (src/shared/similharity-plugin.js),
- * which the version pill, the "VectFox Plugin" check and the plugin-endpoints check all read; and the "VectFox
- * Plugin" check warning below similharity_minimum_version in manifest.json, the floor's one place.
+ * which the version pill, the "Built-in Transport" check and the transport-endpoints check all read; and the check
+ * warning below similharity_minimum_version in manifest.json, the floor's one place. There is no server plugin to
+ * install in this fork, so no message may say there is one.
  */
 
 import { readFileSync } from 'node:fs';
@@ -38,7 +39,7 @@ const healthRequests = () => fetch.mock.calls.filter(([url]) => url === '/api/pl
 beforeEach(() => {
     vi.clearAllMocks();
     resetPluginAvailableCache();
-    plugin.health = { status: 'ok', version: FLOOR, backends: ['vectra', 'qdrant'] };
+    plugin.health = { status: 'ok', plugin: 'similharity-builtin', version: FLOOR, backends: ['vectra', 'qdrant'] };
     vi.stubGlobal('fetch', vi.fn(async (url) => {
         if (String(url).includes('manifest.json')) return { ok: true, status: 200, json: async () => MANIFEST };
         if (url === '/api/plugins/similharity/health') {
@@ -48,43 +49,52 @@ beforeEach(() => {
     }));
 });
 
-describe('the "VectFox Plugin" check', () => {
-    it('passes a plugin at the floor, naming its version and the backends its /health lists', async () => {
-        await expect(checkServerPlugin()).resolves.toMatchObject({ status: 'pass', message: `v${FLOOR} - Backends: vectra, qdrant` });
+describe('the "Built-in Transport" check', () => {
+    it('passes when the built-in transport answers /health, naming its version and backends', async () => {
+        await expect(checkServerPlugin()).resolves.toMatchObject({ name: 'Built-in Transport', status: 'pass', message: `Built-in transport v${FLOOR} - Backends: vectra, qdrant` });
     });
 
-    it('passes a plugin that lists no backends with its version alone', async () => {
-        plugin.health = { status: 'ok', version: FLOOR };
-        await expect(checkServerPlugin()).resolves.toMatchObject({ status: 'pass', message: `v${FLOOR}` });
+    it('passes a transport that lists no backends with its version alone', async () => {
+        plugin.health = { status: 'ok', plugin: 'similharity-builtin', version: FLOOR };
+        await expect(checkServerPlugin()).resolves.toMatchObject({ status: 'pass', message: `Built-in transport v${FLOOR}` });
     });
 
-    it('warns on a plugin older than the floor, naming both versions and how to update', async () => {
+    it('warns on a transport older than the floor, naming both versions and how to update', async () => {
         plugin.health = { ...plugin.health, version: '3.3.5' };
         const row = await checkServerPlugin();
         expect(row.status).toBe('warning');
-        expect(row.message).toMatch(new RegExp(`^v3\\.3\\.5 is older than v${FLOOR.replaceAll('.', '\\.')}, the oldest VectFox works with\\. Restart SillyTavern`));
+        expect(row.message).toMatch(new RegExp(`^The Similharity transport is v3\\.3\\.5, older than v${FLOOR.replaceAll('.', '\\.')}, the oldest VectFox works with\\. `));
     });
 
-    it('warns on a plugin that reports no version, one that reports itself unhealthy, and no plugin', async () => {
-        plugin.health = { status: 'ok' };
-        await expect(checkServerPlugin()).resolves.toMatchObject({ status: 'warning', message: expect.stringMatching(/^The plugin reports no version/) });
+    it('warns on a transport that reports no version, one that reports itself unhealthy, and one that does not answer', async () => {
+        plugin.health = { status: 'ok', plugin: 'similharity-builtin' };
+        await expect(checkServerPlugin()).resolves.toMatchObject({ status: 'warning', message: expect.stringMatching(/^The Similharity transport reports no version/) });
         resetPluginAvailableCache();
-        plugin.health = { status: 'degraded', version: FLOOR };
-        await expect(checkServerPlugin()).resolves.toMatchObject({ status: 'warning', message: 'Plugin unhealthy: degraded' });
+        plugin.health = { status: 'degraded', plugin: 'similharity-builtin', version: FLOOR };
+        await expect(checkServerPlugin()).resolves.toMatchObject({ status: 'warning', message: expect.stringMatching(/^The built-in Similharity transport reports status "degraded"/) });
         resetPluginAvailableCache();
         plugin.health = null;
-        await expect(checkServerPlugin()).resolves.toMatchObject({ status: 'warning', message: expect.stringMatching(/^Plugin not found \(HTTP 404\)/) });
+        await expect(checkServerPlugin()).resolves.toMatchObject({ status: 'warning', message: expect.stringMatching(/^The built-in Similharity transport did not answer \/health \(HTTP 404\)/) });
+    });
+
+    it('never tells the user to install a server plugin', async () => {
+        for (const health of [plugin.health, { ...plugin.health, version: '3.3.5' }, { status: 'ok' }, { status: 'degraded', version: FLOOR }, null]) {
+            resetPluginAvailableCache();
+            plugin.health = health;
+            const row = await checkServerPlugin();
+            expect(row.message).not.toMatch(/install|restart|reinstall|delete/i);
+        }
     });
 });
 
-describe('the plugin-endpoints check', () => {
-    it('skips with the reason when no plugin was found, and tests no endpoint', async () => {
+describe('the transport-endpoints check', () => {
+    it('skips with the reason when the transport does not answer, and tests no endpoint', async () => {
         plugin.health = null;
-        await expect(checkPluginEndpoints()).resolves.toMatchObject({ status: 'skipped', message: 'Plugin not available (HTTP 404) - endpoints not tested' });
+        await expect(checkPluginEndpoints()).resolves.toMatchObject({ status: 'skipped', message: 'Built-in transport not answering (HTTP 404) - endpoints not tested' });
         expect(fetch.mock.calls.map(([url]) => url).filter(url => url.startsWith('/api/plugins/similharity/') && !url.endsWith('/health'))).toEqual([]);
     });
 
-    it('shares one /health request with the "VectFox Plugin" check', async () => {
+    it('shares one /health request with the "Built-in Transport" check', async () => {
         await checkServerPlugin();
         await checkPluginEndpoints();
         expect(healthRequests()).toBe(1);
@@ -110,12 +120,12 @@ describe('the runner', () => {
         const first = await runDiagnostics({ vector_backend: 'standard', embedding_provider: 'transformers' }, false);
         expect(healthRequests()).toBe(1);
         expect(first.version).toEqual({ extension: MANIFEST.version, plugin: FLOOR });
-        expect(first.categories.infrastructure.find(row => row.name === 'VectFox Plugin')).toMatchObject({ status: 'pass' });
+        expect(first.categories.infrastructure.find(row => row.name === 'Built-in Transport')).toMatchObject({ status: 'pass' });
 
         plugin.health = { ...plugin.health, version: '3.3.5' };
         const second = await runDiagnostics({ vector_backend: 'standard', embedding_provider: 'transformers' }, false);
         expect(healthRequests()).toBe(2);
         expect(second.version.plugin).toBe('3.3.5');
-        expect(second.categories.infrastructure.find(row => row.name === 'VectFox Plugin')).toMatchObject({ status: 'warning' });
+        expect(second.categories.infrastructure.find(row => row.name === 'Built-in Transport')).toMatchObject({ status: 'warning' });
     });
 });

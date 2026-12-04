@@ -246,14 +246,15 @@ describe('Backend Responsiveness', () => {
         }
     });
 
-    it('is skipped on Standard without Similharity, where SillyTavern embeds inside the insert, and writes nothing', async () => {
+    it('is skipped when the text cannot be embedded in the page, and writes nothing', async () => {
         host.isEmbeddingPerRequest = true;
         const standard = { vector_backend: 'standard', embedding_provider: 'transformers' };
 
         const result = await checkBackendResponsiveness(standard);
 
         expect(result.status).toBe('skipped');
-        expect(result.message).toMatch(/^Needs the Similharity plugin/);
+        expect(result.message).toMatch(/^The text could not be embedded in the page/);
+        expect(result.message).not.toMatch(/install/i);
         expect(insertVectorItems).not.toHaveBeenCalled();
         expect(purgeVectorIndex).not.toHaveBeenCalled();
     });
