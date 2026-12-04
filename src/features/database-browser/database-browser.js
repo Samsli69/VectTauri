@@ -68,7 +68,6 @@ import {
   planCollectionCompaction,
   planStoryLinksDelete,
   planStoryLinksImport,
-  readCollectionLinkCoverage,
   writeImportedStoryLinks,
 } from "../eventbase/index.js";
 import {
@@ -103,6 +102,7 @@ import {
   writeImport,
 } from "../lorebase/index.js";
 import {
+  listChunks,
   qdrantTarget,
   queryMultipleCollections,
 } from "../vector-backend/index.js";
@@ -110,6 +110,7 @@ import { getRequestHeaders } from "../../sillytavern/requests.js";
 import { getContext } from "../../sillytavern/chat.js";
 import { log } from "../../sillytavern/log.js";
 import { openChunkVisualizer } from "./chunk-visualizer.js";
+import { LIST_PAGE_SIZE } from "./chunk-visualizer-core.js";
 import { mergeSearchPieceResults } from "./search-results-core.js";
 import { searchPieces } from "../embedding/index.js";
 import { bindSizeInspector } from "./size-inspector.js";
@@ -160,9 +161,11 @@ const browserState = {
   keywordFilter: "",
   // The keywords the last scan found, the most common first; null before a scan
   availableKeywords: null,
-  // Each StoryArc links row's read of its collection, by collection key, so a redraw reads nothing again
-  storyLinkCoverage: new Map(),
-  // Each read's count in words, once it is in, so a redraw shows it at once
+  // Each StoryArc links row's page of events, by collection key: the promise of the page being read, so a redraw
+  // shares it, then the page read (storyLinkPageInfo) so a redraw shows it at once
+  storyLinkPages: new Map(),
+  storyLinkPageInfo: new Map(),
+  // Each page's count in words, once it is in, so a redraw shows it at once
   storyLinkDescriptions: new Map(),
   // LoreBase's rows, each book's keys and vectors (loreBaseStorageRows), as last read, and why the last read failed
   loreBaseRows: [],
@@ -239,7 +242,8 @@ function resetBrowserState() {
   browserState.shownKeys = [];
   browserState.keywordFilter = "";
   browserState.availableKeywords = null;
-  browserState.storyLinkCoverage.clear();
+  browserState.storyLinkPages.clear();
+  browserState.storyLinkPageInfo.clear();
   browserState.storyLinkDescriptions.clear();
   browserState.loreBaseRows = [];
   browserState.loreBaseProblem = null;
@@ -304,6 +308,9 @@ function bindBrowserEvents(root) {
   });
   $root.on("click", "[data-collection-action]", function () {
     void runCollectionAction(this.dataset.collectionAction, this.dataset.collectionKey);
+  });
+  $root.on("click", "[data-story-links-page]", function () {
+    void showStoryLinkPage(this.dataset.collectionKey, Number(this.dataset.storyLinksPage));
   });
   $root.on("click", "[data-lorebase-action]", function () {
     void runLoreBaseAction(this.dataset.lorebaseAction, this.dataset.lorebaseRow);
@@ -629,7 +636,8 @@ function _filterCollectionsByCurrentPersona(collections) {
  */
 async function refreshCollections(withScan = false) {
   try {
-    browserState.storyLinkCoverage.clear();
+    browserState.storyLinkPages.clear();
+    browserState.storyLinkPageInfo.clear();
     browserState.storyLinkDescriptions.clear();
     const allCollections = await loadAllCollections(browserState.settings, withScan);
     browserState.collections = _filterCollectionsByCurrentPersona(allCollections);
@@ -906,7 +914,18 @@ function collectionRowView(collection, isActiveByKey) {
     canCompact: canCompactCollection(collection),
     hasStoryLinks: hasStoryLinksRow(collection),
     storyLinksDescription: browserState.storyLinkDescriptions.get(key) ?? "",
+    storyLinksPage: storyLinkPageViewOf(key),
   };
+}
+
+/**
+ * The page of a collection's events its StoryArc links row shows, as the pager draws it, or null before the read is in.
+ * @param {string} key
+ * @returns {{page: number, pageCount: number}|null}
+ */
+function storyLinkPageViewOf(key) {
+  const page = browserState.storyLinkPageInfo.get(key);
+  return page ? { page: page.page, pageCount: page.pageCount } : null;
 }
 
 /**
@@ -1002,8 +1021,61 @@ function canCompactCollection(collection) {
 }
 
 /**
- * Fills in the count on each StoryArc links row, one row at a time since each reads
- * a whole collection. A redraw starts this again and shares the reads already made.
+ * How far one page of a collection's events is linked, as readCollectionLinkCoverage measures a whole collection: how
+ * many of the page's events are decided, and how many of those link to another event on the page.
+ * @param {object[]} events
+ * @returns {{totalCount: number, decidedCount: number, linkedCount: number, isMostlyDecided: boolean, hasUsableLinks: boolean}}
+ */
+function measurePageCoverage(events) {
+  const isDecided = (event) => Array.isArray(event?.story_links);
+  const decided = events.filter(isDecided);
+  const eventIds = new Set(events.filter((event) => event.event_id).map((event) => event.event_id));
+  const linkedCount = decided.filter((event) => event.story_links.some((link) => eventIds.has(link.event_id))).length;
+  return {
+    totalCount: events.length,
+    decidedCount: decided.length,
+    linkedCount,
+    isMostlyDecided: events.length > 0 && decided.length === events.length,
+    hasUsableLinks: linkedCount > 0 && decided.length === events.length,
+  };
+}
+
+/**
+ * One page of a collection's events, with the collection's own total from the transport, through the route the Chunk
+ * Visualizer reads a collection with: the page's items carry the StoryArc links the row counts. A failed read answers
+ * null, and the row says so.
+ * @param {object} collection
+ * @param {number} pageIndex Counts from 0
+ * @returns {Promise<{page: number, pageCount: number, offset: number, total: number, events: object[], coverage: object}|null>}
+ */
+async function readStoryLinkPage(collection, pageIndex) {
+  const offset = Math.max(0, pageIndex) * LIST_PAGE_SIZE;
+  try {
+    const result = await listChunks(collection.id, browserState.settings, { offset, limit: LIST_PAGE_SIZE });
+    const items = Array.isArray(result?.items) ? result.items : [];
+    const events = items
+      .filter((item) => item?.metadata?.eventbase === true)
+      .map((item) => ({ ...item.metadata, text: item.text ?? item.metadata.text, _hash: Number(item.hash) }));
+    const reportedTotal = Number(result?.total ?? collection.chunkCount);
+    const total = Number.isFinite(reportedTotal) ? Math.max(0, reportedTotal) : events.length;
+    return {
+      page: Math.max(0, pageIndex),
+      pageCount: Math.max(1, Math.ceil(total / LIST_PAGE_SIZE)),
+      offset,
+      total,
+      events,
+      coverage: measurePageCoverage(events),
+    };
+  } catch (error) {
+    log.warn(`VectFox Database Browser: could not read page ${pageIndex + 1} of ${collection.name || collection.id}'s events:`, error);
+    return null;
+  }
+}
+
+/**
+ * Fills in the counts and the pager on each StoryArc links row, one row at a time from the page already read or being
+ * read for it. Opening reads one page per collection, and a redraw (the search box included) shares those reads, so it
+ * reads nothing again.
  * @returns {Promise<void>}
  */
 async function fillStoryLinkRows() {
@@ -1011,18 +1083,55 @@ async function fillStoryLinkRows() {
     const key = row.dataset.storyLinksRow;
     const collection = findCollectionByKey(key);
     if (!collection) continue;
-    if (!browserState.storyLinkCoverage.has(key)) {
-      browserState.storyLinkCoverage.set(key, readCollectionLinkCoverage(collection.id, browserState.settings));
+    if (!browserState.storyLinkPages.has(key)) {
+      browserState.storyLinkPages.set(key, readStoryLinkPage(collection, 0));
     }
-    const description = describeStoryLinkCoverage(await browserState.storyLinkCoverage.get(key));
+    const page = await browserState.storyLinkPages.get(key);
+    if (page) browserState.storyLinkPageInfo.set(key, page);
+    else browserState.storyLinkPageInfo.delete(key);
+    const description = describeStoryLinkCoverage(page?.coverage ?? null);
     browserState.storyLinkDescriptions.set(key, description);
-    $(row).replaceWith(storyLinksRowMarkup(key, description));
+    replaceStoryLinkRow(key, description);
   }
+}
+
+/**
+ * Draws a collection's StoryArc links row again from the page read for it, with the pager between its pages.
+ * @param {string} key
+ * @param {string} description
+ */
+function replaceStoryLinkRow(key, description) {
+  const page = browserState.storyLinkPageInfo.get(key);
+  const pageView = page ? { page: page.page, pageCount: page.pageCount } : null;
+  const template = document.createElement("template");
+  template.innerHTML = storyLinksRowMarkup(key, description, pageView);
+  for (const row of document.querySelectorAll("[data-story-links-row]")) {
+    if (row.dataset.storyLinksRow === key) row.replaceWith(...template.content.children);
+  }
+}
+
+/**
+ * Reads one page of a collection's events, the page the user asked for, and draws its StoryArc links row from it.
+ * @param {string} key
+ * @param {number} pageIndex Counts from 0
+ * @returns {Promise<void>}
+ */
+async function showStoryLinkPage(key, pageIndex) {
+  const collection = findCollectionByKey(key);
+  if (!collection) return;
+  browserState.storyLinkPages.set(key, readStoryLinkPage(collection, pageIndex));
+  const page = await browserState.storyLinkPages.get(key);
+  if (!page) return;
+  browserState.storyLinkPageInfo.set(key, page);
+  const description = describeStoryLinkCoverage(page.coverage);
+  browserState.storyLinkDescriptions.set(key, description);
+  replaceStoryLinkRow(key, description);
 }
 
 /** Reads a collection's StoryArc links again, after they changed. */
 async function refreshStoryLinkRow(key) {
-  browserState.storyLinkCoverage.delete(key);
+  browserState.storyLinkPages.delete(key);
+  browserState.storyLinkPageInfo.delete(key);
   browserState.storyLinkDescriptions.delete(key);
   await fillStoryLinkRows();
 }
@@ -1466,7 +1575,8 @@ async function compactOneCollection(key) {
       return;
     }
     collection.chunkCount = Math.max(0, collection.chunkCount - removedCount);
-    browserState.storyLinkCoverage.delete(key);
+    browserState.storyLinkPages.delete(key);
+    browserState.storyLinkPageInfo.delete(key);
     browserState.storyLinkDescriptions.delete(key);
     renderCollections();
     document.dispatchEvent(new CustomEvent("vectfox:collections-updated"));
@@ -1495,7 +1605,8 @@ async function deleteOneCollection(collection) {
   try {
     const result = await deleteCollectionEverywhere(collection);
     browserState.collections = browserState.collections.filter((c) => collectionKey(c) !== key);
-    browserState.storyLinkCoverage.delete(key);
+    browserState.storyLinkPages.delete(key);
+    browserState.storyLinkPageInfo.delete(key);
     browserState.storyLinkDescriptions.delete(key);
     renderCollections();
     // The settings panel re-checks its auto-sync checkbox on this event; the

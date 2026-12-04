@@ -178,16 +178,17 @@ function collectionsPage() {
 }
 
 /**
- * The StoryArc links row under an EventBase collection's row: how many of its events are linked, and the actions on
- * its links.
+ * The StoryArc links row under an EventBase collection's row: how many of the events on its page are linked, the
+ * actions on its links, and, for a collection of more than one page, the pager between those pages.
  *
  * @param {string} key - The collection's key
- * @param {string} [description] - The links' count in words; while it is being read, nothing
+ * @param {string} [description] - The page's links' count in words; while it is being read, nothing
+ * @param {{page: number, pageCount: number}|null} [page] - The page shown, from 0; null while there is none
  * @returns {string}
  */
-export function storyLinksRowMarkup(key, description = '') {
+export function storyLinksRowMarkup(key, description = '', page = null) {
     const data = action => ({ 'collection-action': action, 'collection-key': key });
-    return listRow({
+    const row = listRow({
         icon: 'fa-link',
         text: 'StoryArc links',
         sub: description ? { name: description } : { text: 'Reading…' },
@@ -198,6 +199,14 @@ export function storyLinksRowMarkup(key, description = '') {
         ],
         data: { 'story-links-row': key },
     });
+    if (!page || page.pageCount <= 1) return row;
+    const pageData = target => ({ 'story-links-page': target, 'collection-key': key });
+    return row + pager({
+        page: page.page,
+        pageCount: page.pageCount,
+        previousData: pageData(page.page - 1),
+        nextData: pageData(page.page + 1),
+    });
 }
 
 /**
@@ -207,7 +216,7 @@ export function storyLinksRowMarkup(key, description = '') {
  * @param {{key: string, name: string, id: string, type: string, chunkCount: number, isEnabled: boolean,
  *   isSelected: boolean, scope: string, backend: string, source: string, model: string, hasMultipleModels: boolean,
  *   activeHereLine: string, canCompact: boolean, hasStoryLinks: boolean,
- *   storyLinksDescription?: string}} view
+ *   storyLinksDescription?: string, storyLinksPage?: {page: number, pageCount: number}|null}} view
  * @returns {string}
  */
 export function collectionEntryMarkup(view) {
@@ -241,7 +250,7 @@ export function collectionEntryMarkup(view) {
         pills,
         actions,
     });
-    const linksRow = view.hasStoryLinks ? storyLinksRowMarkup(view.key, view.storyLinksDescription) : '';
+    const linksRow = view.hasStoryLinks ? storyLinksRowMarkup(view.key, view.storyLinksDescription, view.storyLinksPage ?? null) : '';
     return `<div class="vfx-pick-row" data-collection-entry="${escape(view.key)}">`
         + '<label class="vfx-pick-check" title="Select">'
         + `<input type="checkbox" class="vfx-check" aria-label="Select ${escape(view.name)}"${view.isSelected ? ' checked' : ''} data-collection-select="${escape(view.key)}">`
