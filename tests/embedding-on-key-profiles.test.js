@@ -132,14 +132,20 @@ describe('a llama.cpp, KoboldCPP or Custom profile, with the Similharity manifes
             expect(requests.map(request => request.url)).toEqual([
                 '/api/plugins/similharity/chunks/insert',
                 '/api/plugins/similharity/chunks/query',
-                // One embedding for the whole search, then each collection on that vector, at the search's threshold.
-                '/api/plugins/similharity/get-embedding',
+                // Only the sources whose vectors the fork keeps itself are embedded in the page; for the others the
+                // host embeds the insert and the query, and no vector travels.
+                ...(provider === 'custom' ? ['/api/plugins/similharity/get-embedding'] : []),
                 '/api/plugins/similharity/chunks/query',
                 '/api/plugins/similharity/chunks/query',
             ]);
             for (const { body } of requests) expect(body).toMatchObject(named);
-            expect(requests.slice(3).map(({ body }) => [body.collectionId, body.threshold, Array.isArray(body.queryVector)]))
-                .toEqual([['vf_test_lantern', 0.3, true], ['vf_test_harbor', 0.3, true]]);
+            expect(requests.slice(-2).map(({ body }) => [body.collectionId, body.threshold, Array.isArray(body.queryVector)]))
+                .toEqual([
+                    ['vf_test_lantern', 0.3, provider === 'custom'],
+                    ['vf_test_harbor', 0.3, provider === 'custom'],
+                ]);
+            // The host embeds the query for the sources it embeds the insert for: the fork sends the text.
+            if (provider !== 'custom') expect(requests.slice(-2).every(({ body }) => typeof body.searchText === 'string')).toBe(true);
         });
     }
 
