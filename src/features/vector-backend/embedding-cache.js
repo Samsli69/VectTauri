@@ -37,9 +37,9 @@ const inFlight = new Map();
 
 const TEXT_ENCODER = new TextEncoder();
 
-const modelKey = (provider, model) => `${provider}\u0000${model}`;
+const modelKey = (provider, model, endpoint) => `${provider}\u0000${model}\u0000${endpoint}`;
 
-const flightKey = (provider, model, textHash) => `${provider}\u0000${model}\u0000${textHash}`;
+const flightKey = (provider, model, endpoint, textHash) => `${provider}\u0000${model}\u0000${endpoint}\u0000${textHash}`;
 
 /**
  * The cache key of one text under one provider and model. Exported for tests and callers that reason about identity;
@@ -51,8 +51,8 @@ const flightKey = (provider, model, textHash) => `${provider}\u0000${model}\u000
  * @param {string} textHash
  * @returns {string}
  */
-export function embeddingCacheKey(provider, model, dimension, textHash) {
-    return `${provider}\u0000${model}\u0000${dimension}\u0000${textHash}`;
+export function embeddingCacheKey(provider, model, dimension, textHash, endpoint = '') {
+    return `${provider}\u0000${model}\u0000${endpoint}\u0000${dimension}\u0000${textHash}`;
 }
 
 /**
@@ -80,10 +80,10 @@ function take(key) {
 }
 
 /** Store a vector under its exact key, evicting the least recently used entries over the bound. */
-function keep(provider, model, textHash, vector) {
+function keep(provider, model, endpoint, textHash, vector) {
     const dimension = vector.length;
-    dimensions.set(modelKey(provider, model), dimension);
-    const key = embeddingCacheKey(provider, model, dimension, textHash);
+    dimensions.set(modelKey(provider, model, endpoint), dimension);
+    const key = embeddingCacheKey(provider, model, dimension, textHash, endpoint);
     vectors.delete(key);
     vectors.set(key, vector);
     while (vectors.size > EMBEDDING_CACHE_MAX_ENTRIES) {
@@ -136,22 +136,22 @@ function deferred() {
  *   their order; a null vector (a backend that embeds server-side) is returned but never cached
  * @returns {Promise<Array<number[]|null>>} One vector for each input text, in its order
  */
-export async function embeddingsFromCacheOr(texts, { provider, model }, embedMissing) {
+export async function embeddingsFromCacheOr(texts, { provider, model, endpoint = '' }, embedMissing) {
     const hashes = await Promise.all(texts.map(hashEmbeddingText));
     // No digest, no exact key: embed everything now rather than key by something that could collide.
     if (hashes.some(hash => !hash)) return embedMissing(texts);
 
-    const knownDimension = dimensions.get(modelKey(provider, model));
+    const knownDimension = dimensions.get(modelKey(provider, model, endpoint));
     const missing = new Map(); // textHash -> text
     const flights = new Map(); // textHash -> deferred
     const waiting = texts.map((text, index) => {
         const textHash = hashes[index];
         if (knownDimension !== undefined) {
-            const hit = take(embeddingCacheKey(provider, model, knownDimension, textHash));
+            const hit = take(embeddingCacheKey(provider, model, knownDimension, textHash, endpoint));
             if (hit !== undefined) return Promise.resolve(hit);
         }
 
-        const shared = inFlight.get(flightKey(provider, model, textHash));
+        const shared = inFlight.get(flightKey(provider, model, endpoint, textHash));
         if (shared) return shared;
 
         let flight = flights.get(textHash);
@@ -159,7 +159,7 @@ export async function embeddingsFromCacheOr(texts, { provider, model }, embedMis
             flight = deferred();
             flights.set(textHash, flight);
             missing.set(textHash, text);
-            inFlight.set(flightKey(provider, model, textHash), flight.promise);
+            inFlight.set(flightKey(provider, model, endpoint, textHash), flight.promise);
         }
         return flight.promise;
     });
@@ -174,13 +174,13 @@ export async function embeddingsFromCacheOr(texts, { provider, model }, embedMis
             let index = 0;
             for (const [textHash, flight] of flights) {
                 const vector = vectors[index++];
-                if (Array.isArray(vector) && vector.length > 0) keep(provider, model, textHash, vector);
+                if (Array.isArray(vector) && vector.length > 0) keep(provider, model, endpoint, textHash, vector);
                 flight.resolve(vector);
             }
         } catch (error) {
             for (const flight of flights.values()) flight.reject(error);
         } finally {
-            for (const textHash of flights.keys()) inFlight.delete(flightKey(provider, model, textHash));
+            for (const textHash of flights.keys()) inFlight.delete(flightKey(provider, model, endpoint, textHash));
         }
     }
 

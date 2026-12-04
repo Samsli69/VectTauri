@@ -8,7 +8,7 @@
  * credentials and the built-in credential store for OpenRouter.
  */
 
-import { extension_settings } from '../../../../../../extensions.js';
+import { extension_settings } from '../../sillytavern/settings.js';
 import { createOpenAiCompatibleEmbeddings } from '../../../core/embeddings-openai.js';
 import { readResponseBody } from '../../shared/server-error-text.js';
 import { KEY_SLOTS, resolveBuiltinKey } from './builtin-credentials.js';
@@ -180,6 +180,27 @@ function webViewEmbeddingModel(body) {
  * @param {object} body
  * @returns {Promise<number[][]>}
  */
+/**
+ * The endpoint the WebView embeds at, as the request resolves it: the URL the request names, else the provider's own
+ * default or saved URL. '' when it cannot be told, and the caller then skips the cache rather than risk another
+ * server's vector.
+ * @param {object} body - The embedding request body (source, model, apiUrl, ...)
+ * @returns {string}
+ */
+function webViewEmbeddingEndpoint(body) {
+    const source = body?.source;
+    const rawApiUrl = String(body?.apiUrl || '').trim();
+    const baseSettings = extension_settings?.vecttauri ?? {};
+    if (source === 'openrouter') return OPENROUTER_EMBEDDINGS_URL;
+    if (source === 'ollama') return rawApiUrl || 'http://127.0.0.1:11434';
+    if (CLIENT_SIDE_SOURCES.includes(source)) {
+        const urlField = source === 'electronhub' ? 'embedding_electronhub_url' : 'embedding_custom_url';
+        return rawApiUrl || String(baseSettings[urlField] || '').trim();
+    }
+    if (OPENAI_STYLE_SOURCES.has(source)) return rawApiUrl || (source === 'vllm' ? 'http://127.0.0.1:8000' : '');
+    return '';
+}
+
 export async function embedTextsInWebView(texts, body = {}) {
     const source = body?.source;
     if (!canEmbedInWebView(source)) {
@@ -188,9 +209,13 @@ export async function embedTextsInWebView(texts, body = {}) {
             { status: 501 },
         );
     }
+    const endpoint = webViewEmbeddingEndpoint(body);
+    // An endpoint the settings do not name: no exact key, so no cache. Another server's vector is worse than a
+    // second request.
+    if (!endpoint) return embedUncachedInWebView(texts.map(text => String(text ?? '')), body);
     return embeddingsFromCacheOr(
         texts.map(text => String(text ?? '')),
-        { provider: String(source || ''), model: webViewEmbeddingModel(body) },
+        { provider: String(source || ''), model: webViewEmbeddingModel(body), endpoint },
         missing => embedUncachedInWebView(missing, body),
     );
 }

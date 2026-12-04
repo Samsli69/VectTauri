@@ -20,7 +20,7 @@ import {
     getCustomApiKey,
     fetchQdrantApiKeyPresence,
 } from '../../shared/api-keys.js';
-import { resetBackendHealth } from '../vector-backend/index.js';
+import { clearEmbeddingCache, resetBackendHealth } from '../vector-backend/index.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import {
     describeStoryLinkPass, hideStoryArcPage, linkEstimateText, linkParallelCallsOf, linkPassChoices, openContentVectorizer, readStoryLinkCoverage, runStoryLinkPass,
@@ -2066,6 +2066,8 @@ function bindSettingsEvents(settings, callbacks) {
             log.lifecycle(`VectFox: Embedding provider changed to ${settings.embedding_provider}`);
             // A provider change may change what the backend can reach.
             resetBackendHealth();
+            // The cached vectors belong to the provider that made them.
+            clearEmbeddingCache();
         },
     });
 }

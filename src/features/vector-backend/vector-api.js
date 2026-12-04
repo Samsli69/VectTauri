@@ -633,12 +633,34 @@ export async function deleteVectorItems(collectionId, hashes, settings) {
  * @returns {Promise<number[]|null>} The vector, or null when the backend can only
  *   embed per request (Standard without the Similharity plugin)
  */
+/**
+ * The endpoint an embedding goes to, as the settings name it: the provider's own URL when it has one, else the
+ * connection profile's id, which names the server. Two servers never share a cached vector, so a Custom endpoint and
+ * another one with the same model name keep their own.
+ * @param {object} settings - VectFox settings
+ * @returns {string} The endpoint's identity, '' when the settings do not name one
+ */
+export function embeddingEndpointIdentity(settings) {
+    const provider = String(settings?.embedding_provider || '');
+    if (provider === 'openrouter') return 'openrouter';
+    const urlField = {
+        custom: 'embedding_custom_url',
+        electronhub: 'embedding_electronhub_url',
+        vllm: 'embedding_vllm_url',
+        ollama: 'embedding_ollama_url',
+    }[provider];
+    const url = urlField ? String(settings?.[urlField] || '').trim() : '';
+    if (url) return url;
+    return String(settings?.embedding_connection_profile_id || '').trim();
+}
+
 export async function getQueryVector(backend, searchText, settings) {
     return embeddingFromCacheOr(
         searchText,
         {
             provider: String(settings?.embedding_provider || ''),
             model: String(getModelFromSettings(settings) || ''),
+            endpoint: embeddingEndpointIdentity(settings),
         },
         () => embedWithOneRetry(() => backend.embedQuery(searchText, settings)),
     );
@@ -684,6 +706,7 @@ export async function searchCollectionsTogether(collectionIds, searchTexts, topK
         {
             provider: String(settings?.embedding_provider || ''),
             model: String(getModelFromSettings(settings) || ''),
+            endpoint: embeddingEndpointIdentity(settings),
         },
         texts => embedWithOneRetry(() => backend.embedQueries(texts, settings)),
     );
