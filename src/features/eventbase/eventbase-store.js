@@ -45,15 +45,20 @@ import { saveHiddenEntityNames } from './story-arc-entities.js';
 //   autoSyncStartMarker  — the first message auto-sync reads; its windows start there
 //   windowSize           — the window size Vectorize read it with, which Catch up reads with too: set at
 //                          the chat's first read, by New collection and by Start over
-// Every function below that takes a registryKey reads or writes that collection's
-// pointer, and only through readEventBaseProgress and writeEventBaseProgress. The record keeps only what the
-// collection cannot show (InternalProject/Vectfox/plans/executed/eventbase-window-record.md): every window a run reads goes
+// Every function below that takes a registryKey reads that collection's pointer through
+// readEventBaseProgress and changes it through writeEventBaseProgress, except for the one append
+// markWindowExtracted makes: a window read is pushed onto the array the pointer already holds and
+// the settings save is asked for directly, so the record grows by that one window and is never
+// copied (the pointer is replaced only when the record as a whole changes, an import or a trim).
+// The record keeps only what the collection cannot show
+// (InternalProject/Vectfox/plans/executed/eventbase-window-record.md): every window a run reads goes
 // on it, and each load of the event windows trims from it those the events show.
 // Deleting the collection deletes its record, the pointer with it.
 
 // Each extractedWindows array's fingerprints as a Set, and the hashes of the messages they
 // hold as another, for O(1) lookups. Keyed by the array itself, so a record whose array is
-// replaced (an import, a clear) is read again from the new array.
+// replaced (an import, a clear) is read again from the new array. A window appended in place
+// (markWindowExtracted) is added to both Sets too, so they stay the record's own.
 const _extractedWindowSets = new WeakMap(); // extractedWindows array → Set<fingerprint>
 const _readMessageHashSets = new WeakMap(); // extractedWindows array → Set<message hash, as a string>
 
@@ -841,17 +846,29 @@ export { windowFingerprint, windowFingerprintsOf };
 export function markWindowExtracted(sourceHashes, registryKey) {
     if (!sourceHashes?.length || !registryKey) return;
     const fingerprint = windowFingerprint(sourceHashes);
-    const windows = readEventBaseProgress(registryKey).extractedWindows ?? [];
-    const extracted = extractedWindowSetOf(windows);
-    const readHashes = readMessageHashSetOf(windows);
-    if (!extracted.has(fingerprint)) {
-        // A new array, which the record then holds: both Sets move to it with the window added.
-        const nextWindows = [...windows, fingerprint];
-        extracted.add(fingerprint);
-        for (const hash of fingerprint.split(',')) readHashes.add(hash);
-        _extractedWindowSets.set(nextWindows, extracted);
-        _readMessageHashSets.set(nextWindows, readHashes);
-        writeEventBaseProgress(registryKey, { extractedWindows: nextWindows });
+    let windows = readEventBaseProgress(registryKey).extractedWindows;
+    let extracted;
+    let readHashes;
+    if (Array.isArray(windows)) {
+        extracted = extractedWindowSetOf(windows);
+        readHashes = readMessageHashSetOf(windows);
+        if (!extracted.has(fingerprint)) {
+            // The window is appended to the array the pointer holds, and both Sets grow with it: the
+            // record is not copied to make room, so a backfill costs one push per window, not one
+            // copy of every window read so far.
+            windows.push(fingerprint);
+            extracted.add(fingerprint);
+            for (const hash of fingerprint.split(',')) readHashes.add(hash);
+            saveSettingsDebounced();
+        }
+    } else {
+        // The collection's first window: the record itself is made, once.
+        windows = [fingerprint];
+        extracted = new Set([fingerprint]);
+        readHashes = new Set(fingerprint.split(','));
+        _extractedWindowSets.set(windows, extracted);
+        _readMessageHashSets.set(windows, readHashes);
+        writeEventBaseProgress(registryKey, { extractedWindows: windows });
     }
     const isMessageRead = messageReadCheckOf(registryKey, readHashes);
     _keepUnfinishedWindows(registryKey, recorded => recorded !== fingerprint && !isFingerprintRead(recorded, isMessageRead));
