@@ -654,14 +654,30 @@ export function embeddingEndpointIdentity(settings) {
     return String(settings?.embedding_connection_profile_id || '').trim();
 }
 
+/**
+ * What decides an embedding's vector, for the cache's key: the provider, the model and the endpoint. null when the
+ * model cannot be told — the profile behind it cannot be read — and the caller then embeds without the cache, since a
+ * key that could name another model's vector is worse than a second request.
+ * @param {object} settings - VectFox settings
+ * @returns {{provider: string, model: string, endpoint: string}|null}
+ */
+function embeddingIdentity(settings) {
+    const provider = String(settings?.embedding_provider || '');
+    let model = '';
+    try {
+        model = String(getModelFromSettings(settings) || '');
+    } catch {
+        return null;
+    }
+    return { provider, model, endpoint: embeddingEndpointIdentity(settings) };
+}
+
 export async function getQueryVector(backend, searchText, settings) {
+    const identity = embeddingIdentity(settings);
+    if (!identity) return embedWithOneRetry(() => backend.embedQuery(searchText, settings));
     return embeddingFromCacheOr(
         searchText,
-        {
-            provider: String(settings?.embedding_provider || ''),
-            model: String(getModelFromSettings(settings) || ''),
-            endpoint: embeddingEndpointIdentity(settings),
-        },
+        identity,
         () => embedWithOneRetry(() => backend.embedQuery(searchText, settings)),
     );
 }
@@ -701,15 +717,11 @@ async function embedWithOneRetry(embed) {
  */
 export async function searchCollectionsTogether(collectionIds, searchTexts, topK, settings) {
     const backend = await getBackendForCollection('qdrant', settings);
-    const vectors = await embeddingsFromCacheOr(
-        searchTexts,
-        {
-            provider: String(settings?.embedding_provider || ''),
-            model: String(getModelFromSettings(settings) || ''),
-            endpoint: embeddingEndpointIdentity(settings),
-        },
-        texts => embedWithOneRetry(() => backend.embedQueries(texts, settings)),
-    );
+    const identity = embeddingIdentity(settings);
+    const embedTexts = texts => embedWithOneRetry(() => backend.embedQueries(texts, settings));
+    const vectors = identity
+        ? await embeddingsFromCacheOr(searchTexts, identity, embedTexts)
+        : await embedTexts(searchTexts);
     const queryStart = Date.now();
     try {
         const searches = await Promise.all(searchTexts.map((text, index) => backend.hybridQueryCollections(collectionIds, text, topK, settings, vectors[index])));

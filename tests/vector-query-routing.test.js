@@ -44,6 +44,7 @@ const { queryCollection } = await import('../src/features/vector-backend/vector-
 const { resetBackendHealth } = await import('../src/features/vector-backend/backend-registry.js');
 const { invalidateCollectionMetadata } = await import('../src/features/vector-backend/tokenizer-lock.js');
 const { resetRetrievalFailureNotifications } = await import('../src/shared/model-config-notifier.js');
+const { clearEmbeddingCache } = await import('../src/features/vector-backend/embedding-cache.js');
 
 /** Registry keys as the insert writes them: "<backend>:<bare id>". */
 const QDRANT_ID = 'vf_eventbase_qdrant_wren_keeper_orrin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -122,6 +123,8 @@ function failEveryRetrieval() {
 }
 
 beforeEach(async () => {
+    // The cache is global: one test's vector would answer the next test's query.
+    clearEmbeddingCache();
     fetchLog = [];
     hybridQueryResponder = () => jsonResponse({ success: true, results: [] });
     plainQueryResponder = () => jsonResponse({ success: true, results: [] });
