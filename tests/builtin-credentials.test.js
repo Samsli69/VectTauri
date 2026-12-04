@@ -19,8 +19,32 @@ import {
     rememberBuiltinKey,
     resetHostSecretProbe,
     resolveBuiltinKey,
+    resolveQdrantApiKey,
 } from '../src/features/vector-backend/builtin-credentials.js';
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
+
+/** A TauriTavern window whose extension store is the given Map. */
+function stubTauriStore(memory) {
+    vi.stubGlobal('window', {
+        __TAURI_RUNNING__: true,
+        __TAURITAVERN__: {
+            api: {
+                extension: {
+                    store: {
+                        setJson: vi.fn(async ({ namespace, key, value }) => { memory.set(`${namespace}:${key}`, value); }),
+                        tryGetJson: vi.fn(async ({ namespace, key }) => (
+                            memory.has(`${namespace}:${key}`)
+                                ? { found: true, value: memory.get(`${namespace}:${key}`) }
+                                : { found: false }
+                        )),
+                        getJson: vi.fn(async ({ namespace, key }) => memory.get(`${namespace}:${key}`) ?? null),
+                        deleteJson: vi.fn(async ({ namespace, key }) => { memory.delete(`${namespace}:${key}`); }),
+                    },
+                },
+            },
+        },
+    });
+}
 
 describe('builtin-credentials', () => {
     const realFetch = globalThis.fetch;
@@ -142,5 +166,51 @@ describe('builtin-credentials', () => {
         expect(await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: 'profile-secret' })).toBe('');
         expect(await resolveBuiltinKey(KEY_SLOTS.openrouter)).toBe('');
         expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    describe('resolveQdrantApiKey', () => {
+        const QDRANT_KEY = 'qd-cloud-key-0123456789abcdef';
+
+        it('uses the slot the Core page Qdrant key box writes', () => {
+            expect(KEY_SLOTS.qdrant).toBe('api_key_qdrant');
+        });
+
+        it('returns the key VectTauri kept from the Qdrant key box, without asking the host', async () => {
+            stubTauriStore(new Map());
+            await rememberBuiltinKey(KEY_SLOTS.qdrant, QDRANT_KEY);
+
+            expect(await resolveQdrantApiKey()).toBe(QDRANT_KEY);
+            expect(globalThis.fetch).not.toHaveBeenCalled();
+        });
+
+        it('falls back to the host secret when VectTauri has no copy', async () => {
+            stubTauriStore(new Map());
+            globalThis.fetch = vi.fn(async () => ({
+                ok: true,
+                status: 200,
+                json: async () => ({ value: QDRANT_KEY }),
+            }));
+
+            expect(await resolveQdrantApiKey()).toBe(QDRANT_KEY);
+            expect(globalThis.fetch).toHaveBeenCalledWith(
+                '/api/secrets/find',
+                expect.objectContaining({ method: 'POST', body: JSON.stringify({ key: KEY_SLOTS.qdrant }) }),
+            );
+        });
+
+        it('returns an empty key when there is none, and never leaks what it reads', async () => {
+            stubTauriStore(new Map());
+            const logWarn = vi.spyOn((await import('../src/sillytavern/log.js')).log, 'warn').mockImplementation(() => {});
+            globalThis.fetch = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({}) }));
+
+            expect(await resolveQdrantApiKey()).toBe('');
+            expect(JSON.stringify(logWarn.mock.calls)).not.toContain(QDRANT_KEY);
+        });
+
+        it('answers empty outside TauriTavern, where a real plugin resolves the key on the server', async () => {
+            vi.stubGlobal('window', { __TAURI_RUNNING__: false });
+            expect(await resolveQdrantApiKey()).toBe('');
+            expect(globalThis.fetch).not.toHaveBeenCalled();
+        });
     });
 });

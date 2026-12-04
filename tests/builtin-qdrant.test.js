@@ -107,6 +107,45 @@ describe('builtin Qdrant REST transport', () => {
         expect(calls.every(call => call.url.startsWith('http://127.0.0.1:6333'))).toBe(true);
     });
 
+    it('sends a supplied Cloud key as the api-key header on every Qdrant request', async () => {
+        const CLOUD_KEY = 'qd-cloud-key-0123456789abcdef';
+        const calls = mockQdrant();
+
+        const response = await post(`${H}/backend/init/qdrant`, {
+            url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: CLOUD_KEY,
+        });
+
+        expect(response.ok).toBe(true);
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls.every(call => call.url.startsWith('https://cluster.cloud.qdrant.io'))).toBe(true);
+        for (const call of calls) expect(call.headers['api-key']).toBe(CLOUD_KEY);
+    });
+
+    it('refuses Cloud without a key and names the Qdrant key box on the Core page', async () => {
+        const response = await post(`${H}/backend/init/qdrant`, {
+            url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: null,
+        });
+
+        expect(response.status).toBe(403);
+        const data = await response.json();
+        expect(data.error).toMatch(/Qdrant key box on the Core page/);
+        expect(data.error).not.toMatch(/host-side credential bridge|native backend/i);
+    });
+
+    it('never puts a Cloud key in the error text of a refused request', async () => {
+        const CLOUD_KEY = 'qd-cloud-key-fedcba9876543210';
+        globalThis.fetch = vi.fn(async () => json({ status: { error: `Invalid api-key ${CLOUD_KEY}` } }, 401));
+
+        const response = await post(`${H}/backend/init/qdrant`, {
+            url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: CLOUD_KEY,
+        });
+        const data = await response.json();
+
+        expect(response.ok).toBe(false);
+        expect(data.error).toMatch(/refused the API key/i);
+        expect(data.error).not.toContain(CLOUD_KEY);
+    });
+
     it('upserts dense + sparse points, returns real cosine scores and lists the stored chunk', async () => {
         const calls = mockQdrant(call => {
             if (call.path === '/collections/c/points' && call.method === 'POST') return json({ result: [] });

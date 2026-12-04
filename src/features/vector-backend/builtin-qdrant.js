@@ -330,7 +330,7 @@ async function initialize(config = {}) {
     const resolvedKey = config.apiKey || null;
     if (cloudUrl && !resolvedKey) {
         throw new QdrantRequestError(
-            'Qdrant Cloud needs a host-side credential bridge. Use local Qdrant, or provide a key through the TauriTavern native backend.',
+            'Qdrant Cloud needs its API key. Paste the key in the Qdrant key box on the Core page, then try again.',
             403,
         );
     }
