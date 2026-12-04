@@ -1,0 +1,206 @@
+/**
+ * Corpus statistics tests.
+ *
+ * The pass tokenizes every chunk of a collection to build the document
+ * frequencies and the average document length. It now slices that work and
+ * yields between slices; these tests pin down what must not change: the
+ * numbers, the skip rules, and the per-collection session cache.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { tokenize } from '../src/features/keyword-search/bm25-scorer.js';
+
+vi.mock('../src/sillytavern/requests.js', () => ({
+    getRequestHeaders: () => ({ 'Content-Type': 'application/json', 'X-CSRF-Token': 'test' }),
+}));
+
+vi.mock('../src/sillytavern/log.js', () => ({
+    log: {
+        error: vi.fn(),
+        warn: vi.fn(),
+        info: vi.fn(),
+        debug: vi.fn(),
+        trace: vi.fn(),
+        lifecycle: vi.fn(),
+    },
+}));
+
+vi.mock('../src/features/embedding/index.js', () => ({
+    getModelFromSettings: () => 'test-model',
+}));
+
+vi.mock('../src/shared/similharity-plugin.js', () => ({
+    checkPluginAvailable: vi.fn(async () => true),
+}));
+
+vi.mock('../src/features/vector-backend/qdrant-target.js', () => ({
+    qdrantTarget: (collectionId) => ({ collectionId, filters: {} }),
+}));
+
+// corpus-stats imports tokenize through the feature barrel. The barrel pulls in
+// query-keyword-extractor and other modules this test does not need, so hand
+// the pass the real tokenizer directly and keep the module graph small.
+vi.mock('../src/features/keyword-search/index.js', async () => {
+    const actual = await vi.importActual('../src/features/keyword-search/bm25-scorer.js');
+    return { tokenize: actual.tokenize };
+});
+
+import { checkPluginAvailable } from '../src/shared/similharity-plugin.js';
+import { clearCorpusStatsCache, getCorpusStats } from '../src/features/vector-backend/corpus-stats.js';
+
+const SETTINGS = { vector_backend: 'standard', embedding_provider: 'transformers', model: 'test-model' };
+
+const CORPUS_WORDS = [
+    'dragon', 'wizard', 'spell', 'castle', 'river', 'ancient', 'fire', 'magic',
+    'sword', 'journey', 'whisper', 'mountain', 'shadow', 'light', 'running',
+    'agreed', 'ponies', 'quickly',
+];
+
+/** A deterministic corpus; the same text must always produce the same tokens. */
+function makeCorpus(count) {
+    const items = [];
+    for (let i = 0; i < count; i++) {
+        const length = 4 + (i % 15);
+        const words = [];
+        for (let j = 0; j < length; j++) {
+            words.push(CORPUS_WORDS[(i * 7 + j * 3) % CORPUS_WORDS.length]);
+        }
+        items.push({ id: `chunk-${i}`, text: `${words.join(' ')} marker${i % 23}` });
+    }
+    return items;
+}
+
+/**
+ * The pass as it ran before the slicing: one uninterrupted loop, the same
+ * tokenizer. This is the reference the sliced pass must match exactly.
+ */
+function referenceStats(items) {
+    const documentFrequencies = new Map();
+    let totalLength = 0;
+    for (const item of items) {
+        const text = item?.text || item?.metadata?.text || '';
+        if (!text) continue;
+        const tokens = tokenize(text);
+        totalLength += tokens.length;
+        for (const term of new Set(tokens)) {
+            documentFrequencies.set(term, (documentFrequencies.get(term) || 0) + 1);
+        }
+    }
+    return {
+        totalDocs: items.length,
+        documentFrequencies,
+        avgDocLength: items.length > 0 ? totalLength / items.length : 0,
+    };
+}
+
+function responseWith(items) {
+    return { ok: true, json: async () => ({ items }) };
+}
+
+let fetchMock;
+
+beforeEach(() => {
+    clearCorpusStatsCache();
+    checkPluginAvailable.mockResolvedValue(true);
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    clearCorpusStatsCache();
+});
+
+describe('getCorpusStats', () => {
+    it('reports the same document frequencies and average length as the single-pass build', async () => {
+        const items = makeCorpus(300);
+        fetchMock.mockResolvedValueOnce(responseWith(items));
+
+        const stats = await getCorpusStats('col-numbers', SETTINGS);
+        const expected = referenceStats(items);
+
+        expect(stats.totalDocs).toBe(expected.totalDocs);
+        expect(stats.avgDocLength).toBeCloseTo(expected.avgDocLength, 12);
+        expect(stats.documentFrequencies).toEqual(expected.documentFrequencies);
+    });
+
+    it('keeps the exact numbers of the pre-slicing build for a fixed corpus', async () => {
+        const items = makeCorpus(300);
+        fetchMock.mockResolvedValueOnce(responseWith(items));
+
+        const stats = await getCorpusStats('col-snapshot', SETTINGS);
+
+        expect(stats.totalDocs).toBe(300);
+        expect(stats.documentFrequencies.size).toBe(40);
+        expect(stats.avgDocLength).toBeCloseTo(6.466666666666667, 12);
+        expect(stats.documentFrequencies.get('dragon')).toBe(94);
+        expect(stats.documentFrequencies.get('run')).toBe(100);
+        expect(stats.documentFrequencies.get('poni')).toBe(97);
+        expect(stats.documentFrequencies.get('marker0')).toBe(14);
+        expect(stats.documentFrequencies.get('marker22')).toBe(13);
+    });
+
+    it('skips chunks with no usable text and still counts every item as a document', async () => {
+        const items = [
+            { id: 'plain', text: 'the dragon guards the castle' },
+            { id: 'metadata-only', metadata: { text: 'a wizard casts a spell' } },
+            { id: 'empty', text: '' },
+            { id: 'missing' },
+            { id: 'empty-metadata', metadata: { text: '' } },
+            { id: 'non-string', text: 12345 },
+            { id: 'another', text: 'the dragon flies over the river' },
+        ];
+        fetchMock.mockResolvedValueOnce(responseWith(items));
+
+        const stats = await getCorpusStats('col-skip', SETTINGS);
+        const expected = referenceStats(items);
+
+        expect(stats.totalDocs).toBe(items.length);
+        expect(stats.totalDocs).toBe(7);
+        expect(stats.documentFrequencies).toEqual(expected.documentFrequencies);
+        expect(stats.avgDocLength).toBeCloseTo(expected.avgDocLength, 12);
+    });
+
+    it('rebuilds nothing on a second call for the same collection', async () => {
+        const items = makeCorpus(120);
+        fetchMock.mockResolvedValueOnce(responseWith(items));
+
+        const first = await getCorpusStats('col-cache', SETTINGS);
+        const second = await getCorpusStats('col-cache', SETTINGS);
+
+        expect(second).toBe(first);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('shares one build between concurrent calls', async () => {
+        const items = makeCorpus(120);
+        fetchMock.mockResolvedValueOnce(responseWith(items));
+
+        const [first, second] = await Promise.all([
+            getCorpusStats('col-inflight', SETTINGS),
+            getCorpusStats('col-inflight', SETTINGS),
+        ]);
+
+        expect(second).toBe(first);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('rebuilds after the cache is cleared', async () => {
+        fetchMock.mockResolvedValue(responseWith(makeCorpus(40)));
+
+        await getCorpusStats('col-clear', SETTINGS);
+        clearCorpusStatsCache('col-clear');
+        await getCorpusStats('col-clear', SETTINGS);
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns null without fetching when the plugin is unavailable', async () => {
+        checkPluginAvailable.mockResolvedValue(false);
+
+        const stats = await getCorpusStats('col-no-plugin', SETTINGS);
+
+        expect(stats).toBeNull();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+});

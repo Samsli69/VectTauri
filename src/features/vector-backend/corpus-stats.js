@@ -15,6 +15,8 @@
  * Lifecycle:
  *   - Built lazily on the first getCorpusStats(collectionId) call after page
  *     load OR after the entry is invalidated.
+ *   - The build does its tokenize stage in slices and yields to the event loop
+ *     between them, so the page stays responsive while the statistics are built.
  *   - Cached in module-level Map for the rest of the session.
  *   - Auto-invalidated by vector-api.js's insert / delete / purge paths
  *     and by collection-export.js's import path. Manual clear is also
@@ -37,6 +39,39 @@ const _cache = new Map(); // collectionId -> { totalDocs, documentFrequencies, a
 const _inflight = new Map(); // collectionId -> Promise (dedupe concurrent fetches)
 
 const FETCH_LIMIT = 10000;
+
+// The tokenize stage walks up to FETCH_LIMIT chunks. Tokenizing them all in one
+// synchronous loop freezes the page for the whole build (CJK segmenters make
+// that seconds on a large collection), so the work is sliced: a slice ends
+// after TOKENIZE_BATCH_SIZE chunks or TOKENIZE_SLICE_MS of wall time, whichever
+// comes first, and then the pass awaits a turn of the event loop. The batch cap
+// bounds the amount of work between yields; the time cap keeps a slice short
+// when the chunks are long (a single chunk can exceed the time cap).
+const TOKENIZE_BATCH_SIZE = 250;
+const TOKENIZE_SLICE_MS = 40;
+
+/**
+ * Hand the event loop one turn so the page can paint and handle clicks, then
+ * resume the pass. A MessageChannel task is a macrotask without the timer
+ * clamps (nested setTimeout is clamped to 4 ms, and a hidden tab's timers to
+ * one per second), so a long build stays usable in a background window too.
+ * The zero-delay timer covers environments without MessageChannel.
+ *
+ * @returns {Promise<void>}
+ */
+function _yieldToEventLoop() {
+    if (typeof MessageChannel === 'function') {
+        return new Promise(resolve => {
+            const channel = new MessageChannel();
+            channel.port1.onmessage = () => {
+                channel.port1.close();
+                resolve();
+            };
+            channel.port2.postMessage(null);
+        });
+    }
+    return new Promise(resolve => setTimeout(resolve, 0));
+}
 
 /**
  * Resolve the plugin's `backend` field from the user's vector_backend setting.
@@ -148,27 +183,52 @@ async function _buildStats(collectionId, settings) {
     const items = Array.isArray(data?.items) ? data.items : [];
     const tParseMs = _ms(tParse);
 
-    // Stage 3 — Tokenize every chunk + accumulate df. This is synchronous JS
-    // running on the main thread; for CJK collections with Jieba/Intl.Segmenter
-    // it often dominates total build time. If we ever need to fix this,
-    // candidates are: move to a Web Worker, batch + yield via requestIdleCallback,
-    // or ask the plugin to return pre-computed token frequencies.
+    // Stage 3 — Tokenize every chunk + accumulate df. This is CPU-bound JS on
+    // the main thread; for CJK collections with Jieba/Intl.Segmenter it often
+    // dominates total build time. It is sliced (see TOKENIZE_BATCH_SIZE above)
+    // so the page keeps responding while the statistics are built. The numbers
+    // are identical to a single uninterrupted pass: same loop, same order, same
+    // accumulation — only the moments it pauses change.
     const tTokenize = _now();
     const documentFrequencies = new Map();
     let totalLength = 0;
     let totalTokens = 0;
     let skipped = 0;
-    for (const item of items) {
+    let slices = 0;
+    let tokenizeWorkMs = 0;
+    let sliceStart = tTokenize;
+    let sliceChunks = 0;
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i];
         const text = item?.text || item?.metadata?.text || '';
-        if (!text) { skipped++; continue; }
-        const tokens = tokenize(text);
-        totalLength += tokens.length;
-        totalTokens += tokens.length;
-        const unique = new Set(tokens);
-        for (const term of unique) {
-            documentFrequencies.set(term, (documentFrequencies.get(term) || 0) + 1);
+        if (text) {
+            const tokens = tokenize(text);
+            totalLength += tokens.length;
+            totalTokens += tokens.length;
+            // tokenize() dedupes by default (options.dedupe), so `tokens` is
+            // already one entry per term. Iterating it directly avoids the
+            // second Set the old loop built per chunk.
+            for (const term of tokens) {
+                documentFrequencies.set(term, (documentFrequencies.get(term) || 0) + 1);
+            }
+            sliceChunks++;
+        } else {
+            skipped++;
+        }
+
+        // Yield between slices, but not after the final chunk.
+        if (i + 1 < items.length &&
+            (sliceChunks >= TOKENIZE_BATCH_SIZE || _now() - sliceStart >= TOKENIZE_SLICE_MS)) {
+            tokenizeWorkMs += _now() - sliceStart;
+            await _yieldToEventLoop();
+            slices++;
+            sliceStart = _now();
+            sliceChunks = 0;
         }
     }
+    tokenizeWorkMs += _now() - sliceStart;
+    // Wall time includes the yields (the build is deliberately paced); the work
+    // portion is what the old single-pass timing measured.
     const tTokenizeMs = _ms(tTokenize);
 
     const stats = {
@@ -181,7 +241,8 @@ async function _buildStats(collectionId, settings) {
     const totalMs = _ms(tStart);
     log.lifecycle(
         `[CorpusStats] Built for ${collectionId} in ${totalMs}ms ` +
-        `(fetch=${tFetchMs}ms, parse=${tParseMs}ms, tokenize+df=${tTokenizeMs}ms) ` +
+        `(fetch=${tFetchMs}ms, parse=${tParseMs}ms, tokenize+df=${Math.round(tokenizeWorkMs)}ms work ` +
+        `in ${tTokenizeMs}ms wall across ${slices} slice(s)) ` +
         `→ N=${stats.totalDocs}${skipped ? ` (${skipped} empty skipped)` : ''}, ` +
         `uniqueTerms=${documentFrequencies.size}, totalTokens=${totalTokens}, ` +
         `avgLen=${stats.avgDocLength.toFixed(1)}`
