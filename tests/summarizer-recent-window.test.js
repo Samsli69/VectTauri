@@ -1,0 +1,226 @@
+/**
+ * Summarizer Injection reads the recent windows, not the whole collection. These tests lock in the request it
+ * sends (a source_window_end filter over Similharity's /chunks/list) and that the recap still holds the same
+ * most-recent events, in the same order, as an unfiltered read would give.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+    setExtensionPrompt: vi.fn(),
+    listChunks: vi.fn(),
+    getChatUUID: vi.fn(() => 'uuid-1'),
+    collectionInUse: vi.fn(),
+    ensureVectorizationTip: vi.fn(),
+}));
+const IN_USE = {
+    collection: { collectionId: 'c', registryKey: 'qdrant:c', backend: 'qdrant', isPaused: false },
+    reason: null,
+    collections: [],
+    lockedElsewhere: [],
+};
+
+vi.mock('../../../../../script.js', () => ({
+    setExtensionPrompt: mocks.setExtensionPrompt,
+    getRequestHeaders: vi.fn(() => ({ 'Content-Type': 'application/json' })),
+}));
+vi.mock('../../../../extensions.js', () => ({ getContext: vi.fn(() => ({ chat: [] })) }));
+vi.mock('../../../../world-info.js', () => ({ getWorldInfoSettings: vi.fn(() => ({})), getSortedEntries: vi.fn(async () => []) }));
+vi.mock('../../../../utils.js', () => ({}));
+vi.mock('../src/features/vector-backend/backend-registry.js', () => ({ getBackend: vi.fn(async () => ({ listChunks: mocks.listChunks })) }));
+vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: mocks.getChatUUID }));
+vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
+    ensureVectorizationTip: mocks.ensureVectorizationTip,
+    messageReadCheckOf: vi.fn(), messageReadCheckAsItStands: vi.fn(), loadEventWindows: vi.fn(),
+}));
+vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
+    NOT_IN_USE_REASON: { NO_CHAT: 'no-chat', NO_COLLECTION: 'no-collection', NONE_IN_USE: 'none-in-use' },
+    collectionInUse: mocks.collectionInUse,
+    noCollectionInUseText: () => null,
+}));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { warn() {}, error() {}, domain() {}, trace() {}, verbose() {}, lifecycle() {}, enabled: () => false } }));
+vi.mock('../../../../openai.js', () => ({}));
+vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
+vi.mock('../../../../textgen-settings.js', () => ({}));
+
+import { buildSummarizerInjection } from '../src/features/eventbase/summarizer-injection.js';
+
+const SETTINGS = (over = {}) => ({
+    summarizer_injection_enabled: true,
+    summarizer_injection_count: 15,
+    summarizer_injection_full_detail: false,
+    summarizer_injection_max_chars: 0,
+    position: 1,
+    depth: 4,
+    vector_backend: 'qdrant',
+    ...over,
+});
+
+const point = (swe, text = `event ${swe}`) => ({
+    hash: swe,
+    text,
+    index: swe,
+    metadata: { eventbase: true, source_window_end: swe },
+});
+
+const matchesClause = (clause, item) => {
+    if (clause.match) return item.metadata?.[clause.key] === clause.match.value;
+    if (clause.range) {
+        const actual = Number(item.metadata?.[clause.key]);
+        const { gt, gte, lt, lte } = clause.range;
+        if (gt !== undefined && !(actual > gt)) return false;
+        if (gte !== undefined && !(actual >= gte)) return false;
+        if (lt !== undefined && !(actual < lt)) return false;
+        if (lte !== undefined && !(actual <= lte)) return false;
+        return true;
+    }
+    return true;
+};
+const matches = (filter, item) => {
+    if (!filter) return true;
+    if (filter.must && !filter.must.every(clause => matchesClause(clause, item))) return false;
+    if (filter.must_not && filter.must_not.some(clause => matchesClause(clause, item))) return false;
+    return true;
+};
+
+/** A /chunks/list endpoint over `items`, applying the request's window filter and tenant filters. */
+function pluginListing(items) {
+    const requests = [];
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+        expect(String(url)).toContain('/api/plugins/similharity/chunks/list');
+        const body = init.body ? JSON.parse(init.body) : {};
+        requests.push(body);
+        const tenant = body.filters?.content_type;
+        const visible = items.filter(item => (
+            matches(body.filter, item)
+            && (tenant === undefined || item.metadata?.content_type === tenant)
+        ));
+        return {
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            json: async () => ({ success: true, items: visible, total: visible.length, hasMore: false }),
+        };
+    });
+    return requests;
+}
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.collectionInUse.mockReturnValue(IN_USE);
+    mocks.ensureVectorizationTip.mockResolvedValue(10000);
+});
+
+afterEach(() => {
+    delete globalThis.fetch;
+});
+
+describe('Summarizer reads the recent windows', () => {
+    it('asks for the recent window range, not the whole collection, and keeps the same top-N', async () => {
+        const items = Array.from({ length: 10000 }, (_, swe) => point(swe));
+        const requests = pluginListing(items);
+
+        const out = await buildSummarizerInjection(SETTINGS());
+
+        // One request, filtered to the recent windows; no unbounded listing.
+        expect(requests).toHaveLength(1);
+        expect(requests[0].filter.must).toContainEqual({
+            key: 'source_window_end', range: { gte: 9500 },
+        });
+        expect(requests[0].limit).toBeUndefined();
+        expect(requests[0].collectionId).toBe('c');
+
+        // The same fifteen newest events, oldest→newest, as an unfiltered read gives.
+        const expected = [...items]
+            .sort((a, b) => b.metadata.source_window_end - a.metadata.source_window_end)
+            .slice(0, 15);
+        const expectedLines = expected
+            .map((event, index) => `(${index === 0 ? 'latest turn' : `${index + 1} turns ago`}) ${event.text}`)
+            .reverse();
+        expect(out.count).toBe(15);
+        expect(out.text).toBe(`<VectFoxSummarizer>\n${expectedLines.join('\n')}\n</VectFoxSummarizer>`);
+        expect(out.text).toContain('(latest turn) event 9999');
+        expect(out.text).toContain('(15 turns ago) event 9985');
+        expect(mocks.listChunks).not.toHaveBeenCalled();
+    });
+
+    it('widens the window when the recent stretch is sparse, until it holds enough events', async () => {
+        // One event every hundred messages: 500 messages hold 5, 1 000 hold 10, 2 000 hold 20.
+        const items = Array.from({ length: 100 }, (_, step) => point(step * 100));
+        const requests = pluginListing(items);
+
+        const out = await buildSummarizerInjection(SETTINGS());
+
+        expect(requests.map(body => body.filter.must[0].range.gte)).toEqual([9500, 9000, 8000]);
+        const expected = [...items]
+            .sort((a, b) => b.metadata.source_window_end - a.metadata.source_window_end)
+            .slice(0, 15);
+        expect(out.count).toBe(15);
+        expect(out.text).toContain(`(latest turn) ${expected[0].text}`);
+        expect(out.text).toContain(`(15 turns ago) ${expected.at(-1).text}`);
+        expect(mocks.listChunks).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the whole collection when the recent read would miss events', async () => {
+        // Fewer events than the recap keeps: the filtered read collapses to the start, then the old listing runs.
+        const items = [point(4), point(9), point(2)];
+        pluginListing(items);
+        mocks.listChunks.mockResolvedValue({ items });
+
+        const out = await buildSummarizerInjection(SETTINGS());
+
+        expect(mocks.listChunks).toHaveBeenCalledTimes(1);
+        expect(mocks.listChunks.mock.calls[0][2]).toMatchObject({ limit: 50000 });
+        expect(out.count).toBe(3);
+        expect(out.text).toBe([
+            '<VectFoxSummarizer>',
+            '(3 turns ago) event 2',
+            '(2 turns ago) event 4',
+            '(latest turn) event 9',
+            '</VectFoxSummarizer>',
+        ].join('\n'));
+    });
+
+    it('carries the tenant filter when the collections share one Qdrant collection', async () => {
+        const items = Array.from({ length: 10000 }, (_, swe) => ({
+            ...point(swe),
+            metadata: { ...point(swe).metadata, content_type: 'c' },
+        }));
+        const requests = pluginListing(items);
+
+        await buildSummarizerInjection(SETTINGS({ qdrant_multitenancy: true }));
+
+        expect(requests[0].collectionId).toBe('vecttauri_main');
+        expect(requests[0].filters).toEqual({ content_type: 'c' });
+        expect(requests[0].filter.must).toContainEqual({ key: 'source_window_end', range: { gte: 9500 } });
+    });
+
+    it('falls back to the whole collection when the collection has no tip yet', async () => {
+        mocks.ensureVectorizationTip.mockResolvedValue(null);
+        const items = [point(2), point(4)];
+        pluginListing(items);
+        mocks.listChunks.mockResolvedValue({ items });
+
+        const out = await buildSummarizerInjection(SETTINGS());
+
+        expect(mocks.listChunks).toHaveBeenCalledTimes(1);
+        expect(out.count).toBe(2);
+    });
+
+    it('falls back to the whole collection when the transport rejects the window filter', async () => {
+        globalThis.fetch = vi.fn(async () => ({
+            ok: false,
+            status: 400,
+            statusText: 'Bad Request',
+            json: async () => ({}),
+        }));
+        const items = [point(2), point(4)];
+        mocks.listChunks.mockResolvedValue({ items });
+
+        const out = await buildSummarizerInjection(SETTINGS());
+
+        expect(mocks.listChunks).toHaveBeenCalledTimes(1);
+        expect(out.count).toBe(2);
+        expect(out.text).toContain('(latest turn) event 4');
+    });
+});
