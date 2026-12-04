@@ -13,6 +13,7 @@ import { createOpenAiCompatibleEmbeddings } from '../../../core/embeddings-opena
 import { readResponseBody } from '../../shared/server-error-text.js';
 import { KEY_SLOTS, resolveBuiltinKey } from './builtin-credentials.js';
 import { assertSendableHeaders, sanitizeEmbeddingError, serverFailureText } from './builtin-safety.js';
+import { embeddingsFromCacheOr } from './embedding-cache.js';
 
 export const CLIENT_SIDE_SOURCES = ['electronhub', 'custom'];
 const OPENAI_STYLE_SOURCES = new Set(['llamacpp', 'koboldcpp', 'vllm']);
@@ -147,8 +148,33 @@ async function fetchOllamaBatch(endpoint, texts, model, keep) {
 }
 
 /**
+ * The model an embedding request actually names, for the cache's key: the body's model when it carries one, else the
+ * provider's saved field, with Electron Hub's own default when neither names one.
+ * @param {object} body - The embedding request body (source, model, apiUrl, ...)
+ * @returns {string}
+ */
+function webViewEmbeddingModel(body) {
+    const stated = String(body?.model || '').trim();
+    if (stated) return stated;
+    const settings = extension_settings?.vecttauri ?? {};
+    switch (body?.source) {
+        case 'openrouter':
+            return String(settings.embedding_openrouter_model || '').trim();
+        case 'electronhub':
+            return String(settings.embedding_electronhub_model || '').trim() || 'text-embedding-3-small';
+        case 'custom':
+            return String(settings.embedding_custom_model || '').trim();
+        default:
+            return '';
+    }
+}
+
+/**
  * Embeds an array of texts in the WebView for supported sources.
  * Respects `body.apiUrl` and `body.model` when supplied.
+ *
+ * One text is embedded once: a repeated text is served from the exact embedding cache (embedding-cache.js), and a text
+ * already being embedded by a concurrent request waits for that request instead of starting a second one.
  *
  * @param {string[]} texts
  * @param {object} body
@@ -156,16 +182,32 @@ async function fetchOllamaBatch(endpoint, texts, model, keep) {
  */
 export async function embedTextsInWebView(texts, body = {}) {
     const source = body?.source;
-    const model = String(body?.model || '').trim();
-    const rawApiUrl = String(body?.apiUrl || '').trim();
-    const label = SOURCE_LABELS[source] || source;
-
     if (!canEmbedInWebView(source)) {
         throw Object.assign(
             new Error(`source "${source}" needs the plugin's host-side embedding bridge; pass pre-computed vectors in builtin mode`),
             { status: 501 },
         );
     }
+    return embeddingsFromCacheOr(
+        texts.map(text => String(text ?? '')),
+        { provider: String(source || ''), model: webViewEmbeddingModel(body) },
+        missing => embedUncachedInWebView(missing, body),
+    );
+}
+
+/**
+ * Embeds an array of texts in the WebView for supported sources, one request per batch and no cache: the source of
+ * embedTextsInWebView, which caches the vectors and shares concurrent requests.
+ *
+ * @param {string[]} texts
+ * @param {object} body
+ * @returns {Promise<number[][]>}
+ */
+async function embedUncachedInWebView(texts, body = {}) {
+    const source = body?.source;
+    const model = String(body?.model || '').trim();
+    const rawApiUrl = String(body?.apiUrl || '').trim();
+    const label = SOURCE_LABELS[source] || source;
 
     if (CLIENT_SIDE_SOURCES.includes(source)) {
         const baseSettings = extension_settings?.vecttauri ?? {};

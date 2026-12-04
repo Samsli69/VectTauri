@@ -37,6 +37,7 @@ import {
     isCJKToken,
 } from '../keyword-search/index.js';
 import { hybridSearch } from './hybrid-search.js';
+import { embeddingFromCacheOr, embeddingsFromCacheOr } from './embedding-cache.js';
 import { log } from '../../sillytavern/log.js';
 
 /**
@@ -633,7 +634,14 @@ export async function deleteVectorItems(collectionId, hashes, settings) {
  *   embed per request (Standard without the Similharity plugin)
  */
 export async function getQueryVector(backend, searchText, settings) {
-    return embedWithOneRetry(() => backend.embedQuery(searchText, settings));
+    return embeddingFromCacheOr(
+        searchText,
+        {
+            provider: String(settings?.embedding_provider || ''),
+            model: String(getModelFromSettings(settings) || ''),
+        },
+        () => embedWithOneRetry(() => backend.embedQuery(searchText, settings)),
+    );
 }
 
 /** How long a failed query embedding waits before its one retry. */
@@ -671,7 +679,14 @@ async function embedWithOneRetry(embed) {
  */
 export async function searchCollectionsTogether(collectionIds, searchTexts, topK, settings) {
     const backend = await getBackendForCollection('qdrant', settings);
-    const vectors = await embedWithOneRetry(() => backend.embedQueries(searchTexts, settings));
+    const vectors = await embeddingsFromCacheOr(
+        searchTexts,
+        {
+            provider: String(settings?.embedding_provider || ''),
+            model: String(getModelFromSettings(settings) || ''),
+        },
+        texts => embedWithOneRetry(() => backend.embedQueries(texts, settings)),
+    );
     const queryStart = Date.now();
     try {
         const searches = await Promise.all(searchTexts.map((text, index) => backend.hybridQueryCollections(collectionIds, text, topK, settings, vectors[index])));
