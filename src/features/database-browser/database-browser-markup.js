@@ -62,7 +62,6 @@ const KEYWORD_TAG_LIMIT = 30;
 const SIZE_ENTRIES_PER_PAGE = 50;
 
 const HIDDEN = ' style="display:none;"';
-const SIMILHARITY_INSTALL_URL = 'https://github.com/KritBlade/VectFox/tree/Similharity-Plugin#step-2-install-plugin-via-git-recommended';
 
 // The icon for each collection type; a type not listed gets a cube (collectionTypeIcon).
 const TYPE_ICONS = Object.freeze({
@@ -97,9 +96,8 @@ function browserPage(name, content) {
 // ── Collections page ──────────────────────────────────────────────────────────────────────────────────
 
 function pluginNotice() {
-    const installGuide = `<a class="vfx-btn" href="${SIMILHARITY_INSTALL_URL}" target="_blank" rel="noopener"><i class="fa-solid fa-book-open"></i><span>Read the guide</span></a>`;
     return `<div id="vectfox_plugin_warning_banner"${HIDDEN}>`
-        + notice({ status: 'warning', text: 'Similharity is not installed, so only registered collections and this chat show here.', action: installGuide })
+        + notice({ status: 'warning', text: 'The built-in Simiharit transport did not answer, so only registered collections and this chat show here. Reload TauriTavern.' })
         + '</div>';
 }
 
