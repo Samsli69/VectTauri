@@ -34,24 +34,33 @@ export const ALL_STORY_LINK_TYPES = Object.freeze(Object.values(STORY_LINK_TYPE)
 
 export const STORY_LINK_PROMPT =
     'You connect events in a long roleplay story into threads. A thread is one specific quest, mystery, project, conflict or relationship arc that moves forward step by step.\n'
-    + 'You get one NEW event and a list of EARLIER events, oldest first, each with an id such as E3 and its message number. Find the earlier events that are direct previous steps of a thread the new event belongs to.\n'
-    + 'For each link give its type:\n'
+    + 'You get one or more NEW events and, for each, a list of EARLIER events, oldest first, each with an id such as E1 and its message number. Each new event is under its own heading, N1, N2 and so on, and its E ids belong to that event alone. Find the earlier events that are direct previous steps of a thread each new event belongs to.\n'
+    + 'For each new event separately, give the type of each link:\n'
     + `- "${STORY_LINK_TYPE.CONTINUES}": the new event is the next step of the same thread.\n`
     + `- "${STORY_LINK_TYPE.CAUSED_BY}": that earlier event made the new event happen.\n`
     + `- "${STORY_LINK_TYPE.REVEALS}": the new event uncovers something that ties that earlier event to a bigger plot, or shows that two separate matters are one.\n`
     + 'Also name the thread in a few words, in the language of the story. The name must say what the thread is about, such as a named quest or the two people in a relationship arc.\n'
     + 'Rules:\n'
+    + '- Decide each new event on its own; a link in one event\'s answer never uses another event\'s E ids.\n'
     + '- If you cannot name one specific thread that both events are steps of, there is no link.\n'
     + '- Sharing a person, place or topic is not a link. The protagonist is in nearly every event: his general promises, plans, authority or bond with his companions are not a thread.\n'
     + '- A vague follow-up is not a link: someone who read only the earlier event must be able to see that the new event picks up that same matter.\n'
-    + '- At most 3 links, the strongest first.\n'
+    + '- At most 3 links for each new event, the strongest first.\n'
     + '- No links is a common and correct answer: many events start something new, or their earlier steps are not in this list.\n'
-    + `Reply with JSON only: {"links": [{"id": "E3", "type": "${STORY_LINK_TYPE.CONTINUES}", "thread": "..."}]}`;
+    + 'Reply with JSON only. For one new event: {"links": [{"id": "E3", "type": "continues", "thread": "..."}]}. For several: {"results": [{"event": "N1", "links": [{"id": "E3", "type": "continues", "thread": "..."}]}, {"event": "N2", "links": []}]}, with every N heading answered.';
 
 /** Nearest earlier events an LLM sees for one event. */
 export const LINK_NEAREST_COUNT = 10;
 /** Events just before it, so a scene can join up when its steps read differently. */
 const LINK_RECENT_COUNT = 3;
+
+/**
+ * New events one link request decides at once. A request shares its instructions and answer envelope, so five events
+ * per call cuts the calls, and with them the waiting, by about five. Five also keeps a batch's prompt near one event's
+ * size (the per-event lists dominate) and stays small enough that a model answers every event reliably and a failed
+ * batch costs at most five events' retry.
+ */
+export const LINK_BATCH_SIZE = 5;
 
 /** Below this share of decided events, walks would stop at undecided events, so recipes do not use links. */
 export const USABLE_DECIDED_SHARE = 0.9;
@@ -96,7 +105,7 @@ export function estimateStoryLinkPass(eventCount, pricePerToken, parallelCalls) 
         eventCount,
         inputTokens,
         outputTokens,
-        minutes: Math.ceil(eventCount * LINK_CALL_SECONDS / parallelCalls / 60),
+        minutes: Math.ceil((eventCount / LINK_BATCH_SIZE) * LINK_CALL_SECONDS / parallelCalls / 60),
         costUsd: pricePerToken ? inputTokens * pricePerToken.input + outputTokens * pricePerToken.output : null,
     };
 }
@@ -268,6 +277,20 @@ export function buildStoryLinkMessage(event, candidates) {
 }
 
 /**
+ * One link request's user message for several new events. Each event is under its own N heading, and its candidates
+ * keep the same E1..En ids as a single event's message, scoped to that event's heading.
+ *
+ * @param {{event: object, candidates: object[]}[]} decisions - The events to decide at once, at most LINK_BATCH_SIZE
+ * @returns {string}
+ */
+export function buildStoryLinkBatchMessage(decisions) {
+    return decisions.map(({ event, candidates }, i) => {
+        const listed = candidates.map((candidate, j) => `E${j + 1}: ${describeEventForLink(candidate)}`).join('\n');
+        return `EVENT N${i + 1}:\nEARLIER:\n${listed}\nNEW:\n${describeEventForLink(event)}`;
+    }).join('\n\n');
+}
+
+/**
  * Read an LLM's link reply into `story_links`, strongest first. A link that names
  * no candidate, a candidate with no `event_id`, or an unknown type is dropped and counted.
  *
@@ -294,6 +317,36 @@ export function readStoryLinks(reply, candidates) {
         links.push({ event_id: candidate.event_id, type: item.type, thread: typeof item.thread === 'string' ? item.thread.trim() : '' });
     }
     return { links, droppedCount };
+}
+
+/**
+ * Read a batch reply into one decision per event sent, in the same order. A reply entry names its event by its N
+ * heading. An event with no entry, or one whose links cannot be read, is left null for the caller to retry or report
+ * on its own, so one event's malformed answer never loses the others.
+ *
+ * @param {unknown} reply - Parsed JSON from the LLM
+ * @param {{event: object, candidates: object[]}[]} decisions - The events the request asked about, in order
+ * @returns {({links: {event_id: string, type: string, thread: string}[], droppedCount: number}|null)[]}
+ * @throws {Error} when the reply has no `results` array, so a malformed reply never reads as "no links"
+ */
+export function readStoryLinkBatch(reply, decisions) {
+    if (!Array.isArray(reply?.results)) {
+        throw new Error(`Link reply has no results array: ${JSON.stringify(reply)?.slice(0, 200)}`);
+    }
+    const itemByPosition = new Map();
+    for (const item of reply.results) {
+        const position = Number(/^N(\d+)$/.exec(String(item?.event ?? '').trim())?.[1]) - 1;
+        if (position >= 0 && position < decisions.length && !itemByPosition.has(position)) itemByPosition.set(position, item);
+    }
+    return decisions.map((decision, position) => {
+        const item = itemByPosition.get(position);
+        if (!item) return null;
+        try {
+            return readStoryLinks({ links: item.links }, decision.candidates);
+        } catch {
+            return null;
+        }
+    });
 }
 
 /**

@@ -196,14 +196,44 @@ describe('runStoryLinkPass', () => {
         expect(callLlmForJsonMock.mock.calls[0][0].userMessage).toContain('E1: (message 10)');
     });
 
-    it('tries a failed event once more, then counts it, reports it and carries on', async () => {
+    // The call count is the point: a run's events share requests instead of paying one call each.
+    it('sends one request per batch of at most 5 events, and writes each event the links its answer names', async () => {
+        fetchPortableChunksMock.mockResolvedValue(Array.from({ length: 10 }, (_, i) => chunk(i + 1, (i + 1) * 10)));
+        callLlmForJsonMock.mockImplementation(async ({ userMessage }) => {
+            const headings = [...userMessage.matchAll(/EVENT N(\d+):/g)].map(match => match[1]);
+            if (!headings.length) return { links: [{ id: 'E1', type: 'continues', thread: 'single' }] };
+            return {
+                results: headings.map(heading => ({
+                    event: `N${heading}`,
+                    links: [{ id: 'E1', type: 'continues', thread: `thread ${heading}` }],
+                })),
+            };
+        });
+
+        const result = await runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
+
+        // Event 1 has nothing earlier. Its nine successors go in a batch of four and a batch of five.
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(2);
+        const batchCall = callLlmForJsonMock.mock.calls.find(([call]) => call.userMessage.includes('EVENT N5:'));
+        expect(batchCall[0].userMessage.match(/^EVENT N\d+:/gm)).toHaveLength(5);
+        expect(Object.keys(writtenLinks()).length).toBe(10);
+        expect(writtenLinks()[1]).toEqual([]);
+        for (const hash of [2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+            expect(writtenLinks()[hash]).toHaveLength(1);
+            expect(writtenLinks()[hash][0].event_id).toBe('id1');
+        }
+        expect(result).toEqual({ decidedCount: 10, failedCount: 0, isStopped: false });
+    });
+
+    it('tries a failed batch once more, then retries each event on its own, counts the bad one, reports it and carries on', async () => {
         fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20), chunk(3, 30)]);
         callLlmForJsonMock.mockImplementation(async ({ userMessage }) => {
             if (userMessage.includes('NEW:\n(message 20)')) throw new Error('PROHIBITED_CONTENT');
             return { links: [] };
         });
         const result = await runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
-        expect(callLlmForJsonMock).toHaveBeenCalledTimes(3);
+        // Two attempts at the batch, two single attempts for event 2, and one for event 3.
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(5);
         expect(writtenLinks()).toEqual({ 1: [], 3: [] });
         expect(result).toEqual({ decidedCount: 2, failedCount: 1, isStopped: false });
         expect(progressMock.addError.mock.calls[0][0]).toContain('PROHIBITED_CONTENT');
@@ -222,11 +252,12 @@ describe('runStoryLinkPass', () => {
     // Each decision is a paid call, and a failed write says nothing against the decision.
     it('tries a failed write again without paying for another decision, then counts it as failed', async () => {
         fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20), chunk(3, 30)]);
+        callLlmForJsonMock.mockResolvedValue({ results: [{ event: 'N1', links: [] }, { event: 'N2', links: [] }] });
         updateChunkMetadataMock.mockRejectedValue(new Error('write failed'));
         const result = await runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
         expect(result.failedCount).toBe(3);
-        // The first event has nothing earlier, so two events make one call each.
-        expect(callLlmForJsonMock).toHaveBeenCalledTimes(2);
+        // The first event has nothing earlier; the other two share one batch call.
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
         expect(updateChunkMetadataMock).toHaveBeenCalledTimes(6);
     });
 
@@ -517,11 +548,15 @@ describe('linkEventsReadAgain', () => {
     });
 
     it('links every new event, then decides again the event whose links moved, the new events among its candidates, each step on the panel with its own count', async () => {
+        callLlmForJsonMock.mockResolvedValueOnce({ results: [{ event: 'N1', links: [] }, { event: 'N2', links: [] }] });
         const tallies = await readAgainLinks();
 
-        const askedAbout = callLlmForJsonMock.mock.calls.map(([call]) => `${call.userMessage.split('NEW:\n')[1].split(')')[0]})`);
+        // The two new events share one batch request; the moved-links event is its own request.
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(2);
+        const askedAbout = callLlmForJsonMock.mock.calls.flatMap(([call]) =>
+            [...call.userMessage.matchAll(/NEW:\n\(message (\d+)\)/g)].map(match => `(message ${match[1]})`));
         expect(askedAbout).toEqual(['(message 20)', '(message 30)', '(message 40)']);
-        const movedCall = callLlmForJsonMock.mock.calls[2][0].userMessage;
+        const movedCall = callLlmForJsonMock.mock.calls[1][0].userMessage;
         expect(movedCall).toContain('(message 20)');
         expect(movedCall).toContain('(message 30)');
         expect(Object.keys(writtenLinks()).sort()).toEqual(['2', '3', '4']);
