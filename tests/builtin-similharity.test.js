@@ -941,3 +941,149 @@ describe('builtin shim alpha routes', () => {
         }
     });
 });
+
+describe('builtin shim Standard retrieval', () => {
+    let realFetch;
+
+    beforeEach(() => {
+        resetBuiltinStoreProbe();
+        realFetch = globalThis.fetch;
+    });
+
+    afterEach(() => {
+        globalThis.fetch = realFetch;
+    });
+
+    it('embeds only the client-side items that arrive without a vector, and persists the vector', async () => {
+        const settings = extension_settings.vecttauri;
+        const saved = {
+            embedding_custom_url: settings.embedding_custom_url,
+            embedding_custom_model: settings.embedding_custom_model,
+            embedding_custom_api_key: settings.embedding_custom_api_key,
+        };
+        Object.assign(settings, {
+            embedding_custom_url: 'https://embed.example/v1',
+            embedding_custom_model: 'test-embed',
+            embedding_custom_api_key: 'test-key',
+        });
+        const embeddingBodies = [];
+        const nativeCalls = [];
+        globalThis.fetch = async (url, init) => {
+            if (String(url).endsWith('/embeddings')) {
+                const body = JSON.parse(init.body);
+                embeddingBodies.push(body);
+                const payload = {
+                    data: body.input.map((text, index) => ({ index, embedding: [text.length, index + 1] })),
+                };
+                return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) };
+            }
+            nativeCalls.push(String(url));
+            return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        };
+        try {
+            const response = await post(`${H}/chunks/insert`, {
+                collectionId: 'similharity_standard_insert', source: 'custom', model: 'test-embed',
+                items: [
+                    { hash: 'a', text: 'alpha', index: 0, metadata: {} },
+                    { hash: 'b', text: 'beta', index: 1, vector: [9, 9], metadata: {} },
+                ],
+            });
+            expect(response.ok).toBe(true);
+            expect(embeddingBodies).toHaveLength(1);
+            expect(embeddingBodies[0].input).toEqual(['alpha']);
+            expect(nativeCalls).toHaveLength(0);
+
+            const list = await (await post(`${H}/chunks/list`, { collectionId: 'similharity_standard_insert', includeVectors: true })).json();
+            const vectors = Object.fromEntries(list.items.map(item => [item.hash, item.vector]));
+            expect(vectors.a).toEqual([5, 1]);
+            expect(vectors.b).toEqual([9, 9]);
+        } finally {
+            for (const [field, value] of Object.entries(saved)) {
+                if (value === undefined) delete settings[field];
+                else settings[field] = value;
+            }
+        }
+    });
+
+    it('scores stored client-side vectors with cosine and makes no native query', async () => {
+        const nativeCalls = [];
+        globalThis.fetch = async (url) => {
+            nativeCalls.push(String(url));
+            return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        };
+
+        await post(`${H}/chunks/insert`, {
+            collectionId: 'similharity_standard_cosine', source: 'custom', model: 'm',
+            items: [
+                { hash: 'a', text: 'a dragon attacked', index: 0, vector: [1, 0], metadata: { keywords: ['dragon'] } },
+                { hash: 'b', text: 'the weather was pleasant', index: 1, vector: [0, 1], metadata: { keywords: ['weather'] } },
+            ],
+        });
+        nativeCalls.length = 0;
+
+        const data = await (await post(`${H}/chunks/query`, {
+            collectionId: 'similharity_standard_cosine', topK: 2, threshold: 0, source: 'custom',
+            queryVector: [1, 0], searchText: 'dragon attack',
+        })).json();
+
+        expect(data.success).toBe(true);
+        expect(data.results[0].hash).toBe('a');
+        expect(data.results[0].score).toBeCloseTo(1, 5);
+        expect(data.results[0].keywordBoosted).toBe(true);
+        expect(nativeCalls).toHaveLength(0);
+    });
+
+    it('falls through to the native query when records carry no vectors, joins metadata, and boosts keywords', async () => {
+        const nativeBodies = [];
+        globalThis.fetch = async (url, init) => {
+            if (String(url).includes('/api/vector/query')) {
+                nativeBodies.push(JSON.parse(init.body));
+                const payload = { hashes: ['b', 'a'], metadata: [{}, {}], scores: [0.7, 0.68] };
+                return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) };
+            }
+            return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        };
+
+        await post(`${H}/chunks/insert`, {
+            collectionId: 'similharity_standard_native', source: 'transformers', model: 'm',
+            items: [
+                { hash: 'a', text: 'a dragon attacked', index: 0, metadata: { keywords: ['dragon'] } },
+                { hash: 'b', text: 'the weather was pleasant', index: 1, metadata: { keywords: ['weather'] } },
+            ],
+        });
+
+        const data = await (await post(`${H}/chunks/query`, {
+            collectionId: 'similharity_standard_native', topK: 2, threshold: 0, source: 'transformers', model: 'm',
+            queryVector: [1, 0], searchText: 'dragon attack',
+        })).json();
+
+        expect(nativeBodies).toHaveLength(1);
+        expect(nativeBodies[0]).toMatchObject({
+            collectionId: 'similharity_standard_native',
+            searchText: 'dragon attack',
+            source: 'transformers',
+        });
+        expect(data.success).toBe(true);
+        expect(data.scoresSynthetic).toBe(false);
+        // The native order is b (0.7), a (0.68); the keyword boost lifts a over b.
+        expect(data.results[0].hash).toBe('a');
+        expect(data.results[0].keywordBoosted).toBe(true);
+        expect(data.results.find(item => item.hash === 'b').text).toBe('the weather was pleasant');
+    });
+
+    it('fails clearly when a query vector meets vector-less records and there is no searchText', async () => {
+        globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
+
+        await post(`${H}/chunks/insert`, {
+            collectionId: 'similharity_standard_vectorless', source: 'transformers', model: 'm',
+            items: [{ hash: 'a', text: 'alpha', index: 0, metadata: {} }],
+        });
+
+        const response = await post(`${H}/chunks/query`, {
+            collectionId: 'similharity_standard_vectorless', topK: 2, queryVector: [1, 0],
+        });
+
+        expect(response.status).toBe(400);
+        expect((await response.json()).error).toMatch(/no vectors/i);
+    });
+});

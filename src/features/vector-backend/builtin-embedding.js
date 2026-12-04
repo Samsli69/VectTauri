@@ -251,3 +251,32 @@ export async function embedSingleInWebView(text, body = {}) {
     const [embedding] = await embedTextsInWebView([String(text)], body);
     return embedding;
 }
+
+/**
+ * Fills in the dense vector of every item that arrives without one, embedding
+ * only those items. The fork owns the vectors on the client-side sources
+ * (Custom, Electron Hub) — nobody else embeds them — so an insert from those
+ * sources must persist a finished vector. Items that already carry a vector
+ * (a retry, or a caller that embedded the batch itself) are left untouched, and
+ * the input order is preserved.
+ *
+ * @param {Array<{text?: string, vector?: number[]}>} items
+ * @param {object} body - The embedding request body (source, model, apiUrl, ...)
+ * @returns {Promise<Array<{text?: string, vector?: number[]}>>}
+ * @throws {Error} With `status: 501`, when the source cannot be embedded in the WebView
+ */
+export async function resolveItemsWithVectors(items, body = {}) {
+    const missing = items.filter(item => !Array.isArray(item.vector) || item.vector.length === 0);
+    if (missing.length === 0) return items;
+    if (!canEmbedInWebView(body?.source)) {
+        throw Object.assign(
+            new Error(`${missing.length} item(s) have no dense vector, and source "${body?.source}" cannot be embedded in the WebView.`),
+            { status: 501 },
+        );
+    }
+    const vectors = await embedTextsInWebView(missing.map(item => String(item.text || '')), body);
+    let index = 0;
+    return items.map(item => (
+        Array.isArray(item.vector) && item.vector.length > 0 ? item : { ...item, vector: vectors[index++] }
+    ));
+}
