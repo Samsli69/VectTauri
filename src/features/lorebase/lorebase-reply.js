@@ -30,7 +30,8 @@ import { pickLimitOf } from './lorebase-pick-core.js';
 import { holdLoreForNextScan, initializeLoreBaseDelivery } from './lorebase-delivery.js';
 import { readBookKeys, storedDescriptionsOf } from './lorebase-keys.js';
 import {
-    isReplyGeneration, leftOutLoreMessage, loreBaseAccuracyOf, loreBudgetOf, loreForReply, pickedEntryOf, unreadyEntriesNotice, wholeEntryTokens,
+    isReplyGeneration, leftOutLoreMessage, loreBaseAccuracyOf, loreBudgetOf, loreForReply, pickCacheShare, pickedEntryOf,
+    unreadyEntriesNotice, wholeEntryTokens,
 } from './lorebase-reply-core.js';
 import { sceneText } from './lorebase-scene-core.js';
 import { sceneMessagesFromChat } from './lorebase-scene.js';
@@ -145,6 +146,10 @@ function reportReplyLore(lore, books, seconds) {
     if (Number.isFinite(lore.search?.poolCount)) {
         log.verbose(`LoreBase: the search kept ${lore.search.poolCount} of ${lore.contentCount} entries for Jev in ${lore.search.seconds.toFixed(1)} s`);
     }
+    // The pick's prompt is mostly the table of contents, which the provider's prompt cache holds while the selection
+    // stands: the share says whether the cache is doing its job.
+    const cache = pickCacheShare(lore.pickTokens);
+    if (cache) log.verbose(`LoreBase: the pick's prompt was ${cache.prompt} tokens, ${cache.cached} of them cached (${cache.share}%)`);
     if (lore.unreadItemCount) log.warn(`LoreBase: the pick named ${lore.unreadItemCount} item(s) not in its table of contents, which were skipped`);
     if (lore.sentPicks.length) {
         const tokens = lore.sentPicks.reduce((total, pick) => total + wholeEntryTokens(pickedEntryOf(books, pick)), 0);
