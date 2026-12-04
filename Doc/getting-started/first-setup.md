@@ -10,6 +10,10 @@ This page takes you from a fresh install to a chat VectTauri remembers. It's 4 s
 - [3. Vectorize your chat once](#3-vectorize-your-chat-once)
 - [4. Keep it in sync](#4-keep-it-in-sync)
 - [Then turn on what you want](#then-turn-on-what-you-want)
+- [Example on different vendor setup](#example-on-different-vendor-setup)
+- [Embedding on OpenRouter](#embedding-on-openrouter)
+- [Embedding on Ollama, on your own computer](#embedding-on-ollama-on-your-own-computer)
+- [Jev, for LoreBase](#jev-for-lorebase)
 - [NanoGPT](#nanogpt)
 - [The old manual connections](#the-old-manual-connections)
 
@@ -75,6 +79,54 @@ Each of these is optional, and each one has its own page:
 - **Entity-Lore**, on the **WorldInfo** page's **Entity-Lore** tab, once StoryArc and LoreBase both run. [Entity-Lore](../features/entity-lore.md). (It automatically writes a lorebook entry for each new NPC)
 - **Summarizer Injection** and **Ghosting**, on the **AutoSync** page. [Recent memory and ghosting](../features/recent-memory.md). (Unless you have a reason, always enable this)
 - **Agent Mode**, on the **AgentMode** page, once everything else works. Leave its **Provider** on **Same as EventBase model**, and the planner runs on the same cheap, fast model as your events. [The search](../features/search.md#agent-mode). (If you have StoryArc turned on, you don't need to enable this one; StoryArc is a step up)
+
+## Example on different vendor setup
+
+### Embedding on OpenRouter
+
+The one I recommend in step 1. Open **API Connections** in TauriTavern, set it up like this, and save it under **Connection Profile**:
+
+| Field | What to put |
+| --- | --- |
+| API | Chat Completion |
+| Chat Completion Source | Custom (OpenAI-compatible) |
+| Custom Endpoint (Base URL) | `https://openrouter.ai/api/v1/embeddings` |
+| Custom API Key | Your OpenRouter key |
+| Model ID | `baai/bge-m3`, or `qwen/qwen3-embedding-8b` |
+
+The URL ends in `/embeddings` on purpose. With it, TauriTavern lists OpenRouter's embedding models instead of its chat models, and VectTauri sends its requests to that URL as it is.
+
+A Custom embedding profile's key stays in TauriTavern's store: the Similharity transport built into VectTauri reads it there, by the profile's key ID, and VectTauri keeps no copy of it in its own settings. TauriTavern's **Test Message** fails on it, since an embedding model doesn't chat. Test it with **Test connection** on VectTauri's **Core** page instead.
+
+### Embedding on Ollama, on your own computer
+
+Free, and nothing leaves your network. I use `qwen3-embedding:8b` here.
+
+| Field | What to put |
+| --- | --- |
+| API | Text Completion |
+| API Type | Ollama |
+| API URL | `http://127.0.0.1:11434`, or the address of the computer Ollama runs on |
+| Ollama Model | `qwen3-embedding:8b` |
+
+The model has to be in Ollama first. Press **Download** under **Ollama Model** and type its name, or run `ollama pull qwen3-embedding:8b` on that computer.
+
+Ollama embedding runs through TauriTavern itself, so it needs no key and no plugin. You can skip the profile too: on the **Core** page, set **Provider** to **Ollama**, turn on **Own Ollama URL**, and fill **Ollama URL** and **Model** there.
+
+### Jev, for LoreBase
+
+LoreBase's **Fast and Cheap [Jev]** asks Jev, on a profile of its own. You pick it in the **Jev** group of the **LoreBase model** card, on the **WorldInfo** page. Jev runs on OpenRouter or on Typesafe's own server, and both are Custom profiles:
+
+| Profile | Custom Endpoint (Base URL) | Custom API Key | Model ID |
+| --- | --- | --- | --- |
+| Jev on OpenRouter | `https://openrouter.ai/api/v1/systemone` | Your OpenRouter key | `jev-latest` |
+| Jev direct | `https://api.typesafe.ai/v1/systemone` | Your key from [Typesafe](https://typesafe.ai/) | `jev-latest` |
+
+For both, **API** is Chat Completion and **Chat Completion Source** is Custom (OpenAI-compatible). Type the model ID, as **Available Models** stays empty: Jev isn't a chat model.
+
+VectTauri sends Jev its questions at `/systemone`, so the URL can end in it, like these, or stop right before it. Jev doesn't chat either, so TauriTavern's **Test Message** fails on these. Use **Test connection** in the **Jev** group instead.
+
+TauriTavern keeps a profile's key out of the WebView, so paste the key in the **Jev API key** box of the **Jev** group: VectTauri keeps it in TauriTavern's extension store and sends it only to Jev.
 
 ## NanoGPT
 
