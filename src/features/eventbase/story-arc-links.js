@@ -32,10 +32,12 @@ import { writeStoredFields } from './eventbase-write-turns.js';
 import { generationRateLimiter, generationRateLimitSettings } from './generation-rate-limiter.js';
 import { isStoryArcActive } from './story-arc-core.js';
 import {
+    LINK_BATCH_SIZE,
     LINK_NEAREST_COUNT,
     LINK_PARALLEL_CALLS_DEFAULT,
     LINK_PARALLEL_CALLS_MAX,
     STORY_LINK_PROMPT,
+    buildStoryLinkBatchMessage,
     buildStoryLinkMessage,
     buildStoryLinksFile,
     earlierEventsOf,
@@ -46,6 +48,7 @@ import {
     nearestByVector,
     planStoryLinkDeletes,
     planStoryLinkWrites,
+    readStoryLinkBatch,
     readStoryLinks,
     readStoryLinksFile,
     shouldLinkNewEvents,
@@ -82,6 +85,27 @@ async function _decideLinks(event, candidates, llmConnection, settings) {
         'story-links',
     );
     return readStoryLinks(reply, candidates);
+}
+
+/** One LLM request decides the links of a batch of events, without storing them. */
+async function _decideLinkBatch(decisions, llmConnection, settings) {
+    const oneEvent = decisions.length === 1;
+    const reply = await generationRateLimiter.execute(
+        () => callLlmForJson({
+            systemPrompt: STORY_LINK_PROMPT,
+            userMessage: oneEvent
+                ? buildStoryLinkMessage(decisions[0].event, decisions[0].candidates)
+                : buildStoryLinkBatchMessage(decisions),
+            llmConnection,
+            timeoutMs: LINK_TIMEOUT_MS,
+            maxTokens: resolveStoryArcMaxTokens(settings),
+            contextLabel: 'StoryArc links',
+            feature: LLM_CALL_FEATURES.storyArc,
+        }),
+        generationRateLimitSettings(settings),
+        'story-links',
+    );
+    return oneEvent ? [readStoryLinks(reply, decisions[0].candidates)] : readStoryLinkBatch(reply, decisions);
 }
 
 /**
@@ -122,17 +146,19 @@ async function _tryTwice(work, description) {
 }
 
 /**
- * Decide and store events' links in parallel, each stored as it finishes. A failed
- * event stays undecided. Stops on an invalid model, which it reports, or a run of failures.
+ * Decide and store events' links in parallel, each event stored as it finishes. Events go to the model in batches of
+ * at most LINK_BATCH_SIZE, one request per batch. A batch that fails falls back to each event's own decision and its
+ * retry, so one bad event or request never loses the rest of the batch. A failed event stays undecided. Stops on an
+ * invalid model, which it reports, or a run of failures.
  *
  * @param {object} params
  * @param {object[]} params.events - The events to link
- * @param {number} params.parallelCalls
+ * @param {number} params.parallelCalls - Batches decided at once
  * @param {(event: object) => Promise<object[]>|object[]} params.findCandidates - What an event chooses links from; may throw
  * @param {string} params.collectionId
  * @param {object} params.llmConnection
  * @param {object} params.settings
- * @param {() => boolean} [params.shouldStop] - Checked before each event
+ * @param {() => boolean} [params.shouldStop] - Checked before each event and batch
  * @param {(event: object, err: Error) => void} params.onEventFailed
  * @param {(tally: object) => void} [params.onEventFinished]
  * @returns {Promise<{finishedCount: number, linkedCount: number, failedCount: number, droppedLinkCount: number, stopReason: string}>}
@@ -140,39 +166,107 @@ async function _tryTwice(work, description) {
 async function _linkEvents({ events, parallelCalls, findCandidates, collectionId, llmConnection, settings, shouldStop = () => false, onEventFailed, onEventFinished = () => {} }) {
     const tally = { finishedCount: 0, linkedCount: 0, failedCount: 0, droppedLinkCount: 0, stopReason: '' };
     let consecutiveFailures = 0;
-    let next = 0;
-    const linkOneEvent = async (event) => {
-        const candidates = await findCandidates(event);
-        const label = `The event at message ${event.source_window_start}`;
-        const decision = await _tryTwice(() => _decideLinks(event, candidates, llmConnection, settings), `${label}: its link decision`);
-        // Only the write is tried again here, so a failed write never pays for a second decision.
-        await _tryTwice(() => _storeEventLinks(collectionId, event, decision.links, settings), `${label}: storing its links`);
-        return decision;
+    let nextBatch = 0;
+    const batches = [];
+    for (let start = 0; start < events.length; start += LINK_BATCH_SIZE) batches.push(events.slice(start, start + LINK_BATCH_SIZE));
+
+    const finishEvent = (event, decision, err) => {
+        if (err) {
+            tally.failedCount++;
+            consecutiveFailures++;
+            onEventFailed(event, err);
+            if (isInvalidModelConfigError(err)) {
+                notifyInvalidModel(err.message);
+                tally.stopReason = err.message;
+            } else if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                tally.stopReason = `${MAX_CONSECUTIVE_FAILURES} events failed in a row. Last error: ${err?.message || err}`;
+            }
+        } else {
+            tally.linkedCount += decision.links.length > 0 ? 1 : 0;
+            tally.droppedLinkCount += decision.droppedCount;
+            consecutiveFailures = 0;
+        }
+        tally.finishedCount++;
+        onEventFinished(tally);
     };
-    const runWorker = async () => {
-        while (next < events.length && !shouldStop() && !tally.stopReason) {
-            const event = events[next++];
+
+    const storeDecision = (event, decision, label) =>
+        _tryTwice(() => _storeEventLinks(collectionId, event, decision.links, settings), `${label}: storing its links`);
+
+    const decideOne = (event, candidates, label) =>
+        _tryTwice(() => _decideLinks(event, candidates, llmConnection, settings), `${label}: its link decision`);
+
+    const runBatch = async (batch) => {
+        const decisions = [];
+        for (const event of batch) {
+            if (shouldStop() || tally.stopReason) return;
+            const label = `The event at message ${event.source_window_start}`;
             try {
-                const { links, droppedCount } = await linkOneEvent(event);
-                tally.linkedCount += links.length > 0 ? 1 : 0;
-                tally.droppedLinkCount += droppedCount;
-                consecutiveFailures = 0;
+                const candidates = await findCandidates(event);
+                if (candidates.length) {
+                    decisions.push({ event, candidates, label });
+                } else {
+                    // Nothing earlier: no call, as for one event before batching.
+                    const decision = { links: [], droppedCount: 0 };
+                    await storeDecision(event, decision, label);
+                    finishEvent(event, decision);
+                }
             } catch (err) {
-                tally.failedCount++;
-                consecutiveFailures++;
-                onEventFailed(event, err);
-                if (isInvalidModelConfigError(err)) {
-                    notifyInvalidModel(err.message);
-                    tally.stopReason = err.message;
-                } else if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-                    tally.stopReason = `${MAX_CONSECUTIVE_FAILURES} events failed in a row. Last error: ${err?.message || err}`;
+                finishEvent(event, null, err);
+            }
+        }
+        if (!decisions.length || tally.stopReason) return;
+
+        const batchLabel = `The events at messages ${decisions.map(item => item.event.source_window_start).join(', ')}`;
+        let results;
+        try {
+            results = await _tryTwice(() => _decideLinkBatch(decisions, llmConnection, settings), `${batchLabel}: their link decisions`);
+        } catch (err) {
+            if (isInvalidModelConfigError(err)) {
+                // No retry can fix an invalid model, so every event in the batch is reported and the pass stops.
+                for (const { event } of decisions) finishEvent(event, null, err);
+                return;
+            }
+            // The batch failed after its retry. Each event takes the single-event decision and retry it had before
+            // batching, so the rest of the batch is not lost with it.
+            for (const { event, candidates, label } of decisions) {
+                if (shouldStop() || tally.stopReason) return;
+                try {
+                    const decision = await decideOne(event, candidates, label);
+                    await storeDecision(event, decision, label);
+                    finishEvent(event, decision);
+                } catch (oneErr) {
+                    finishEvent(event, null, oneErr);
                 }
             }
-            tally.finishedCount++;
-            onEventFinished(tally);
+            return;
+        }
+
+        // The batch answered. An event its answer left without a usable decision takes the single-event path, which
+        // keeps its own retry; an event's malformed entry never loses the others.
+        for (let i = 0; i < decisions.length; i++) {
+            const { event, candidates, label } = decisions[i];
+            try {
+                let decision = results[i];
+                if (!decision) {
+                    if (shouldStop() || tally.stopReason) return;
+                    decision = await decideOne(event, candidates, label);
+                }
+                await storeDecision(event, decision, label);
+                finishEvent(event, decision);
+            } catch (err) {
+                finishEvent(event, null, err);
+            }
         }
     };
-    await Promise.all(Array.from({ length: Math.min(parallelCalls, events.length) }, runWorker));
+
+    const runWorker = async () => {
+        while (nextBatch < batches.length && !shouldStop() && !tally.stopReason) {
+            const batch = batches[nextBatch++];
+            await runBatch(batch);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(parallelCalls, batches.length) }, runWorker));
     return tally;
 }
 

@@ -22,6 +22,7 @@ import {
     canEmbedInWebView,
     embedTextsInWebView,
 } from '../src/features/vector-backend/builtin-embedding.js';
+import { clearEmbeddingCache } from '../src/features/vector-backend/embedding-cache.js';
 import { KEY_SLOTS, rememberBuiltinKey } from '../src/features/vector-backend/builtin-credentials.js';
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
 
@@ -29,6 +30,7 @@ describe('builtin-embedding (OpenRouter)', () => {
     const realFetch = globalThis.fetch;
 
     beforeEach(() => {
+        clearEmbeddingCache();
         resetBuiltinStoreProbe();
         extension_settings.vecttauri = {};
         vi.unstubAllGlobals();
@@ -212,5 +214,46 @@ describe('builtin-embedding (OpenRouter)', () => {
         expect(vectors).toEqual([[0.3, 0.4]]);
         expect(calls[0].url).toBe('https://nano-gpt.com/api/v1/embeddings');
         expect(calls[0].headers.Authorization).toBe('Bearer vllm-nano-key');
+    });
+
+    it('embeds a repeated text once and serves the second request from the exact cache', async () => {
+        const calls = [];
+        globalThis.fetch = vi.fn(async (url) => {
+            calls.push(String(url));
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ data: [{ index: 0, embedding: [0.5, 0.25] }] }),
+            };
+        });
+        const body = { source: 'custom', apiUrl: 'http://127.0.0.1:8099/v1', model: 'cache-embed' };
+
+        const first = await embedTextsInWebView(['a swipe text'], body);
+        const second = await embedTextsInWebView(['  a swipe text  '], body);
+
+        expect(first).toEqual([[0.5, 0.25]]);
+        expect(second).toEqual(first);
+        expect(calls).toHaveLength(1);
+    });
+
+    it('misses the cache for another text and another model, never returning the wrong vector', async () => {
+        const calls = [];
+        globalThis.fetch = vi.fn(async (url, init) => {
+            calls.push({ url: String(url), input: JSON.parse(init.body).input });
+            const vector = [calls.length];
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ data: [{ index: 0, embedding: vector }] }),
+            };
+        });
+        const body = { source: 'custom', apiUrl: 'http://127.0.0.1:8099/v1', model: 'cache-embed' };
+
+        await embedTextsInWebView(['one text'], body);
+        await embedTextsInWebView(['another text'], body);
+        const otherModel = await embedTextsInWebView(['one text'], { ...body, model: 'other-embed' });
+
+        expect(calls).toHaveLength(3);
+        expect(otherModel).toEqual([[3]]);
     });
 });

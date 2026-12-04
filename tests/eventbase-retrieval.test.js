@@ -66,14 +66,15 @@ vi.mock('../src/shared/similharity-plugin.js', () => ({
 // Permissive log stub: every level is a no-op, predicates return false so the
 // debug branches stay quiet. Mocking this avoids loading log.js -> extensions.js
 // while STILL requiring the `import { log }` line to exist in the source.
+const logMock = vi.hoisted(() => ({ lifecycle: vi.fn(), verbose: vi.fn() }));
 vi.mock('../src/sillytavern/log.js', () => ({
     log: {
         enabled: () => false,
         domainEnabled: () => false,
         error: () => {},
         warn: () => {},
-        lifecycle: () => {},
-        verbose: () => {},
+        lifecycle: logMock.lifecycle,
+        verbose: logMock.verbose,
         trace: () => {},
         domain: () => {},
     },
@@ -88,7 +89,7 @@ vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
 vi.mock('../../../../textgen-settings.js', () => ({}));
 
 import { retrieveEvents, searchArchiveEvents } from '../src/features/eventbase/eventbase-retrieval.js';
-import { searchTokens } from '../src/features/embedding/search-pieces-core.js';
+import { searchTokens, splitSearchText } from '../src/features/embedding/search-pieces-core.js';
 import { getBackend } from '../src/features/vector-backend/backend-registry.js';
 
 const baseSettings = {
@@ -117,6 +118,8 @@ beforeEach(() => {
     getQueryVectorMock.mockImplementation(async (_backend, text) => vectorFor(text));
     checkPluginAvailableMock.mockReset();
     checkPluginAvailableMock.mockResolvedValue(true);
+    logMock.lifecycle.mockClear();
+    logMock.verbose.mockClear();
 });
 
 describe('retrieveEvents', () => {
@@ -474,5 +477,96 @@ describe('a search text over the embedding provider\'s piece size', () => {
 
         expect(queryCollectionMock).toHaveBeenCalledTimes(1);
         expect(queryCollectionMock.mock.calls[0][1]).toBe('the lamp in the tower');
+    });
+});
+
+describe('eventbase_max_search_pieces', () => {
+    // About 3,300 tokens over llama.cpp's piece size of 500: six pieces or more.
+    const longText = Array.from({ length: 30 }, (_, i) => `Paragraph ${i}: ${'Wren carried the lamp up the tower stairs and watched the harbor. '.repeat(6)}`).join('\n');
+    const settings = { ...baseSettings, embedding_provider: 'llamacpp' };
+    const search = (overrides = {}) => retrieveEvents({
+        searchText: longText,
+        keywordQuery: 'lamp',
+        chatLength: 100,
+        settings: { ...settings, ...overrides },
+        liveCollectionIds: ['standard:vf_eventbase_x'],
+        additionalCandidates: [],
+        skipLiveQuery: false,
+    });
+    const searched = () => queryCollectionMock.mock.calls.map(([, queryText]) => queryText);
+
+    beforeEach(() => {
+        queryCollectionMock.mockResolvedValue({ hashes: [], metadata: [] });
+    });
+
+    it('reads the cap as a whole number of at least 1', async () => {
+        const pieces = splitSearchText(longText, 500);
+
+        await search({ eventbase_max_search_pieces: 0 });
+        expect(searched()).toEqual(['lamp', pieces[0]]);
+        logMock.lifecycle.mockClear();
+
+        queryCollectionMock.mockClear();
+        await search({ eventbase_max_search_pieces: '2.7' });
+        expect(searched()).toEqual(['lamp', pieces[0], pieces.at(-1)]);
+        logMock.lifecycle.mockClear();
+
+        queryCollectionMock.mockClear();
+        await search({ eventbase_max_search_pieces: 'none' });
+        expect(searched()).toEqual(['lamp', pieces[0], pieces[1], pieces.at(-2), pieces.at(-1)]);
+    });
+
+    it('keeps the first and last pieces and drops the middle ones over the cap, saying how many', async () => {
+        const pieces = splitSearchText(longText, 500);
+        expect(pieces.length).toBeGreaterThan(4);
+        const expected = [pieces[0], pieces[1], pieces.at(-2), pieces.at(-1)];
+
+        await search({ eventbase_max_search_pieces: 4 });
+
+        expect(searched()).toEqual(['lamp', ...expected]);
+        const droppedLine = logMock.lifecycle.mock.calls.map(([line]) => line).find(line => line.includes('dropped'));
+        expect(droppedLine).toContain(`dropped ${pieces.length - 4} middle piece(s)`);
+    });
+
+    it('keeps only the first piece for a cap of 1', async () => {
+        const pieces = splitSearchText(longText, 500);
+        await search({ eventbase_max_search_pieces: 1 });
+
+        expect(searched()).toEqual(['lamp', pieces[0]]);
+    });
+
+    it('applies the cap to each search text, keeping the union of both texts\' pieces', async () => {
+        const keywordText = Array.from({ length: 30 }, (_, i) => `Keyword paragraph ${i}: ${'Nora asked about the gate and the keeper of the harbor bell. '.repeat(6)}`).join('\n');
+        const keywordPieces = splitSearchText(keywordText, 500);
+        const searchPieces = splitSearchText(longText, 500);
+        expect(keywordPieces.length).toBeGreaterThan(4);
+        expect(searchPieces.length).toBeGreaterThan(4);
+
+        await retrieveEvents({
+            searchText: longText,
+            keywordQuery: keywordText,
+            chatLength: 100,
+            settings: { ...settings, eventbase_max_search_pieces: 2 },
+            liveCollectionIds: ['standard:vf_eventbase_x'],
+            additionalCandidates: [],
+            skipLiveQuery: false,
+        });
+
+        expect(searched()).toEqual([keywordPieces[0], keywordPieces.at(-1), searchPieces[0], searchPieces.at(-1)]);
+    });
+
+    it('leaves a short text as its one piece, unchanged', async () => {
+        await retrieveEvents({
+            searchText: 'the duel at the bridge',
+            keywordQuery: 'duel',
+            chatLength: 100,
+            settings: { ...settings, eventbase_max_search_pieces: 2 },
+            liveCollectionIds: ['standard:vf_eventbase_x'],
+            additionalCandidates: [],
+            skipLiveQuery: false,
+        });
+
+        expect(searched()).toEqual(['duel', 'the duel at the bridge']);
+        expect(logMock.lifecycle).not.toHaveBeenCalled();
     });
 });

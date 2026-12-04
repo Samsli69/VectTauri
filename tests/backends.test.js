@@ -579,8 +579,18 @@ describe('StandardBackend', () => {
             backend.pluginAvailable = true;
             fetchMock.mockResolvedValueOnce(mockFetchResponse({ embedding: [0.1, 0.2] }));
 
-            await expect(backend.embedQuery('text', defaultSettings)).resolves.toEqual([0.1, 0.2]);
+            // Custom and Electron Hub are the sources whose vectors the fork keeps itself, so it embeds the query.
+            await expect(backend.embedQuery('text', { ...defaultSettings, embedding_provider: 'custom' })).resolves.toEqual([0.1, 0.2]);
             expect(fetchMock).toHaveBeenCalledWith('/api/plugins/similharity/get-embedding', expect.objectContaining({ method: 'POST' }));
+        });
+
+        it('returns null for a source the host embeds, so the host embeds the query itself', async () => {
+            backend.pluginAvailable = true;
+
+            // transformers, openrouter, ollama, vllm, llama.cpp and KoboldCPP: the host embeds the insert, so it owns
+            // the vectors and must embed the query too, in the same model.
+            await expect(backend.embedQuery('text', defaultSettings)).resolves.toBeNull();
+            expect(fetchMock).not.toHaveBeenCalled();
         });
     });
 

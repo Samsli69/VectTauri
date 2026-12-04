@@ -17,7 +17,7 @@
  *     from every chat) via the global* functions.
  */
 
-import { extension_settings } from "../../../../../../extensions.js";
+import { extension_settings } from '../../sillytavern/settings.js';
 
 const SETTINGS_FALLBACK_KEY = 'builtinStores';
 const GLOBAL_SETTINGS_KEY = 'builtinGlobal';

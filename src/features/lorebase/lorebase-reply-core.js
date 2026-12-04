@@ -258,6 +258,21 @@ const secondsSince = startedAt => (performance.now() - startedAt) / 1000;
  */
 
 /**
+ * The pick's prompt tokens and how many of them the provider's prompt cache held, with the cached share. The pick's
+ * prompt is mostly the lorebook's table of contents, which the cache can hold while the selection stands, so the share
+ * says whether the cache is doing its job. null when the provider reported no prompt tokens.
+ * @param {{prompt: number|null, cached: number|null}|null} pickTokens - The pick's token counts
+ * @returns {{prompt: number, cached: number, share: number}|null}
+ */
+export function pickCacheShare(pickTokens) {
+    const prompt = Number(pickTokens?.prompt);
+    if (!Number.isFinite(prompt) || prompt <= 0) return null;
+    const cached = Number(pickTokens?.cached);
+    const held = Number.isFinite(cached) && cached > 0 ? cached : 0;
+    return { prompt, cached: held, share: Math.round((held / prompt) * 100) };
+}
+
+/**
  * The lore for one reply on High Accuracy (D18): the pick of at most `pickLimit` entries over the table of contents of
  * the books taking part, at low reasoning effort, its picks sent whole, most needed first, within the lore budget
  * (withinLoreBudget). A failed pick leaves every selected entry out (D14).

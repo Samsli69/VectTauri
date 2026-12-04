@@ -42,6 +42,7 @@ import { INTERNAL_COLLECTION_IDS } from '../../shared/collection-ids.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { log } from '../../sillytavern/log.js';
 import { chunkPayload } from './stored-chunk.js';
+import { CLIENT_SIDE_SOURCES } from './builtin-embedding.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 
 
@@ -290,8 +291,8 @@ export class StandardBackend extends VectorBackend {
             
             // Warn if keywords will be lost
             if (!usePluginApi && chunksWithKeywords > 0) {
-                log.warn(`⚠️ VectFox: ${chunksWithKeywords} chunks have keywords, but native ST API doesn't support metadata!`);
-                log.warn(`⚠️ VectFox: Install the Similharity plugin to save keywords: https://github.com/SillyTavern/SillyTavern-Extras-Similharity-plugin`);
+                log.warn(`⚠️ VectFox: ${chunksWithKeywords} chunks have keywords, but SillyTavern's native vector route cannot store them!`);
+                log.warn('⚠️ VectFox: The built-in Similharity transport saves keyword metadata; the native ST route cannot store it.');
             }
 
             const payload = usePluginApi ? {
@@ -463,15 +464,17 @@ export class StandardBackend extends VectorBackend {
 
     /**
      * Embed a query text once so every request of the query can reuse the vector
-     * (see src/features/vector-backend/vector-api.js getQueryVector). Returns null without the
-     * Similharity plugin: ST's native /api/vector/query then embeds the text
-     * itself, per request.
+     * (see src/features/vector-backend/vector-api.js getQueryVector). Only the
+     * client-side sources (Custom, Electron Hub) keep their vectors in the fork's
+     * own store; for every other source the host owns them and embeds the query
+     * itself, so this returns null and no WebView embedding call is spent.
      * @param {string} searchText
      * @param {object} settings - VectFox settings
      * @returns {Promise<number[]|null>}
      */
     async embedQuery(searchText, settings) {
         if (!this.pluginAvailable) return null;
+        if (!CLIENT_SIDE_SOURCES.includes(settings.embedding_provider)) return null;
         return fetchQueryEmbedding(searchText, settings, await getProviderSpecificParams(settings, true));
     }
 
@@ -514,14 +517,16 @@ export class StandardBackend extends VectorBackend {
                 // the insert path and the qdrant backend's query body.
                 ...(await getProviderSpecificParams(settings, true)),
             };
-            // Pass pre-computed vector when available; otherwise let the plugin generate it
-            if (queryVector) {
+            // The built-in transport embeds the keyword text on every query, so
+            // send it even when a vector is passed. The vector is only meaningful
+            // for the sources whose vectors the fork keeps itself; the host embeds
+            // the query for every other source, once.
+            pluginBody.searchText = searchText;
+            if (queryVector && CLIENT_SIDE_SOURCES.includes(source)) {
                 pluginBody.queryVector = queryVector;
-            } else {
-                pluginBody.searchText = searchText;
             }
 
-            log.verbose(`[VectFox] queryCollection via plugin: collectionId=${bareCollectionId}, source=${source}, model=${model}, topK=${topK}, threshold=${threshold}, hasQueryVector=${!!queryVector}`);
+            log.verbose(`[VectFox] queryCollection via plugin: collectionId=${bareCollectionId}, source=${source}, model=${model}, topK=${topK}, threshold=${threshold}, hasQueryVector=${!!pluginBody.queryVector}`);
 
             const response = await fetch('/api/plugins/similharity/chunks/query', {
                 method: 'POST',

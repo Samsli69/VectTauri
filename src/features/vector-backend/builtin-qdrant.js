@@ -330,7 +330,7 @@ async function initialize(config = {}) {
     const resolvedKey = config.apiKey || null;
     if (cloudUrl && !resolvedKey) {
         throw new QdrantRequestError(
-            'Qdrant Cloud needs a host-side credential bridge. Use local Qdrant, or provide a key through the TauriTavern native backend.',
+            'Qdrant Cloud needs its API key. Paste the key in the Qdrant key box on the Core page, then try again.',
             403,
         );
     }
@@ -665,30 +665,84 @@ function formatPoint(point, includeVectors = false) {
     };
 }
 
-async function listItems(collectionId, body = {}, options = {}) {
+/**
+ * Count the points a filter selects, exactly as a scroll of the same filter would walk them.
+ *
+ * @param {string} resolved - The Qdrant collection's name
+ * @param {object} filter - buildFilter's output
+ * @param {object} [options]
+ * @returns {Promise<number>}
+ */
+async function countPointsWithFilter(resolved, filter, options = {}) {
+    const response = await request('POST', collectionPath(resolved, '/points/count'), { filter, exact: true }, options);
+    return response?.result?.count ?? 0;
+}
+
+/**
+ * A collection's points, one scroll page at a time, stopping as soon as it holds the page the caller asked for.
+ *
+ * `offset`/`limit` in body are the caller's page (offset: how many points to pass by, limit: how many to keep; no
+ * limit or 0 means every point). The scroll is walked only until that page is filled, so a caller that asks for ten
+ * points reads ten payloads, not the collection. A caller that asks for everything still walks the whole collection,
+ * in the same point-id order as before.
+ *
+ * @param {string} collectionId
+ * @param {object} [body]
+ * @param {object} [options]
+ * @returns {Promise<{items: object[], total: number, hasMore: boolean}>} total is the filtered collection's count;
+ *   it is counted only when the scroll stopped short, since a walk that reached the end has seen every point.
+ */
+async function listItemsPage(collectionId, body = {}, options = {}) {
     const resolved = assertNotInternalCollection(collectionId);
     const items = [];
-    let offset = null;
     const includeVectors = !!body.includeVectors;
     const filter = buildFilter(body, resolved);
+    const skip = Math.max(0, Number(body.offset) || 0);
+    const requestedLimit = Number(body.limit);
+    const wanted = Number.isFinite(requestedLimit) && requestedLimit > 0 ? Math.floor(requestedLimit) : Infinity;
+    const pageSize = Math.max(1, Number(body.scrollLimit) || 100);
+    let offset = null;
+    let skipped = 0;
+    let walked = 0;
+    let hasMore = false;
     try {
         do {
+            const remainingSkip = Math.max(0, skip - skipped);
+            const remainingWanted = wanted === Infinity ? Infinity : Math.max(0, wanted - items.length);
             const scrollBody = {
-                limit: Number(body.scrollLimit) || 100,
+                // Ask for exactly what the page still needs: no payload for points beyond it.
+                limit: Math.max(1, Math.min(pageSize, remainingSkip + remainingWanted)),
                 with_payload: true,
                 with_vector: includeVectors,
                 filter,
                 ...(offset !== null ? { offset } : {}),
             };
             const response = await request('POST', collectionPath(resolved, '/points/scroll'), scrollBody, options);
-            items.push(...(response?.result?.points || []).map(point => formatPoint(point, includeVectors)));
+            const points = response?.result?.points || [];
+            walked += points.length;
+            let index = 0;
+            if (skipped < skip) {
+                const passing = Math.min(points.length, skip - skipped);
+                skipped += passing;
+                index = passing;
+            }
+            for (; index < points.length && items.length < wanted; index++) {
+                items.push(formatPoint(points[index], includeVectors));
+            }
             offset = response?.result?.next_page_offset;
-        } while (offset !== null && offset !== undefined);
-        return items;
+            hasMore = offset !== null && offset !== undefined;
+        } while (hasMore && items.length < wanted);
+
+        const total = hasMore ? await countPointsWithFilter(resolved, filter, options) : walked;
+        return { items, total, hasMore: hasMore && skip + items.length < total };
     } catch (error) {
-        if (error.status === 404) return [];
+        if (error.status === 404) return { items: [], total: 0, hasMore: false };
         throw error;
     }
+}
+
+async function listItems(collectionId, body = {}, options = {}) {
+    return (await listItemsPage(collectionId, body, options)).items;
 }
 
 async function resolveQueryVector(body) {
@@ -1742,11 +1796,18 @@ export async function handleBuiltinQdrant(path, init = {}) {
                 await insertVectors(collectionId, body.items, body, { signal: init.signal });
                 return success({ backend: 'qdrant', collectionId: rawCollectionId, inserted: body.items.length });
             case '/chunks/list': {
-                const all = await listItems(collectionId, body, { signal: init.signal });
+                const page = await listItemsPage(collectionId, body, { signal: init.signal });
                 const offset = Math.max(0, Number(body.offset) || 0);
                 const limit = Math.max(0, Number(body.limit) || 0);
-                const items = limit > 0 ? all.slice(offset, offset + limit) : all.slice(offset);
-                return success({ backend: 'qdrant', collectionId: rawCollectionId, items, total: all.length, offset, limit, hasMore: limit > 0 && offset + limit < all.length });
+                return success({
+                    backend: 'qdrant',
+                    collectionId: rawCollectionId,
+                    items: page.items,
+                    total: page.total,
+                    offset,
+                    limit,
+                    hasMore: page.hasMore,
+                });
             }
             case '/chunks/query': {
                 const { results, embedMs, queryMs } = await queryCollection(collectionId, body, { signal: init.signal });

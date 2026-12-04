@@ -296,6 +296,6 @@ describe("Regenerate links' cost line", () => {
 
     it('shows the price and the minutes of a larger pass', () => {
         expect(linkEstimateText(estimateStoryLinkPass(15, { input: 0.000001, output: 0.000004 }, 1)))
-            .toBe('15 events: about $0.05, about 2 minutes, about 27k input and 5k output tokens');
+            .toBe('15 events: about $0.05, about 1 minute, about 27k input and 5k output tokens');
     });
 });

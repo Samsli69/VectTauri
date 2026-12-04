@@ -37,6 +37,7 @@ import {
     isCJKToken,
 } from '../keyword-search/index.js';
 import { hybridSearch } from './hybrid-search.js';
+import { embeddingFromCacheOr, embeddingsFromCacheOr } from './embedding-cache.js';
 import { log } from '../../sillytavern/log.js';
 
 /**
@@ -632,8 +633,53 @@ export async function deleteVectorItems(collectionId, hashes, settings) {
  * @returns {Promise<number[]|null>} The vector, or null when the backend can only
  *   embed per request (Standard without the Similharity plugin)
  */
+/**
+ * The endpoint an embedding goes to, as the settings name it: the provider's own URL when it has one, else the
+ * connection profile's id, which names the server. Two servers never share a cached vector, so a Custom endpoint and
+ * another one with the same model name keep their own.
+ * @param {object} settings - VectFox settings
+ * @returns {string} The endpoint's identity, '' when the settings do not name one
+ */
+export function embeddingEndpointIdentity(settings) {
+    const provider = String(settings?.embedding_provider || '');
+    if (provider === 'openrouter') return 'openrouter';
+    const urlField = {
+        custom: 'embedding_custom_url',
+        electronhub: 'embedding_electronhub_url',
+        vllm: 'embedding_vllm_url',
+        ollama: 'embedding_ollama_url',
+    }[provider];
+    const url = urlField ? String(settings?.[urlField] || '').trim() : '';
+    if (url) return url;
+    return String(settings?.embedding_connection_profile_id || '').trim();
+}
+
+/**
+ * What decides an embedding's vector, for the cache's key: the provider, the model and the endpoint. null when the
+ * model cannot be told — the profile behind it cannot be read — and the caller then embeds without the cache, since a
+ * key that could name another model's vector is worse than a second request.
+ * @param {object} settings - VectFox settings
+ * @returns {{provider: string, model: string, endpoint: string}|null}
+ */
+function embeddingIdentity(settings) {
+    const provider = String(settings?.embedding_provider || '');
+    let model = '';
+    try {
+        model = String(getModelFromSettings(settings) || '');
+    } catch {
+        return null;
+    }
+    return { provider, model, endpoint: embeddingEndpointIdentity(settings) };
+}
+
 export async function getQueryVector(backend, searchText, settings) {
-    return embedWithOneRetry(() => backend.embedQuery(searchText, settings));
+    const identity = embeddingIdentity(settings);
+    if (!identity) return embedWithOneRetry(() => backend.embedQuery(searchText, settings));
+    return embeddingFromCacheOr(
+        searchText,
+        identity,
+        () => embedWithOneRetry(() => backend.embedQuery(searchText, settings)),
+    );
 }
 
 /** How long a failed query embedding waits before its one retry. */
@@ -671,7 +717,11 @@ async function embedWithOneRetry(embed) {
  */
 export async function searchCollectionsTogether(collectionIds, searchTexts, topK, settings) {
     const backend = await getBackendForCollection('qdrant', settings);
-    const vectors = await embedWithOneRetry(() => backend.embedQueries(searchTexts, settings));
+    const identity = embeddingIdentity(settings);
+    const embedTexts = texts => embedWithOneRetry(() => backend.embedQueries(texts, settings));
+    const vectors = identity
+        ? await embeddingsFromCacheOr(searchTexts, identity, embedTexts)
+        : await embedTexts(searchTexts);
     const queryStart = Date.now();
     try {
         const searches = await Promise.all(searchTexts.map((text, index) => backend.hybridQueryCollections(collectionIds, text, topK, settings, vectors[index])));

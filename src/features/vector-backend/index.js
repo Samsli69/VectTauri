@@ -21,6 +21,7 @@ export {
 export { UNBOUNDED_RUN, runBoundedRetrieval } from './bounded-retrieval.js';
 
 export { clearCorpusStatsCache } from './corpus-stats.js';
+export { clearEmbeddingCache } from './embedding-cache.js';
 export { reciprocalRankFusion, weightedCombination } from './hybrid-search.js';
 export { setInsertedCollectionRegistrar } from './qdrant.js';
 export { MULTITENANCY_COLLECTION, copiedPointId, qdrantTarget } from './qdrant-target.js';

@@ -20,7 +20,7 @@ import {
     getCustomApiKey,
     fetchQdrantApiKeyPresence,
 } from '../../shared/api-keys.js';
-import { resetBackendHealth } from '../vector-backend/index.js';
+import { clearEmbeddingCache, resetBackendHealth } from '../vector-backend/index.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import {
     describeStoryLinkPass, hideStoryArcPage, linkEstimateText, linkParallelCallsOf, linkPassChoices, openContentVectorizer, readStoryLinkCoverage, runStoryLinkPass,
@@ -947,34 +947,32 @@ function bindSettingsEvents(settings, callbacks) {
         saveSettingsDebounced();
     }
 
-    // Helper: gate the Qdrant backend on the Similharity server plugin being
-    // installed. Qdrant depends entirely on the plugin's /api/plugins/similharity/...
-    // endpoints, so when the plugin is absent we must prevent the user
-    // from landing on Qdrant at all. Standard backend can fall back to ST's
-    // native Vectors extension, but Qdrant cannot run without the plugin.
+    // Helper: gate the Qdrant backend on the Similharity transport answering. Qdrant goes through the
+    // transport's /api/plugins/similarity/... routes, which the built-in transport answers from the
+    // page; when it does not answer, the user must not land on Qdrant at all. The Standard backend falls
+    // back to TauriTavern's own vector storage, so it keeps working.
     //
     // Enforcement (called on init and after every dropdown change):
     //   1. Disable the <option value="qdrant"> so it can't be picked while the
-    //      plugin is missing.
-    //   2. If the current selection IS qdrant but the plugin is missing, revert
+    //      transport does not answer.
+    //   2. If the current selection IS qdrant but the transport does not answer, revert
     //      to standard, persist it, and re-sync the dependent UI.
-    //   3. Show/hide the red plugin-missing hint accordingly.
+    //   3. Show/hide the red hint accordingly.
     // Returns true if it forced a revert (caller may need to re-run side effects).
     async function _refreshQdrantPluginAvailability() {
         const $err = $('#VectFox_qdrant_plugin_error');
         const pluginUp = await checkPluginAvailable();
 
-        // 1. Bar selecting Qdrant up front when the plugin is absent.
+        // 1. Bar selecting Qdrant up front when the transport does not answer.
         $('#VectFox_vector_backend option[value="qdrant"]').prop('disabled', !pluginUp);
 
-        // Persistent "why is Qdrant disabled?" notice (with install link) —
-        // visible whenever the plugin is missing, regardless of current backend.
+        // Persistent "why is Qdrant disabled?" notice — visible whenever the transport does not
+        // answer, regardless of the current backend.
         $('#VectFox_qdrant_plugin_notice').toggle(!pluginUp);
 
         const backend = settings.vector_backend || 'standard';
         const mustRevert = backend === 'qdrant' && !pluginUp;
-
-        // 3. Red hint visible only while we're (briefly) on qdrant without a plugin.
+        // 3. Red hint visible only while we're (briefly) on qdrant without the transport.
         if ($err.length) $err.toggle(mustRevert);
 
         // 2. Force the selection back to Standard.
@@ -985,8 +983,8 @@ function bindSettingsEvents(settings, callbacks) {
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
             toastr.warning(
-                'Qdrant requires the Similharity server plugin, which is not installed. Switched back to Standard (ST Vectra). Install the plugin to use Qdrant.',
-                'VectFox — Qdrant unavailable',
+                'Qdrant goes through the Similharity transport, which did not answer. Switched back to Standard (TauriTavern\'s own vector storage). Reload TauriTavern to use Qdrant.',
+                'VectTauri — Qdrant unavailable',
                 { timeOut: 8000 }
             );
         }
@@ -1691,6 +1689,7 @@ function bindSettingsEvents(settings, callbacks) {
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_top_k', key: 'eventbase_retrieval_top_k', initial: settings.eventbase_retrieval_top_k ?? 10, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_min_importance', key: 'eventbase_retrieval_min_importance', initial: settings.eventbase_retrieval_min_importance ?? 1, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_score_threshold', key: 'eventbase_score_threshold', initial: settings.eventbase_score_threshold ?? 0 });
+    bindNumberSetting(settings, { id: 'VectFox_eventbase_max_search_pieces', key: 'eventbase_max_search_pieces', initial: settings.eventbase_max_search_pieces ?? 4, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_core_facts_max', key: 'eventbase_core_facts_max', initial: settings.eventbase_core_facts_max ?? 0, isInteger: true });
 
     // --- VectTauri Story State (ChatHistory page) ---
@@ -2067,6 +2066,8 @@ function bindSettingsEvents(settings, callbacks) {
             log.lifecycle(`VectFox: Embedding provider changed to ${settings.embedding_provider}`);
             // A provider change may change what the backend can reach.
             resetBackendHealth();
+            // The cached vectors belong to the provider that made them.
+            clearEmbeddingCache();
         },
     });
 }

@@ -8,11 +8,12 @@
  * credentials and the built-in credential store for OpenRouter.
  */
 
-import { extension_settings } from '../../../../../../extensions.js';
+import { extension_settings } from '../../sillytavern/settings.js';
 import { createOpenAiCompatibleEmbeddings } from '../../../core/embeddings-openai.js';
 import { readResponseBody } from '../../shared/server-error-text.js';
 import { KEY_SLOTS, resolveBuiltinKey } from './builtin-credentials.js';
 import { assertSendableHeaders, sanitizeEmbeddingError, serverFailureText } from './builtin-safety.js';
+import { embeddingsFromCacheOr } from './embedding-cache.js';
 
 export const CLIENT_SIDE_SOURCES = ['electronhub', 'custom'];
 const OPENAI_STYLE_SOURCES = new Set(['llamacpp', 'koboldcpp', 'vllm']);
@@ -147,25 +148,91 @@ async function fetchOllamaBatch(endpoint, texts, model, keep) {
 }
 
 /**
+ * The model an embedding request actually names, for the cache's key: the body's model when it carries one, else the
+ * provider's saved field, with Electron Hub's own default when neither names one.
+ * @param {object} body - The embedding request body (source, model, apiUrl, ...)
+ * @returns {string}
+ */
+function webViewEmbeddingModel(body) {
+    const stated = String(body?.model || '').trim();
+    if (stated) return stated;
+    const settings = extension_settings?.vecttauri ?? {};
+    switch (body?.source) {
+        case 'openrouter':
+            return String(settings.embedding_openrouter_model || '').trim();
+        case 'electronhub':
+            return String(settings.embedding_electronhub_model || '').trim() || 'text-embedding-3-small';
+        case 'custom':
+            return String(settings.embedding_custom_model || '').trim();
+        default:
+            return '';
+    }
+}
+
+/**
  * Embeds an array of texts in the WebView for supported sources.
  * Respects `body.apiUrl` and `body.model` when supplied.
+ *
+ * One text is embedded once: a repeated text is served from the exact embedding cache (embedding-cache.js), and a text
+ * already being embedded by a concurrent request waits for that request instead of starting a second one.
  *
  * @param {string[]} texts
  * @param {object} body
  * @returns {Promise<number[][]>}
  */
+/**
+ * The endpoint the WebView embeds at, as the request resolves it: the URL the request names, else the provider's own
+ * default or saved URL. '' when it cannot be told, and the caller then skips the cache rather than risk another
+ * server's vector.
+ * @param {object} body - The embedding request body (source, model, apiUrl, ...)
+ * @returns {string}
+ */
+function webViewEmbeddingEndpoint(body) {
+    const source = body?.source;
+    const rawApiUrl = String(body?.apiUrl || '').trim();
+    const baseSettings = extension_settings?.vecttauri ?? {};
+    if (source === 'openrouter') return OPENROUTER_EMBEDDINGS_URL;
+    if (source === 'ollama') return rawApiUrl || 'http://127.0.0.1:11434';
+    if (CLIENT_SIDE_SOURCES.includes(source)) {
+        const urlField = source === 'electronhub' ? 'embedding_electronhub_url' : 'embedding_custom_url';
+        return rawApiUrl || String(baseSettings[urlField] || '').trim();
+    }
+    if (OPENAI_STYLE_SOURCES.has(source)) return rawApiUrl || (source === 'vllm' ? 'http://127.0.0.1:8000' : '');
+    return '';
+}
+
 export async function embedTextsInWebView(texts, body = {}) {
     const source = body?.source;
-    const model = String(body?.model || '').trim();
-    const rawApiUrl = String(body?.apiUrl || '').trim();
-    const label = SOURCE_LABELS[source] || source;
-
     if (!canEmbedInWebView(source)) {
         throw Object.assign(
             new Error(`source "${source}" needs the plugin's host-side embedding bridge; pass pre-computed vectors in builtin mode`),
             { status: 501 },
         );
     }
+    const endpoint = webViewEmbeddingEndpoint(body);
+    // An endpoint the settings do not name: no exact key, so no cache. Another server's vector is worse than a
+    // second request.
+    if (!endpoint) return embedUncachedInWebView(texts.map(text => String(text ?? '')), body);
+    return embeddingsFromCacheOr(
+        texts.map(text => String(text ?? '')),
+        { provider: String(source || ''), model: webViewEmbeddingModel(body), endpoint },
+        missing => embedUncachedInWebView(missing, body),
+    );
+}
+
+/**
+ * Embeds an array of texts in the WebView for supported sources, one request per batch and no cache: the source of
+ * embedTextsInWebView, which caches the vectors and shares concurrent requests.
+ *
+ * @param {string[]} texts
+ * @param {object} body
+ * @returns {Promise<number[][]>}
+ */
+async function embedUncachedInWebView(texts, body = {}) {
+    const source = body?.source;
+    const model = String(body?.model || '').trim();
+    const rawApiUrl = String(body?.apiUrl || '').trim();
+    const label = SOURCE_LABELS[source] || source;
 
     if (CLIENT_SIDE_SOURCES.includes(source)) {
         const baseSettings = extension_settings?.vecttauri ?? {};
@@ -250,4 +317,33 @@ export async function embedTextsInWebView(texts, body = {}) {
 export async function embedSingleInWebView(text, body = {}) {
     const [embedding] = await embedTextsInWebView([String(text)], body);
     return embedding;
+}
+
+/**
+ * Fills in the dense vector of every item that arrives without one, embedding
+ * only those items. The fork owns the vectors on the client-side sources
+ * (Custom, Electron Hub) — nobody else embeds them — so an insert from those
+ * sources must persist a finished vector. Items that already carry a vector
+ * (a retry, or a caller that embedded the batch itself) are left untouched, and
+ * the input order is preserved.
+ *
+ * @param {Array<{text?: string, vector?: number[]}>} items
+ * @param {object} body - The embedding request body (source, model, apiUrl, ...)
+ * @returns {Promise<Array<{text?: string, vector?: number[]}>>}
+ * @throws {Error} With `status: 501`, when the source cannot be embedded in the WebView
+ */
+export async function resolveItemsWithVectors(items, body = {}) {
+    const missing = items.filter(item => !Array.isArray(item.vector) || item.vector.length === 0);
+    if (missing.length === 0) return items;
+    if (!canEmbedInWebView(body?.source)) {
+        throw Object.assign(
+            new Error(`${missing.length} item(s) have no dense vector, and source "${body?.source}" cannot be embedded in the WebView.`),
+            { status: 501 },
+        );
+    }
+    const vectors = await embedTextsInWebView(missing.map(item => String(item.text || '')), body);
+    let index = 0;
+    return items.map(item => (
+        Array.isArray(item.vector) && item.vector.length > 0 ? item : { ...item, vector: vectors[index++] }
+    ));
 }

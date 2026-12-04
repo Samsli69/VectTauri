@@ -7,10 +7,12 @@
 import { describe, it, expect } from 'vitest';
 import {
     ALL_STORY_LINK_TYPES,
+    LINK_BATCH_SIZE,
     STORY_LINKS_FILE_TYPE,
     STORY_LINK_PROMPT,
     STORY_LINK_STATE,
     STORY_LINK_TYPE,
+    buildStoryLinkBatchMessage,
     buildStoryLinkGraph,
     buildStoryLinkMessage,
     buildStoryLinksFile,
@@ -25,6 +27,7 @@ import {
     nearestByVector,
     planStoryLinkDeletes,
     planStoryLinkWrites,
+    readStoryLinkBatch,
     readStoryLinks,
     readStoryLinksFile,
     shouldLinkNewEvents,
@@ -165,6 +168,66 @@ describe('buildStoryLinkMessage', () => {
     });
 });
 
+describe('LINK_BATCH_SIZE and the batch message', () => {
+    it('decides at most 5 events in one request', () => {
+        expect(LINK_BATCH_SIZE).toBe(5);
+    });
+
+    it('names each event with its own N heading and its candidates with E ids', () => {
+        const message = buildStoryLinkBatchMessage([
+            { event: event(3, 300, { text: '[other] third' }), candidates: [event(1, 100), event(2, 200)] },
+            { event: event(4, 400, { text: '[other] fourth' }), candidates: [event(2, 200)] },
+        ]);
+        expect(message).toContain('EVENT N1:\nEARLIER:\nE1: (message 100) event 1\nE2: (message 200) event 2\nNEW:\n(message 300) third');
+        expect(message).toContain('EVENT N2:\nEARLIER:\nE1: (message 200) event 2\nNEW:\n(message 400) fourth');
+    });
+
+    // The instructions are paid for once, so a batch carries less prompt per event than one call per event.
+    it('carries less prompt per event than one request per event', () => {
+        const candidates = [event(1, 100), event(2, 200)];
+        const decisions = Array.from({ length: LINK_BATCH_SIZE }, (_, i) => ({ event: event(10 + i, 300 + i * 10), candidates }));
+        const singleChars = decisions.reduce((total, decision) =>
+            total + STORY_LINK_PROMPT.length + buildStoryLinkMessage(decision.event, decision.candidates).length, 0);
+        const batchChars = STORY_LINK_PROMPT.length + buildStoryLinkBatchMessage(decisions).length;
+        expect(batchChars).toBeLessThan(singleChars);
+        expect(batchChars / LINK_BATCH_SIZE).toBeLessThan(singleChars / LINK_BATCH_SIZE);
+    });
+});
+
+describe('readStoryLinkBatch', () => {
+    const candidates = [event(11, 1), event(22, 2)];
+    const decisions = [
+        { event: event(3, 3), candidates },
+        { event: event(4, 4), candidates },
+    ];
+
+    it('maps each N heading to its own event and candidates, keeping its fields', () => {
+        const results = readStoryLinkBatch({
+            results: [
+                { event: 'N2', links: [{ id: 'E1', type: 'reveals', thread: 'B' }] },
+                { event: 'N1', links: [{ id: 'E2', type: 'continues', thread: 'A' }] },
+            ],
+        }, decisions);
+        expect(results[0]).toEqual({ links: [{ event_id: 'id22', type: 'continues', thread: 'A' }], droppedCount: 0 });
+        expect(results[1]).toEqual({ links: [{ event_id: 'id11', type: 'reveals', thread: 'B' }], droppedCount: 0 });
+    });
+
+    it('leaves a missing or malformed event null without losing the others', () => {
+        const results = readStoryLinkBatch({
+            results: [
+                { event: 'N1', links: 'bad' },
+                { event: 'N9', links: [{ id: 'E1', type: 'continues' }] },
+            ],
+        }, decisions);
+        expect(results[0]).toBeNull();
+        expect(results[1]).toBeNull();
+    });
+
+    it('throws on a reply with no results array', () => {
+        expect(() => readStoryLinkBatch({ links: [] }, decisions)).toThrow('no results array');
+    });
+});
+
 describe('readStoryLinks', () => {
     const candidates = [event(11, 1), event(22, 2), event(33, 3)];
 
@@ -263,15 +326,15 @@ describe('buildStoryLinkGraph and walkStoryLinks', () => {
 });
 
 describe('estimateStoryLinkPass', () => {
-    it('gives tokens, minutes and cost, the minutes as measured with 8 events at once', () => {
+    it('gives tokens, minutes and cost, the minutes as measured with a batch of 5 and 8 batches at once', () => {
         const estimate = estimateStoryLinkPass(1437, { input: 0.0000001, output: 0.0000005 }, 8);
-        expect(estimate.minutes).toBe(19);
+        expect(estimate.minutes).toBe(4);
         expect(estimate.costUsd).toBeCloseTo(0.49, 2);
     });
 
-    it('takes longer with fewer events at once, at the same cost', () => {
+    it('takes longer with fewer batches at once, at the same cost', () => {
         const price = { input: 0.0000001, output: 0.0000005 };
-        expect(estimateStoryLinkPass(1437, price, 3).minutes).toBe(50);
+        expect(estimateStoryLinkPass(1437, price, 3).minutes).toBe(10);
         expect(estimateStoryLinkPass(1437, price, 3).costUsd).toBe(estimateStoryLinkPass(1437, price, 8).costUsd);
     });
 
@@ -298,6 +361,9 @@ describe('STORY_LINK_PROMPT', () => {
     it('names every link type and asks for JSON', () => {
         for (const type of ALL_STORY_LINK_TYPES) expect(STORY_LINK_PROMPT).toContain(`"${type}"`);
         expect(STORY_LINK_PROMPT).toContain('Reply with JSON only');
+        // The batch answer names each event by its N heading.
+        expect(STORY_LINK_PROMPT).toContain('"results"');
+        expect(STORY_LINK_PROMPT).toContain('"event": "N1"');
     });
 });
 

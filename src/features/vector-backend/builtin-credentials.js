@@ -17,6 +17,9 @@ export const KEY_SLOTS = Object.freeze({
     openrouter: 'api_key_openrouter',
     custom: 'api_key_custom',
     vllm: 'api_key_vllm',
+    // The slot the Core page's Qdrant key box writes. The copy in VectTauri's own
+    // store is what lets the in-WebView Qdrant transport authenticate to Cloud.
+    qdrant: 'api_key_qdrant',
     // Not a SillyTavern slot: kept only in VectTauri's own store, for Jev's calls,
     // since TauriTavern will not expose a profile's key to the WebView.
     jev: 'vecttauri_jev_key',
@@ -136,4 +139,18 @@ export async function resolveBuiltinKey(slot, { secretId, preferLocal = false } 
         return (await lookupHostSecret(slot, secretId)) || (await readLocalCopy(slot));
     }
     return (await readLocalCopy(slot)) || (await lookupHostSecret(slot, ''));
+}
+
+/**
+ * The Qdrant Cloud key for the in-WebView transport: VectTauri's own copy of the
+ * key pasted in the Core page's Qdrant key box, or the host's secret as a
+ * fallback. Outside TauriTavern there is no VectTauri copy and no built-in
+ * transport to use it: a real Similharity plugin resolves the key on the server,
+ * so this answers `''` without asking the host.
+ *
+ * @returns {Promise<string>} The key, or `''` when none is available
+ */
+export async function resolveQdrantApiKey() {
+    if (!canKeepBuiltinKeys()) return '';
+    return resolveBuiltinKey(KEY_SLOTS.qdrant);
 }

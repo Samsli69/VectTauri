@@ -44,6 +44,7 @@ const { queryCollection } = await import('../src/features/vector-backend/vector-
 const { resetBackendHealth } = await import('../src/features/vector-backend/backend-registry.js');
 const { invalidateCollectionMetadata } = await import('../src/features/vector-backend/tokenizer-lock.js');
 const { resetRetrievalFailureNotifications } = await import('../src/shared/model-config-notifier.js');
+const { clearEmbeddingCache } = await import('../src/features/vector-backend/embedding-cache.js');
 
 /** Registry keys as the insert writes them: "<backend>:<bare id>". */
 const QDRANT_ID = 'vf_eventbase_qdrant_wren_keeper_orrin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -122,6 +123,8 @@ function failEveryRetrieval() {
 }
 
 beforeEach(async () => {
+    // The cache is global: one test's vector would answer the next test's query.
+    clearEmbeddingCache();
     fetchLog = [];
     hybridQueryResponder = () => jsonResponse({ success: true, results: [] });
     plainQueryResponder = () => jsonResponse({ success: true, results: [] });
@@ -202,14 +205,16 @@ describe('a Qdrant collection', () => {
 });
 
 describe('a Vectra collection', () => {
-    it('goes to the plugin query path, never to hybrid-query, with the bare ID and the one query vector', async () => {
+    it('goes to the plugin query path, never to hybrid-query, with the bare ID and the text', async () => {
         plainQueryResponder = () => jsonResponse({ success: true, results: [chunk(111, 0.83)] });
         const result = await queryCollection(VECTRA_KEY, QUERY, 3, settingsWith({ vector_backend: 'standard' }));
 
         const urls = retrievals().map(request => request.url);
         expect(urls).not.toContain('/api/plugins/similharity/chunks/hybrid-query');
         const query = fetchLog.find(request => request.url === '/api/plugins/similharity/chunks/query');
-        expect(query.body).toMatchObject({ backend: 'vectra', collectionId: VECTRA_ID, queryVector: QUERY_VECTOR });
+        // The host owns the vectors on Standard, so it embeds the query: the fork sends the text, not a vector.
+        expect(query.body).toMatchObject({ backend: 'vectra', collectionId: VECTRA_ID, searchText: QUERY });
+        expect(query.body.queryVector).toBeUndefined();
         expect(result.metadata).toHaveLength(1);
     });
 });

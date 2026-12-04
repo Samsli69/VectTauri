@@ -1,0 +1,96 @@
+/**
+ * getQueryVector and searchCollectionsTogether serve an embedding the cache already holds, so a swipe, a regenerate or
+ * Agent Mode's fan-out of searches over one text pay for one provider call, not one per search.
+ *
+ * Isolation: vector-api.js reaches ST modules that don't resolve under vitest, so its import graph is stubbed, as in
+ * query-embedding-retry.test.js.
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('../../../../extensions.js', () => ({ extension_settings: { vecttauri: {} }, modules: [] }));
+vi.mock('../../../../secrets.js', () => ({ secret_state: {}, SECRET_KEYS: {}, findSecret: vi.fn(), writeSecret: vi.fn() }));
+vi.mock('../../../../textgen-settings.js', () => ({ textgen_types: {}, textgenerationwebui_settings: {} }));
+vi.mock('../../../../openai.js', () => ({ oai_settings: {} }));
+vi.mock('../src/features/vector-backend/backend-registry.js', () => ({
+    getBackend: vi.fn(), getBackendForCollection: vi.fn(), invalidateBackendHealth: vi.fn(),
+    recordQuery: vi.fn(), recordInsert: vi.fn(), recordDelete: vi.fn(), recordError: vi.fn(),
+}));
+vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => () => {} }) }));
+
+const { getQueryVector, searchCollectionsTogether } = await import('../src/features/vector-backend/vector-api.js');
+const { clearEmbeddingCache } = await import('../src/features/vector-backend/embedding-cache.js');
+const { getBackendForCollection } = await import('../src/features/vector-backend/backend-registry.js');
+
+const SETTINGS = { embedding_provider: 'openrouter', embedding_openrouter_model: 'embed-model-a' };
+
+beforeEach(() => {
+    clearEmbeddingCache();
+    getBackendForCollection.mockReset();
+});
+
+describe('getQueryVector', () => {
+    it('embeds a text once: a swipe and a regenerate over the same text share one vector', async () => {
+        const backend = { embedQuery: vi.fn(async () => [0.1, 0.2, 0.3]) };
+
+        const swipe = await getQueryVector(backend, 'who won the duel', SETTINGS);
+        const regenerate = await getQueryVector(backend, 'who won the duel', SETTINGS);
+
+        expect(backend.embedQuery).toHaveBeenCalledTimes(1);
+        expect(regenerate).toEqual(swipe);
+    });
+
+    it('treats another text, model or provider as a miss', async () => {
+        let call = 0;
+        const backend = { embedQuery: vi.fn(async () => [++call]) };
+
+        await getQueryVector(backend, 'first text', SETTINGS);
+        await getQueryVector(backend, 'second text', SETTINGS);
+        await getQueryVector(backend, 'first text', { ...SETTINGS, embedding_openrouter_model: 'embed-model-b' });
+        await getQueryVector(backend, 'first text', { embedding_provider: 'ollama', embedding_ollama_model: 'embed-model-a' });
+
+        expect(backend.embedQuery).toHaveBeenCalledTimes(4);
+        await expect(getQueryVector(backend, 'second text', SETTINGS)).resolves.toEqual([2]);
+    });
+
+    it('shares one in-flight provider call between two searches that start together', async () => {
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        const backend = { embedQuery: vi.fn(() => gate.then(() => [0.5])) };
+
+        const first = getQueryVector(backend, 'a search', SETTINGS);
+        const second = getQueryVector(backend, 'a search', SETTINGS);
+        await vi.waitFor(() => expect(backend.embedQuery).toHaveBeenCalledTimes(1));
+
+        release();
+        await expect(Promise.all([first, second])).resolves.toEqual([[0.5], [0.5]]);
+        expect(backend.embedQuery).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not cache the null a server-side backend returns', async () => {
+        const backend = { embedQuery: vi.fn(async () => null) };
+
+        await expect(getQueryVector(backend, 'a search', SETTINGS)).resolves.toBeNull();
+        await expect(getQueryVector(backend, 'a search', SETTINGS)).resolves.toBeNull();
+
+        expect(backend.embedQuery).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('searchCollectionsTogether', () => {
+    it('embeds the unique texts once across calls', async () => {
+        const backend = {
+            embedQueries: vi.fn(async texts => texts.map(text => [text.length])),
+            hybridQueryCollections: vi.fn(async () => []),
+        };
+        getBackendForCollection.mockResolvedValue(backend);
+
+        await searchCollectionsTogether(['collection-a'], ['alpha', 'beta', 'alpha'], 5, SETTINGS);
+        expect(backend.embedQueries).toHaveBeenCalledTimes(1);
+        expect(backend.embedQueries.mock.calls[0][0]).toEqual(['alpha', 'beta']);
+
+        await searchCollectionsTogether(['collection-a'], ['alpha'], 5, SETTINGS);
+        expect(backend.embedQueries).toHaveBeenCalledTimes(1);
+    });
+});

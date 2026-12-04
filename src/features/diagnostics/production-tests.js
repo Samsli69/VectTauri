@@ -123,7 +123,7 @@ export async function testEmbeddingGeneration(settings) {
         return {
             name: '[PROD] Embedding Generation',
             status: 'skipped',
-            message: 'Plugin not installed — skipping (test relies on plugin embedding endpoint)',
+            message: 'The Simiharit transport did not answer — skipping (the test relies on its embedding endpoint)',
             category: 'production'
         };
     }
@@ -191,7 +191,7 @@ export async function testVectorStorage(settings) {
         return {
             name: '[PROD] Vector Storage',
             status: 'skipped',
-            message: 'Plugin not installed — skipping (test relies on plugin chunks/insert endpoint)',
+            message: 'The Simiharit transport did not answer — skipping (the test relies on its chunks/insert endpoint)',
             category: 'production'
         };
     }

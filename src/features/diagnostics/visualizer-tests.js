@@ -401,8 +401,9 @@ function judgeResponsiveness({ embeddingMs, setupMs, laterSteps }, settings) {
  * reported as a slow database (GitHub issue #26). The test text is embedded once, and every write carries that
  * vector, so the database steps embed nothing: the test collection's setup with its first write, a write into it, the
  * hash listing and the delete. judgeResponsiveness judges the times, and a failure names the step it happened in. The
- * test collection is cleaned up on every outcome once a write has started. Skipped on Standard without the
- * Similharity plugin, where SillyTavern embeds the text inside its insert, so the embedding cannot be timed apart.
+ * test collection is cleaned up on every outcome once a write has started. The text is embedded through the built-in
+ * Similharity transport, which this fork always carries; only a transport that did not answer /health leaves nothing
+ * to embed with, and the skip then says so.
  */
 export async function checkBackendResponsiveness(settings) {
     const result = (status, message) => ({ name: 'Backend Responsiveness', status, message, category: 'visualizer' });
@@ -426,7 +427,7 @@ export async function checkBackendResponsiveness(settings) {
         const vector = await backend.embedQuery(firstText, settings);
         const embeddingMs = performance.now() - embeddingStarted;
         if (!vector) {
-            return result('skipped', 'Needs the Similharity plugin: without it SillyTavern embeds the text inside its insert, so the embedding cannot be timed apart from the database');
+            return result('skipped', 'The text could not be embedded in the page, so the embedding cannot be timed apart from the database: the built-in Similharity transport did not answer /health. Reload TauriTavern and run the checks again');
         }
 
         const timeStep = async (label, step) => {

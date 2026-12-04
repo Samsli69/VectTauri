@@ -26,6 +26,7 @@ import {
     canEmbedInWebView,
     embedSingleInWebView,
     embedTextsInWebView,
+    resolveItemsWithVectors,
 } from './builtin-embedding.js';
 import {
     storeSetJson,
@@ -199,8 +200,12 @@ async function handleInsert(body) {
 
             // Client-side sources: a native insert would fail (see CLIENT_SIDE_SOURCES) —
             // the vector persisted below is the only copy, and handleQuery scores it
-            // client-side with cosine.
+            // client-side with cosine. The fork therefore owns those vectors and must
+            // embed every item that arrives without one.
             const skipNativeInsert = CLIENT_SIDE_SOURCES.includes(source);
+            const itemsWithVectors = skipNativeInsert
+                ? await resolveItemsWithVectors(itemsToWrite, body)
+                : itemsToWrite;
 
             if (!skipNativeInsert) {
                 await nativeVector('insert', {
@@ -209,13 +214,13 @@ async function handleInsert(body) {
                     items: itemsToWrite.map(it => ({ hash: it.hash, text: it.text || '', index: it.index ?? 0 })),
                 });
             } else {
-                log.verbose(`[builtin] insert: ${itemsToWrite.length} pre-embedded item(s) for ${collectionId} — native insert skipped (source=${source})`);
+                log.verbose(`[builtin] insert: ${itemsWithVectors.length} item(s) embedded in the WebView for ${collectionId} — native insert skipped (source=${source})`);
             }
 
             // Rich metadata: keep the vector here too, so builtin query can score
             // even when the native query path lacks the same model subfolder.
             const ns = chunkNamespace(collectionId);
-            for (const it of itemsToWrite) {
+            for (const it of itemsWithVectors) {
                 const existing = (await storeGetJson(ns, it.hash)) ?? {};
                 await storeSetJson(ns, it.hash, {
                     ...existing,
@@ -327,14 +332,23 @@ async function handleQuery(body) {
             embedMs = performance.now() - tEmbed;
         }
 
+        // The client-side cosine only means something when the stored records
+        // actually carry their vectors. The host owns them for every source but
+        // the client-side two, and its native index stores them — a record read
+        // back from the metadata store then has no `vector` at all. Scoring those
+        // against the query would make every cosine zero and rank by insertion
+        // order, so when no record has a vector the native route does the search.
+        const hasStoredVectors = records.some(rec => Array.isArray(rec.vector) && rec.vector.length > 0);
+
         const tQuery = performance.now();
         let results = [];
         // True when at least one hit got a rank-derived score instead of a real cosine.
         let usedSyntheticScores = false;
 
-        if (denseVector) {
-            // Fully client-side dense scoring.
+        if (denseVector && hasStoredVectors) {
+            // Fully client-side dense scoring over the vectors the fork stored.
             for (const rec of records) {
+                if (!Array.isArray(rec.vector) || rec.vector.length === 0) continue;
                 const score = cosine(denseVector, rec.vector);
                 if (score >= threshold) {
                     results.push({
@@ -382,6 +396,8 @@ async function handleQuery(body) {
                     metadata: rec.metadata ?? {},
                 });
             });
+        } else if (denseVector) {
+            return fail(400, 'chunks/query: the stored chunks carry no vectors to compare, and no searchText was given to let the host embed the query');
         } else {
             return fail(400, 'chunks/query: queryVector or searchText is required');
         }

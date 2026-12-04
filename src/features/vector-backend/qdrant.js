@@ -46,6 +46,7 @@ import { chunkPayload, textWithKeywordSuffix } from './stored-chunk.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { PLUGIN_UPDATE_INSTRUCTIONS, getPluginProbe, isSimilharityVersionBehind, similharityStanding } from '../../shared/similharity-plugin.js';
 import { TENANTS_ANY_FILTER, TENANT_FIELD, qdrantTarget, stripRegistryPrefix } from './qdrant-target.js';
+import { resolveQdrantApiKey } from './builtin-credentials.js';
 
 // What a successful insert calls with the collection's registry key, so the collection
 // shows in the registry. The registry sits above the backends, so index.js sets it at startup.
@@ -169,13 +170,16 @@ export class QdrantBackend extends VectorBackend {
         let config;
 
         if (settings.qdrant_use_cloud) {
-            // Cloud mode: use URL. The Similharity plugin resolves the API key
-            // server-side from ST's secret slot 'api_key_qdrant': with apiKey
-            // null, its /backend/init/qdrant handler reads the key via readSecret()
-            // before passing config to qdrantBackend.initialize.
+            // Cloud mode: use URL. This fork has no server plugin to read the key
+            // from ST's secret slot, so the key has to travel with the config: the
+            // Core page's Qdrant key box keeps a copy in VectTauri's own store
+            // (builtin-credentials.js), which the built-in transport sends as the
+            // api-key header. With no stored key, apiKey stays null and the
+            // transport asks the user to paste one.
+            const apiKey = await resolveQdrantApiKey();
             config = {
                 url: settings.qdrant_url || null,
-                apiKey: null,
+                apiKey: apiKey || null,
                 // Explicitly clear local settings to prevent conflicts
                 host: null,
                 port: null,
@@ -193,7 +197,9 @@ export class QdrantBackend extends VectorBackend {
             log.lifecycle('VectFox: Initializing local Qdrant:', `${config.host}:${config.port}`);
         }
 
-        log.lifecycle('VectFox: Sending Qdrant config to Similharity plugin:', JSON.stringify(config));
+        // The key travels in the config; never log it.
+        const loggedConfig = { ...config, apiKey: config.apiKey ? '[key stored]' : null };
+        log.lifecycle('VectFox: Sending Qdrant config to Similharity plugin:', JSON.stringify(loggedConfig));
 
         const response = await fetch('/api/plugins/similharity/backend/init/qdrant', {
             method: 'POST',

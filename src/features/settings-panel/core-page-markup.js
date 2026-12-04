@@ -15,7 +15,6 @@ import { controlRow, detail, field, fieldLabel, grid, hint, input, notice, selec
 import { buttonWithId, cardHeader, sliderNumber, switchRow } from '../../shared/gui-dna/panel-page-genes.js';
 import { clearKeyButton, keyInput } from './api-key-markup.js';
 
-const SIMILHARITY_INSTALL_URL = 'https://github.com/KritBlade/VectFox/tree/Similharity-Plugin#step-2-install-plugin-via-git-recommended';
 
 const HIDDEN = ' style="display:none;"';
 
@@ -34,18 +33,17 @@ function numberPair({ caption, numbers, hintMarkup }) {
 }
 
 function vectorBackendCard() {
-    const installLink = `<a class="vfx-btn" href="${SIMILHARITY_INSTALL_URL}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-download"></i><span>Install</span></a>`;
     return `<section class="vfx-card">
         ${cardHeader({ icon: 'fa-database', title: 'Vector backend', description: 'Where vectors are stored and searched.' })}
         <div class="vfx-card-body vfx-grid">
             ${field([
                 fieldLabel({ text: 'Backend', forId: 'VectFox_vector_backend', hasHelp: true }),
                 select({ id: 'VectFox_vector_backend', options: [selectOption({ value: 'standard', text: 'Standard' }), selectOption({ value: 'qdrant', text: 'Qdrant' })] }),
-                hint({ text: 'Standard needs nothing more. Qdrant is a vector database and needs the Similharity plugin.' }),
+                hint({ text: 'Standard needs nothing more. Qdrant is a vector database VectTauri talks to directly.' }),
                 detail({ text: 'Standard keeps vectors in SillyTavern\'s own files and suits fewer than 100,000 of them. Qdrant runs as a server, local or in its cloud, and searches by vector and keyword at once.' }),
             ], { isSpan: true })}
-            <div id="VectFox_qdrant_plugin_notice" class="vfx-notice is-warning vfx-span"${HIDDEN}><i class="fa-solid fa-triangle-exclamation"></i><p class="vfx-notice-text">The Similharity plugin is not installed, so Qdrant cannot be picked.</p>${installLink}</div>
-            <div id="VectFox_qdrant_plugin_error" class="vfx-notice is-danger vfx-span"${HIDDEN}><i class="fa-solid fa-circle-exclamation"></i><p class="vfx-notice-text">Qdrant needs the Similharity plugin, so VectFox went back to Standard.</p></div>
+            <div id="VectFox_qdrant_plugin_notice" class="vfx-notice is-warning vfx-span"${HIDDEN}><i class="fa-solid fa-triangle-exclamation"></i><p class="vfx-notice-text">The built-in Similharity transport did not answer, so Qdrant cannot be picked. Reload TauriTavern.</p></div>
+            <div id="VectFox_qdrant_plugin_error" class="vfx-notice is-danger vfx-span"${HIDDEN}><i class="fa-solid fa-circle-exclamation"></i><p class="vfx-notice-text">The built-in Similharity transport did not answer, so VectTauri went back to Standard.</p></div>
             <div id="VectFox_qdrant_settings" class="vfx-grid vfx-span"${HIDDEN}>
                 ${switchRow({ id: 'VectFox_qdrant_use_cloud', title: 'Use Qdrant Cloud', description: 'Off: a Qdrant server you run yourself, at the host and port below.', isSpan: true })}
                 <div id="VectFox_qdrant_local_settings" class="vfx-grid-pair vfx-span">
@@ -54,7 +52,7 @@ function vectorBackendCard() {
                 </div>
                 <div id="VectFox_qdrant_cloud_settings" class="vfx-grid vfx-span"${HIDDEN}>
                     ${field([fieldLabel({ text: 'Cluster URL', forId: 'VectFox_qdrant_url' }), input({ id: 'VectFox_qdrant_url', placeholder: 'https://xxx.cloud.qdrant.io' }), hint({ text: 'Your cluster\'s URL, from the Qdrant Cloud console.' })])}
-                    ${field([fieldLabel({ text: 'API key', forId: 'VectFox_qdrant_api_key' }), keyInput({ id: 'VectFox_qdrant_api_key', placeholder: 'Your Qdrant Cloud API key' }), hint({ text: 'Kept in SillyTavern\'s secret store, where Similharity reads it on the server.' })])}
+                    ${field([fieldLabel({ text: 'API key', forId: 'VectFox_qdrant_api_key' }), keyInput({ id: 'VectFox_qdrant_api_key', placeholder: 'Your Qdrant Cloud API key' }), hint({ text: 'Kept in TauriTavern\'s extension store, where the built-in transport reads it in the page.' })])}
                 </div>
                 ${switchRow({ id: 'VectFox_qdrant_multitenancy', title: 'One shared collection', description: 'Every chat in one collection, kept apart by filters. Off: one per chat.', isSpan: true })}
             </div>
@@ -205,6 +203,7 @@ function retrievalCard({ retrievalTimeout }) {
             ${switchRow({ id: 'VectFox_should_search_eventbase_on_reply', title: 'Search memory on each reply', description: 'Off: replies search nothing and get no memory block, for /vf-search to place.', isSpan: true })}
             ${field([fieldLabel({ text: 'Query depth', forId: 'VectFox_query_depth' }), sliderNumber({ id: 'VectFox_query_depth', min: 1, max: 20, step: 1, title: 'Query depth' }), hint({ text: 'How many recent messages make up the search text.' })])}
             ${field([fieldLabel({ text: 'Start after', forId: 'VectFox_min_chat_length' }), input({ id: 'VectFox_min_chat_length', type: 'number', min: 0, max: 100, step: 1, placeholder: '0' }), hint({ text: 'Messages a chat needs before memory is injected. 0: from the first.' })])}
+            ${field([fieldLabel({ text: 'Search pieces', forId: 'VectFox_eventbase_max_search_pieces' }), input({ id: 'VectFox_eventbase_max_search_pieces', type: 'number', min: 1, max: 16, step: 1, placeholder: '4' }), hint({ text: 'How many pieces a long message is searched in. The middle ones are dropped.' })])}
             ${field([
                 fieldLabel({ text: 'Skip visible events', forId: 'VectFox_deduplication_depth', hasHelp: true }),
                 input({ id: 'VectFox_deduplication_depth', type: 'number', min: 0, max: 500, step: 10 }),

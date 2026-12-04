@@ -11,7 +11,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { pickMessages, tableOfContents } from '../src/features/lorebase/lorebase-pick-core.js';
 import {
     LORE_BUDGET_DEFAULT, LORE_BUDGET_MAX, LORE_BUDGET_MIN, accuracyPresetOf, activeBookNames, decidedEntries, isReplyGeneration,
-    leftOutLoreMessage, loreBaseAccuracyOf, loreBudgetOf, loreForReply, unreadyEntriesNotice, wholeEntryTokens, withinLoreBudget,
+    leftOutLoreMessage, loreBaseAccuracyOf, loreBudgetOf, loreForReply, pickCacheShare, unreadyEntriesNotice, wholeEntryTokens,
+    withinLoreBudget,
 } from '../src/features/lorebase/lorebase-reply-core.js';
 
 describe('which generations get a pick (D8)', () => {
@@ -279,5 +280,19 @@ describe('the toast for selected entries not ready (D17, §4.4 of lorebook-multi
         const allReady = unreadyEntriesNotice(shown.notice, 'chat-harbor', []);
         expect(allReady.message).toBeNull();
         expect(unreadyEntriesNotice(allReady.notice, 'chat-harbor', harbor).message).toContain('21 selected entries');
+    });
+});
+
+describe("the pick's prompt cache", () => {
+    it('says how much of the pick\'s prompt the provider held in its cache', () => {
+        expect(pickCacheShare({ prompt: 23620, cached: 22100 })).toEqual({ prompt: 23620, cached: 22100, share: 94 });
+        expect(pickCacheShare({ prompt: 23620, cached: 0 })).toEqual({ prompt: 23620, cached: 0, share: 0 });
+        expect(pickCacheShare({ prompt: 23620, cached: null })).toEqual({ prompt: 23620, cached: 0, share: 0 });
+    });
+
+    it('says nothing when the provider reported no prompt tokens', () => {
+        expect(pickCacheShare(null)).toBeNull();
+        expect(pickCacheShare({ prompt: null, cached: 10 })).toBeNull();
+        expect(pickCacheShare({ prompt: 0, cached: 0 })).toBeNull();
     });
 });

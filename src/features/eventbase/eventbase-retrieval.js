@@ -294,6 +294,59 @@ export function dedupeEventsByIdentity(events) {
     return [...map.values()];
 }
 
+/** The most pieces one search text is cut into unless its setting says otherwise. */
+const DEFAULT_MAX_SEARCH_PIECES = 4;
+
+/**
+ * The most pieces one search text may be cut into: a whole number of at least 1, and the default for a value that
+ * holds no number.
+ * @param {unknown} value
+ * @returns {number}
+ */
+function _maxSearchPiecesOf(value) {
+    const count = Number.parseInt(value, 10);
+    return Number.isFinite(count) ? Math.max(1, count) : DEFAULT_MAX_SEARCH_PIECES;
+}
+
+/**
+ * A search text's pieces cut to the ones that matter most when there are more than maxPieces. The text is cut in
+ * order, so the first and last pieces are the beginning and the end of what the user wrote: an even split of the cap
+ * keeps from each end, and the middle pieces are dropped. A cap of 1 keeps the first piece. Pieces keep their text
+ * order, and a short text's single piece is unchanged.
+ *
+ * @param {string[]} pieces - In the text's order, from searchPieces
+ * @param {number} maxPieces - From _maxSearchPiecesOf
+ * @returns {{pieces: string[], droppedCount: number}} The pieces to search, and how many middle pieces were dropped
+ */
+function _capSearchPieces(pieces, maxPieces) {
+    const cap = _maxSearchPiecesOf(maxPieces);
+    if (pieces.length <= cap) return { pieces: [...pieces], droppedCount: 0 };
+    const fromStart = Math.ceil(cap / 2);
+    const fromEnd = cap - fromStart;
+    return {
+        pieces: [...pieces.slice(0, fromStart), ...(fromEnd ? pieces.slice(pieces.length - fromEnd) : [])],
+        droppedCount: pieces.length - cap,
+    };
+}
+
+/**
+ * A search text's pieces, cut to eventbase_max_search_pieces (the first and last pieces when it is over the cap). Says
+ * in the log how many middle pieces the cap dropped.
+ *
+ * @param {string} text
+ * @param {object} settings - VectFox settings
+ * @returns {string[]} The pieces to search, in the text's order
+ */
+function _searchPiecesWithinCap(text, settings) {
+    const pieces = searchPieces(text, settings);
+    const cap = _maxSearchPiecesOf(settings?.eventbase_max_search_pieces);
+    const { pieces: kept, droppedCount } = _capSearchPieces(pieces, cap);
+    if (droppedCount > 0) {
+        log.lifecycle(`[EventBase] A search text of ${pieces.length} pieces was cut to the cap of ${cap}: kept the first and last ${kept.length}, dropped ${droppedCount} middle piece(s)`);
+    }
+    return kept;
+}
+
 /**
  * The events each archive event collection holds closest to the search text, searched beside the live collections.
  * Archive events are stored with the same schema as live EventBase events, so they are searched the same way. A text
@@ -308,7 +361,7 @@ export function dedupeEventsByIdentity(events) {
  *     groups by conversation before the chronological sort (source_window_end compares only within one conversation)
  */
 export async function searchArchiveEvents(archiveCollections, searchText, topK, settings) {
-    const pieces = searchPieces(searchText, settings);
+    const pieces = _searchPiecesWithinCap(searchText, settings);
     const perArchive = await Promise.all(archiveCollections.map(async ({ registryKey, collectionId }) => {
         try {
             // Canonical routing (Doc/technical/collection_helper.md): the registry-key form
@@ -608,7 +661,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
         .filter(q => q && String(q).trim())
         .filter((q, i, arr) => arr.indexOf(q) === i);
     const dualQuery = searchedTexts.length > 1;
-    const queryTexts = [...new Set(searchedTexts.flatMap(text => searchPieces(String(text), ebSettings)))];
+    const queryTexts = [...new Set(searchedTexts.flatMap(text => _searchPiecesWithinCap(String(text), ebSettings)))];
 
     // Per-(collection, queryText) live query. When useNativeRerank is on AND the
     // collection resolves to a Qdrant backend, dispatch to hybridQueryWithRerank

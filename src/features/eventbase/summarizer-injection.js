@@ -23,11 +23,13 @@
 
 import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
 import { getContext } from '../../sillytavern/chat.js';
+import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { getWorldInfoSettings, getSortedEntries } from '../../sillytavern/world-info.js';
 import { chatMessages, openChatStoryOrder } from '../../shared/chat-messages.js';
-import { getBackend, UNBOUNDED_RUN } from '../vector-backend/index.js';
+import { getBackend, qdrantTarget, UNBOUNDED_RUN } from '../vector-backend/index.js';
+import { getModelFromSettings } from '../embedding/index.js';
 import { NOT_IN_USE_REASON, collectionInUse, noCollectionInUseText } from './eventbase-chat-collections.js';
-import { loadEventWindows, messageReadCheckAsItStands, messageReadCheckOf } from './eventbase-store.js';
+import { ensureVectorizationTip, loadEventWindows, messageReadCheckAsItStands, messageReadCheckOf } from './eventbase-store.js';
 import { isMessageKnown, sourceMessageHashes } from './eventbase-message-hash.js';
 import { SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
@@ -347,6 +349,98 @@ export function applyGhosting(chat, settings, inUse = null, isMessageRead = null
 }
 
 /**
+ * How many event points the fallback listing asks for. A ceiling that never truncates a realistic per-chat
+ * EventBase collection; the backend stops scrolling once it has them.
+ */
+const SUMMARIZER_LIST_LIMIT = 50000;
+
+/** The fewest messages a recent-window read covers, before it widens for a sparse collection. */
+const RECENT_WINDOW_MIN_SPAN = 500;
+
+/**
+ * The event points a summarizer count keeps at the very least. A window can hold several events, and a chat can
+ * have quiet stretches, so the read starts at a generous span and doubles until it has enough events.
+ *
+ * @param {number} count
+ * @returns {number}
+ */
+function recentWindowSpan(count) {
+    return Math.max(RECENT_WINDOW_MIN_SPAN, count * 20);
+}
+
+const isEventItem = item => item?.metadata?.eventbase === true;
+
+/**
+ * The event points of one collection whose window ends at or after `windowStart`, through the Similharity
+ * `/chunks/list` route. The Qdrant scroll is in point-id order, so a plain `limit` would return an arbitrary
+ * sample; the payload filter makes it read only the recent windows. The route returns the points in the same
+ * point-id order as an unfiltered listing, so sorting them by window gives the same most-recent events.
+ *
+ * @param {string} collectionId
+ * @param {object} settings
+ * @param {number} windowStart
+ * @returns {Promise<object[]>}
+ */
+async function fetchRecentWindowItems(collectionId, settings, windowStart) {
+    const target = qdrantTarget(collectionId, settings);
+    const response = await fetch('/api/plugins/similharity/chunks/list', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({
+            backend: 'qdrant',
+            collectionId: target.collectionId,
+            filters: target.filters,
+            filter: { must: [{ key: 'source_window_end', range: { gte: windowStart } }] },
+            source: settings?.embedding_provider || 'transformers',
+            model: getModelFromSettings(settings),
+            includeVectors: false,
+            // A larger scroll page keeps a dense recent stretch to one or two round-trips.
+            scrollLimit: 500,
+        }),
+    });
+    if (!response.ok) {
+        throw new Error(`chunks/list ${response.status} ${response.statusText}`);
+    }
+    const data = await response.json();
+    return Array.isArray(data?.items) ? data.items : [];
+}
+
+/**
+ * The points the recap is built from: the recent windows when the collection's tip says where they start, and the
+ * whole collection when that would miss events (an unknown tip, a sparse stretch, or points without a window).
+ * Either way the caller gets the same events an unfiltered read would give, so the top-N is unchanged.
+ *
+ * @param {object} active - The collection in use
+ * @param {object} settings
+ * @param {number} count - Events the recap keeps
+ * @param {object} backendInstance - For the unfiltered fallback listing
+ * @returns {Promise<object[]>}
+ */
+async function fetchSummarizerItems(active, settings, count, backendInstance) {
+    const backendName = active?.backend || settings?.vector_backend || 'standard';
+    if (backendName === 'qdrant' && active?.registryKey) {
+        try {
+            const tip = await ensureVectorizationTip(active.registryKey, settings);
+            if (typeof tip === 'number' && tip > 0) {
+                let span = recentWindowSpan(count);
+                for (;;) {
+                    const windowStart = Math.max(0, tip - span);
+                    const items = await fetchRecentWindowItems(active.collectionId, settings, windowStart);
+                    if (items.filter(isEventItem).length >= count) return items;
+                    if (windowStart === 0) break;
+                    span *= 2;
+                }
+            }
+        } catch (err) {
+            // An older transport that rejects the window filter still gets a correct recap, just a slower one.
+            log.warn('[Summarizer] Recent-window read failed, reading the collection instead:', err?.message || err);
+        }
+    }
+    const result = await backendInstance.listChunks(active.collectionId, settings, { limit: SUMMARIZER_LIST_LIMIT });
+    return Array.isArray(result?.items) ? result.items : [];
+}
+
+/**
  * Compute the would-be summarizer injection content WITHOUT injecting it. This is
  * the exact path runSummarizerInjection uses (resolve → listChunks → filter → sort
  * → slice → format) minus the `setExtensionPrompt` and the `enabled` gate, so the
@@ -381,19 +475,16 @@ export async function buildSummarizerInjection(settings, inUse = null) {
 
     let items = [];
     try {
-        // Fetch the WHOLE collection, then sort client-side for the true most-recent N.
-        // listChunks applies its limit at the Qdrant-scroll level (point-ID order, i.e.
-        // random vs recency) BEFORE the plugin sorts the page by index — so any limit
-        // SMALLER than the collection returns an arbitrary sample and "sort + top-N"
-        // misses recent events (the database browser sidesteps this by fetching with
-        // NO limit, see src/features/database-browser/database-browser.js doLoad(null)). 50000 is a ceiling that
-        // never truncates a realistic per-chat EventBase collection (O(hundreds–low
-        // thousands)). Cost scales with ACTUAL collection size, not this ceiling.
-        // Without the Similharity plugin the Standard backend returns hashes only
-        // (metadata: {}) → filter yields 0, which is why the UI hides this on
-        // standard+no-plugin.
-        const result = await backendInstance.listChunks(active.collectionId, settings, { limit: 50000 });
-        items = Array.isArray(result?.items) ? result.items : [];
+        // The recap wants the most-recent N events. Fetching a plain page would return an arbitrary sample (the
+        // scroll is in point-id order, not recency) and fetching the whole collection pays for every point on
+        // every reply. The events carry the window they came from (source_window_end), and EventBase's tip says
+        // where the collection's newest window sits, so ask for just the recent windows: a payload filter the
+        // scroll applies, returning the points in the same order an unfiltered read would. fetchSummarizerItems
+        // widens the window, or falls back to the whole collection, if the recent stretch would miss events, so
+        // the top-N is the same set in the same order as before. Without the Similharity plugin the Standard
+        // backend returns hashes only (metadata: {}) → the eventbase filter yields 0, which is why the UI hides
+        // this on standard+no-plugin.
+        items = await fetchSummarizerItems(active, settings, n, backendInstance);
     } catch (err) {
         log.warn('[Summarizer] listChunks failed:', err?.message || err);
         return { text: '', count: 0, reason: 'listchunks-error', error: err?.message, collectionId: active.collectionId, requested: n };

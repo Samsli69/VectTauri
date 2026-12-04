@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
 }));
 const IN_USE = { collection: { collectionId: 'c', registryKey: 'k', isPaused: false }, reason: null, collections: [], lockedElsewhere: [] };
 
-vi.mock('../../../../../script.js', () => ({ setExtensionPrompt: mocks.setExtensionPrompt }));
+vi.mock('../../../../../script.js', () => ({ setExtensionPrompt: mocks.setExtensionPrompt, getRequestHeaders: vi.fn(() => ({})) }));
 // Host modules that summarizer-injection.js imports but the tests don't drive.
 // They don't exist in the repo (ST provides them at runtime) and an unmocked
 // host module throws on import (vitest.config.js), so stub them here.
@@ -44,6 +44,7 @@ vi.mock('../../../../utils.js', () => ({}));
 vi.mock('../src/features/vector-backend/backend-registry.js', () => ({ getBackend: vi.fn(async () => ({ listChunks: mocks.listChunks })) }));
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: mocks.getChatUUID }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
+    ensureVectorizationTip: vi.fn(),
     messageReadCheckOf: vi.fn(), messageReadCheckAsItStands: vi.fn(), loadEventWindows: vi.fn(),
 }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
@@ -244,9 +245,9 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
         expect(out).toMatchObject({ count: 0, text: '', reason: 'no-collection' });
     });
 
-    it('fetches the whole collection (not a small sample) so the true most-recent N are found', async () => {
-        // listChunks returns points in backend ID order, NOT source_window_end order.
-        // A small limit returns a random sample → wrong "last N". Must overfetch.
+    it('falls back to a whole-collection listing when the collection has no tip to filter by', async () => {
+        // listChunks returns points in backend ID order, NOT source_window_end order, so a small limit
+        // would return a random sample → wrong "last N". Without a tip the recap overfetches, once.
         mocks.listChunks.mockResolvedValue({ items: [] });
         await buildSummarizerInjection(SETTINGS({ summarizer_injection_count: 30 }));
         const opts = mocks.listChunks.mock.calls[0][2];
