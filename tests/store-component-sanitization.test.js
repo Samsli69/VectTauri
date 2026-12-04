@@ -11,6 +11,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 vi.mock('../../../../extensions.js', () => ({
     extension_settings: { vecttauri: {} },
 }));
+// The built-in store reads the settings through the facade, which the host's script.js serves.
+vi.mock('../src/sillytavern/settings.js', () => ({
+    extension_settings: { vecttauri: {} },
+    saveSettings: vi.fn(),
+    saveSettingsDebounced: vi.fn(),
+}));
 
 import {
     sanitizeStoreComponent,

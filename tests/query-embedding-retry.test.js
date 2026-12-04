@@ -33,8 +33,11 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 /** Let the cache's SHA-256 finish before the test reads the backend's calls. */
-const settleHash = async () => {
-    for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve));
+const settleHash = async (until) => {
+    for (let turn = 0; turn < 200; turn++) {
+        await new Promise(resolve => setImmediate(resolve));
+        if (until && until()) return;
+    }
 };
 
 describe('getQueryVector', () => {
@@ -46,7 +49,7 @@ describe('getQueryVector', () => {
         };
 
         const vector = getQueryVector(backend, 'who won the duel', SETTINGS);
-        await settleHash();
+        await settleHash(() => backend.embedQuery.mock.calls.length > 0);
         await vi.advanceTimersByTimeAsync(QUERY_EMBEDDING_RETRY_PAUSE_MS - 1);
         expect(backend.embedQuery).toHaveBeenCalledTimes(1);
 
@@ -67,7 +70,7 @@ describe('getQueryVector', () => {
         };
 
         const vector = getQueryVector(backend, 'who won the duel', SETTINGS);
-        await settleHash();
+        await settleHash(() => backend.embedQuery.mock.calls.length > 0);
         const outcome = expect(vector).rejects.toThrow('second failure');
         await vi.advanceTimersByTimeAsync(QUERY_EMBEDDING_RETRY_PAUSE_MS);
         await outcome;

@@ -39,7 +39,7 @@ function vectorBackendCard() {
             ${field([
                 fieldLabel({ text: 'Backend', forId: 'VectFox_vector_backend', hasHelp: true }),
                 select({ id: 'VectFox_vector_backend', options: [selectOption({ value: 'standard', text: 'Standard' }), selectOption({ value: 'qdrant', text: 'Qdrant' })] }),
-                hint({ text: 'Standard needs nothing more. Qdrant is a vector database, and VectTauri talks to it directly, from the page.' }),
+                hint({ text: 'Standard needs nothing more. Qdrant is a vector database VectTauri talks to directly.' }),
                 detail({ text: 'Standard keeps vectors in SillyTavern\'s own files and suits fewer than 100,000 of them. Qdrant runs as a server, local or in its cloud, and searches by vector and keyword at once.' }),
             ], { isSpan: true })}
             <div id="VectFox_qdrant_plugin_notice" class="vfx-notice is-warning vfx-span"${HIDDEN}><i class="fa-solid fa-triangle-exclamation"></i><p class="vfx-notice-text">The built-in Similharity transport did not answer, so Qdrant cannot be picked. Reload TauriTavern.</p></div>
@@ -203,7 +203,7 @@ function retrievalCard({ retrievalTimeout }) {
             ${switchRow({ id: 'VectFox_should_search_eventbase_on_reply', title: 'Search memory on each reply', description: 'Off: replies search nothing and get no memory block, for /vf-search to place.', isSpan: true })}
             ${field([fieldLabel({ text: 'Query depth', forId: 'VectFox_query_depth' }), sliderNumber({ id: 'VectFox_query_depth', min: 1, max: 20, step: 1, title: 'Query depth' }), hint({ text: 'How many recent messages make up the search text.' })])}
             ${field([fieldLabel({ text: 'Start after', forId: 'VectFox_min_chat_length' }), input({ id: 'VectFox_min_chat_length', type: 'number', min: 0, max: 100, step: 1, placeholder: '0' }), hint({ text: 'Messages a chat needs before memory is injected. 0: from the first.' })])}
-            ${field([fieldLabel({ text: 'Search pieces', forId: 'VectFox_eventbase_max_search_pieces' }), input({ id: 'VectFox_eventbase_max_search_pieces', type: 'number', min: 1, max: 16, step: 1, placeholder: '4' }), hint({ text: 'How many pieces a long message is searched in. A message longer than the provider\'s piece size is cut in pieces, and the middle ones are dropped.' })])}
+            ${field([fieldLabel({ text: 'Search pieces', forId: 'VectFox_eventbase_max_search_pieces' }), input({ id: 'VectFox_eventbase_max_search_pieces', type: 'number', min: 1, max: 16, step: 1, placeholder: '4' }), hint({ text: 'How many pieces a long message is searched in. The middle ones are dropped.' })])}
             ${field([
                 fieldLabel({ text: 'Skip visible events', forId: 'VectFox_deduplication_depth', hasHelp: true }),
                 input({ id: 'VectFox_deduplication_depth', type: 'number', min: 0, max: 500, step: 10 }),
