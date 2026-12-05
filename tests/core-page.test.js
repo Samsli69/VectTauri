@@ -70,12 +70,12 @@ describe('Core page markup', () => {
         expect(document.querySelector('label[for="VectFox_model_reasoning_effort"]').textContent).toBe('Reasoning effort');
     });
 
-    it('shows the rate limits, the insert batch size, Hedge slow calls and six retrieval numbers (VectTauri's Search pieces among them) only in the Advanced view', () => {
+    it("shows the rate limits, the insert batch size, Hedge slow calls, six retrieval numbers (VectTauri's Search pieces among them) and Re-rank in Qdrant only in the Advanced view", () => {
         const advanced = [...document.querySelectorAll('.is-advanced')].map(box => box.querySelector('input[id]').id);
         expect(advanced).toEqual([
             'VectFox_rate_limit_calls', 'VectFox_insert_batch_size', 'VectFox_vector_hedge_enabled', 'VectFox_generation_rate_limit_calls',
             'VectFox_min_chat_length', 'VectFox_eventbase_max_search_pieces', 'VectFox_deduplication_depth', 'VectFox_eventbase_dedup_window_gap', 'VectFox_eventbase_anchor_boost',
-            'VectFox_retrieval_timeout_ms',
+            'VectFox_retrieval_timeout_ms', 'VectFox_eventbase_native_rerank',
         ]);
     });
 
