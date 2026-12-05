@@ -26,6 +26,7 @@ import { lastGenerationPastCommands } from '../../shared/last-generation.js';
 import { isQuietPrompt } from '../../shared/last-generation-core.js';
 import { resolveEventBaseRetrievalTimeoutMs, resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
 import { ON_STEP_FAILURE, STEP_KINDS, runWithinTimeLimit } from '../../shared/timed-run.js';
+import { cleanText } from '../text-cleaning/index.js';
 import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
 import { runAutoSyncBeforeReply } from './eventbase-chat-sync.js';
 import { feedFieldsOfStoredEvent } from './eventbase-feed.js';
@@ -38,7 +39,7 @@ import { formatCoreFactsBlock } from './eventbase-injection.js';
 
 /**
  * The text EventBase searches with: the last `settings.query` messages that are not system messages, newest first,
- * with their macros filled in.
+ * with their macros filled in, each as Text Cleaning leaves it.
  * @param {object[]} chat
  * @param {object} settings - VectFox settings
  * @returns {string}
@@ -48,7 +49,7 @@ function buildSearchQuery(chat, settings) {
         .filter(message => !message.is_system)
         .reverse()
         .slice(0, settings.query)
-        .map(message => substituteParams(message.mes))
+        .map(message => cleanText(substituteParams(message.mes)))
         .join('\n')
         .trim();
 }

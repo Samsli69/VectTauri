@@ -70,6 +70,7 @@ vi.mock('../src/features/eventbase/eventbase-chat-sync.js', () => ({ runAutoSync
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: mocks.collectionInUse, showNoCollectionInUse: mocks.showNoCollectionInUse,
 }));
+vi.mock('../src/features/text-cleaning/index.js', () => ({ cleanText: text => text }));
 vi.mock('../src/features/vecttauri/index.js', () => ({
     fetchCoreFacts: mocks.fetchCoreFacts, runStoryStateInjection: mocks.runStoryStateInjection,
 }));
