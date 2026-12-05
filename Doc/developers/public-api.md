@@ -6,6 +6,8 @@ Why does that matter? Because a fork falls behind every time I push an update, a
 
 And why not just import the files? Because files move. When I reorganize VectTauri, an extension that imports one of its files by path breaks on that update. So does one that expects VectTauri's folder to be called `VectTauri`. The object stays at the same name no matter where the files go, and no matter which folder VectTauri is installed in.
 
+Before you start, pick the **Advanced** view at the foot of VectTauri's page list, or on a phone in the row under the page tabs. Some settings this page names, like **Search memory on each reply** and the Retrieval timeout, show only there.
+
 ## What's on this page
 
 - [Words this page uses](#words-this-page-uses): EventBase, events, collections, windows, runs and summarizers
