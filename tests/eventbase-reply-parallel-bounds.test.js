@@ -3,7 +3,7 @@
  * what EventBase has read (for ghosting), the Summarizer injection and the Core Facts / Story State injection all start
  * before any of them resolves, so the reply waits for the largest of their time limits rather than their sum. Ghosting
  * still waits for the read that says what EventBase has read, a failing step still lets the reply go on, and the
- * auto-sync's own wait keeps its limit and its "still reading" log line.
+ * auto-sync's own wait keeps its limit (its run, in eventbase-chat-sync.js, says why it stopped).
  *
  * The module's SillyTavern wrappers and its EventBase, auto-sync and VectTauri imports are stubbed; each read runs in a
  * real timed run (src/shared/timed-run.js), which swallows a failure and says why.
@@ -175,7 +175,7 @@ describe("the reply step's independent reads", () => {
         expect(mocks.extensionPrompts['3_vecttauri_corefacts']?.value).toBe('');
     });
 
-    it('goes on after the auto-sync bound, logs that it is still reading, and still runs the other steps', async () => {
+    it('goes on after the auto-sync bound, which auto-sync\'s own run tells, and still runs the other steps', async () => {
         mocks.resolveRetrievalTimeoutMs.mockReturnValue(20);
         mocks.runAutoSyncBeforeReply.mockImplementation(
             (settings, timeoutMs) => new Promise(resolve => setTimeout(() => resolve(false), timeoutMs)),
@@ -188,11 +188,6 @@ describe("the reply step's independent reads", () => {
 
         expect(mocks.runAutoSyncBeforeReply).toHaveBeenCalledWith(settings, 20);
         expect(elapsedMs).toBeLessThan(1000);
-        expect(mocks.log.domain).toHaveBeenCalledWith(
-            'injection',
-            'lifecycle',
-            expect.stringContaining('Auto-sync was still reading after the Retrieval timeout'),
-        );
         expect(mocks.runSummarizerInjection).toHaveBeenCalledTimes(1);
         expect(mocks.applyGhosting).toHaveBeenCalledWith(CHAT, settings, IN_USE, mocks.isMessageRead);
     });
