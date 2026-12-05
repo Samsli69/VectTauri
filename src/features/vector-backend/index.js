@@ -31,6 +31,7 @@ export {
     deleteVectorItems,
     getChunk,
     getQueryVector,
+    getQueryVectors,
     getSavedHashes,
     insertVectorItems,
     listChunks,
