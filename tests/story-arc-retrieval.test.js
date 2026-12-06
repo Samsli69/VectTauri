@@ -32,9 +32,12 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
 }));
 
 let entityMerges = {};
+vi.mock('../../../../extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
+vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}), saveSettings: () => {}, saveSettingsDebounced: () => {} }));
 vi.mock('../src/features/collections/index.js', () => ({
     getCollectionMeta: () => ({ storyEntityMerges: entityMerges }),
     setCollectionMeta: vi.fn(),
+    dedupeAgainstCoreFacts: (events) => events,
 }));
 
 const retrieveEventsMock = vi.fn();
@@ -72,7 +75,7 @@ const pieceState = vi.hoisted(() => ({ split: null }));
 vi.mock('../src/features/embedding/index.js', () => ({
     searchPieces: text => (pieceState.split ? pieceState.split(text) : (String(text ?? '').trim() ? [text] : [])),
 }));
-vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({ chat: chatState.chat }) }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({ chat: chatState.chat }), getCurrentChatId: () => 'chat-test' }));
 vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => 'key', getCustomApiKey: () => 'key' }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: vi.fn(async () => true) }));
 vi.mock('../src/features/eventbase/generation-rate-limiter.js', () => ({
@@ -110,7 +113,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
     },
 }));
 
-const { findStoryWebEvents, retrieveStoryRecipeEvents } = await import('../src/features/eventbase/story-arc-retrieval.js');
+const { findStoryWebEvents, invalidateStoryEventsCache, retrieveStoryRecipeEvents } = await import('../src/features/eventbase/story-arc-retrieval.js');
 const { describeLlmSetupProblem, resolveStoryLinkLlmConfig, retrieveEventsForTurn } = await import('../src/features/eventbase/agentic-retrieval.js');
 const { buildBlockCutPrompt } = await import('../src/features/eventbase/story-arc-core.js');
 
@@ -144,6 +147,7 @@ const baseParams = {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    invalidateStoryEventsCache();
     queryCollectionMock.mockReset();
     listChunksMock.mockReset();
     listReturns([]);

@@ -47,6 +47,8 @@ vi.mock('../src/features/eventbase/index.js', async () => ({
     writeStoredFields: (await import('../src/features/eventbase/eventbase-write-turns.js')).writeStoredFields,
     packTimelineSortKey: (message, order) => message * 1000 + order,
 }));
+// Pins live in the collections feature, whose barrel reaches SillyTavern's secrets; no test here pins an event.
+vi.mock('../src/features/collections/index.js', () => ({ isEventPinned: () => false, setEventPinned: vi.fn() }));
 vi.mock('../src/features/keyword-search/index.js', () => ({
     languageModeLabel: mode => ({ intl: 'Intl.Segmenter (English / Latin)', jieba_tw: 'Traditional Chinese (Jieba WASM)' })[mode] ?? String(mode),
 }));

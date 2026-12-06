@@ -9,7 +9,6 @@
  */
 
 import { extension_settings } from '../../sillytavern/settings.js';
-import { createOpenAiCompatibleEmbeddings } from '../../../core/embeddings-openai.js';
 import { readResponseBody } from '../../shared/server-error-text.js';
 import { KEY_SLOTS, resolveBuiltinKey } from './builtin-credentials.js';
 import { assertSendableHeaders, sanitizeEmbeddingError, serverFailureText } from './builtin-safety.js';
@@ -20,6 +19,8 @@ const OPENAI_STYLE_SOURCES = new Set(['llamacpp', 'koboldcpp', 'vllm']);
 const WEBVIEW_SOURCES = new Set([...CLIENT_SIDE_SOURCES, ...OPENAI_STYLE_SOURCES, 'ollama', 'openrouter']);
 const OPENAI_BATCH_LIMIT = 32;
 const OPENROUTER_EMBEDDINGS_URL = 'https://openrouter.ai/api/v1/embeddings';
+/** Electron Hub's fixed API root (their docs: https://api.electronhub.ai/v1). */
+const ELECTRON_HUB_BASE_URL = 'https://api.electronhub.ai/v1';
 
 const SOURCE_LABELS = {
     llamacpp: 'llama.cpp',
@@ -74,7 +75,7 @@ function assertValidUrl(endpoint, rawUrl, label) {
     }
 }
 
-async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix, extraHeaders = {}) {
+async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix, extraHeaders = {}, signal = null) {
     const headers = { 'Content-Type': 'application/json', ...extraHeaders };
     assertSendableHeaders(headers, headerLabel);
     const response = await fetch(endpoint, {
@@ -82,6 +83,7 @@ async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix, ex
         headers,
         body: JSON.stringify(payload),
         redirect: 'error',
+        signal: signal || undefined,
     });
     const raw = await readResponseBody(response);
     if (!response.ok) {
@@ -95,7 +97,7 @@ async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix, ex
     }
 }
 
-async function fetchOpenAiBatch(endpoint, texts, model, label, extraHeaders = {}) {
+async function fetchOpenAiBatch(endpoint, texts, model, label, extraHeaders = {}, signal = null) {
     const embeddings = [];
     for (let start = 0; start < texts.length; start += OPENAI_BATCH_LIMIT) {
         const input = texts.slice(start, start + OPENAI_BATCH_LIMIT);
@@ -105,6 +107,7 @@ async function fetchOpenAiBatch(endpoint, texts, model, label, extraHeaders = {}
             `${label} embedding`,
             `${label} embedding: `,
             extraHeaders,
+            signal,
         );
         if (!Array.isArray(data?.data)) {
             throw Object.assign(new Error(`${label} embedding: the server's reply holds no data array.`), { status: 502 });
@@ -121,16 +124,16 @@ async function fetchOpenAiBatch(endpoint, texts, model, label, extraHeaders = {}
     return embeddings;
 }
 
-async function fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, extraHeaders = {}) {
+async function fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, extraHeaders = {}, signal = null) {
     const headers = { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...extraHeaders };
     try {
-        return await fetchOpenAiBatch(endpoint, texts, model, label, headers);
+        return await fetchOpenAiBatch(endpoint, texts, model, label, headers, signal);
     } catch (error) {
         throw sanitizeEmbeddingError(error);
     }
 }
 
-async function fetchOllamaBatch(endpoint, texts, model, keep) {
+async function fetchOllamaBatch(endpoint, texts, model, keep, signal = null) {
     const embeddings = [];
     for (const prompt of texts) {
         const data = await postEmbeddingJson(
@@ -138,6 +141,8 @@ async function fetchOllamaBatch(endpoint, texts, model, keep) {
             { model, prompt, ...(keep ? { keep_alive: -1 } : {}) },
             'Ollama',
             'Ollama: Failed to get vector: ',
+            {},
+            signal,
         );
         if (!Array.isArray(data?.embedding) || data.embedding.length === 0) {
             throw Object.assign(new Error('Ollama: API response missing embedding array'), { status: 502 });
@@ -195,7 +200,8 @@ function webViewEmbeddingEndpoint(body) {
     if (source === 'ollama') return rawApiUrl || 'http://127.0.0.1:11434';
     if (CLIENT_SIDE_SOURCES.includes(source)) {
         const urlField = source === 'electronhub' ? 'embedding_electronhub_url' : 'embedding_custom_url';
-        return rawApiUrl || String(baseSettings[urlField] || '').trim();
+        return rawApiUrl || String(baseSettings[urlField] || '').trim()
+            || (source === 'electronhub' ? ELECTRON_HUB_BASE_URL : '');
     }
     if (OPENAI_STYLE_SOURCES.has(source)) return rawApiUrl || (source === 'vllm' ? 'http://127.0.0.1:8000' : '');
     return '';
@@ -209,14 +215,21 @@ export async function embedTextsInWebView(texts, body = {}) {
             { status: 501 },
         );
     }
+    const normalizedTexts = texts.map(text => String(text ?? ''));
+    // Callers coming through vector-api.js (which already holds the single 256-entry LRU) or batch chunk
+    // insertions pass skipCache: true so we neither double-cache one query nor evict queries during ingestion.
+    if (body?.skipCache === true) {
+        return embedUncachedInWebView(normalizedTexts, body);
+    }
     const endpoint = webViewEmbeddingEndpoint(body);
     // An endpoint the settings do not name: no exact key, so no cache. Another server's vector is worse than a
     // second request.
-    if (!endpoint) return embedUncachedInWebView(texts.map(text => String(text ?? '')), body);
+    if (!endpoint) return embedUncachedInWebView(normalizedTexts, body);
     return embeddingsFromCacheOr(
-        texts.map(text => String(text ?? '')),
+        normalizedTexts,
         { provider: String(source || ''), model: webViewEmbeddingModel(body), endpoint },
-        missing => embedUncachedInWebView(missing, body),
+        (missing, signal) => embedUncachedInWebView(missing, { ...body, signal }),
+        { signal: body?.signal || null },
     );
 }
 
@@ -232,6 +245,7 @@ async function embedUncachedInWebView(texts, body = {}) {
     const source = body?.source;
     const model = String(body?.model || '').trim();
     const rawApiUrl = String(body?.apiUrl || '').trim();
+    const signal = body?.signal || null;
     const label = SOURCE_LABELS[source] || source;
 
     if (CLIENT_SIDE_SOURCES.includes(source)) {
@@ -245,25 +259,29 @@ async function embedUncachedInWebView(texts, body = {}) {
         if (!hasStoredKey && source === 'custom' && rawApiUrl) {
             const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(rawApiUrl, source), rawApiUrl, label);
             const key = await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: body?.secret_id });
-            return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key);
+            return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, {}, signal);
         }
 
-        const effectiveSettings = {
-            ...baseSettings,
-            embedding_provider: source,
-            ...(rawApiUrl ? { [urlField]: rawApiUrl } : {}),
-            ...(model ? { [modelField]: model } : {}),
-        };
-        try {
-            const byText = await createOpenAiCompatibleEmbeddings(texts, effectiveSettings);
-            const embeddings = texts.map(text => byText[text]);
-            if (embeddings.some(vector => !Array.isArray(vector) || vector.length === 0)) {
-                throw Object.assign(new Error(`${source} returned an incomplete batch`), { status: 502 });
-            }
-            return embeddings;
-        } catch (error) {
-            throw sanitizeEmbeddingError(error);
+        // Electron Hub has a fixed root that a saved URL may override; Custom has none.
+        const apiUrl = rawApiUrl
+            || String(baseSettings[urlField] || '').trim()
+            || (source === 'electronhub' ? ELECTRON_HUB_BASE_URL : '');
+        const effectiveModel = model
+            || String(baseSettings[modelField] || '').trim()
+            || (source === 'electronhub' ? 'text-embedding-3-small' : '');
+        if (!apiUrl) {
+            throw Object.assign(new Error(`${label} embedding: the embeddings URL is not set.`), { status: 400 });
         }
+        if (!effectiveModel) {
+            throw Object.assign(new Error(`${label} embedding: the embedding model is not set.`), { status: 400 });
+        }
+        const key = String(baseSettings[keyField] || '').trim()
+            || (source === 'custom' ? await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: body?.secret_id }) : '');
+        if (!key) {
+            throw Object.assign(new Error(`${label} embedding: the API key is not set.`), { status: 400 });
+        }
+        const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(apiUrl, source), apiUrl, label);
+        return fetchAuthorizedOpenAiBatch(endpoint, texts, effectiveModel, label, key, {}, signal);
     }
 
     if (OPENAI_STYLE_SOURCES.has(source)) {
@@ -276,7 +294,7 @@ async function embedUncachedInWebView(texts, body = {}) {
             ? (await resolveBuiltinKey(KEY_SLOTS.vllm, { secretId: body?.secret_id }))
                 || (await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: body?.secret_id }))
             : '';
-        return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key);
+        return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, {}, signal);
     }
 
     if (source === 'openrouter') {
@@ -298,13 +316,14 @@ async function embedUncachedInWebView(texts, body = {}) {
             'OpenRouter',
             key,
             { 'X-Title': 'VectTauri' },
+            signal,
         );
     }
 
     // Ollama
     const apiUrl = rawApiUrl || 'http://127.0.0.1:11434';
     const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(apiUrl, 'ollama'), apiUrl, label);
-    return fetchOllamaBatch(endpoint, texts, model, !!body?.keep);
+    return fetchOllamaBatch(endpoint, texts, model, !!body?.keep, signal);
 }
 
 /**
@@ -341,7 +360,7 @@ export async function resolveItemsWithVectors(items, body = {}) {
             { status: 501 },
         );
     }
-    const vectors = await embedTextsInWebView(missing.map(item => String(item.text || '')), body);
+    const vectors = await embedTextsInWebView(missing.map(item => String(item.text || '')), { ...body, skipCache: true });
     let index = 0;
     return items.map(item => (
         Array.isArray(item.vector) && item.vector.length > 0 ? item : { ...item, vector: vectors[index++] }

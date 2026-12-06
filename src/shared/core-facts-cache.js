@@ -3,14 +3,13 @@
  * CORE FACTS CACHE
  * ============================================================================
  * Memory-only cache of the pinned events loaded for each collection, so a
- * generation does not re-list the whole collection (up to 50000 chunks, read one
- * by one from the built-in store) just to fetch a handful of pinned events.
+ * generation does not re-list the collection just to fetch pinned events.
  *
  * An entry is valid only while the pinned-hash set is unchanged (the signature),
  * so pinning/unpinning invalidates by itself. Anything that can change the CONTENT
- * of a stored event (insert, edit, delete, purge) calls invalidateCoreFactsCache();
- * a TTL bounds staleness for mutations that bypass those paths (import, direct
- * store edits). No imports, so any module can call it without creating a cycle.
+ * of a stored event (insert, edit, delete, purge, import) calls
+ * invalidateCoreFactsCache(); a TTL bounds staleness for mutations that bypass
+ * those paths. No imports, so any module can call it without creating a cycle.
  * ============================================================================
  */
 
@@ -50,7 +49,36 @@ export function setCachedCoreFacts(registryKey, sig, items, now = Date.now()) {
     _cache.set(registryKey, { sig, ts: now, items });
 }
 
-/** Drop every cached entry. Cheap, and always safe: the next read reloads. */
-export function invalidateCoreFactsCache() {
-    _cache.clear();
+/**
+ * Return every key in `keys` matching `collectionId` (exact registryKey, bare id, or `*:bare`).
+ * @param {Iterable<string>} keys
+ * @param {string} collectionId
+ * @returns {string[]}
+ */
+export function filterMatchingCacheKeys(keys, collectionId) {
+    const target = String(collectionId);
+    const colonIdx = target.indexOf(':');
+    const bare = colonIdx !== -1 ? target.slice(colonIdx + 1) : target;
+    const matches = [];
+    for (const key of keys) {
+        if (key === target || key === bare || key.endsWith(`:${bare}`)) {
+            matches.push(key);
+        }
+    }
+    return matches;
+}
+
+/**
+ * Drop cached entries for one collection (by registryKey or bare collectionId),
+ * or every cached entry when omitted. Cheap and always safe: the next read reloads.
+ * @param {string} [collectionId]
+ */
+export function invalidateCoreFactsCache(collectionId) {
+    if (!collectionId) {
+        _cache.clear();
+        return;
+    }
+    for (const key of filterMatchingCacheKeys(_cache.keys(), collectionId)) {
+        _cache.delete(key);
+    }
 }

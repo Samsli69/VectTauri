@@ -123,7 +123,7 @@ export async function testEmbeddingGeneration(settings) {
         return {
             name: '[PROD] Embedding Generation',
             status: 'skipped',
-            message: 'The Simiharit transport did not answer — skipping (the test relies on its embedding endpoint)',
+            message: 'The Similharity transport did not answer — skipping (the test relies on its embedding endpoint)',
             category: 'production'
         };
     }
@@ -191,7 +191,7 @@ export async function testVectorStorage(settings) {
         return {
             name: '[PROD] Vector Storage',
             status: 'skipped',
-            message: 'The Simiharit transport did not answer — skipping (the test relies on its chunks/insert endpoint)',
+            message: 'The Similharity transport did not answer — skipping (the test relies on its chunks/insert endpoint)',
             category: 'production'
         };
     }

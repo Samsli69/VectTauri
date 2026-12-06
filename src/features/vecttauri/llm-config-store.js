@@ -28,6 +28,8 @@ const MIRRORED_FIELDS = Object.freeze([
     'chat_provider',
     'chat_model',
     'chat_vllm_url',
+    'chat_connection_profile_id',
+    'model_reasoning_effort',
     'should_send_temperature',
     'should_use_max_completion_tokens',
     'should_disable_thinking',

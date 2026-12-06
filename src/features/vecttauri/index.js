@@ -1,5 +1,16 @@
 // VectTauri-specific additions kept after the VectFox alpha rebase.
 export { fetchCoreFacts } from './eventbase-core-facts.js';
-export {clearStoryState, onExtractionRun, rebuildStoryState, runStoryStateInjection, updateStoryState} from './story-state.js';
+export {
+    clearStoryState,
+    getStoryStateRecord,
+    getStoryStateText,
+    onExtractionRun,
+    onFullIngestionRun,
+    rebuildStoryState,
+    resolveStoryStateConfig,
+    runStoryStateInjection,
+    setStoryStateText,
+    undoStoryState,
+    updateStoryState,
+} from './story-state.js';
 export { openRetrievalInspector } from './retrieval-inspector.js';
-

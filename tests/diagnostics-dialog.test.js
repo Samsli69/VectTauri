@@ -83,7 +83,7 @@ beforeEach(async () => {
     await closeDialog();
     vi.stubGlobal('$', $);
     vi.clearAllMocks();
-    host.root.vecttauri = { vector_backend: 'qdrant', qdrant_mode: 'local', qdrant_url: 'http://qdrant:6333', embedding_provider: 'openrouter', openrouter_model: 'baai/bge-m3', query: 2, eventbase_score_threshold: 0 };
+    host.root.vecttauri = { vector_backend: 'qdrant', qdrant_use_cloud: false, qdrant_host: 'qdrant', qdrant_port: 6333, embedding_provider: 'openrouter', openrouter_model: 'baai/bge-m3', query: 2, eventbase_score_threshold: 0 };
     host.runner = structuredClone(RUNNER_RESULTS);
     host.embeddingProfile = null;
     host.metrics = {

@@ -19,12 +19,12 @@ import { log } from '../../sillytavern/log.js';
 import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
 import { chatMessages } from '../../shared/chat-messages.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
-import { EVENTBASE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
+import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { lastGenerationPastCommands } from '../../shared/last-generation.js';
 import { isQuietPrompt } from '../../shared/last-generation-core.js';
 import { resolveEventBaseRetrievalTimeoutMs, resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
-import { runBoundedRetrieval } from '../vector-backend/index.js';
+import { UNBOUNDED_RUN, runBoundedRetrieval } from '../vector-backend/index.js';
 import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
 import { runAutoSyncBeforeReply } from './eventbase-chat-sync.js';
 import { feedFieldsOfStoredEvent } from './eventbase-feed.js';
@@ -33,8 +33,7 @@ import { isStoryArcActive } from './story-arc-core.js';
 import {
     applyGhosting, isGhostingOn, loadMessagesReadForGhosting, messagesReadForGhosting, runSummarizerInjection,
 } from './summarizer-injection.js';
-import { formatCoreFactsBlock } from '../../../core/eventbase-injection.js';
-import { CORE_FACTS_PROMPT_TAG } from '../../../core/constants.js';
+import { formatCoreFactsBlock } from './eventbase-injection.js';
 
 /**
  * The text EventBase searches with: the last `settings.query` messages that are not system messages, newest first,
@@ -110,6 +109,7 @@ function warnOfReplyWithoutCollection(inUse, settings, hasSearch) {
 export function clearInterceptorPrompts(settings) {
     setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
     setExtensionPrompt(CORE_FACTS_PROMPT_TAG, '', settings.position, settings.depth, false);
+    setExtensionPrompt(STORY_STATE_PROMPT_TAG, '', settings.position, settings.depth, false);
     setExtensionPrompt(SUMMARIZER_PROMPT_TAG, '', settings.position, settings.depth, false);
 }
 
@@ -117,16 +117,22 @@ export function clearInterceptorPrompts(settings) {
  * The Core Facts and Story State blocks, set on the prompt. A failure logs and the reply goes on without them.
  * @param {object} settings - VectFox settings
  * @param {ReturnType<typeof collectionInUse>} inUse - The chat's collection in use
+ * @param {{isCurrent: () => boolean}} [boundedRun]
  * @returns {Promise<void>}
  */
-async function injectCoreFactsAndStoryState(settings, inUse) {
+async function injectCoreFactsAndStoryState(settings, inUse, boundedRun = UNBOUNDED_RUN) {
     try {
         const vecttauri = await import('../vecttauri/index.js');
+        if (!boundedRun.isCurrent()) return;
+        if (settings.story_state_enabled === true) vecttauri.runStoryStateInjection(settings);
         if (inUse.collections?.length && settings.eventbase_core_facts_max > 0) {
             const core = await vecttauri.fetchCoreFacts(inUse.collections, settings);
+            if (!boundedRun.isCurrent()) {
+                log.lifecycle(`[Core Facts] Settled past its bound with ${core.events.length} event(s): the reply went without them`);
+                return;
+            }
             setExtensionPrompt(CORE_FACTS_PROMPT_TAG, formatCoreFactsBlock(core.events, settings).text, settings.position, settings.depth, false);
         }
-        if (settings.story_state_enabled === true) vecttauri.runStoryStateInjection(settings);
     } catch (error) {
         log.warn('VectTauri injection failed (non-fatal):', error);
     }
@@ -218,9 +224,13 @@ export async function runEventBaseReplyStep(chat, settings, type) {
             timeoutMessage: 'Summarizer injection timed out',
             settings,
         });
-        // The Core Facts / Story State injection has no bound of its own; its own catch keeps a failure non-fatal.
         const coreFactsInjection = settings.eventbase_core_facts_max > 0 || settings.story_state_enabled === true
-            ? injectCoreFactsAndStoryState(settings, inUse)
+            ? runBoundedRetrieval(boundedRun => injectCoreFactsAndStoryState(settings, inUse, boundedRun), {
+                contextLabel: 'Core Facts',
+                sourceName: 'core facts',
+                timeoutMessage: 'Core Facts injection timed out',
+                settings,
+            })
             : Promise.resolve();
         // Take which messages EventBase has read as soon as the listing resolves, as ghosting goes by the record as it
         // stands then, not after the recap and the Core Facts block have been built.

@@ -68,7 +68,7 @@ export async function runDiagnostics(settings, includeProductionTests = false) {
     // sees the plugin as it is now, not as it was at startup.
     await refreshPluginProbe();
     const probe = getPluginProbe();
-    const pluginVersion = probe.version ?? (probe.isFound ? 'Unknown' : 'Not installed');
+    const pluginVersion = probe.version ?? (probe.isFound ? 'Unknown' : 'Built-in transport unavailable');
 
     // Clear the registry and lock-index entries a diagnostic collection left behind
     const testCollectionsCleaned = cleanupTestCollections(isDiagnosticCollection);

@@ -1709,25 +1709,58 @@ function bindSettingsEvents(settings, callbacks) {
     bindNumberSetting(settings, { id: 'VectFox_story_state_max_chars', key: 'story_state_max_chars', initial: settings.story_state_max_chars ?? 2000, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_story_state_max_tokens', key: 'story_state_max_tokens', initial: settings.story_state_max_tokens ?? 1000, isInteger: true });
 
-    const runStoryStateAction = async (mode) => {
+    const storyStateOfThisChat = async () => {
         const { getChatUUID } = await import('../../shared/collection-ids.js');
-        const story = await import('../vecttauri/index.js');
-        const uuid = getChatUUID();
+        return { story: await import('../vecttauri/index.js'), uuid: getChatUUID() };
+    };
+    // The note box shows the open chat's note; every action that changes the note shows it again, and re-injects it.
+    const showStoryStateNote = async () => {
+        const { story, uuid } = await storyStateOfThisChat();
+        $('#VectFox_story_state_text').val(uuid ? story.getStoryStateText(uuid) : '');
+    };
+    const afterStoryStateChange = async (story) => {
+        story.runStoryStateInjection(settings);
+        await showStoryStateNote();
+    };
+    const runStoryStateAction = async (mode) => {
+        const { story, uuid } = await storyStateOfThisChat();
         const messages = globalThis.SillyTavern?.getContext?.()?.chat || [];
         const result = mode === 'rebuild'
             ? await story.rebuildStoryState({ uuid, messages, settings })
             : await story.updateStoryState({ uuid, messages, settings });
         if (result?.message) toastr[result.status === 'updated' ? 'success' : 'info'](result.message, 'VectTauri Story State');
+        await afterStoryStateChange(story);
     };
     $('#VectFox_story_state_update').on('click', () => void runStoryStateAction('update'));
     $('#VectFox_story_state_rebuild').on('click', () => void runStoryStateAction('rebuild'));
+    $('#VectFox_story_state_save').on('click', async () => {
+        const { story, uuid } = await storyStateOfThisChat();
+        if (!uuid) {
+            toastr.info('Open a chat to edit its note.', 'VectTauri Story State');
+            return;
+        }
+        const { maxChars } = story.resolveStoryStateConfig(settings);
+        story.setStoryStateText(uuid, String($('#VectFox_story_state_text').val() ?? ''), maxChars);
+        await afterStoryStateChange(story);
+        toastr.success('Story State note saved.', 'VectTauri Story State');
+    });
+    $('#VectFox_story_state_undo').on('click', async () => {
+        const { story, uuid } = await storyStateOfThisChat();
+        if (!uuid || !story.undoStoryState(uuid)) {
+            toastr.info('Nothing to undo: the note has no earlier version.', 'VectTauri Story State');
+            return;
+        }
+        await afterStoryStateChange(story);
+        toastr.success('Story State note restored to its earlier version.', 'VectTauri Story State');
+    });
     $('#VectFox_story_state_clear').on('click', async () => {
-        const { getChatUUID } = await import('../../shared/collection-ids.js');
-        const story = await import('../vecttauri/index.js');
-        story.clearStoryState(getChatUUID());
-        story.runStoryStateInjection(settings);
+        const { story, uuid } = await storyStateOfThisChat();
+        story.clearStoryState(uuid);
+        await afterStoryStateChange(story);
         toastr.success('Story State note cleared.', 'VectTauri Story State');
     });
+    void showStoryStateNote();
+    eventSource.on(event_types.CHAT_CHANGED, () => void showStoryStateNote());
 
     $('#VectFox_eventbase_injection_format')
         .val(settings.eventbase_injection_format || 'densetext')

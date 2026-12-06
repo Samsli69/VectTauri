@@ -50,12 +50,12 @@ vi.mock('../src/features/llm-provider/index.js', () => ({
     LlmCallError: mocks.LlmCallError,
     LLM_CALL_FEATURES: { eventBase: 'eventbase' },
 }));
-vi.mock('../core/model-config-notifier.js', () => ({
+vi.mock('../src/shared/model-config-notifier.js', () => ({
     isInvalidModelConfigError: (e) => e?.code === 'invalid_model_config',
     notifyInvalidModel: mocks.notifyInvalidModel,
 }));
 vi.mock('../src/features/vecttauri/llm-config-store.js', () => ({ resolveLlmEffectiveSettings: (s) => ({ ...(s || {}) }) }));
-vi.mock('../core/log.js', () => ({ log: mocks.log }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: mocks.log }));
 
 import {
     resolveStoryStateConfig, truncateAtLine, parseStoryStateReply, isSuspectShrink, buildStoryStateBlock,
@@ -63,7 +63,7 @@ import {
     updateStoryState, onExtractionRun, runStoryStateInjection, formatMessagesForStoryState,
     rebuildStoryState, takeBackfillChunk, estimateRebuildCalls, onFullIngestionRun,
 } from '../src/features/vecttauri/story-state.js';
-import { STORY_STATE_PROMPT_TAG } from '../core/constants.js';
+import { STORY_STATE_PROMPT_TAG } from '../src/shared/constants.js';
 
 const NOTE_A = 'SITUATION\n- Night, the tavern; Mara is present.\nPLAYER CHARACTER\n- Arrived on Earth about a week ago.';
 const NOTE_B = 'SITUATION\n- Morning, the road; Mara and Jon travel.\nPLAYER CHARACTER\n- Arrived on Earth about a week ago.\nGOALS AND OPEN THREADS\n- Find the key.';
@@ -90,11 +90,11 @@ beforeEach(() => {
 
 describe('resolveStoryStateConfig', () => {
     it('is off with the documented defaults when settings are missing', () => {
-        expect(resolveStoryStateConfig(undefined)).toEqual({ enabled: false, locked: false, updateEvery: 3, maxTokens: 700, maxChars: 1800 });
+        expect(resolveStoryStateConfig(undefined)).toEqual({ enabled: false, locked: false, updateEvery: 3, maxTokens: 1000, maxChars: 2000 });
     });
     it('clamps out-of-range values', () => {
         const c = resolveStoryStateConfig({ story_state_enabled: true, story_state_update_every: 99, story_state_max_tokens: 1, story_state_max_chars: 'x' });
-        expect(c).toMatchObject({ enabled: true, updateEvery: 20, maxTokens: 100, maxChars: 1800 });
+        expect(c).toMatchObject({ enabled: true, updateEvery: 20, maxTokens: 100, maxChars: 2000 });
     });
 });
 
@@ -199,7 +199,7 @@ describe('updateStoryState', () => {
         const call = mocks.postChatCompletion.mock.calls[0][0];
         expect(call.contextLabel).toBe('Story State');
         expect(call.provider).toBe('openrouter');
-        expect(call.maxTokens).toBe(700);
+        expect(call.maxTokens).toBe(1000);
         const prompt = call.messages[0].content;
         expect(prompt).toContain(NOTE_A);
         expect(prompt).toContain('User: message 0');

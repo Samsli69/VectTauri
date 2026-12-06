@@ -25,7 +25,7 @@ import { getRequestHeaders } from '../../sillytavern/requests.js';
 // or Custom profile, by Similharity from the key ID the backend's request names.
 import { getBackend, getBackendForCollection, invalidateBackendHealth, recordQuery, recordInsert, recordDelete, recordError } from './backend-registry.js';
 import { resolveBackendForCollection } from '../../shared/collection-ids.js';
-import { getModelFromSettings } from '../embedding/index.js';
+import { getModelFromSettings, resolveEmbeddingProfile, resolveProviderApiUrl } from '../embedding/index.js';
 import { qdrantTarget } from './qdrant-target.js';
 import { isInvalidModelConfigError } from '../../shared/model-config-notifier.js';
 import {
@@ -38,6 +38,7 @@ import {
 } from '../keyword-search/index.js';
 import { hybridSearch } from './hybrid-search.js';
 import { embeddingFromCacheOr, embeddingsFromCacheOr } from './embedding-cache.js';
+import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 import { log } from '../../sillytavern/log.js';
 
 /**
@@ -580,6 +581,7 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
         // Stale-stats fix: chunks just changed → next BM25 corpus-IDF query
         // must rebuild instead of returning pre-write df values. Fire-and-forget.
         _invalidateCorpusStats(collectionId, `insert ${items.length} item(s)`);
+        invalidateCoreFactsCache(collectionId);
     } catch (error) {
         // VEC-18: Record error
         recordError(settings?.vector_backend || 'standard', error);
@@ -606,6 +608,7 @@ export async function deleteVectorItems(collectionId, hashes, settings) {
         recordDelete(settings?.vector_backend || 'standard', hashes.length);
         // Stale-stats fix: corpus shrank.
         _invalidateCorpusStats(collectionId, `delete ${hashes?.length || 0} hash(es)`);
+        invalidateCoreFactsCache(collectionId);
         return result;
     } catch (error) {
         // VEC-18: Record error
@@ -643,15 +646,42 @@ export async function deleteVectorItems(collectionId, hashes, settings) {
 export function embeddingEndpointIdentity(settings) {
     const provider = String(settings?.embedding_provider || '');
     if (provider === 'openrouter') return 'openrouter';
-    const urlField = {
-        custom: 'embedding_custom_url',
-        electronhub: 'embedding_electronhub_url',
-        vllm: 'embedding_vllm_url',
-        ollama: 'embedding_ollama_url',
-    }[provider];
-    const url = urlField ? String(settings?.[urlField] || '').trim() : '';
-    if (url) return url;
-    return String(settings?.embedding_connection_profile_id || '').trim();
+
+    const profileId = String(settings?.embedding_connection_profile_id || '').trim();
+    let profile = null;
+    try {
+        profile = resolveEmbeddingProfile?.(settings) ?? null;
+    } catch {
+        profile = null;
+    }
+    if (profile) {
+        const profileUrl = String(profile.url || '').trim();
+        const profileModel = String(profile.model || '').trim();
+        return [profileId, profileUrl, profileModel].filter(Boolean).join('\u0000');
+    }
+
+    if (provider === 'ollama' || provider === 'vllm') {
+        try {
+            const resolved = resolveProviderApiUrl?.(settings, provider);
+            if (resolved) return String(resolved).trim();
+        } catch {
+            // Fall through when SillyTavern textgen settings are unavailable in isolated tests.
+        }
+        const overrideFlag = provider === 'ollama' ? 'embedding_ollama_url_override' : 'embedding_vllm_url_override';
+        const urlField = provider === 'ollama' ? 'embedding_ollama_url' : 'embedding_vllm_url';
+        if (settings?.[overrideFlag]) {
+            return String(settings?.[urlField] || '').trim();
+        }
+        return '';
+    }
+
+    if (provider === 'electronhub') {
+        return String(settings?.embedding_electronhub_url || '').trim() || 'https://api.electronhub.ai/v1';
+    }
+    if (provider === 'custom') {
+        return String(settings?.embedding_custom_url || '').trim();
+    }
+    return profileId;
 }
 
 /**
@@ -672,13 +702,14 @@ function embeddingIdentity(settings) {
     return { provider, model, endpoint: embeddingEndpointIdentity(settings) };
 }
 
-export async function getQueryVector(backend, searchText, settings) {
+export async function getQueryVector(backend, searchText, settings, options = {}) {
     const identity = embeddingIdentity(settings);
     if (!identity) return embedWithOneRetry(() => backend.embedQuery(searchText, settings));
     return embeddingFromCacheOr(
         searchText,
         identity,
         () => embedWithOneRetry(() => backend.embedQuery(searchText, settings)),
+        options,
     );
 }
 
@@ -1037,6 +1068,7 @@ export async function purgeVectorIndex(collectionId, settings) {
         log.lifecycle(`VectFox: Purged vector index for collection ${collectionId}`);
         // Stale-stats fix: entire collection is gone.
         _invalidateCorpusStats(collectionId, 'purge');
+        invalidateCoreFactsCache(collectionId);
         try {
             purgedCollectionListener?.(collectionId);
         } catch (listenerError) {
@@ -1102,5 +1134,7 @@ export async function readCollectionChanges(collectionId, settings, page = {}) {
  */
 export async function updateChunkMetadata(collectionId, hash, metadata, settings) {
     const backend = await getBackend(settings);
-    return await backend.updateChunkMetadata(collectionId, hash, metadata, settings);
+    const result = await backend.updateChunkMetadata(collectionId, hash, metadata, settings);
+    invalidateCoreFactsCache(collectionId);
+    return result;
 }

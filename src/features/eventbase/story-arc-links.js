@@ -54,6 +54,7 @@ import {
     shouldLinkNewEvents,
 } from './story-arc-links-core.js';
 import { listStoryEvents } from './story-arc-retrieval.js';
+import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
 
 /** A thinking model's slowest calls took over 200 seconds on one pass, and a failed call gets one more try. */
 const LINK_TIMEOUT_MS = 180000;
@@ -267,6 +268,7 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
         }
     };
     await Promise.all(Array.from({ length: Math.min(parallelCalls, batches.length) }, runWorker));
+    if (tally.finishedCount - tally.failedCount > 0) invalidateStoryEventsCache(collectionId);
     return tally;
 }
 
@@ -651,6 +653,7 @@ async function _storeLinksOnEvents(writes, collectionId, settings, wording) {
     };
     try {
         await Promise.all(Array.from({ length: Math.min(LINK_WRITES_AT_ONCE, writes.length) }, runWorker));
+        if (writtenCount > 0) invalidateStoryEventsCache(collectionId);
         const outcome = `${writtenCount} of ${writes.length} events ${wording.doneWord}, ${failedCount} failed`;
         log.lifecycle(`[VectFox-StoryArc] ${wording.logName} on ${collectionId}: ${outcome}${stopReason ? `. Stopped: ${stopReason}` : ''}`);
         if (stopReason) {

@@ -15,7 +15,7 @@
 
 import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { log } from '../../sillytavern/log.js';
-import { applyKeywordBoosts, getOverfetchAmount } from '../../../core/keyword-boost.js';
+import { applyKeywordBoosts, getOverfetchAmount } from '../keyword-search/index.js';
 import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
 import { scanBuiltinQdrantCollections, handleBuiltinQdrant } from './builtin-qdrant.js';
 import { askDecisionsInWebView } from './builtin-decisions.js';
@@ -38,6 +38,7 @@ import {
     globalGetJson,
     globalDeleteJson,
     globalListKeys,
+    getBuiltinStoreEpoch,
 } from './builtin-store.js';
 
 // HTTP contract level implemented by this shim, not the Node plugin's package version.
@@ -93,6 +94,144 @@ function fail(status, message) {
 
 function chunkNamespace(collectionId) {
     return CHUNK_NS_PREFIX + bareCollectionId(collectionId);
+}
+
+// Per-collection in-memory record cache so repeated list/query/stats calls
+// do not re-read every chunkmeta::* key from extension_settings/localStorage.
+const _collectionCache = new Map(); // bareCollectionId -> Map<string, object>
+const _collectionMutationGen = new Map(); // bareCollectionId -> number
+let _collectionCacheEpoch = -1;
+
+function syncCacheEpoch() {
+    const epoch = getBuiltinStoreEpoch();
+    if (_collectionCacheEpoch !== epoch) {
+        _collectionCache.clear();
+        _collectionMutationGen.clear();
+        _hashAliases.clear();
+        _collectionCacheEpoch = epoch;
+    }
+}
+
+function bumpCollectionMutationGen(collectionId) {
+    const id = bareCollectionId(collectionId);
+    _collectionMutationGen.set(id, (_collectionMutationGen.get(id) || 0) + 1);
+}
+
+async function loadCollectionRecordMap(collectionId) {
+    syncCacheEpoch();
+    const id = bareCollectionId(collectionId);
+    const cached = _collectionCache.get(id);
+    if (cached) return cached;
+
+    const genAtStart = _collectionMutationGen.get(id) || 0;
+    const ns = chunkNamespace(id);
+    const keys = await storeListKeys(ns);
+    const sorted = keys.slice().sort();
+    const map = new Map();
+    for (const hash of sorted) {
+        const rec = await storeGetJson(ns, hash);
+        if (rec) {
+            map.set(String(hash), rec);
+        }
+    }
+    syncCacheEpoch();
+    if ((_collectionMutationGen.get(id) || 0) === genAtStart && _collectionCacheEpoch === getBuiltinStoreEpoch()) {
+        _collectionCache.set(id, map);
+    }
+    return map;
+}
+
+function cacheUpsertRecord(collectionId, hash, rec) {
+    syncCacheEpoch();
+    const id = bareCollectionId(collectionId);
+    bumpCollectionMutationGen(id);
+    const map = _collectionCache.get(id);
+    if (map) {
+        map.set(String(hash), rec);
+    }
+}
+
+function cacheDeleteRecords(collectionId, hashes) {
+    syncCacheEpoch();
+    const id = bareCollectionId(collectionId);
+    bumpCollectionMutationGen(id);
+    const map = _collectionCache.get(id);
+    if (map) {
+        for (const hash of hashes) {
+            map.delete(String(hash));
+        }
+    }
+}
+
+function invalidateCollectionCache(collectionId = null) {
+    syncCacheEpoch();
+    if (collectionId) {
+        const id = bareCollectionId(collectionId);
+        bumpCollectionMutationGen(id);
+        _collectionCache.delete(id);
+    } else {
+        _collectionCache.clear();
+        _collectionMutationGen.clear();
+    }
+}
+
+function readFilterField(rec, key) {
+    if (!rec || typeof key !== 'string') return undefined;
+    const meta = rec.metadata;
+    if (meta && typeof meta === 'object' && key in meta) {
+        return meta[key];
+    }
+    if (key in rec) {
+        return rec[key];
+    }
+    const cleanKey = key.startsWith('metadata.') ? key.slice('metadata.'.length) : key;
+    if (cleanKey.includes('.')) {
+        let cur = meta;
+        for (const part of cleanKey.split('.')) {
+            if (!cur || typeof cur !== 'object') { cur = undefined; break; }
+            cur = cur[part];
+        }
+        if (cur !== undefined) return cur;
+    }
+    return undefined;
+}
+
+function matchesFilterClause(rec, clause) {
+    if (!clause || typeof clause !== 'object' || !clause.key) return true;
+    const val = readFilterField(rec, clause.key);
+
+    if (clause.match && typeof clause.match === 'object') {
+        if ('value' in clause.match) {
+            const matched = Array.isArray(val) ? val.includes(clause.match.value) : val === clause.match.value;
+            if (!matched) return false;
+        }
+        if (Array.isArray(clause.match.any)) {
+            const any = clause.match.any;
+            const matched = Array.isArray(val) ? val.some(v => any.includes(v)) : any.includes(val);
+            if (!matched) return false;
+        }
+    }
+
+    if (clause.range && typeof clause.range === 'object') {
+        if (val === null || val === undefined || val === '') return false;
+        const num = typeof val === 'number' ? val : Number(val);
+        if (Number.isNaN(num)) return false;
+        const { gte, gt, lte, lt } = clause.range;
+        if (gte != null && !(num >= gte)) return false;
+        if (gt != null && !(num > gt)) return false;
+        if (lte != null && !(num <= lte)) return false;
+        if (lt != null && !(num < lt)) return false;
+    }
+
+    return true;
+}
+
+function matchesChunkFilter(rec, filter) {
+    if (!filter || typeof filter !== 'object') return true;
+    if (Array.isArray(filter.must) && !filter.must.every(c => matchesFilterClause(rec, c))) return false;
+    if (Array.isArray(filter.must_not) && filter.must_not.some(c => matchesFilterClause(rec, c))) return false;
+    if (Array.isArray(filter.should) && filter.should.length > 0 && !filter.should.some(c => matchesFilterClause(rec, c))) return false;
+    return true;
 }
 
 /**
@@ -222,14 +361,20 @@ async function handleInsert(body) {
             const ns = chunkNamespace(collectionId);
             for (const it of itemsWithVectors) {
                 const existing = (await storeGetJson(ns, it.hash)) ?? {};
-                await storeSetJson(ns, it.hash, {
+                const nextText = it.text || '';
+                const vector = Array.isArray(it.vector)
+                    ? it.vector
+                    : (existing.text === nextText ? existing.vector : undefined);
+                const record = {
                     ...existing,
                     hash: it.hash,
-                    text: it.text || '',
+                    text: nextText,
                     index: it.index ?? 0,
-                    vector: Array.isArray(it.vector) ? it.vector : existing.vector,
+                    vector,
                     metadata: { ...(existing.metadata ?? {}), ...(it.metadata ?? {}) },
-                });
+                };
+                await storeSetJson(ns, it.hash, record);
+                cacheUpsertRecord(collectionId, it.hash, record);
             }
 
             await updateRegistryOnInsert(collectionId, model, source);
@@ -254,33 +399,51 @@ async function handleList(body) {
     const { includeVectors = false } = body ?? {};
     const offset = Math.max(0, Number(body?.offset) || 0);
     const limit = Math.max(0, Number(body?.limit) || 0);
+    const filter = body?.filter && typeof body.filter === 'object' ? body.filter : null;
+    const requestedHashes = Array.isArray(body?.hashes) ? body.hashes : null;
     const collectionId = bareCollectionId(body?.collectionId);
     if (!collectionId) return fail(400, 'chunks/list: collectionId is required');
 
     try {
+        syncCacheEpoch();
         const ns = chunkNamespace(collectionId);
-        const keys = await storeListKeys(ns);
-        const sorted = keys.slice().sort();
-        const page = limit > 0 ? sorted.slice(offset, offset + limit) : sorted.slice(offset);
+        let records = [];
 
-        const items = [];
-        for (const hash of page) {
-            const rec = await storeGetJson(ns, hash);
-            if (!rec) continue;
-            items.push({
-                hash: rec.hash ?? hash,
-                text: rec.text ?? '',
-                index: rec.index ?? 0,
-                vector: includeVectors ? (rec.vector ?? null) : undefined,
-                metadata: rec.metadata ?? {},
-            });
+        if (requestedHashes !== null) {
+            const seen = new Set();
+            const cachedMap = _collectionCache.get(collectionId);
+            for (const rawHash of requestedHashes) {
+                const key = String(rawHash);
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const rec = cachedMap ? cachedMap.get(key) : await storeGetJson(ns, key);
+                if (rec) records.push([key, rec]);
+            }
+        } else {
+            const recMap = await loadCollectionRecordMap(collectionId);
+            const sortedKeys = Array.from(recMap.keys()).sort();
+            records = sortedKeys.map(key => [key, recMap.get(key)]);
         }
+
+        const matched = filter
+            ? records.filter(([, rec]) => matchesChunkFilter(rec, filter))
+            : records;
+        const page = limit > 0 ? matched.slice(offset, offset + limit) : matched.slice(offset);
+
+        const items = page.map(([hash, rec]) => ({
+            hash: rec.hash ?? hash,
+            text: rec.text ?? '',
+            index: rec.index ?? 0,
+            vector: includeVectors ? (rec.vector ?? null) : undefined,
+            metadata: rec.metadata ?? {},
+        }));
+
         return ok({
             success: true,
-            total: sorted.length,
+            total: matched.length,
             offset,
             limit,
-            hasMore: limit > 0 && offset + limit < sorted.length,
+            hasMore: limit > 0 && offset + limit < matched.length,
             items,
         });
     } catch (e) {
@@ -316,13 +479,8 @@ async function handleQuery(body) {
     if (!collectionId) return fail(400, 'chunks/query: collectionId is required');
 
     try {
-        const ns = chunkNamespace(collectionId);
-        const keys = await storeListKeys(ns);
-        const records = [];
-        for (const hash of keys) {
-            const rec = await storeGetJson(ns, hash);
-            if (rec) records.push(rec);
-        }
+        const recMap = await loadCollectionRecordMap(collectionId);
+        const records = Array.from(recMap.values());
 
         let denseVector = Array.isArray(queryVector) && queryVector.length > 0 ? queryVector : null;
         let embedMs = null;
@@ -332,75 +490,100 @@ async function handleQuery(body) {
             embedMs = performance.now() - tEmbed;
         }
 
-        // The client-side cosine only means something when the stored records
-        // actually carry their vectors. The host owns them for every source but
-        // the client-side two, and its native index stores them — a record read
-        // back from the metadata store then has no `vector` at all. Scoring those
-        // against the query would make every cosine zero and rank by insertion
-        // order, so when no record has a vector the native route does the search.
-        const hasStoredVectors = records.some(rec => Array.isArray(rec.vector) && rec.vector.length > 0);
+        // Collections can hold both records with stored `.vector` (client-side
+        // embedded or imported) and vectorless records owned by the native host
+        // store. Score any stored vectors locally with cosine, and supplement
+        // vectorless records via nativeVector('query') when searchText is present.
+        const vectorRecords = records.filter(rec => Array.isArray(rec.vector) && rec.vector.length > 0);
+        const vectorlessRecords = records.filter(rec => !Array.isArray(rec.vector) || rec.vector.length === 0);
+        const hasStoredVectors = vectorRecords.length > 0;
+        const hasVectorless = vectorlessRecords.length > 0;
 
         const tQuery = performance.now();
         let results = [];
         // True when at least one hit got a rank-derived score instead of a real cosine.
         let usedSyntheticScores = false;
 
+        if (!denseVector && !searchText) {
+            return fail(400, 'chunks/query: queryVector or searchText is required');
+        }
+        if (denseVector && !hasStoredVectors && !searchText) {
+            return fail(400, 'chunks/query: the stored chunks carry no vectors to compare, and no searchText was given to let the host embed the query');
+        }
+
+        const resultsByHash = new Map();
         if (denseVector && hasStoredVectors) {
-            // Fully client-side dense scoring over the vectors the fork stored.
-            for (const rec of records) {
-                if (!Array.isArray(rec.vector) || rec.vector.length === 0) continue;
+            for (const rec of vectorRecords) {
                 const score = cosine(denseVector, rec.vector);
                 if (score >= threshold) {
-                    results.push({
+                    const hit = {
                         hash: rec.hash ?? null,
                         score,
                         text: rec.text ?? '',
                         metadata: rec.metadata ?? {},
-                    });
+                    };
+                    resultsByHash.set(String(hit.hash), hit);
                 }
             }
-            results.sort((a, b) => b.score - a.score);
-        } else if (searchText) {
-            // Native query embeds searchText on-device/server-side and returns hashes/scores.
-            const overfetch = getOverfetchAmount(topK);
-            const native = await nativeVector('query', {
-                ...nativeBody(body),
-                collectionId,
-                searchText,
-                topK: overfetch,
-                threshold,
-            });
-            const nativeHashes = Array.isArray(native)
-                ? native
-                : (native?.hashes ?? native?.results ?? []);
-            const nativeMeta = Array.isArray(native?.metadata) ? native.metadata : [];
-            const nativeScores = Array.isArray(native?.scores) ? native.scores : null;
-            const byHash = new Map(records.map(r => [String(r.hash), r]));
-            nativeHashes.forEach((raw, i) => {
-                const isObject = raw !== null && typeof raw === 'object';
-                const rawHash = isObject ? (raw.hash ?? raw.id ?? nativeMeta[i]?.hash) : raw;
-                if (rawHash === undefined || rawHash === null) return;
-                const rec = byHash.get(String(rawHash));
-                if (!rec) return;
-                const explicitScore = isObject && typeof raw.score === 'number'
-                    ? raw.score
-                    : (typeof nativeScores?.[i] === 'number' ? nativeScores[i] : null);
-                if (explicitScore === null) usedSyntheticScores = true;
-                const score = explicitScore !== null
-                    ? explicitScore
-                    : 1 - (i / Math.max(nativeHashes.length, 1)) * 0.5;
-                results.push({
-                    hash: rec.hash ?? rawHash,
-                    score,
-                    text: rec.text ?? '',
-                    metadata: rec.metadata ?? {},
-                });
-            });
-        } else if (denseVector) {
-            return fail(400, 'chunks/query: the stored chunks carry no vectors to compare, and no searchText was given to let the host embed the query');
-        } else {
-            return fail(400, 'chunks/query: queryVector or searchText is required');
         }
+
+        const needNativeQuery = searchText && (!denseVector || !hasStoredVectors || hasVectorless);
+        if (needNativeQuery) {
+            const runNative = async () => {
+                const overfetch = getOverfetchAmount(topK);
+                const native = await nativeVector('query', {
+                    ...nativeBody(body),
+                    collectionId,
+                    searchText,
+                    topK: overfetch,
+                    threshold,
+                });
+                const nativeHashes = Array.isArray(native)
+                    ? native
+                    : (native?.hashes ?? native?.results ?? []);
+                const nativeMeta = Array.isArray(native?.metadata) ? native.metadata : [];
+                const nativeScores = Array.isArray(native?.scores) ? native.scores : null;
+                const byHash = new Map(records.map(r => [String(r.hash), r]));
+                nativeHashes.forEach((raw, i) => {
+                    const isObject = raw !== null && typeof raw === 'object';
+                    const rawHash = isObject ? (raw.hash ?? raw.id ?? nativeMeta[i]?.hash) : raw;
+                    if (rawHash === undefined || rawHash === null) return;
+                    const rec = byHash.get(String(rawHash));
+                    if (!rec) return;
+                    const explicitScore = isObject && typeof raw.score === 'number'
+                        ? raw.score
+                        : (typeof nativeScores?.[i] === 'number'
+                            ? nativeScores[i]
+                            : (typeof nativeMeta[i]?.score === 'number' ? nativeMeta[i].score : null));
+                    if (explicitScore === null) usedSyntheticScores = true;
+                    const score = explicitScore !== null
+                        ? explicitScore
+                        : 1 - (i / Math.max(nativeHashes.length, 1)) * 0.5;
+                    const key = String(rec.hash ?? rawHash);
+                    const existingHit = resultsByHash.get(key);
+                    if (!existingHit || score > existingHit.score) {
+                        resultsByHash.set(key, {
+                            hash: rec.hash ?? rawHash,
+                            score,
+                            text: rec.text ?? '',
+                            metadata: rec.metadata ?? {},
+                        });
+                    }
+                });
+            };
+
+            if (denseVector && hasStoredVectors) {
+                try {
+                    await runNative();
+                } catch (nativeErr) {
+                    log.warn(`[builtin] mixed-collection native query skipped for ${collectionId}: ${nativeErr?.message || nativeErr}`);
+                }
+            } else {
+                await runNative();
+            }
+        }
+
+        results = Array.from(resultsByHash.values()).sort((a, b) => b.score - a.score);
 
         // Hybrid stage: keyword boost against the query text, then topK cut.
         const queryText = searchText || body?.query || '';
@@ -445,6 +628,7 @@ async function handleDelete(body) {
             for (const hash of hashes) {
                 await storeDeleteJson(ns, hash);
             }
+            cacheDeleteRecords(collectionId, hashes);
         });
         return ok({ success: true, deleted: hashes.length });
     } catch (e) {
@@ -471,6 +655,7 @@ async function handlePurge(body) {
         try {
             await storeDropNamespace(chunkNamespace(collectionId));
             await globalDeleteJson(REGISTRY_NS, collectionId);
+            invalidateCollectionCache(collectionId);
         } catch (e) {
             return fail(500, `local purge failed: ${e?.message || e}`);
         }
@@ -495,6 +680,7 @@ async function handlePurgeAll() {
         for (const id of regKeys) {
             await globalDeleteJson(REGISTRY_NS, id);
         }
+        invalidateCollectionCache();
         return ok({ success: true });
     } catch (e) {
         return fail(500, e.message);
@@ -509,19 +695,17 @@ async function handleStats(body) {
     const collectionId = bareCollectionId(body?.collectionId);
     if (!collectionId) return fail(400, 'chunks/stats: collectionId is required');
     try {
-        const ns = chunkNamespace(collectionId);
-        const keys = await storeListKeys(ns);
+        const recMap = await loadCollectionRecordMap(collectionId);
         let totalChars = 0;
         let dimensions = 0;
         const messages = new Set();
-        for (const hash of keys) {
-            const rec = await storeGetJson(ns, hash);
-            if (!rec) continue;
+        for (const rec of recMap.values()) {
             totalChars += (rec.text || '').length;
             if (!dimensions && Array.isArray(rec.vector)) dimensions = rec.vector.length;
             const origin = rec.metadata?.originalMessageHash;
             if (origin !== undefined && origin !== null) messages.add(String(origin));
         }
+        const chunkCount = recMap.size;
         const reg = await getRegistryEntry(collectionId);
         const source = reg?.source ?? 'transformers';
         return ok({
@@ -530,20 +714,20 @@ async function handleStats(body) {
             collectionId,
             stats: {
                 collectionId,
-                chunkCount: keys.length,
+                chunkCount,
                 totalCharacters: totalChars,
                 totalTokens: Math.ceil(totalChars / 4),
-                avgChunkSize: keys.length ? Math.round(totalChars / keys.length) : 0,
+                avgChunkSize: chunkCount ? Math.round(totalChars / chunkCount) : 0,
                 embeddingDimensions: dimensions,
                 messageCount: messages.size,
-                sources: keys.length ? { [source]: keys.length } : {},
+                sources: chunkCount ? { [source]: chunkCount } : {},
                 storageSize: 0,
                 backend: 'vectra',
                 // Legacy builtin fields — kept for existing consumers.
                 totalSize: totalChars,
                 model: reg?.model ?? null,
                 source,
-                exists: keys.length > 0,
+                exists: chunkCount > 0,
             },
         });
     } catch (e) {
@@ -636,7 +820,7 @@ async function handleGetEmbedding(body) {
             : 'get-embedding is not available without a WebView-supported source in builtin mode; pass queryVector instead');
     }
     try {
-        const embedding = await embedSingleInWebView(String(text), body);
+        const embedding = await embedSingleInWebView(String(text), { ...body, skipCache: true });
         return ok({ success: true, embedding });
     } catch (e) {
         return fail(e?.status || 502, `get-embedding: ${e?.message || e}`);
@@ -672,7 +856,7 @@ async function handleBatchEmbeddings(body) {
         return fail(501, `batch-embeddings: source "${source}" needs the plugin's host-side embedding bridge; pass pre-computed vectors in builtin mode`);
     }
     try {
-        const embeddings = await embedTextsInWebView(texts.map(text => String(text)), body);
+        const embeddings = await embedTextsInWebView(texts.map(text => String(text)), { ...body, skipCache: true });
         return ok({ success: true, embeddings });
     } catch (e) {
         return fail(e?.status || 502, `batch-embeddings: ${e?.message || e}`);
@@ -717,6 +901,7 @@ function _aliasKey(collectionId, hash) {
 
 /** Finds a stored chunk by hash, following a recent text-edit alias. */
 async function loadChunk(collectionId, hash) {
+    syncCacheEpoch();
     const ns = chunkNamespace(collectionId);
     const direct = await storeGetJson(ns, String(hash));
     if (direct) return { rec: direct, hash: String(hash) };
@@ -761,7 +946,7 @@ function updateChunkInTurn(collectionId, hash, onFound, errorLabel = '') {
             return await onFound(found);
         } catch (e) {
             if (errorLabel) log.error(`[builtin] ${errorLabel} failed for ${collectionId}: ${e.message}`);
-            return fail(500, e.message);
+            return fail(e?.status || 500, e.message);
         }
     });
 }
@@ -781,7 +966,9 @@ async function handlePatchMetadata(hash, body) {
         delete incoming.hash;
         delete incoming.text;
         const merged = { ...(found.rec.metadata ?? {}), ...incoming };
-        await storeSetJson(chunkNamespace(collectionId), found.hash, { ...found.rec, metadata: merged });
+        const updated = { ...found.rec, metadata: merged };
+        await storeSetJson(chunkNamespace(collectionId), found.hash, updated);
+        cacheUpsertRecord(collectionId, found.hash, updated);
         return ok({ success: true, backend: 'vectra', hash: found.hash, metadata: merged });
     });
 }
@@ -798,35 +985,58 @@ async function handlePatchText(hash, body) {
     if (!collectionId || !text.trim()) {
         return fail(400, 'chunks/:hash/text: collectionId and non-empty text are required');
     }
-    if (CLIENT_SIDE_SOURCES.includes(body?.source)) {
-        return fail(501, `chunks/:hash/text: re-embedding is not supported for source "${body.source}" in builtin mode — delete and re-insert the chunk instead`);
-    }
+    const isClientSide = CLIENT_SIDE_SOURCES.includes(body?.source);
     return updateChunkInTurn(collectionId, hash, async (found) => {
         const { rec } = found;
         const oldHash = rec.hash ?? found.hash;
         const { getStringHash } = await import('../../../../../../utils.js');
         const newHash = getStringHash(text);
-        if (String(newHash) === String(oldHash)) {
+        const textUnchanged = (rec.text ?? '') === text;
+        if (String(newHash) === String(oldHash) && textUnchanged) {
             return ok({ success: true, backend: 'vectra', oldHash, newHash, text });
         }
 
         const ns = chunkNamespace(collectionId);
         const index = rec.index ?? 0;
-        await nativeVector('insert', {
-            ...nativeBody(body),
-            collectionId,
-            items: [{ hash: newHash, text, index }],
-        });
-        await storeSetJson(ns, newHash, { hash: newHash, text, index, metadata: rec.metadata ?? {} });
-        await nativeVector('delete', {
-            collectionId,
-            source: body?.source || 'transformers',
-            model: body?.model,
-            hashes: [oldHash],
-        });
-        await storeDeleteJson(ns, found.hash);
+        const metadata = rec.metadata ?? {};
+        let newVector;
 
-        _hashAliases.set(_aliasKey(collectionId, hash), { newHash, ts: Date.now() });
+        if (isClientSide) {
+            newVector = Array.isArray(body?.vector) && body.vector.length > 0
+                ? body.vector
+                : await embedSingleInWebView(text, { ...body, skipCache: true });
+        } else {
+            await nativeVector('insert', {
+                ...nativeBody(body),
+                collectionId,
+                items: [{ hash: newHash, text, index }],
+            });
+        }
+
+        const updatedRecord = {
+            hash: newHash,
+            text,
+            index,
+            ...(Array.isArray(newVector) ? { vector: newVector } : {}),
+            metadata,
+        };
+        await storeSetJson(ns, newHash, updatedRecord);
+        cacheUpsertRecord(collectionId, newHash, updatedRecord);
+
+        if (String(newHash) !== String(oldHash)) {
+            if (!isClientSide) {
+                await nativeVector('delete', {
+                    collectionId,
+                    source: body?.source || 'transformers',
+                    model: body?.model,
+                    hashes: [oldHash],
+                });
+            }
+            await storeDeleteJson(ns, found.hash);
+            cacheDeleteRecords(collectionId, [found.hash]);
+            _hashAliases.set(_aliasKey(collectionId, hash), { newHash, ts: Date.now() });
+        }
+
         return ok({ success: true, backend: 'vectra', oldHash, newHash, text });
     }, 'chunk text update');
 }

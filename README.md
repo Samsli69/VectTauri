@@ -262,7 +262,7 @@ Le panneau est découpé en pages :
 |---|---|
 | **Backend** | **Standard** (Vectra, stocké par TauriTavern, rien à installer) ou **Qdrant** (base vectorielle, chemin A3). |
 | **Host / Port** | Adresse de votre serveur Qdrant local (`127.0.0.1:6333` par défaut). |
-| **Use Qdrant Cloud** | Affiché mais **non pris en charge sous VectTauri** (voir [Limites](#limites-actuelles)). |
+| **Use Qdrant Cloud / URL / API key** | Qdrant Cloud : l’URL du cluster et sa clé. La clé collée dans **API key** est gardée dans le store d’extension de TauriTavern (jamais dans les réglages) ; la boîte affiche *Key saved* au rechargement et la poubelle la supprime. Le transport intégré l’envoie à Qdrant, et **Diagnostics** l’utilise aussi. Si le WebView refuse l’appel (CORS, CSP), il repasse par le `fetch` HTTP natif de Tauri quand l’hôte l’expose. |
 | **One shared collection** | Tous les chats dans une seule collection (`vecttauri_main`), séparés par filtres. Off : une collection par chat. |
 
 ### Embedding
@@ -302,6 +302,7 @@ Le panneau est découpé en pages :
 | **Skip visible events** | Écarte les événements des N derniers messages, que l’IA lit encore. `0` (défaut) est le bon choix dans la plupart des cas. |
 | **Dedup window gap** | Des événements semblables (même type, même distribution) à moins de N messages d’écart comptent pour un. Défaut 10. |
 | **Anchor boost** | Bonus pour un événement dont un mot-clé figure dans votre dernier message (défaut 0,20). |
+| **Search pieces** | Nombre maximum de morceaux dans lesquels un long message est cherché (défaut 4, de 1 à 16). Au-delà, les premiers et les derniers sont gardés, ceux du milieu tombent. Chaque morceau coûte un embedding. |
 | **Retrieval timeout (ms)** | Combien de temps un tour attend la mémoire avant de partir sans elle. |
 | **Re-rank in Qdrant** | Qdrant pondère importance, persistance et fraîcheur dans sa propre requête (Qdrant 1.13+). |
 | **Toast when a search starts / Toast with the result count** | Notifications de recherche. |
@@ -312,6 +313,8 @@ Le panneau est découpé en pages :
 - **Depth** : combien de messages avant la fin du chat les blocs sont insérés (défaut 2).
 
 Tous les blocs VectTauri (mémoire, Summarizer, Core Facts, Story State) vont à cet endroit.
+
+**Toast jaune « bloc coupé » :** si TauriTavern retire du prompt envoyé l’un de ces quatre blocs faute de place, un toast jaune le nomme et indique le **Context Size** à régler pour qu’il tienne. Seules les données réellement envoyées sont contrôlées : un bloc d’une autre extension ne déclenche rien.
 
 ### Keyword scoring
 
@@ -354,7 +357,7 @@ Découpage des mots pour BM25 : défaut (Intl.Segmenter, adapté au chinois, au 
 | **Min importance to retrieve** | 1 | Les événements notés en dessous ne reviennent jamais. |
 | **Similarity threshold** | 0 | Écarte les événements trop peu similaires. S’applique à toutes les recherches (Agent Mode et StoryArc compris). |
 | **Injection format** | DenseText | **DenseText** (lignes compactes), **JSONArray** (tous les champs) ou **Summary only** (le minimum). |
-| **Core facts to inject** *(VectTauri)* | — | Nombre d’événements épinglés injectés. `0` désactive Core Facts. |
+| **Core facts to inject** *(VectTauri)* | 0 | Nombre d’événements épinglés injectés (0 à 30). `0` désactive Core Facts. |
 | **Last retrieval** *(VectTauri)* | — | Bouton qui ouvre l’inspecteur de la dernière récupération. |
 
 ### EventBase re-rank weights
@@ -462,7 +465,7 @@ Les messages que World Info doit scanner sont toujours conservés, pour que les 
 | **Keys and picks / Keys** | Fournisseur et modèle LoreBase, qui écrit les clés et la description de chaque entrée (et choisit en High Accuracy). Testé sur GPT-6 Luna. |
 | **Pick limit** | Nombre maximum d’entrées choisies par réponse en High Accuracy (défaut 6). |
 | **Lore budget** | Tokens maximum envoyés par réponse (défaut 4000). |
-| **Jev** | Profil OpenRouter ou Custom de Jev. |
+| **Jev** | Profil OpenRouter ou Custom de Jev ; modèle `jev-latest`. |
 | **Jev API key** *(VectTauri)* | Voir [Clé API Jev](#clé-api-jev). |
 | **Vectors** | Le modèle d’embedding, réglé sur la page Core. |
 
@@ -471,6 +474,8 @@ Les messages que World Info doit scanner sont toujours conservés, pour que les 
 **Carte LoreBase tester :** ce que LoreBase a fait à chaque réponse de la session : entrées choisies et pourquoi (note de Jev, motif), ce qui a été envoyé, tokens comparés à ce que World Info seul aurait envoyé, entrées coupées par le budget. **Try a pick** simule un choix sur le chat ouvert sans envoyer de réponse. Conservé jusqu’au rechargement.
 
 Dans le prompt, tout ce que LoreBase envoie est dans un bloc `<VectLorebook>`, chaque entrée dans une balise à son nom.
+
+En mode de log **Verbose**, chaque choix de LoreBase journalise le taux de cache du prompt chez le fournisseur (tokens lus depuis le cache sur tokens envoyés).
 
 Si **Vector Storage → Enabled for World Info** de TauriTavern est actif, VectTauri propose de le couper : il enverrait sinon en entier les entrées confiées à LoreBase. Tant qu’il reste actif, LoreBase reste éteint.
 
@@ -614,7 +619,7 @@ Ouvert par **Action → Open browser** ou `/vf-browser`. **But :** voir et gére
 - Sur chaque ligne : **pause** (une collection en pause sort des recherches), **Edit collection settings** (nom, **Active for this chat**, gestion des verrous chat et personnage, **Embedding model** utilisé pour la recherche), **Rename**, **Export as JSON**, **Export as PNG card**, **Compact collection** (Qdrant, collections EventBase et archives : retire les événements en double, sans appel LLM et sans retour arrière ; exportez avant), **Delete**.
 - **Import a collection** : réimporte un export JSON ou PNG. Un import **conserve les listes StoryArc** qu’un fichier ne contient pas (un fichier 4.0.0 les remplace, listes vides comprises ; un fichier 3.6.x les laisse intactes), et sa confirmation nomme tout ce qu’il remplace : les chunks et leurs liens StoryArc, les fusions et les noms masqués, l’enregistrement d’Entity-Lore, le nom affiché, les verrous chat et personnage (déverrouillés), l’auto-sync (coupée) et la pause (levée) — et ce qu’il **conserve** parce que le fichier ne le porte pas. Après l’import, les collections sont relues, donc la ligne remplacée compte de nouveau ses chunks.
 - **Resync registry** : reconstruit le registre des collections depuis le backend.
-- Liens StoryArc : **Export links**, **Import links**, **Delete links**.
+- Liens StoryArc : **Export links**, **Import links**, **Delete links**. La couverture des liens se lit **par page de 50 événements** (paginateur) : la ligne compte les événements de la page qui ont au moins un lien, même quand la cible est sur une autre page.
 
 **Chunk Visualizer** (*Chunks* sur une collection) : tous les événements, avec recherche, filtre, tri et chargement limité (*Load at most*). Ouvrir un événement permet de modifier son texte (il est ré-embarqué à l’enregistrement) et ses champs (type, importance, personnages, objets, concepts, fils ouverts), de le **supprimer**, et de l’**épingler** (**Pin** / **Unpin**, voir [Core Facts](#core-facts)). Les liens StoryArc écrits entre-temps sont conservés.
 
@@ -756,14 +761,19 @@ Carte **ChatHistory → Story State** :
 
 | Réglage | Usage |
 |---|---|
-| **Use Story State** | Construit et injecte la note. Off : la note stockée reste intacte. |
+| **Use Story State** | Construit et injecte la note (défaut : off). Off : la note stockée reste intacte, et le bloc est retiré du prompt. |
 | **Lock the note** | Bloque les mises à jour automatiques en gardant le texte actuel. |
-| **Update every N windows** | Fenêtres d’extraction entre deux mises à jour automatiques. |
-| **Max note characters** | Longueur maximale ; la note est coupée en fin de ligne, jamais au milieu d’une phrase. |
-| **Max update tokens** | Plafond d’un appel de mise à jour. |
+| **Update every N windows** | Fenêtres d’extraction entre deux mises à jour automatiques (défaut 3, de 1 à 20). |
+| **Max note characters** | Longueur maximale (défaut 2 000, de 300 à 8 000) ; la note est coupée en fin de ligne, jamais au milieu d’une phrase. |
+| **Max update tokens** | Plafond d’un appel de mise à jour (défaut 1 000, de 100 à 4 000). |
+| **Note** | La note de ce chat, modifiable à la main. |
+| **Save note** | Enregistre la note modifiée ; la prochaine mise à jour part d’elle. |
+| **Undo last change** | Revient à la version d’avant la dernière mise à jour ou le dernier enregistrement. |
 | **Update now** | Met à jour tout de suite. |
-| **Rebuild from whole chat** | Reconstruit la note depuis tout le chat. |
+| **Rebuild from whole chat** | Reconstruit la note depuis tout le chat. Une vectorisation manuelle complète du chat la reconstruit aussi. |
 | **Clear note** | Efface la note. |
+
+Couper **Use Story State** ou le master switch retire le bloc `<VectTauriStoryState>` du prompt dès le tour suivant.
 
 ### Core Facts
 
@@ -772,6 +782,10 @@ Carte **ChatHistory → Story State** :
 - Curseur **ChatHistory → EventBase retrieval → Core facts to inject** : nombre d’événements épinglés injectés ; `0` désactive le bloc.
 - Dans **Database Browser → Chunk Visualizer**, ouvrez un événement puis **Pin** ou **Unpin**.
 - Les épingles sont stockées dans `pinnedEventHashes`, dans les métadonnées de collection.
+- Un événement marqué persistant (`should_persist`) et d’importance 8 ou plus est **épinglé automatiquement** à son écriture.
+- Un événement déjà dans le bloc Core Facts n’est pas injecté une seconde fois dans le bloc mémoire.
+- Toute modification, suppression ou import d’événements rafraîchit le bloc au tour suivant.
+- Les événements épinglés sont lus par leurs identifiants, sans parcourir la collection, et la lecture est bornée par **Retrieval timeout** : un Qdrant qui ne répond pas ne bloque plus la réponse.
 
 ### Last retrieval
 
@@ -780,9 +794,10 @@ Carte **ChatHistory → Story State** :
 - la requête utilisée ;
 - le backend et le mode de re-rank ;
 - les événements injectés ;
-- les événements écartés et la raison du rejet.
+- les événements écartés et la raison du rejet ;
+- pour chaque événement, les composantes du score : similarité, importance, persistance, fraîcheur, bonus d’ancre et la formule appliquée.
 
-L’inspecteur est actif tant que `eventbase_inspector_enabled` n’est pas `false`.
+La trace est rangée sous l’identifiant du chat (son UUID), et relue sous le même. L’inspecteur est actif tant que `eventbase_inspector_enabled` n’est pas `false`.
 
 ---
 
@@ -814,14 +829,15 @@ Elles restent visibles dans le Database Browser et ne sont **pas supprimées aut
 
 ## Limites actuelles
 
-- **Qdrant Cloud** n’est pas activé : le WebView ne lit pas la clé enregistrée dans TauriTavern. Aucune clé n’est extraite du gestionnaire de secrets. Utilisez un Qdrant local.
+- **Qdrant Cloud** fonctionne avec la clé collée dans **Core → API key** (voir [Vector backend](#vector-backend)). Une clé enregistrée par une ancienne version dans les réglages est recopiée dans le store de VectTauri au démarrage ; une clé déjà déplacée dans les secrets de TauriTavern doit être recollée une fois. Si le cluster refuse l’origine du WebView et que l’hôte n’expose pas de `fetch` HTTP natif, l’appel échoue.
 - **LoreBase Fast and Cheap [Jev]** fonctionne sur un profil OpenRouter ou Custom. Sous TauriTavern, collez la clé dans **Jev API key** : la clé du profil reste cachée par l’hôte.
-- **Embeddings OpenRouter / OpenAI-compatible (Custom, vLLM, ex. NanoGPT) avec Qdrant** fonctionnent après avoir collé la clé une fois dans la boîte correspondante (**Core → Embedding**, boîte OpenRouter ou vLLM). Il n’existe pas de boîte de clé « Custom » : la boîte vLLM écrit à la fois les emplacements `api_key_custom` et `api_key_vllm` de l’hôte. Seul `transformers` (et une clé OpenRouter absente) répond encore `501` sur `/get-embedding` et `/batch-embeddings`.
+- **Embeddings OpenRouter / OpenAI-compatible (Custom, vLLM, ex. NanoGPT) avec Qdrant** fonctionnent après avoir collé la clé une fois dans la boîte correspondante (**Core → Embedding**, boîte OpenRouter ou vLLM). Il n’existe pas de boîte de clé « Custom » : la boîte vLLM écrit à la fois les emplacements `api_key_custom` et `api_key_vllm` de l’hôte. Seul `transformers` (et une clé OpenRouter absente) répond encore `501` sur `/get-embedding` et `/batch-embeddings` : avec **Qdrant** et pour **Test connection**. Sur **Standard**, la recherche avec `transformers` fonctionne : TauriTavern calcule l’embedding et le score lui-même (`/api/vector/query`), et le boost BM25 s’applique.
 - Les clés enregistrées avant la prise en charge des copies locales doivent être recollées une fois dans VectTauri (l’hôte ne renvoie que leur version masquée).
 - **Agent Mode, StoryArc, LoreBase et Entity-Lore** nécessitent Qdrant.
 - Les **écritures de l’API publique** (modifier ou supprimer un événement) ne sont disponibles que sur Qdrant (`backend-unsupported` ailleurs).
 - Les modes **OpenRouter** et **vLLM** manuels des listes de fournisseurs sont en voie de retrait au profit des profils de connexion.
 - Aucun module Rust n’est fourni dans cette extension.
+- Sur **Standard**, Summarizer Injection lit encore la collection clé par clé par l’hôte : sur une très grosse collection, la première réponse d’une session est plus lente qu’avec Qdrant.
 - **Usage personnel** : Qdrant n’a pas de contrôle d’accès par utilisateur dans son installation par défaut. N’exposez pas votre Qdrant sur Internet ni à d’autres utilisateurs.
 
 ---
@@ -901,14 +917,16 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 npm test
 ```
 
-Lance ESLint, knip, la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat observé (03/12/2026) :
+Lance ESLint, knip, la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat observé (06/12/2026) :
 
 ```text
-279 fichiers de tests passés, 1 ignoré
-4406 tests passés, 6 ignorés
+288 fichiers de tests passés, 1 ignoré
+4464 tests passés, 6 ignorés
 ```
 
-Les contrôles `host-imports` et `profile-request-signal` sont ignorés sans checkout SillyTavern/TauriTavern voisin. Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri.
+Les contrôles `host-imports` et `profile-request-signal` sont ignorés sans checkout SillyTavern/TauriTavern voisin. Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.
+
+Ces contrôles tournent sous Node : ils ne remplacent pas un essai dans TauriTavern (les tests Playwright demandent une instance TauriTavern en marche).
 
 Qdrant local a également été validé avec un cycle création → insertion → recherche → suppression sur une collection temporaire.
 
@@ -923,7 +941,7 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `fef53ee` | Réglages Story State et Core Facts exposés. |
 | `2b75f23`, `5c132c5`, `8572fec` | Documentation VectTauri, installation par l’URL Git. |
 | `838823c` | Chargement depuis un point d’entrée `index.js` à la racine. |
-| `1ad8efd` | Import des métadonnées de collection corrigé dans `core/eventbase-pins.js`. |
+| `1ad8efd` | Import des métadonnées de collection corrigé dans `core/eventbase-pins.js` (dossier supprimé depuis). |
 | `bd59ca3` | Portage depuis `vectfox/alpha` (→ 3.6.280) : Entity-Lore, Chunk Visualizer, ordre des écritures EventBase, groupe `eventBase` de l’API publique. |
 | `b7d742c` | Parité du shim intégré avec Similharity-Plugin-Dev `7927b32` : ordre des écritures, sécurité des requêtes, Qdrant. |
 | `e4718f9` | Clés OpenAI-compatible, OpenRouter et Jev dans le shim intégré, copie locale des clés. |
@@ -933,6 +951,10 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `5afbbfe` | Portage depuis `vectfox/alpha` jusqu’à `68a6d663` (3.6.295) : slash commands, Search memory on each reply, écritures LoreBase et Entity-Lore de l’API publique, High Accuracy. |
 | `a8724ec` | Portage depuis `vectfox/alpha` jusqu’à `29cfe7df` (3.6.304) : images de l’exemple StoryArc. |
 | *(ce commit)* | Portage depuis `vectfox/Dev` jusqu’à `c4e3cf74` (**VectFox 4.0.0**) : descriptions LoreBase, High Accuracy qui les lit, export/import d’un lorebook entier, Allow again / Disallow again, concepts et `sub_tags` de l’événement (schéma 1.4), onglet Entity réduit aux personnes, ghosting sur les messages lus, empreinte de message sur les mots, attente de l’auto-sync, valeurs réimposées une fois à la mise à jour, nettoyage de 8 réglages morts ; parité du shim intégré avec **Similharity 4.0.0**. |
+| `78354f06..d2d1c4a6` | Portage de 8 commits VectFox postérieurs à 4.0.0 : toast jaune quand le bloc mémoire est coupé, clés masquées dans les erreurs, premiers réglages OpenRouter / Ollama / Jev (`jev-latest`), pages de doc search et StoryArc. |
+| `de0d3630..8544a694` | Phase 0 : classement réparé sur Standard (vecteurs côté hôte, BM25 actif), Qdrant Cloud avec la clé de la page Core, diagnostics qui ne demandent plus d’installer un plugin, trace du cache de prompt LoreBase. |
+| `0f7c7aa9..026f7b39` | Phase 1 : étapes de réponse en parallèle, cache d’embeddings (LRU 256, une requête par texte), plafond **Search pieces**, liens StoryArc par lots de 5, passe IDF par tranches, Database Browser paginé, récapitulatif filtré côté serveur. |
+| *(H0)* | Reprise de l’audit de décembre 2026 : Last retrieval relu sous l’UUID du chat avec les composantes du score ; Core Facts sur le backend en cours (Qdrant Cloud compris), lus par identifiants, bornés par le timeout, auto-épinglage, dédoublonnage et cache invalidé ; Story State retiré du prompt quand il est coupé, éditeur de note et Undo, toast de bloc coupé pour Core Facts et Story State ; Diagnostics Qdrant Cloud avec la clé, boîte de clé Qdrant (état, suppression, migration), repli HTTP natif de Tauri ; Standard : hashes, recherche multi-collections, purge et scores natifs par le shim ; cache d’embeddings unique, isolé par appelant ; course de la passe IDF corrigée ; StoryArc mis en cache par session ; suppression des 48 fichiers hérités `core/`, `backends/`, `providers/`, `utils/`. |
 
 ---
 

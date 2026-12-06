@@ -96,7 +96,7 @@ function seedPreviousGeneration() {
     });
 }
 
-const REPLY_STEP_TAGS = ['3_vectfox_eventbase', '3_vecttauri_corefacts', '3_vectfox_summarizer'];
+const REPLY_STEP_TAGS = ['3_vectfox_eventbase', '3_vecttauri_corefacts', '3_vecttauri_storystate', '3_vectfox_summarizer'];
 const valueOf = (tag) => mocks.extensionPrompts[tag].value;
 const CHAT = [{ mes: 'Where did we leave the map?', is_user: true }];
 

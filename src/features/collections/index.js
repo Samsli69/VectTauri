@@ -62,5 +62,15 @@ export {
     setCollectionMeta,
 } from './collection-metadata.js';
 export { accountHandlesOf, isCollectionOfAccount } from './collection-ownership-core.js';
+export {
+    dedupeAgainstCoreFacts,
+    getPinnedHashes,
+    isEventPinned,
+    pickAutoPinHashes,
+    resolveCoreFactsMax,
+    selectCoreFacts,
+    setEventPinned,
+    setEventsPinned,
+} from './eventbase-pins.js';
 export { convertToPNG, downloadPNG, embedDataInPNG, extractDataFromPNG, readPNGFile } from './png-export.js';
 

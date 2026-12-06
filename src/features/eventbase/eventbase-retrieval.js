@@ -16,14 +16,16 @@
 
 import { getQueryVector, getBackendForCollection, getBackend } from '../vector-backend/index.js';
 import { searchPieces } from '../embedding/index.js';
-import { parseRegistryKey } from '../../shared/collection-ids.js';
+import { getCurrentChatId } from '../../sillytavern/chat.js';
+import { getChatUUID, parseRegistryKey } from '../../shared/collection-ids.js';
+import { dedupeAgainstCoreFacts } from '../collections/index.js';
 import { parseEmbedText } from './eventbase-schema.js';
 import { eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection } from './eventbase-search.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { isInvalidModelConfigError } from '../../shared/model-config-notifier.js';
 import { log } from '../../sillytavern/log.js';
 
-import { buildRetrievalTrace, isInspectorEnabled, recordRetrievalTrace } from '../../../core/retrieval-trace.js';
+import { buildRetrievalTrace, isInspectorEnabled, recordRetrievalTrace } from '../../shared/retrieval-trace.js';
 
 // ---------------------------------------------------------------------------
 // Default re-rank weights (tuned for long-form SillyTavern RP)
@@ -309,29 +311,32 @@ function _maxSearchPiecesOf(value) {
 }
 
 /**
- * A search text's pieces cut to the ones that matter most when there are more than maxPieces. The text is cut in
- * order, so the first and last pieces are the beginning and the end of what the user wrote: an even split of the cap
- * keeps from each end, and the middle pieces are dropped. A cap of 1 keeps the first piece. Pieces keep their text
- * order, and a short text's single piece is unchanged.
+ * A search text's pieces cut to at most maxPieces, evenly distributed from start
+ * to end ([0 .. pieces.length - 1]) so middle context is sampled alongside the
+ * opening and closing pieces. A cap of 1 keeps the first piece.
  *
  * @param {string[]} pieces - In the text's order, from searchPieces
  * @param {number} maxPieces - From _maxSearchPiecesOf
- * @returns {{pieces: string[], droppedCount: number}} The pieces to search, and how many middle pieces were dropped
+ * @returns {{pieces: string[], droppedCount: number}} The pieces to search, and how many were dropped
  */
 function _capSearchPieces(pieces, maxPieces) {
     const cap = _maxSearchPiecesOf(maxPieces);
     if (pieces.length <= cap) return { pieces: [...pieces], droppedCount: 0 };
-    const fromStart = Math.ceil(cap / 2);
-    const fromEnd = cap - fromStart;
+    if (cap === 1) return { pieces: [pieces[0]], droppedCount: pieces.length - 1 };
+    const lastIdx = pieces.length - 1;
+    const sampled = [];
+    for (let i = 0; i < cap; i++) {
+        sampled.push(pieces[Math.round((i * lastIdx) / (cap - 1))]);
+    }
     return {
-        pieces: [...pieces.slice(0, fromStart), ...(fromEnd ? pieces.slice(pieces.length - fromEnd) : [])],
+        pieces: sampled,
         droppedCount: pieces.length - cap,
     };
 }
 
 /**
- * A search text's pieces, cut to eventbase_max_search_pieces (the first and last pieces when it is over the cap). Says
- * in the log how many middle pieces the cap dropped.
+ * A search text's pieces, cut to eventbase_max_search_pieces (evenly spaced from
+ * start to end when over the cap). Says in the log how many pieces were dropped.
  *
  * @param {string} text
  * @param {object} settings - VectFox settings
@@ -342,7 +347,7 @@ function _searchPiecesWithinCap(text, settings) {
     const cap = _maxSearchPiecesOf(settings?.eventbase_max_search_pieces);
     const { pieces: kept, droppedCount } = _capSearchPieces(pieces, cap);
     if (droppedCount > 0) {
-        log.lifecycle(`[EventBase] A search text of ${pieces.length} pieces was cut to the cap of ${cap}: kept the first and last ${kept.length}, dropped ${droppedCount} middle piece(s)`);
+        log.lifecycle(`[EventBase] A search text of ${pieces.length} pieces was cut to the cap of ${cap}: kept ${kept.length} evenly spaced pieces, dropped ${droppedCount} piece(s)`);
     }
     return kept;
 }
@@ -780,8 +785,9 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
             // RRF×scale + importance + persist + recency_decay). Just add the
             // client-side anchor boost on top — same additive shape as the JS
             // path's final line.
-            const finalScore = (typeof meta.score === 'number' ? meta.score : 0) + anchorBoost;
-            return { ...meta, _finalScore: finalScore };
+            const formulaScore = typeof meta.score === 'number' ? meta.score : 0;
+            const finalScore = formulaScore + anchorBoost;
+            return { ...meta, _finalScore: finalScore, _anchorBoost: anchorBoost, _formulaScore: formulaScore };
         }
 
         // JS scoring (Standard backend, archive events, the plain path). The cosine
@@ -798,7 +804,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
             weights.recency * recencyBonus +
             anchorBoost;
 
-        return { ...meta, _finalScore: finalScore };
+        return { ...meta, _finalScore: finalScore, _anchorBoost: anchorBoost, _recency: recencyBonus };
     });
 
     scored.sort((a, b) => b._finalScore - a._finalScore);
@@ -822,13 +828,25 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
         log.verbose(`[EventBase] Dedup depth (${settings.deduplication_depth}) removed ${dedupedEvents.length - contextDedupedEvents.length} event(s) already visible in context`);
     }
 
-    // 7. Trim to requested top-K
+    // 7. Deduplicate against pinned Core Facts when enabled, then trim to top-K.
+    let dedupedAgainstCore = contextDedupedEvents;
+    if (settings?.eventbase_core_facts_max > 0 && liveCollectionIds?.length) {
+        const { fetchCoreFacts } = await import('../vecttauri/index.js');
+        const coreCollections = liveCollectionIds.map(registryKey => ({
+            registryKey,
+            collectionId: parseRegistryKey(registryKey).collectionId || registryKey,
+        }));
+        const { events: coreFacts } = await fetchCoreFacts(coreCollections, settings);
+        if (coreFacts.length > 0) {
+            dedupedAgainstCore = dedupeAgainstCoreFacts(contextDedupedEvents, coreFacts);
+        }
+    }
     const finalTopK = settings.eventbase_retrieval_top_k || 8;
-    const finalEvents = contextDedupedEvents.slice(0, finalTopK);
-
+    const finalEvents = dedupedAgainstCore.slice(0, finalTopK);
 
     if (isInspectorEnabled(settings)) {
-        recordRetrievalTrace(globalThis.SillyTavern?.getContext?.()?.chatMetadata?.integrity ?? '', buildRetrievalTrace({
+        const traceChatKey = getChatUUID() || getCurrentChatId() || '';
+        recordRetrievalTrace(traceChatKey, buildRetrievalTrace({
             queryText: keywordQuery || searchText,
             backend: settings.vector_backend,
             rejected: rawCandidates.filter(event => !importanceFiltered.includes(event)),
@@ -836,12 +854,18 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
             deduped: dedupedEvents,
             contextDeduped: contextDedupedEvents,
             final: finalEvents,
-            components: new Map(scored.map(event => [event, {
-                cosine: event.vectorScore ?? event.score ?? null,
-                importance: event.importance ?? null,
-                persist: event.should_persist === true ? 1 : 0,
-                anchor: event._anchorBoost ?? null,
-            }])),
+            components: new Map(scored.map(event => [event, event._rerankApplied
+                ? {
+                    formula: event._formulaScore ?? event.score ?? null,
+                    anchor: event._anchorBoost ?? null,
+                }
+                : {
+                    cosine: event.vectorScore ?? event.score ?? null,
+                    importance: event.importance ?? null,
+                    persist: event.should_persist === true ? 1 : 0,
+                    recency: event._recency ?? null,
+                    anchor: event._anchorBoost ?? null,
+                }])),
         }));
     }
     if (log.enabled('trace')) {

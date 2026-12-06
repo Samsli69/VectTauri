@@ -4,8 +4,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { parseStoryTime, latestStoryTime, storyNowForBlock, relativeStoryTimeLabel } from '../core/story-time.js';
-import { formatEventsForInjectionDetailed } from '../core/eventbase-injection.js';
+import { parseStoryTime, latestStoryTime, storyNowForBlock, relativeStoryTimeLabel } from '../src/shared/story-time.js';
+import { formatEventsForInjectionDetailed } from '../src/shared/eventbase-injection-core.js';
 
 const NOW = Date.parse('2026-03-31T12:00:00.000Z');
 const label = (iso, now = NOW) => relativeStoryTimeLabel(iso, now);

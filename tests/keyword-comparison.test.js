@@ -20,7 +20,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
-// keyword-boost/bm25-scorer → core/log.js → ../../../../extensions.js
+// keyword-boost/bm25-scorer → src/sillytavern/log.js → ../../../../extensions.js
 // (a SillyTavern host path that doesn't resolve under vitest). Mock it.
 vi.mock('../../../../extensions.js', () => ({
     extension_settings: { vecttauri: {} },
@@ -40,8 +40,8 @@ vi.mock('../../../../../script.js', () => ({
 import {
     extractBM25Keywords,
     extractTextKeywords,
-} from '../core/keyword-boost.js';
-import { porterStemmer, extractCJKTokens } from '../core/bm25-scorer.js';
+} from '../src/features/keyword-search/keyword-boost.js';
+import { porterStemmer, extractCJKTokens } from '../src/features/keyword-search/bm25-scorer.js';
 
 // ============================================================================
 // TEST STORY — Bilingual Chinese/English roleplay narrative

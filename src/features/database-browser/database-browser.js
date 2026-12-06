@@ -1022,15 +1022,14 @@ function canCompactCollection(collection) {
 
 /**
  * How far one page of a collection's events is linked, as readCollectionLinkCoverage measures a whole collection: how
- * many of the page's events are decided, and how many of those link to another event on the page.
+ * many of the page's events are decided, and how many of those carry at least one link (within or across pages).
  * @param {object[]} events
  * @returns {{totalCount: number, decidedCount: number, linkedCount: number, isMostlyDecided: boolean, hasUsableLinks: boolean}}
  */
 function measurePageCoverage(events) {
   const isDecided = (event) => Array.isArray(event?.story_links);
   const decided = events.filter(isDecided);
-  const eventIds = new Set(events.filter((event) => event.event_id).map((event) => event.event_id));
-  const linkedCount = decided.filter((event) => event.story_links.some((link) => eventIds.has(link.event_id))).length;
+  const linkedCount = decided.filter((event) => Array.isArray(event.story_links) && event.story_links.some((link) => Boolean(link?.event_id))).length;
   return {
     totalCount: events.length,
     decidedCount: decided.length,

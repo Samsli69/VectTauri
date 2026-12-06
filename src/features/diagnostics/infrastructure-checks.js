@@ -317,12 +317,20 @@ export async function checkQdrantBackend(settings) {
 
     // First, try to initialize Qdrant with current settings
     try {
+        let apiKey = null;
+        if (isCloud) {
+            try {
+                const { resolveQdrantApiKey } = await import('../vector-backend/index.js');
+                apiKey = (await resolveQdrantApiKey?.()) || null;
+            } catch {
+                apiKey = null;
+            }
+        }
         const initConfig = {
             host: settings.qdrant_host || '127.0.0.1',
             port: settings.qdrant_port || 6333,
             url: isCloud ? settings.qdrant_url : null,
-            // Not sent from here: the built-in transport handles the key on its own path in the page.
-            apiKey: null,
+            apiKey,
         };
 
         const initResponse = await fetch('/api/plugins/similharity/backend/init/qdrant', {

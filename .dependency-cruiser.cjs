@@ -30,6 +30,14 @@ module.exports = {
             },
         },
         {
+            name: 'no-legacy-root-tree',
+            severity: 'error',
+            comment: 'The pre-rebase root folders core/, backends/, providers/ and utils/ are gone; their live copies '
+                + 'are under src/. A file there would be a second, untested copy of a module the extension runs.',
+            from: {},
+            to: { path: '^(core|backends|providers|utils)/' },
+        },
+        {
             name: 'host-layer-imports-only-itself',
             severity: 'error',
             comment: 'src/sillytavern/ wraps SillyTavern for the rest of VectFox: it imports SillyTavern and its own '

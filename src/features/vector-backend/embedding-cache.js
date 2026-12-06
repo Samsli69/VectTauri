@@ -16,7 +16,9 @@
  *
  * Two callers that ask for one text at the same moment share the one provider
  * call in flight (single-flight), and a batch asks once for the unique texts it
- * has no vector for. The cache is a small LRU: EMBEDDING_CACHE_MAX_ENTRIES
+ * has no vector for. Each caller's AbortSignal is isolated: cancelling caller A
+ * rejects only A and aborts the underlying request only when every active
+ * subscriber has cancelled. The cache is a small LRU: EMBEDDING_CACHE_MAX_ENTRIES
  * entries, the least recently used evicted first.
  * ============================================================================
  */
@@ -29,10 +31,10 @@ export const EMBEDDING_CACHE_MAX_ENTRIES = 256;
 /** Key -> vector, in least-recently-used order: the first key is the next to evict. */
 const vectors = new Map();
 
-/** `${provider}\0${model}` -> the model's vector dimension, which its keys carry. */
+/** `${provider}\0${model}\0${endpoint}` -> the model's vector dimension, which its keys carry. */
 const dimensions = new Map();
 
-/** Provider, model and text digest -> the promise of the one request in flight for it. */
+/** Provider, model, endpoint and text digest -> in-flight single-flight entry. */
 const inFlight = new Map();
 
 const TEXT_ENCODER = new TextEncoder();
@@ -40,6 +42,10 @@ const TEXT_ENCODER = new TextEncoder();
 const modelKey = (provider, model, endpoint) => `${provider}\u0000${model}\u0000${endpoint}`;
 
 const flightKey = (provider, model, endpoint, textHash) => `${provider}\u0000${model}\u0000${endpoint}\u0000${textHash}`;
+
+function createAbortError(message = 'Embedding request aborted') {
+    return Object.assign(new Error(message), { name: 'AbortError' });
+}
 
 /**
  * The cache key of one text under one provider and model. Exported for tests and callers that reason about identity;
@@ -49,6 +55,7 @@ const flightKey = (provider, model, endpoint, textHash) => `${provider}\u0000${m
  * @param {string} model
  * @param {number} dimension
  * @param {string} textHash
+ * @param {string} [endpoint='']
  * @returns {string}
  */
 export function embeddingCacheKey(provider, model, dimension, textHash, endpoint = '') {
@@ -112,15 +119,44 @@ export function clearEmbeddingCache() {
     log.verbose(`[EmbeddingCache] cleared ${before.size} vector(s) and ${before.inFlight} in-flight request(s)`);
 }
 
-/** One cache-miss slot of a call: the text to embed, and the promise its callers wait on. */
-function deferred() {
-    let resolve;
-    let reject;
+function subscribeToFlight(flightEntry, subscriberList, signal) {
+    let resolveSub;
+    let rejectSub;
     const promise = new Promise((res, rej) => {
-        resolve = res;
-        reject = rej;
+        resolveSub = res;
+        rejectSub = rej;
     });
-    return { promise, resolve, reject };
+    const subscriber = {
+        resolve: resolveSub,
+        reject: rejectSub,
+        settled: false,
+    };
+    flightEntry.subscribers.add(subscriber);
+    subscriberList.push({ flightEntry, subscriber });
+    if (signal?.aborted) {
+        flightEntry.subscribers.delete(subscriber);
+        subscriber.settled = true;
+        rejectSub(createAbortError());
+    }
+    return promise;
+}
+
+function settleFlight(flightEntry, kind, value) {
+    if (flightEntry.settled) return;
+    flightEntry.settled = true;
+    for (const sub of flightEntry.subscribers) {
+        if (sub.settled) continue;
+        sub.settled = true;
+        if (kind === 'ok') sub.resolve(value);
+        else sub.reject(value);
+    }
+    flightEntry.subscribers.clear();
+}
+
+function isBatchItemError(error) {
+    if (!error) return false;
+    if (error.status === 400) return true;
+    return /\b400\b|too long|token|context|length|input/i.test(String(error.message || ''));
 }
 
 /**
@@ -131,19 +167,28 @@ function deferred() {
  * `embedMissing` in one call, in the order the texts first appear, and its vectors are cached.
  *
  * @param {string[]} texts - Texts to embed, duplicates included
- * @param {{provider: string, model: string}} identity - What decides the vectors
- * @param {(missingTexts: string[]) => Promise<Array<number[]|null>>} embedMissing - Embeds the texts it is given, in
- *   their order; a null vector (a backend that embeds server-side) is returned but never cached
+ * @param {{provider: string, model: string, endpoint?: string}} identity - What decides the vectors
+ * @param {(missingTexts: string[], signal?: AbortSignal) => Promise<Array<number[]|null>>} embedMissing - Embeds the
+ *   texts it is given, in their order; a null vector (a backend that embeds server-side) is returned but never cached
+ * @param {{signal?: AbortSignal|null}} [options]
  * @returns {Promise<Array<number[]|null>>} One vector for each input text, in its order
  */
-export async function embeddingsFromCacheOr(texts, { provider, model, endpoint = '' }, embedMissing) {
+export async function embeddingsFromCacheOr(texts, { provider, model, endpoint = '' }, embedMissing, { signal = null } = {}) {
+    if (signal?.aborted) throw createAbortError();
+
     const hashes = await Promise.all(texts.map(hashEmbeddingText));
+    if (signal?.aborted) throw createAbortError();
+
     // No digest, no exact key: embed everything now rather than key by something that could collide.
-    if (hashes.some(hash => !hash)) return embedMissing(texts);
+    if (hashes.some(hash => !hash)) return embedMissing(texts, signal || undefined);
 
     const knownDimension = dimensions.get(modelKey(provider, model, endpoint));
     const missing = new Map(); // textHash -> text
-    const flights = new Map(); // textHash -> deferred
+    const flights = new Map(); // textHash -> flightEntry
+    const batchController = new AbortController();
+    const mySubscriptions = [];
+    const ownSubscribersPerFlight = new Map(); // flightEntry -> count created by this call
+
     const waiting = texts.map((text, index) => {
         const textHash = hashes[index];
         if (knownDimension !== undefined) {
@@ -151,51 +196,145 @@ export async function embeddingsFromCacheOr(texts, { provider, model, endpoint =
             if (hit !== undefined) return Promise.resolve(hit);
         }
 
-        const shared = inFlight.get(flightKey(provider, model, endpoint, textHash));
-        if (shared) return shared;
-
-        let flight = flights.get(textHash);
-        if (!flight) {
-            flight = deferred();
-            flights.set(textHash, flight);
+        const key = flightKey(provider, model, endpoint, textHash);
+        let flightEntry = inFlight.get(key);
+        if (!flightEntry) {
+            flightEntry = {
+                controller: batchController,
+                subscribers: new Set(),
+                settled: false,
+            };
+            flights.set(textHash, flightEntry);
             missing.set(textHash, text);
-            inFlight.set(flightKey(provider, model, endpoint, textHash), flight.promise);
+            inFlight.set(key, flightEntry);
         }
-        return flight.promise;
+
+        ownSubscribersPerFlight.set(flightEntry, (ownSubscribersPerFlight.get(flightEntry) || 0) + 1);
+        return subscribeToFlight(flightEntry, mySubscriptions, signal);
     });
+
+    let onAbort = null;
+    if (signal && mySubscriptions.length > 0) {
+        onAbort = () => {
+            const abortErr = createAbortError();
+            const controllersToCheck = new Set();
+            for (const { flightEntry, subscriber } of mySubscriptions) {
+                if (subscriber.settled) continue;
+                subscriber.settled = true;
+                flightEntry.subscribers.delete(subscriber);
+                subscriber.reject(abortErr);
+                controllersToCheck.add(flightEntry.controller);
+            }
+            for (const controller of controllersToCheck) {
+                // Cancel the underlying network request only if NO active subscriber remains on any flight sharing it.
+                const hasActiveSubscriber = [...inFlight.values()].some(
+                    entry => entry.controller === controller && entry.subscribers.size > 0,
+                ) || [...flights.values()].some(
+                    entry => entry.controller === controller && entry.subscribers.size > 0,
+                );
+                if (!hasActiveSubscriber && !controller.signal.aborted) {
+                    controller.abort();
+                }
+            }
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+    }
 
     if (flights.size > 0) {
         const missingTexts = [...missing.values()];
-        try {
-            const vectors = await embedMissing(missingTexts);
-            if (!Array.isArray(vectors) || vectors.length !== missingTexts.length) {
-                throw new Error(`the embedding backend returned ${Array.isArray(vectors) ? vectors.length : 'no'} vector(s) for ${missingTexts.length} text(s)`);
+        const flightEntries = [...flights.entries()];
+        (async () => {
+            try {
+                const vectors = await embedMissing(missingTexts, batchController.signal);
+                if (!Array.isArray(vectors) || vectors.length !== missingTexts.length) {
+                    throw new Error(`the embedding backend returned ${Array.isArray(vectors) ? vectors.length : 'no'} vector(s) for ${missingTexts.length} text(s)`);
+                }
+                let index = 0;
+                for (const [textHash, flightEntry] of flightEntries) {
+                    const vector = vectors[index++];
+                    if (vector instanceof Error) {
+                        settleFlight(flightEntry, 'err', vector);
+                        continue;
+                    }
+                    if (Array.isArray(vector) && vector.length > 0) {
+                        keep(provider, model, endpoint, textHash, vector);
+                    }
+                    settleFlight(flightEntry, 'ok', vector);
+                }
+            } catch (error) {
+                const hasExternalSubscriber = flightEntries.some(
+                    ([, entry]) => entry.subscribers.size > (ownSubscribersPerFlight.get(entry) || 0),
+                );
+                const canIsolate = missingTexts.length > 1
+                    && !batchController.signal.aborted
+                    && error?.name !== 'AbortError'
+                    && error?.code !== 'invalid_model_config'
+                    && (hasExternalSubscriber || isBatchItemError(error));
+
+                if (canIsolate) {
+                    await Promise.all(flightEntries.map(async ([textHash, flightEntry], idx) => {
+                        if (flightEntry.subscribers.size === 0) {
+                            settleFlight(flightEntry, 'err', error);
+                            return;
+                        }
+                        try {
+                            const single = await embedMissing([missingTexts[idx]], batchController.signal);
+                            if (!Array.isArray(single) || single.length !== 1) {
+                                throw new Error(`the embedding backend returned ${Array.isArray(single) ? single.length : 'no'} vector(s) for 1 text(s)`);
+                            }
+                            const vector = single[0];
+                            if (vector instanceof Error) {
+                                settleFlight(flightEntry, 'err', vector);
+                                return;
+                            }
+                            if (Array.isArray(vector) && vector.length > 0) {
+                                keep(provider, model, endpoint, textHash, vector);
+                            }
+                            settleFlight(flightEntry, 'ok', vector);
+                        } catch (itemError) {
+                            settleFlight(flightEntry, 'err', itemError);
+                        }
+                    }));
+                } else {
+                    for (const [, flightEntry] of flightEntries) {
+                        settleFlight(flightEntry, 'err', error);
+                    }
+                }
+            } finally {
+                for (const [textHash, flightEntry] of flightEntries) {
+                    const key = flightKey(provider, model, endpoint, textHash);
+                    if (inFlight.get(key) === flightEntry) {
+                        inFlight.delete(key);
+                    }
+                }
             }
-            let index = 0;
-            for (const [textHash, flight] of flights) {
-                const vector = vectors[index++];
-                if (Array.isArray(vector) && vector.length > 0) keep(provider, model, endpoint, textHash, vector);
-                flight.resolve(vector);
-            }
-        } catch (error) {
-            for (const flight of flights.values()) flight.reject(error);
-        } finally {
-            for (const textHash of flights.keys()) inFlight.delete(flightKey(provider, model, endpoint, textHash));
-        }
+        })();
     }
 
-    return Promise.all(waiting);
+    try {
+        return await Promise.all(waiting);
+    } finally {
+        if (signal && onAbort) {
+            signal.removeEventListener('abort', onAbort);
+        }
+    }
 }
 
 /**
  * One text's embedding, served from the cache or from `embed`, with concurrent calls for it sharing one request.
  *
  * @param {string} text
- * @param {{provider: string, model: string}} identity - What decides the vector
- * @param {() => Promise<number[]|null>} embed
+ * @param {{provider: string, model: string, endpoint?: string}} identity - What decides the vector
+ * @param {(signal?: AbortSignal) => Promise<number[]|null>} embed
+ * @param {{signal?: AbortSignal|null}} [options]
  * @returns {Promise<number[]|null>}
  */
-export async function embeddingFromCacheOr(text, identity, embed) {
-    const [vector] = await embeddingsFromCacheOr([String(text ?? '')], identity, async () => [await embed()]);
+export async function embeddingFromCacheOr(text, identity, embed, options = {}) {
+    const [vector] = await embeddingsFromCacheOr(
+        [String(text ?? '')],
+        identity,
+        async (_missing, batchSignal) => [await embed(batchSignal)],
+        options,
+    );
     return vector;
 }

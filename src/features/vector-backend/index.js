@@ -44,4 +44,11 @@ export {
     setPurgedCollectionListener,
     updateChunkMetadata,
 } from './vector-api.js';
-export { KEY_SLOTS, canKeepBuiltinKeys, forgetBuiltinKey, hasBuiltinKey, rememberBuiltinKey } from './builtin-credentials.js';
+export {
+    KEY_SLOTS,
+    canKeepBuiltinKeys,
+    forgetBuiltinKey,
+    hasBuiltinKey,
+    rememberBuiltinKey,
+    resolveQdrantApiKey,
+} from './builtin-credentials.js';

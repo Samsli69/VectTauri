@@ -47,15 +47,20 @@ export const UNBOUNDED_RUN = Object.freeze({ isCurrent: () => true });
  */
 function raceWithTimeout(startRetrieval, ms, message = 'Operation timed out') {
     let hasBoundPassed = false;
-    const boundedRun = Object.freeze({ isCurrent: () => !hasBoundPassed });
+    const controller = new AbortController();
+    const boundedRun = Object.freeze({
+        isCurrent: () => !hasBoundPassed && !controller.signal.aborted,
+        signal: controller.signal,
+    });
     let timer;
     const bound = new Promise((_, reject) => {
         timer = setTimeout(() => {
             hasBoundPassed = true;
+            controller.abort();
             reject(new Error(message));
         }, ms);
     });
-    const retrieval = (async () => startRetrieval(boundedRun))();
+    const retrieval = (async () => startRetrieval(boundedRun, controller.signal))();
     return Promise.race([retrieval, bound]).finally(() => clearTimeout(timer));
 }
 

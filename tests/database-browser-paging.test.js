@@ -212,15 +212,15 @@ describe('paging a collection\'s events', () => {
         await vi.waitFor(() => expect(host.calls).toHaveLength(2));
 
         expect(host.calls[1]).toEqual({ collectionId: MIRA.id, offset: LIST_PAGE_SIZE, limit: LIST_PAGE_SIZE });
-        // Page two is the events at 50 to 99 of the old whole read: 50 decided, all but the first linking on the page.
-        await vi.waitFor(() => expect(linksRow(MIRA.registryKey).textContent).toContain('50 of 50 events decided, 49 with links'));
+        // Page two is the events at 50 to 99 of the old whole read: 50 decided, including the first event whose link points off the page.
+        await vi.waitFor(() => expect(linksRow(MIRA.registryKey).textContent).toContain('50 of 50 events decided, 50 with links'));
         expect(linksRow(MIRA.registryKey).textContent).not.toContain('Reading…');
     });
 
     it('reads the page before again on Previous, without reading the whole collection', async () => {
         await openBrowser();
         document.querySelector(`[data-story-links-page="1"][data-collection-key="${MIRA.registryKey}"]`).click();
-        await vi.waitFor(() => expect(linksRow(MIRA.registryKey).textContent).toContain('49 with links'));
+        await vi.waitFor(() => expect(linksRow(MIRA.registryKey).textContent).toContain('50 with links'));
         expect(host.calls).toHaveLength(2);
 
         document.querySelector(`[data-story-links-page="0"][data-collection-key="${MIRA.registryKey}"]`).click();

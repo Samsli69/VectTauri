@@ -11,6 +11,7 @@ import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-t
 import { assertSendableHeaders, formatError, serverFailureText } from './builtin-safety.js';
 import { createCollectionWriteOrder, itemsStillToWrite, TENANT_FIELDS } from './builtin-write-order.js';
 import { canEmbedInWebView, embedSingleInWebView, embedTextsInWebView } from './builtin-embedding.js';
+import { KEY_SLOTS, canKeepBuiltinKeys, hasBuiltinKey, resolveQdrantApiKey } from './builtin-credentials.js';
 
 const PLUGIN_PREFIX = '/api/plugins/similharity';
 const MULTITENANCY_COLLECTION = 'vecttauri_main';
@@ -112,6 +113,61 @@ function supportsChangeNumbers() {
         || (major === minMajor && minor === minMinor && patch >= minPatch);
 }
 
+function supportsRrfK() {
+    if (!serverVersion) return false;
+    const [major, minor, patch] = parseVersion(serverVersion);
+    const [minMajor, minMinor, minPatch] = [1, 16, 0];
+    return major > minMajor
+        || (major === minMajor && minor > minMinor)
+        || (major === minMajor && minor === minMinor && patch >= minPatch);
+}
+
+function buildRrfQuery(hybridOptions = {}) {
+    const rrfK = Number(hybridOptions?.rrfK);
+    if (supportsRrfK() && Number.isFinite(rrfK) && rrfK > 0) {
+        return { rrf: { k: rrfK } };
+    }
+    return { fusion: 'rrf' };
+}
+
+function resolveWithPayload(value) {
+    if (value === false) return false;
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === 'object' && ('include' in value || 'exclude' in value)) {
+        return value;
+    }
+    return true;
+}
+
+function isExternalUrl(url) {
+    if (!/^https?:\/\//i.test(url)) return false;
+    const origin = globalThis.window?.location?.origin;
+    if (origin && url.startsWith(origin)) return false;
+    return true;
+}
+
+function getTauriHttpFetch() {
+    const tauriFetch = globalThis.window?.__TAURI__?.http?.fetch;
+    if (typeof tauriFetch === 'function') return tauriFetch;
+    const ttFetch = globalThis.window?.__TAURITAVERN__?.http?.fetch;
+    if (typeof ttFetch === 'function') return ttFetch;
+    return null;
+}
+
+async function fetchQdrant(url, init) {
+    try {
+        return await fetch(url, init);
+    } catch (error) {
+        if ((error instanceof TypeError || error?.name === 'TypeError') && isExternalUrl(url)) {
+            const nativeFetch = getTauriHttpFetch();
+            if (nativeFetch) {
+                return await nativeFetch(url, init);
+            }
+        }
+        throw error;
+    }
+}
+
 function changeNumbersEnabled(collectionId) {
     const resolved = parseCollectionName(collectionId);
     return !!baseUrl && supportsChangeNumbers()
@@ -163,7 +219,7 @@ async function request(method, endpoint, body = undefined, { signal = null, retr
         const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
         const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
         try {
-            const response = await fetch(`${baseUrl}${endpoint}`, {
+            const response = await fetchQdrant(`${baseUrl}${endpoint}`, {
                 method,
                 headers,
                 body: body === undefined ? undefined : JSON.stringify(body),
@@ -267,10 +323,7 @@ async function diffPayloadIndexes(collectionId, configs, { wait = false, ...opti
     const resolved = parseCollectionName(collectionId);
     let payloadSchema = null;
     try {
-        const info = await request('GET', collectionPath(resolved), undefined, {
-            ...options,
-            extraHeaders: { 'accept-encoding': 'identity' },
-        });
+        const info = await request('GET', collectionPath(resolved), undefined, options);
         payloadSchema = info?.result?.payload_schema || {};
     } catch (error) {
         if (isMissingCollectionError(error)) return false;
@@ -327,7 +380,10 @@ async function initialize(config = {}) {
         throw new QdrantRequestError('A valid Qdrant host and port are required', 400);
     }
 
-    const resolvedKey = config.apiKey || null;
+    let resolvedKey = config.apiKey || null;
+    if (cloudUrl && !resolvedKey && canKeepBuiltinKeys()) {
+        resolvedKey = (await resolveQdrantApiKey()) || null;
+    }
     if (cloudUrl && !resolvedKey) {
         throw new QdrantRequestError(
             'Qdrant Cloud needs its API key. Paste the key in the Qdrant key box on the Core page, then try again.',
@@ -507,6 +563,14 @@ function buildFilter(body = {}, collectionId = '', extraMust = [], { allowTenant
     if (simple.minImportance !== undefined) add('importance', { range: { gte: simple.minImportance } });
     if (simple.importance_gte !== undefined) add('importance', { range: { gte: simple.importance_gte } });
     if (simple.timestampAfter !== undefined) add('timestamp', { range: { gte: simple.timestampAfter } });
+    if (Array.isArray(body.hashes) && body.hashes.length > 0) {
+        const hasIdValues = body.hashes
+            .filter(h => h !== undefined && h !== null && h !== '')
+            .map(h => (typeof h === 'string' && /^\d+$/.test(h) ? Number(h) : h));
+        if (hasIdValues.length > 0) {
+            must.push({ has_id: hasIdValues });
+        }
+    }
 
     const anyMap = {
         characters_any: 'characters', locations_any: 'locations', factions_any: 'factions',
@@ -694,8 +758,12 @@ async function countPointsWithFilter(resolved, filter, options = {}) {
  */
 async function listItemsPage(collectionId, body = {}, options = {}) {
     const resolved = assertNotInternalCollection(collectionId);
+    if (Array.isArray(body.hashes) && body.hashes.length === 0) {
+        return { items: [], total: 0, hasMore: false };
+    }
     const items = [];
     const includeVectors = !!body.includeVectors;
+    const withPayload = resolveWithPayload(body.withPayload);
     const filter = buildFilter(body, resolved);
     const skip = Math.max(0, Number(body.offset) || 0);
     const requestedLimit = Number(body.limit);
@@ -712,7 +780,7 @@ async function listItemsPage(collectionId, body = {}, options = {}) {
             const scrollBody = {
                 // Ask for exactly what the page still needs: no payload for points beyond it.
                 limit: Math.max(1, Math.min(pageSize, remainingSkip + remainingWanted)),
-                with_payload: true,
+                with_payload: withPayload,
                 with_vector: includeVectors,
                 filter,
                 ...(offset !== null ? { offset } : {}),
@@ -771,7 +839,7 @@ async function queryCollection(collectionId, body, options = {}) {
         const response = await request('POST', collectionPath(resolved, '/points/search'), {
             vector,
             limit: Number(body.topK) || 10,
-            with_payload: true,
+            with_payload: resolveWithPayload(body.withPayload),
             filter: buildFilter(body, resolved),
         }, options);
         const threshold = Number(body.threshold) || 0;
@@ -944,9 +1012,9 @@ async function hybridQuery(collectionId, body, options = {}) {
     const started = performance.now();
     const response = await request('POST', collectionPath(resolved, '/points/query'), {
         prefetch: [dense, sparse],
-        query: { fusion: 'rrf' },
+        query: buildRrfQuery(hybridOptions),
         limit: Number(body.topK) || 10,
-        with_payload: true,
+        with_payload: resolveWithPayload(body.withPayload),
     }, options);
     const results = mapHybridPoints(response?.result?.points);
     return { results, embedMs, queryMs: performance.now() - started };
@@ -986,7 +1054,7 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     const queryBody = {
         prefetch: [{
             prefetch: [dense, sparse],
-            query: { fusion: 'rrf' },
+            query: buildRrfQuery(hybridOptions),
             limit: Math.max(topK, prefetchLimit / 2),
         }],
         query: {
@@ -1005,7 +1073,7 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
             ...(tenantFilter.should ? { should: tenantFilter.should } : {}),
         },
         limit: topK,
-        with_payload: true,
+        with_payload: resolveWithPayload(body.withPayload),
     };
 
     const started = performance.now();
@@ -1099,10 +1167,7 @@ async function uuidFrom(input) {
 async function ensureVectorlessWithIndexes(collectionId, indexConfigs, options = {}) {
     let payloadSchema = null;
     try {
-        const info = await request('GET', collectionPath(collectionId), undefined, {
-            ...options,
-            extraHeaders: { 'accept-encoding': 'identity' },
-        });
+        const info = await request('GET', collectionPath(collectionId), undefined, options);
         payloadSchema = info?.result?.payload_schema ?? {};
     } catch (error) {
         if (!isMissingCollectionError(error)) throw error;
@@ -1685,7 +1750,9 @@ async function loreUserFrom(body) {
 async function keyStatus() {
     const { secret_state } = await import('../../../../../../secrets.js');
     const state = secret_state?.api_key_qdrant;
-    const isSet = Array.isArray(state) ? state.length > 0 : Boolean(state);
+    const hostSet = Array.isArray(state) ? state.length > 0 : Boolean(state);
+    const builtinSet = canKeepBuiltinKeys() && await hasBuiltinKey(KEY_SLOTS.qdrant);
+    const isSet = hostSet || builtinSet;
     return success({ set: isSet, masked: isSet ? KEY_SAVED_MARK : '' });
 }
 

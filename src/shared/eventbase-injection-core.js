@@ -1,8 +1,9 @@
 /**
  * ============================================================================
- * EVENTBASE INJECTION
+ * EVENTBASE INJECTION CORE
  * ============================================================================
- * Formats retrieved EventRecord objects into a prompt block for injection.
+ * Formats retrieved EventRecord objects, StoryArc lines, and Core Facts blocks
+ * into prompt strings for injection.
  * No hard character budget is enforced — Top-K and retrieval filters control
  * payload size.
  * ============================================================================
@@ -16,7 +17,7 @@ import { storyNowForBlock, relativeStoryTimeLabel } from './story-time.js';
 
 /**
  * Per-event relative-time labels ("3 days earlier"), measured against the newest
- * parseable DateTime in the block (needs 2+ dated events). Returns all-empty labels (output unchanged)
+ * parseable DateTime in the block (needs 2+ dated events). Returns all-empty labels
  * when the setting is off, when the block mixes conversation frames (archive /
  * cross-chat timelines are not comparable), or when no DateTime parses.
  * @param {object[]} events
@@ -52,8 +53,9 @@ function _summaryFromText(text) {
 
 /**
  * Strip internal scoring/ingestion fields that should not be injected.
- * Returns only the canonical EventRecord fields.
+ * Returns only the canonical EventRecord fields (schema 1.4, without dead factions).
  * @param {object} event
+ * @param {string} [timeAgo]
  * @returns {object}
  */
 function _cleanEventForInjection(event, timeAgo = '') {
@@ -76,7 +78,6 @@ function _cleanEventForInjection(event, timeAgo = '') {
         result: event.result || '',
         characters: event.characters || [],
         locations: event.locations || [],
-        factions: event.factions || [],
         items: event.items || [],
         concepts: event.concepts || [],
         keywords: event.keywords || [],
@@ -88,6 +89,7 @@ function _cleanEventForInjection(event, timeAgo = '') {
 /**
  * Format events as a JSON array string (canonical format).
  * @param {object[]} events
+ * @param {string[]} [labels]
  * @returns {string}
  */
 function _formatAsJson(events, labels = []) {
@@ -108,27 +110,48 @@ function _stringifyList(value) {
 }
 
 /**
- * Format events as compact dense text blocks.
+ * Format the shared leading lines of a dense-text or summary-only event block.
+ * @param {object} event
+ * @param {number} idx
+ * @param {string} [label]
+ * @param {boolean} includeEventTypeAndImportance
+ * @returns {string[]}
+ */
+function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportance) {
+    const lines = [
+        `# Event ${idx + 1}`,
+        `context_relevance_rank: ${event.context_relevance_rank || '-'}`,
+    ];
+    if (includeEventTypeAndImportance) {
+        lines.push(
+            `event_type: ${event.event_type || '-'}`,
+            `importance: ${event.importance ?? '-'}`,
+        );
+    }
+    lines.push(
+        `message_order: ${event.message_order ?? '-'}`,
+        `summary: ${event.summary || '-'}`,
+        `DateTime: ${event.DateTime || '-'}${label && event.DateTime ? ` (${label})` : ''}`,
+        `scene_time: ${event.scene_time || '-'}`,
+    );
+    return lines;
+}
+
+/**
+ * Format events as schema-1.4 dense text lines (one field per line).
  * @param {object[]} events
+ * @param {string[]} [labels]
  * @returns {string}
  */
 function _formatAsDenseText(events, labels = []) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
         return [
-            `# Event ${idx + 1}`,
-            `context_relevance_rank: ${event.context_relevance_rank || '-'}`,
-            `event_type: ${event.event_type || '-'}`,
-            `importance: ${event.importance ?? '-'}`,
-            `message_order: ${event.message_order ?? '-'}`,
-            `summary: ${event.summary || '-'}`,
-            `DateTime: ${event.DateTime || '-'}${labels?.[idx] && event.DateTime ? ` (${labels?.[idx]})` : ''}`,
-            `scene_time: ${event.scene_time || '-'}`,
+            ..._formatEventHeaderLines(event, idx, labels?.[idx], true),
             `cause: ${event.cause || '-'}`,
             `result: ${event.result || '-'}`,
             `characters: ${_stringifyList(event.characters)}`,
             `locations: ${_stringifyList(event.locations)}`,
-            `factions: ${_stringifyList(event.factions)}`,
             `items: ${_stringifyList(event.items)}`,
             `concepts: ${_stringifyList(event.concepts)}`,
             `keywords: ${_stringifyList(event.keywords)}`,
@@ -139,21 +162,58 @@ function _formatAsDenseText(events, labels = []) {
 }
 
 /**
+ * An event's position in the conversation, as its story line shows it.
+ * @param {object} event
+ * @returns {number|undefined}
+ */
+export function storyLinePosition(event) {
+    return event.source_window_start ?? event.source_window_end;
+}
+
+/**
+ * One event as a single line under a given label: cause, summary and result.
+ * @param {object} event
+ * @param {string} label - What follows the #
+ * @returns {string}
+ */
+export function formatLabelledStoryLine(event, label) {
+    const parts = [event.cause, _summaryFromText(event.text), event.result].filter(Boolean);
+    return `- #${label}: ${parts.join(' ')}`;
+}
+
+/**
+ * One event as a single line: its position in the conversation, then cause, summary and
+ * result, then when and where it happened, as far as the event records them.
+ * @param {object} event
+ * @returns {string}
+ */
+export function formatStoryLine(event) {
+    return `${formatLabelledStoryLine(event, storyLinePosition(event) ?? '?')}${_whenAndWhere(event)}`;
+}
+
+/**
+ * When and where an event happened, as its stored fields say: the story's DateTime and
+ * scene_time, then its locations. Empty when it records none of them.
+ * @param {object} event
+ * @returns {string}
+ */
+function _whenAndWhere(event) {
+    const when = [...new Set([event.DateTime, event.scene_time].filter(Boolean))].join(', ');
+    const where = (Array.isArray(event.locations) ? event.locations : []).filter(Boolean).join(', ');
+    const parts = [when && `when: ${when}`, where && `where: ${where}`].filter(Boolean);
+    return parts.length ? ` (${parts.join('; ')})` : '';
+}
+
+/**
  * Format events as summary + DateTime only — minimal prompt footprint.
  * @param {object[]} events
+ * @param {string[]} [labels]
  * @returns {string}
  */
 function _formatAsSummaryOnly(events, labels = []) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
-        return [
-            `# Event ${idx + 1}`,
-            `context_relevance_rank: ${event.context_relevance_rank || '-'}`,
-            `message_order: ${event.message_order ?? '-'}`,
-            `summary: ${event.summary || '-'}`,
-            `DateTime: ${event.DateTime || '-'}${labels?.[idx] && event.DateTime ? ` (${labels?.[idx]})` : ''}`,
-            `scene_time: ${event.scene_time || '-'}`,
-        ].join('\n');
+        return _formatEventHeaderLines(event, idx, labels?.[idx], false).join('\n');
     }).join('\n\n');
 }
 
@@ -163,8 +223,7 @@ function _formatAsSummaryOnly(events, labels = []) {
 
 /**
  * One-line instruction prepended to every injected block so the model knows the
- * events are in chronological order and which field encodes it. A silent
- * re-order only half-helps; naming the ordering makes it usable.
+ * events are in chronological order and which field encodes it.
  */
 const INJECTION_HEADER =
     'Past events, ordered oldest → newest by message_order (position in the conversation). '
@@ -180,25 +239,6 @@ const RELATIVE_TIME_NOTE =
 
 /**
  * Re-order retrieved events for presentation: chronological, oldest → newest.
- * Relevance (retrieval score) decides WHICH events are included upstream; this
- * only decides DISPLAY order — no events are added or dropped.
- *
- * Sort key is `source_window_end` (message_order): ingestion-stamped,
- * deterministic, monotonic within a conversation. NOT the LLM-extracted
- * `DateTime`, which is nullable and can mis-parse — a bad parse would teleport
- * an event across the timeline. DateTime/scene_time still print per event as
- * labels the model can read.
- *
- * Cross-frame safety: `source_window_end` is a message index within ONE
- * conversation, so it is meaningless across collections (archive chats,
- * cross-chat locks). Events are grouped by their source frame (`_sortFrame`,
- * stamped at query time) and only sorted within a frame. Frames are then ordered
- * by their most-recent `real_world_date` (wall-clock send time, comparable
- * across conversations) so the actively-played chat lands last and older
- * archives first. Frames with no real-world anchor sort first.
- *
- * Array#sort is stable, so ties (same window, or a frame with no anchor) retain
- * the incoming relevance order as a sensible tie-break.
  *
  * @param {object[]} events
  * @returns {object[]} new array, same members, presentation order
@@ -224,7 +264,6 @@ function _orderEventsForPresentation(events) {
     }
 
     // A frame's timeline position = the newest real-world send time it contains.
-    // No anchor anywhere in the frame → -Infinity → sorts first (unknown/oldest).
     const frameAnchor = (list) => {
         let max = -Infinity;
         for (const e of list) {
@@ -241,6 +280,48 @@ function _orderEventsForPresentation(events) {
 }
 
 // ---------------------------------------------------------------------------
+// StoryArc block
+// ---------------------------------------------------------------------------
+
+const STORY_LINE_NOTE = 'Each line starts with its position in the conversation: a smaller # happened earlier. Do not quote these numbers.';
+
+const STORY_ARC_HEADER_BY_SHAPE = {
+    scene: `Earlier events tied to this moment, oldest → newest. ${STORY_LINE_NOTE}`,
+    first_time: `The earliest recorded events about this, oldest → newest, with the events closest to what is being asked. ${STORY_LINE_NOTE}`,
+    last_time: `The latest recorded events about this, oldest → newest, with the events closest to what is being asked. ${STORY_LINE_NOTE}`,
+    chain: `The events of this thread, oldest → newest. ${STORY_LINE_NOTE}`,
+    why: `The events leading up to this, oldest → newest, each with its cause. ${STORY_LINE_NOTE}`,
+    bigger_plot: `Events connected to this matter, oldest → newest. ${STORY_LINE_NOTE}`,
+    current: `The latest events of this thread, newest → oldest. ${STORY_LINE_NOTE}`,
+};
+
+/**
+ * Format a StoryArc recipe's events as one short line each, under a header that
+ * says what the block is.
+ *
+ * @param {object[]} events - In time order
+ * @param {string} shape - The question shape the router chose
+ * @param {{name: string, keptName: string}[]} [entityNames] - Other names the player used
+ * @returns {{text: string, includedCount: number, requestedCount: number}}
+ */
+export function formatStoryArcForInjection(events, shape, entityNames = []) {
+    if (!events?.length) {
+        return { text: '', includedCount: 0, requestedCount: 0 };
+    }
+    const ordered = _orderEventsForPresentation(events);
+    const lines = (shape === 'current' ? ordered.reverse() : ordered).map(formatStoryLine);
+    return {
+        text: [
+            STORY_ARC_HEADER_BY_SHAPE[shape] ?? STORY_ARC_HEADER_BY_SHAPE.chain,
+            ...entityNames.map(({ name, keptName }) => `${name} is written ${keptName} here.`),
+            ...lines,
+        ].join('\n'),
+        includedCount: lines.length,
+        requestedCount: events.length,
+    };
+}
+
+// ---------------------------------------------------------------------------
 // Main formatter
 // ---------------------------------------------------------------------------
 
@@ -250,17 +331,14 @@ function _orderEventsForPresentation(events) {
  * Events are re-ordered chronologically for presentation before formatting.
  *
  * @param {object[]} events   - Re-ranked EventRecord objects (highest score first)
- * @param {object}   settings - VectTauri settings
- * @returns {string}          - Formatted string ready for injection (empty string if nothing fits)
+ * @param {object}   _settings - VectTauri settings
+ * @returns {{ text: string, includedCount: number, requestedCount: number }}
  */
 export function formatEventsForInjectionDetailed(events, _settings) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
 
-    // Events arrive in score-descending (relevance) order. Capture that as an
-    // explicit rank BEFORE the chronological re-sort scrambles position, so the
-    // model can still tell which recalled memory best matches the current moment.
     const total = events.length;
     const ranked = events.map((e, i) => ({ ...e, _contextRelevanceRank: i + 1, _contextRelevanceTotal: total }));
 
@@ -318,4 +396,3 @@ export function formatCoreFactsBlock(events, settings) {
 
     return { text: `${CORE_FACTS_HEADER}\n${body}`, includedCount: ordered.length };
 }
-
