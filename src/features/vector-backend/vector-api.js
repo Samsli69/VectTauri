@@ -762,7 +762,9 @@ async function embedWithOneRetry(embed, signal = null) {
 export async function getQueryVectors(searchTexts, settings, { signal = null } = {}) {
     const backend = await getBackendForCollection('qdrant', settings);
     const identity = embeddingIdentity(settings);
-    const embedTexts = texts => embedWithOneRetry(() => backend.embedQueries(texts, settings, { signal }), signal);
+    // The cache hands its own flight's signal, which it cancels only once no caller waits: a caller's own cancel must
+    // not stop a request another caller shares.
+    const embedTexts = (texts, requestSignal = signal) => embedWithOneRetry(() => backend.embedQueries(texts, settings, { signal: requestSignal }), requestSignal);
     return identity ? embeddingsFromCacheOr(searchTexts, identity, embedTexts, { signal }) : embedTexts(searchTexts);
 }
 

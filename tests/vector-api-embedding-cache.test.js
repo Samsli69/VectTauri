@@ -92,4 +92,31 @@ describe('getQueryVectors', () => {
         await getQueryVectors(['alpha'], SETTINGS);
         expect(backend.embedQueries).toHaveBeenCalledTimes(1);
     });
+
+    it("keeps a shared request going when one caller cancels, so the caller still waiting gets its vector", async () => {
+        let finish;
+        const sentSignals = [];
+        const backend = {
+            embedQueries: vi.fn((texts, settings, { signal }) => {
+                sentSignals.push(signal);
+                return new Promise((resolve, reject) => {
+                    finish = () => resolve(texts.map(text => [text.length]));
+                    signal?.addEventListener('abort', () => reject(signal.reason));
+                });
+            }),
+        };
+        getBackendForCollection.mockResolvedValue(backend);
+        const lore = new AbortController();
+        const search = new AbortController();
+
+        const loreVectors = getQueryVectors(['shared'], SETTINGS, { signal: lore.signal });
+        const searchVectors = getQueryVectors(['shared'], SETTINGS, { signal: search.signal });
+        await vi.waitFor(() => expect(backend.embedQueries).toHaveBeenCalledTimes(1));
+        lore.abort();
+
+        await expect(loreVectors).rejects.toMatchObject({ name: 'AbortError' });
+        expect(sentSignals[0].aborted).toBe(false);
+        finish();
+        await expect(searchVectors).resolves.toEqual([[6]]);
+    });
 });
