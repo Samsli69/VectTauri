@@ -18,7 +18,7 @@
  */
 
 import { getBackend, getQueryVector, listChunks } from '../vector-backend/index.js';
-import { dedupeEventsByIdentity, removeEventsVisibleInContext, searchFailureMessageOf, setupFailureMessageOf } from './eventbase-retrieval.js';
+import { dedupeEventsByIdentity, removeEventsVisibleInContext, searchFailureMessageOf, searchPiecesWithinCap, setupFailureMessageOf } from './eventbase-retrieval.js';
 import { eventSearchSettings, searchEventCollection, vectorDatabaseOf } from './eventbase-search.js';
 import { STORY_POOL_SIZE, STORY_ROUTE_RULE, cutBlockToSeats, hasRecipe, hasThreadPick, isBlockCutNeeded, selectStoryRecipeEvents, storyBlockLimits } from './story-arc-core.js';
 import { buildEntityNameWriter, entityNamesInMessage, entitySearchText, hasEntityMerges, withKeptEntityNames } from './story-arc-entity-core.js';
@@ -27,7 +27,7 @@ import { inTimelineOrder, measureStoryLinkCoverage } from './story-arc-links-cor
 import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS, StepTimeLimitError } from '../../shared/timed-run.js';
 import { resolveAgenticQueryTimeoutMs } from '../../shared/retrieval-budget.js';
 import { log } from '../../sillytavern/log.js';
-import { embeddingProviderLabel, searchPieces } from '../embedding/index.js';
+import { embeddingProviderLabel } from '../embedding/index.js';
 import {
     deleteInFlightStoryEvents,
     getCachedStoryEvents,
@@ -54,7 +54,7 @@ const RECIPE_SEARCH_NOT_EMBEDDED = Symbol('recipe search piece not embedded');
 
 /**
  * One collection's hybrid hits, closest first. A search text over the embedding provider's
- * piece size is searched in pieces (searchPieces): their hits are merged by place, each event
+ * piece size is searched in pieces, no more than Search pieces allows (searchPiecesWithinCap): their hits are merged by place, each event
  * kept once at its best place, and cut to poolSize, the size one search returns.
  *
  * @param {string} collectionId
@@ -66,7 +66,7 @@ const RECIPE_SEARCH_NOT_EMBEDDED = Symbol('recipe search piece not embedded');
  * @returns {Promise<object[]>}
  */
 async function _queryPool(collectionId, queryText, poolSize, settings, searchPiece) {
-    const pieceHits = await Promise.all(searchPieces(queryText, settings).map(async piece => {
+    const pieceHits = await Promise.all(searchPiecesWithinCap(queryText, settings).map(async piece => {
         const { hashes, metadata } = await searchPiece(piece);
         return (hashes || []).map((hash, i) => ({ ...(metadata?.[i] || {}), _hash: Number(hash), _sortFrame: collectionId }));
     }));

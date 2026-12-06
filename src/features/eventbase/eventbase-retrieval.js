@@ -344,12 +344,13 @@ function _capSearchPieces(pieces, maxPieces) {
 /**
  * A search text's pieces, cut to eventbase_max_search_pieces (evenly spaced from
  * start to end when over the cap). Says in the log how many pieces were dropped.
+ * EventBase's live and archive searches and StoryArc's pool searches all go through it.
  *
  * @param {string} text
  * @param {object} settings - VectFox settings
  * @returns {string[]} The pieces to search, in the text's order
  */
-function _searchPiecesWithinCap(text, settings) {
+export function searchPiecesWithinCap(text, settings) {
     const pieces = searchPieces(text, settings);
     const cap = _maxSearchPiecesOf(settings?.eventbase_max_search_pieces);
     const { pieces: kept, droppedCount } = _capSearchPieces(pieces, cap);
@@ -383,7 +384,7 @@ const ARCHIVE_EMBEDDING_FAILED = Symbol('archive search piece not embedded');
  */
 export async function searchArchiveEvents(archiveCollections, searchText, topK, settings, run) {
     if (archiveCollections.length === 0) return [];
-    const pieces = _searchPiecesWithinCap(searchText, settings);
+    const pieces = searchPiecesWithinCap(searchText, settings);
     const pieceVectors = await Promise.all(pieces.map(piece => run.step({
         kind: STEP_KINDS.embedding,
         label: 'embedding the search text for the archives',
@@ -718,7 +719,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
         .filter(q => q && String(q).trim())
         .filter((q, i, arr) => arr.indexOf(q) === i);
     const dualQuery = searchedTexts.length > 1;
-    const queryTexts = [...new Set(searchedTexts.flatMap(text => _searchPiecesWithinCap(String(text), ebSettings)))];
+    const queryTexts = [...new Set(searchedTexts.flatMap(text => searchPiecesWithinCap(String(text), ebSettings)))];
 
     // Per-(collection, queryText) live query. When useNativeRerank is on AND the
     // collection resolves to a Qdrant backend, dispatch to hybridQueryWithRerank

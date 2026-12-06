@@ -423,6 +423,16 @@ describe('a StoryArc search text over the embedding provider\'s piece size', () 
         expect(queryCollectionMock.mock.calls.map(call => call[1])).toEqual(['Where did Nora go', 'what did Tom find']);
         expect(found.closestHashes).toEqual([20, 30, 10]);
     });
+
+    it('searches no more pieces than Search pieces allows, evenly spaced from first to last, as EventBase does', async () => {
+        pieceState.split = text => text.split(' | ');
+        queryCollectionMock.mockResolvedValue({ hashes: [], metadata: [] });
+        const question = ['one', 'two', 'three', 'four', 'five'].join(' | ');
+
+        await findStoryWebEvents({ question, collectionKey: COLLECTION, storedEvents: [], merges: {}, settings: { ...baseParams.settings, eventbase_max_search_pieces: 3 } });
+
+        expect(queryCollectionMock.mock.calls.map(call => call[1])).toEqual(['one', 'three', 'five']);
+    });
 });
 
 describe('retrieveEventsForTurn with StoryArc mode', () => {
