@@ -284,15 +284,17 @@ function nativeBody(body) {
     return out;
 }
 
-async function nativeVector(endpoint, body) {
+async function nativeVector(endpoint, body, signal = null) {
     let response;
     try {
         response = await fetch(`/api/vector/${endpoint}`, {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify(body ?? {}),
+            signal,
         });
     } catch (error) {
+        if (signal?.aborted) throw error;
         throw new Error(`/api/vector/${endpoint} failed: ${formatError(error)}`);
     }
     const raw = await readResponseBody(response);
@@ -473,7 +475,7 @@ function cosine(a, b) {
  * Body: { backend, collectionId, topK, threshold, source, model, queryVector?, searchText? }
  * Returns { success, results: [{hash, score, text, metadata}], timings: {embedMs, queryMs} }.
  */
-async function handleQuery(body) {
+async function handleQuery(body, { signal = null } = {}) {
     const { topK = 10, threshold = 0, queryVector, searchText } = body ?? {};
     const collectionId = bareCollectionId(body?.collectionId);
     if (!collectionId) return fail(400, 'chunks/query: collectionId is required');
@@ -486,7 +488,7 @@ async function handleQuery(body) {
         let embedMs = null;
         if (!denseVector && searchText && CLIENT_SIDE_SOURCES.includes(body?.source)) {
             const tEmbed = performance.now();
-            denseVector = await embedSingleInWebView(searchText, body);
+            denseVector = await embedSingleInWebView(searchText, { ...body, signal });
             embedMs = performance.now() - tEmbed;
         }
 
@@ -537,7 +539,7 @@ async function handleQuery(body) {
                     searchText,
                     topK: overfetch,
                     threshold,
-                });
+                }, signal);
                 const nativeHashes = Array.isArray(native)
                     ? native
                     : (native?.hashes ?? native?.results ?? []);
@@ -811,7 +813,7 @@ async function handleEnsureIndexes() {
 /**
  * POST /get-embedding — embeds a single text for WebView-supported sources.
  */
-async function handleGetEmbedding(body) {
+async function handleGetEmbedding(body, { signal = null } = {}) {
     const { text, source } = body ?? {};
     if (!text) return fail(400, 'get-embedding: text is required');
     if (!source || !canEmbedInWebView(source)) {
@@ -820,7 +822,7 @@ async function handleGetEmbedding(body) {
             : 'get-embedding is not available without a WebView-supported source in builtin mode; pass queryVector instead');
     }
     try {
-        const embedding = await embedSingleInWebView(String(text), { ...body, skipCache: true });
+        const embedding = await embedSingleInWebView(String(text), { ...body, skipCache: true, signal });
         return ok({ success: true, embedding });
     } catch (e) {
         return fail(e?.status || 502, `get-embedding: ${e?.message || e}`);
@@ -847,7 +849,7 @@ async function handleChangesUnsupported(body) {
  * (custom, electronhub, llamacpp, koboldcpp, vllm, ollama), honoring body.apiUrl
  * and body.model.
  */
-async function handleBatchEmbeddings(body) {
+async function handleBatchEmbeddings(body, { signal = null } = {}) {
     const { texts, source } = body ?? {};
     if (!Array.isArray(texts) || texts.length === 0 || !source) {
         return fail(400, 'batch-embeddings: texts[] and source are required');
@@ -856,7 +858,7 @@ async function handleBatchEmbeddings(body) {
         return fail(501, `batch-embeddings: source "${source}" needs the plugin's host-side embedding bridge; pass pre-computed vectors in builtin mode`);
     }
     try {
-        const embeddings = await embedTextsInWebView(texts.map(text => String(text)), { ...body, skipCache: true });
+        const embeddings = await embedTextsInWebView(texts.map(text => String(text)), { ...body, skipCache: true, signal });
         return ok({ success: true, embeddings });
     } catch (e) {
         return fail(e?.status || 502, `batch-embeddings: ${e?.message || e}`);
@@ -877,9 +879,9 @@ async function handleInitVectra() {
 }
 
 /** POST /lorebase/decisions — asks Jev (/systemone) directly from the WebView. */
-async function handleLorebaseDecisions(body) {
+async function handleLorebaseDecisions(body, { signal = null } = {}) {
     try {
-        return ok(await askDecisionsInWebView(body ?? {}));
+        return ok(await askDecisionsInWebView(body ?? {}, { signal }));
     } catch (error) {
         if (error instanceof RangeError) return fail(400, error.message);
         return fail(error?.status || 502, formatError(error));
@@ -1096,6 +1098,16 @@ export function isBuiltinRoute(path) {
  * @returns {Promise<object>} Synthetic Response-like object
  */
 export async function builtinFetch(path, init) {
+    // As Similharity 4.0.2 stops its own requests when the browser cancels, the shim hands the request's signal to
+    // every request it sends in turn, and answers a cancelled request as fetch does: by rejecting with its reason.
+    const signal = init?.signal ?? null;
+    signal?.throwIfAborted();
+    const response = await _builtinFetch(path, init, signal);
+    signal?.throwIfAborted();
+    return response;
+}
+
+async function _builtinFetch(path, init, signal) {
     const qdrant = await handleBuiltinQdrant(path, init);
     if (qdrant) return shimResponse(qdrant.status, qdrant.body);
 
@@ -1146,7 +1158,7 @@ export async function builtinFetch(path, init) {
 
     for (const route of POST_ROUTES) {
         if (route.match(path)) {
-            return route.handler(body);
+            return route.handler(body, { signal });
         }
     }
 
