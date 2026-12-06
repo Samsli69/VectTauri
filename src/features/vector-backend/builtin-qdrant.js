@@ -813,7 +813,7 @@ async function listItems(collectionId, body = {}, options = {}) {
     return (await listItemsPage(collectionId, body, options)).items;
 }
 
-async function resolveQueryVector(body) {
+async function resolveQueryVector(body, { signal = null } = {}) {
     if (Array.isArray(body?.queryVector) && body.queryVector.length > 0) {
         return { vector: body.queryVector, embedMs: null };
     }
@@ -827,13 +827,13 @@ async function resolveQueryVector(body) {
         );
     }
     const started = performance.now();
-    const vector = await embedSingleInWebView(body.searchText, body);
+    const vector = await embedSingleInWebView(body.searchText, { ...body, signal });
     return { vector, embedMs: performance.now() - started };
 }
 
 async function queryCollection(collectionId, body, options = {}) {
     const resolved = assertNotInternalCollection(collectionId);
-    const { vector, embedMs } = await resolveQueryVector(body);
+    const { vector, embedMs } = await resolveQueryVector(body, options);
     const started = performance.now();
     try {
         const response = await request('POST', collectionPath(resolved, '/points/search'), {
@@ -1003,7 +1003,7 @@ async function hybridQuery(collectionId, body, options = {}) {
     if (!body.sparseQueryVector) {
         throw new QdrantRequestError('sparseQueryVector is required', 400);
     }
-    const { vector, embedMs } = await resolveQueryVector(body);
+    const { vector, embedMs } = await resolveQueryVector(body, options);
     const hybridOptions = { ...(body.hybridOptions || {}), ...(body.options || {}) };
     const filter = buildFilter(body, resolved, [], { allowTenantsAny: true });
     const prefetchLimit = hybridOptions.prefetchLimit || (Number(body.topK) || 10) * 4;
@@ -1028,7 +1028,7 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     if (!body.sparseQueryVector || !body.rerankParams) {
         throw new QdrantRequestError('sparseQueryVector and rerankParams are required', 400);
     }
-    const { vector, embedMs } = await resolveQueryVector(body);
+    const { vector, embedMs } = await resolveQueryVector(body, options);
     const params = body.rerankParams;
     const weights = params.weights || { cosine: 0.4, importance: 0.2, persist: 0.2, recency: 0.2 };
     const chatLength = params.chatLength ?? 0;

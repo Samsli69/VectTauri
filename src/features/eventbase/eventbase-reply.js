@@ -3,12 +3,13 @@
  * vectfox_rearrangeChat). It empties the last turn's blocks first, so a turn that injects nothing, a quiet prompt
  * among them, never sends the last turn's memory; then, on any generation but a quiet prompt, while VectFox is on and
  * the chat is long enough, it runs EventBase retrieval, unless Search memory on each reply is off, then the Summarizer
- * injection and ghosting. With ghosting on, auto-sync reads the turn the user's message settled beside the search, and
- * the Summarizer waits for it, at most the Retrieval timeout (runAutoSyncBeforeReply). What EventBase has read, the
- * Summarizer injection and the Core Facts / Story State injection are independent, so they run together and the reply
- * waits for the slowest, not for their sum; ghosting still waits for the read that says what EventBase has read. Each
- * search is bounded: one that is slow or fails sends the reply without that memory and says why, and one that settles
- * past its bound publishes nothing (src/features/vector-backend/bounded-retrieval.js).
+ * injection and ghosting. With ghosting on, auto-sync reads the turn the user's message settled beside the search, in
+ * a timed run of its own under the Retrieval timeout, and the Summarizer waits for it (runAutoSyncBeforeReply). What
+ * EventBase has read, the Summarizer injection and VectTauri's Core Facts / Story State injection are independent, so
+ * they run together and the reply waits for the slowest, not for their sum; ghosting still waits for the read that
+ * says what EventBase has read. Each runs in a timed run of its own (runWithinTimeLimit, src/shared/timed-run.js), its
+ * requests the run's steps: one that is slow or fails sends the reply without that memory, cancels its requests and
+ * says which step was running, and one that settles after its run ended publishes nothing.
  * All three read the chat's collection in use, which the step asks the one route for once (collectionInUse); with none
  * in use they read none of the chat's events, and one red toast per reply says so, naming those switched on (D18 of
  * vectfox-multi-collection-per-chat.md). A search outside a reply runs the same retrieval, quietly, and injects
@@ -24,11 +25,12 @@ import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { lastGenerationPastCommands } from '../../shared/last-generation.js';
 import { isQuietPrompt } from '../../shared/last-generation-core.js';
 import { resolveEventBaseRetrievalTimeoutMs, resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
-import { UNBOUNDED_RUN, runBoundedRetrieval } from '../vector-backend/index.js';
+import { ON_STEP_FAILURE, STEP_KINDS, runWithinTimeLimit } from '../../shared/timed-run.js';
+import { cleanText } from '../text-cleaning/index.js';
 import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
 import { runAutoSyncBeforeReply } from './eventbase-chat-sync.js';
 import { feedFieldsOfStoredEvent } from './eventbase-feed.js';
-import { runEventBaseRetrieval } from './eventbase-workflow.js';
+import { EVENTBASE_SEARCH_RUN_NAME, previewEventBaseRetrieval, runEventBaseRetrieval } from './eventbase-workflow.js';
 import { isStoryArcActive } from './story-arc-core.js';
 import {
     applyGhosting, isGhostingOn, loadMessagesReadForGhosting, messagesReadForGhosting, runSummarizerInjection,
@@ -37,7 +39,7 @@ import { formatCoreFactsBlock } from './eventbase-injection.js';
 
 /**
  * The text EventBase searches with: the last `settings.query` messages that are not system messages, newest first,
- * with their macros filled in.
+ * with their macros filled in, each as Text Cleaning leaves it.
  * @param {object[]} chat
  * @param {object} settings - VectFox settings
  * @returns {string}
@@ -47,16 +49,17 @@ function buildSearchQuery(chat, settings) {
         .filter(message => !message.is_system)
         .reverse()
         .slice(0, settings.query)
-        .map(message => substituteParams(message.mes))
+        .map(message => cleanText(substituteParams(message.mes)))
         .join('\n')
         .trim();
 }
 
 /**
  * The block EventBase would inject for a text on a reply, and its events: the reply's own retrieval in a quiet preview
- * (runEventBaseRetrieval), on the open chat, so the collection in use, the search, the re-rank, the thresholds,
+ * (previewEventBaseRetrieval), on the open chat, so the collection in use, the search, the re-rank, the thresholds,
  * StoryArc mode and Agent Mode go as on a reply, with the model calls they make there (retrieveEventsForTurn:
- * StoryArc's router, or with StoryArc mode off, Agent Mode's planner), and nothing reaches the prompt. With no text it
+ * StoryArc's router, or with StoryArc mode off, Agent Mode's planner), within a reply search's time limit, and nothing
+ * reaches the prompt. With no text it
  * searches with what a reply would (buildSearchQuery). /vf-search and the public API's eventBase.search() run it (§3.1
  * of InternalProject/Vectfox/plans/slash-commands.md), whatever Search memory on each reply says: with it off, a Quick
  * Reply's /vf-search is the chat's one search, its block placed where the user puts it (§3.6).
@@ -65,7 +68,7 @@ function buildSearchQuery(chat, settings) {
  * @returns {Promise<{injectionText: string, events: object[], searchedCollectionCount: number|null, failureMessage: string}>}
  *   The block, '' when nothing was found; its events with the feed's fields (feedFieldsOfStoredEvent), in the order
  *   the search ranked them; how many collections it searched, 0 with no chat open or none to search, null with nothing
- *   to search with; and why a search failed, '' when none did
+ *   to search with; and why a search failed or ran past that limit, '' when none did
  */
 export async function searchEventBaseAsReply(settings, { text = '' } = {}) {
     const nothingSearched = { injectionText: '', events: [], searchedCollectionCount: 0, failureMessage: '' };
@@ -74,7 +77,7 @@ export async function searchEventBaseAsReply(settings, { text = '' } = {}) {
     const testMessage = String(text ?? '').trim() || null;
     const searchText = testMessage ?? buildSearchQuery(chat, settings);
     if (!searchText) return { ...nothingSearched, searchedCollectionCount: null };
-    const preview = await runEventBaseRetrieval({ chat, searchText, settings, dryRun: true, testMessage, isQuiet: true });
+    const preview = await previewEventBaseRetrieval({ chat, searchText, settings, testMessage, isQuiet: true });
     return {
         injectionText: preview.injectionText ?? '',
         events: preview.events.map(event => feedFieldsOfStoredEvent({ text: event.text, metadata: event })),
@@ -114,28 +117,26 @@ export function clearInterceptorPrompts(settings) {
 }
 
 /**
- * The Core Facts and Story State blocks, set on the prompt. A failure logs and the reply goes on without them.
+ * VectTauri's Core Facts and Story State blocks, set on the prompt. Story State is a local note; Core Facts read the
+ * pinned events in a step of `run`, so the run's end cancels the read. A failure logs and the reply goes on without them.
  * @param {object} settings - VectFox settings
  * @param {ReturnType<typeof collectionInUse>} inUse - The chat's collection in use
- * @param {{isCurrent: () => boolean}} [boundedRun]
+ * @param {import('../../shared/timed-run.js').TimedRun} run
  * @returns {Promise<void>}
  */
-async function injectCoreFactsAndStoryState(settings, inUse, boundedRun = UNBOUNDED_RUN) {
-    try {
-        const vecttauri = await import('../vecttauri/index.js');
-        if (!boundedRun.isCurrent()) return;
-        if (settings.story_state_enabled === true) vecttauri.runStoryStateInjection(settings);
-        if (inUse.collections?.length && settings.eventbase_core_facts_max > 0) {
-            const core = await vecttauri.fetchCoreFacts(inUse.collections, settings);
-            if (!boundedRun.isCurrent()) {
-                log.lifecycle(`[Core Facts] Settled past its bound with ${core.events.length} event(s): the reply went without them`);
-                return;
-            }
-            setExtensionPrompt(CORE_FACTS_PROMPT_TAG, formatCoreFactsBlock(core.events, settings).text, settings.position, settings.depth, false);
-        }
-    } catch (error) {
-        log.warn('VectTauri injection failed (non-fatal):', error);
-    }
+async function injectCoreFactsAndStoryState(settings, inUse, run) {
+    const vecttauri = await import('../vecttauri/index.js');
+    if (!run.isCurrent()) return;
+    if (settings.story_state_enabled === true) vecttauri.runStoryStateInjection(settings);
+    if (!inUse.collections?.length || !(settings.eventbase_core_facts_max > 0)) return;
+    const core = await run.step({
+        kind: STEP_KINDS.databaseListing,
+        label: 'reading the pinned events (Core Facts)',
+        onFailure: ON_STEP_FAILURE.continueRun,
+        fallback: null,
+    }, signal => vecttauri.fetchCoreFacts(inUse.collections, settings, { signal }));
+    if (!core || !run.isCurrent()) return;
+    setExtensionPrompt(CORE_FACTS_PROMPT_TAG, formatCoreFactsBlock(core.events, settings).text, settings.position, settings.depth, false);
 }
 
 /**
@@ -184,57 +185,55 @@ export async function runEventBaseReplyStep(chat, settings, type) {
         const inUse = collectionInUse(settings);
         warnOfReplyWithoutCollection(inUse, settings, Boolean(queryText));
         // Ghosting takes out only what EventBase has read, and the message just sent settles the turn before it, which
-        // auto-sync held back: auto-sync reads it now, beside the search, and the Summarizer waits for it, at most the
-        // Retrieval timeout, so the turn's events are in this prompt's recap and ghosting can take the turn out.
+        // auto-sync held back: auto-sync reads it now, beside the search, in a run of its own under the Retrieval
+        // timeout that says why when it stops first, and the Summarizer waits for it, so the turn's events are in this
+        // prompt's recap and ghosting can take the turn out.
         const retrievalTimeoutMs = resolveRetrievalTimeoutMs(settings);
         const autoSyncBeforeReply = isGhostingOn(settings) ? runAutoSyncBeforeReply(settings, retrievalTimeoutMs) : null;
         if (queryText) {
-            // The one path that can route through Agent Mode, whose planner call and query fanout run inside this
-            // bound with their own user-set timeouts; the Agent Mode-inclusive budget keeps the bound from overruling
+            // The one path that can route through Agent Mode or StoryArc, whose model calls and searches run inside
+            // this run with their own user-set timeouts; the time limit that adds them keeps the run from overruling
             // them.
-            await runBoundedRetrieval(
-                boundedRun => runEventBaseRetrieval({ chat, searchText: queryText, settings, chatUUID: getChatUUID(), inUse, boundedRun }),
+            await runWithinTimeLimit(
+                run => runEventBaseRetrieval({ chat, searchText: queryText, settings, chatUUID: getChatUUID(), inUse, run }),
                 {
+                    name: EVENTBASE_SEARCH_RUN_NAME,
                     contextLabel: 'EventBase',
                     sourceName: 'event memory',
-                    timeoutMessage: 'EventBase retrieval timed out',
-                    settings,
-                    timeoutMs: resolveEventBaseRetrievalTimeoutMs(settings),
+                    timeLimitMs: resolveEventBaseRetrievalTimeoutMs(settings),
                 },
             );
         }
 
-        if (autoSyncBeforeReply && !(await autoSyncBeforeReply)) {
-            log.domain('injection', 'lifecycle', `[Ghost] Auto-sync was still reading after the Retrieval timeout (${retrievalTimeoutMs / 1000} s), so the messages it has not read stay in this prompt`);
-        }
+        if (autoSyncBeforeReply) await autoSyncBeforeReply;
 
-        // Which messages EventBase has read, the recap and the Core Facts / Story State blocks are independent of each
-        // other, so they start together: the reply waits for the slowest of their bounds, not for their sum. Ghosting
-        // still waits for the read that tells it what EventBase has read, and runs once all three have settled, so the
-        // chat is spliced at the end as before. Each read keeps its own bound.
-        const ghostingRead = runBoundedRetrieval(() => loadMessagesReadForGhosting(settings, inUse), {
+        // Which messages EventBase has read (its window record says with the windows its events show, listed once a
+        // page load), the recap and the Core Facts / Story State blocks are independent of each other, so they start
+        // together, each in a run under the Retrieval timeout: the reply waits for the slowest, not for their sum.
+        // Ghosting goes by the record as it stands once its read settles, and splices the chat once all three have.
+        const ghostingRead = runWithinTimeLimit(run => loadMessagesReadForGhosting(settings, inUse, run), {
+            name: 'Ghosting read',
             contextLabel: 'Ghosting',
             sourceName: 'which messages EventBase has read',
-            timeoutMessage: 'Reading which messages EventBase has read timed out',
-            settings,
+            timeLimitMs: retrievalTimeoutMs,
         });
-        const summarizerInjection = runBoundedRetrieval(boundedRun => runSummarizerInjection(settings, inUse, boundedRun), {
+        const isMessageReadToBe = ghostingRead.then(() => messagesReadForGhosting(settings, inUse));
+
+        // The most recent events every turn, apart from the search above. It empties its own block when it is off.
+        const summarizerInjection = runWithinTimeLimit(run => runSummarizerInjection(settings, inUse, run), {
+            name: 'Summarizer read',
             contextLabel: 'Summarizer',
             sourceName: 'recent event summaries',
-            timeoutMessage: 'Summarizer injection timed out',
-            settings,
+            timeLimitMs: retrievalTimeoutMs,
         });
         const coreFactsInjection = settings.eventbase_core_facts_max > 0 || settings.story_state_enabled === true
-            ? runBoundedRetrieval(boundedRun => injectCoreFactsAndStoryState(settings, inUse, boundedRun), {
+            ? runWithinTimeLimit(run => injectCoreFactsAndStoryState(settings, inUse, run), {
+                name: 'Core Facts read',
                 contextLabel: 'Core Facts',
                 sourceName: 'core facts',
-                timeoutMessage: 'Core Facts injection timed out',
-                settings,
+                timeLimitMs: retrievalTimeoutMs,
             })
             : Promise.resolve();
-        // Take which messages EventBase has read as soon as the listing resolves, as ghosting goes by the record as it
-        // stands then, not after the recap and the Core Facts block have been built.
-        const isMessageReadToBe = ghostingRead.then(() => messagesReadForGhosting(settings, inUse));
 
         const [isMessageRead] = await Promise.all([isMessageReadToBe, summarizerInjection, coreFactsInjection]);
 

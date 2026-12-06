@@ -1,5 +1,5 @@
 /**
- * getQueryVector and searchCollectionsTogether serve an embedding the cache already holds, so a swipe, a regenerate or
+ * getQueryVector and getQueryVectors serve an embedding the cache already holds, so a swipe, a regenerate or
  * Agent Mode's fan-out of searches over one text pay for one provider call, not one per search.
  *
  * Isolation: vector-api.js reaches ST modules that don't resolve under vitest, so its import graph is stubbed, as in
@@ -19,7 +19,7 @@ vi.mock('../src/features/vector-backend/backend-registry.js', () => ({
 }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => () => {} }) }));
 
-const { getQueryVector, searchCollectionsTogether } = await import('../src/features/vector-backend/vector-api.js');
+const { getQueryVector, getQueryVectors } = await import('../src/features/vector-backend/vector-api.js');
 const { clearEmbeddingCache } = await import('../src/features/vector-backend/embedding-cache.js');
 const { getBackendForCollection } = await import('../src/features/vector-backend/backend-registry.js');
 
@@ -78,19 +78,18 @@ describe('getQueryVector', () => {
     });
 });
 
-describe('searchCollectionsTogether', () => {
+describe('getQueryVectors', () => {
+    // LoreBase embeds its search texts here once a reply, then searches each with its vector (searchCollectionsTogether).
     it('embeds the unique texts once across calls', async () => {
-        const backend = {
-            embedQueries: vi.fn(async texts => texts.map(text => [text.length])),
-            hybridQueryCollections: vi.fn(async () => []),
-        };
+        const backend = { embedQueries: vi.fn(async texts => texts.map(text => [text.length])) };
         getBackendForCollection.mockResolvedValue(backend);
 
-        await searchCollectionsTogether(['collection-a'], ['alpha', 'beta', 'alpha'], 5, SETTINGS);
+        const vectors = await getQueryVectors(['alpha', 'beta', 'alpha'], SETTINGS);
+        expect(vectors).toEqual([[5], [4], [5]]);
         expect(backend.embedQueries).toHaveBeenCalledTimes(1);
         expect(backend.embedQueries.mock.calls[0][0]).toEqual(['alpha', 'beta']);
 
-        await searchCollectionsTogether(['collection-a'], ['alpha'], 5, SETTINGS);
+        await getQueryVectors(['alpha'], SETTINGS);
         expect(backend.embedQueries).toHaveBeenCalledTimes(1);
     });
 });

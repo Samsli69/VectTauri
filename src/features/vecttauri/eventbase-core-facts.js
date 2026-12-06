@@ -32,13 +32,14 @@ import { log } from '../../sillytavern/log.js';
  * back to getChunk per missing hash only if the backend paginated/ignored the
  * hash filter). Always filters the returned items by `pinnedSet`.
  * Collections with nothing pinned are skipped without any backend call. A
- * collection that fails to list is logged and skipped; this never throws.
+ * collection that fails to list is logged and skipped; this throws only once `signal` has fired.
  *
  * @param {{ collectionId: string, registryKey: string }[]} collections
  * @param {object} settings
+ * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the listings, the reply's timed run's step signal
  * @returns {Promise<{ events: object[], skipped: object[] }>}
  */
-export async function fetchCoreFacts(collections, settings) {
+export async function fetchCoreFacts(collections, settings, { signal = null } = {}) {
     const max = resolveCoreFactsMax(settings);
     if (max === 0 || !collections?.length) return { events: [], skipped: [] };
 
@@ -67,6 +68,7 @@ export async function fetchCoreFacts(collections, settings) {
             const result = await backend.listChunks(targetCollectionId, settings, {
                 hashes: col.pinnedHashes,
                 limit: col.pinnedHashes.length,
+                signal,
             });
             const items = Array.isArray(result?.items) ? result.items : [];
             const loaded = [];
@@ -99,6 +101,7 @@ export async function fetchCoreFacts(collections, settings) {
             setCachedCoreFacts(col.registryKey, sig, loaded);
             all.push(...loaded);
         } catch (err) {
+            if (signal?.aborted) throw err;
             log.warn(`[EventBase] Core facts: could not load pinned events from ${col.collectionId}:`, err?.message || err);
         }
     }

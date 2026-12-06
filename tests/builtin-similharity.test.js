@@ -525,6 +525,51 @@ describe('builtin shim hybrid keyword boost', () => {
         }
     });
 
+    it("hands the request's signal to the native query it sends, and rejects as fetch does when the browser cancels", async () => {
+        const nativeSignals = [];
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = async (url, init = {}) => {
+            if (!String(url).includes('/api/vector/query')) return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+            nativeSignals.push(init.signal);
+            return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+        };
+        try {
+            await post(`${H}/chunks/insert`, {
+                collectionId: 'c-cancel', source: 'vllm', model: 'my-model', apiUrl: 'http://host:8000/v1',
+                items: [{ hash: 'k1', text: 'chunk', index: 0, metadata: {} }],
+            });
+            const controller = new AbortController();
+            const query = builtinFetch(`${H}/chunks/query`, {
+                method: 'POST',
+                signal: controller.signal,
+                body: JSON.stringify({ collectionId: 'c-cancel', topK: 5, searchText: 'hello', source: 'vllm', model: 'my-model', apiUrl: 'http://host:8000/v1' }),
+            });
+            await vi.waitFor(() => expect(nativeSignals).toHaveLength(1));
+
+            controller.abort();
+
+            expect(nativeSignals[0].aborted).toBe(true);
+            await expect(query).rejects.toMatchObject({ name: 'AbortError' });
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
+    it('rejects a request the browser cancelled before it reached the shim, and sends nothing', async () => {
+        const controller = new AbortController();
+        controller.abort();
+        const sent = vi.fn();
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = sent;
+        try {
+            await expect(builtinFetch(`${H}/chunks/query`, { method: 'POST', signal: controller.signal, body: '{}' }))
+                .rejects.toMatchObject({ name: 'AbortError' });
+            expect(sent).not.toHaveBeenCalled();
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
     it('treats a successful native insert with an EMPTY body as success (TT empty_response)', async () => {
         // TT answers successful insert/delete/purge with Response(null). Parsing
         // that as JSON threw SyntaxError, which the shim reported as a 500 —

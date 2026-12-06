@@ -43,7 +43,7 @@ I recommend `openai/gpt-6-luna`. It's cheap, fast and smart, so your events come
 
 ## 2. The Core page
 
-In TauriTavern's extensions panel, press **Open VectTauri**, and go to the **Core** page.
+In TauriTavern's extensions panel, press **Open VectTauri**, and go to the **Core** page. The panel opens in the **Standard** view, with the settings most chats need. To see every setting, pick **Advanced** at the foot of the page list, or on a phone in the row under the page tabs. Nothing in these steps needs it.
 
 ![The Core page](../../image/settings-panel.webp)
 
@@ -130,18 +130,21 @@ The profile holds the URL and the model, not the key: TauriTavern keeps a profil
 
 ## NanoGPT
 
-NanoGPT needs a different URL for embedding and for chat, so you make 2 Custom profiles. These settings are courtesy of Reddit user [u/aturbofrog](https://www.reddit.com/user/aturbofrog/):
+NanoGPT takes 2 Custom profiles, 1 for embedding and 1 for the EventBase model, since a profile holds 1 model. These settings are courtesy of Reddit user [u/aturbofrog](https://www.reddit.com/user/aturbofrog/):
 
 | Profile | URL | Model |
 | --- | --- | --- |
-| Embedding | `https://nano-gpt.com/api/v1/embeddings`, the full path, since the base URL alone fails | `Qwen/Qwen3-Embedding-8B` |
-| EventBase model | `https://nano-gpt.com/api/v1`, the base, since TauriTavern adds `/chat/completions` itself | `nvidia/nemotron-3-ultra-550b-a55b`, or any chat model you like |
+| Embedding | `https://nano-gpt.com/api/v1` | `qwen/qwen3-embedding-8b` |
+| EventBase model | `https://nano-gpt.com/api/v1` | `nvidia/nemotron-3-ultra-550b-a55b`, or any chat model you like |
 
-To make each one, open **API Connections**, pick **Chat Completion** and **Custom (OpenAI-compatible)**, paste the URL and your NanoGPT key, and type the model ID. Then save it under **Connection Profile**. The embedding one works as it is, since the Similharity transport is built in.
+Both get the same base URL. TauriTavern adds `/chat/completions` for chat, and the built-in Similharity transport adds `/embeddings` for embedding. An embedding URL that already ends in `/embeddings` works too.
 
-2 things trip people up:
+To make each one, open **API Connections**, pick **Chat Completion** and **Custom (OpenAI-compatible)**, paste the URL and your NanoGPT key, and type the model ID for the embedding profile. Then save it under **Connection Profile**. Type the embedding model in **Enter a Model ID**: **Available Models** lists only NanoGPT's chat models, so it never shows it. For the EventBase model, pick it from the list as usual. The embedding one works as it is, since the Similharity transport is built in.
+
+3 things trip people up:
 
 - **Turn on "Enable paid models on API"** in your NanoGPT account settings, or the embedding tests fail.
+- **GLM 5.3 always thinks.** With **Reasoning effort** on the Core page at None or Minimal, NanoGPT refuses every call to GLM 5.3 with Bad Request, so set it to Low or Model default for that model. Keep None for nemotron: allowed to think, nemotron can spend the reply's whole token limit on it and answer nothing.
 - **Zero output tokens is normal.** NanoGPT's usage page shows zero output tokens for every embedding run, because embedding writes no tokens. Nothing is broken.
 
 ## The old manual connections

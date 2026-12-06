@@ -87,7 +87,6 @@ import {
     embeddingFromCacheOr,
     embeddingsFromCacheOr,
 } from '../src/features/vector-backend/embedding-cache.js';
-import { runBoundedRetrieval } from '../src/features/vector-backend/bounded-retrieval.js';
 import { builtinFetch } from '../src/features/vector-backend/builtin-similharity.js';
 import { resetBuiltinStoreProbe, storeGetJson } from '../src/features/vector-backend/builtin-store.js';
 import { resetHostSecretProbe } from '../src/features/vector-backend/builtin-credentials.js';
@@ -144,33 +143,6 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
         globalThis.window = realWindow;
         globalThis.SillyTavern = realSillyTavern;
         vi.restoreAllMocks();
-    });
-
-    describe('[P0-2] runBoundedRetrieval AbortController propagation', () => {
-        it('passes an AbortSignal to startRetrieval and aborts it on timeout', async () => {
-            let receivedSignal = null;
-            let capturedRun = null;
-
-            const outcome = await runBoundedRetrieval(
-                (boundedRun, signal) => new Promise((resolve) => {
-                    capturedRun = boundedRun;
-                    receivedSignal = signal;
-                    signal.addEventListener('abort', () => resolve('aborted-cleanly'));
-                }),
-                {
-                    timeoutMs: 25,
-                    contextLabel: 'EventBase',
-                    sourceName: 'test collection',
-                    fallback: 'timed-out-fallback',
-                    settings: {},
-                },
-            );
-
-            expect(outcome).toBe('timed-out-fallback');
-            expect(receivedSignal).toBeInstanceOf(AbortSignal);
-            expect(receivedSignal.aborted).toBe(true);
-            expect(capturedRun.isCurrent()).toBe(false);
-        });
     });
 
     describe('[P1-4] Embedding cache AbortSignal isolation, finally guard & endpoint identity', () => {

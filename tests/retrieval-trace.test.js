@@ -46,6 +46,7 @@ import {
     isInspectorEnabled, MAX_CANDIDATES, MAX_SUMMARY_CHARS, TRACE_STATUS,
 } from '../src/shared/retrieval-trace.js';
 import { retrieveEvents } from '../src/features/eventbase/eventbase-retrieval.js';
+import { startTimedRun } from '../src/shared/timed-run.js';
 
 const ev = (i, extra = {}) => ({ event_id: `e${i}`, summary: `summary ${i}`, importance: 5, _finalScore: 1 - i * 0.01, ...extra });
 
@@ -138,6 +139,7 @@ describe('retrieveEvents integration', () => {
         searchText: 'what happened to the hero', keywordQuery: 'hero', chatLength: 50,
         settings: { vector_backend: 'standard', eventbase_retrieval_top_k: 2, eventbase_retrieval_min_importance: 3, ...settings },
         liveCollectionIds: ['standard:vf_eventbase_x'], additionalCandidates: [], skipLiveQuery: false,
+        run: startTimedRun({ name: 'EventBase search', timeLimitMs: null }),
     });
 
     beforeEach(() => {

@@ -26,8 +26,6 @@ const state = vi.hoisted(() => ({
     getBackend: vi.fn(),
     getBackendForCollection: vi.fn(),
     postChatCompletion: vi.fn(),
-    runBoundedRetrieval: vi.fn(),
-    boundedRunCurrent: true,
     onFullIngestionRun: vi.fn(async () => ({ status: 'updated' })),
     onExtractionRun: vi.fn(async () => ({ status: 'updated' })),
     extractEvents: vi.fn(async () => []),
@@ -124,9 +122,7 @@ vi.mock('../src/features/collections/collection-metadata.js', () => ({
     setCollectionLock: vi.fn(),
 }));
 vi.mock('../src/features/vector-backend/index.js', async () => {
-    const { UNBOUNDED_RUN } = await vi.importActual('../src/features/vector-backend/bounded-retrieval.js');
     return {
-        UNBOUNDED_RUN,
         DynamicRateLimiter: class { execute(fn) { return fn(); } },
         getBackend: (...a) => state.getBackend(...a),
         getBackendForCollection: (...a) => state.getBackendForCollection(...a),
@@ -138,7 +134,6 @@ vi.mock('../src/features/vector-backend/index.js', async () => {
         getQueryVector: (...a) => state.getQueryVector(...a),
         getSavedHashes: (...a) => state.getSavedHashes(...a),
         updateChunkMetadata: vi.fn(),
-        runBoundedRetrieval: (...a) => state.runBoundedRetrieval(...a),
         textWithoutKeywordSuffix: (t) => String(t ?? ''),
         describeEmbeddingFailure: (e) => e?.message || '',
         qdrantTarget: (id) => ({ collectionId: id, filters: {} }),
@@ -208,7 +203,10 @@ const { fetchCoreFacts } = await import('../src/features/vecttauri/eventbase-cor
 const { openRetrievalInspector, renderTraceRows } = await import('../src/features/vecttauri/retrieval-inspector.js');
 const vecttauriBarrel = await import('../src/features/vecttauri/index.js');
 const { saveLlmConfigFields, applyLlmConfigMirrorFallback, clearLlmConfigMirror } = await import('../src/features/vecttauri/llm-config-store.js');
-const { retrieveEvents } = await import('../src/features/eventbase/eventbase-retrieval.js');
+const { retrieveEvents: retrieveEventsInRun } = await import('../src/features/eventbase/eventbase-retrieval.js');
+const { startTimedRun } = await import('../src/shared/timed-run.js');
+/** A search in a run of its own with no time limit, as /vf-search runs one. */
+const retrieveEvents = params => retrieveEventsInRun({ run: startTimedRun({ name: 'EventBase search', timeLimitMs: null }), ...params });
 const { callLlmForJson } = await import('../src/features/eventbase/agentic-retrieval.js');
 const { insertEvents, eventPointHash } = await import('../src/features/eventbase/eventbase-store.js');
 const { writeEventFields, deleteEventPoints } = await import('../src/features/eventbase/eventbase-event-edits.js');
@@ -249,13 +247,9 @@ beforeEach(() => {
     state.chatId = 'chat-h0';
     state.chat = [{ is_user: true, mes: 'Tell me about Nora' }];
     state.popupEl = null;
-    state.boundedRunCurrent = true;
     globalThis.toastr = { error: vi.fn(), warning: vi.fn(), info: vi.fn(), success: vi.fn() };
     state.getBackend.mockResolvedValue({ listChunks: state.listChunks, getChunk: state.getChunk });
     state.getBackendForCollection.mockResolvedValue({ listChunks: state.listChunks, getChunk: state.getChunk });
-    state.runBoundedRetrieval.mockImplementation(async (fn, opts) => {
-        try { return await fn({ isCurrent: () => state.boundedRunCurrent }); } catch { return opts?.fallback; }
-    });
 });
 
 afterEach(() => {
@@ -326,33 +320,28 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
         }));
 
         const out = await fetchCoreFacts([{ collectionId: 'vf_eventbase_c1', registryKey: key }], {});
-        expect(state.listChunks).toHaveBeenCalledWith('vf_eventbase_c1', {}, { hashes: [101, 102], limit: 2 });
+        expect(state.listChunks).toHaveBeenCalledWith('vf_eventbase_c1', {}, { hashes: [101, 102], limit: 2, signal: null });
         expect(state.getChunk).toHaveBeenCalledTimes(2);
         expect(out.events.map(e => e._hash)).toEqual([101, 102]);
     });
 
-    it('runEventBaseReplyStep bounds Core Facts via runBoundedRetrieval and skips injection when bound expired', async () => {
+    it('runEventBaseReplyStep reads Core Facts in a timed run, cancels a listing past the Retrieval timeout and injects nothing', async () => {
         const key = 'qdrant:vf_eventbase_c1';
         setEventsPinned(key, [1], true);
-        state.listChunks.mockResolvedValue({ items: [{ hash: 1, text: '[fact] pinned', metadata: ev('e1') }] });
-        state.runBoundedRetrieval.mockImplementation(async (fn, opts) => {
-            if (opts?.contextLabel === 'Core Facts') {
-                state.boundedRunCurrent = false;
-                return await fn({ isCurrent: () => false });
-            }
-            return await fn({ isCurrent: () => true });
-        });
+        let listingSignal = null;
+        state.listChunks.mockImplementation((_id, _settings, options) => new Promise((_resolve, reject) => {
+            listingSignal = options.signal;
+            options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+        }));
 
         await runEventBaseReplyStep(
             [{ mes: 'hi', is_user: true }],
-            { enabled: true, query: 1, position: 1, depth: 2, eventbase_core_facts_max: 4, should_search_eventbase_on_reply: false },
+            { enabled: true, query: 1, position: 1, depth: 2, eventbase_core_facts_max: 4, should_search_eventbase_on_reply: false, retrieval_timeout_ms: 30 },
             'normal',
         );
 
-        expect(state.runBoundedRetrieval).toHaveBeenCalledWith(
-            expect.any(Function),
-            expect.objectContaining({ contextLabel: 'Core Facts' }),
-        );
+        expect(listingSignal).toBeInstanceOf(AbortSignal);
+        expect(listingSignal.aborted).toBe(true);
         expect(state.extensionPrompts[CORE_FACTS_PROMPT_TAG]?.value).toBe('');
     });
 

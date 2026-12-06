@@ -76,9 +76,10 @@ export function checkedQuestions(questions) {
  * Sends one LoreBase Jev decisions request from the WebView.
  *
  * @param {{source?: string, apiUrl?: string, model?: string, secret_id?: string, state?: string, questions?: object}} request
+ * @param {{signal?: AbortSignal|null}} [options] - signal: the shim request's, which cancels Jev's request beside its own time limit
  * @returns {Promise<{yes: Record<string, number>, inputTokens: number|null, usd: number|null}>}
  */
-export async function askDecisionsInWebView({ source, apiUrl, model, secret_id: secretId, state, questions }) {
+export async function askDecisionsInWebView({ source, apiUrl, model, secret_id: secretId, state, questions }, { signal = null } = {}) {
     const endpoint = decisionsEndpoint(source, apiUrl);
     const kind = SOURCES[source];
     if (typeof model !== 'string' || !model.trim() || model.length > LONGEST_MODEL) {
@@ -110,7 +111,7 @@ export async function askDecisionsInWebView({ source, apiUrl, model, secret_id: 
         method: 'POST',
         headers,
         body: JSON.stringify({ model: model.trim(), state, questions: checked }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
         redirect: 'error',
     });
     if (!response.ok) {
