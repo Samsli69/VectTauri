@@ -97,7 +97,7 @@ function browserPage(name, content) {
 
 function pluginNotice() {
     return `<div id="vectfox_plugin_warning_banner"${HIDDEN}>`
-        + notice({ status: 'warning', text: 'The built-in Simiharit transport did not answer, so only registered collections and this chat show here. Reload TauriTavern.' })
+        + notice({ status: 'warning', text: 'The built-in Similharity transport did not answer, so only registered collections and this chat show here. Reload TauriTavern.' })
         + '</div>';
 }
 

@@ -161,16 +161,13 @@ describe('Summarizer reads the recent windows', () => {
         expect(mocks.listChunks).not.toHaveBeenCalled();
     });
 
-    it('falls back to the whole collection when the recent read would miss events', async () => {
-        // Fewer events than the recap keeps: the filtered read collapses to the start, then the old listing runs.
+    it('skips the 50k fallback when windowStart reaches 0 without hasMore', async () => {
         const items = [point(4), point(9), point(2)];
         pluginListing(items);
-        mocks.listChunks.mockResolvedValue({ items });
 
         const out = await buildSummarizerInjection(SETTINGS());
 
-        expect(mocks.listChunks).toHaveBeenCalledTimes(1);
-        expect(mocks.listChunks.mock.calls[0][2]).toMatchObject({ limit: 50000 });
+        expect(mocks.listChunks).not.toHaveBeenCalled();
         expect(out.count).toBe(3);
         expect(out.text).toBe([
             '<VectFoxSummarizer>',
@@ -179,6 +176,43 @@ describe('Summarizer reads the recent windows', () => {
             '(latest turn) event 9',
             '</VectFoxSummarizer>',
         ].join('\n'));
+    });
+
+    it('falls back to the whole collection when windowStart reaches 0 with hasMore', async () => {
+        const items = [point(4), point(9), point(2)];
+        globalThis.fetch = vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            json: async () => ({ success: true, items: items.slice(0, 2), total: 3, hasMore: true }),
+        }));
+        mocks.listChunks.mockResolvedValue({ items });
+
+        const out = await buildSummarizerInjection(SETTINGS());
+
+        expect(mocks.listChunks).toHaveBeenCalledTimes(1);
+        expect(mocks.listChunks.mock.calls[0][2]).toMatchObject({ limit: 50000 });
+        expect(out.count).toBe(3);
+    });
+
+    it('uses fetchRecentWindowItems for Standard backend as well', async () => {
+        const stdInUse = {
+            collection: { collectionId: 'c', registryKey: 'standard:c', backend: 'standard', isPaused: false },
+            reason: null,
+            collections: [],
+            lockedElsewhere: [],
+        };
+        mocks.collectionInUse.mockReturnValue(stdInUse);
+        const items = Array.from({ length: 100 }, (_, swe) => point(9900 + swe));
+        const requests = pluginListing(items);
+
+        const out = await buildSummarizerInjection(SETTINGS({ vector_backend: 'standard' }));
+
+        expect(requests).toHaveLength(1);
+        expect(requests[0].backend).toBe('vectra');
+        expect(requests[0].filter.must).toContainEqual({ key: 'source_window_end', range: { gte: 9500 } });
+        expect(mocks.listChunks).not.toHaveBeenCalled();
+        expect(out.count).toBe(15);
     });
 
     it('carries the tenant filter when the collections share one Qdrant collection', async () => {

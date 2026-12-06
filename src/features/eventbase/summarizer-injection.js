@@ -372,22 +372,23 @@ const isEventItem = item => item?.metadata?.eventbase === true;
 
 /**
  * The event points of one collection whose window ends at or after `windowStart`, through the Similharity
- * `/chunks/list` route. The Qdrant scroll is in point-id order, so a plain `limit` would return an arbitrary
- * sample; the payload filter makes it read only the recent windows. The route returns the points in the same
- * point-id order as an unfiltered listing, so sorting them by window gives the same most-recent events.
+ * `/chunks/list` route. The scroll is in point-id order, so a plain `limit` would return an arbitrary
+ * sample; the payload filter makes it read only the recent windows. Supports both Qdrant and Standard (Vectra).
  *
  * @param {string} collectionId
  * @param {object} settings
  * @param {number} windowStart
- * @returns {Promise<object[]>}
+ * @param {'qdrant'|'standard'} [backendName='qdrant']
+ * @returns {Promise<{ items: object[], hasMore: boolean }>}
  */
-async function fetchRecentWindowItems(collectionId, settings, windowStart) {
-    const target = qdrantTarget(collectionId, settings);
+async function fetchRecentWindowItems(collectionId, settings, windowStart, backendName = 'qdrant') {
+    const isQdrant = backendName === 'qdrant';
+    const target = isQdrant ? qdrantTarget(collectionId, settings) : { collectionId, filters: {} };
     const response = await fetch('/api/plugins/similharity/chunks/list', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
-            backend: 'qdrant',
+            backend: isQdrant ? 'qdrant' : 'vectra',
             collectionId: target.collectionId,
             filters: target.filters,
             filter: { must: [{ key: 'source_window_end', range: { gte: windowStart } }] },
@@ -402,13 +403,17 @@ async function fetchRecentWindowItems(collectionId, settings, windowStart) {
         throw new Error(`chunks/list ${response.status} ${response.statusText}`);
     }
     const data = await response.json();
-    return Array.isArray(data?.items) ? data.items : [];
+    return {
+        items: Array.isArray(data?.items) ? data.items : [],
+        hasMore: data?.hasMore === true,
+    };
 }
 
 /**
  * The points the recap is built from: the recent windows when the collection's tip says where they start, and the
- * whole collection when that would miss events (an unknown tip, a sparse stretch, or points without a window).
- * Either way the caller gets the same events an unfiltered read would give, so the top-N is unchanged.
+ * whole collection when that would miss events (an unknown tip, a truncated page at windowStart === 0, or a failed
+ * window-filter read). When `windowStart === 0` already returned everything (`!hasMore`), skip the fallback
+ * `listChunks(..., { limit: 50000 })`.
  *
  * @param {object} active - The collection in use
  * @param {object} settings
@@ -417,17 +422,21 @@ async function fetchRecentWindowItems(collectionId, settings, windowStart) {
  * @returns {Promise<object[]>}
  */
 async function fetchSummarizerItems(active, settings, count, backendInstance) {
-    const backendName = active?.backend || settings?.vector_backend || 'standard';
-    if (backendName === 'qdrant' && active?.registryKey) {
+    const rawBackend = active?.backend || settings?.vector_backend || 'standard';
+    const backendName = rawBackend === 'vectra' ? 'standard' : rawBackend;
+    if ((backendName === 'qdrant' || backendName === 'standard') && active?.registryKey) {
         try {
             const tip = await ensureVectorizationTip(active.registryKey, settings);
             if (typeof tip === 'number' && tip > 0) {
                 let span = recentWindowSpan(count);
                 for (;;) {
                     const windowStart = Math.max(0, tip - span);
-                    const items = await fetchRecentWindowItems(active.collectionId, settings, windowStart);
+                    const { items, hasMore } = await fetchRecentWindowItems(active.collectionId, settings, windowStart, backendName);
                     if (items.filter(isEventItem).length >= count) return items;
-                    if (windowStart === 0) break;
+                    if (windowStart === 0) {
+                        if (!hasMore) return items;
+                        break;
+                    }
                     span *= 2;
                 }
             }

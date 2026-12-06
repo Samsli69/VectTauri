@@ -65,9 +65,9 @@ export async function checkSimilharityVersion() {
         // released build, so say something rather than assume it is fine — silence
         // here is the failure this function exists to prevent.
         if (!installedVersion) {
-            log.warn(`[VectTauri] the Simiharit transport answered without a version field — cannot verify it meets the v${requiredVersion}+ floor. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
+            log.warn(`[VectTauri] the Similharity transport answered without a version field — cannot verify it meets the v${requiredVersion}+ floor. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
             toastr.warning(
-                `Could not determine your Simiharit transport's version, so VectTauri cannot confirm it is current. ${PLUGIN_UPDATE_INSTRUCTIONS}`,
+                `Could not determine your Similharity transport's version, so VectTauri cannot confirm it is current. ${PLUGIN_UPDATE_INSTRUCTIONS}`,
                 'VectTauri — transport version unknown',
                 { timeOut: 15000 },
             );
@@ -75,9 +75,9 @@ export async function checkSimilharityVersion() {
         }
 
         if (!isCurrent) {
-            log.warn(`[VectTauri] the Simiharit transport is outdated: need v${requiredVersion}+, got v${installedVersion}. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
+            log.warn(`[VectTauri] the Similharity transport is outdated: need v${requiredVersion}+, got v${installedVersion}. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
             toastr.warning(
-                `The Simiharit transport is outdated (need v${requiredVersion}+, got v${installedVersion}). ${PLUGIN_UPDATE_INSTRUCTIONS}`,
+                `The Similharity transport is outdated (need v${requiredVersion}+, got v${installedVersion}). ${PLUGIN_UPDATE_INSTRUCTIONS}`,
                 'VectFox',
                 { timeOut: 15000 },
             );

@@ -4,25 +4,23 @@
  * ============================================================================
  * Loads the pinned events of a chat's EventBase collection(s) and composes the
  * "Core facts" block that is prepended to the retrieved-events injection. The
- * pin flag itself lives in eventbase-pins.js.
+ * pin flag itself lives in features/collections/eventbase-pins.js.
  *
- * Loaded pinned events are cached per collection (core-facts-cache.js), so the
- * collection listing happens once, not every generation.
+ * Loaded pinned events are cached per collection (shared/core-facts-cache.js),
+ * so the backend lookup happens once, not every generation.
  *
- * Reads cost nothing when nothing is pinned (the overwhelmingly common case):
- * no backend call is made, so default behaviour is untouched. No embedding call
- * is ever made — pinned events are listed by hash, not searched.
+ * Reads cost nothing when nothing is pinned: no backend call is made, so
+ * default behaviour is untouched. No embedding call is ever made — pinned
+ * events are fetched by hash, not searched.
  * ============================================================================
  */
 
-import { getBackendForCollection, getBackend } from '../../../backends/backend-manager.js';
-import { resolveBackendForCollection } from '../../../core/collection-ids.js';
-import { getPinnedHashes, resolveCoreFactsMax, selectCoreFacts } from '../../../core/eventbase-pins.js';
-import { formatCoreFactsBlock } from '../../../core/eventbase-injection.js';
-import { getCachedCoreFacts, setCachedCoreFacts, pinSignature } from '../../../core/core-facts-cache.js';
-import { log } from '../../../core/log.js';
-
-
+import { getBackendForCollection, getBackend } from '../vector-backend/index.js';
+import { resolveBackendForCollection } from '../../shared/collection-ids.js';
+import { getPinnedHashes, resolveCoreFactsMax, selectCoreFacts } from '../collections/index.js';
+import { formatCoreFactsBlock } from '../../shared/eventbase-injection-core.js';
+import { getCachedCoreFacts, setCachedCoreFacts, pinSignature } from '../../shared/core-facts-cache.js';
+import { log } from '../../sillytavern/log.js';
 
 // ---------------------------------------------------------------------------
 // Fetch (no embedding call)
@@ -30,7 +28,9 @@ import { log } from '../../../core/log.js';
 
 /**
  * Load the pinned events of the given collections and apply the cap.
- * Uses listChunks (a plain metadata listing — no embedding, no query vector).
+ * Requests only the pinned hashes via listChunks({ hashes, limit }) (falling
+ * back to getChunk per missing hash only if the backend paginated/ignored the
+ * hash filter). Always filters the returned items by `pinnedSet`.
  * Collections with nothing pinned are skipped without any backend call. A
  * collection that fails to list is logged and skipped; this never throws.
  *
@@ -43,13 +43,16 @@ export async function fetchCoreFacts(collections, settings) {
     if (max === 0 || !collections?.length) return { events: [], skipped: [] };
 
     const withPins = collections
-        .map(c => ({ ...c, pinned: new Set(getPinnedHashes(c.registryKey).map(String)) }))
+        .map(c => {
+            const pinnedHashes = getPinnedHashes(c.registryKey);
+            return { ...c, pinnedHashes, pinned: new Set(pinnedHashes.map(String)) };
+        })
         .filter(c => c.pinned.size > 0);
     if (withPins.length === 0) return { events: [], skipped: [] };
 
     const all = [];
     for (const col of withPins) {
-        const sig = pinSignature([...col.pinned]);
+        const sig = pinSignature(col.pinnedHashes);
         const cached = getCachedCoreFacts(col.registryKey, sig);
         if (cached) {
             all.push(...cached);
@@ -57,16 +60,41 @@ export async function fetchCoreFacts(collections, settings) {
         }
         try {
             const resolved = resolveBackendForCollection(col.registryKey);
+            const targetCollectionId = resolved.collectionId || col.collectionId;
             const backend = resolved.backend
                 ? await getBackendForCollection(resolved.backend, settings)
                 : await getBackend(settings);
-            const result = await backend.listChunks(resolved.collectionId || col.collectionId, settings, { limit: 50000 });
+            const result = await backend.listChunks(targetCollectionId, settings, {
+                hashes: col.pinnedHashes,
+                limit: col.pinnedHashes.length,
+            });
             const items = Array.isArray(result?.items) ? result.items : [];
             const loaded = [];
+            const seenHashes = new Set();
             for (const it of items) {
+                if (it?.hash != null) seenHashes.add(String(it.hash));
                 if (!it?.metadata?.eventbase || !col.pinned.has(String(it.hash))) continue;
                 loaded.push({ ...it.metadata, text: it.text ?? it.metadata.text, _hash: it.hash, _sortFrame: col.collectionId });
             }
+
+            // Fallback to getChunk only if the backend returned unpinned/truncated items
+            // (e.g. an older transport ignoring `hashes`), leaving pinned hashes unread.
+            const mayHaveIgnoredHashes = result?.hasMore === true || items.some(it => !col.pinned.has(String(it?.hash)));
+            if (mayHaveIgnoredHashes && typeof backend.getChunk === 'function') {
+                const missing = col.pinnedHashes.filter(h => !seenHashes.has(String(h)));
+                if (missing.length > 0) {
+                    const chunks = await Promise.all(
+                        missing.map(h => backend.getChunk(targetCollectionId, h, settings).catch(() => null)),
+                    );
+                    for (let i = 0; i < chunks.length; i++) {
+                        const chunk = chunks[i];
+                        const hash = chunk?.hash ?? missing[i];
+                        if (!chunk?.metadata?.eventbase) continue;
+                        loaded.push({ ...chunk.metadata, text: chunk.text ?? chunk.metadata.text, _hash: hash, _sortFrame: col.collectionId });
+                    }
+                }
+            }
+
             // Only a successful listing is cached: a failure must be retried next turn.
             setCachedCoreFacts(col.registryKey, sig, loaded);
             all.push(...loaded);

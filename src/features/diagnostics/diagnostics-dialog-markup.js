@@ -82,8 +82,9 @@ function checksPage() {
 
 /** The versions a run found, as the Checks page's pills. */
 export function versionPillsMarkup(version) {
+    const hasTransport = Boolean(version?.plugin && version.plugin !== 'Built-in transport unavailable');
     return statusPill({ name: `VectFox ${version?.extension || 'unknown'}` })
-        + statusPill({ name: version?.plugin && version.plugin !== 'Not installed' ? `Similharity ${version.plugin}` : 'No Similharity', status: version?.plugin && version.plugin !== 'Not installed' ? 'neutral' : 'warning' });
+        + statusPill({ name: hasTransport ? `Similharity ${version.plugin}` : 'Similharity unavailable', status: hasTransport ? 'neutral' : 'warning' });
 }
 
 function checkLine(check) {

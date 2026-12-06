@@ -19,10 +19,12 @@
 
 import { deleteVectorItems, describeEmbeddingFailure, getChunk, insertVectorItems, textWithoutKeywordSuffix } from '../vector-backend/index.js';
 import { getStringHash } from '../../sillytavern/identifiers.js';
+import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 import { announceEventsRemoved } from './eventbase-announcements.js';
 import { buildEmbedText, parseEmbedText } from './eventbase-schema.js';
 import { eventPointHash, keepWindowsOfRemovedEvents } from './eventbase-store.js';
 import { inTextEditTurn, writeStoredFields } from './eventbase-write-turns.js';
+import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
 
 /** The fields of an edit that only an event's payload holds: every other one is in its text too (buildEmbedText). */
 const PAYLOAD_ONLY_FIELDS = new Set(['importance']);
@@ -97,6 +99,8 @@ function writeStoredText(collectionId, point, editOf, settings) {
 export async function writeEventText(collectionId, event, { text, payload }, settings) {
     const saved = await writeStoredText(collectionId, event, () => ({ text, payload }), settings);
     if (!saved) throw new Error('it could not be read from the collection as stored now (another edit or a delete may have replaced it), so nothing was written');
+    invalidateCoreFactsCache(collectionId);
+    invalidateStoryEventsCache(collectionId);
     return saved;
 }
 
@@ -161,6 +165,8 @@ export async function writeEventFields(collectionId, eventId, fields, settings) 
         const point = await readEventPoint(collectionId, eventId, settings);
         if (!point) return false;
         await writeStoredFields(collectionId, point.hash, fields, settings);
+        invalidateCoreFactsCache(collectionId);
+        invalidateStoryEventsCache(collectionId);
         return true;
     }
     const { summary: _summaryInText, ...payload } = fields;
@@ -168,6 +174,10 @@ export async function writeEventFields(collectionId, eventId, fields, settings) 
         if (stored.metadata?.event_id !== eventId) return null;
         return { text: buildEmbedText({ ...storedEventOf(stored), ...fields }), payload };
     }, settings);
+    if (saved !== null) {
+        invalidateCoreFactsCache(collectionId);
+        invalidateStoryEventsCache(collectionId);
+    }
     return saved !== null;
 }
 
@@ -187,4 +197,6 @@ export async function deleteEventPoints(collectionId, points, settings) {
     keepWindowsOfRemovedEvents(collectionId, points.map(point => point.metadata ?? {}), settings);
     const eventIds = points.map(point => point.metadata?.event_id).filter(eventId => typeof eventId === 'string' && eventId !== '');
     announceEventsRemoved(collectionId, eventIds);
+    invalidateCoreFactsCache(collectionId);
+    invalidateStoryEventsCache(collectionId);
 }

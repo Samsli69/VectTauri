@@ -60,6 +60,7 @@ vi.mock('../src/features/lorebase/index.js', async () => {
 });
 vi.mock('../src/features/vector-backend/index.js', () => ({
     getBackend: vi.fn(async () => host.backend),
+    isBackendAvailable: vi.fn(async () => true),
     KEY_SLOTS: { jev: 'vecttauri_jev_key' },
     canKeepBuiltinKeys: () => false,
     forgetBuiltinKey: vi.fn(),
@@ -485,7 +486,7 @@ describe('Test connection', () => {
         expect(element('VectFox_agentic_test_connection').disabled).toBe(false);
     });
 
-    it('embeds a fixed line on the active backend for embedding, and says when no plugin can embed it', async () => {
+    it('embeds a fixed line on the active backend for embedding, confirms TauriTavern host-managed Standard embedding, and reports transport failures', async () => {
         const settings = mount(baseSettings());
         host.backend = { embedQuery: vi.fn(async () => new Array(1024).fill(0.1)) };
         element('VectFox_embedding_test_connection').click();
@@ -493,12 +494,23 @@ describe('Test connection', () => {
         expect(host.backend.embedQuery).toHaveBeenCalledWith('This is a connection test from VectFox.', settings);
         expect(toastr.success).toHaveBeenCalledWith('1024 dimensions', 'Embedding: the connection works', expect.any(Object));
 
-        for (const answer of [null, []]) {
+        toastr.success.mockClear();
+        host.backend = { embedQuery: vi.fn(async () => null), healthCheck: vi.fn(async () => true) };
+        element('VectFox_embedding_test_connection').click();
+        await settle();
+        expect(toastr.success).toHaveBeenCalledWith(expect.stringMatching(/TauriTavern/), 'Embedding: the connection works', expect.any(Object));
+
+        for (const [label, testSettings, answer] of [
+            ['empty vector', settings, []],
+            ['qdrant null', { ...settings, vector_backend: 'qdrant' }, null],
+        ]) {
             toastr.error.mockClear();
+            mount(testSettings);
             host.backend = { embedQuery: vi.fn(async () => answer) };
             element('VectFox_embedding_test_connection').click();
             await settle();
-            expect(toastr.error, JSON.stringify(answer)).toHaveBeenCalledWith(expect.stringMatching(/Similharity/), 'Embedding: the connection test failed', expect.any(Object));
+            expect(toastr.error, label).toHaveBeenCalledWith(expect.stringMatching(/Similharity/), 'Embedding: the connection test failed', expect.any(Object));
+            expect(toastr.error.mock.calls[0][0]).not.toMatch(/Install Similharity/i);
         }
     });
 });

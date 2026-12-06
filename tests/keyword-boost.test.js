@@ -5,7 +5,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-// keyword-boost.js → bm25-scorer.js → core/log.js → ../../../../extensions.js
+// keyword-boost.js → bm25-scorer.js → src/sillytavern/log.js → ../../../../extensions.js
 // (a SillyTavern host path that doesn't resolve under vitest). Mock it.
 vi.mock('../../../../extensions.js', () => ({
     extension_settings: { vecttauri: {} },
@@ -26,16 +26,17 @@ import {
     EXTRACTION_LEVELS,
     DEFAULT_EXTRACTION_LEVEL,
     DEFAULT_BASE_WEIGHT,
-    extractLorebookKeywords,
     extractTextKeywords,
     extractTextKeywordsSimple,
     extractChatKeywords,
     extractBM25Keywords,
     extractSmartKeywords,
+} from '../src/features/keyword-search/keyword-boost.js';
+import {
     applyKeywordBoost,
-    getOverfetchAmount,
     applyKeywordBoosts,
-} from '../core/keyword-boost.js';
+    getOverfetchAmount,
+} from '../src/features/keyword-search/index.js';
 
 // ============================================================================
 // EXTRACTION_LEVELS Configuration Tests
@@ -84,133 +85,6 @@ describe('DEFAULT_EXTRACTION_LEVEL', () => {
 describe('DEFAULT_BASE_WEIGHT', () => {
     it('should be 1.5', () => {
         expect(DEFAULT_BASE_WEIGHT).toBe(1.5);
-    });
-});
-
-// ============================================================================
-// extractLorebookKeywords Tests
-// ============================================================================
-
-describe('extractLorebookKeywords', () => {
-    it('should return empty array for null/undefined entry', () => {
-        expect(extractLorebookKeywords(null)).toEqual([]);
-        expect(extractLorebookKeywords(undefined)).toEqual([]);
-    });
-
-    it('should extract primary keys', () => {
-        const entry = {
-            key: ['magic', 'wizard', 'spell'],
-        };
-        const keywords = extractLorebookKeywords(entry);
-        expect(keywords).toContain('magic');
-        expect(keywords).toContain('wizard');
-        expect(keywords).toContain('spell');
-    });
-
-    it('should extract secondary keys', () => {
-        const entry = {
-            key: ['dragon'],
-            keysecondary: ['fire', 'scales'],
-        };
-        const keywords = extractLorebookKeywords(entry);
-        expect(keywords).toContain('dragon');
-        expect(keywords).toContain('fire');
-        expect(keywords).toContain('scales');
-    });
-
-    it('should normalize keys to lowercase', () => {
-        const entry = {
-            key: ['MAGIC', 'Wizard', 'SpElL'],
-        };
-        const keywords = extractLorebookKeywords(entry);
-        expect(keywords).toContain('magic');
-        expect(keywords).toContain('wizard');
-        expect(keywords).toContain('spell');
-    });
-
-    it('should deduplicate keywords', () => {
-        const entry = {
-            key: ['magic', 'MAGIC', 'Magic'],
-            keysecondary: ['magic'],
-        };
-        const keywords = extractLorebookKeywords(entry);
-        expect(keywords.filter(k => k === 'magic').length).toBe(1);
-    });
-
-    it('should filter out stopwords', () => {
-        const entry = {
-            key: ['the', 'magic', 'and', 'wizard'],
-        };
-        const keywords = extractLorebookKeywords(entry);
-        expect(keywords).not.toContain('the');
-        expect(keywords).not.toContain('and');
-        expect(keywords).toContain('magic');
-        expect(keywords).toContain('wizard');
-    });
-
-    it('should filter out short words (less than 2 chars)', () => {
-        const entry = {
-            key: ['a', 'b', 'magic'],
-        };
-        const keywords = extractLorebookKeywords(entry);
-        expect(keywords).not.toContain('a');
-        expect(keywords).not.toContain('b');
-        expect(keywords).toContain('magic');
-    });
-
-    it('should trim whitespace from keys', () => {
-        const entry = {
-            key: ['  magic  ', '  wizard  '],
-        };
-        const keywords = extractLorebookKeywords(entry);
-        expect(keywords).toContain('magic');
-        expect(keywords).toContain('wizard');
-    });
-
-    it('should skip empty or whitespace-only keys', () => {
-        const entry = {
-            key: ['magic', '', '   ', 'wizard'],
-        };
-        const keywords = extractLorebookKeywords(entry);
-        expect(keywords.length).toBe(2);
-        expect(keywords).toContain('magic');
-        expect(keywords).toContain('wizard');
-    });
-
-    it('should handle non-string keys gracefully', () => {
-        const entry = {
-            key: ['magic', 123, null, undefined, {}, 'wizard'],
-        };
-        const keywords = extractLorebookKeywords(entry);
-        expect(keywords).toContain('magic');
-        expect(keywords).toContain('wizard');
-        expect(keywords.length).toBe(2);
-    });
-
-    it('should handle custom stopwords from settings', () => {
-        const entry = {
-            key: ['dragon', 'customword', 'wizard'],
-        };
-        const settings = {
-            custom_stopwords: 'customword, anotherword',
-        };
-        const keywords = extractLorebookKeywords(entry, settings);
-        expect(keywords).not.toContain('customword');
-        expect(keywords).toContain('dragon');
-        expect(keywords).toContain('wizard');
-    });
-
-    it('should process ST macros in custom stopwords', () => {
-        const entry = {
-            key: ['testcharacter', 'testuser', 'wizard'],
-        };
-        const settings = {
-            custom_stopwords: '{{char}}, {{user}}',
-        };
-        const keywords = extractLorebookKeywords(entry, settings);
-        expect(keywords).not.toContain('testcharacter');
-        expect(keywords).not.toContain('testuser');
-        expect(keywords).toContain('wizard');
     });
 });
 
@@ -1018,16 +892,9 @@ describe('Integration: Keyword extraction to boost pipeline', () => {
         expect(dragonDoc.keywordBoosted).toBe(true);
     });
 
-    it('should work with lorebook keywords for boosting', () => {
-        const entry = {
-            key: ['dragon', 'fire'],
-            keysecondary: ['scales', 'wings'],
-        };
-
-        const keywords = extractLorebookKeywords(entry);
-
+    it('should work with custom string keywords for boosting', () => {
         const results = [
-            { text: 'Dragon entry', score: 0.5, keywords: keywords },
+            { text: 'Dragon entry', score: 0.5, keywords: ['dragon', 'fire', 'scales', 'wings'] },
         ];
 
         const boosted = applyKeywordBoost(results, 'dragon fire');

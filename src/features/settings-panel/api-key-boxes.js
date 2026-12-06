@@ -9,7 +9,7 @@
 import { deleteSecret, readSecretState, secret_state, writeSecret, SECRET_KEYS } from '../../sillytavern/secrets.js';
 import { confirmPopup } from '../../sillytavern/popup.js';
 import { log } from '../../sillytavern/log.js';
-import { forgetBuiltinKey, rememberBuiltinKey } from '../vector-backend/index.js';
+import { canKeepBuiltinKeys, forgetBuiltinKey, hasBuiltinKey, rememberBuiltinKey } from '../vector-backend/index.js';
 
 /**
  * @typedef {{ slot: string, use: string }} KeySlot - A SillyTavern key slot, and what VectFox sends its key for
@@ -130,8 +130,13 @@ function isStillSaved(slot, deletedKey) {
  * @param {KeyBox} keyBox
  * @returns {Promise<'nothingSaved'|'kept'|'deleted'|'partlyDeleted'|'notDeleted'>}
  */
-export async function clearKeyBox({ label, slots, changedEvent }) {
-    const saved = slots.map(entry => ({ ...entry, key: keyInUse(entry.slot) })).filter(entry => entry.key);
+export async function clearKeyBox({ label, slots, changedEvent, shouldReadSecretState = true }) {
+    const saved = [];
+    for (const entry of slots) {
+        const key = keyInUse(entry.slot);
+        const hasBuiltin = !shouldReadSecretState && canKeepBuiltinKeys() && await hasBuiltinKey(entry.slot);
+        if (key || hasBuiltin) saved.push({ ...entry, key });
+    }
     if (saved.length === 0) {
         log.lifecycle(`VectFox: no ${label} API key is saved, so there is nothing to delete.`);
         return 'nothingSaved';
@@ -139,17 +144,33 @@ export async function clearKeyBox({ label, slots, changedEvent }) {
     const isConfirmed = await confirmPopup([
         { text: 'Delete the saved key?' },
         { text: 'Provider:', name: label },
-        { text: 'Lost: the key VectFox\'s embedding, EventBase model and Agent Mode send, and SillyTavern\'s own chat on the same provider.' },
+        { text: shouldReadSecretState
+            ? 'Lost: the key VectFox\'s embedding, EventBase model and Agent Mode send, and SillyTavern\'s own chat on the same provider.'
+            : 'Lost: the key VectFox sends for this provider.' },
         { text: 'Delete key deletes it. Cancel keeps it.' },
     ], { okButton: 'Delete key', isDestructive: true });
     if (!isConfirmed) return 'kept';
+    const failedClearSlots = new Set();
     // By its ID, so a key that became the one in use meanwhile is not the one deleted.
-    for (const { slot, key } of saved) await deleteSecret(slot, key.id ?? undefined);
-    await readSecretState();
     for (const { slot, key } of saved) {
-        if (!isStillSaved(slot, key)) await forgetBuiltinKey(slot);
+        if (key) await deleteSecret(slot, key.id ?? undefined);
+        if (!shouldReadSecretState) {
+            await forgetBuiltinKey(slot);
+            const clearedId = await writeSecret(slot, '');
+            if (clearedId === null || (canKeepBuiltinKeys() && await hasBuiltinKey(slot))) {
+                failedClearSlots.add(slot);
+            }
+        }
     }
-    const keptUses = saved.filter(({ slot, key }) => isStillSaved(slot, key)).map(({ use }) => use);
+    if (shouldReadSecretState) {
+        await readSecretState();
+        for (const { slot, key } of saved) {
+            if (!isStillSaved(slot, key)) await forgetBuiltinKey(slot);
+        }
+    }
+    const keptUses = saved
+        .filter(({ slot, key }) => (shouldReadSecretState ? isStillSaved(slot, key) : failedClearSlots.has(slot)))
+        .map(({ use }) => use);
     const deletedUses = saved.filter(({ use }) => !keptUses.includes(use)).map(({ use }) => use);
     $(document).trigger(changedEvent);
     if (keptUses.length === 0) {

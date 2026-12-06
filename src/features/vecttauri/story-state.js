@@ -27,19 +27,16 @@
  */
 
 import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
-import { saveSettingsDebounced } from '../../sillytavern/settings.js';
-import { extension_settings } from '../../sillytavern/settings.js';
+import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
-import { STORY_STATE_PROMPT_TAG } from '../../../core/constants.js';
-import { isVectTauriEnabled } from '../../../core/feature-gate.js';
+import { CONNECTION_PROFILE_PROVIDER, STORY_STATE_PROMPT_TAG } from '../../shared/constants.js';
+import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { getOpenRouterApiKey } from '../../shared/api-keys.js';
-import { CONNECTION_PROFILE_PROVIDER } from '../../shared/constants.js';
 import { LLM_CALL_FEATURES, LlmCallError, postChatCompletion, resolveModelParameterStyle } from '../llm-provider/index.js';
-import { isInvalidModelConfigError, notifyInvalidModel } from '../../../core/model-config-notifier.js';
+import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
 import { resolveLlmEffectiveSettings } from './llm-config-store.js';
-import { buildStoryStateUpdatePrompt, STORY_STATE_SECTIONS } from '../../../core/prompts-i18n.js';
-import { stripReasoningBlocks, cleanText } from '../../../core/text-cleaning.js';
-import StringUtils from '../../../utils/string-utils.js';
+import { buildStoryStateUpdatePrompt, STORY_STATE_SECTIONS } from './story-state-prompts.js';
+import { stripReasoningBlocks, cleanText } from '../text-cleaning/index.js';
 import { log } from '../../sillytavern/log.js';
 
 // ---------------------------------------------------------------------------
@@ -47,8 +44,8 @@ import { log } from '../../sillytavern/log.js';
 // ---------------------------------------------------------------------------
 
 const DEFAULT_UPDATE_EVERY = 3;
-const DEFAULT_MAX_TOKENS = 700;
-const DEFAULT_MAX_CHARS = 1800;
+const DEFAULT_MAX_TOKENS = 1000;
+const DEFAULT_MAX_CHARS = 2000;
 const DEFAULT_TEMPERATURE = 0.2;
 const DEFAULT_TIMEOUT_MS = 60000;
 
@@ -312,6 +309,12 @@ async function _callLlm(prompt, settings, maxTokens) {
 // Update flow
 // ---------------------------------------------------------------------------
 
+function _truncateCodePoints(str, max) {
+    if (typeof str !== 'string' || max <= 0) return '';
+    const cp = Array.from(str);
+    return cp.length <= max ? str : cp.slice(0, max).join('');
+}
+
 /** One chat message as a prompt line ('' when nothing readable is left after cleaning). */
 function _formatFeedLine(m) {
     const speaker = m?.name || (m?.is_user ? 'User' : 'Assistant');
@@ -319,7 +322,7 @@ function _formatFeedLine(m) {
     text = stripReasoningBlocks(text);
     text = String(cleanText(text) ?? '').trim();
     if (!text) return '';
-    return `${speaker}: ${StringUtils.truncateCodePoints(text, FEED_MESSAGE_CHAR_CAP)}`;
+    return `${speaker}: ${_truncateCodePoints(text, FEED_MESSAGE_CHAR_CAP)}`;
 }
 
 /**
@@ -625,7 +628,7 @@ function _describeCallFailure(err) {
 export async function onExtractionRun({ uuid, messages, boundary, windowsProcessed, settings }) {
     try {
         const cfg = resolveStoryStateConfig(settings);
-        if (!cfg.enabled || !isVectTauriEnabled(settings) || !uuid || !(windowsProcessed > 0)) {
+        if (!cfg.enabled || !isVectFoxEnabled(settings) || !uuid || !(windowsProcessed > 0)) {
             return { status: 'skipped', reason: 'off', message: '' };
         }
         if (cfg.locked) return { status: 'skipped', reason: 'locked', message: '' };
@@ -661,7 +664,7 @@ export async function onExtractionRun({ uuid, messages, boundary, windowsProcess
 export async function onFullIngestionRun({ uuid, messages, settings, onProgress }) {
     try {
         const cfg = resolveStoryStateConfig(settings);
-        if (!cfg.enabled || !isVectTauriEnabled(settings) || !uuid) {
+        if (!cfg.enabled || !isVectFoxEnabled(settings) || !uuid) {
             return { status: 'skipped', reason: 'off', message: '' };
         }
         if (cfg.locked) return { status: 'skipped', reason: 'locked', message: '' };
@@ -691,7 +694,7 @@ export async function onFullIngestionRun({ uuid, messages, settings, onProgress 
 export function runStoryStateInjection(settings) {
     try {
         const cfg = resolveStoryStateConfig(settings);
-        const uuid = (cfg.enabled && isVectTauriEnabled(settings)) ? getChatUUID() : null;
+        const uuid = (cfg.enabled && isVectFoxEnabled(settings)) ? getChatUUID() : null;
         const block = uuid ? buildStoryStateBlock(truncateAtLine(getStoryStateText(uuid), cfg.maxChars)) : '';
         setExtensionPrompt(STORY_STATE_PROMPT_TAG, block, settings.position, settings.depth, false);
         if (block) log.domain('injection', 'trace', `[StoryState] Injected ${block.length} chars under ${STORY_STATE_PROMPT_TAG}`);

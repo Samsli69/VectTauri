@@ -19,6 +19,13 @@ vi.mock('../src/features/vector-backend/backend-registry.js', () => ({
 vi.mock('../src/shared/collection-ids.js', () => ({
     parseRegistryKey: vi.fn((id) => ({ backend: null, collectionId: id })),
     resolveBackendForCollection: vi.fn((id) => ({ backend: id.includes(':') ? id.split(':')[0] : null, collectionId: id })),
+    getChatUUID: vi.fn(() => globalThis.SillyTavern?.getContext?.()?.chatMetadata?.integrity ?? ''),
+}));
+vi.mock('../src/sillytavern/chat.js', () => ({
+    getCurrentChatId: vi.fn(() => undefined),
+}));
+vi.mock('../src/features/collections/index.js', () => ({
+    dedupeAgainstCoreFacts: vi.fn((retrieved) => retrieved),
 }));
 vi.mock('../src/features/eventbase/eventbase-schema.js', () => ({ parseEmbedText: vi.fn(() => ({})) }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: vi.fn(async () => true) }));
@@ -37,7 +44,7 @@ vi.mock('../../../../textgen-settings.js', () => ({}));
 import {
     buildRetrievalTrace, recordRetrievalTrace, getLastRetrievalTrace, clearRetrievalTraces,
     isInspectorEnabled, MAX_CANDIDATES, MAX_SUMMARY_CHARS, TRACE_STATUS,
-} from '../core/retrieval-trace.js';
+} from '../src/shared/retrieval-trace.js';
 import { retrieveEvents } from '../src/features/eventbase/eventbase-retrieval.js';
 
 const ev = (i, extra = {}) => ({ event_id: `e${i}`, summary: `summary ${i}`, importance: 5, _finalScore: 1 - i * 0.01, ...extra });

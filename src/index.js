@@ -30,7 +30,7 @@ import {
     runEventBaseReplyStep, setEventBaseListeners, setMemoryCutWarning, windowsReadForExport,
 } from './features/eventbase/index.js';
 import { setLlmCallFinishedListener, setOwnRequestMarker } from './features/llm-provider/index.js';
-import { setInsertedCollectionRegistrar, setPurgedCollectionListener } from './features/vector-backend/index.js';
+import { KEY_SLOTS, rememberBuiltinKey, setInsertedCollectionRegistrar, setPurgedCollectionListener } from './features/vector-backend/index.js';
 import { migrateLegacyApiKeys } from './shared/api-keys.js';
 import { migration_setting_name_for_connection } from './app/settings-migration-connection-setting-names.js';
 import { migration_embedding_source_key } from './app/settings-migration-embedding-provider-key.js';
@@ -338,6 +338,7 @@ const defaultSettings = {
     eventbase_max_events_per_window: 3,           // Hard cap on events returned per LLM call
     eventbase_retrieval_top_k: 10,                // Events to retrieve per generation
     eventbase_retrieval_min_importance: 1,        // Minimum importance for retrieval
+    eventbase_core_facts_max: 0,                  // Pinned events injected every reply in their own block (Core Facts); 0 is off. range 0-30
     eventbase_max_search_pieces: 4,               // Most pieces one search text is cut into; over it the first and last pieces keep, the middle drop. Whole number, at least 1
     eventbase_score_threshold: 0,                 // Similarity floor for every event search (ChatHistory page → EventBase retrieval); 0 keeps every match
     eventbase_injection_format: 'densetext',      // Injection format: 'densetext' or 'jsonarray'
@@ -441,6 +442,15 @@ const defaultSettings = {
     // included. Off: the first write of a group from each extension asks, and a delete asks every time
     // (src/features/public-api/public-api-questions-core.js).
     public_api_write_questions_suppressed: false,
+
+    // ─── Story State (VectTauri) ────────────────────────────────────────
+    // A short note on the present situation, injected every reply and rewritten after EventBase runs
+    // (src/features/vecttauri/story-state.js holds the same fallbacks and ranges).
+    story_state_enabled: false,
+    story_state_locked: false,
+    story_state_update_every: 3,                  // extraction windows between automatic updates. range 1-20
+    story_state_max_chars: 2000,                  // longest note kept, cut at a line end. range 300-8000
+    story_state_max_tokens: 1000,                 // ceiling of one update call. range 100-4000
 
     // ─── Hidden / Power-User ────────────────────────────────────────────
     // SUPERADMIN MODE — no GUI toggle. Set to true by hand-editing settings.json
@@ -630,12 +640,18 @@ jQuery(async () => {
     // eventbase → summarize copy above, so a key set only as eventbase_* is moved too. Idempotent: an
     // empty field is a no-op. Design: src/shared/api-keys.js and §H-1 of
     // InternalProject/Vectfox/plans/executed/review-fix.md.
+    // TauriTavern never gives a secret back to the page, so the Qdrant key the migration moves into the host's slot
+    // would be out of the built-in transport's reach: it keeps its own copy too, as the Core page's key box does.
+    const legacyQdrantKey = typeof extension_settings.vecttauri?.qdrant_api_key === 'string'
+        ? extension_settings.vecttauri.qdrant_api_key.trim()
+        : '';
     try {
         await migrateLegacyApiKeys();
     } catch (err) {
         log.warn('[VectFox] migrateLegacyApiKeys failed:', err?.message || err);
         // Non-fatal: nothing reads a plaintext key, and the next start moves what this one did not.
     }
+    if (legacyQdrantKey) await rememberBuiltinKey(KEY_SLOTS.qdrant, legacyQdrantKey);
 
     // `settings` IS the store, never a copy of it. Collection locks, the collection registry and
     // other values are written straight to extension_settings.vecttauri, and every panel handler runs

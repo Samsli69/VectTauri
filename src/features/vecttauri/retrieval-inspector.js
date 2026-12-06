@@ -4,8 +4,9 @@
  */
 import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { openVectTauriPopup } from '../../sillytavern/vecttauri-popup.js';
-import StringUtils from '../../../utils/string-utils.js';
-import { getLastRetrievalTrace } from '../../../core/retrieval-trace.js';
+import { getChatUUID } from '../../shared/collection-ids.js';
+import { escapeHtml } from '../../shared/html-escape.js';
+import { getLastRetrievalTrace } from '../../shared/retrieval-trace.js';
 
 const STATUS_LABELS = {
     injected: 'Injected',
@@ -15,7 +16,7 @@ const STATUS_LABELS = {
     filtered_other: 'Filtered (in context)',
 };
 
-const esc = (value) => StringUtils.escapeHtml(String(value ?? ''));
+const esc = (value) => escapeHtml(String(value ?? ''));
 const fmt = (value, digits = 3) => (typeof value === 'number' ? value.toFixed(digits) : '—');
 
 function componentsText(components) {
@@ -51,7 +52,7 @@ export function renderTraceRows(trace, { text = '', onlyDropped = false } = {}) 
 
 /** Open the Last retrieval popup for the current chat. */
 export async function openRetrievalInspector() {
-    const trace = getLastRetrievalTrace(getCurrentChatId());
+    const trace = getLastRetrievalTrace(getChatUUID() || getCurrentChatId() || '');
     if (!trace) {
         const empty = document.createElement('div');
         empty.className = 'vfx-trace';

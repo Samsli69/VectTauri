@@ -172,6 +172,33 @@ export class StandardBackend extends VectorBackend {
      * Uses native ST API
      */
     async getSavedHashes(collectionId, settings) {
+        if (this.pluginAvailable) {
+            const response = await fetch('/api/plugins/similharity/chunks/list', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify({
+                    backend: 'vectra',
+                    collectionId: collectionId,
+                    source: settings.embedding_provider || 'transformers',
+                    model: getModelFromSettings(settings),
+                    offset: 0,
+                    limit: 0,
+                    includeVectors: false,
+                }),
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+                const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data?.results) ? data.results : []);
+                return items.map(item => item?.hash).filter(h => h !== undefined && h !== null);
+            }
+            if (response.status === 500 || response.status === 404) {
+                return [];
+            }
+            const errorBody = await readErrorBody(response, 'No response body');
+            throw new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`);
+        }
+
         const providerParams = await getProviderSpecificParams(settings, false);
         const model = getModelFromSettings(settings);
 
@@ -611,7 +638,7 @@ export class StandardBackend extends VectorBackend {
      * each collection there, since SillyTavern's route takes no key ID.
      */
     async queryMultipleCollections(collectionIds, searchText, topK, threshold, settings, queryVector = null) {
-        if (embeddingProfileKind(settings.embedding_provider)?.sendsKeyId) {
+        if (this.pluginAvailable || embeddingProfileKind(settings.embedding_provider)?.sendsKeyId) {
             return this._queryEachCollectionThroughPlugin(collectionIds, searchText, topK, threshold, settings, queryVector);
         }
         const providerParams = await getProviderSpecificParams(settings, true);
@@ -667,17 +694,18 @@ export class StandardBackend extends VectorBackend {
      */
     async _queryEachCollectionThroughPlugin(collectionIds, searchText, topK, threshold, settings, queryVector) {
         if (!this.pluginAvailable) refuseSillyTavernEmbeddingRoute(settings.embedding_provider, RELOAD_FOR_PLUGIN);
+        if (!collectionIds || collectionIds.length === 0) return {};
         const vector = queryVector ?? await this.embedQuery(searchText, settings);
         const searchSettings = { ...settings, score_threshold: threshold };
         const results = {};
-        for (const collectionId of collectionIds) {
+        await Promise.all(collectionIds.map(async (collectionId) => {
             try {
                 results[collectionId] = await this.queryCollection(collectionId, searchText, topK, searchSettings, vector);
             } catch (error) {
                 log.error(`VectFox: Query failed for collection ${collectionId}:`, error);
                 results[collectionId] = { hashes: [], metadata: [], error: error.message };
             }
-        }
+        }));
         return results;
     }
 
@@ -823,9 +851,11 @@ export class StandardBackend extends VectorBackend {
      * Uses native ST API
      */
     async purgeAllVectorIndexes(_settings) {
-        const response = await fetch('/api/vector/purge-all', {
+        const endpoint = this.pluginAvailable ? '/api/plugins/similharity/purge-all' : '/api/vector/purge-all';
+        const response = await fetch(endpoint, {
             method: 'POST',
             headers: getRequestHeaders(),
+            ...(this.pluginAvailable ? { body: JSON.stringify({ backend: 'vectra' }) } : {}),
         });
 
         if (!response.ok) {
@@ -845,18 +875,22 @@ export class StandardBackend extends VectorBackend {
     async listChunks(collectionId, settings, options = {}) {
         if (this.pluginAvailable) {
             try {
+                const requestBody = {
+                    backend: 'vectra',
+                    collectionId: collectionId,
+                    source: settings.embedding_provider || 'transformers',
+                    model: getModelFromSettings(settings),
+                    offset: options.offset || 0,
+                    limit: options.limit ?? 100,
+                    includeVectors: options.includeVectors || false,
+                };
+                if (options.filter) requestBody.filter = options.filter;
+                if (Array.isArray(options.hashes)) requestBody.hashes = options.hashes;
+
                 const response = await fetch('/api/plugins/similharity/chunks/list', {
                     method: 'POST',
                     headers: getRequestHeaders(),
-                    body: JSON.stringify({
-                        backend: 'vectra',
-                        collectionId: collectionId,
-                        source: settings.embedding_provider || 'transformers',
-                        model: getModelFromSettings(settings),
-                        offset: options.offset || 0,
-                        limit: options.limit || 100,
-                        includeVectors: options.includeVectors || false,
-                    }),
+                    body: JSON.stringify(requestBody),
                 });
 
                 if (response.ok) {
@@ -888,7 +922,11 @@ export class StandardBackend extends VectorBackend {
         }
 
         // Fallback: use native list (hashes only)
-        const hashes = await this.getSavedHashes(collectionId, settings);
+        let hashes = await this.getSavedHashes(collectionId, settings);
+        if (Array.isArray(options.hashes)) {
+            const want = new Set(options.hashes.map(String));
+            hashes = hashes.filter(h => want.has(String(h)));
+        }
         return {
             items: hashes.map(hash => ({ hash, text: '', metadata: {} })),
             total: hashes.length,
@@ -946,6 +984,41 @@ export class StandardBackend extends VectorBackend {
         if (!response.ok) {
             const errorBody = await readErrorBody(response, 'No response body');
             throw new Error(`Failed to update chunk metadata: ${response.status} ${response.statusText} - ${errorBody}`);
+        }
+
+        return await response.json();
+    }
+
+    /**
+     * Update chunk text and re-embed (plugin-only feature)
+     */
+    async updateChunkText(collectionId, hash, text, settings, options = {}) {
+        if (!this.pluginAvailable) {
+            throw new Error('Chunk text editing requires the Similharity plugin');
+        }
+
+        const providerParams = await getProviderSpecificParams(settings, false);
+        const body = {
+            backend: 'vectra',
+            collectionId,
+            text,
+            source: settings.embedding_provider || 'transformers',
+            model: getModelFromSettings(settings),
+            ...providerParams,
+        };
+        if (Array.isArray(options.vector)) {
+            body.vector = options.vector;
+        }
+
+        const response = await fetch(`/api/plugins/similharity/chunks/${encodeURIComponent(hash)}/text`, {
+            method: 'PATCH',
+            headers: getRequestHeaders(),
+            body: JSON.stringify(body),
+        });
+
+        if (!response.ok) {
+            const errorBody = await readErrorBody(response, 'No response body');
+            throw new Error(`Failed to update chunk text: ${response.status} ${response.statusText} - ${errorBody}`);
         }
 
         return await response.json();

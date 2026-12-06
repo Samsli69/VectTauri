@@ -9,23 +9,18 @@
  *
  * STORAGE: the pin flag is a per-collection set of event hashes in the
  * collection-metadata store (`pinnedEventHashes`, keyed by registry key), NOT a
- * field on the vector payload. Updating payload metadata in place needs the
- * Similharity plugin's PATCH route (Standard backend without the plugin cannot
- * do it at all) and its merge semantics are server-side; the metadata store
- * works identically on every backend, needs no network call, and cannot
- * trigger a re-embed. Trade-off: the pin lives in the browser's extension
- * settings, so it does not travel with an exported collection.
- *
- * Deliberately free of backend imports so eventbase-store.js (auto-pin at insert)
- * can use it; loading + injection live in eventbase-core-facts.js.
+ * field on the vector payload.
  * ============================================================================
  */
 
 import { getCollectionMeta, setCollectionMeta } from './collection-metadata.js';
 
-/** Setting bounds for `eventbase_core_facts_max` (0 = off). */
-export const CORE_FACTS_MAX_DEFAULT = 8;
-export const CORE_FACTS_MAX_LIMIT = 30;
+/** Setting bounds for `eventbase_core_facts_max` (0 = off). The fallback serves a caller with no settings; src/index.js declares the setting's default, 0. */
+const CORE_FACTS_MAX_DEFAULT = 8;
+const CORE_FACTS_MAX_LIMIT = 30;
+
+/** Auto-pin thresholds: only genuinely critical, explicitly persistent events. */
+const AUTO_PIN_MIN_IMPORTANCE = 8;
 
 /**
  * Resolve the per-turn cap from settings. 0 disables the feature.
@@ -38,10 +33,6 @@ export function resolveCoreFactsMax(settings) {
     if (!Number.isFinite(n)) return CORE_FACTS_MAX_DEFAULT;
     return Math.max(0, Math.min(CORE_FACTS_MAX_LIMIT, Math.floor(n)));
 }
-
-// ---------------------------------------------------------------------------
-// Pin flag (collection-metadata store)
-// ---------------------------------------------------------------------------
 
 /**
  * @param {string} registryKey - "backend:collectionId"
@@ -86,14 +77,14 @@ export function setEventsPinned(registryKey, hashes, pinned) {
 
 /**
  * Single-event convenience wrapper over setEventsPinned.
+ * @param {string} registryKey
+ * @param {number|string} hash
+ * @param {boolean} pinned
  * @returns {boolean} true when the stored set changed
  */
 export function setEventPinned(registryKey, hash, pinned) {
     return setEventsPinned(registryKey, [hash], pinned);
 }
-
-/** Auto-pin thresholds: only genuinely critical, explicitly persistent events. */
-export const AUTO_PIN_MIN_IMPORTANCE = 8;
 
 /**
  * Which hashes of a freshly stored batch qualify for auto-pinning
@@ -107,10 +98,6 @@ export function pickAutoPinHashes(events, hashes) {
         .map((e, i) => (e?.should_persist === true && Number(e.importance) >= AUTO_PIN_MIN_IMPORTANCE ? hashes[i] : null))
         .filter(h => h != null);
 }
-
-// ---------------------------------------------------------------------------
-// Selection (cap + order)
-// ---------------------------------------------------------------------------
 
 /**
  * Apply the cap: highest importance first, then most recent (by message order).

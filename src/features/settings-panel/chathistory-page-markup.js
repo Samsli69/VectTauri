@@ -156,7 +156,14 @@ function storyStateCard() {
                 sliderNumber({ id: 'VectFox_story_state_max_tokens', min: 100, max: 4000, step: 100, title: 'Tokens' }),
                 hint({ text: 'The cap for one Story State model call.' }),
             ])}
+            ${field([
+                fieldLabel({ text: 'Note', forId: 'VectFox_story_state_text' }),
+                textarea({ id: 'VectFox_story_state_text', rows: 8 }),
+                hint({ text: 'This chat\'s note. Save keeps your edit; the next update starts from it.' }),
+            ], { isSpan: true })}
             <div class="vfx-span">
+                ${buttonWithId({ id: 'VectFox_story_state_save', text: 'Save note', icon: 'fa-floppy-disk' })}
+                ${buttonWithId({ id: 'VectFox_story_state_undo', text: 'Undo last change', icon: 'fa-rotate-left' })}
                 ${buttonWithId({ id: 'VectFox_story_state_rebuild', text: 'Rebuild from whole chat', icon: 'fa-rotate-left' })}
                 ${buttonWithId({ id: 'VectFox_story_state_clear', text: 'Clear note', icon: 'fa-trash-can', kind: 'danger' })}
             </div>

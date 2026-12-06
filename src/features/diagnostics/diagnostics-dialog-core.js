@@ -96,7 +96,7 @@ export function diagnosticsReportText({ results, filter, settingLines, generated
     let report = 'VectFox DIAGNOSTICS REPORT\n\n'
         + `Generated: ${generatedAt}\n`
         + `VectFox: ${results.version?.extension || 'Unknown'}\n`
-        + `Similharity: ${results.version?.plugin || 'Not installed'}\n`
+        + `Similharity transport: ${results.version?.plugin || 'Unavailable'}\n`
         + (isFiltered ? `Filter: ${FILTER_NAMES[filter]} (${shownCount} of ${total} checks)\n` : '')
         + '\n'
         + section('SETTINGS')

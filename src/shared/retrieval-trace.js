@@ -12,9 +12,10 @@
  *  - Pure + defensive: buildRetrievalTrace never throws (returns null) and never
  *    mutates the retrieval pipeline's objects — retrieval results are identical
  *    with the inspector on or off.
- *  - No host imports, so it is unit-testable in isolation.
  * ============================================================================
  */
+
+import { extension_settings } from '../sillytavern/settings.js';
 
 export const MAX_CANDIDATES = 60;
 export const MAX_SUMMARY_CHARS = 160;
@@ -32,7 +33,8 @@ export const TRACE_STATUS = Object.freeze({
 
 /** @param {object} [settings] */
 export function isInspectorEnabled(settings) {
-    return settings?.eventbase_inspector_enabled !== false;
+    const target = settings ?? extension_settings?.vecttauri;
+    return target?.eventbase_inspector_enabled !== false;
 }
 
 function _trunc(value, max) {

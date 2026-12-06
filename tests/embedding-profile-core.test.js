@@ -63,7 +63,7 @@ describe('embeddingProfileProblem', () => {
         const needs = 'Embedding: profile "Lantern" is a llama.cpp profile, which embeds only through the Similharity plugin 3.4.0 or later';
         const noPlugin = { ...CURRENT_PLUGIN, isFound: false, version: null, isCurrent: false };
         expect(embeddingProfileProblem(readyOn('llamacpp', 'llamacpp', { plugin: noPlugin, url: '' })))
-            .toBe(`${needs}, and SillyTavern has none. Install Similharity as the VectFox README says.`);
+            .toBe(`${needs}, and the built-in Similharity transport did not answer. Reload TauriTavern.`);
         const oldPlugin = { ...CURRENT_PLUGIN, version: '3.3.5', isCurrent: false };
         expect(embeddingProfileProblem(readyOn('llamacpp', 'llamacpp', { plugin: oldPlugin })))
             .toBe(`${needs}, and SillyTavern has Similharity 3.3.5. Restart SillyTavern.`);

@@ -61,7 +61,7 @@ function pluginProblem(name, kind, plugin) {
     }
     const needs = `Embedding: profile "${name}" is a ${kind.name} profile, which embeds only through the Similharity plugin `
         + `${plugin.requiredVersion} or later`;
-    if (!plugin.isFound) return `${needs}, and SillyTavern has none. Install Similharity as the VectFox README says.`;
+    if (!plugin.isFound) return `${needs}, and the built-in Similharity transport did not answer. Reload TauriTavern.`;
     const found = plugin.version ? `has Similharity ${plugin.version}` : 'has a Similharity that reports no version';
     return `${needs}, and SillyTavern ${found}. ${plugin.updateInstructions}`;
 }

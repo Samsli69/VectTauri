@@ -80,10 +80,18 @@ async function ttStoreOrFallback() {
     return ttStorePromise;
 }
 
+let _storeEpoch = 0;
+
+/** Current store reset epoch, used by in-memory caches to detect test resets. */
+export function getBuiltinStoreEpoch() {
+    return _storeEpoch;
+}
+
 /** Test hook: forces re-probe of the TT environment. */
 export function resetBuiltinStoreProbe() {
     ttStore = null;
     ttStorePromise = null;
+    _storeEpoch += 1;
 }
 
 

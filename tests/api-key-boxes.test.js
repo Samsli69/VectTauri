@@ -19,6 +19,8 @@ const host = vi.hoisted(() => ({
     deleteSecret: vi.fn(),
     confirmPopup: vi.fn(),
     logWarn: vi.fn(),
+    canKeepBuiltinKeys: vi.fn(),
+    hasBuiltinKey: vi.fn(),
     rememberBuiltinKey: vi.fn(),
     forgetBuiltinKey: vi.fn(),
     // SillyTavern's secret_state as the page holds it, and the list its server holds, which readSecretState copies.
@@ -36,6 +38,8 @@ vi.mock('../src/sillytavern/secrets.js', () => ({
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: host.confirmPopup }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: host.logWarn, lifecycle: () => {}, error: () => {} } }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    canKeepBuiltinKeys: host.canKeepBuiltinKeys,
+    hasBuiltinKey: host.hasBuiltinKey,
     rememberBuiltinKey: host.rememberBuiltinKey,
     forgetBuiltinKey: host.forgetBuiltinKey,
 }));
@@ -79,7 +83,9 @@ describe('key boxes', () => {
         vi.resetModules();
         vi.stubGlobal('$', $);
         vi.stubGlobal('toastr', toastr);
-        for (const mock of [host.writeSecret, host.readSecretState, host.deleteSecret, host.confirmPopup, host.logWarn, host.rememberBuiltinKey, host.forgetBuiltinKey, ...Object.values(toastr)]) mock.mockReset();
+        for (const mock of [host.writeSecret, host.readSecretState, host.deleteSecret, host.confirmPopup, host.logWarn, host.canKeepBuiltinKeys, host.hasBuiltinKey, host.rememberBuiltinKey, host.forgetBuiltinKey, ...Object.values(toastr)]) mock.mockReset();
+        host.canKeepBuiltinKeys.mockReturnValue(false);
+        host.hasBuiltinKey.mockResolvedValue(false);
         host.readSecretState.mockImplementation(async () => replaceWith(host.secretState, host.serverState));
         holdKeys({});
         $(document).off();
@@ -249,7 +255,8 @@ describe('key boxes', () => {
             .map(line => `${relative(repoRoot, path).replaceAll('\\', '/')}: ${line.trim()}`));
         expect(calls).toEqual([
             'src/features/settings-panel/api-key-boxes.js: const savedId = await writeSecret(slot, value);',
-            'src/features/settings-panel/api-key-boxes.js: for (const { slot, key } of saved) await deleteSecret(slot, key.id ?? undefined);',
+            'src/features/settings-panel/api-key-boxes.js: if (key) await deleteSecret(slot, key.id ?? undefined);',
+            'src/features/settings-panel/api-key-boxes.js: const clearedId = await writeSecret(slot, \'\');',
         ]);
     });
 });

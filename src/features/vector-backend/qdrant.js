@@ -276,30 +276,30 @@ export class QdrantBackend extends VectorBackend {
         };
     }
 
+    async _fetchChunksList(body, errorPrefix) {
+        const response = await fetch('/api/plugins/similharity/chunks/list', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify(body),
+        });
+        if (!response.ok) {
+            const errorBody = await readErrorBody(response, 'No response body');
+            throw new Error(`${errorPrefix}: ${response.status} ${response.statusText} - ${errorBody}`);
+        }
+        return response.json();
+    }
+
     async getSavedHashes(collectionId, settings) {
         const target = qdrantTarget(collectionId, settings);
-
-        const body = {
+        const data = await this._fetchChunksList({
             backend: BACKEND_TYPE,
             collectionId: target.collectionId,
             filters: target.filters,
             source: settings.embedding_provider || 'transformers',
             model: getModelFromSettings(settings),
             limit: VECTOR_LIST_LIMIT,
-        };
-
-        const response = await fetch('/api/plugins/similharity/chunks/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(body),
-        });
-
-        if (!response.ok) {
-            const errorBody = await readErrorBody(response, 'No response body');
-            throw new Error(`[Qdrant] Failed to get saved hashes for ${collectionId}: ${response.status} ${response.statusText} - ${errorBody}`);
-        }
-
-        const data = await response.json();
+            withPayload: ['hash'],
+        }, `[Qdrant] Failed to get saved hashes for ${collectionId}`);
         return data.items ? data.items.map(item => item.hash) : [];
     }
 
@@ -429,7 +429,7 @@ export class QdrantBackend extends VectorBackend {
         }
     }
 
-    async queryCollection(collectionId, searchText, topK, settings, queryVector = null) {
+    async queryCollection(collectionId, searchText, topK, settings, queryVector = null, options = {}) {
         const target = qdrantTarget(collectionId, settings);
 
         const body = {
@@ -442,6 +442,8 @@ export class QdrantBackend extends VectorBackend {
             source: settings.embedding_provider || 'transformers',
             model: getModelFromSettings(settings),
             eventbaseDebug: !!settings.eventbase_debug_qdrant_backend,
+            ...(options?.filter ? { filter: options.filter } : {}),
+            ...(options?.withPayload !== undefined ? { withPayload: options.withPayload } : {}),
             ...(await getPluginProviderParams(settings)),
         };
 
@@ -658,27 +660,21 @@ export class QdrantBackend extends VectorBackend {
      */
     async listChunks(collectionId, settings, options = {}) {
         const target = qdrantTarget(collectionId, settings);
-        const response = await fetch('/api/plugins/similharity/chunks/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({
-                backend: BACKEND_TYPE,
-                collectionId: target.collectionId,
-                filters: target.filters,
-                source: settings.embedding_provider || 'transformers',
-                model: getModelFromSettings(settings),
-                offset: options.offset || 0,
-                limit: options.limit || 100,
-                includeVectors: options.includeVectors || false,
-            }),
-        });
+        const body = {
+            backend: BACKEND_TYPE,
+            collectionId: target.collectionId,
+            filters: target.filters,
+            source: settings.embedding_provider || 'transformers',
+            model: getModelFromSettings(settings),
+            offset: options.offset || 0,
+            limit: options.limit ?? 100,
+            includeVectors: options.includeVectors || false,
+        };
+        if (options.filter) body.filter = options.filter;
+        if (Array.isArray(options.hashes)) body.hashes = options.hashes;
+        if (options.withPayload !== undefined) body.withPayload = options.withPayload;
 
-        if (!response.ok) {
-            const errorBody = await readErrorBody(response, 'No response body');
-            throw new Error(`[Qdrant] Failed to list chunks in ${collectionId}: ${response.status} ${response.statusText} - ${errorBody}`);
-        }
-
-        return await response.json();
+        return this._fetchChunksList(body, `[Qdrant] Failed to list chunks in ${collectionId}`);
     }
 
     /**
@@ -931,7 +927,7 @@ export class QdrantBackend extends VectorBackend {
         // outside the dense lookup window has no cosine → scores 0 → gated: a
         // keyword match with no semantic similarity does not clear a similarity
         // threshold (deliberate).
-        const cosineLookupPromise = this.queryCollection(collectionId, searchText, prefetchLimit, settings, vector)
+        const cosineLookupPromise = this.queryCollection(collectionId, searchText, prefetchLimit, settings, vector, { withPayload: ['hash'] })
             .catch(error => ({ __cosineLookupError: error }));
 
         const body = {
@@ -955,6 +951,7 @@ export class QdrantBackend extends VectorBackend {
                 eventbaseDebug: !!settings.eventbase_debug_qdrant_backend,
                 prefetchLimit,
             },
+            ...(hybridOptions.withPayload !== undefined ? { withPayload: hybridOptions.withPayload } : {}),
             sparseQueryVector,
             ...(await getPluginProviderParams(settings)),
         };
@@ -1100,7 +1097,9 @@ export class QdrantBackend extends VectorBackend {
             hybridOptions: {
                 eventbaseDebug: !!settings.eventbase_debug_qdrant_backend,
                 prefetchLimit: hybridOptions.prefetchLimit || topK * 4,
+                ...(hybridOptions.rrfK !== undefined ? { rrfK: hybridOptions.rrfK } : {}),
             },
+            ...(hybridOptions.withPayload !== undefined ? { withPayload: hybridOptions.withPayload } : {}),
             sparseQueryVector,
             rerankParams,
             ...(await getPluginProviderParams(settings)),

@@ -31,6 +31,7 @@ import {
 } from '../../shared/collection-ids.js';
 import { checkPluginAvailable, isPluginDetected, resetPluginAvailableCache } from '../../shared/similharity-plugin.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
+import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 
 // getCollectionFilterReason's reason for LoreBase's vectors, which registerCollection skips too.
 const LOREBASE_VECTORS_REASON = 'lorebase-vectors';
@@ -251,6 +252,7 @@ export function setDeletedOrImportedCollectionCleanup(cleanup) {
  * @param {string} collectionId - the collection's bare ID
  */
 export function clearStateOfDeletedOrImportedCollection(collectionId) {
+    invalidateCoreFactsCache(collectionId);
     try {
         if (!deletedOrImportedCollectionCleanup) throw new Error('no cleanup set: index.js calls setDeletedOrImportedCollectionCleanup() at startup');
         deletedOrImportedCollectionCleanup(collectionId);

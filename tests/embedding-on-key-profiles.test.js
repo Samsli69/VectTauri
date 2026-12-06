@@ -178,7 +178,7 @@ describe('a llama.cpp, KoboldCPP or Custom profile, with the Similharity manifes
 });
 
 describe('without the Similharity manifest.json names', () => {
-    for (const [pluginVersion, found] of [[null, 'SillyTavern has none'], ['3.3.5', 'SillyTavern has Similharity 3.3.5']]) {
+    for (const [pluginVersion, found] of [[null, 'the built-in Similharity transport did not answer'], ['3.3.5', 'SillyTavern has Similharity 3.3.5']]) {
         it(`stops every request on a profile that sends its key ID when ${found}, and says why`, async () => {
             host.pluginVersion = pluginVersion;
             const settings = onProfile(CUSTOM, 'custom');

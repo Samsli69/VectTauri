@@ -22,6 +22,12 @@ export const EVENTBASE_PROMPT_TAG = `${EXTENSION_PROMPT_TAG}_eventbase`;
 /** Extension prompt tag for Summarizer Injection (most recent N EventBase events) */
 export const SUMMARIZER_PROMPT_TAG = `${EXTENSION_PROMPT_TAG}_summarizer`;
 
+/** Extension prompt tag for Core Facts (pinned EventBase events) */
+export const CORE_FACTS_PROMPT_TAG = '3_vecttauri_corefacts';
+
+/** Extension prompt tag for Story State (per-chat current situation note) */
+export const STORY_STATE_PROMPT_TAG = '3_vecttauri_storystate';
+
 // =============================================================================
 // PERFORMANCE & RATE LIMITING
 // =============================================================================

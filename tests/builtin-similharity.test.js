@@ -22,6 +22,20 @@ vi.mock('../../../../extensions.js', () => ({
     },
 }));
 
+vi.mock('../../../../secrets.js', () => ({
+    SECRET_KEYS: {},
+    secret_state: {},
+}));
+
+vi.mock('../../../../openai.js', () => ({
+    oai_settings: {},
+}));
+
+vi.mock('../../../../textgen-settings.js', () => ({
+    textgen_types: {},
+    textgenerationwebui_settings: {},
+}));
+
 // Deterministic stand-in for ST's getStringHash (loaded lazily by PATCH /text).
 vi.mock('../../../../utils.js', () => ({
     getStringHash: (str) => String(str).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000003, 7),
@@ -632,11 +646,26 @@ describe('builtin shim per-chunk routes (plugin parity)', () => {
         expect(moved.metadata.enabled).toBe(false);
     });
 
-    it('PATCH text refuses client-embedded sources instead of writing a vector-less chunk', async () => {
-        const r = await patch(`${H}/chunks/111/text`, { collectionId: COL, text: 'delta', source: 'custom' });
-        expect(r.status).toBe(501);
+    it('PATCH text refuses unconfigured client-embedded sources instead of writing a vector-less chunk, and re-embeds when configured', async () => {
+        const rUnconfigured = await patch(`${H}/chunks/111/text`, { collectionId: COL, text: 'delta', source: 'custom' });
+        expect(rUnconfigured.ok).toBe(false);
         expect(nativeCalls).toHaveLength(0);
         expect((await (await get(`${H}/chunks/111?collectionId=${COL}`)).json()).chunk.text).toBe('alpha');
+
+        const rEmbedded = await patch(`${H}/chunks/111/text`, {
+            collectionId: COL,
+            text: 'delta',
+            source: 'custom',
+            vector: [0.9, 0.1, 0],
+        });
+        expect(rEmbedded.status).toBe(200);
+        const body = await rEmbedded.json();
+        expect(body.oldHash).toBe(111);
+        expect(body.newHash).not.toBe(111);
+        expect(nativeCalls).toHaveLength(0);
+        const moved = (await (await get(`${H}/chunks/${body.newHash}?collectionId=${COL}`)).json()).chunk;
+        expect(moved.text).toBe('delta');
+        expect(moved.metadata.keywords).toEqual(['a']);
     });
 
     it('PATCH text with text that hashes to the same value makes no native call', async () => {
@@ -878,7 +907,7 @@ describe('builtin shim alpha routes', () => {
         }
     });
 
-    it('redacts masked keys from core/embeddings-openai.js errors via serverFailureText', async () => {
+    it('redacts masked keys from Custom embedding errors via serverFailureText', async () => {
         const settings = extension_settings.vecttauri;
         settings.embedding_custom_url = 'https://embed.example/v1';
         settings.embedding_custom_model = 'm';

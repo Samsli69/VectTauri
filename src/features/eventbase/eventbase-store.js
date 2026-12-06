@@ -19,7 +19,11 @@ import {
     getCollectionMeta,
     setCollectionMeta,
     setCollectionAutoSync,
+    pickAutoPinHashes,
+    setEventsPinned,
 } from '../collections/index.js';
+import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
+import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
 import { buildEmbedText } from './eventbase-schema.js';
 import { findReplacedEvents, linksMovedToReplacements, mayHoldEarlierEvents, replacementIdsOf, windowSpanOf } from './eventbase-window-replacement-core.js';
 import { eventWindowsOf, everyWindowRead, isListingWithPayload, windowFingerprint, windowFingerprintsOf, windowsOnlyOnTheRecord } from './eventbase-window-record-core.js';
@@ -502,6 +506,14 @@ export async function insertEvents(events, settings, abortSignal, collectionId) 
     const registryKey = `${registryBackend}:${collectionId}`;
     registerCollection(registryKey);
 
+    const autoPinHashes = pickAutoPinHashes(events, items.map(item => item.hash));
+    if (autoPinHashes.length > 0) {
+        setEventsPinned(registryKey, autoPinHashes, true);
+        log.lifecycle(`[EventBase] Auto-pinned ${autoPinHashes.length} core fact(s) in "${collectionId}"`);
+    }
+    invalidateCoreFactsCache(collectionId);
+    invalidateStoryEventsCache(collectionId);
+
     log.lifecycle(`[EventBase] Insert complete for collection "${collectionId}"`);
 }
 
@@ -570,6 +582,8 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
                 return;
             }
             announceEventsRemoved(collectionId, replacedEvents.map(event => event.event_id));
+            invalidateCoreFactsCache(collectionId);
+            invalidateStoryEventsCache(collectionId);
             for (const [replacedId, newId] of replacementIdsOf(replacedEvents, eventsToCheck)) replacementById.set(replacedId, newId);
             log.lifecycle(`[EventBase] Replaced ${replacedEvents.length} event(s) of earlier extractions in ${new Set(replacedEvents.map(windowSpanOf)).size} window(s)`);
         },
@@ -601,6 +615,7 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
                 }
             }
             if (writes.length) log.lifecycle(`[EventBase] Moved links off replaced events on ${movedCount} of ${writes.length} event(s)`);
+            if (movedCount > 0) invalidateStoryEventsCache(collectionId);
             return writes.map(({ event }) => event.event_id);
         },
     };
@@ -826,6 +841,8 @@ export function shouldUseTipFallback({ skipTipFallback, hasCollection, hasWindow
 export async function prepareForFreshExtraction(registryKey) {
     if (!registryKey) return { skipTipFallback: true };
     clearExtractionCaches(registryKey);
+    invalidateCoreFactsCache(registryKey);
+    invalidateStoryEventsCache(registryKey);
     log.lifecycle(`[EventBase] prepareForFreshExtraction: caches cleared for ${registryKey} (skipTipFallback will be propagated)`);
     return { skipTipFallback: true };
 }
@@ -993,6 +1010,8 @@ export async function emptyEventBaseCollection(registryKey, settings, { windowSi
         listed = next;
     }
     clearExtractionCaches(registryKey);
+    invalidateCoreFactsCache(collectionId);
+    invalidateStoryEventsCache(collectionId);
     saveHiddenEntityNames(registryKey, []);
     setCollectionWindowSize(registryKey, windowSize);
     log.lifecycle(`[EventBase] Start over emptied ${registryKey}: ${deletedCount} event(s) deleted, hidden entity names shown again, window size ${windowSize}`);
@@ -1009,6 +1028,8 @@ export async function emptyEventBaseCollection(registryKey, settings, { windowSi
  * @param {string} collectionId - the collection's bare ID
  */
 export function clearCachesForDeletedOrImportedCollection(collectionId) {
+    invalidateCoreFactsCache(collectionId);
+    invalidateStoryEventsCache(collectionId);
     const isThatCollection = registryKey => parseRegistryKey(registryKey).collectionId === collectionId;
     // Leaving the tip in memory makes the next re-vectorize fast-forward past every window (the tip
     // says "already at message N") and extract 0 events.

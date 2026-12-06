@@ -184,7 +184,7 @@ function reportSettingLines(settings) {
     const provider = settings.embedding_provider;
     const onProfile = resolveEmbeddingProfile(settings);
     const lines = [
-        ['Backend', `${storedValue(settings.vector_backend)}${settings.vector_backend === 'qdrant' ? ` (${settings.qdrant_mode || 'local'})` : ''}`],
+        ['Backend', `${storedValue(settings.vector_backend)}${settings.vector_backend === 'qdrant' ? ` (${settings.qdrant_use_cloud ? 'cloud' : 'local'})` : ''}`],
         ['Embedding provider', storedValue(provider)],
     ];
     if (onProfile) lines.push(['Embedding profile', onProfile.problem || storedValue(onProfile.profileName)]);
@@ -195,7 +195,12 @@ function reportSettingLines(settings) {
     if (onProfile || provider === 'ollama' || provider === 'vllm') {
         lines.push(['Provider URL', storedUrl(onProfile ? onProfile.url : resolveProviderApiUrl(settings, provider))]);
     }
-    if (settings.vector_backend === 'qdrant') lines.push(['Qdrant URL', storedUrl(settings.qdrant_mode === 'cloud' ? settings.qdrant_cloud_url : settings.qdrant_url)]);
+    if (settings.vector_backend === 'qdrant') {
+        const qdrantTarget = settings.qdrant_use_cloud
+            ? settings.qdrant_url
+            : `${settings.qdrant_host || '127.0.0.1'}:${settings.qdrant_port || 6333}`;
+        lines.push(['Qdrant URL', storedUrl(qdrantTarget)]);
+    }
     lines.push(
         ['Query depth', storedValue(settings.query)],
         ['EventBase similarity threshold', storedValue(settings.eventbase_score_threshold)],

@@ -20,7 +20,7 @@
  */
 
 import { qdrantTarget, textWithoutKeywordSuffix } from '../vector-backend/index.js';
-import { isEventPinned, setEventPinned } from '../../../core/eventbase-pins.js';
+import { isEventPinned, setEventPinned } from '../collections/index.js';
 import { deleteEventPoints, packTimelineSortKey, writeEventText, writeStoredFields } from '../eventbase/index.js';
 import { languageModeLabel } from '../keyword-search/index.js';
 import { getRequestHeaders } from '../../sillytavern/requests.js';

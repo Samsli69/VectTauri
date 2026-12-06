@@ -22,6 +22,17 @@ import { readEntityMerges } from './story-arc-entities.js';
 import { inTimelineOrder, measureStoryLinkCoverage } from './story-arc-links-core.js';
 import { log } from '../../sillytavern/log.js';
 import { searchPieces } from '../embedding/index.js';
+import {
+    deleteInFlightStoryEvents,
+    getCachedStoryEvents,
+    getInFlightStoryEvents,
+    getStoryEventsGeneration,
+    invalidateStoryEventsCache,
+    setCachedStoryEvents,
+    setInFlightStoryEvents,
+} from './story-arc-events-cache.js';
+
+export { invalidateStoryEventsCache };
 
 /** Lists the whole collection: a limit below its size would return an arbitrary sample. */
 const LIST_WHOLE_COLLECTION = { limit: 50000 };
@@ -67,16 +78,34 @@ function _queryPools(collectionIds, queryText, settings, boundQuery, failedSearc
  * @returns {Promise<object[]|null>} null when the collection could not be read, which is reported
  */
 export async function listStoryEvents(collectionId, settings, boundQuery = promise => promise) {
-    try {
-        const result = await boundQuery(listChunks(collectionId, settings, LIST_WHOLE_COLLECTION));
-        const items = Array.isArray(result?.items) ? result.items : [];
-        return items
-            .filter(item => item?.metadata?.eventbase === true)
-            .map(item => ({ ...item.metadata, text: item.text ?? item.metadata.text, _hash: Number(item.hash), _sortFrame: collectionId }));
-    } catch (err) {
-        log.warn(`[VectFox-StoryArc] Could not list events (${collectionId}):`, err);
-        return null;
-    }
+    if (!collectionId) return null;
+    const cached = getCachedStoryEvents(collectionId);
+    if (cached) return cached;
+
+    const existingLoad = getInFlightStoryEvents(collectionId);
+    if (existingLoad) return existingLoad;
+
+    const generation = getStoryEventsGeneration(collectionId);
+    const load = (async () => {
+        try {
+            const result = await boundQuery(listChunks(collectionId, settings, LIST_WHOLE_COLLECTION));
+            const items = Array.isArray(result?.items) ? result.items : [];
+            const events = items
+                .filter(item => item?.metadata?.eventbase === true)
+                .map(item => ({ ...item.metadata, text: item.text ?? item.metadata.text, _hash: Number(item.hash), _sortFrame: collectionId }));
+            if (getStoryEventsGeneration(collectionId) === generation) {
+                setCachedStoryEvents(collectionId, events);
+            }
+            return events;
+        } catch (err) {
+            log.warn(`[VectFox-StoryArc] Could not list events (${collectionId}):`, err);
+            return null;
+        } finally {
+            deleteInFlightStoryEvents(collectionId, load);
+        }
+    })();
+    setInFlightStoryEvents(collectionId, load);
+    return load;
 }
 
 /**

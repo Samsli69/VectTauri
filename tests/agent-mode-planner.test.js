@@ -19,7 +19,13 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
     getBackendForCollection: vi.fn(),
     getBackend: vi.fn(),
 }));
-vi.mock('../src/features/collections/index.js', () => ({ getCollectionMeta: () => ({}), setCollectionMeta: vi.fn() }));
+vi.mock('../../../../extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
+vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}), saveSettings: () => {}, saveSettingsDebounced: () => {} }));
+vi.mock('../src/features/collections/index.js', () => ({
+    getCollectionMeta: () => ({}),
+    setCollectionMeta: vi.fn(),
+    dedupeAgainstCoreFacts: (events) => events,
+}));
 // A search text is one piece here; tests/search-pieces-core.test.js covers the cutting.
 vi.mock('../src/features/embedding/index.js', () => ({ searchPieces: text => (String(text ?? '').trim() ? [text] : []) }));
 
@@ -53,7 +59,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
 
 const EARLIER_CHAT = [{ is_user: true, name: 'Rin', mes: 'an earlier line' }];
 const chatState = vi.hoisted(() => ({ chat: null }));
-vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({ chat: chatState.chat ?? EARLIER_CHAT }) }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({ chat: chatState.chat ?? EARLIER_CHAT }), getCurrentChatId: () => 'chat-test' }));
 vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => 'key', getCustomApiKey: () => 'key' }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: vi.fn(async () => true) }));
 vi.mock('../src/features/eventbase/generation-rate-limiter.js', () => ({

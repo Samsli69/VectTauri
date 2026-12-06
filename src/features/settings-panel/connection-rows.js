@@ -27,7 +27,7 @@ import { describeChatConnectionProfile, resolveInheritedConnection } from '../ll
 import {
     FAST_AND_CHEAP, JEV_PROFILE_SETTING, loreBaseAccuracyOf, resolveJevConnection, testJevConnection, testLoreBaseConnection,
 } from '../lorebase/index.js';
-import { getBackend } from '../vector-backend/index.js';
+import { getBackend, isBackendAvailable } from '../vector-backend/index.js';
 import { wireJevKeyBox } from './jev-key-box.js';
 import { CHAT_CONSUMER_CONNECTIONS, chatProfileReadoutLines, embeddingProfileReadoutLines, ownProviderOf, profileSelectOptions } from './connection-rows-core.js';
 
@@ -198,14 +198,25 @@ function refreshAccuracyRows(settings, isManagerAvailable, accuracy) {
     paintReadout(byId(ids.readout), connection.ok ? [] : [{ status: 'warning', name: connection.problem }]);
 }
 
+const HOST_MANAGED_EMBEDDING_NOTE = 'Embedding is handled by the TauriTavern host on the Standard backend.';
+
 /** Embedding's Test connection: the fixed line embedded as a query is, on the active backend. */
 async function testEmbeddingConnection(settings) {
     const backend = await getBackend(settings);
     const vector = await backend.embedQuery(EMBEDDING_TEST_TEXT, settings);
-    if (!Array.isArray(vector) || !vector.length) {
-        throw new Error('Embedding: the test embeds through the Similharity plugin, which this backend did not find. Install Similharity, then reload.');
+    if (Array.isArray(vector) && vector.length > 0) {
+        return { content: `${vector.length} dimensions`, cutReason: null };
     }
-    return { content: `${vector.length} dimensions`, cutReason: null };
+    const isStandard = (settings.vector_backend || 'standard') === 'standard';
+    if (vector === null && isStandard && !['custom', 'electronhub'].includes(settings.embedding_provider)) {
+        const isAvailable = await isBackendAvailable('standard', settings);
+        const isHealthy = typeof backend.healthCheck === 'function' ? await backend.healthCheck() : true;
+        if (!isAvailable || !isHealthy) {
+            throw new Error('Embedding: the Standard backend is not responding on the TauriTavern host.');
+        }
+        return { content: HOST_MANAGED_EMBEDDING_NOTE, cutReason: null };
+    }
+    throw new Error('Embedding: the built-in Similharity transport did not return a vector. Reload TauriTavern and try again.');
 }
 
 /** Run a card's Test connection, and say how it went. */

@@ -52,6 +52,15 @@ vi.mock('../src/features/vector-backend/backend-registry.js', () => ({
 vi.mock('../src/shared/collection-ids.js', () => ({
     parseRegistryKey: vi.fn((id) => ({ backend: null, collectionId: id })),
     resolveBackendForCollection: vi.fn((id) => ({ backend: id.includes(':') ? id.split(':')[0] : null, collectionId: id })),
+    getChatUUID: vi.fn(() => 'chat-uuid-test'),
+}));
+
+vi.mock('../src/sillytavern/chat.js', () => ({
+    getCurrentChatId: vi.fn(() => 'chat-id-test'),
+}));
+
+vi.mock('../src/features/collections/index.js', () => ({
+    dedupeAgainstCoreFacts: vi.fn((retrieved) => retrieved),
 }));
 
 vi.mock('../src/features/eventbase/eventbase-schema.js', () => ({
@@ -499,6 +508,12 @@ describe('eventbase_max_search_pieces', () => {
         queryCollectionMock.mockResolvedValue({ hashes: [], metadata: [] });
     });
 
+    const evenlySampled = (pieces, cap) => {
+        if (pieces.length <= cap) return [...pieces];
+        if (cap === 1) return [pieces[0]];
+        return Array.from({ length: cap }, (_, i) => pieces[Math.round((i * (pieces.length - 1)) / (cap - 1))]);
+    };
+
     it('reads the cap as a whole number of at least 1', async () => {
         const pieces = splitSearchText(longText, 500);
 
@@ -513,19 +528,19 @@ describe('eventbase_max_search_pieces', () => {
 
         queryCollectionMock.mockClear();
         await search({ eventbase_max_search_pieces: 'none' });
-        expect(searched()).toEqual(['lamp', pieces[0], pieces[1], pieces.at(-2), pieces.at(-1)]);
+        expect(searched()).toEqual(['lamp', ...evenlySampled(pieces, 4)]);
     });
 
-    it('keeps the first and last pieces and drops the middle ones over the cap, saying how many', async () => {
+    it('distributes the kept pieces evenly from start to end over the cap, saying how many were dropped', async () => {
         const pieces = splitSearchText(longText, 500);
         expect(pieces.length).toBeGreaterThan(4);
-        const expected = [pieces[0], pieces[1], pieces.at(-2), pieces.at(-1)];
+        const expected = evenlySampled(pieces, 4);
 
         await search({ eventbase_max_search_pieces: 4 });
 
         expect(searched()).toEqual(['lamp', ...expected]);
         const droppedLine = logMock.lifecycle.mock.calls.map(([line]) => line).find(line => line.includes('dropped'));
-        expect(droppedLine).toContain(`dropped ${pieces.length - 4} middle piece(s)`);
+        expect(droppedLine).toContain(`kept 4 evenly spaced pieces, dropped ${pieces.length - 4} piece(s)`);
     });
 
     it('keeps only the first piece for a cap of 1', async () => {

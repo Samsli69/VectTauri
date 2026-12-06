@@ -37,6 +37,22 @@ import { qdrantTarget } from './qdrant-target.js';
 
 const _cache = new Map(); // collectionId -> { totalDocs, documentFrequencies, avgDocLength, builtAt }
 const _inflight = new Map(); // collectionId -> Promise (dedupe concurrent fetches)
+const _generations = new Map(); // collectionId -> number (per-collection invalidation counter)
+let _globalGeneration = 0;
+
+function _getGeneration(collectionId) {
+    return {
+        global: _globalGeneration,
+        collection: _generations.get(collectionId) || 0,
+    };
+}
+
+function _isSameGeneration(collectionId, captured) {
+    return (
+        _globalGeneration === captured.global &&
+        (_generations.get(collectionId) || 0) === captured.collection
+    );
+}
 
 const FETCH_LIMIT = 10000;
 
@@ -99,9 +115,12 @@ export async function getCorpusStats(collectionId, settings) {
     const inflight = _inflight.get(collectionId);
     if (inflight) return inflight;
 
-    const promise = _buildStats(collectionId, settings)
+    const generation = _getGeneration(collectionId);
+    const promise = _buildStats(collectionId, settings, generation)
         .then(stats => {
-            if (stats) _cache.set(collectionId, stats);
+            if (stats && _isSameGeneration(collectionId, generation)) {
+                _cache.set(collectionId, stats);
+            }
             return stats;
         })
         .catch(err => {
@@ -109,13 +128,15 @@ export async function getCorpusStats(collectionId, settings) {
             return null;
         })
         .finally(() => {
-            _inflight.delete(collectionId);
+            if (_inflight.get(collectionId) === promise) {
+                _inflight.delete(collectionId);
+            }
         });
     _inflight.set(collectionId, promise);
     return promise;
 }
 
-async function _buildStats(collectionId, settings) {
+async function _buildStats(collectionId, settings, generation) {
     // Plugin gate — /chunks/list is a plugin-only endpoint. On standard-backend
     // setups without the plugin (setup 1 of "The e2e tests in 3 setups", Doc/technical/dev_helper.md), calling it
     // produces a 404 that lights up the DevTools network panel red even though
@@ -221,10 +242,18 @@ async function _buildStats(collectionId, settings) {
             (sliceChunks >= TOKENIZE_BATCH_SIZE || _now() - sliceStart >= TOKENIZE_SLICE_MS)) {
             tokenizeWorkMs += _now() - sliceStart;
             await _yieldToEventLoop();
+            if (generation && !_isSameGeneration(collectionId, generation)) {
+                log.trace(`[CorpusStats] Build aborted after yield for "${collectionId}" (cache invalidated)`);
+                return null;
+            }
             slices++;
             sliceStart = _now();
             sliceChunks = 0;
         }
+    }
+    if (generation && !_isSameGeneration(collectionId, generation)) {
+        log.trace(`[CorpusStats] Build discarded for "${collectionId}" (cache invalidated)`);
+        return null;
     }
     tokenizeWorkMs += _now() - sliceStart;
     // Wall time includes the yields (the build is deliberately paced); the work
@@ -263,9 +292,12 @@ export function clearCorpusStatsCache(collectionId) {
     const sizeBefore = _cache.size;
     const hadEntry = collectionId ? _cache.has(collectionId) : false;
     if (collectionId) {
+        _generations.set(collectionId, (_generations.get(collectionId) || 0) + 1);
         _cache.delete(collectionId);
         _inflight.delete(collectionId);
     } else {
+        _globalGeneration += 1;
+        _generations.clear();
         _cache.clear();
         _inflight.clear();
     }

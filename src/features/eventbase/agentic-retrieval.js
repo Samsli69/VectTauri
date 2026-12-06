@@ -675,6 +675,46 @@ export async function testStoryArcConnection(settings) {
 }
 
 /**
+ * Extract and parse the first balanced JSON object `{...}` or array `[...]` from
+ * text surrounded by prose, respecting string literals and escape sequences.
+ * Returns null if no valid balanced JSON block is found.
+ * @param {string} text
+ * @returns {object|Array|null}
+ */
+function _extractFirstBalancedJson(text) {
+    for (let start = 0; start < text.length; start++) {
+        const open = text[start];
+        if (open !== '{' && open !== '[') continue;
+        const close = open === '{' ? '}' : ']';
+        let depth = 0;
+        let inString = false;
+        let escaped = false;
+        for (let i = start; i < text.length; i++) {
+            const ch = text[i];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch === '\\') escaped = true;
+                else if (ch === '"') inString = false;
+            } else if (ch === '"') {
+                inString = true;
+            } else if (ch === open) {
+                depth++;
+            } else if (ch === close) {
+                depth--;
+                if (depth === 0) {
+                    try {
+                        return JSON.parse(text.slice(start, i + 1));
+                    } catch {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/**
  * Call an LLM for a JSON reply and return it parsed: the planner, the StoryArc
  * router, thread pick and links. Throws on network/auth failure, a reply with no text,
  * or unparseable JSON, naming the provider's cut when it cut the reply short. A cut
@@ -733,10 +773,13 @@ export async function callLlmForJson({ systemPrompt, userMessage, llmConnection,
     try {
         parsed = JSON.parse(cleaned);
     } catch (err) {
-        const cause = !cutReason ? 'is not valid JSON'
-            : finishReason === 'length' ? `was cut at the ${maxTokens}-token limit, so it is not valid JSON`
-                : `was cut short by the provider, with finish reason ${cutReason}, so it is not valid JSON`;
-        throw new Error(`${contextLabel} reply ${cause}: ${err.message}. Got: ${cleaned.slice(0, 200)}`);
+        parsed = _extractFirstBalancedJson(cleaned);
+        if (parsed === null) {
+            const cause = !cutReason ? 'is not valid JSON'
+                : finishReason === 'length' ? `was cut at the ${maxTokens}-token limit, so it is not valid JSON`
+                    : `was cut short by the provider, with finish reason ${cutReason}, so it is not valid JSON`;
+            throw new Error(`${contextLabel} reply ${cause}: ${err.message}. Got: ${cleaned.slice(0, 200)}`);
+        }
     }
 
     // Attach usage as a non-enumerable property so callers can read it without

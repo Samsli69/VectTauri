@@ -463,9 +463,9 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     const endRun = async () => {
         const eventIdsWithMovedLinks = await windowReplacement.moveLinksOffReplacedEvents();
         announceRunEnded({ collectionId, eventsAdded: insertedEventIds.length, windowsProcessed });
-        if (settings.story_state_enabled === true) {
+        if (isAutoSync && settings.story_state_enabled === true && windowsProcessed > 0) {
             void import('../vecttauri/index.js')
-                .then(module => module.onExtractionRun({ uuid: chatUUID, messages, boundary: commitBoundary, windowsProcessed, settings }))
+                .then(module => module.onExtractionRun({ uuid, messages, boundary: commitBoundary, windowsProcessed, settings }))
                 .catch(error => log.warn('VectTauri Story State update failed:', error));
         }
         return eventIdsWithMovedLinks;
@@ -1120,6 +1120,21 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // StoryArc links that went to events this run replaced now point at the events that replaced them, and the listener
     // hears what the run stored.
     const eventIdsWithMovedLinks = await endRun();
+
+    // After a successful full manual/backfill ingestion of the chat, initialize Story State if none exists yet.
+    const isFullManualSuccess = !isAutoSync
+        && !collectionIdOverride
+        && !abortSignal?.aborted
+        && startFromMessage <= 1
+        && endAtMessage == null
+        && !isReadingAgain
+        && windowsTimedOut === 0
+        && windowsFailed === 0;
+    if (isFullManualSuccess && settings.story_state_enabled === true) {
+        void import('../vecttauri/index.js')
+            .then(module => module.onFullIngestionRun({ uuid, messages, settings }))
+            .catch(error => log.warn('VectTauri Story State full-ingestion rebuild failed:', error));
+    }
 
     // New events get their StoryArc links in the background, so this run ends now. A run reading a stretch again
     // leaves them to its caller, which links them in the open (D3 of eventbase-read-range-again.md).

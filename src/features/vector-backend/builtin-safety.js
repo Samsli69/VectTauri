@@ -105,8 +105,8 @@ export function formatError(error) {
 const OPENAI_EMBED_ERROR_RE = /^(\S+)\s+embeddings failed:\s*(\d+)\s+([^—]*?)\s*—\s*(.*)$/s;
 
 /**
- * Sanitizes errors thrown by `core/embeddings-openai.js` (which embeds raw
- * response text in its Error message) into status + fixed hints, or redacts
+ * Sanitizes errors thrown by the OpenAI-compatible embedders (which embed raw
+ * response text in their Error message) into status + fixed hints, or redacts
  * key material and preserves cause on non-HTTP errors.
  *
  * @param {unknown} error

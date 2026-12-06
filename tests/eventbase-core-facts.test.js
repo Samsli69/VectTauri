@@ -13,32 +13,50 @@ const mocks = vi.hoisted(() => ({
     listChunks: vi.fn(),
 }));
 
-vi.mock('../backends/backend-manager.js', () => ({
+vi.mock('../src/features/vector-backend/index.js', () => ({
     getBackend: vi.fn(async () => ({ listChunks: mocks.listChunks })),
     getBackendForCollection: vi.fn(async () => ({ listChunks: mocks.listChunks })),
 }));
-vi.mock('../core/collection-ids.js', () => ({
+vi.mock('../src/shared/collection-ids.js', async (importOriginal) => ({
+    ...(await importOriginal()),
     resolveBackendForCollection: (key) => {
         const [backend, ...rest] = String(key).split(':');
         return { backend, collectionId: rest.join(':') };
     },
 }));
-vi.mock('../core/collection-metadata.js', () => ({
+vi.mock('../src/features/collections/collection-metadata.js', () => ({
     getCollectionMeta: (key) => ({ ...(mocks.meta[key] || {}) }),
     setCollectionMeta: (key, data) => { mocks.meta[key] = { ...(mocks.meta[key] || {}), ...data }; },
 }));
-vi.mock('../core/log.js', () => ({ log: { warn: vi.fn(), error() {}, domain() {}, trace() {}, verbose() {}, lifecycle: vi.fn(), enabled: () => false } }));
-vi.mock('\0sillytavern-host:/scripts/extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
-vi.mock('\0sillytavern-host:/script.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error() {}, domain() {}, trace() {}, verbose() {}, lifecycle: vi.fn(), enabled: () => false } }));
+vi.mock('../../../../extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
+vi.mock('../../../../popup.js', () => ({
+    POPUP_RESULT: { AFFIRMATIVE: 1 },
+    POPUP_TYPE: { TEXT: 1, CONFIRM: 2 },
+    Popup: class { show = vi.fn(async () => 1); },
+    getTopmostModalLayer: () => null,
+}));
+vi.mock('../../../../openai.js', () => ({}));
+vi.mock('../../../../textgen-settings.js', () => ({}));
+vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
+vi.mock('../../../../utils.js', () => ({
+    debounce: (fn) => fn,
+    download: vi.fn(),
+    getStringHash: (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000003, 7),
+    getCharaFilename: () => 'char',
+    getSanitizedFilename: (s) => s,
+    uuidv4: () => 'uuid',
+}));
+vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 
 import {
     resolveCoreFactsMax, getPinnedHashes, isEventPinned, setEventPinned, setEventsPinned,
     selectCoreFacts, dedupeAgainstCoreFacts, pickAutoPinHashes,
-} from '../core/eventbase-pins.js';
+} from '../src/features/collections/eventbase-pins.js';
 import { fetchCoreFacts, combineWithCoreFacts } from '../src/features/vecttauri/eventbase-core-facts.js';
-import { formatCoreFactsBlock, formatEventsForInjectionDetailed } from '../core/eventbase-injection.js';
-import { invalidateCoreFactsCache, getCachedCoreFacts, setCachedCoreFacts, pinSignature, CORE_FACTS_CACHE_TTL_MS } from '../core/core-facts-cache.js';
-import { log } from '../core/log.js';
+import { formatCoreFactsBlock, formatEventsForInjectionDetailed } from '../src/shared/eventbase-injection-core.js';
+import { invalidateCoreFactsCache, getCachedCoreFacts, setCachedCoreFacts, pinSignature, CORE_FACTS_CACHE_TTL_MS } from '../src/shared/core-facts-cache.js';
+import { log } from '../src/sillytavern/log.js';
 
 const KEY = 'vectra:vf_eventbase_standard_c1';
 const COL = [{ collectionId: 'vf_eventbase_standard_c1', registryKey: KEY }];
