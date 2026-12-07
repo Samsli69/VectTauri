@@ -34,7 +34,6 @@ import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { getOpenRouterApiKey } from '../../shared/api-keys.js';
 import { LLM_CALL_FEATURES, LlmCallError, postChatCompletion, resolveModelParameterStyle } from '../llm-provider/index.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
-import { resolveLlmEffectiveSettings } from './llm-config-store.js';
 import { buildStoryStateUpdatePrompt, STORY_STATE_SECTIONS } from './story-state-prompts.js';
 import { stripReasoningBlocks, cleanText } from '../text-cleaning/index.js';
 import { log } from '../../sillytavern/log.js';
@@ -379,7 +378,7 @@ export function updateStoryState(params) {
 }
 
 async function _runUpdate({ uuid, messages, boundary, settings: rawSettings }) {
-    const settings = resolveLlmEffectiveSettings(rawSettings);
+    const settings = rawSettings;
     const cfg = resolveStoryStateConfig(rawSettings);
     const list = Array.isArray(messages) ? messages : [];
     const end = Math.max(0, Math.min(list.length, Number.isFinite(boundary) ? boundary : list.length));
@@ -520,7 +519,7 @@ export function rebuildStoryState(params) {
 }
 
 async function _runRebuild({ uuid, messages, settings: rawSettings, onProgress }) {
-    const settings = resolveLlmEffectiveSettings(rawSettings);
+    const settings = rawSettings;
     const cfg = resolveStoryStateConfig(rawSettings);
     if (cfg.locked) return { status: 'skipped', reason: 'locked', message: 'Story State is locked — unlock it to allow a rebuild.' };
 

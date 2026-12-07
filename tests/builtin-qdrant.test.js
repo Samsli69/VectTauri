@@ -121,6 +121,27 @@ describe('builtin Qdrant REST transport', () => {
         for (const call of calls) expect(call.headers['api-key']).toBe(CLOUD_KEY);
     });
 
+    it('forbids the native fetch it falls back on to follow a redirect, so the key reaches no other host', async () => {
+        const CLOUD_KEY = 'qd-cloud-key-0123456789abcdef';
+        // What the WebView's fetch throws for a refused redirect, and for a host it may not reach: one cannot be told from the other.
+        globalThis.fetch = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+        const nativeFetch = vi.fn(async () => json({ result: {} }, 302));
+        const hadWindow = globalThis.window;
+        globalThis.window = { ...(hadWindow ?? {}), __TAURI__: { http: { fetch: nativeFetch } } };
+        try {
+            const response = await post(`${H}/backend/init/qdrant`, {
+                url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: CLOUD_KEY,
+            });
+
+            expect(nativeFetch).toHaveBeenCalled();
+            for (const [, init] of nativeFetch.mock.calls) expect(init.maxRedirections).toBe(0);
+            // The redirect it was answered is a failure, not a place to go.
+            expect(response.ok).toBe(false);
+        } finally {
+            if (hadWindow === undefined) delete globalThis.window; else globalThis.window = hadWindow;
+        }
+    });
+
     it('refuses Cloud without a key and names the Qdrant key box on the Core page', async () => {
         const response = await post(`${H}/backend/init/qdrant`, {
             url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: null,

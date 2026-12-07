@@ -54,7 +54,6 @@ vi.mock('../src/shared/model-config-notifier.js', () => ({
     isInvalidModelConfigError: (e) => e?.code === 'invalid_model_config',
     notifyInvalidModel: mocks.notifyInvalidModel,
 }));
-vi.mock('../src/features/vecttauri/llm-config-store.js', () => ({ resolveLlmEffectiveSettings: (s) => ({ ...(s || {}) }) }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: mocks.log }));
 
 import {

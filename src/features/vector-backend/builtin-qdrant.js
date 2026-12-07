@@ -113,22 +113,9 @@ function supportsChangeNumbers() {
         || (major === minMajor && minor === minMinor && patch >= minPatch);
 }
 
-function supportsRrfK() {
-    if (!serverVersion) return false;
-    const [major, minor, patch] = parseVersion(serverVersion);
-    const [minMajor, minMinor, minPatch] = [1, 16, 0];
-    return major > minMajor
-        || (major === minMajor && minor > minMinor)
-        || (major === minMajor && minor === minMinor && patch >= minPatch);
-}
-
-function buildRrfQuery(hybridOptions = {}) {
-    const rrfK = Number(hybridOptions?.rrfK);
-    if (supportsRrfK() && Number.isFinite(rrfK) && rrfK > 0) {
-        return { rrf: { k: rrfK } };
-    }
-    return { fusion: 'rrf' };
-}
+// The fusion constant stays Qdrant's own (2), as with VectFox's plugin: the RRF K box belongs to Standard's hybrid and
+// is hidden on Qdrant, so the rrfK a request carries is not sent on.
+const RRF_QUERY = Object.freeze({ fusion: 'rrf' });
 
 function resolveWithPayload(value) {
     if (value === false) return false;
@@ -161,7 +148,11 @@ async function fetchQdrant(url, init) {
         if ((error instanceof TypeError || error?.name === 'TypeError') && isExternalUrl(url)) {
             const nativeFetch = getTauriHttpFetch();
             if (nativeFetch) {
-                return await nativeFetch(url, init);
+                // The WebView's fetch throws the same TypeError for a refused redirect as for a host it may not
+                // reach, so this request may be the one a redirect was refused for. The native fetch is told to
+                // follow none (tauri-plugin-http's maxRedirections): a redirect then comes back as its 3xx answer,
+                // which request() reports as a failure, and the api-key header goes to no other host.
+                return await nativeFetch(url, { ...init, maxRedirections: 0 });
             }
         }
         throw error;
@@ -1023,7 +1014,7 @@ async function hybridQuery(collectionId, body, options = {}) {
     const started = performance.now();
     const response = await request('POST', collectionPath(resolved, '/points/query'), {
         prefetch: [dense, sparse],
-        query: buildRrfQuery(hybridOptions),
+        query: RRF_QUERY,
         limit: Number(body.topK) || 10,
         with_payload: resolveWithPayload(body.withPayload),
     }, options);
@@ -1065,7 +1056,7 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     const queryBody = {
         prefetch: [{
             prefetch: [dense, sparse],
-            query: buildRrfQuery(hybridOptions),
+            query: RRF_QUERY,
             limit: Math.max(topK, prefetchLimit / 2),
         }],
         query: {

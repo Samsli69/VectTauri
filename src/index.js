@@ -247,7 +247,7 @@ const defaultSettings = {
     hybrid_fusion_method: 'rrf',        // 'rrf' (Reciprocal Rank Fusion) or 'weighted' — A2 only
     hybrid_vector_weight: 0.5,          // Weight for vector scores (0-1) — A2 weighted mode only
     hybrid_text_weight: 0.5,            // Weight for text/BM25 scores (0-1) — A2 weighted mode only
-    hybrid_rrf_k: 60,                   // RRF constant — A2 only (Qdrant uses its own default)
+    hybrid_rrf_k: 60,                   // RRF constant — A2 only (Qdrant uses its own, 2)
     hybrid_native_prefer: true,         // KEPT (no UI): A3 vs A2 selector for backends that support both. Default = prefer native.
 
     // RAG page: the text before, and the tag around, the events and chunks VectFox injects.

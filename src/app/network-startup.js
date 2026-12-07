@@ -39,6 +39,7 @@
  */
 
 import { discoverExistingCollections } from '../features/collections/index.js';
+import { deleteRetiredCollections } from './retired-collections.js';
 import { checkPluginAvailable, PLUGIN_UPDATE_INSTRUCTIONS, similharityStanding } from '../shared/similharity-plugin.js';
 import { retry } from '../shared/retry.js';
 import { log } from '../sillytavern/log.js';
@@ -128,9 +129,11 @@ export function runNetworkStartup(startupSettings) {
                 if (collections.length > 0) {
                     log.lifecycle(`VectFox: Discovered ${collections.length} existing collections`);
                 }
-                // VectTauri keeps legacy lorebook and ChunkBase collections. Alpha deletes
-                // them during startup to force LoreBase; that migration is intentionally
-                // not enabled here, so existing user data remains available.
+                // The collections VectTauri no longer reads go, under one notice, as in VectFox: the old vectorized
+                // lorebooks LoreBase replaced (their chat and character locks move to the book's LoreBase selection
+                // first), and those Vectorize Content made from sources it no longer reads. It needs the registry
+                // discovery just filled, and waits for TauriTavern to load; it logs its own errors.
+                deleteRetiredCollections(startupSettings);
             } catch (error) {
                 log.error('VectFox: Collection discovery failed after retries:', error.message);
                 toastr.warning(

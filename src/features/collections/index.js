@@ -73,4 +73,5 @@ export {
     setEventsPinned,
 } from './eventbase-pins.js';
 export { convertToPNG, downloadPNG, embedDataInPNG, extractDataFromPNG, readPNGFile } from './png-export.js';
+export { deleteRetiredContentCollections } from './retired-content-collections.js';
 

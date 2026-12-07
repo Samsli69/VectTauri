@@ -406,16 +406,16 @@ describe('builtin shim cross-chat scoping', () => {
     });
 });
 
-describe('builtin shim hybrid keyword boost', () => {
+describe('builtin shim query scores', () => {
     beforeEach(() => {
         resetBuiltinStoreProbe();
     });
 
-    it('keyword match lifts a weaker dense result above a stronger one', async () => {
+    it('answers with the cosine similarity alone, as Similharity does: a keyword in the search text lifts no result', async () => {
         const realFetch = globalThis.fetch;
         globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
         try {
-            // Unit vectors chosen so dense scores are 0.9 and 0.85 pre-boost.
+            // Unit vectors chosen so the cosine scores are 0.9 and 0.85.
             await post(`${H}/chunks/insert`, {
                 collectionId: 'c-hybrid', source: 'transformers', model: 'm',
                 items: [
@@ -425,8 +425,8 @@ describe('builtin shim hybrid keyword boost', () => {
                         vector: [0.9, 0.43589], metadata: { importance: 100, keywords: ['weather'] },
                     },
                     {
-                        // Dense runner-up (0.85); one keyword match → 1.15x boost
-                        // (1 + 0.5 contribution × 0.3 single-match scale) → 0.9775.
+                        // Dense runner-up (0.85), with a keyword of the search text. The keyword scoring the
+                        // settings choose runs once, on what this answers (vector-api.js), not here too.
                         hash: 'kw-win', text: 'a dragon attacked the village', index: 1,
                         vector: [0.85, 0.52678], metadata: { importance: 100, keywords: ['dragon'] },
                     },
@@ -439,10 +439,10 @@ describe('builtin shim hybrid keyword boost', () => {
             });
             const data = await r.json();
             expect(data.success).toBe(true);
-            expect(data.results[0].hash).toBe('kw-win');
-            expect(data.results[0].keywordBoosted).toBe(true);
-            expect(data.results[0].originalScore).toBeCloseTo(0.85, 2);
-            expect(data.results[0].score).toBeGreaterThan(data.results[1].score);
+            expect(data.results.map(result => result.hash)).toEqual(['dense-win', 'kw-win']);
+            expect(data.results[0].score).toBeCloseTo(0.9, 2);
+            expect(data.results[1].score).toBeCloseTo(0.85, 2);
+            expect(data.results[1].keywordBoosted).toBeFalsy();
         } finally {
             globalThis.fetch = realFetch;
         }
@@ -1159,11 +1159,11 @@ describe('builtin shim Standard retrieval', () => {
         expect(data.success).toBe(true);
         expect(data.results[0].hash).toBe('a');
         expect(data.results[0].score).toBeCloseTo(1, 5);
-        expect(data.results[0].keywordBoosted).toBe(true);
+        expect(data.results[0].keywordBoosted).toBeFalsy();
         expect(nativeCalls).toHaveLength(0);
     });
 
-    it('falls through to the native query when records carry no vectors, joins metadata, and boosts keywords', async () => {
+    it('falls through to the native query when records carry no vectors, joins metadata, and keeps the native scores', async () => {
         const nativeBodies = [];
         globalThis.fetch = async (url, init) => {
             if (String(url).includes('/api/vector/query')) {
@@ -1195,9 +1195,8 @@ describe('builtin shim Standard retrieval', () => {
         });
         expect(data.success).toBe(true);
         expect(data.scoresSynthetic).toBe(false);
-        // The native order is b (0.7), a (0.68); the keyword boost lifts a over b.
-        expect(data.results[0].hash).toBe('a');
-        expect(data.results[0].keywordBoosted).toBe(true);
+        // The native order and scores, b (0.7) then a (0.68): a keyword of the search text lifts nothing here.
+        expect(data.results.map(item => [item.hash, item.score])).toEqual([['b', 0.7], ['a', 0.68]]);
         expect(data.results.find(item => item.hash === 'b').text).toBe('the weather was pleasant');
     });
 

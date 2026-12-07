@@ -530,7 +530,7 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
         });
     });
 
-    describe('[P0-4], [P1-1], H0.2 & H0.3 Qdrant Cloud, Tauri HTTP fallback, has_id, withPayload & RRF k', () => {
+    describe('[P0-4], [P1-1], H0.2 & H0.3 Qdrant Cloud, Tauri HTTP fallback, has_id, withPayload & RRF fusion', () => {
         it('resolves Qdrant Cloud key in checkQdrantBackend, initialize fallback, and keyStatus', async () => {
             await rememberBuiltinKey(KEY_SLOTS.qdrant, 'qdrant-cloud-secret-key');
             expect(await resolveQdrantApiKey()).toBe('qdrant-cloud-secret-key');
@@ -628,7 +628,7 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
             }
         });
 
-        it('supports H0.2 hashes (has_id), H0.3 selective withPayload, and RRF k on Qdrant >= 1.16', async () => {
+        it('supports H0.2 hashes (has_id), H0.3 selective withPayload, and Qdrant\'s own RRF constant on Qdrant >= 1.16', async () => {
             const qdrantBodies = [];
             globalThis.fetch = vi.fn(async (url, init) => {
                 const path = String(url);
@@ -701,7 +701,8 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
             const savedScroll = qdrantBodies.find(c => c.path.endsWith('/points/scroll'));
             expect(savedScroll.body.with_payload).toEqual(['hash']);
 
-            // H0.3: hybridQuery sends { rrf: { k: 60 } } on Qdrant 1.16+ and cosine lookup uses with_payload: ['hash']
+            // H0.3: hybridQuery leaves the RRF constant to Qdrant, as VectFox's plugin does (the RRF K box is hidden on
+            // Qdrant, so the rrfK the client sends must not reach the server), and cosine lookup uses with_payload: ['hash']
             qdrantBodies.length = 0;
             const hybridRes = await builtinFetch('/api/plugins/similharity/chunks/hybrid-query', {
                 method: 'POST',
@@ -716,7 +717,7 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
             });
             expect(hybridRes.ok).toBe(true);
             const queryCall = qdrantBodies.find(c => c.path.endsWith('/points/query'));
-            expect(queryCall.body.query).toEqual({ rrf: { k: 60 } });
+            expect(queryCall.body.query).toEqual({ fusion: 'rrf' });
             expect(queryCall.body.with_payload).toBe(true);
         });
     });

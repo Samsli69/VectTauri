@@ -15,7 +15,7 @@
 
 import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { log } from '../../sillytavern/log.js';
-import { applyKeywordBoosts, getOverfetchAmount } from '../keyword-search/index.js';
+import { getOverfetchAmount } from '../keyword-search/index.js';
 import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
 import { scanBuiltinQdrantCollections, handleBuiltinQdrant } from './builtin-qdrant.js';
 import { askDecisionsInWebView } from './builtin-decisions.js';
@@ -587,16 +587,8 @@ async function handleQuery(body, { signal = null } = {}) {
 
         results = Array.from(resultsByHash.values()).sort((a, b) => b.score - a.score);
 
-        // Hybrid stage: keyword boost against the query text, then topK cut.
-        const queryText = searchText || body?.query || '';
-        if (queryText && results.length > 0) {
-            try {
-                results = applyKeywordBoosts(results, queryText, topK);
-            } catch (boostErr) {
-                log.warn(`[builtin] keyword boost skipped: ${boostErr.message}`);
-            }
-        }
-
+        // The score is the cosine similarity alone, as Similharity answers: the keyword scoring the settings choose
+        // runs once, on these results, in vector-api.js.
         results = results.slice(0, topK);
         const queryMs = performance.now() - tQuery;
         return ok({

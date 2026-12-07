@@ -48,7 +48,7 @@ Le compte de commits (191 d'avance, 170 de retard) ne veut rien dire : nos ports
 
 Les 26 fichiers propres à VectTauri : le shim (`builtin-*.js`), les trois caches, `src/features/vecttauri/` (Core Facts, Story State, inspecteur de recherche), les épingles, le boost par mots-clés.
 
-**Seul comportement d'upstream qu'on ne fait pas :** la suppression au démarrage des collections retirées (personnages, documents, anciens lorebooks). C'est marqué comme voulu dans le code, mais voir le point 15 plus bas.
+**Seul comportement d'upstream qu'on ne fait pas :** la suppression au démarrage des collections retirées (personnages, documents, anciens lorebooks). C'est marqué comme voulu dans le code, mais voir le point 15 plus bas. *(Rebranchée le 7 décembre 2026, voir la section 3.)*
 
 ### Plugin Similharity (branche `Similharity-Plugin-Dev`, 4.0.2)
 
@@ -59,6 +59,15 @@ Le shim a été comparé au plugin sur les 29 routes que `src` appelle. Ce qui c
 ## 3. Bugs et écarts à corriger
 
 Gravité : **haute** = perte ou corruption visible, **moyenne** = mauvais comportement qu'un utilisateur rencontre, **basse** = cas rare, latent ou cosmétique.
+
+> **Mise à jour du 7 décembre 2026 : les choix laissés ouverts sont tranchés et appliqués** ; `npm test` passe en entier.
+>
+> - **15, collections retirées** : la suppression au démarrage est rebranchée, au même endroit que dans VectFox `Dev`. Elle efface définitivement les anciennes collections de personnages, de documents et de lorebooks, après avoir déplacé les verrous des anciens lorebooks vers les sélections LoreBase. Aucun test ne couvre ce chemin de démarrage.
+> - **18, miroir de configuration LLM** : supprimé (usage sur desktop). Une clé `vecttauri_llm_config_mirror_v1` peut rester dans le localStorage ; plus rien ne la lit.
+> - **20, boost par mots-clés du shim** : retiré. Le shim renvoie le cosinus seul ; le score par mots-clés ne s'applique plus qu'une fois, dans `vector-api.js`. L'effet sur le classement de Standard n'a pas été mesuré.
+> - **5, repli sur le fetch natif** : le fetch natif reçoit `maxRedirections: 0`, donc une redirection revient en réponse 3xx et échoue sans que la clé parte vers un autre hôte. Le test prouve que l'option est transmise, pas qu'une redirection est refusée ; l'option est celle de `window.__TAURI__.http.fetch`, non vérifiée pour `window.__TAURITAVERN__.http.fetch`.
+> - **RRF sur Qdrant** : le shim envoie toujours `{ fusion: 'rrf' }`, comme le plugin, et ne transmet plus `rrfK`. La constante par défaut de Qdrant est 2, pas 60 : sur Qdrant 1.16+, LoreBase et la recherche du Database Browser fusionnaient donc à k=60 là où VectFox fusionne à k=2. La recherche d'événements d'une réponse n'était pas touchée. Les trois phrases de doc sont de nouveau exactes.
+> - **URL Qdrant sans clé** : le refus est gardé, sans changement.
 
 ### À corriger en premier
 
@@ -224,7 +233,7 @@ Le vérificateur a jugé une dizaine d'idées « surévaluées sur le transfert 
 2. ~~Bugs 2 à 4~~ **(fait)** : épingles sur les branches, `skipCache` à l'insertion Qdrant, rejet du shim pendant un gestionnaire bloqué.
 3. ~~Lot « caches » (6 à 11)~~ **(fait ; 12 reste ouvert)** — : petits correctifs de même nature, un test chacun.
 4. ~~Lot « textes et docs »~~ **(fait, sauf README JP/KR/ZH et image inutilisée)** — (19, section 4) : rapide, visible par les utilisateurs.
-5. **Décisions à prendre** : collections retirées (15), boost par mots-clés du shim (20), repli sur le fetch natif (5, à vérifier dans TauriTavern).
+5. **Décisions à prendre** : collections retirées (15), boost par mots-clés du shim (20), repli sur le fetch natif (5, à vérifier dans TauriTavern). *Fait le 7 décembre 2026.*
 6. **Fonctionnalités** : commencer par le groupe A, puis le registre des fils ouverts et Story State en correctifs ; construire le banc de rappel avant les chantiers du groupe C.
 
 ---

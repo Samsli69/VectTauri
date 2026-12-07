@@ -202,7 +202,6 @@ const { getPinnedHashes, isEventPinned, setEventsPinned } = await import('../src
 const { fetchCoreFacts } = await import('../src/features/vecttauri/eventbase-core-facts.js');
 const { openRetrievalInspector, renderTraceRows } = await import('../src/features/vecttauri/retrieval-inspector.js');
 const vecttauriBarrel = await import('../src/features/vecttauri/index.js');
-const { saveLlmConfigFields, applyLlmConfigMirrorFallback, clearLlmConfigMirror } = await import('../src/features/vecttauri/llm-config-store.js');
 const { retrieveEvents: retrieveEventsInRun } = await import('../src/features/eventbase/eventbase-retrieval.js');
 const { startTimedRun } = await import('../src/shared/timed-run.js');
 /** A search in a run of its own with no time limit, as /vf-search runs one. */
@@ -239,7 +238,6 @@ beforeEach(() => {
     clearRetrievalTraces();
     invalidateCoreFactsCache();
     invalidateStoryEventsCache();
-    clearLlmConfigMirror();
     state.meta = {};
     state.extensionSettings.vecttauri = {};
     for (const k of Object.keys(state.extensionPrompts)) delete state.extensionPrompts[k];
@@ -408,21 +406,13 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
     });
 });
 
-describe('P0-3: Story State exports, mirror fields, interceptor clear, cut warning & full ingestion hook', () => {
+describe('P0-3: Story State exports, interceptor clear, cut warning & full ingestion hook', () => {
     it('exports Story State helpers and onFullIngestionRun from vecttauri barrel', () => {
         expect(typeof vecttauriBarrel.onFullIngestionRun).toBe('function');
         expect(typeof vecttauriBarrel.getStoryStateRecord).toBe('function');
         expect(typeof vecttauriBarrel.getStoryStateText).toBe('function');
         expect(typeof vecttauriBarrel.setStoryStateText).toBe('function');
         expect(typeof vecttauriBarrel.undoStoryState).toBe('function');
-    });
-
-    it('mirrors chat_connection_profile_id and model_reasoning_effort in llm-config-store', () => {
-        if (typeof window === 'undefined') return;
-        saveLlmConfigFields({ chat_connection_profile_id: 'prof-42', model_reasoning_effort: 'high' });
-        const out = applyLlmConfigMirrorFallback({});
-        expect(out.chat_connection_profile_id).toBe('prof-42');
-        expect(out.model_reasoning_effort).toBe('high');
     });
 
     it('clearInterceptorPrompts clears Story State and Core Facts slots too', () => {
