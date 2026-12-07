@@ -392,7 +392,7 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
             metadata: [ev('e1', { score: 0.95 }), ev('e2', { score: 0.80 })],
         });
 
-        const { events } = await retrieveEvents({
+        const { events, coreFacts } = await retrieveEvents({
             searchText: 'Nora',
             keywordQuery: 'Nora',
             chatLength: 50,
@@ -403,6 +403,8 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
         });
 
         expect(events.map(e => e.event_id)).toEqual(['e2']);
+        // The pinned events it left out go with the result, for StoryArc's block and Agent Mode's seats to leave out too.
+        expect(coreFacts.map(e => e.event_id)).toEqual(['e1']);
     });
 });
 

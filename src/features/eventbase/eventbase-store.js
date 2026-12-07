@@ -250,12 +250,12 @@ const WHOLE_COLLECTION_PAGE_SIZE = 50000;
  * @returns {Promise<object[]>}
  * @throws when the backend cannot list the collection, or the listing stops short of the total it gives
  */
-async function listWholeCollection(collectionId, settings) {
+async function listWholeCollection(collectionId, settings, { signal = null } = {}) {
     const { getBackend } = await import('../vector-backend/index.js');
     const backendInstance = await getBackend(settings);
     const items = [];
     for (;;) {
-        const page = await backendInstance.listChunks(collectionId, settings, { offset: items.length, limit: WHOLE_COLLECTION_PAGE_SIZE });
+        const page = await backendInstance.listChunks(collectionId, settings, { offset: items.length, limit: WHOLE_COLLECTION_PAGE_SIZE, ...(signal ? { signal } : {}) });
         const pageItems = Array.isArray(page?.items) ? page.items : [];
         items.push(...pageItems);
         if (page?.hasMore === true && pageItems.length > 0) continue;
@@ -276,8 +276,8 @@ async function listWholeCollection(collectionId, settings) {
  * @returns {Promise<object[]>}
  * @throws when the backend cannot list the collection, or the listing stops short
  */
-export async function readStoredEvents(collectionId, settings) {
-    const items = await listWholeCollection(collectionId, settings);
+export async function readStoredEvents(collectionId, settings, { signal = null } = {}) {
+    const items = await listWholeCollection(collectionId, settings, { signal });
     return items.map(item => ({ ...item?.metadata, _hash: Number(item?.hash) }));
 }
 
@@ -288,8 +288,8 @@ export async function readStoredEvents(collectionId, settings) {
  * @param {object} settings
  * @returns {Promise<{ end: number, createdAt: number|undefined }[]>}
  */
-async function _readEventPositions(collectionId, settings) {
-    return (await readStoredEvents(collectionId, settings))
+async function _readEventPositions(collectionId, settings, { signal = null } = {}) {
+    return (await readStoredEvents(collectionId, settings, { signal }))
         .filter(event => typeof event.source_window_end === 'number')
         .map(event => ({ end: event.source_window_end, createdAt: event.created_at }));
 }
@@ -381,9 +381,11 @@ async function _checkFarBehindTip(registryKey, settings, knownTip) {
  * @param {object} settings
  * @param {{ commitBoundary: number, windowSize: number }} [syncProgress] - where the chat stands
  *   (see countWindowsBehind). Without it a known tip is returned as it is.
+ * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the probe's listing, which then throws the signal's
+ *   reason; a reply's step passes its own
  * @returns {Promise<number|null>}  Tip, or null if the collection has no events yet.
  */
-export async function ensureVectorizationTip(registryKey, settings, syncProgress = null) {
+export async function ensureVectorizationTip(registryKey, settings, syncProgress = null, { signal = null } = {}) {
     if (!registryKey) return null;
     const cached = getVectorizationTip(registryKey); // in memory, else from the pointer
     if (typeof cached === 'number') {
@@ -394,11 +396,12 @@ export async function ensureVectorizationTip(registryKey, settings, syncProgress
     }
     const { collectionId } = parseRegistryKey(registryKey);
     try {
-        const tip = _tipOfPositions(await _readEventPositions(collectionId, settings));
+        const tip = _tipOfPositions(await _readEventPositions(collectionId, settings, { signal }));
         if (tip === 0) return null;
         _vectorizationTipByRegistryKey.set(registryKey, tip);
         return tip;
     } catch (err) {
+        if (signal?.aborted) throw err;
         log.warn(`[EventBase VectorizationTip] probe failed for ${collectionId} — falling back to marker:`, err?.message || err);
         return null;
     }

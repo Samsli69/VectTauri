@@ -109,6 +109,23 @@ describe('countWindowsBehind', () => {
     });
 });
 
+describe('a tip probed for a reply', () => {
+    it('lists the collection with the reply\'s signal, and a cancelled probe throws instead of saying there is no tip', async () => {
+        const registryKey = freshCollectionKey();
+        const controller = new AbortController();
+        const listChunks = vi.fn((collectionId, settings, { signal }) => new Promise((_, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason));
+        }));
+        getBackend.mockResolvedValue({ listChunks });
+
+        const probe = ensureVectorizationTip(registryKey, SETTINGS, null, { signal: controller.signal });
+        await vi.waitFor(() => expect(listChunks).toHaveBeenCalledTimes(1));
+        controller.abort();
+
+        await expect(probe).rejects.toMatchObject({ name: 'AbortError' });
+    });
+});
+
 describe('a tip far behind the chat', () => {
     it('is raised to what the collection holds, and the window record goes with it', async () => {
         backendHolding(eventsOfOneRun(2619));

@@ -38,10 +38,11 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
 let entityMerges = {};
 vi.mock('../../../../extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
 vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}), saveSettings: () => {}, saveSettingsDebounced: () => {} }));
-vi.mock('../src/features/collections/index.js', () => ({
+vi.mock('../src/features/collections/index.js', async () => ({
     getCollectionMeta: () => ({ storyEntityMerges: entityMerges }),
     setCollectionMeta: vi.fn(),
-    dedupeAgainstCoreFacts: (events) => events,
+    // The real rule: which events repeat a pinned one.
+    dedupeAgainstCoreFacts: (await vi.importActual('../src/features/collections/eventbase-pins.js')).dedupeAgainstCoreFacts,
 }));
 
 const retrieveEventsMock = vi.fn();
@@ -482,6 +483,14 @@ describe('retrieveEventsForTurn with StoryArc mode', () => {
         postChatCompletionMock.mockReset();
         retrieveEventsMock.mockReset();
         retrieveEventsMock.mockResolvedValue(preSearch);
+    });
+
+    it('leaves out of its block an event the Core Facts block already holds', async () => {
+        retrieveEventsMock.mockResolvedValue({ ...preSearch, coreFacts: [event(100)] });
+        llmReplies({ shape: 'chain', subject: 'Nora' });
+        queryReturns([event(200), event(100)]);
+        const result = await callAgent(storyArcOn);
+        expect(starts(result.events)).toEqual([200]);
     });
 
     it('answers a question about the past from its recipe, skipping the planner and the rerank', async () => {

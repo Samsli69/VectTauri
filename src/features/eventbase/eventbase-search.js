@@ -13,6 +13,7 @@
 import { queryCollection } from '../vector-backend/index.js';
 import { resolveBackendForCollection } from '../../shared/collection-ids.js';
 import { log } from '../../sillytavern/log.js';
+import { CLIENT_SIDE_SOURCES } from '../../shared/embedding-sources.js';
 
 /**
  * The settings an EventBase search runs with: EventBase's keyword scoring and
@@ -56,6 +57,28 @@ function isSearchedOnQdrant(collectionId, settings) {
  */
 export function vectorDatabaseOf(collectionId, settings) {
     return isSearchedOnQdrant(collectionId, settings) ? 'Qdrant' : 'Standard';
+}
+
+/**
+ * What a timed run's step that searches a collection says of where it runs: the vector database, and, on Standard
+ * with a source the TauriTavern host embeds, that the search embeds its text first. That request is one, so a slow or
+ * failing embedding provider shows as this step: its advice then covers the embedding and the database both.
+ * Spread into the step's options.
+ *
+ * @param {string} collectionId - Registry key or bare ID
+ * @param {object} settings - VectFox settings
+ * @returns {{detail: string, advice?: {whenSlow: string, whenFailed: string}}}
+ */
+export function databaseSearchStepOf(collectionId, settings) {
+    const detail = vectorDatabaseOf(collectionId, settings);
+    if (detail !== 'Standard' || CLIENT_SIDE_SOURCES.includes(settings?.embedding_provider)) return { detail };
+    return {
+        detail: 'Standard, which embeds the search text first',
+        advice: {
+            whenSlow: 'Pick a faster embedding model, or raise Retrieval timeout (Advanced view) on the Core page. Open Checks under Diagnostics on the Action page times the vector database (Backend Responsiveness).',
+            whenFailed: 'Test connection under Embedding on the Core page tests the embedding, and Open Checks under Diagnostics on the Action page the vector database.',
+        },
+    };
 }
 
 /**

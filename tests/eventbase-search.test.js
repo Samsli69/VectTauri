@@ -26,12 +26,31 @@ vi.mock('../src/shared/collection-ids.js', () => ({
 
 vi.mock('../src/sillytavern/log.js', () => ({ log: { verbose: vi.fn() } }));
 
-const { eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection } = await import('../src/features/eventbase/eventbase-search.js');
+const { databaseSearchStepOf, eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection } = await import('../src/features/eventbase/eventbase-search.js');
 
 const searchSettingsOfCall = () => queryCollectionMock.mock.calls[0][3];
 
 beforeEach(() => {
     queryCollectionMock.mockReset();
+});
+
+describe('databaseSearchStepOf: what a search step says of where it runs', () => {
+    it('names Qdrant alone, and leaves the advice to the step\'s kind', () => {
+        expect(databaseSearchStepOf('qdrant:c', { vector_backend: 'qdrant', embedding_provider: 'transformers' })).toEqual({ detail: 'Qdrant' });
+    });
+
+    it('names Standard alone when the search text was embedded before the search', () => {
+        expect(databaseSearchStepOf('c', { vector_backend: 'standard', embedding_provider: 'custom' })).toEqual({ detail: 'Standard' });
+    });
+
+    it('says Standard embeds the search text too when the host does it, and advises on both', () => {
+        const step = databaseSearchStepOf('c', { vector_backend: 'standard', embedding_provider: 'transformers' });
+        expect(step.detail).toBe('Standard, which embeds the search text first');
+        expect(step.advice.whenSlow).toContain('Pick a faster embedding model');
+        expect(step.advice.whenSlow).toContain('times the vector database');
+        expect(step.advice.whenFailed).toContain('Test connection under Embedding');
+        expect(step.advice.whenFailed).toContain('the vector database');
+    });
 });
 
 describe('eventSearchSettings', () => {

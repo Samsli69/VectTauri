@@ -23,7 +23,7 @@ import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { getChatUUID, parseRegistryKey } from '../../shared/collection-ids.js';
 import { dedupeAgainstCoreFacts } from '../collections/index.js';
 import { parseEmbedText } from './eventbase-schema.js';
-import { eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection, vectorDatabaseOf } from './eventbase-search.js';
+import { eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection, databaseSearchStepOf } from './eventbase-search.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { isInvalidModelConfigError } from '../../shared/model-config-notifier.js';
 import { ON_STEP_FAILURE, STEP_KINDS } from '../../shared/timed-run.js';
@@ -403,7 +403,7 @@ export async function searchArchiveEvents(archiveCollections, searchText, topK, 
             : run.step({
                 kind: STEP_KINDS.databaseSearch,
                 label: 'searching an archive',
-                detail: vectorDatabaseOf(registryKey, settings),
+                ...databaseSearchStepOf(registryKey, settings),
                 onFailure: error => {
                     log.error(`[EventBase] Archive event collection query failed (${collectionId}):`, error);
                     return ON_STEP_FAILURE.continueRun;
@@ -750,7 +750,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
                     .then(queryVector => run.step({
                         kind: STEP_KINDS.databaseSearch,
                         label: isOwnCollection ? 'searching the chat\'s events' : 'searching another chat\'s events',
-                        detail: vectorDatabaseOf(colId, settings),
+                        ...databaseSearchStepOf(colId, settings),
                         // A failed search of the chat's own events ends the run, as the turn needs both texts. Another
                         // chat's collection locked here only adds to them: its failure costs its events, and the
                         // turn says its memory is incomplete.
@@ -896,6 +896,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
 
     // 7. Deduplicate against pinned Core Facts when enabled, then trim to top-K.
     let dedupedAgainstCore = contextDedupedEvents;
+    let coreFactsRead = [];
     if (settings?.eventbase_core_facts_max > 0 && liveCollectionIds?.length) {
         const { fetchCoreFacts } = await import('../vecttauri/index.js');
         const coreCollections = liveCollectionIds.map(registryKey => ({
@@ -913,6 +914,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
                 fallback: { events: [] },
             }, readCoreFacts)
             : await readCoreFacts(null);
+        coreFactsRead = coreFacts;
         if (coreFacts.length > 0) {
             dedupedAgainstCore = dedupeAgainstCoreFacts(contextDedupedEvents, coreFacts);
         }
@@ -954,6 +956,8 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
         events: finalEvents,
         // Everything the live searches found, before any filter or trim.
         poolEvents: rawCandidates,
+        // The pinned events the Core Facts block holds, which StoryArc's block and Agent Mode's seats leave out too.
+        coreFacts: coreFactsRead,
         debug: {
             dualQuery,
             keywordScoringMethod: ebSettings.keyword_scoring_method,

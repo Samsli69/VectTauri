@@ -442,7 +442,7 @@ async function fetchSummarizerItems(active, settings, count, backendInstance, si
     const backendName = rawBackend === 'vectra' ? 'standard' : rawBackend;
     if ((backendName === 'qdrant' || backendName === 'standard') && active?.registryKey) {
         try {
-            const tip = await ensureVectorizationTip(active.registryKey, settings);
+            const tip = await ensureVectorizationTip(active.registryKey, settings, null, { signal });
             if (typeof tip === 'number' && tip > 0) {
                 let span = recentWindowSpan(count);
                 for (;;) {

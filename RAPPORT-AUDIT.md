@@ -99,6 +99,11 @@ Gravité : **haute** = perte ou corruption visible, **moyenne** = mauvais compor
 
 ### Recherche et réponse
 
+> **Mise à jour du 7 décembre 2026 : les points 13, 14, 16 et 17 sont corrigés.** Les trois premiers ont un test vu échouer puis passer ; le 17 est une ligne de code sans test, aucun banc ne couvrant les boutons Story State. **Les points 15 et 18 restent ouverts** : ce sont des choix à faire (pour le 18 : supprimer le miroir, ou le rebrancher s'il sert encore sur mobile).
+>
+> - 13 : si tous les événements d'un bloc StoryArc sont déjà des Core Facts, le tour retombe sur la recherche normale.
+> - 16 : l'étape s'appelle maintenant « Standard, which embeds the search text first » quand l'hôte fait l'embedding, et son conseil cite l'embedding et la base.
+
 | # | Gravité | Problème | Où | Statut |
 |---|---|---|---|---|
 | 13 | Basse | Le dédoublonnage contre les Core Facts ne tourne que dans la recherche normale. Avec StoryArc ou Agent Mode, un événement épinglé peut être injecté deux fois. Antérieur au port. | [agentic-retrieval.js:152](src/features/eventbase/agentic-retrieval.js:152) | Confirmé |

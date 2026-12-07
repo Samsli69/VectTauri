@@ -1724,7 +1724,8 @@ function bindSettingsEvents(settings, callbacks) {
     };
     const runStoryStateAction = async (mode) => {
         const { story, uuid } = await storyStateOfThisChat();
-        const messages = globalThis.SillyTavern?.getContext?.()?.chat || [];
+        // The list Auto-sync hands Story State (storyMessages), so the note's covered-message cursor counts in one list.
+        const messages = storyMessages();
         const result = mode === 'rebuild'
             ? await story.rebuildStoryState({ uuid, messages, settings })
             : await story.updateStoryState({ uuid, messages, settings });

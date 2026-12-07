@@ -288,7 +288,7 @@ describe('retrieveEvents', () => {
             run,
         })).rejects.toThrow('Qdrant answered 500');
 
-        expect(run.endReason()).toMatchObject({ kind: 'step-failed', failedStep: { kind: 'database-search', label: 'searching the chat\'s events', detail: 'Standard' } });
+        expect(run.endReason()).toMatchObject({ kind: 'step-failed', failedStep: { kind: 'database-search', label: 'searching the chat\'s events', detail: 'Standard, which embeds the search text first' } });
     });
 
     it('counts a failed search of another chat\'s collection, and gives what the rest found', async () => {

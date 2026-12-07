@@ -19,7 +19,7 @@
 
 import { getBackend, getQueryVector, listChunks } from '../vector-backend/index.js';
 import { dedupeEventsByIdentity, removeEventsVisibleInContext, searchFailureMessageOf, searchPiecesWithinCap, setupFailureMessageOf } from './eventbase-retrieval.js';
-import { eventSearchSettings, searchEventCollection, vectorDatabaseOf } from './eventbase-search.js';
+import { databaseSearchStepOf, eventSearchSettings, searchEventCollection, vectorDatabaseOf } from './eventbase-search.js';
 import { STORY_POOL_SIZE, STORY_ROUTE_RULE, cutBlockToSeats, hasRecipe, hasThreadPick, isBlockCutNeeded, selectStoryRecipeEvents, storyBlockLimits } from './story-arc-core.js';
 import { buildEntityNameWriter, entityNamesInMessage, entitySearchText, hasEntityMerges, withKeptEntityNames } from './story-arc-entity-core.js';
 import { readEntityMerges } from './story-arc-entities.js';
@@ -130,7 +130,7 @@ function _searchPieceInRun({ run, failedSearches, queryTimeoutMs, collectionId, 
         .then(queryVector => (queryVector === RECIPE_SEARCH_NOT_EMBEDDED ? NO_HITS : run.step({
             kind: STEP_KINDS.databaseSearch,
             label: 'searching events for StoryArc',
-            detail: vectorDatabaseOf(collectionId, settings),
+            ...databaseSearchStepOf(collectionId, settings),
             timeLimitMs: Math.max(1, deadline - Date.now()),
             onFailure: countFailure,
             fallback: NO_HITS,

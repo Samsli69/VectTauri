@@ -13,8 +13,9 @@ import { readResponseBody } from '../../shared/server-error-text.js';
 import { KEY_SLOTS, resolveBuiltinKey } from './builtin-credentials.js';
 import { assertSendableHeaders, sanitizeEmbeddingError, serverFailureText } from './builtin-safety.js';
 import { embeddingsFromCacheOr } from './embedding-cache.js';
+import { CLIENT_SIDE_SOURCES } from '../../shared/embedding-sources.js';
 
-export const CLIENT_SIDE_SOURCES = ['electronhub', 'custom'];
+export { CLIENT_SIDE_SOURCES };
 const OPENAI_STYLE_SOURCES = new Set(['llamacpp', 'koboldcpp', 'vllm']);
 const WEBVIEW_SOURCES = new Set([...CLIENT_SIDE_SOURCES, ...OPENAI_STYLE_SOURCES, 'ollama', 'openrouter']);
 const OPENAI_BATCH_LIMIT = 32;

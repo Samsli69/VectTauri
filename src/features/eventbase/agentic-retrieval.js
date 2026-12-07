@@ -26,8 +26,9 @@
 
 import { chatMessages } from '../../shared/chat-messages.js';
 import { isDuplicateEvent, removeEventsVisibleInContext, retrieveEvents } from './eventbase-retrieval.js';
+import { dedupeAgainstCoreFacts } from '../collections/index.js';
 import { seatPlannerHits } from './planner-seats-core.js';
-import { searchEventCollection, vectorDatabaseOf } from './eventbase-search.js';
+import { databaseSearchStepOf, searchEventCollection } from './eventbase-search.js';
 import { getBackend, getQueryVector } from '../vector-backend/index.js';
 import { embeddingProviderLabel } from '../embedding/index.js';
 import { ON_STEP_FAILURE, STEP_KINDS, StepTimeLimitError } from '../../shared/timed-run.js';
@@ -142,14 +143,16 @@ async function _retrieveWithStoryArc(params) {
                 chooseBlockEvents: (events, keptNames, lineCount) => _chooseBlockEvents(events, { shape: storyRoute.shape, subject: keptNames.subject }, { ...params, keywordQuery: keptNames.question }, linkConnection, lineCount),
             });
         // Without links the ordinary turn's block is only the closest hits, so it keeps the pre-search.
-        const isBlockKept = recalled.events.length > 0 && !(isOrdinary && recalled.ruleName === STORY_ROUTE_RULE.LINKS_NOT_GENERATED);
+        // An event the Core Facts block holds is not injected again in StoryArc's block.
+        const blockEvents = dedupeAgainstCoreFacts(recalled.events, preSearch.coreFacts);
+        const isBlockKept = blockEvents.length > 0 && !(isOrdinary && recalled.ruleName === STORY_ROUTE_RULE.LINKS_NOT_GENERATED);
         storyArc.ruleName = isOrdinary && isBlockKept ? STORY_ROUTE_RULE.ORDINARY_TURN : recalled.ruleName;
         storyArc.cutRuleName = isBlockKept ? recalled.cutRuleName : '';
-        storyArc.finalCount = isBlockKept ? recalled.events.length : 0;
+        storyArc.finalCount = isBlockKept ? blockEvents.length : 0;
         log.domain('story_arc', 'lifecycle', `[VectFox-StoryArc] rule=${storyArc.ruleName} cut=${storyArc.cutRuleName || 'none'} shape=${storyArc.shape} subject="${storyArc.subject}" block=${recalled.blockShape} threads=${recalled.pickedThreadCount} events=${storyArc.finalCount}`);
         if (isBlockKept) {
             return {
-                events: recalled.events,
+                events: blockEvents,
                 storyArcShape: isOrdinary ? storyRoute.shape : recalled.blockShape,
                 storyArcEntityNames: recalled.entityNames,
                 // The block replaces the pre-search's events, so only the recipe's own failed searches cost this turn memory.
@@ -190,7 +193,9 @@ async function _retrieveWithPlanner(params) {
         poolEvents: preSearch.poolEvents,
         seatedEvents,
         canTakeSeat: event => (event.importance == null || event.importance >= minImportance)
-            && removeEventsVisibleInContext([event], { chatLength, settings, skipContextDedup }).length > 0,
+            && removeEventsVisibleInContext([event], { chatLength, settings, skipContextDedup }).length > 0
+            // The pre-search left a pinned event to the Core Facts block: a planner hit for it takes no seat either.
+            && dedupeAgainstCoreFacts([event], preSearch.coreFacts).length > 0,
         isDuplicate: (candidate, seated) => isDuplicateEvent(candidate, seated, settings),
     });
 
@@ -430,7 +435,7 @@ async function _searchPlannedQueries(params) {
             return run.step({
                 kind: STEP_KINDS.databaseSearch,
                 label: 'searching events for Agent Mode',
-                detail: vectorDatabaseOf(colId, settings),
+                ...databaseSearchStepOf(colId, settings),
                 timeLimitMs: Math.max(1, deadline - Date.now()),
                 onFailure: error => {
                     failedQueryMessages.push(describeFailedSearch(error, colId, queryText));

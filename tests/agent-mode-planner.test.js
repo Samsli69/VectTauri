@@ -24,10 +24,11 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
 }));
 vi.mock('../../../../extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
 vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}), saveSettings: () => {}, saveSettingsDebounced: () => {} }));
-vi.mock('../src/features/collections/index.js', () => ({
+vi.mock('../src/features/collections/index.js', async () => ({
     getCollectionMeta: () => ({}),
     setCollectionMeta: vi.fn(),
-    dedupeAgainstCoreFacts: (events) => events,
+    // The real rule: which events repeat a pinned one.
+    dedupeAgainstCoreFacts: (await vi.importActual('../src/features/collections/eventbase-pins.js')).dedupeAgainstCoreFacts,
 }));
 // A search text is one piece here; tests/search-pieces-core.test.js covers the cutting.
 vi.mock('../src/features/embedding/index.js', () => ({
@@ -147,6 +148,14 @@ describe('Agent Mode seats', () => {
         });
         const result = await callAgent();
         expect(ids(result.events)).toEqual(['kept1', 'kept2', 'new1', 'new3', 'new2']);
+    });
+
+    it('gives no seat to an event the Core Facts block already holds', async () => {
+        retrieveEventsMock.mockResolvedValue({ ...preSearch, coreFacts: [event('pinned')] });
+        planReturns({ queries: ['only query'] });
+        hitsReturn({ 'only query': [event('pinned'), event('new1')] });
+        const result = await callAgent();
+        expect(ids(result.events)).toEqual(['kept1', 'kept2', 'new1']);
     });
 
     it('adds at most 5, and runs no second rerank', async () => {

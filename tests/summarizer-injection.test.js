@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
     listChunks: vi.fn(),
     getChatUUID: vi.fn(() => 'uuid-1'),
     collectionInUse: vi.fn(),
+    ensureVectorizationTip: vi.fn(),
 }));
 const IN_USE = { collection: { collectionId: 'c', registryKey: 'k', isPaused: false }, reason: null, collections: [], lockedElsewhere: [] };
 
@@ -47,7 +48,7 @@ vi.mock('../src/shared/collection-ids.js', () => ({
     resolveBackendForCollection: (id) => ({ backend: null, collectionId: id }),
 }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
-    ensureVectorizationTip: vi.fn(),
+    ensureVectorizationTip: mocks.ensureVectorizationTip,
     messageReadCheckOf: vi.fn(), messageReadCheckAsItStands: vi.fn(), loadEventWindows: vi.fn(),
 }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
@@ -666,6 +667,15 @@ describe('runSummarizerInjection in its timed run', () => {
     });
     afterEach(() => {
         vi.useRealTimers();
+    });
+
+    it('probes the collection\'s tip with the listing step\'s signal, so the run\'s end stops the probe', async () => {
+        mocks.ensureVectorizationTip.mockResolvedValue(null);
+        mocks.listChunks.mockResolvedValue({ items: [] });
+
+        await runWithinTimeLimit(run => runSummarizerInjection(SETTINGS(), IN_USE, run), RUN);
+
+        expect(mocks.ensureVectorizationTip.mock.calls.at(-1)[3]).toEqual({ signal: expect.any(AbortSignal) });
     });
 
     it('cancels its listing at the time limit, says which step was running, and injects nothing when the listing answers later', async () => {
