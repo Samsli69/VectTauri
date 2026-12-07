@@ -29,7 +29,7 @@ import {
     resolveEmbeddingProfile,
     resolveProviderApiUrl
 } from '../embedding/index.js';
-import { readErrorBody } from '../../shared/server-error-text.js';
+import { readErrorBody, redactUrl } from '../../shared/server-error-text.js';
 
 /**
  * The collection the endpoint probes list, query and write to. SillyTavern's Standard storage creates it on first
@@ -380,7 +380,7 @@ export async function checkQdrantBackend(settings) {
             return {
                 name: backendName,
                 status: 'pass',
-                message: `Connected to ${target}`,
+                message: `Connected to ${redactUrl(target)}`,
                 category: 'infrastructure'
             };
         } else {
@@ -549,7 +549,7 @@ export function checkApiUrls(settings) {
     return {
         name: 'API URL',
         status: 'pass',
-        message: `${url}`
+        message: redactUrl(url)
     };
 }
 
