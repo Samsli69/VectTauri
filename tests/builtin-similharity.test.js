@@ -555,6 +555,62 @@ describe('builtin shim hybrid keyword boost', () => {
         }
     });
 
+    it('rejects an insert the browser cancels while the host has not answered it', async () => {
+        const realFetch = globalThis.fetch;
+        const sent = vi.fn();
+        // A host that never answers and does not look at the signal: nothing but the shim can end the wait.
+        globalThis.fetch = (url) => {
+            if (!String(url).includes('/api/vector/insert')) return Promise.resolve({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
+            sent();
+            return new Promise(() => {});
+        };
+        try {
+            const controller = new AbortController();
+            const insert = builtinFetch(`${H}/chunks/insert`, {
+                method: 'POST',
+                signal: controller.signal,
+                body: JSON.stringify({ collectionId: 'c-stuck', source: 'transformers', items: [{ hash: 'k1', text: 'chunk', index: 0, metadata: {} }] }),
+            });
+            await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+
+            controller.abort();
+
+            await expect(Promise.race([insert, new Promise(resolve => setTimeout(() => resolve('still waiting'), 200))]))
+                .rejects.toMatchObject({ name: 'AbortError' });
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
+    it("stops the embedding of an insert's items when the browser cancels", async () => {
+        const embeddingSignals = [];
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = (url, init = {}) => {
+            if (!String(url).includes('/embeddings')) return Promise.resolve({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
+            embeddingSignals.push(init.signal);
+            return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal.reason)));
+        };
+        try {
+            const controller = new AbortController();
+            const insert = builtinFetch(`${H}/chunks/insert`, {
+                method: 'POST',
+                signal: controller.signal,
+                body: JSON.stringify({
+                    collectionId: 'c-embed-cancel', source: 'custom', model: 'm', apiUrl: 'http://embed.test/v1',
+                    items: [{ hash: 'k1', text: 'chunk', index: 0, metadata: {} }],
+                }),
+            });
+            await vi.waitFor(() => expect(embeddingSignals).toHaveLength(1));
+
+            controller.abort();
+
+            await expect(insert).rejects.toMatchObject({ name: 'AbortError' });
+            expect(embeddingSignals[0]?.aborted).toBe(true);
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
     it('rejects a request the browser cancelled before it reached the shim, and sends nothing', async () => {
         const controller = new AbortController();
         controller.abort();

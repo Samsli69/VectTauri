@@ -107,6 +107,7 @@ vi.mock('../../../../utils.js', () => ({}));
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
 const { clearExtractionCaches, markWindowExtracted, setVectorizationTip } = await import('../src/features/eventbase/eventbase-store.js');
 const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+const { getPinnedHashes, setEventsPinned } = await import('../src/features/collections/eventbase-pins.js');
 const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
 const { log } = await import('../src/sillytavern/log.js');
 const { setEventBaseListeners } = await import('../src/features/eventbase/eventbase-announcements.js');
@@ -253,6 +254,21 @@ describe('a window extracted again', () => {
         const [replacementId] = eventIdsOfWindow(2);
         expect(replacementId).not.toBe(replacedId);
         expect(linker.metadata.story_links).toEqual([{ event_id: replacementId, type: 'continues', thread: '' }]);
+    });
+
+    it('moves a Core Facts pin off the replaced event to the event that replaced it', async () => {
+        const chatUUID = newChatUUID();
+        const chat = buildChat(6);
+        await run(chat, chatUUID);
+        const pinnedPoint = state.points.find(point => point.metadata.source_window_start === 2);
+        const keptPoint = state.points.find(point => point.metadata.source_window_start === 0);
+        setEventsPinned(collectionKeyOf(chatUUID), [pinnedPoint.hash, keptPoint.hash], true);
+
+        await run(withNextTurn(rewritten(chat, 2)), chatUUID);
+
+        const replacement = state.points.find(point => point.metadata.source_window_start === 2);
+        expect(replacement.hash).not.toBe(pinnedPoint.hash);
+        expect(getPinnedHashes(collectionKeyOf(chatUUID)).sort()).toEqual([keptPoint.hash, replacement.hash].sort());
     });
 
     it('reads nothing more when the run extracts only the window after the newest, as an ordinary turn does', async () => {

@@ -197,6 +197,49 @@ describe('builtin Qdrant REST transport', () => {
         expect(listData.items[0]).toMatchObject({ hash: 7, text: 'memory', index: 3, vector: [1, 0] });
     });
 
+    it('embeds an insert\'s items outside the query cache, so ingestion neither fills it nor joins a request in flight', async () => {
+        const calls = mockQdrant(call => (call.path === '/v1/embeddings'
+            ? json({ data: call.body.input.map((_, index) => ({ index, embedding: [1, 0] })) })
+            : null));
+        await initializeLocal();
+        const insert = hash => post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'c', source: 'vllm', model: 'm', apiUrl: 'http://embed.test:8000',
+            items: [{ hash, text: 'the same text', index: 0, metadata: {} }],
+        });
+
+        expect((await insert(1)).ok).toBe(true);
+        expect((await insert(2)).ok).toBe(true);
+
+        expect(calls.filter(call => call.path === '/v1/embeddings')).toHaveLength(2);
+    });
+
+    it('stops an insert\'s embedding, and rejects as fetch does, when the browser cancels', async () => {
+        const embeddingSignals = [];
+        mockQdrant();
+        const qdrantFetch = globalThis.fetch;
+        globalThis.fetch = vi.fn((url, init = {}) => {
+            if (!String(url).includes('/v1/embeddings')) return qdrantFetch(url, init);
+            embeddingSignals.push(init.signal);
+            return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal.reason)));
+        });
+        await initializeLocal();
+        const controller = new AbortController();
+        const insert = builtinFetch(`${H}/chunks/insert`, {
+            method: 'POST',
+            signal: controller.signal,
+            body: JSON.stringify({
+                backend: 'qdrant', collectionId: 'c', source: 'vllm', model: 'm', apiUrl: 'http://embed.test:8000',
+                items: [{ hash: 1, text: 'chunk', index: 0, metadata: {} }],
+            }),
+        });
+        await vi.waitFor(() => expect(embeddingSignals).toHaveLength(1));
+
+        controller.abort();
+
+        await expect(insert).rejects.toMatchObject({ name: 'AbortError' });
+        expect(embeddingSignals[0]?.aborted).toBe(true);
+    });
+
     it('bounds deletes and purges to the logical tenant in vecttauri_main', async () => {
         const calls = mockQdrant();
         await initializeLocal();
@@ -208,10 +251,12 @@ describe('builtin Qdrant REST transport', () => {
         expect(deleted.ok).toBe(true);
         const deleteCall = calls.find(call => call.path === '/collections/vecttauri_main/points/delete');
         expect(deleteCall.body.points).toBeUndefined();
-        expect(deleteCall.body.filter.must).toEqual(expect.arrayContaining([
+        // The hash is matched in the payload alone, as Similharity does: a has_id clause would miss every point
+        // stored under a UUID (LoreBase's, and a branch's copies in the shared collection).
+        expect(deleteCall.body.filter.must).toEqual([
             { key: 'content_type', match: { value: 'chat-a' } },
             { key: 'hash', match: { any: [7] } },
-        ]));
+        ]);
 
         const purged = await post(`${H}/chunks/purge`, {
             backend: 'qdrant', collectionId: 'vecttauri_main', filters: { sourceId: 'chat-a' },

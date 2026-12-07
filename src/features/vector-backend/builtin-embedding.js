@@ -351,7 +351,7 @@ export async function embedSingleInWebView(text, body = {}) {
  * @returns {Promise<Array<{text?: string, vector?: number[]}>>}
  * @throws {Error} With `status: 501`, when the source cannot be embedded in the WebView
  */
-export async function resolveItemsWithVectors(items, body = {}) {
+export async function resolveItemsWithVectors(items, body = {}, { signal = null } = {}) {
     const missing = items.filter(item => !Array.isArray(item.vector) || item.vector.length === 0);
     if (missing.length === 0) return items;
     if (!canEmbedInWebView(body?.source)) {
@@ -360,7 +360,7 @@ export async function resolveItemsWithVectors(items, body = {}) {
             { status: 501 },
         );
     }
-    const vectors = await embedTextsInWebView(missing.map(item => String(item.text || '')), { ...body, skipCache: true });
+    const vectors = await embedTextsInWebView(missing.map(item => String(item.text || '')), { ...body, skipCache: true, signal });
     let index = 0;
     return items.map(item => (
         Array.isArray(item.vector) && item.vector.length > 0 ? item : { ...item, vector: vectors[index++] }

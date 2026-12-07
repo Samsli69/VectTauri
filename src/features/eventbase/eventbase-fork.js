@@ -25,6 +25,8 @@ import {
     setCollectionMeta,
     fetchPortableChunks,
     insertChunksWithVectors,
+    getPinnedHashes,
+    setEventsPinned,
 } from '../collections/index.js';
 import { purgeVectorIndex } from '../vector-backend/index.js';
 import { getModelFromSettings } from '../embedding/index.js';
@@ -39,7 +41,9 @@ import {
     toBranchChunk,
     findEmbeddingMismatch,
     summarizeCopiedWindows,
+    pinsCarriedToBranch,
 } from './eventbase-fork-core.js';
+import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { log } from '../../sillytavern/log.js';
 
@@ -216,6 +220,9 @@ export async function forkEventBaseFromSource(settings, source) {
         registerCollection(targetRegistryKey);
         const { storyEntityMerges, storyEntityHiddenNames } = getCollectionMeta(source.registryKey);
         setCollectionMeta(targetRegistryKey, { scope: 'chat', storyEntityMerges, storyEntityHiddenNames });
+        // The copy does not go through insertEvents, so nothing pins its events: the branch keeps the parent's Core Facts.
+        setEventsPinned(targetRegistryKey, pinsCarriedToBranch(getPinnedHashes(source.registryKey), copiedChunks), true);
+        invalidateCoreFactsCache(targetCollectionId);
         // In use in the branch, its other own collections unlocked there; the parent's collection it copied is a
         // collection of another chat, unlocked below.
         useChatCollection(targetRegistryKey, { chatId });

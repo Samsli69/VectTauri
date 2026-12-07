@@ -325,7 +325,7 @@ async function nativeVector(endpoint, body, signal = null) {
  * Body: { backend, collectionId, items: [{hash, text, index, vector, metadata}] }
  * Vectors go to the native API; rich metadata goes to the built-in store.
  */
-async function handleInsert(body) {
+async function handleInsert(body, { signal = null } = {}) {
     const { items, source, model } = body ?? {};
     const collectionId = bareCollectionId(body?.collectionId);
     if (!collectionId || !Array.isArray(items)) {
@@ -345,7 +345,7 @@ async function handleInsert(body) {
             // embed every item that arrives without one.
             const skipNativeInsert = CLIENT_SIDE_SOURCES.includes(source);
             const itemsWithVectors = skipNativeInsert
-                ? await resolveItemsWithVectors(itemsToWrite, body)
+                ? await resolveItemsWithVectors(itemsToWrite, body, { signal })
                 : itemsToWrite;
 
             if (!skipNativeInsert) {
@@ -1102,9 +1102,27 @@ export async function builtinFetch(path, init) {
     // every request it sends in turn, and answers a cancelled request as fetch does: by rejecting with its reason.
     const signal = init?.signal ?? null;
     signal?.throwIfAborted();
-    const response = await _builtinFetch(path, init, signal);
+    const response = await endedByAbort(_builtinFetch(path, init, signal), signal);
     signal?.throwIfAborted();
     return response;
+}
+
+/**
+ * The handler's answer, or the signal's reason as soon as it aborts. A handler waits on calls that take no signal
+ * (the host's insert, whose half-done write must not be cut) or that never answer; without this, a caller's timeout
+ * and Stop would wait with it. The handler goes on by itself, as a server does once the browser has gone.
+ *
+ * @param {Promise<object>} handled
+ * @param {AbortSignal|null} signal
+ * @returns {Promise<object>}
+ */
+function endedByAbort(handled, signal) {
+    if (!signal) return handled;
+    return new Promise((resolve, reject) => {
+        const onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
+        handled.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    });
 }
 
 async function _builtinFetch(path, init, signal) {

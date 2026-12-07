@@ -62,6 +62,15 @@ Gravité : **haute** = perte ou corruption visible, **moyenne** = mauvais compor
 
 ### À corriger en premier
 
+> **Mise à jour du 7 décembre 2026 : les points 1 à 4 sont corrigés**, chacun avec un test vu échouer puis passer ; `npm test` passe en entier.
+>
+> - **1** : la suppression par hash ne filtre plus que sur le hash du payload, comme le plugin. Les vecteurs LoreBase déjà orphelins restent dans Qdrant : il faut reconstruire une fois les livres concernés.
+> - **2** : une branche reprend les épingles du parent pour les événements copiés, et l'épingle d'un événement remplacé passe à son remplaçant. La recopie vers une branche n'est testée que par sa fonction de sélection, pas de bout en bout ; le cas « rien ne remplace l'événement » est codé sans test.
+> - **3** : l'embedding des insertions Qdrant ne passe plus par le cache de requêtes.
+> - **4** : le shim rejette dès l'annulation, et le signal est transmis à l'embedding des insertions (Qdrant et Standard). Le gestionnaire continue seul après l'annulation, comme un serveur dont le client est parti.
+>
+> Le point 5 et tout le reste de ce rapport sont inchangés.
+
 | # | Gravité | Problème | Où | Statut |
 |---|---|---|---|---|
 | 1 | Haute | **Les vecteurs LoreBase ne sont jamais supprimés de Qdrant.** Sur une collection partagée ou un livre LoreBase, la suppression par hash ajoute une condition sur l'identifiant du point que le vrai plugin n'a pas. Les points LoreBase sont stockés sous un UUID, donc rien ne correspond, et la route répond quand même « supprimé ». Les anciennes parties d'entrées modifiées ou désélectionnées continuent de sortir dans les recherches. | [builtin-qdrant.js:566](src/features/vector-backend/builtin-qdrant.js:566) et `:903` | Confirmé par le vérificateur et par moi. Le test existant (`builtin-qdrant.test.js:211`) utilise `arrayContaining` et ne voit donc pas la condition en trop. Les points stockés sous leur hash sont, eux, bien supprimés |
@@ -196,8 +205,8 @@ Le vérificateur a jugé une dizaine d'idées « surévaluées sur le transfert 
 
 ## 6. Ordre de travail proposé
 
-1. **Corriger le bug 1** (suppression LoreBase dans Qdrant) avec un test : c'est le seul qui laisse des données fausses s'accumuler.
-2. **Bugs 2 à 4** : épingles sur les branches, `skipCache` à l'insertion Qdrant, rejet du shim pendant un gestionnaire bloqué.
+1. ~~Corriger le bug 1~~ **(fait)** — (suppression LoreBase dans Qdrant) avec un test : c'est le seul qui laisse des données fausses s'accumuler.
+2. ~~Bugs 2 à 4~~ **(fait)** : épingles sur les branches, `skipCache` à l'insertion Qdrant, rejet du shim pendant un gestionnaire bloqué.
 3. **Lot « caches »** (6 à 12) : petits correctifs de même nature, un test chacun.
 4. **Lot « textes et docs »** (19, section 4) : rapide, visible par les utilisateurs.
 5. **Décisions à prendre** : collections retirées (15), boost par mots-clés du shim (20), repli sur le fetch natif (5, à vérifier dans TauriTavern).

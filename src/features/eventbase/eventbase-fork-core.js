@@ -119,6 +119,19 @@ export function toBranchChunk(chunk, branchChatUUID) {
 }
 
 /**
+ * The parent's Core Facts pins a branch keeps: those of the events it copied. A copied event keeps its hash, which
+ * is what a pin names.
+ *
+ * @param {(number|string)[]} parentPins - The parent collection's pinned hashes
+ * @param {Array<{ hash: number|string }>} copiedChunks
+ * @returns {number[]}
+ */
+export function pinsCarriedToBranch(parentPins, copiedChunks) {
+    const copied = new Set(copiedChunks.map(chunk => String(chunk.hash)));
+    return (parentPins ?? []).filter(hash => copied.has(String(hash))).map(Number);
+}
+
+/**
  * First chunk embedded with a different provider or model than the current
  * settings, or null. Fields absent from a chunk's payload are not compared.
  *

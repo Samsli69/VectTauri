@@ -21,6 +21,7 @@ import {
     setCollectionAutoSync,
     pickAutoPinHashes,
     setEventsPinned,
+    isEventPinned,
 } from '../collections/index.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
@@ -522,6 +523,25 @@ export async function insertEvents(events, settings, abortSignal, collectionId) 
 // ---------------------------------------------------------------------------
 
 /**
+ * A Core Facts pin names its event by hash, and a replaced event's hash is gone: its pin goes to the event that
+ * replaced it, as its StoryArc links do, and is dropped when nothing replaced it.
+ *
+ * @param {string} registryKey
+ * @param {object[]} replacedEvents - Stored events just removed, each with its _hash
+ * @param {Map<string, string|null>} replacementIds - From replacementIdsOf
+ */
+function movePinsOffReplacedEvents(registryKey, replacedEvents, replacementIds) {
+    const pinnedReplaced = replacedEvents.filter(event => isEventPinned(registryKey, event._hash));
+    if (!pinnedReplaced.length) return;
+    setEventsPinned(registryKey, pinnedReplaced.map(event => event._hash), false);
+    const replacementHashes = pinnedReplaced
+        .map(event => replacementIds.get(event.event_id))
+        .filter(Boolean)
+        .map(eventPointHash);
+    setEventsPinned(registryKey, replacementHashes, true);
+}
+
+/**
  * What one ingestion run uses to replace the events its windows hold from earlier extractions;
  * eventbase-window-replacement-core.js decides which those are. The collection is read once per
  * run, and only when a window may hold such events, so an ordinary turn reads nothing more. The IDs of the events
@@ -584,7 +604,9 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
             announceEventsRemoved(collectionId, replacedEvents.map(event => event.event_id));
             invalidateCoreFactsCache(collectionId);
             invalidateStoryEventsCache(collectionId);
-            for (const [replacedId, newId] of replacementIdsOf(replacedEvents, eventsToCheck)) replacementById.set(replacedId, newId);
+            const replacementIds = replacementIdsOf(replacedEvents, eventsToCheck);
+            for (const [replacedId, newId] of replacementIds) replacementById.set(replacedId, newId);
+            movePinsOffReplacedEvents(`${getRegistryBackend(settings?.vector_backend)}:${collectionId}`, replacedEvents, replacementIds);
             log.lifecycle(`[EventBase] Replaced ${replacedEvents.length} event(s) of earlier extractions in ${new Set(replacedEvents.map(windowSpanOf)).size} window(s)`);
         },
 

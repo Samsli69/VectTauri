@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import { hashSourceMessage, sourceMessageHashes } from '../src/features/eventbase/eventbase-message-hash.js';
 import {
+    pinsCarriedToBranch,
     measureSharedPrefix,
     rankForkSourcesFromWindowRecords,
     collectSourceMessageHashes,
@@ -175,5 +176,13 @@ describe('findEmbeddingMismatch', () => {
 
     it('skips fields the backend did not store', () => {
         expect(findEmbeddingMismatch([eventChunk(0, 1, [])], { source: 'openrouter', model: 'x' })).toBeNull();
+    });
+});
+
+describe('pinsCarriedToBranch', () => {
+    it('keeps the parent\'s Core Facts pins of the events the branch copied, and no others', () => {
+        const copied = [{ hash: 11 }, { hash: 12 }, { hash: 13 }];
+        expect(pinsCarriedToBranch([12, '13', 99], copied)).toEqual([12, 13]);
+        expect(pinsCarriedToBranch([], copied)).toEqual([]);
     });
 });

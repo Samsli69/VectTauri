@@ -539,6 +539,15 @@ function tenantsAnyClause(tenants) {
     return { key: TENANT_FIELD, match: { any: tenants } };
 }
 
+/**
+ * A delete's body without its hashes. A delete names its points by the hash in their payload, as Similharity does;
+ * left in, the hashes would also become a has_id clause, which no point stored under a UUID can meet.
+ */
+function scopeOf(body) {
+    const { hashes: _hashes, ...scope } = body ?? {};
+    return scope;
+}
+
 function buildFilter(body = {}, collectionId = '', extraMust = [], { allowTenantsAny = false } = {}) {
     const resolved = parseCollectionName(collectionId);
     const direct = body.filter && typeof body.filter === 'object' ? body.filter : {};
@@ -589,7 +598,7 @@ function buildFilter(body = {}, collectionId = '', extraMust = [], { allowTenant
     return filter;
 }
 
-async function resolveItemsWithVectors(items, body) {
+async function resolveItemsWithVectors(items, body, { signal = null } = {}) {
     const missing = items.filter(item => !Array.isArray(item.vector) || item.vector.length === 0);
     if (missing.length === 0) return items;
     if (!canEmbedInWebView(body?.source)) {
@@ -598,7 +607,9 @@ async function resolveItemsWithVectors(items, body) {
             501,
         );
     }
-    const vectors = await embedTextsInWebView(missing.map(item => String(item.text || '')), body);
+    // Outside the query cache, as the Standard path embeds its inserts: ingestion would evict the queries' vectors,
+    // and a hedge copy would join the very request it is sent to outrun.
+    const vectors = await embedTextsInWebView(missing.map(item => String(item.text || '')), { ...body, skipCache: true, signal });
     let idx = 0;
     return items.map(item => (
         Array.isArray(item.vector) && item.vector.length > 0 ? item : { ...item, vector: vectors[idx++] }
@@ -692,7 +703,7 @@ async function insertVectors(collectionId, items, body, options = {}) {
         },
     })));
     try {
-        const itemsWithVectors = await resolveItemsWithVectors(items, body);
+        const itemsWithVectors = await resolveItemsWithVectors(items, body, options);
         await writeOrder.queueWrite(writeKey, async () => {
             const keptEntries = itemsStillToWrite(
                 itemsWithVectors.map((item, position) => ({ item, id: pointIds[position] })),
@@ -900,7 +911,7 @@ async function deleteVectors(collectionId, hashes, body, options = {}) {
             }
         }
         const selector = hasTenantScope(body)
-            ? { filter: buildFilter(body, resolved, [{ key: 'hash', match: { any: numericHashes } }]) }
+            ? { filter: buildFilter(scopeOf(body), resolved, [{ key: 'hash', match: { any: numericHashes } }]) }
             : { points: numericHashes };
         await request('POST', collectionPath(resolved, '/points/delete?wait=true'), selector, options);
     });
@@ -1290,7 +1301,7 @@ async function writeRecords(records, options = {}) {
 async function pointsDeleted(collectionId, hashes, body, options = {}) {
     const include = ['hash', 'event_id', ...TENANT_FIELDS];
     if (hasTenantScope(body)) {
-        return scrollAll(collectionId, buildFilter(body, collectionId, [{ key: 'hash', match: { any: hashes } }]), { include }, options);
+        return scrollAll(collectionId, buildFilter(scopeOf(body), collectionId, [{ key: 'hash', match: { any: hashes } }]), { include }, options);
     }
     try {
         const response = await request('POST', collectionPath(collectionId, '/points'), {
