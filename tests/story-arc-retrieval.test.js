@@ -122,7 +122,8 @@ vi.mock('../src/sillytavern/log.js', () => ({
     },
 }));
 
-const { findStoryWebEvents, invalidateStoryEventsCache, listStoryEvents, retrieveStoryRecipeEvents } = await import('../src/features/eventbase/story-arc-retrieval.js');
+const { findStoryWebEvents, listStoryEvents, retrieveStoryRecipeEvents } = await import('../src/features/eventbase/story-arc-retrieval.js');
+const { invalidateStoryEventsCache } = await import('../src/features/eventbase/story-arc-events-cache.js');
 const { describeLlmSetupProblem, resolveStoryLinkLlmConfig, retrieveEventsForTurn } = await import('../src/features/eventbase/agentic-retrieval.js');
 const { buildBlockCutPrompt } = await import('../src/features/eventbase/story-arc-core.js');
 const { RunEndedError, StepTimeLimitError, describeRunEnd, startTimedRun } = await import('../src/shared/timed-run.js');

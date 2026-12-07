@@ -149,6 +149,7 @@ export function getLastRetrievalTrace(chatId) {
     return _traces.get(String(chatId ?? '')) || null;
 }
 
+/** @internal Resets module state between tests. */
 export function clearRetrievalTraces() {
     _traces.clear();
 }

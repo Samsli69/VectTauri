@@ -87,7 +87,10 @@ export function getBuiltinStoreEpoch() {
     return _storeEpoch;
 }
 
-/** Test hook: forces re-probe of the TT environment. */
+/**
+ * Test hook: forces re-probe of the TT environment.
+ * @internal Resets module state between tests.
+ */
 export function resetBuiltinStoreProbe() {
     ttStore = null;
     ttStorePromise = null;

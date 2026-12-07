@@ -18,7 +18,6 @@
 import { getBackendForCollection, getBackend } from '../vector-backend/index.js';
 import { resolveBackendForCollection } from '../../shared/collection-ids.js';
 import { getPinnedHashes, resolveCoreFactsMax, selectCoreFacts } from '../collections/index.js';
-import { formatCoreFactsBlock } from '../../shared/eventbase-injection-core.js';
 import { getCachedCoreFacts, setCachedCoreFacts, pinSignature } from '../../shared/core-facts-cache.js';
 import { log } from '../../sillytavern/log.js';
 
@@ -117,23 +116,3 @@ export async function fetchCoreFacts(collections, settings, { signal = null } = 
     return { events: selected, skipped };
 }
 
-// ---------------------------------------------------------------------------
-// Composition
-// ---------------------------------------------------------------------------
-
-/**
- * Prepend the Core facts block to the retrieved-events text. With no core facts
- * the retrieved text is returned untouched (byte-for-byte the old behaviour).
- * @param {object[]} coreEvents
- * @param {string} retrievedText - output of formatEventsForInjectionDetailed ('' if none)
- * @param {object} settings
- * @returns {{ text: string, coreCount: number }}
- */
-export function combineWithCoreFacts(coreEvents, retrievedText, settings) {
-    if (!coreEvents?.length) return { text: retrievedText, coreCount: 0 };
-    const core = formatCoreFactsBlock(coreEvents, settings);
-    return {
-        text: retrievedText ? `${core.text}\n\n${retrievedText}` : core.text,
-        coreCount: core.includedCount,
-    };
-}

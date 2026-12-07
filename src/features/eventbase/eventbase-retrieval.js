@@ -922,6 +922,8 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
     const finalTopK = settings.eventbase_retrieval_top_k || 8;
     const finalEvents = dedupedAgainstCore.slice(0, finalTopK);
 
+    log.lifecycle(`[EventBase] Final events after dedup + trim: ${finalEvents.length}`);
+
     if (isInspectorEnabled(settings)) {
         const traceChatKey = getChatUUID() || getCurrentChatId() || '';
         recordRetrievalTrace(traceChatKey, buildRetrievalTrace({

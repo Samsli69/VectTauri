@@ -21,8 +21,6 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
 }));
 vi.mock('../src/features/embedding/index.js', () => ({ getModelFromSettings: vi.fn(), resolveProviderApiUrl: vi.fn() }));
 vi.mock('../src/features/keyword-search/index.js', () => ({
-    applyKeywordBoost: vi.fn(),
-    extractTextKeywords: vi.fn(),
 }));
 vi.mock('../src/features/collections/index.js', () => ({
     unregisterCollection: vi.fn(),

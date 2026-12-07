@@ -594,6 +594,14 @@ describe('eventbase_max_search_pieces', () => {
         return Array.from({ length: cap }, (_, i) => pieces[Math.round((i * (pieces.length - 1)) / (cap - 1))]);
     };
 
+    it('logs how many events are left after the dedups and the trim', async () => {
+        await search({});
+
+        const finalLines = logMock.lifecycle.mock.calls.map(call => String(call[0])).filter(line => line.includes('Final events after dedup + trim'));
+        expect(finalLines).toHaveLength(1);
+        expect(finalLines[0]).toMatch(/^\[EventBase\] Final events after dedup \+ trim: \d+$/);
+    });
+
     it('reads the cap as a whole number of at least 1', async () => {
         const pieces = splitSearchText(longText, 500);
 
@@ -662,7 +670,7 @@ describe('eventbase_max_search_pieces', () => {
         });
 
         expect(searched()).toEqual(['duel', 'the duel at the bridge']);
-        expect(logMock.lifecycle).not.toHaveBeenCalled();
+        expect(logMock.lifecycle.mock.calls.map(call => String(call[0])).filter(line => line.includes('was cut to the cap'))).toEqual([]);
     });
 });
 

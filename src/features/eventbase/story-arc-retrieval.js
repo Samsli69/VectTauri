@@ -33,12 +33,9 @@ import {
     getCachedStoryEvents,
     getInFlightStoryEvents,
     getStoryEventsGeneration,
-    invalidateStoryEventsCache,
     setCachedStoryEvents,
     setInFlightStoryEvents,
 } from './story-arc-events-cache.js';
-
-export { invalidateStoryEventsCache };
 
 /** Lists the whole collection: a limit below its size would return an arbitrary sample. */
 const LIST_WHOLE_COLLECTION = { limit: 50000 };

@@ -1021,7 +1021,7 @@ function canCompactCollection(collection) {
 }
 
 /**
- * How far one page of a collection's events is linked, as readCollectionLinkCoverage measures a whole collection: how
+ * How far one page of a collection's events is linked: how
  * many of the page's events are decided, and how many of those carry at least one link (within or across pages).
  * @param {object[]} events
  * @returns {{totalCount: number, decidedCount: number, linkedCount: number, isMostlyDecided: boolean, hasUsableLinks: boolean}}

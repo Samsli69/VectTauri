@@ -17,4 +17,3 @@ export {
 } from './bm25-scorer.js';
 export { LANGUAGE_MODES, languageModeLabel } from './language-modes.js';
 export { RETRIEVAL_KEYWORD_LEVELS, extractQueryKeywords, isCJKToken } from './query-keyword-extractor.js';
-export { applyKeywordBoost, applyKeywordBoosts } from './keyword-boost.js';

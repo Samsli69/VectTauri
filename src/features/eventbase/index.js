@@ -32,7 +32,6 @@ export { runAutoSync } from './eventbase-chat-sync.js';
 export { deleteEventPoints, readEventsById, writeEditedFields, writeEventFields, writeEventText } from './eventbase-event-edits.js';
 export { testEventBaseConnection } from './eventbase-extractor.js';
 export { readEventFeed } from './eventbase-feed.js';
-export { writeStoredFields } from './eventbase-write-turns.js';
 export { findEventBaseForkSource, forkEventBaseFromSource } from './eventbase-fork.js';
 export { clearInterceptorPrompts, runEventBaseReplyStep, searchEventBaseAsReply } from './eventbase-reply.js';
 export { packTimelineSortKey } from './eventbase-schema.js';
@@ -68,7 +67,6 @@ export {
     planStoryLinksDelete,
     planStoryLinksImport,
     readChatStoryEvents,
-    readCollectionLinkCoverage,
     readStoryLinkCoverage,
     runStoryLinkPass,
     writeImportedStoryLinks,

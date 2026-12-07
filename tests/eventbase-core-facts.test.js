@@ -53,8 +53,8 @@ import {
     resolveCoreFactsMax, getPinnedHashes, isEventPinned, setEventPinned, setEventsPinned,
     selectCoreFacts, dedupeAgainstCoreFacts, pickAutoPinHashes,
 } from '../src/features/collections/eventbase-pins.js';
-import { fetchCoreFacts, combineWithCoreFacts } from '../src/features/vecttauri/eventbase-core-facts.js';
-import { formatCoreFactsBlock, formatEventsForInjectionDetailed } from '../src/shared/eventbase-injection-core.js';
+import { fetchCoreFacts } from '../src/features/vecttauri/eventbase-core-facts.js';
+import { formatCoreFactsBlock } from '../src/shared/eventbase-injection-core.js';
 import { invalidateCoreFactsCache, getCachedCoreFacts, setCachedCoreFacts, pinSignature, CORE_FACTS_CACHE_TTL_MS } from '../src/shared/core-facts-cache.js';
 import { log } from '../src/sillytavern/log.js';
 
@@ -287,29 +287,6 @@ describe('Core facts injection block', () => {
         expect(text).toContain('"summary": "summary_a"');
     });
 
-    it('is placed ahead of the retrieved block, each event appearing once', () => {
-        const pinned = ev('p', { text: '[fact] pinned_one', _hash: 1 });
-        const retrieved = dedupeAgainstCoreFacts(
-            [ev('p', { text: '[fact] pinned_one' }), ev('r', { text: '[fact] retrieved_one' })], [pinned]);
-        const retrievedText = formatEventsForInjectionDetailed(retrieved, settings).text;
-        const { text, coreCount } = combineWithCoreFacts([pinned], retrievedText, settings);
-        expect(coreCount).toBe(1);
-        expect(text.indexOf('Core facts')).toBe(0);
-        expect(text.indexOf('pinned_one')).toBeLessThan(text.indexOf('retrieved_one'));
-        expect(text.split('pinned_one').length - 1).toBe(1);
-    });
-
-    it('works with no retrieved events (core only)', () => {
-        const { text } = combineWithCoreFacts([ev('p')], '', settings);
-        expect(text.startsWith('Core facts')).toBe(true);
-        expect(text.endsWith('\n')).toBe(false);
-    });
-
-    it('leaves the retrieved text byte-for-byte unchanged when nothing is pinned', () => {
-        const retrievedText = formatEventsForInjectionDetailed([ev('r')], settings).text;
-        expect(combineWithCoreFacts([], retrievedText, settings)).toEqual({ text: retrievedText, coreCount: 0 });
-        expect(combineWithCoreFacts(undefined, retrievedText, settings).text).toBe(retrievedText);
-    });
 });
 
 describe('auto-pin selection', () => {

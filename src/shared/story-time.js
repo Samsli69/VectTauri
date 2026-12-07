@@ -31,20 +31,6 @@ export function parseStoryTime(value) {
 }
 
 /**
- * Newest parseable DateTime among the given values — the "story now".
- * @param {unknown[]} values
- * @returns {number|null} epoch ms, or null when none parse
- */
-export function latestStoryTime(values) {
-    let max = null;
-    for (const v of values || []) {
-        const ms = parseStoryTime(v);
-        if (ms !== null && (max === null || ms > max)) max = ms;
-    }
-    return max;
-}
-
-/**
  * Story-now for a block of events: the newest parseable DateTime, but only when
  * at least TWO events carry one — with a single dated event the anchor is the
  * event itself, so every label would be a meaningless "same day".

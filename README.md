@@ -930,11 +930,11 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 npm test
 ```
 
-Lance ESLint, knip, la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat observé (06/12/2026) :
+Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat observé (07/12/2026) :
 
 ```text
-288 fichiers de tests passés, 1 ignoré
-4464 tests passés, 6 ignorés
+290 fichiers de tests passés, 1 ignoré
+4499 tests passés, 6 ignorés
 ```
 
 Les contrôles `host-imports` et `profile-request-signal` sont ignorés sans checkout SillyTavern/TauriTavern voisin. Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.

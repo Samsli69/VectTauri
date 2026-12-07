@@ -211,7 +211,8 @@ const { insertEvents, eventPointHash } = await import('../src/features/eventbase
 const { writeEventFields, deleteEventPoints } = await import('../src/features/eventbase/eventbase-event-edits.js');
 const { clearInterceptorPrompts, runEventBaseReplyStep } = await import('../src/features/eventbase/eventbase-reply.js');
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
-const { listStoryEvents, invalidateStoryEventsCache } = await import('../src/features/eventbase/story-arc-retrieval.js');
+const { listStoryEvents } = await import('../src/features/eventbase/story-arc-retrieval.js');
+const { invalidateStoryEventsCache } = await import('../src/features/eventbase/story-arc-events-cache.js');
 const { setMemoryCutWarning } = await import('../src/features/eventbase/memory-cut-warning.js');
 
 setMemoryCutWarning();

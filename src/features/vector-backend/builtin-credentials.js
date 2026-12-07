@@ -93,7 +93,10 @@ async function readLocalCopy(slot) {
 // "Backend error" toast for each refusal. Once refused, stop asking for the rest of the session.
 let hostSecretsForbidden = false;
 
-/** Test hook: forget a host refusal of /api/secrets/find. */
+/**
+ * Test hook: forget a host refusal of /api/secrets/find.
+ * @internal Resets module state between tests.
+ */
 export function resetHostSecretProbe() {
     hostSecretsForbidden = false;
 }

@@ -4,27 +4,18 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { parseStoryTime, latestStoryTime, storyNowForBlock, relativeStoryTimeLabel } from '../src/shared/story-time.js';
+import { parseStoryTime, storyNowForBlock, relativeStoryTimeLabel } from '../src/shared/story-time.js';
 import { formatEventsForInjectionDetailed } from '../src/shared/eventbase-injection-core.js';
 
 const NOW = Date.parse('2026-03-31T12:00:00.000Z');
 const label = (iso, now = NOW) => relativeStoryTimeLabel(iso, now);
 
-describe('parseStoryTime / latestStoryTime', () => {
+describe('parseStoryTime', () => {
     it('parses ISO strings and rejects everything else', () => {
         expect(parseStoryTime('2026-03-31T12:00:00.000Z')).toBe(NOW);
         for (const bad of [null, undefined, '', '   ', 'Tuesday evening', 'not-a-date', 42, {}, []]) {
             expect(parseStoryTime(bad)).toBeNull();
         }
-    });
-
-    it('picks the newest parseable value, ignoring junk', () => {
-        const a = '2026-03-01T00:00:00.000Z';
-        const b = '2026-03-20T00:00:00.000Z';
-        expect(latestStoryTime([a, null, 'garbage', b, ''])).toBe(Date.parse(b));
-        expect(latestStoryTime([null, 'x'])).toBeNull();
-        expect(latestStoryTime([])).toBeNull();
-        expect(latestStoryTime(undefined)).toBeNull();
     });
 });
 

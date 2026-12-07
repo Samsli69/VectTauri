@@ -93,7 +93,6 @@ const {
     linkNewStoryEvents,
     planStoryLinksDelete,
     planStoryLinksImport,
-    readCollectionLinkCoverage,
     readStoryLinkCoverage,
     runStoryLinkPass,
     writeImportedStoryLinks,
@@ -604,14 +603,6 @@ describe('links files and deleting links', () => {
     const linked = [stored(1, 10, { story_links: [] }), stored(2, 20, { story_links: [link] })];
     const collection = { id: 'vf_eventbase_other', name: 'Other chat' };
     const writesFor = (count) => Array.from({ length: count }, (_, i) => ({ event: stored(i + 1, (i + 1) * 10), links: [link] }));
-
-    it('reads a collection\'s coverage, or nothing when its events cannot be read', async () => {
-        listStoryEventsMock.mockResolvedValueOnce(linked);
-        expect(await readCollectionLinkCoverage(collection.id, settings)).toMatchObject({ totalCount: 2, decidedCount: 2, linkedCount: 1 });
-        expect(listStoryEventsMock).toHaveBeenCalledWith(collection.id, settings);
-        listStoryEventsMock.mockResolvedValueOnce(null);
-        expect(await readCollectionLinkCoverage(collection.id, settings)).toBeNull();
-    });
 
     it('makes a file from the collection it is given, with no LLM call', async () => {
         listStoryEventsMock.mockResolvedValue(linked);

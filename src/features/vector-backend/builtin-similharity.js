@@ -1060,6 +1060,7 @@ const POST_ROUTES = [
  * True when the request targets a Similharity path this shim can serve.
  * @param {string} path
  * @returns {boolean}
+ * @internal Only tests ask it; a request is routed by builtinFetch.
  */
 export function isBuiltinRoute(path) {
     if (typeof path !== 'string') return false;

@@ -46,7 +46,7 @@ Le compte de commits (191 d'avance, 170 de retard) ne veut rien dire : nos ports
 | Docs et ressources | 39 | 0 seulement chez Dev, 4 seulement chez nous, 35 qui diffèrent (surtout la reformulation « plugin » → « transport intégré ») |
 | `README.md` | — | Document différent : 968 lignes en français contre 306 en anglais |
 
-Les 26 fichiers propres à VectTauri : le shim (`builtin-*.js`), les trois caches, `src/features/vecttauri/` (Core Facts, Story State, inspecteur de recherche), les épingles, le boost par mots-clés.
+Les 26 fichiers propres à VectTauri : le shim (`builtin-*.js`), les trois caches, `src/features/vecttauri/` (Core Facts, Story State, inspecteur de recherche), les épingles, le boost par mots-clés *(supprimé le 7 décembre 2026)*.
 
 **Seul comportement d'upstream qu'on ne fait pas :** la suppression au démarrage des collections retirées (personnages, documents, anciens lorebooks). C'est marqué comme voulu dans le code, mais voir le point 15 plus bas. *(Rebranchée le 7 décembre 2026, voir la section 3.)*
 
@@ -124,6 +124,14 @@ Gravité : **haute** = perte ou corruption visible, **moyenne** = mauvais compor
 
 ### Textes et petits écarts
 
+> **Mise à jour du 7 décembre 2026 : les points 21 et 22 sont corrigés** ; `npm test` passe en entier (290 fichiers, 4499 tests).
+>
+> - **21** : la ligne `[EventBase] Final events after dedup + trim: N` est revenue, avec un test vu échouer puis passer.
+> - **22** : `npm test` relance `knip --production`. Il signalait 18 exports sans usage dans le code livré :
+>   - **un vrai défaut** : `manifest.json` désigne le hook `onUpdate`, que le `index.js` racine n'exportait pas, donc le rechargement après mise à jour ne tournait jamais. Il est réexporté, et `tests/manifest-hooks.test.js` vérifie que chaque hook du manifeste est exporté ;
+>   - `keyword-boost.js` est supprimé avec ses deux fichiers de tests (plus rien ne l'utilisait depuis le retrait du boost ; VectFox ne l'a pas) ; le seul test direct du découpage CJK est déplacé dans `bm25-scorer.test.js` ;
+>   - trois fonctions appelées seulement par des tests sont supprimées avec leurs tests (`combineWithCoreFacts`, `latestStoryTime`, `readCollectionLinkCoverage`), deux réexports inutiles retirés, et quatre fonctions de test marquées `@internal`.
+
 | # | Gravité | Problème | Où | Statut |
 |---|---|---|---|---|
 | 19 | Basse | Quatre textes parlent encore de l'interrupteur « Turn off model thinking », remplacé chez nous par le menu « Reasoning effort » (un toast, la page AgentMode, un message d'erreur, une page de doc). | [model-config-notifier.js:124](src/shared/model-config-notifier.js:124), [agentmode-page-markup.js:91](src/features/settings-panel/agentmode-page-markup.js:91), [llm-provider-call.js:658](src/features/llm-provider/llm-provider-call.js:658), [story-arc.md:97](Doc/features/story-arc.md:97) | Confirmé |
@@ -154,7 +162,7 @@ Sur le second `throwIfAborted` que j'avais ajouté au shim : l'agent conclut qu'
 
 > **Mise à jour du 7 décembre 2026 : le lot est fait pour le français et l'anglais.** Page LoreBase obsolète supprimée, README à 4.1.11 avec la vue Standard/Advanced, les 10 pages de doc manquantes et l'historique, liens cassés réparés, légende de la capture et « cinq valeurs » corrigées, et les quatre mentions de « Turn off model thinking » (point 19) remplacées par « Reasoning effort ».
 >
-> **Restent ouverts :** les README japonais, coréen et chinois (non touchés, faute de pouvoir garantir la traduction) et l'image inutilisée de 1,9 Mo (non supprimée sans accord). Les points 21 et 22 de la section 3 sont inchangés.
+> **Restent ouverts :** les README japonais, coréen et chinois (non touchés, faute de pouvoir garantir la traduction) et l'image inutilisée de 1,9 Mo (non supprimée sans accord). Les points 21 et 22 de la section 3 ont été corrigés ensuite, le même jour.
 
 | Gravité | Problème | Où |
 |---|---|---|

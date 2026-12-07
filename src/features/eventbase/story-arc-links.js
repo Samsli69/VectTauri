@@ -552,18 +552,6 @@ export async function linkEventsReadAgain({ collectionId, newEventIds, eventIdsW
     return tallies;
 }
 
-/**
- * How far a collection's link pass has got, for its row in the Database Browser.
- *
- * @param {string} collectionId
- * @param {object} settings
- * @returns {Promise<object|null>} the coverage, or null when its events could not be read, which the listing has logged
- */
-export async function readCollectionLinkCoverage(collectionId, settings) {
-    const events = await listStoryEvents(collectionId, settings);
-    return events ? measureStoryLinkCoverage(events) : null;
-}
-
 /** A collection's stored events, for its links to be saved, matched against a file or deleted. */
 async function _readCollectionEvents(collectionId, settings) {
     const events = await listStoryEvents(collectionId, settings);

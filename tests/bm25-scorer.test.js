@@ -23,6 +23,7 @@ import {
     BM25Scorer,
     createBM25Scorer,
     applyBM25Scoring,
+    extractCJKTokens,
     porterStemmer,
     tokenize,
 } from '../src/features/keyword-search/bm25-scorer.js';
@@ -540,5 +541,15 @@ describe('IDF Calculation', () => {
         const commonIdf = scorer.idf.get(porterStemmer('common'));
 
         expect(rareIdf).toBeGreaterThan(commonIdf);
+    });
+});
+
+// Moved from the keyword comparison bench, which went with the keyword boost: the one test of the segmenter itself.
+describe('CJK segmentation', () => {
+    it('splits a CJK sentence into words, not one run', () => {
+        const tokens = extractCJKTokens('酒館裡大概有三十個人');
+
+        expect(tokens.length).toBeGreaterThan(2);
+        expect(tokens.some(token => token.length >= 2)).toBe(true);
     });
 });
