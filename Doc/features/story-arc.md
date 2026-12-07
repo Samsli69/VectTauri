@@ -94,7 +94,7 @@ Each call on its own: the router about $0.0001, linking a new event about $0.000
 - **The wait:** a question about the past waits about 13 to 20 seconds on my chat, 17 on average. A normal turn waits about 2 seconds more than without StoryArc.
 - **The tokens:** the longer the thread, the more goes into the prompt. A thread across 500+ replies can send 8,000+ tokens. On a story of 2,500+ messages, that's tiny next to the story, but it's not free.
 
-The router follows **Turn off model thinking**, on the **Core** page. With it on, the router asks for no reasoning, and GPT-6 Luna answers in about 1 second. The thread pick and the cut always ask for low reasoning, since with none the cut keeps way fewer lines.
+The router follows **Reasoning effort**, on the **Core** page. Set to **None**, the router asks for no reasoning, and GPT-6 Luna answers in about 1 second. The thread pick and the cut always ask for low reasoning, since with none the cut keeps way fewer lines.
 
 ## The StoryArc page
 

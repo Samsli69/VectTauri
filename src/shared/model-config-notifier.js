@@ -122,7 +122,7 @@ export function describeUpstreamRejectionCauses(isQuotaError = false) {
     const why = isQuotaError
         ? 'Your provider reports the account is out of quota — check billing/credits.'
         : 'Common causes: a parameter this model does not accept (see "Use max_completion_tokens", '
-          + '"Send temperature" and "Turn off model thinking" in Core → EventBase model), '
+          + '"Send temperature" and "Reasoning effort" in Core → EventBase model), '
           + 'a wrong API key, or a prompt the provider refused.';
     return `${why} SillyTavern only forwards the status text to the browser — the provider's full error is in the `
         + `SillyTavern SERVER console ("Chat completion request error").`;

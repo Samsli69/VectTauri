@@ -143,6 +143,10 @@ Sur le second `throwIfAborted` que j'avais ajouté au shim : l'agent conclut qu'
 
 ## 4. Documentation à mettre à jour
 
+> **Mise à jour du 7 décembre 2026 : le lot est fait pour le français et l'anglais.** Page LoreBase obsolète supprimée, README à 4.1.11 avec la vue Standard/Advanced, les 10 pages de doc manquantes et l'historique, liens cassés réparés, légende de la capture et « cinq valeurs » corrigées, et les quatre mentions de « Turn off model thinking » (point 19) remplacées par « Reasoning effort ».
+>
+> **Restent ouverts :** les README japonais, coréen et chinois (non touchés, faute de pouvoir garantir la traduction) et l'image inutilisée de 1,9 Mo (non supprimée sans accord). Les points 21 et 22 de la section 3 sont inchangés.
+
 | Gravité | Problème | Où |
 |---|---|---|
 | Moyenne | `Doc/lorebase-choose-entries.md` décrit des « sections épinglées » et des appels de relecture High Accuracy qui n'existent plus. Upstream a supprimé cette page le 28 novembre. Le README y renvoie deux fois. | [lorebase-choose-entries.md](Doc/lorebase-choose-entries.md), `README.md` lignes 444 et 903 |
@@ -219,7 +223,7 @@ Le vérificateur a jugé une dizaine d'idées « surévaluées sur le transfert 
 1. ~~Corriger le bug 1~~ **(fait)** — (suppression LoreBase dans Qdrant) avec un test : c'est le seul qui laisse des données fausses s'accumuler.
 2. ~~Bugs 2 à 4~~ **(fait)** : épingles sur les branches, `skipCache` à l'insertion Qdrant, rejet du shim pendant un gestionnaire bloqué.
 3. ~~Lot « caches » (6 à 11)~~ **(fait ; 12 reste ouvert)** — : petits correctifs de même nature, un test chacun.
-4. **Lot « textes et docs »** (19, section 4) : rapide, visible par les utilisateurs.
+4. ~~Lot « textes et docs »~~ **(fait, sauf README JP/KR/ZH et image inutilisée)** — (19, section 4) : rapide, visible par les utilisateurs.
 5. **Décisions à prendre** : collections retirées (15), boost par mots-clés du shim (20), repli sur le fetch natif (5, à vérifier dans TauriTavern).
 6. **Fonctionnalités** : commencer par le groupe A, puis le registre des fils ouverts et Story State en correctifs ; construire le banc de rappel avant les chantiers du groupe C.
 

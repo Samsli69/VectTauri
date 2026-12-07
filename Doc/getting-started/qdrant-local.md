@@ -12,7 +12,7 @@ Qdrant listens on port `6333`, and it has its own web page at `http://localhost:
 - [Linux](#linux)
 - [macOS](#macos)
 - [Docker Compose, if you prefer it](#docker-compose-if-you-prefer-it)
-- [Point VectTauri at it](#point-vectfox-at-it)
+- [Point VectTauri at it](#point-vecttauri-at-it)
 
 ## Windows
 

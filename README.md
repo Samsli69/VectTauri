@@ -1,6 +1,6 @@
 # VectTauri — mémoire longue durée pour TauriTavern
 
-> Fork de **VectFox** (KritBlade), adapté à **TauriTavern**. VectTauri reprend toutes les fonctionnalités de VectFox jusqu’à la version **4.0.0** (`vectfox/Dev` `c4e3cf74`) et y ajoute un transport Similharity intégré au WebView (aucun plugin serveur à installer), Qdrant en direct, des appels d’embedding et de Jev depuis le WebView, Story State, Core Facts et Last retrieval.
+> Fork de **VectFox** (KritBlade), adapté à **TauriTavern**. VectTauri reprend toutes les fonctionnalités de VectFox jusqu’à la version **4.1.11** (`vectfox/Dev` `0ba54f47`) et y ajoute un transport Similharity intégré au WebView (aucun plugin serveur à installer), Qdrant en direct, des appels d’embedding et de Jev depuis le WebView, Story State, Core Facts et Last retrieval.
 >
 > **Compatibilité :** l’objet public reste nommé `VectFox`, les événements gardent le préfixe `vectfox_*`, les slash commands restent `/vf-*` et les identifiants d’interface gardent le préfixe `VectFox_`. Les extensions écrites pour l’API publique de VectFox fonctionnent donc sans changement. Seuls les réglages sont stockés sous `extension_settings.vecttauri`.
 
@@ -181,7 +181,7 @@ Le reste fonctionne bien avec les valeurs par défaut.
 
 ### Mise à jour depuis une version antérieure
 
-Au **premier démarrage après une mise à jour**, VectTauri réimpose **une seule fois** quatre valeurs, pour mettre le prompt en accord avec le cache du fournisseur :
+Au **premier démarrage après une mise à jour**, VectTauri réimpose **une seule fois** cinq valeurs, pour mettre le prompt en accord avec le cache du fournisseur :
 
 | Réglage | Valeur imposée | Pourquoi |
 |---|---|---|
@@ -212,6 +212,10 @@ Le panneau est découpé en pages :
 | **AgentMode** | Planificateur de recherches. |
 | **StoryArc** | Mode StoryArc, liens entre événements, graphe, entités. |
 | **PublicAPI** *(Development)* | Marque des requêtes LLM, réponses aux autres extensions. |
+
+**Vue Standard ou Advanced.** Au pied de la barre de navigation, un sélecteur choisit la vue. La vue **Standard**, par défaut, cache les réglages dont la plupart des utilisateurs n’ont pas besoin ; la vue **Advanced** les montre tous. Ce README décrit tous les réglages : si l’un d’eux n’apparaît pas (par exemple **Search memory on each reply**, **Search pieces**, **Retrieval timeout**, les limites de débit ou les poids du re-rank), passez en vue **Advanced**. Le choix est enregistré, et un réglage caché garde sa valeur et continue de s’appliquer.
+
+Le second sélecteur, au même endroit, choisit le thème : **Night Slate** (sombre, par défaut) ou **Soft Silver** (clair).
 
 ---
 
@@ -441,7 +445,7 @@ Les messages que World Info doit scanner sont toujours conservés, pour que les 
 | Élément | Usage |
 |---|---|
 | **Use LoreBase** | Off : chaque entrée se déclenche par ses clés, comme d’habitude. Les sélections sont conservées. |
-| **Choose entries** | Écran de sélection : livre, filtres et recherche, catégories, **sections épinglées**, liste des entrées avec pastilles d’état, éditeur de clés **et de description**, plusieurs **sélections** par livre (renommables), verrou **sur ce chat** ou **sur ce personnage**. Détails : [Doc/lorebase-choose-entries.md](Doc/lorebase-choose-entries.md). |
+| **Choose entries** | Écran de sélection : livre, filtres et recherche, catégories, liste des entrées avec pastilles d’état, éditeur de clés **et de description**, plusieurs **sélections** par livre (renommables), verrou **sur ce chat** ou **sur ce personnage**. Détails : [Doc/features/lorebase.md](Doc/features/lorebase.md). |
 | **Entries at once** | Entrées dont les clés sont écrites en parallèle (1–8). |
 | **Generate keys / Generate vectors / Generate all** | Écrit ce qui manque. |
 | **Delete all** | Supprime toutes les clés et vecteurs LoreBase et désactive LoreBase. Les clés éditées à la main sont perdues. |
@@ -453,7 +457,7 @@ Les messages que World Info doit scanner sont toujours conservés, pour que les 
 
 **Exporter et importer un livre entier :** sur la ligne d’un lorebook dans le [Database Browser](#database-browser), **Export** (icône flèche, *« Export the lorebook with its keys, vectors and selections »*) écrit **un seul fichier** `<livre>-lorebook.vectfox.json` contenant le lorebook de TauriTavern, ses clés et descriptions, ses vecteurs et ses sélections — **sans leurs verrous**. **Import a collection** relit ce fichier : après une confirmation qui nomme ce qu’il écrit et ce qu’il remplace, il écrit le lorebook par-dessus celui du même nom — en gardant ses liens aux personnages, aux chats, à la persona et à la liste globale, ou en le créant s’il n’existe pas — puis ajoute ses sélections (un nom déjà pris est numéroté, « Harbor Atlas 2 »), puis écrit les clés et les vecteurs comme leurs imports le font. Les lignes **keys** et **vectors** gardent leurs propres **Export** et **Import**.
 
-![Entrée de lorebook avec ses clés et sa description](image/lorebook-entry.webp)
+![Une entrée dans l’éditeur World Info de TauriTavern : titre, mots-clés et contenu](image/lorebook-entry.webp)
 
 **La sélection importée est verrouillée sur le chat** quand le chat ouvert charge ce livre, qu’il n’utilise encore aucune de ses sélections et que le fichier n’en contient qu’une : LoreBase s’en sert alors ici. Quand le chat utilise déjà une sélection, la sienne garde son verrou et celle importée arrive verrouillée nulle part ; quand le fichier en contient deux ou plus, aucune n’est mise en use. La confirmation et le toast disent dans quel cas on est.
 
@@ -898,9 +902,16 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 
 | Fichier | Contenu |
 |---|---|
+| [Doc/getting-started/install.md](Doc/getting-started/install.md) | Installation. |
+| [Doc/getting-started/first-setup.md](Doc/getting-started/first-setup.md) | Première configuration, pas à pas. |
+| [Doc/getting-started/faq.md](Doc/getting-started/faq.md) | FAQ et dépannage. |
+| [Doc/features/eventbase.md](Doc/features/eventbase.md) | EventBase : extraction et événements. |
+| [Doc/features/search.md](Doc/features/search.md) | La recherche. |
+| [Doc/features/vectorizing.md](Doc/features/vectorizing.md) | Vectoriser un chat. |
+| [Doc/features/recent-memory.md](Doc/features/recent-memory.md) | Mémoire récente et ghosting. |
+| [Doc/features/multi-language.md](Doc/features/multi-language.md) | Prise en charge des langues. |
 | [Doc/features/slash-commands.md](Doc/features/slash-commands.md) | Toutes les slash commands, avec exemples. |
 | [Doc/features/lorebase.md](Doc/features/lorebase.md) | LoreBase : fonctionnement, coûts, écran de sélection, clés et descriptions. |
-| [Doc/lorebase-choose-entries.md](Doc/lorebase-choose-entries.md) | Bien choisir ses entrées. |
 | [Doc/features/entity-lore.md](Doc/features/entity-lore.md) | Entity-Lore : contenu, déclenchement, appels LLM. |
 | [Doc/features/story-arc.md](Doc/features/story-arc.md) | StoryArc : onglets, liens, entités, blocs. |
 | [Doc/features/action-page-tools.md](Doc/features/action-page-tools.md) | Les outils de la page Action : Database Browser, Text Cleaning, Query Tester, aperçu du résumé. |
@@ -909,6 +920,8 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/technical/benchmarking.md](Doc/technical/benchmarking.md) | Le banc d’essai complet de LoreBase, face à DeepLore, WorldsApart et aux mots-clés de TauriTavern. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
+| [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |
+| [Doc/technical/hybrid-backend-comparison.md](Doc/technical/hybrid-backend-comparison.md) | La recherche hybride : les trois chemins, de l’intérieur. |
 | [Doc/technical/collection_helper.md](Doc/technical/collection_helper.md), [Doc/technical/dev_helper.md](Doc/technical/dev_helper.md) | Notes internes de développement. |
 
 ### Vérification
@@ -955,6 +968,11 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `de0d3630..8544a694` | Phase 0 : classement réparé sur Standard (vecteurs côté hôte, BM25 actif), Qdrant Cloud avec la clé de la page Core, diagnostics qui ne demandent plus d’installer un plugin, trace du cache de prompt LoreBase. |
 | `0f7c7aa9..026f7b39` | Phase 1 : étapes de réponse en parallèle, cache d’embeddings (LRU 256, une requête par texte), plafond **Search pieces**, liens StoryArc par lots de 5, passe IDF par tranches, Database Browser paginé, récapitulatif filtré côté serveur. |
 | *(H0)* | Reprise de l’audit de décembre 2026 : Last retrieval relu sous l’UUID du chat avec les composantes du score ; Core Facts sur le backend en cours (Qdrant Cloud compris), lus par identifiants, bornés par le timeout, auto-épinglage, dédoublonnage et cache invalidé ; Story State retiré du prompt quand il est coupé, éditeur de note et Undo, toast de bloc coupé pour Core Facts et Story State ; Diagnostics Qdrant Cloud avec la clé, boîte de clé Qdrant (état, suppression, migration), repli HTTP natif de Tauri ; Standard : hashes, recherche multi-collections, purge et scores natifs par le shim ; cache d’embeddings unique, isolé par appelant ; course de la passe IDF corrigée ; StoryArc mis en cache par session ; suppression des 48 fichiers hérités `core/`, `backends/`, `providers/`, `utils/`. |
+| `1d14e3a9` | Portage depuis `vectfox/Dev` de 4.0.0 à **4.1.9** et de Similharity **4.0.2** : exécutions minutées (une étape lente ou en échec est nommée dans le toast, et la fin d’une exécution annule ses requêtes), vue **Standard / Advanced**, annulation dans le transport intégré. |
+| `bc6d5e8b`, `c1b6fb3c` | L’annulation d’un appelant n’interrompt plus un embedding partagé ; les recherches StoryArc respectent **Search pieces**. |
+| `3f808c03` | Les vecteurs LoreBase sont bien supprimés de Qdrant ; les épingles Core Facts suivent une branche et une fenêtre relue ; l’insertion Qdrant n’utilise plus le cache des requêtes ; Stop et le délai agissent pendant une insertion. |
+| `52bd723f` | Portage de VectFox **4.1.10** et **4.1.11** : identifiants masqués dans les URL affichées, barre de navigation élargie avec une grande police. |
+| `c114f69c`, `acb1abf3` | Caches d’embeddings, StoryArc et Core Facts : plus rien d’annulé, de dégradé ou de périmé n’est gardé ; un événement épinglé n’est injecté qu’une fois ; la lecture du Summarizer s’arrête avec son exécution. |
 
 ---
 

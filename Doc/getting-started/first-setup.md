@@ -47,7 +47,7 @@ In TauriTavern's extensions panel, press **Open VectTauri**, and go to the **Cor
 
 ![The Core page](../../image/settings-panel.webp)
 
-1. **Vector backend.** Pick **Qdrant** or **Standard**. For Qdrant Cloud, turn on **Use Qdrant Cloud**, and paste your **Cluster URL** and **API key**. For Qdrant on your own computer, see [Qdrant on your own computer](qdrant-local.md#point-vectfox-at-it).
+1. **Vector backend.** Pick **Qdrant** or **Standard**. For Qdrant Cloud, turn on **Use Qdrant Cloud**, and paste your **Cluster URL** and **API key**. For Qdrant on your own computer, see [Qdrant on your own computer](qdrant-local.md#point-vecttauri-at-it).
 2. **Embedding.** Set **Provider** to **SillyTavern profile**, pick the embedding profile you created in step 1 in **Profile**, and press **Test connection**. **Transformers (local)** also works with no profile, inside TauriTavern itself, and so does plain **Ollama**.
 3. **EventBase model.** Set **Provider** to **SillyTavern profile**, pick the chat profile you created in step 1 in **Profile**, and press **Test connection**. This model writes the events when you vectorize.
 4. **Keywords.** Pick your story's language in **CJK tokenizer**. Pick it before you vectorize, and stick with it, since a change means vectorizing the chat again. Whatever you pick, the events are written in the chat's own language. The tokenizer only changes how keywords are split. [Multi-language support](../features/multi-language.md) explains each choice.

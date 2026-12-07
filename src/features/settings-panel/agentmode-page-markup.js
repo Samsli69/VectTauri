@@ -88,7 +88,7 @@ function plannerModelCard() {
                 fieldLabel({ text: 'Max output tokens', forId: 'VectFox_agentic_max_tokens', hasHelp: true }),
                 input({ id: 'VectFox_agentic_max_tokens', type: 'number', min: AGENTIC_MAX_TOKENS_MIN, max: AGENTIC_MAX_TOKENS_MAX, step: 256 }),
                 hint({ text: 'Raise it for a model that reasons: its thinking counts against this cap.' }),
-                detail({ text: `Default ${AGENTIC_MAX_TOKENS_DEFAULT}, from ${AGENTIC_MAX_TOKENS_MIN} to ${AGENTIC_MAX_TOKENS_MAX}. The planner answers in a short JSON list, but a model that reasons can spend the whole cap thinking, and an empty answer leaves the reply with the normal search. Turn off model thinking, on Core, only asks a model not to reason.` }),
+                detail({ text: `Default ${AGENTIC_MAX_TOKENS_DEFAULT}, from ${AGENTIC_MAX_TOKENS_MIN} to ${AGENTIC_MAX_TOKENS_MAX}. The planner answers in a short JSON list, but a model that reasons can spend the whole cap thinking, and an empty answer leaves the reply with the normal search. Reasoning effort set to None, on Core, only asks a model not to reason.` }),
             ], { isAdvanced: true })}
             ${testConnectionButton('VectFox_agentic', { hintText: 'Sends one short fixed message, never your chat, and shows the reply.' })}
         </div>
