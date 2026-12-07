@@ -117,12 +117,12 @@ function loreBaseModelCard() {
             ])}
             <div id="VectFox_lorebase_jev_group" class="vfx-grid vfx-span" style="display:none;">
                 ${groupTitle({ icon: 'fa-bolt', text: 'Jev' })}
-                ${connectionProfileRows('VectFox_lorebase_jev', { hintText: 'An OpenRouter or Custom profile whose model is Jev. On TauriTavern, paste its key in the Jev API key box below: TauriTavern keeps a profile key hidden from the WebView.' })}
+                ${connectionProfileRows('VectFox_lorebase_jev', { hintText: 'An OpenRouter or Custom profile whose model is Jev or Gemini Decision. On TauriTavern, paste its key in the Jev API key box below: TauriTavern keeps a profile key hidden from the WebView.' })}
                 <div id="VectFox_lorebase_jev_key_row" class="vfx-grid vfx-span" style="display:none;">
                     ${field([
                         fieldLabel({ text: 'Jev API key', forId: 'VectFox_lorebase_jev_apikey' }),
                         controlRow([keyInput({ id: 'VectFox_lorebase_jev_apikey', placeholder: 'Not set' }), clearKeyButton('VectFox_lorebase_jev_apikey_clear')]),
-                        hint({ text: 'TauriTavern keeps profile keys hidden, so Jev uses this key, kept in VectTauri.' }),
+                        hint({ text: 'TauriTavern keeps profile keys hidden, so Jev or Gemini Decision uses this key, kept in VectTauri.' }),
                     ])}
                 </div>
                 ${testConnectionButton('VectFox_lorebase_jev', { hintText: 'Asks Jev one made-up question, never your chat.' })}

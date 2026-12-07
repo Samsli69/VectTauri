@@ -115,18 +115,19 @@ Ollama embedding runs through TauriTavern itself, so it needs no key and no plug
 
 ### Jev, for LoreBase
 
-LoreBase's **Fast and Cheap [Jev]** asks Jev, on a profile of its own. You pick it in the **Jev** group of the **LoreBase model** card, on the **WorldInfo** page. Jev runs on OpenRouter or on Typesafe's own server, and both are Custom profiles:
+LoreBase's **Fast and Cheap [Jev]** asks Jev, on a profile of its own. You pick it in the **Jev** group of the **LoreBase model** card, on the **WorldInfo** page. Jev runs on OpenRouter or on Typesafe's own server. Google's Gemini Decision answers the same questions on Google's API and can take Jev's place. All three are Custom profiles:
 
 | Profile | Custom Endpoint (Base URL) | Key | Model ID |
 | --- | --- | --- | --- |
 | Jev on OpenRouter | `https://openrouter.ai/api/v1/systemone` | Your OpenRouter key | `jev-latest` |
 | Jev direct | `https://api.typesafe.ai/v1/systemone` | Your key from [Typesafe](https://typesafe.ai/) | `jev-latest` |
+| Gemini Decision | `https://generativelanguage.googleapis.com/v1beta/openai` | Your key from [Google AI Studio](https://aistudio.google.com/apikey) | `gemini-decision-1` |
 
-For both, **API** is Chat Completion and **Chat Completion Source** is Custom (OpenAI-compatible). Type the model ID, as **Available Models** stays empty: Jev isn't a chat model.
+For all three, **API** is Chat Completion and **Chat Completion Source** is Custom (OpenAI-compatible). For Jev, type the model ID, as **Available Models** stays empty: Jev isn't a chat model. Google's list shows Gemini Decision as `models/gemini-decision-1`, and that works too.
 
-VectTauri sends Jev its questions at `/systemone`, so the URL can end in it, like these, or stop right before it. Jev doesn't chat either, so TauriTavern's **Test Message** fails on these. Use **Test connection** in the **Jev** group instead.
+VectTauri sends Jev its questions at `/systemone`, so Jev's URL can end in it, like these, or stop right before it. For Gemini Decision, any URL on `generativelanguage.googleapis.com` works: VectTauri asks Google's Decisions API there. Google's input filter can refuse a chat it finds unsafe, and that reply's pick then fails with a toast naming the filter's reason. Neither model chats, so TauriTavern's **Test Message** fails on these. Use **Test connection** in the **Jev** group instead.
 
-The profile holds the URL and the model, not the key: TauriTavern keeps a profile's key out of the WebView, so paste the key in the **Jev API key** box of the **Jev** group (TauriTavern only). VectTauri keeps it in TauriTavern's extension store and sends it only to Jev.
+The profile holds the URL and the model, not the key: TauriTavern keeps a profile's key out of the WebView, so paste the key in the **Jev API key** box of the **Jev** group (TauriTavern only). VectTauri keeps it in TauriTavern's extension store and sends it only to the profile's decisions model: Jev, or Google for Gemini Decision.
 
 ## NanoGPT
 
