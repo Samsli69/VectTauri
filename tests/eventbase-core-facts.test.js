@@ -227,6 +227,23 @@ describe('core facts cache', () => {
         expect(mocks.listChunks).toHaveBeenCalledTimes(2);
     });
 
+    it('does not cache a listing of hashes alone, which Standard gives when its listing failed', async () => {
+        setEventPinned(KEY, 1, true);
+        mocks.listChunks.mockResolvedValueOnce({ items: [{ hash: 1, text: '', metadata: {} }], total: 1 });
+        expect((await fetchCoreFacts(COL, {})).events).toEqual([]);
+
+        mocks.listChunks.mockResolvedValueOnce({ items: [item(1, ev('a'))] });
+        expect((await fetchCoreFacts(COL, {})).events.map(e => e.event_id)).toEqual(['a']);
+    });
+
+    it('caches a listing that lacks a pinned event, as one deleted elsewhere leaves it', async () => {
+        setEventsPinned(KEY, [1, 2], true);
+        mocks.listChunks.mockResolvedValue({ items: [item(1, ev('a'))] });
+        await fetchCoreFacts(COL, {});
+        await fetchCoreFacts(COL, {});
+        expect(mocks.listChunks).toHaveBeenCalledTimes(1);
+    });
+
     it('applies the cap per call, not per cache entry', async () => {
         setEventsPinned(KEY, [1, 2], true);
         mocks.listChunks.mockResolvedValue({ items: [item(1, ev('e1', { importance: 9 })), item(2, ev('e2', { importance: 5 }))] });

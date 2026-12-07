@@ -73,8 +73,12 @@ export async function fetchCoreFacts(collections, settings, { signal = null } = 
             const items = Array.isArray(result?.items) ? result.items : [];
             const loaded = [];
             const seenHashes = new Set();
+            // A pinned point that came back without its event (Standard lists hashes alone when its listing failed),
+            // or a point that could not be read: what was loaded is served this once and not kept.
+            let isPartialRead = false;
             for (const it of items) {
                 if (it?.hash != null) seenHashes.add(String(it.hash));
+                if (col.pinned.has(String(it?.hash)) && !it?.metadata?.eventbase) isPartialRead = true;
                 if (!it?.metadata?.eventbase || !col.pinned.has(String(it.hash))) continue;
                 loaded.push({ ...it.metadata, text: it.text ?? it.metadata.text, _hash: it.hash, _sortFrame: col.collectionId });
             }
@@ -86,7 +90,7 @@ export async function fetchCoreFacts(collections, settings, { signal = null } = 
                 const missing = col.pinnedHashes.filter(h => !seenHashes.has(String(h)));
                 if (missing.length > 0) {
                     const chunks = await Promise.all(
-                        missing.map(h => backend.getChunk(targetCollectionId, h, settings).catch(() => null)),
+                        missing.map(h => backend.getChunk(targetCollectionId, h, settings).catch(() => { isPartialRead = true; return null; })),
                     );
                     for (let i = 0; i < chunks.length; i++) {
                         const chunk = chunks[i];
@@ -98,7 +102,7 @@ export async function fetchCoreFacts(collections, settings, { signal = null } = 
             }
 
             // Only a successful listing is cached: a failure must be retried next turn.
-            setCachedCoreFacts(col.registryKey, sig, loaded);
+            if (!isPartialRead) setCachedCoreFacts(col.registryKey, sig, loaded);
             all.push(...loaded);
         } catch (err) {
             if (signal?.aborted) throw err;

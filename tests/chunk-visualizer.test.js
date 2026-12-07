@@ -175,6 +175,21 @@ describe('saving a chunk', () => {
         await vi.waitFor(() => expect(saveState()).toBe('No changes.'));
     });
 
+    it('tells StoryArc and Core Facts that the collection changed when a field is saved alone', async () => {
+        const { getStoryEventsGeneration } = await import('../src/features/eventbase/story-arc-events-cache.js');
+        const { getCachedCoreFacts, setCachedCoreFacts } = await import('../src/shared/core-facts-cache.js');
+        setCachedCoreFacts(`qdrant:${COLLECTION.id}`, 'pins', [{ event_id: 'kept' }]);
+        const before = getStoryEventsGeneration(COLLECTION.id);
+        await openHarbor();
+        await openChunk('1');
+        type($id('vectfox_chunk_name'), 'High tide');
+        actionButton('save').click();
+        await vi.waitFor(() => expect(saveState()).toBe('No changes.'));
+
+        expect(getStoryEventsGeneration(COLLECTION.id)).not.toBe(before);
+        expect(getCachedCoreFacts(`qdrant:${COLLECTION.id}`, 'pins')).toBeNull();
+    });
+
     it('embeds a changed text before the old chunk goes, and nothing else', async () => {
         await openHarbor();
         await openChunk('1');

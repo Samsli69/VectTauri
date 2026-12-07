@@ -198,7 +198,8 @@ export async function embeddingsFromCacheOr(texts, { provider, model, endpoint =
 
         const key = flightKey(provider, model, endpoint, textHash);
         let flightEntry = inFlight.get(key);
-        if (!flightEntry) {
+        // A flight whose request was cancelled has only its rejection left to give: this caller starts its own.
+        if (!flightEntry || flightEntry.controller.signal.aborted) {
             flightEntry = {
                 controller: batchController,
                 subscribers: new Set(),

@@ -121,7 +121,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
     },
 }));
 
-const { findStoryWebEvents, invalidateStoryEventsCache, retrieveStoryRecipeEvents } = await import('../src/features/eventbase/story-arc-retrieval.js');
+const { findStoryWebEvents, invalidateStoryEventsCache, listStoryEvents, retrieveStoryRecipeEvents } = await import('../src/features/eventbase/story-arc-retrieval.js');
 const { describeLlmSetupProblem, resolveStoryLinkLlmConfig, retrieveEventsForTurn } = await import('../src/features/eventbase/agentic-retrieval.js');
 const { buildBlockCutPrompt } = await import('../src/features/eventbase/story-arc-core.js');
 const { RunEndedError, StepTimeLimitError, describeRunEnd, startTimedRun } = await import('../src/shared/timed-run.js');
@@ -321,6 +321,32 @@ describe('retrieveStoryRecipeEvents', () => {
             expect((await retrieveStoryRecipeEvents(route, params)).events).toEqual([]);
         }
         expect(queryCollectionMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('what listStoryEvents keeps for the next read', () => {
+    const stored = [{ source_window_start: 10, text: 'Nora arrives' }];
+
+    it('keeps a listing, and reads it once', async () => {
+        listReturns(stored);
+        await listStoryEvents(COLLECTION, { vector_backend: 'qdrant' });
+        await listStoryEvents(COLLECTION, { vector_backend: 'qdrant' });
+        expect(listChunksMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not keep a listing of hashes alone, which Standard gives when its listing failed', async () => {
+        listChunksMock.mockResolvedValue({ items: [{ hash: 10, text: '', metadata: {} }], total: 1 });
+        expect(await listStoryEvents(COLLECTION, { vector_backend: 'standard' })).toEqual([]);
+
+        listReturns(stored);
+        expect(starts(await listStoryEvents(COLLECTION, { vector_backend: 'standard' }))).toEqual([10]);
+    });
+
+    it('reads again once the backend or its server changed', async () => {
+        listReturns(stored);
+        await listStoryEvents(COLLECTION, { vector_backend: 'qdrant', qdrant_host: 'one.test' });
+        await listStoryEvents(COLLECTION, { vector_backend: 'qdrant', qdrant_host: 'two.test' });
+        expect(listChunksMock).toHaveBeenCalledTimes(2);
     });
 });
 

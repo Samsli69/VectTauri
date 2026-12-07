@@ -85,6 +85,23 @@ function writeStoredText(collectionId, point, editOf, settings) {
 }
 
 /**
+ * Set fields of a stored point alone, with no embedding, as the Chunk Visualizer's Save does when the text is
+ * unchanged: writeStoredFields, and then StoryArc and Core Facts read the collection again.
+ *
+ * @param {string} collectionId
+ * @param {number|string} hash - The point's hash
+ * @param {object} fields - The payload fields to set, by their stored names
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<void>}
+ * @throws {Error} When the write does not get through
+ */
+export async function writeEditedFields(collectionId, hash, fields, settings) {
+    await writeStoredFields(collectionId, hash, fields, settings);
+    invalidateCoreFactsCache(collectionId);
+    invalidateStoryEventsCache(collectionId);
+}
+
+/**
  * Write a stored event's new text, embedded, from the event as stored now with the fields changed beside the text
  * (writeStoredText), as the Chunk Visualizer's Save does.
  *

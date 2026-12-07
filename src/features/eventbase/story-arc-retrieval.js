@@ -149,9 +149,22 @@ function _searchPieceInRun({ run, failedSearches, queryTimeoutMs, collectionId, 
 async function _readStoryEvents(collectionId, settings, signal = null) {
     const result = await listChunks(collectionId, settings, { ...LIST_WHOLE_COLLECTION, signal });
     const items = Array.isArray(result?.items) ? result.items : [];
-    return items
+    const events = items
         .filter(item => item?.metadata?.eventbase === true)
         .map(item => ({ ...item.metadata, text: item.text ?? item.metadata.text, _hash: Number(item.hash), _sortFrame: collectionId }));
+    return { events, isWholeListing: events.length > 0 || items.length === 0 };
+}
+
+/**
+ * Where a collection is read from, as the events cache tells one listing from another: the backend and, on Qdrant,
+ * its server. A listing read from one is not served once the settings name another.
+ *
+ * @param {object} settings
+ * @returns {string}
+ */
+function storyEventsSourceOf(settings) {
+    return [settings?.vector_backend, settings?.qdrant_use_cloud ? settings?.qdrant_url : `${settings?.qdrant_host ?? ''}:${settings?.qdrant_port ?? ''}`]
+        .map(part => String(part ?? '')).join('|');
 }
 
 /**
@@ -163,7 +176,7 @@ async function _readStoryEvents(collectionId, settings, signal = null) {
  */
 export async function listStoryEvents(collectionId, settings) {
     if (!collectionId) return null;
-    const cached = getCachedStoryEvents(collectionId);
+    const cached = getCachedStoryEvents(collectionId, { source: storyEventsSourceOf(settings) });
     if (cached) return cached;
 
     const existingLoad = getInFlightStoryEvents(collectionId);
@@ -194,11 +207,14 @@ export async function listStoryEvents(collectionId, settings) {
  * @throws {Error} When the collection could not be read
  */
 async function _readStoryEventsCached(collectionId, settings, signal = null) {
-    const cached = getCachedStoryEvents(collectionId);
+    const source = storyEventsSourceOf(settings);
+    const cached = getCachedStoryEvents(collectionId, { source });
     if (cached) return cached;
     const generation = getStoryEventsGeneration(collectionId);
-    const events = await _readStoryEvents(collectionId, settings, signal);
-    if (getStoryEventsGeneration(collectionId) === generation) setCachedStoryEvents(collectionId, events);
+    const { events, isWholeListing } = await _readStoryEvents(collectionId, settings, signal);
+    // Items with no event among them are what Standard lists when its listing failed, hashes alone: served this once,
+    // and read again next time rather than kept as a collection with no event.
+    if (isWholeListing && getStoryEventsGeneration(collectionId) === generation) setCachedStoryEvents(collectionId, events, { source });
     return events;
 }
 

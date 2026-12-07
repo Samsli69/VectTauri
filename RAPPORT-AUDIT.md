@@ -81,6 +81,12 @@ Gravité : **haute** = perte ou corruption visible, **moyenne** = mauvais compor
 
 ### Caches (code propre à VectTauri)
 
+> **Mise à jour du 7 décembre 2026 : les points 6 à 11 sont corrigés**, chacun avec un test vu échouer puis passer. **Le point 12 reste ouvert** : la course entre une liste en cours et la purge totale n'a pas pu être reproduite en test, donc le code n'a pas été touché.
+>
+> - Le cache StoryArc expire maintenant après 5 minutes (durée reprise du cache Core Facts) et n'est plus servi si le backend ou le serveur Qdrant a changé.
+> - Une collection qui contient des éléments mais aucun événement EventBase est relue à chaque fois, puisqu'elle ressemble à une liste dégradée.
+> - `tests/query-embedding-retry.test.js` a échoué une fois sur trois passages de la suite complète ; il dépend du temps et semble instable sous charge.
+
 | # | Gravité | Problème | Où | Statut |
 |---|---|---|---|---|
 | 6 | Basse | Cache d'embeddings : une requête annulée reste « rejoignable » quelques millisecondes ; un nouvel appelant reçoit une annulation qu'il n'a pas causée. Même famille que le bug `getQueryVectors` déjà corrigé. | [embedding-cache.js:236](src/features/vector-backend/embedding-cache.js:236) | Confirmé |
@@ -207,7 +213,7 @@ Le vérificateur a jugé une dizaine d'idées « surévaluées sur le transfert 
 
 1. ~~Corriger le bug 1~~ **(fait)** — (suppression LoreBase dans Qdrant) avec un test : c'est le seul qui laisse des données fausses s'accumuler.
 2. ~~Bugs 2 à 4~~ **(fait)** : épingles sur les branches, `skipCache` à l'insertion Qdrant, rejet du shim pendant un gestionnaire bloqué.
-3. **Lot « caches »** (6 à 12) : petits correctifs de même nature, un test chacun.
+3. ~~Lot « caches » (6 à 11)~~ **(fait ; 12 reste ouvert)** — : petits correctifs de même nature, un test chacun.
 4. **Lot « textes et docs »** (19, section 4) : rapide, visible par les utilisateurs.
 5. **Décisions à prendre** : collections retirées (15), boost par mots-clés du shim (20), repli sur le fetch natif (5, à vérifier dans TauriTavern).
 6. **Fonctionnalités** : commencer par le groupe A, puis le registre des fils ouverts et Story State en correctifs ; construire le banc de rappel avant les chantiers du groupe C.

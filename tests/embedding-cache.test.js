@@ -79,6 +79,22 @@ describe('embeddingFromCacheOr', () => {
         expect(embed).toHaveBeenCalledTimes(1);
     });
 
+    it('starts a request of its own for a text whose request was just cancelled', async () => {
+        const controller = new AbortController();
+        // A request that learns of its cancellation late, as a fetch does: the flight is still there when the next caller asks.
+        const cancelled = vi.fn((texts, signal) => new Promise((_, reject) => {
+            signal.addEventListener('abort', () => setTimeout(() => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), 20));
+        }));
+        const first = embeddingsFromCacheOr(['shared text'], IDENTITY, cancelled, { signal: controller.signal });
+        await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
+        controller.abort();
+        await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+
+        const fresh = vi.fn(async texts => texts.map(() => [1, 2, 3]));
+        await expect(embeddingsFromCacheOr(['shared text'], IDENTITY, fresh)).resolves.toEqual([[1, 2, 3]]);
+        expect(fresh).toHaveBeenCalledTimes(1);
+    });
+
     it('does not cache a null vector, which a server-side backend returns', async () => {
         const embed = vi.fn(async () => null);
 

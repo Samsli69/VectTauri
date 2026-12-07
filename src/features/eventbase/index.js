@@ -29,7 +29,7 @@ export {
 export { describeCompaction } from './eventbase-compaction-core.js';
 export { compactCollection, planCollectionCompaction } from './eventbase-compaction.js';
 export { runAutoSync } from './eventbase-chat-sync.js';
-export { deleteEventPoints, readEventsById, writeEventFields, writeEventText } from './eventbase-event-edits.js';
+export { deleteEventPoints, readEventsById, writeEditedFields, writeEventFields, writeEventText } from './eventbase-event-edits.js';
 export { testEventBaseConnection } from './eventbase-extractor.js';
 export { readEventFeed } from './eventbase-feed.js';
 export { writeStoredFields } from './eventbase-write-turns.js';

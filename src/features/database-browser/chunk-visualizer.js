@@ -21,7 +21,7 @@
 
 import { qdrantTarget, textWithoutKeywordSuffix } from '../vector-backend/index.js';
 import { isEventPinned, setEventPinned } from '../collections/index.js';
-import { deleteEventPoints, packTimelineSortKey, writeEventText, writeStoredFields } from '../eventbase/index.js';
+import { deleteEventPoints, packTimelineSortKey, writeEditedFields, writeEventText } from '../eventbase/index.js';
 import { languageModeLabel } from '../keyword-search/index.js';
 import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { log } from '../../sillytavern/log.js';
@@ -419,11 +419,11 @@ async function openChunk(root, session, key) {
 
 /**
  * Write a chunk whose text is unchanged: the payload fields the form changed, set alone through EventBase's route for a
- * field write (writeStoredFields), in its turn with the collection's text edits.
+ * field write (writeEditedFields), in its turn with the collection's text edits.
  */
 async function writeChunkChanges(session, chunk, changes) {
     if (!Object.keys(changes.payload).length) return;
-    await writeStoredFields(session.collection.id, chunk.hash, changes.payload, session.settings);
+    await writeEditedFields(session.collection.id, chunk.hash, changes.payload, session.settings);
     chunk.metadata = { ...chunk.metadata, ...changes.payload };
 }
 
