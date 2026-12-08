@@ -115,7 +115,7 @@ Ollama embedding runs through TauriTavern itself, so it needs no key and no plug
 
 ### Jev, for LoreBase
 
-LoreBase's **Fast and Cheap [Jev]** asks Jev, on a profile of its own. You pick it in the **Jev** group of the **LoreBase model** card, on the **WorldInfo** page. Jev runs on OpenRouter or on Typesafe's own server. Google's Gemini Decision answers the same questions on Google's API and can take Jev's place. All three are Custom profiles:
+LoreBase's **Fast and Cheap [Jev]** asks Jev, on a profile of its own. You pick it in the **Jev** group of the **LoreBase model** card, on the **WorldInfo** page. Jev runs on OpenRouter or on Typesafe's own server. Google's Gemini Decision answers the same questions on Google's API and can take Jev's place, except on adult chats (below). All three are Custom profiles:
 
 | Profile | Custom Endpoint (Base URL) | Key | Model ID |
 | --- | --- | --- | --- |
@@ -125,7 +125,7 @@ LoreBase's **Fast and Cheap [Jev]** asks Jev, on a profile of its own. You pick 
 
 For all three, **API** is Chat Completion and **Chat Completion Source** is Custom (OpenAI-compatible). For Jev, type the model ID in **Enter a Model ID**, as **Available Models** stays empty: Jev isn't a chat model. For Gemini Decision, **Available Models** lists `models/gemini-decision-1`, so pick it there.
 
-VectTauri sends Jev its questions at `/systemone`, so Jev's URL can end in it, like these, or stop right before it. For Gemini Decision, any URL on `generativelanguage.googleapis.com` works: VectTauri asks Google's Decisions API there. Google's input filter can refuse a chat it finds unsafe, and that reply's pick then fails with a toast naming the filter's reason. Neither model chats, so TauriTavern's **Test Message** fails on these. Use **Test connection** in the **Jev** group instead.
+VectTauri sends Jev its questions at `/systemone`, so Jev's URL can end in it, like these, or stop right before it. For Gemini Decision, any URL on `generativelanguage.googleapis.com` works: VectTauri asks Google's Decisions API there. Gemini Decision isn't for adult chats: Google's input filter refuses explicit scenes, such as sex scenes. That reply then gets none of your LoreBase entries, and a toast names the filter's reason. Regenerating sends the same messages and is refused again, so for an adult chat, use Jev. Neither model chats, so TauriTavern's **Test Message** fails on these. Use **Test connection** in the **Jev** group instead.
 
 The profile holds the URL and the model, not the key: TauriTavern keeps a profile's key out of the WebView, so paste the key in the **Jev API key** box of the **Jev** group (TauriTavern only). VectTauri keeps it in TauriTavern's extension store and sends it only to the profile's decisions model: Jev, or Google for Gemini Decision.
 
