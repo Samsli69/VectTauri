@@ -227,7 +227,7 @@ export class QdrantBackend extends VectorBackend {
                 host: null,
                 port: null,
             };
-            log.lifecycle('VectFox: Initializing Qdrant Cloud:', config.url);
+            log.verbose('VectFox: Initializing Qdrant Cloud:', config.url);
         } else {
             // Local mode: use host and port
             config = {
@@ -237,12 +237,12 @@ export class QdrantBackend extends VectorBackend {
                 url: null,
                 apiKey: null,
             };
-            log.lifecycle('VectFox: Initializing local Qdrant:', `${config.host}:${config.port}`);
+            log.verbose('VectFox: Initializing local Qdrant:', `${config.host}:${config.port}`);
         }
 
         // The key travels in the config; never log it.
         const loggedConfig = { ...config, apiKey: config.apiKey ? '[key stored]' : null };
-        log.lifecycle('VectFox: Sending Qdrant config to Similharity plugin:', JSON.stringify(loggedConfig));
+        log.trace('VectFox: Sending Qdrant config to Similharity plugin:', JSON.stringify(loggedConfig));
 
         const response = await fetch('/api/plugins/similharity/backend/init/qdrant', {
             method: 'POST',
@@ -256,8 +256,8 @@ export class QdrantBackend extends VectorBackend {
         }
 
         const responseData = await response.json().catch(() => ({}));
-        log.lifecycle('VectFox: Qdrant initialization response:', responseData);
-        log.lifecycle('VectFox: Using Qdrant backend (production-grade vector search)');
+        log.trace('VectFox: Qdrant initialization response:', responseData);
+        log.verbose('VectFox: Using Qdrant backend (production-grade vector search)');
     }
 
     async healthCheck() {
@@ -449,7 +449,7 @@ export class QdrantBackend extends VectorBackend {
         }
 
         const mode = settings.qdrant_multitenancy ? 'multitenancy' : 'separate';
-        log.lifecycle(`VectFox Qdrant: Inserted ${items.length} vectors into ${actualCollectionId} (${mode} mode, content_type: ${strippedCollectionId})`);
+        log.verbose(`VectFox Qdrant: Inserted ${items.length} vectors into ${actualCollectionId} (${mode} mode, content_type: ${strippedCollectionId})`);
     }
 
     async deleteVectorItems(collectionId, hashes, settings) {
@@ -660,7 +660,7 @@ export class QdrantBackend extends VectorBackend {
         // The purged collection's sentinel is gone or about to be rewritten by the next
         // vectorization, so the session cache must re-read it.
         invalidateCollectionMetadata(actualCollectionId);
-        log.lifecycle(`VectFox Qdrant: Purged ${actualCollectionId}`);
+        log.verbose(`VectFox Qdrant: Purged ${actualCollectionId}`);
     }
 
     async purgeFileVectorIndex(collectionId, settings) {
@@ -1015,14 +1015,16 @@ export class QdrantBackend extends VectorBackend {
         // The tenant filter travels in the plugin's filters field, which its _buildHybridFilter reads.
         body.filters = target.filters;
 
-        if (log.enabled('verbose')) {
+        log.verbose(`[EventBase] Hybrid request: collection=${body.collectionId}, topK=${topK}, sparse=${sparseQueryVector.indices.length} tokens`);
+        if (log.enabled('trace')) {
             const preview = String(searchText || '').replace(/\s+/g, ' ').slice(0, 280);
             try {
                 const { tokenize } = await import('../keyword-search/index.js');
                 const terms = [...new Set(tokenize(searchText, { dedupe: false }))];
-                log.verbose(`[EventBase] Hybrid request: collection=${body.collectionId}, topK=${topK}, sparse=${sparseQueryVector.indices.length} tokens, terms=[${terms.join(', ')}], preview="${preview}"`);
-            } catch {
-                log.verbose(`[EventBase] Hybrid request: collection=${body.collectionId}, topK=${topK}, sparse=${sparseQueryVector.indices.length} tokens, preview="${preview}"`);
+                log.trace(`[EventBase] Hybrid request: terms=[${terms.join(', ')}], preview="${preview}"`);
+            } catch (error) {
+                log.warn('[EventBase] Hybrid request: its terms could not be listed for the trace log:', error);
+                log.trace(`[EventBase] Hybrid request: preview="${preview}"`);
             }
         }
 
@@ -1154,9 +1156,10 @@ export class QdrantBackend extends VectorBackend {
 
         body.filters = target.filters;
 
-        if (log.enabled('verbose')) {
+        log.verbose(`[EventBase] Hybrid+rerank request: collection=${body.collectionId}, topK=${topK}, sparse=${sparseQueryVector.indices.length} tokens`);
+        if (log.enabled('trace')) {
             const preview = String(searchText || '').replace(/\s+/g, ' ').slice(0, 280);
-            log.verbose(`[EventBase] Hybrid+rerank request: collection=${body.collectionId}, topK=${topK}, sparse=${sparseQueryVector.indices.length} tokens, preview="${preview}"`);
+            log.trace(`[EventBase] Hybrid+rerank request: preview="${preview}"`);
         }
 
         // Only a vector-less request embeds server-side (see queryCollection).
