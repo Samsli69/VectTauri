@@ -13,7 +13,7 @@
  *  2. Filter by minimum importance
  *  3. Re-rank using weighted formula: cosine + importance + persist + recency
  *  4. Suppress near-duplicate events (same type + high character overlap)
- *  5. Return top-K events with debug metadata
+ *  5. Return top-K events with debug metadata, repeats of one event type ceding seats to other types
  * ============================================================================
  */
 
@@ -25,6 +25,7 @@ import { dedupeAgainstCoreFacts } from '../collections/index.js';
 import { parseEmbedText } from './eventbase-schema.js';
 import { eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection, databaseSearchStepOf } from './eventbase-search.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
+import { eventVarietyStrength, pickVariedEvents } from './event-variety-core.js';
 import { isInvalidModelConfigError } from '../../shared/model-config-notifier.js';
 import { ON_STEP_FAILURE, STEP_KINDS } from '../../shared/timed-run.js';
 import { log } from '../../sillytavern/log.js';
@@ -920,7 +921,8 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
         }
     }
     const finalTopK = settings.eventbase_retrieval_top_k || 8;
-    const finalEvents = dedupedAgainstCore.slice(0, finalTopK);
+    // 8. Seat the top-K, letting repeats of one event type cede seats to other types (event-variety-core.js).
+    const finalEvents = pickVariedEvents(dedupedAgainstCore, finalTopK, eventVarietyStrength(settings));
 
     log.lifecycle(`[EventBase] Final events after dedup + trim: ${finalEvents.length}`);
 

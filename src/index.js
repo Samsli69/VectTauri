@@ -392,6 +392,9 @@ const defaultSettings = {
     // 10 catches same-window duplicates plus near-adjacent extraction artifacts
     // (windows 0-9 apart) while keeping genuinely distinct scenes 10+ msgs away.
     eventbase_dedup_window_gap: 10,
+    // Event variety: share of its score an event loses per event of its type already kept, so routine types cede
+    // seats to others (event-variety-core.js). 0 to 0.5; 0 keeps the top scores as they are.
+    eventbase_event_variety: 0.15,
 
     // Native rerank: push importance filter + dedup-depth filter + weighted-sum
     // scoring into Qdrant via a formula query, in the same /query call as the
