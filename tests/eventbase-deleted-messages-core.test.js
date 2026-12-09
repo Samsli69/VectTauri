@@ -38,7 +38,7 @@ describe('findEventsOfDeletedMessages', () => {
         expect(findEventsOfDeletedMessages(windowsOfTwo(0, 5), [['S'], ['h3'], ['h4'], ['h5']])).toEqual([]);
     });
 
-    it('removes nothing when a summary takes the place of the chat\'s last messages', () => {
+    it('removes nothing when a summary takes the place of the last window read', () => {
         expect(findEventsOfDeletedMessages(windowsOfTwo(0, 11), [...story(10), ['S']])).toEqual([]);
     });
 

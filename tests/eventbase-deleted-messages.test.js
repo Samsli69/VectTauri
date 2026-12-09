@@ -309,7 +309,7 @@ describe('auto-sync after a summary that dropped the messages it stands for', ()
         expect(storedTexts()).toContain(eventTextOf(30, 35));
     });
 
-    it('removes nothing when a summary takes the place of the chat\'s last messages', async () => {
+    it('removes nothing when a summary takes the place of the last window read', async () => {
         const chatUUID = await chatReadTo11();
         await autoSync([...story(0, 9), summaryOf(10, 13)], chatUUID);
         expect(deleteVectorItems).not.toHaveBeenCalled();
