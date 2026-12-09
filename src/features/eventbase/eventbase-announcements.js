@@ -8,7 +8,7 @@
  */
 import { log } from '../../sillytavern/log.js';
 import { forgetIndexedEvents } from './eventbase-subject-index.js';
-import { forgetReusableSearch } from './eventbase-search-reuse.js';
+import { forgetReusableSearch } from '../../shared/eventbase-search-reuse.js';
 
 /**
  * @type {{onRunEnded: Function|null, onEventsRemoved: Function|null, onCollectionInUseChanged: Function|null,

@@ -23,13 +23,20 @@ reason). A swipe should reuse the last search when nothing it depends on changed
 
 ## Design
 
-- Module `src/features/eventbase/eventbase-search-reuse.js`: one slot `{ key, turnSearch, at }`.
+- Module `src/shared/eventbase-search-reuse.js` (shared: the pins in features/collections forget it too): one slot `{ key, turnSearch, at }`.
   `reusableSearch(key, now)` gives the stored `turnSearch` when the key is equal and it is under 5 minutes old (the
   StoryArc cache's TTL, bounding writes this page did not make), else null. `keepSearch(key, turnSearch, now)`,
   `forgetReusableSearch()`.
-- The key (a string) is built in `runEventBaseRetrieval` from: chat UUID; the effective search text; the keyword
-  query; the story's length; each searched collection's registry key (locked live and archives) with its change
-  counter `getStoryEventsGeneration`; and `JSON.stringify(settings)` (any setting change misses: safe).
+- The key (a string) is built in `runEventBaseRetrieval` from: chat UUID; a fingerprint of the chat the reply step
+  received (every non-system message's speaker and text: Agent Mode's planner and StoryArc's router read more than
+  the search text, and on a swipe this chat leaves out the reply redone); the effective search text; the keyword
+  query; each searched collection's registry key with its role (own, other, archive); and the top-level settings that
+  are not objects (objects such as the collections' records change during a chat without changing the search; the
+  collections searched and the forgets below stand for what of them it reads).
+- Changes are caught by forgetting, not by counters: `invalidateStoryEventsCache` (every insert, edit, link, removal,
+  purge and import, under whichever collection name) and `setEventsPinned` (a pin or unpin that changed the set) call
+  `forgetReusableSearch`. Each forget bumps an epoch; `keepSearch` gets the epoch read before the search and keeps
+  nothing if it moved, so a search that ran across a write is never reused.
 - Used only on a reply (`dryRun` false): a preview (/vf-search, the public API) neither reads nor fills it.
 - Stored only when the search ran to its end with no failed search and no setup failure, and the run is current.
 - On a hit: no archive search, no `retrieveEventsForTurn`; everything after (labels, formatting, injection, toasts)
@@ -40,6 +47,11 @@ reason). A swipe should reuse the last search when nothing it depends on changed
   Retrieval card: "A swipe or regenerate reuses the last memory search when nothing it read changed." Off: every
   generation searches, as today.
 - Doc: Doc/features/eventbase.md (or search.md), one paragraph.
+
+## Known limits
+
+- A change inside a SillyTavern connection profile (same profile, other model) is not seen; reused for 5 minutes at most.
+- A reused reply records no Inspector trace: the Inspector shows the last search that ran.
 
 ## Left to the builder
 

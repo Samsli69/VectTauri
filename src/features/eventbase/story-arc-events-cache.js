@@ -5,6 +5,7 @@
  */
 
 import { filterMatchingCacheKeys } from '../../shared/core-facts-cache.js';
+import { forgetReusableSearch } from '../../shared/eventbase-search-reuse.js';
 
 /** How long a listing is served. Bounds what a write this session did not make (another device, a restore) can hide. */
 export const STORY_EVENTS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -67,6 +68,8 @@ export function getStoryEventsGeneration(collectionId) {
  * @param {string} [collectionId]
  */
 export function invalidateStoryEventsCache(collectionId) {
+    // Every write to a collection comes through here, under whichever name: a swipe searches again after it.
+    forgetReusableSearch();
     const allKeys = new Set([..._cache.keys(), ..._inFlight.keys(), ..._generations.keys()]);
     if (!collectionId) {
         _epoch++;

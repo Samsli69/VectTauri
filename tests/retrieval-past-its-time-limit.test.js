@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { forgetReusableSearch } from '../src/features/eventbase/eventbase-search-reuse.js';
+import { forgetReusableSearch } from '../src/shared/eventbase-search-reuse.js';
 
 const state = vi.hoisted(() => ({
     extensionSettings: { vecttauri: {} },
@@ -452,10 +452,23 @@ describe('a reply that reads what the last reply read, such as a swipe', () => {
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(2);
     });
 
-    it('searches again once a collection it searched changed', async () => {
+    it('searches again once a collection it searched changed, whatever name the write used', async () => {
         const { invalidateStoryEventsCache } = await import('../src/features/eventbase/story-arc-events-cache.js');
         await reply();
-        invalidateStoryEventsCache('qdrant:vf_archiveevent_harbor');
+        // The bare collection ID, as insertEvents and the event edits pass it, with nothing cached under the registry key.
+        invalidateStoryEventsCache('vf_eventbase_late');
+        await reply();
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps no search during which a collection changed', async () => {
+        const { invalidateStoryEventsCache } = await import('../src/features/eventbase/story-arc-events-cache.js');
+        state.turn = () => {
+            invalidateStoryEventsCache('vf_eventbase_late');
+            return FOUND;
+        };
+        await reply();
+        state.turn = Promise.resolve(FOUND);
         await reply();
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(2);
     });
