@@ -12,11 +12,11 @@ Ce rapport répond à trois questions :
 
 **Limite.** Rien n'a été exécuté dans TauriTavern : les bugs sont établis par lecture du code et, pour deux d'entre eux, par un petit script Node.
 
-> **Mise à jour du 9 décembre 2026** (`main` à `05bce2b5`, poussé sur `origin`) ; `npm test` passe en entier (295 fichiers, 4592 tests). Rien n'a été essayé dans TauriTavern.
+> **Mise à jour du 9 décembre 2026** (`main` à `1f584c31`, poussé sur `origin`) ; `npm test` passe en entier (298 fichiers, 4614 tests). Rien n'a été essayé dans TauriTavern.
 >
 > - **Nouveau port de VectFox** : `Dev` jusqu'à **4.1.19** (`0114092c`) et `Similharity-Plugin-Dev` jusqu'à **4.0.5** (`1118d29f`), fusionnés en `9cf85a31`. La partie Similharity est reprise à la main dans le shim : collections propres recréées après une suppression, échecs Qdrant remontés dans un toast, format Google de Jev / Gemini Decision. Le lot de liens StoryArc propre à VectTauri est gardé et passe par la file d'appels d'upstream. La section 2 décrit encore l'écart à 4.1.9.
 > - **Nouvelle fonctionnalité, hors liste** : effacer la mémoire d'une route abandonnée. Quand des messages sont supprimés en fin de chat, la synchro automatique efface les événements tirés de ces messages avant la réponse suivante, avec leurs épingles et leurs liens StoryArc. Un résumé, une suppression au milieu du chat ou une régénération n'effacent rien. Conception et plan dans `docs/superpowers/`, doc dans `Doc/technical/auto-sync.md`. Limites, toutes du côté où la mémoire est gardée : les routes enregistrées avant cette version ne sont jamais effacées ; après un Flatten, une vraie suppression peut être refusée ; tant qu'un chat résumé n'a pas repoussé, chaque nouvelle longueur relit la collection une fois ; une fenêtre coupée qui n'avait stocké aucun événement garde ses messages restants non relus.
-> - **Groupe A (section 5)** : la pré-recherche spéculative est **écartée** (gain trop faible pour l'usage visé). Les étiquettes « actuel / ancien » sont **en conception** : approche proposée, « bloc + collection » avec un index des sujets tenu en mémoire, construit à la lecture que la synchro fait déjà une fois par chargement de page.
+> - **Groupe A (section 5)** : la pré-recherche spéculative est **écartée** (gain trop faible pour l'usage visé). Les étiquettes « actuel / ancien » sont **faites** (fusionnées en `1f584c31`) : un événement du bloc injecté porte « changed_since: msg N (may be outdated) » quand un événement plus récent touche les mêmes personnes ou le même objet (lien, lieu, état, allégeance, objet), dans le bloc ou dans la collection du chat. L'index des sujets est tenu en mémoire, construit à la lecture que la synchro fait déjà une fois par chargement de page, puis suivi à chaque insertion, suppression et modification. Réglage avancé « Mark outdated events », actif par défaut ; coupé, le bloc est identique à avant. Limites connues, non corrigées : une lecture de collection en cours peut écraser l'index avec un état un peu ancien ; un vidage partiel peut laisser des entrées périmées jusqu'au chargement suivant ; la numérotation StoryArc ne suit pas celle du bloc ; les espaces internes des noms ne sont pas normalisés.
 > - **Reste ouvert** : le README dit encore « jusqu'à la version 4.1.11 » ; le point 12 ; les README JP/KR/ZH et l'image inutilisée (section 4).
 
 ---
@@ -196,7 +196,7 @@ Deux agents indépendants sont arrivés à la même idée dans deux cas (registr
 
 | Idée | Ce que voit l'utilisateur | Effort | Par rapport à tes notes |
 |---|---|---|---|
-| **Étiquettes « actuel / ancien » dans le bloc injecté** *(en conception, 9 déc.)* | Le modèle cesse de traiter un serment rompu ou un ancien lieu comme encore vrai. Simple regroupement et mise en forme. | Petit | Prolonge l'axe 4 : première marche sans schéma ni appel |
+| **Étiquettes « actuel / ancien » dans le bloc injecté** *(fait le 9 déc., `1f584c31`)* | Le modèle cesse de traiter un serment rompu ou un ancien lieu comme encore vrai. Simple regroupement et mise en forme. | Petit | Prolonge l'axe 4 : première marche sans schéma ni appel |
 | **Remplissage des places par diversité** | Les combats et routines répétés n'occupent plus toutes les places ; un événement rare garde la sienne. | Petit | Prolonge l'axe 1 (dit combien injecter ; ceci dit quoi) |
 | **Réutilisation au swipe** | Un swipe ou une régénération ne relance ni le routeur StoryArc ni le planificateur. | Petit | Nouvelle |
 | **Indices de présence** | Un personnage absent d'une scène n'est plus censé savoir ce qui s'y est dit. Comparaison d'ensembles sur des champs existants. | Petit | Prolonge l'axe 5 : première marche sans nouveau champ |
@@ -249,7 +249,7 @@ Le vérificateur a jugé une dizaine d'idées « surévaluées sur le transfert 
 3. ~~Lot « caches » (6 à 11)~~ **(fait ; 12 reste ouvert)** — : petits correctifs de même nature, un test chacun.
 4. ~~Lot « textes et docs »~~ **(fait, sauf README JP/KR/ZH et image inutilisée)** — (19, section 4) : rapide, visible par les utilisateurs.
 5. **Décisions à prendre** : collections retirées (15), boost par mots-clés du shim (20), repli sur le fetch natif (5, à vérifier dans TauriTavern). *Fait le 7 décembre 2026.*
-6. **Fonctionnalités** : commencer par le groupe A, puis le registre des fils ouverts et Story State en correctifs ; construire le banc de rappel avant les chantiers du groupe C. *(9 décembre 2026 : pré-recherche spéculative écartée, étiquettes « actuel / ancien » en conception ; hors liste, effacement de la mémoire des routes abandonnées fait.)*
+6. **Fonctionnalités** : commencer par le groupe A, puis le registre des fils ouverts et Story State en correctifs ; construire le banc de rappel avant les chantiers du groupe C. *(9 décembre 2026 : pré-recherche spéculative écartée, étiquettes « actuel / ancien » faites ; hors liste, effacement de la mémoire des routes abandonnées fait.)*
 
 ---
 
