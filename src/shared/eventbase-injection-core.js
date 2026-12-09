@@ -84,6 +84,7 @@ function _cleanEventForInjection(event, timeAgo = '') {
         open_threads: event.open_threads || [],
         should_persist: event.should_persist === true,
         ...(typeof event._changedSince === 'number' ? { changed_since: `msg ${event._changedSince} (may be outdated)` } : {}),
+        ...(_isNotPresentMarked(event) ? { not_present: `${event._notPresent.join(', ')} (may not know this)` } : {}),
     };
 }
 
@@ -118,10 +119,12 @@ function _stringifyList(value) {
  * @param {boolean} includeEventTypeAndImportance - Dense text; summary-only otherwise, which marks a possibly
  *   outdated event at the end of its summary line instead of on a line of its own
  * @param {number} [changedSince] - Where a later event that may have outdated it is
+ * @param {string[]} [notPresent] - The characters present now it does not name
  * @returns {string[]}
  */
-function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportance, changedSince) {
+function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportance, changedSince, notPresent) {
     const isChanged = typeof changedSince === 'number';
+    const isNotPresent = Array.isArray(notPresent) && notPresent.length > 0;
     const lines = [
         `# Event ${idx + 1}`,
         `context_relevance_rank: ${event.context_relevance_rank || '-'}`,
@@ -135,7 +138,8 @@ function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportanc
     lines.push(
         `message_order: ${event.message_order ?? '-'}`,
         ...(isChanged && includeEventTypeAndImportance ? [`changed_since: ${event.changed_since}`] : []),
-        `summary: ${event.summary || '-'}${isChanged && !includeEventTypeAndImportance ? _changedSinceMention(changedSince) : ''}`,
+        ...(isNotPresent && includeEventTypeAndImportance ? [`not_present: ${event.not_present}`] : []),
+        `summary: ${event.summary || '-'}${isChanged && !includeEventTypeAndImportance ? _changedSinceMention(changedSince) : ''}${isNotPresent && !includeEventTypeAndImportance ? _notPresentMention(notPresent) : ''}`,
         `DateTime: ${event.DateTime || '-'}${label && event.DateTime ? ` (${label})` : ''}`,
         `scene_time: ${event.scene_time || '-'}`,
     );
@@ -152,7 +156,7 @@ function _formatAsDenseText(events, labels = []) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
         return [
-            ..._formatEventHeaderLines(event, idx, labels?.[idx], true, rawEvent._changedSince),
+            ..._formatEventHeaderLines(event, idx, labels?.[idx], true, rawEvent._changedSince, rawEvent._notPresent),
             `cause: ${event.cause || '-'}`,
             `result: ${event.result || '-'}`,
             `characters: ${_stringifyList(event.characters)}`,
@@ -218,7 +222,7 @@ function _whenAndWhere(event) {
 function _formatAsSummaryOnly(events, labels = []) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
-        return _formatEventHeaderLines(event, idx, labels?.[idx], false, rawEvent._changedSince).join('\n');
+        return _formatEventHeaderLines(event, idx, labels?.[idx], false, rawEvent._changedSince, rawEvent._notPresent).join('\n');
     }).join('\n\n');
 }
 
@@ -247,6 +251,29 @@ const CHANGED_SINCE_NOTE =
     'changed_since / "(changed since msg N …)" marks an event that may be outdated: '
     + 'a later event about the same people or item exists at msg N.';
 
+/** Appended to the header only when at least one event names not every character present now. */
+const NOT_PRESENT_NOTE =
+    'not_present / "(… not named in it …)" lists characters in the scene now whom the event does not name: '
+    + 'they may not know of it, unless the story shows they learned it.';
+
+/**
+ * Whether an event carries characters present now that it does not name.
+ * @param {object} event
+ * @returns {boolean}
+ */
+function _isNotPresentMarked(event) {
+    return Array.isArray(event._notPresent) && event._notPresent.length > 0;
+}
+
+/**
+ * The end-of-line mention of the characters present now an event does not name.
+ * @param {string[]} names
+ * @returns {string}
+ */
+function _notPresentMention(names) {
+    return ` (${names.join(', ')} not named in it, may not know)`;
+}
+
 /**
  * The end-of-line mention of an event a later one may have outdated.
  * @param {number} position - Where the later event is
@@ -257,14 +284,24 @@ function _changedSinceMention(position) {
 }
 
 /**
- * Copies of the events, each carrying the position of the later event that may have outdated it, so the mark
- * survives the presentation re-sort.
+ * Copies of the events, each carrying its marks, so they survive the presentation re-sort: the position of the later
+ * event that may have outdated it, and the characters present now it does not name.
  * @param {object[]} events
- * @param {Array<number|null>|undefined} changedSince - One entry per event, in the events' order
+ * @param {{changedSince?: Array<number|null>, notPresent?: Array<string[]|null>}} marks - One entry per event, in the
+ *   events' order
  * @returns {object[]}
  */
-function _withChangedSince(events, changedSince) {
-    return events.map((event, i) => (typeof changedSince?.[i] === 'number' ? { ...event, _changedSince: changedSince[i] } : event));
+function _withMarks(events, { changedSince, notPresent } = {}) {
+    return events.map((event, i) => {
+        const isChanged = typeof changedSince?.[i] === 'number';
+        const isNotPresent = Array.isArray(notPresent?.[i]) && notPresent[i].length > 0;
+        if (!isChanged && !isNotPresent) return event;
+        return {
+            ...event,
+            ...(isChanged ? { _changedSince: changedSince[i] } : {}),
+            ...(isNotPresent ? { _notPresent: notPresent[i] } : {}),
+        };
+    });
 }
 
 /**
@@ -334,17 +371,23 @@ const STORY_ARC_HEADER_BY_SHAPE = {
  * @param {{name: string, keptName: string}[]} [entityNames] - Other names the player used
  * @returns {{text: string, includedCount: number, requestedCount: number}}
  */
-export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince } = {}) {
+export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince, notPresent } = {}) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
-    const ordered = _orderEventsForPresentation(_withChangedSince(events, changedSince));
+    const ordered = _orderEventsForPresentation(_withMarks(events, { changedSince, notPresent }));
     const lines = (shape === 'current' ? ordered.reverse() : ordered)
-        .map(event => formatStoryLine(event) + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : ''));
-    const header = STORY_ARC_HEADER_BY_SHAPE[shape] ?? STORY_ARC_HEADER_BY_SHAPE.chain;
+        .map(event => formatStoryLine(event)
+            + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : '')
+            + (_isNotPresentMarked(event) ? _notPresentMention(event._notPresent) : ''));
+    const header = [
+        STORY_ARC_HEADER_BY_SHAPE[shape] ?? STORY_ARC_HEADER_BY_SHAPE.chain,
+        ordered.some(event => typeof event._changedSince === 'number') && CHANGED_SINCE_NOTE,
+        ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE,
+    ].filter(Boolean).join(' ');
     return {
         text: [
-            ordered.some(event => typeof event._changedSince === 'number') ? `${header} ${CHANGED_SINCE_NOTE}` : header,
+            header,
             ...entityNames.map(({ name, keptName }) => `${name} is written ${keptName} here.`),
             ...lines,
         ].join('\n'),
@@ -367,15 +410,17 @@ export function formatStoryArcForInjection(events, shape, entityNames = [], { ch
  * @param {object}   [options]
  * @param {Array<number|null>} [options.changedSince] - Per event, in the events' order: where a later event about its
  *   subject is (changedSinceLabels), or null
+ * @param {Array<string[]|null>} [options.notPresent] - Per event, in the events' order: the characters present now it
+ *   does not name (notPresentLabels), or null
  * @returns {{ text: string, includedCount: number, requestedCount: number }}
  */
-export function formatEventsForInjectionDetailed(events, _settings, { changedSince } = {}) {
+export function formatEventsForInjectionDetailed(events, _settings, { changedSince, notPresent } = {}) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
 
     const total = events.length;
-    const ranked = _withChangedSince(events, changedSince).map((e, i) => ({ ...e, _contextRelevanceRank: i + 1, _contextRelevanceTotal: total }));
+    const ranked = _withMarks(events, { changedSince, notPresent }).map((e, i) => ({ ...e, _contextRelevanceRank: i + 1, _contextRelevanceTotal: total }));
 
     const ordered = _orderEventsForPresentation(ranked);
 
@@ -387,7 +432,7 @@ export function formatEventsForInjectionDetailed(events, _settings, { changedSin
             ? _formatAsSummaryOnly(ordered, labels)
             : _formatAsJson(ordered, labels);
     const isAnyChanged = ordered.some(e => typeof e._changedSince === 'number');
-    const header = [INJECTION_HEADER, labels.some(Boolean) && RELATIVE_TIME_NOTE, isAnyChanged && CHANGED_SINCE_NOTE]
+    const header = [INJECTION_HEADER, labels.some(Boolean) && RELATIVE_TIME_NOTE, isAnyChanged && CHANGED_SINCE_NOTE, ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE]
         .filter(Boolean).join(' ');
 
     return {
