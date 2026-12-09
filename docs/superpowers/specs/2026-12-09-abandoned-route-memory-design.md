@@ -36,11 +36,12 @@ D'après le code (non vérifié par un test à ce jour), EventBase garde les év
 2. **Coupe en fin de chat.** Soit `L` la longueur de l'histoire après suppression. Les candidats sont les événements stockés dont la fenêtre atteint ou dépasse `L` (`source_window_end >= L`), y compris une fenêtre à cheval sur la coupe.
 3. **Garde « c'est bien une coupe en fin ».** On n'efface rien si l'histoire restante ne s'aligne plus sur ce qui a été lu : les événements stockés dont la fenêtre finit avant `L` doivent retrouver leurs messages (`source_message_hashes`, comparés par `isMessageKnown`) à leurs positions dans l'histoire actuelle. Un résumé ou un Flatten décale ou remplace les premiers messages, donc la garde échoue et rien n'est effacé ; une ligne de log le dit.
 4. **Effacement.** Supprimer les candidats (`deleteVectorItems`), puis réutiliser le nettoyage du remplacement de fenêtres avec « aucun remplaçant » : `announceEventsRemoved`, `invalidateCoreFactsCache`, `invalidateStoryEventsCache`, retrait des épingles, et liens StoryArc vers ces événements supprimés (`linksMovedToReplacements` avec `null`).
-5. **Ce que voit l'utilisateur.** Une ligne Lifecycle dans la console (« Removed N event(s) of deleted messages … »). Pas de toast ni de réglage.
+5. **Relecture des messages restants.** Une fenêtre à cheval sur la coupe contient aussi des messages qui restent dans le chat. Ses fenêtres effacées sortent donc du registre des fenêtres lues (et des fenêtres inachevées), et le point de départ de la synchro recule en conséquence, pour que la synchro suivante relise ces messages au lieu de les croire déjà lus.
+6. **Ce que voit l'utilisateur.** Une ligne Lifecycle dans la console (« Removed N event(s) of deleted messages … »). Pas de toast ni de réglage.
 
 ## Choix laissés au constructeur (marqués comme mes choix)
 
-- Le registre des fenêtres lues et la pointe de vectorisation après effacement : les ramener à `L` ou les laisser, tant que les nouvelles fenêtres aux positions ≥ `L` sont bien lues et qu'aucun test existant ne casse.
+- La pointe de vectorisation après effacement : la ramener à `L` ou la laisser, tant que les messages d'une fenêtre à cheval et les nouvelles fenêtres aux positions ≥ `L` sont bien lus et qu'aucun test existant ne casse.
 - Où exactement factoriser le nettoyage partagé avec `createWindowReplacement`.
 - Si la garde de l'étape 3 vérifie toutes les fenêtres avant `L` ou seulement les dernières, pourvu que les deux cas de résumé de `tests/eventbase-shorter-chat.test.js` n'effacent rien.
 
@@ -49,5 +50,6 @@ D'après le code (non vérifié par un test à ce jour), EventBase garde les év
 - Un test qui reproduit le scénario (route de plusieurs messages lue par la synchro, puis suppression en fin) et échoue avant la correction.
 - Les deux cas de résumé de `eventbase-shorter-chat.test.js` : aucun événement effacé.
 - Une régénération : aucun événement effacé.
+- Une fenêtre à cheval sur la coupe : ses messages restants sont relus à la synchro suivante.
 - Un événement épinglé et un lien StoryArc vers un événement effacé : épingle retirée, lien supprimé.
 - `npm test` passe en entier.
