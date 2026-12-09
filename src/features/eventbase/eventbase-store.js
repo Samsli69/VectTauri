@@ -28,7 +28,8 @@ import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
 import { buildEmbedText } from './eventbase-schema.js';
 import { findReplacedEvents, linksMovedToReplacements, mayHoldEarlierEvents, replacementIdsOf, windowSpanOf } from './eventbase-window-replacement-core.js';
 import { eventWindowsOf, everyWindowRead, isListingWithPayload, windowFingerprint, windowFingerprintsOf, windowsOnlyOnTheRecord } from './eventbase-window-record-core.js';
-import { isMessageKnown } from './eventbase-message-hash.js';
+import { findEventsOfDeletedMessages } from './eventbase-deleted-messages-core.js';
+import { isMessageKnown, sourceMessageHashes } from './eventbase-message-hash.js';
 import { log } from '../../sillytavern/log.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { announceEventsRemoved } from './eventbase-announcements.js';
@@ -644,6 +645,120 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
             return writes.map(({ event }) => event.event_id);
         },
     };
+}
+
+// ---------------------------------------------------------------------------
+// Messages deleted at the end of a chat: their events go, with everything that points at them
+// ---------------------------------------------------------------------------
+
+// What each collection's last refused check of the chat's end was made under: registry key → `${tip}:${chat length}`.
+// A refusal changes nothing, so the tip stays past the chat's end; the same check is not made again until the tip or the
+// chat's length moves, so a chat that stays as it is reads its collection once.
+const _deletedMessagesRefused = new Map();
+
+/**
+ * Auto-sync, when the chat got shorter than the tip: removes the events of the messages deleted at the end of the chat
+ * (eventbase-deleted-messages-core.js decides which those are), so a later turn does not recall moments the chat no
+ * longer holds. Their pins and the StoryArc links that point at them go with them, and the windows they were read in
+ * come off the record. The tip and the auto-sync start marker move back to the first message of the earliest window
+ * removed, so the kept messages of a window cut in two are read again with the messages that come after, however wide
+ * that window was.
+ *
+ * Once a check is made, the tip comes back to the chat's length, or to that first message when it is earlier,
+ * whether or not anything was removed: the check runs again only when the chat gets shorter than the tip once more.
+ * A refused check, as after a summary or a message deleted from the middle, changes nothing, the tip included.
+ *
+ * Never throws. When the collection cannot be read or the events cannot be removed, nothing changes and the run goes
+ * on; the next auto-sync run checks again.
+ *
+ * @param {string} registryKey - The collection's registry key ("backend:id")
+ * @param {object[]} messages - The chat's story, in order
+ * @param {object} settings
+ * @returns {Promise<number>} How many events were removed
+ */
+export async function removeEventsOfDeletedMessages(registryKey, messages, settings) {
+    try {
+        const tip = getVectorizationTip(registryKey);
+        if (typeof tip !== 'number' || tip <= messages.length) return 0;
+        const checkKey = `${tip}:${messages.length}`;
+        if (_deletedMessagesRefused.get(registryKey) === checkKey) return 0;
+
+        const { collectionId } = parseRegistryKey(registryKey);
+        let storedEvents;
+        try {
+            storedEvents = await readStoredEvents(collectionId, settings);
+        } catch (err) {
+            log.warn(`[EventBase] Could not read ${collectionId} for the events of messages deleted at the end of the chat, so they stay:`, err);
+            return 0;
+        }
+        const storyHashes = messages.map(sourceMessageHashes);
+        const { removedEvents, refusal } = findEventsOfDeletedMessages(storedEvents, storyHashes);
+        if (refusal) {
+            log.verbose(`[EventBase] Removed no event of ${collectionId} for the chat's shorter end (${refusal})`);
+            _deletedMessagesRefused.set(registryKey, checkKey);
+            return 0;
+        }
+
+        if (removedEvents.length > 0) {
+            try {
+                await deleteVectorItems(collectionId, removedEvents.map(event => event._hash), settings);
+            } catch (err) {
+                log.warn(`[EventBase] Could not remove ${removedEvents.length} event(s) of messages deleted at the end of the chat from ${collectionId}, so they stay:`, err);
+                return 0;
+            }
+            const removedIds = removedEvents.map(event => event.event_id);
+            announceEventsRemoved(collectionId, removedIds);
+            invalidateCoreFactsCache(collectionId);
+            invalidateStoryEventsCache(collectionId);
+            movePinsOffReplacedEvents(`${getRegistryBackend(settings?.vector_backend)}:${collectionId}`, removedEvents, new Map());
+
+            const removedIdSet = new Set(removedIds);
+            const keptEvents = storedEvents.filter(event => !removedIdSet.has(event.event_id));
+            let isLinkDropped = false;
+            for (const { event, links } of linksMovedToReplacements(keptEvents, new Map(removedIds.map(id => [id, null])))) {
+                try {
+                    await writeStoredFields(collectionId, event._hash, { story_links: links }, settings);
+                    isLinkDropped = true;
+                } catch (err) {
+                    log.warn(`[EventBase] Could not drop the links of the event at message ${event.source_window_start} to events of deleted messages:`, err);
+                }
+            }
+            if (isLinkDropped) invalidateStoryEventsCache(collectionId);
+        }
+
+        // The windows read past the chat's end are no longer the chat's, whether or not they stored an event: off the
+        // record and the unfinished one, so the kept messages of a window cut in two are read again.
+        const storyHashSet = new Set(storyHashes.flat().map(String));
+        const isPastTheEnd = fingerprint => fingerprint.split(',').some(hash => !storyHashSet.has(hash));
+        const windows = readEventBaseProgress(registryKey).extractedWindows;
+        if (Array.isArray(windows)) {
+            const keptWindows = windows.filter(fingerprint => !isPastTheEnd(fingerprint));
+            if (keptWindows.length !== windows.length) writeEventBaseProgress(registryKey, { extractedWindows: keptWindows.length > 0 ? keptWindows : undefined });
+        }
+        _keepUnfinishedWindows(registryKey, fingerprint => !isPastTheEnd(fingerprint));
+
+        // The first message of the earliest window removed is the first kept message no event holds any longer. Auto-sync
+        // reads from there: its start marker moves back to it, as moving the marker back to the chat's unread end looks
+        // only as far back as auto-sync's own windows reach (capAutoSyncMarker).
+        let readFrom = messages.length;
+        if (removedEvents.length > 0) {
+            forgetEventWindows(registryKey);
+            await loadEventWindows(registryKey, settings);
+            const firstRemoved = removedEvents.reduce((min, event) => Math.min(min, event.source_window_start), Infinity);
+            readFrom = Math.min(readFrom, firstRemoved);
+            const marker = getAutoSyncMarker(registryKey);
+            if (typeof marker === 'number' && firstRemoved < marker) writeEventBaseProgress(registryKey, { autoSyncStartMarker: firstRemoved });
+        }
+        clearVectorizationTip(registryKey);
+        setVectorizationTip(registryKey, readFrom);
+
+        if (removedEvents.length === 0) return 0;
+        log.lifecycle(`[EventBase] Removed ${removedEvents.length} event(s) of messages deleted at the end of the chat, in ${new Set(removedEvents.map(windowSpanOf)).size} window(s)`);
+        return removedEvents.length;
+    } catch (err) {
+        log.warn('[EventBase] Could not remove the events of messages deleted at the end of the chat:', err);
+        return 0;
+    }
 }
 
 // ---------------------------------------------------------------------------
