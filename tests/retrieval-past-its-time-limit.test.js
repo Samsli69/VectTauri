@@ -58,7 +58,7 @@ vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => {
 });
 vi.mock('../src/features/collections/collection-metadata.js', () => ({
     isCollectionEnabled: () => true, isCollectionActiveHere: () => true,
-    setCollectionLock: vi.fn(), setCollectionMeta: vi.fn(), getChatLockedCollections: () => [],
+    setCollectionLock: vi.fn(), setCollectionMeta: vi.fn(), getCollectionMeta: () => ({}), getChatLockedCollections: () => [],
 }));
 vi.mock('../src/features/vector-backend/vector-api.js', () => ({
     queryCollection: vi.fn(), insertVectorItems: vi.fn(), deleteVectorItems: vi.fn(), getSavedHashes: vi.fn(),
@@ -478,5 +478,21 @@ describe('a reply that reads what the last reply read, such as a swipe', () => {
         await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS });
         await reply();
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe('presence hints on a reply', () => {
+    it('hands the block the characters named in the last messages that an event does not name, unless switched off', async () => {
+        const { indexCollectionEvents } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        const { formatEventsForInjectionDetailed } = await import('../src/features/eventbase/eventbase-injection.js');
+        indexCollectionEvents('vf_eventbase_late', [{ event_id: 'k', event_type: 'combat', characters: ['Aria', 'Marc'], source_window_end: 3 }]);
+        const chat = [{ is_user: false, mes: 'Aria leans on the mill door.' }, { is_user: true, mes: 'who won the duel' }];
+        state.turn = Promise.resolve({ events: [{ summary: 'the duel at the mill', characters: ['Marc'] }], debug: { failedSearchCount: 0, rawCount: 1 } });
+
+        await runWithinTimeLimit(run => runEventBaseRetrieval({ chat, searchText: 'who won the duel', settings: SETTINGS, run }), { name: 'EventBase search', timeLimitMs: TIME_LIMIT_MS });
+        expect(formatEventsForInjectionDetailed.mock.calls.at(-1)[2].notPresent).toEqual([['Aria']]);
+
+        await runWithinTimeLimit(run => runEventBaseRetrieval({ chat, searchText: 'who won', settings: { ...SETTINGS, eventbase_presence_hints: false }, run }), { name: 'EventBase search', timeLimitMs: TIME_LIMIT_MS });
+        expect(formatEventsForInjectionDetailed.mock.calls.at(-1)[2].notPresent).toBeUndefined();
     });
 });

@@ -40,7 +40,7 @@ describe('ChatHistory page markup', () => {
         expect(advanced).toEqual([
             'VectFox_eventbase_min_importance_store', 'VectFox_eventbase_max_events_per_window', 'VectFox_eventbase_temperature',
             'VectFox_eventbase_max_tokens', 'VectFox_eventbase_timeout_ms', 'VectFox_eventbase_retrieval_top_k',
-            'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold', 'VectFox_eventbase_version_labels',
+            'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold', 'VectFox_eventbase_version_labels', 'VectFox_eventbase_presence_hints',
             'EventBase re-rank weights',
         ]);
     });

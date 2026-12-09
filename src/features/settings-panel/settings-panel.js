@@ -1781,6 +1781,15 @@ function bindSettingsEvents(settings, callbacks) {
             saveSettingsDebounced();
         });
 
+    // Presence hints — mark the characters present now an injected event does not name (eventbase-presence-core.js).
+    $('#VectFox_eventbase_presence_hints')
+        .prop('checked', settings.eventbase_presence_hints !== false)
+        .on('change', function() {
+            settings.eventbase_presence_hints = $(this).prop('checked');
+            Object.assign(extension_settings.vecttauri, settings);
+            saveSettingsDebounced();
+        });
+
     // Re-rank weights: saved on leaving the box, then all four rescaled to add up to 1.
     ['rerank_w_cosine', 'rerank_w_importance', 'rerank_w_persist', 'rerank_w_recency'].forEach(k => {
         $(`#VectFox_eventbase_${k}`)

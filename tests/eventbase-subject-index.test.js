@@ -61,3 +61,21 @@ describe('EventBase subject index', () => {
         expect(isCollectionIndexed('chat')).toBe(false);
     });
 });
+
+describe('known character names', () => {
+    beforeEach(() => forgetIndexedEvents('chat', null));
+
+    it('lists every name the indexed events name, once each, case ignored, and forgets removed events\' names', async () => {
+        const { knownCharacterNames } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        indexCollectionEvents('chat', [
+            { event_id: 'a', event_type: 'combat', characters: ['Marc', 'Elena'], source_window_end: 3 },
+            { event_id: 'b', event_type: 'travel', characters: ['marc', 'Aria'], source_window_end: 5 },
+        ]);
+        expect(knownCharacterNames('chat').sort()).toEqual(['Aria', 'Elena', 'Marc']);
+        forgetIndexedEvents('chat', ['b']);
+        expect(knownCharacterNames('chat').sort()).toEqual(['Elena', 'Marc']);
+        addIndexedEvents('chat', [{ event_id: 'c', event_type: 'other', characters: ['Bram'], source_window_end: 9 }]);
+        expect(knownCharacterNames('chat')).toContain('Bram');
+        expect(knownCharacterNames('nothing')).toEqual([]);
+    });
+});

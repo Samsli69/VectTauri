@@ -106,6 +106,8 @@ The **RAG** page sets the text around them. **Context prompt** goes before the e
 
 **Mark outdated events**, on by default, notes on an event that a later one about the same people or the same item exists, like "changed since msg 40 (may be outdated)". An oath followed by a betrayal of the same pair, a place left since, an item lost since: the model then reads the older event as possibly past. Only relationships, oaths, betrayals, places, a character's state, allegiances and items are compared, and the later event counts even when it is not in the block. The event itself stays in the block. Two spellings of one name count as two people.
 
+**Presence hints**, on by default, notes on an event which characters in the scene now it does not name, like "not_present: Aria (may not know this)". It helps most with a narrator card, where one card voices everyone: the model is told Aria was not part of the talk it brings back. A character counts as in the scene when the chat's stored events name them and their name, or a name merged into it on the StoryArc page, appears in the last 4 messages. Your persona names never count. An event lists those involved, not every witness, and a name mentioned is not always someone present, so the note only says "may not know" and the event stays in the block.
+
 To see exactly what a message would bring back, press **Test a query** on the **Action** page. It runs the search for any text you type, and shows the block without sending anything.
 
 ## The settings
@@ -138,6 +140,7 @@ The **EventBase retrieval** card, all but **Injection format** in the **Advanced
 - **Similarity threshold**: events less similar to the search than this are dropped. 0 keeps them all.
 - **Injection format**, above.
 - **Mark outdated events**, above.
+- **Presence hints**, above.
 
 The **EventBase re-rank weights** card, in the **Advanced** view, sets how each event scores. The 4 weights add up to 1:
 

@@ -346,6 +346,7 @@ const defaultSettings = {
     eventbase_score_threshold: 0,                 // Similarity floor for every event search (ChatHistory page → EventBase retrieval); 0 keeps every match
     eventbase_injection_format: 'densetext',      // Injection format: 'densetext' or 'jsonarray'
     eventbase_version_labels: true,               // Mark an injected event a later one about the same people or item may have outdated
+    eventbase_presence_hints: true,               // Mark the characters present in the scene now that an injected event does not name
     eventbase_retrieval_filters_enabled: true,
     eventbase_autosync_popup: true,               // Show popup toast when auto-sync extraction runs
     autosync_show_progress_modal: false,          // Show progress modal popup during auto-sync (default: silent)
