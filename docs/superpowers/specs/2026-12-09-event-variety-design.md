@@ -29,7 +29,7 @@ The user asked for the best one and its parameters; 2 is my call, and so are the
 - Pure function `pickVariedEvents(events, seatCount, strength)` in `src/features/eventbase/event-variety-core.js`.
   `events` arrive best first. Greedy: for each seat, take the candidate with the highest adjusted score,
   `score − |score| × (1 − (1 − strength)^n)`, n = events of its `event_type` already seated (the |score| form keeps a
-  negative score from rising). Ties keep the incoming order. Returns the seated events in seat order.
+  negative score from rising). Ties keep the incoming order. Returns the seated events in their incoming order.
 - Score read: `_finalScore` (both JS and formula paths set it in retrieveEvents).
 - Applied in `retrieveEvents` at the final trim, in place of `slice(0, finalTopK)`, after every existing filter.
   Agent Mode's pre-search goes through it; StoryArc does not.
