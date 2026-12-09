@@ -28,7 +28,8 @@ import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
 import { buildEmbedText } from './eventbase-schema.js';
 import { findReplacedEvents, linksMovedToReplacements, mayHoldEarlierEvents, replacementIdsOf, windowSpanOf } from './eventbase-window-replacement-core.js';
 import { eventWindowsOf, everyWindowRead, isListingWithPayload, windowFingerprint, windowFingerprintsOf, windowsOnlyOnTheRecord } from './eventbase-window-record-core.js';
-import { isMessageKnown } from './eventbase-message-hash.js';
+import { findEventsOfDeletedMessages } from './eventbase-deleted-messages-core.js';
+import { isMessageKnown, sourceMessageHashes } from './eventbase-message-hash.js';
 import { log } from '../../sillytavern/log.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { announceEventsRemoved } from './eventbase-announcements.js';
@@ -644,6 +645,102 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
             return writes.map(({ event }) => event.event_id);
         },
     };
+}
+
+// ---------------------------------------------------------------------------
+// Messages deleted at the end of a chat: their events go, with everything that points at them
+// ---------------------------------------------------------------------------
+
+// What each collection's last check of the chat's end found nothing to remove under: registry key →
+// `${tip}:${chat length}`. A refused or empty check is not made again until the tip or the chat's length moves, so a
+// chat that stays as it is reads its collection once.
+const _deletedMessagesChecked = new Map();
+
+/**
+ * Auto-sync, when the chat got shorter than the tip: removes the events of the messages deleted at the end of the chat
+ * (eventbase-deleted-messages-core.js decides which those are), so a later turn does not recall moments the chat no
+ * longer holds. Their pins and the StoryArc links that point at them go with them, the windows they were read in come
+ * off the record, and the tip moves back to the last window kept, so the kept messages of a window cut in two are read
+ * again with the messages that come after.
+ *
+ * Never throws. When the collection cannot be read or the events cannot be removed, nothing is removed and the run
+ * goes on.
+ *
+ * @param {string} registryKey - The collection's registry key ("backend:id")
+ * @param {object[]} messages - The chat's story, in order
+ * @param {object} settings
+ * @returns {Promise<number>} How many events were removed
+ */
+export async function removeEventsOfDeletedMessages(registryKey, messages, settings) {
+    try {
+        const tip = getVectorizationTip(registryKey);
+        if (typeof tip !== 'number' || tip <= messages.length) return 0;
+        const checkKey = `${tip}:${messages.length}`;
+        if (_deletedMessagesChecked.get(registryKey) === checkKey) return 0;
+
+        const { collectionId } = parseRegistryKey(registryKey);
+        let storedEvents;
+        try {
+            storedEvents = await readStoredEvents(collectionId, settings);
+        } catch (err) {
+            log.warn(`[EventBase] Could not read ${collectionId} for the events of messages deleted at the end of the chat, so they stay:`, err);
+            return 0;
+        }
+        const { removedEvents, keptTip, refusal, deletedMessageHashes } = findEventsOfDeletedMessages(storedEvents, messages.map(sourceMessageHashes));
+        if (refusal) {
+            log.verbose(`[EventBase] Removed no event of ${collectionId} for the chat's shorter end (${refusal})`);
+            _deletedMessagesChecked.set(registryKey, checkKey);
+            return 0;
+        }
+        if (removedEvents.length === 0) {
+            _deletedMessagesChecked.set(registryKey, checkKey);
+            return 0;
+        }
+
+        try {
+            await deleteVectorItems(collectionId, removedEvents.map(event => event._hash), settings);
+        } catch (err) {
+            log.warn(`[EventBase] Could not remove ${removedEvents.length} event(s) of messages deleted at the end of the chat from ${collectionId}, so they stay:`, err);
+            return 0;
+        }
+        const removedIds = removedEvents.map(event => event.event_id);
+        announceEventsRemoved(collectionId, removedIds);
+        invalidateCoreFactsCache(collectionId);
+        invalidateStoryEventsCache(collectionId);
+        movePinsOffReplacedEvents(`${getRegistryBackend(settings?.vector_backend)}:${collectionId}`, removedEvents, new Map());
+
+        const removedIdSet = new Set(removedIds);
+        const keptEvents = storedEvents.filter(event => !removedIdSet.has(event.event_id));
+        let isLinkDropped = false;
+        for (const { event, links } of linksMovedToReplacements(keptEvents, new Map(removedIds.map(id => [id, null])))) {
+            try {
+                await writeStoredFields(collectionId, event._hash, { story_links: links }, settings);
+                isLinkDropped = true;
+            } catch (err) {
+                log.warn(`[EventBase] Could not drop the links of the event at message ${event.source_window_start} to events of deleted messages:`, err);
+            }
+        }
+        if (isLinkDropped) invalidateStoryEventsCache(collectionId);
+
+        // The windows those messages were read in are no longer the chat's: off the record, and off the unfinished one.
+        const isOfDeletedMessage = fingerprint => fingerprint.split(',').some(hash => deletedMessageHashes.has(hash));
+        const windows = readEventBaseProgress(registryKey).extractedWindows;
+        if (Array.isArray(windows)) {
+            const keptWindows = windows.filter(fingerprint => !isOfDeletedMessage(fingerprint));
+            if (keptWindows.length !== windows.length) writeEventBaseProgress(registryKey, { extractedWindows: keptWindows.length > 0 ? keptWindows : undefined });
+        }
+        _keepUnfinishedWindows(registryKey, fingerprint => !isOfDeletedMessage(fingerprint));
+        forgetEventWindows(registryKey);
+        await loadEventWindows(registryKey, settings);
+        clearVectorizationTip(registryKey);
+        if (typeof keptTip === 'number') setVectorizationTip(registryKey, keptTip);
+
+        log.lifecycle(`[EventBase] Removed ${removedEvents.length} event(s) of messages deleted at the end of the chat, in ${new Set(removedEvents.map(windowSpanOf)).size} window(s)`);
+        return removedEvents.length;
+    } catch (err) {
+        log.warn('[EventBase] Could not remove the events of messages deleted at the end of the chat:', err);
+        return 0;
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -26,7 +26,7 @@ import { vectorDatabaseOf } from './eventbase-search.js';
 import { readStoryLanguage } from './story-language.js';
 import { hashSourceMessage, sourceMessageHashes } from './eventbase-message-hash.js';
 import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js';
-import { insertEvents, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows } from './eventbase-store.js';
+import { insertEvents, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
@@ -337,7 +337,9 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
 
     // A chat that got shorter than its auto-sync marker, as after messages are deleted or a summarizer replaces some
     // with a summary, has the marker moved back to its unread end before the quick-exit below can end the run, so
-    // auto-sync reads its new messages again.
+    // auto-sync reads its new messages again. Messages deleted at the end of the chat first lose their events, so the
+    // chat's end is not recalled and the tip no longer reaches past it.
+    if (isAutoSync) await removeEventsOfDeletedMessages(registryKey, messages, settings);
     if (isAutoSync) capAutoSyncMarker(registryKey, messages, { windowSize, step, hashFn: sourceMessageHashes });
     // Auto-sync's windows start at its start marker and every step after it, so one starts exactly at the marker
     // whatever window size stamped it; every other run's start at the chat's first message.
