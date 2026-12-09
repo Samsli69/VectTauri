@@ -71,7 +71,7 @@ export function findEventsOfDeletedMessages(storedEvents, storyHashes) {
 
     if (pastCut.length === 0) return nothingRemoved(null);
     if (kept.length === 0) return nothingRemoved('nothing-kept');
-    const lastKeptEnd = Math.max(...kept.map(event => event.source_window_end));
+    const lastKeptEnd = kept.reduce((max, event) => Math.max(max, event.source_window_end), -Infinity);
     const lastKept = kept.filter(event => event.source_window_end === lastKeptEnd);
     if (!lastKept.some(event => holdsItsMessages(event, storyHashes))) return nothingRemoved('story-moved');
 

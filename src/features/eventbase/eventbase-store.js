@@ -744,7 +744,7 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
         if (removedEvents.length > 0) {
             forgetEventWindows(registryKey);
             await loadEventWindows(registryKey, settings);
-            const firstRemoved = Math.min(...removedEvents.map(event => event.source_window_start));
+            const firstRemoved = removedEvents.reduce((min, event) => Math.min(min, event.source_window_start), Infinity);
             readFrom = Math.min(readFrom, firstRemoved);
             const marker = getAutoSyncMarker(registryKey);
             if (typeof marker === 'number' && firstRemoved < marker) writeEventBaseProgress(registryKey, { autoSyncStartMarker: firstRemoved });

@@ -102,6 +102,11 @@ describe('findEventsOfDeletedMessages', () => {
         expect(findEventsOfDeletedMessages(events, story(3)).removedEvents).toEqual([]);
     });
 
+    it('reads a collection of more events than a function takes arguments', () => {
+        const kept = Array.from({ length: 300000 }, () => ev(0, 1, hashesOf(0, 1)));
+        expect(spansOf(findEventsOfDeletedMessages([...kept, ev(2, 3, hashesOf(2, 3))], story(2)))).toEqual(['2-3']);
+    });
+
     it('ignores an event with no window', () => {
         const noWindow = { event_id: 'loose', source_message_hashes: ['zzz'] };
         const result = findEventsOfDeletedMessages([noWindow, ...windowsOfTwo(0, 3)], story(2));
