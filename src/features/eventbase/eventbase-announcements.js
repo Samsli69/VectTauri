@@ -7,6 +7,7 @@
  * listener that throws is logged and never fails the work it hears of.
  */
 import { log } from '../../sillytavern/log.js';
+import { forgetIndexedEvents } from './eventbase-subject-index.js';
 
 /**
  * @type {{onRunEnded: Function|null, onEventsRemoved: Function|null, onCollectionInUseChanged: Function|null,
@@ -62,6 +63,8 @@ export function announceRunEnded(run) {
  */
 export function announceEventsRemoved(collectionId, eventIds) {
     if (Array.isArray(eventIds) && eventIds.length === 0) return;
+    // The subject index forgets them first, so the next block no longer reads them as a later event.
+    forgetIndexedEvents(collectionId, eventIds);
     tell('onEventsRemoved', collectionId, eventIds);
 }
 

@@ -35,6 +35,7 @@ import { readErrorBody } from '../../shared/server-error-text.js';
 import { announceEventsRemoved } from './eventbase-announcements.js';
 import { writeStoredFields } from './eventbase-write-turns.js';
 import { saveHiddenEntityNames } from './story-arc-entities.js';
+import { addIndexedEvents, forgetIndexedEvents, indexCollectionEvents } from './eventbase-subject-index.js';
 
 // ---------------------------------------------------------------------------
 // The pointer: how far EventBase has read a chat into one collection
@@ -518,6 +519,7 @@ export async function insertEvents(events, settings, abortSignal, collectionId) 
     }
     invalidateCoreFactsCache(collectionId);
     invalidateStoryEventsCache(collectionId);
+    addIndexedEvents(collectionId, events);
 
     log.verbose(`[EventBase] Insert complete for collection "${collectionId}"`);
 }
@@ -1170,6 +1172,7 @@ export async function emptyEventBaseCollection(registryKey, settings, { windowSi
 export function clearCachesForDeletedOrImportedCollection(collectionId) {
     invalidateCoreFactsCache(collectionId);
     invalidateStoryEventsCache(collectionId);
+    forgetIndexedEvents(collectionId, null);
     const isThatCollection = registryKey => parseRegistryKey(registryKey).collectionId === collectionId;
     // Leaving the tip in memory makes the next re-vectorize fast-forward past every window (the tip
     // says "already at message N") and extract 0 events.
@@ -1316,8 +1319,10 @@ async function _readEventWindows(registryKey, settings) {
     if ((_eventWindowGenerations.get(registryKey) ?? 0) !== generation) {
         return { isRead: false, problem: 'its windows were forgotten while its events were read' };
     }
-    const eventWindows = eventWindowsOf(items.map(item => item?.metadata ?? {}));
+    const storedEvents = items.map(item => item?.metadata ?? {});
+    const eventWindows = eventWindowsOf(storedEvents);
     _eventWindowsByRegistryKey.set(registryKey, eventWindows);
+    indexCollectionEvents(collectionId, storedEvents);
     _trimWindowRecord(registryKey, eventWindows.fingerprints);
     return { isRead: true };
 }
