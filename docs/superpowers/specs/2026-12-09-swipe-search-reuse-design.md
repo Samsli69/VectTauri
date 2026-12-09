@@ -42,7 +42,7 @@ reason). A swipe should reuse the last search when nothing it depends on changed
 - On a hit: no archive search, no `retrieveEventsForTurn`; everything after (labels, formatting, injection, toasts)
   runs as on a fresh result. A verbose log line says the search was reused.
 - Forgotten on `announceEventsRemoved`, `announceCollectionInUseChanged`, `announceEntityNamesMerged`,
-  `announceEntityNameSplit` (the change counter already covers inserts, edits and links).
+  `announceEntityNameSplit`, beside the writes and pins above.
 - Setting `eventbase_reuse_search_on_swipe`, default true, Advanced switch "Reuse memory on swipe" on the Core page's
   Retrieval card: "A swipe or regenerate reuses the last memory search when nothing it read changed." Off: every
   generation searches, as today.
