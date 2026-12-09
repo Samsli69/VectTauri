@@ -709,3 +709,21 @@ describe('the archive search in its run', () => {
         expect(run.finishedSteps().map(step => [step.label, step.outcome])).toEqual([['embedding the search text for the archives', 'failed']]);
     });
 });
+
+describe('retrieveEvents event variety', () => {
+    const candidates = () => [1, 2, 3, 4].map(i => makeEvent(i, { event_type: 'combat' })).concat(makeEvent(5, { event_type: 'revelation' }));
+    const search = settings => retrieveEvents({
+        searchText: 'recap', keywordQuery: 'recap', chatLength: 100, settings: { ...baseSettings, eventbase_retrieval_top_k: 4, ...settings },
+        liveCollectionIds: [], additionalCandidates: candidates(), skipLiveQuery: true,
+    });
+
+    it('gives a repeated type\'s last seat to another type by default', async () => {
+        const { events } = await search({});
+        expect(events.map(e => e.event_id)).toEqual(['evt_1', 'evt_2', 'evt_3', 'evt_5']);
+    });
+
+    it('keeps the top scores at variety 0', async () => {
+        const { events } = await search({ eventbase_event_variety: 0 });
+        expect(events.map(e => e.event_id)).toEqual(['evt_1', 'evt_2', 'evt_3', 'evt_4']);
+    });
+});

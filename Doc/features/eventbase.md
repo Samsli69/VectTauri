@@ -148,6 +148,8 @@ The **EventBase re-rank weights** card, in the **Advanced** view, sets how each 
 
 On the **Core** page, the **Retrieval** card has a few more, in the **Advanced** view: **Query depth**, how many recent messages make up the search text, **Start after**, how long a chat has to be before memories go in, and **Skip visible events**, which drops events from the last few messages, since the AI still reads those itself.
 
+**Event variety**, in the same card, keeps one kind of event from taking every seat. Each event of a type already kept makes the next one of that type lose a share of its score, 15 % by default, so five fights do not push out the oath ranked just below them, while a fight that matches clearly better still gets in. 0 keeps the top scores as they are.
+
 </details>
 
 Next: [The search](search.md), for how the right events are found.
