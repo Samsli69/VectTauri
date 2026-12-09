@@ -651,20 +651,19 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
 // Messages deleted at the end of a chat: their events go, with everything that points at them
 // ---------------------------------------------------------------------------
 
-// What each collection's last check of the chat's end found nothing to remove under: registry key →
-// `${tip}:${chat length}`. A refused or empty check is not made again until the tip or the chat's length moves, so a
-// chat that stays as it is reads its collection once.
-const _deletedMessagesChecked = new Map();
-
 /**
  * Auto-sync, when the chat got shorter than the tip: removes the events of the messages deleted at the end of the chat
  * (eventbase-deleted-messages-core.js decides which those are), so a later turn does not recall moments the chat no
- * longer holds. Their pins and the StoryArc links that point at them go with them, the windows they were read in come
- * off the record, and the tip moves back to the last window kept, so the kept messages of a window cut in two are read
- * again with the messages that come after.
+ * longer holds. Their pins and the StoryArc links that point at them go with them, and the windows they were read in
+ * come off the record. The tip and the auto-sync start marker move back to the first message of the earliest window
+ * removed, so the kept messages of a window cut in two are read again with the messages that come after, however wide
+ * that window was.
  *
- * Never throws. When the collection cannot be read or the events cannot be removed, nothing is removed and the run
- * goes on.
+ * Once the collection was read, the tip comes back to the chat's length, or to that first message when it is earlier,
+ * whether or not anything was removed: the check runs again only when the chat gets shorter than the tip once more.
+ *
+ * Never throws. When the collection cannot be read or the events cannot be removed, nothing changes and the run goes
+ * on; the next auto-sync run checks again.
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @param {object[]} messages - The chat's story, in order
@@ -675,8 +674,6 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
     try {
         const tip = getVectorizationTip(registryKey);
         if (typeof tip !== 'number' || tip <= messages.length) return 0;
-        const checkKey = `${tip}:${messages.length}`;
-        if (_deletedMessagesChecked.get(registryKey) === checkKey) return 0;
 
         const { collectionId } = parseRegistryKey(registryKey);
         let storedEvents;
@@ -687,12 +684,7 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
             return 0;
         }
         const storyHashes = messages.map(sourceMessageHashes);
-        const { removedEvents, keptTip, refusal } = findEventsOfDeletedMessages(storedEvents, storyHashes);
-        if (refusal) {
-            log.verbose(`[EventBase] Removed no event of ${collectionId} for the chat's shorter end (${refusal})`);
-            _deletedMessagesChecked.set(registryKey, checkKey);
-            return 0;
-        }
+        const removedEvents = findEventsOfDeletedMessages(storedEvents, storyHashes);
 
         if (removedEvents.length > 0) {
             try {
@@ -731,12 +723,21 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
             if (keptWindows.length !== windows.length) writeEventBaseProgress(registryKey, { extractedWindows: keptWindows.length > 0 ? keptWindows : undefined });
         }
         _keepUnfinishedWindows(registryKey, fingerprint => !isPastTheEnd(fingerprint));
+
+        // The first message of the earliest window removed is the first kept message no event holds any longer. Auto-sync
+        // reads from there: its start marker moves back to it, as moving the marker back to the chat's unread end looks
+        // only as far back as auto-sync's own windows reach (capAutoSyncMarker).
+        let readFrom = messages.length;
         if (removedEvents.length > 0) {
             forgetEventWindows(registryKey);
             await loadEventWindows(registryKey, settings);
+            const firstRemoved = Math.min(...removedEvents.map(event => event.source_window_start));
+            readFrom = Math.min(readFrom, firstRemoved);
+            const marker = getAutoSyncMarker(registryKey);
+            if (typeof marker === 'number' && firstRemoved < marker) writeEventBaseProgress(registryKey, { autoSyncStartMarker: firstRemoved });
         }
         clearVectorizationTip(registryKey);
-        if (typeof keptTip === 'number') setVectorizationTip(registryKey, keptTip);
+        setVectorizationTip(registryKey, readFrom);
 
         if (removedEvents.length === 0) return 0;
         log.lifecycle(`[EventBase] Removed ${removedEvents.length} event(s) of messages deleted at the end of the chat, in ${new Set(removedEvents.map(windowSpanOf)).size} window(s)`);

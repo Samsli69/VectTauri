@@ -106,7 +106,7 @@ vi.mock('../../../../utils.js', () => ({}));
 
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
 const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
-const { getVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
+const { getVectorizationTip, readEventBaseProgress, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
 const { getPinnedHashes, setEventsPinned } = await import('../src/features/collections/eventbase-pins.js');
 const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
@@ -119,8 +119,10 @@ const SETTINGS = { eventbase_window_size: 2, eventbase_window_overlap: 0, eventb
 const story = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => ({
     name: (from + i) % 2 === 0 ? 'Bot' : 'User', is_user: (from + i) % 2 === 1, mes: `message ${from + i}`,
 }));
+/** The summary a summarizer put where messages `from` to `to` were. */
+const summaryOf = (from, to) => ({ name: 'Summary', is_user: false, mes: `Summary of messages ${from} to ${to}.` });
 /** The summary a summarizer put where messages 0 to 4 were. */
-const SUMMARY = { name: 'Summary', is_user: false, mes: 'Summary of messages 0 to 4.' };
+const SUMMARY = summaryOf(0, 4);
 
 /** A second route from message `from` to `to`, as a chat continued after its end was deleted. */
 const routeB = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => ({
@@ -139,6 +141,16 @@ const autoSync = (messages, chatUUID) => runEventBaseIngestion({
     messages, chatUUID, settings: SETTINGS, isAutoSync: true, parallelWindows: 1, collectionIdOverride: collectionIdOf(chatUUID),
     windowSizeOverride: 2, windowOverlapOverride: 0,
 });
+
+/** Vectorize Content at a window size of 6. */
+const vectorizeBySix = (messages, chatUUID) => runEventBaseIngestion({
+    messages, chatUUID, settings: { ...SETTINGS, eventbase_window_size: 6 }, isAutoSync: false, parallelWindows: 8,
+    collectionIdOverride: collectionIdOf(chatUUID),
+});
+
+/** The text of the stored event read from messages `from` to `to`, as the stub extractor writes it. */
+const eventTextOf = (from, to) => story(from, to).map(message => message.mes).join(' | ');
+const storedTexts = () => state.points.map(point => point.text);
 
 /** The first message of each window sent to the extractor, counted from 0. */
 const windowsSent = () => extractEvents.mock.calls.map(([{ windowStart }]) => windowStart).sort((a, b) => a - b);
@@ -203,7 +215,7 @@ describe('auto-sync on a chat whose end was deleted', () => {
         expect(call[0].messages.map(message => message.mes)).toEqual(['message 6', 'route B 7']);
     });
 
-    it('removes nothing on a regenerate', async () => {
+    it('removes nothing on a regenerate of the turn auto-sync held back', async () => {
         const chatUUID = newChatUUID();
         await vectorize(story(0, 9), chatUUID);
         await stampAutoSyncMarker(key(chatUUID), SETTINGS);
@@ -237,9 +249,11 @@ describe('auto-sync on a chat whose end was deleted', () => {
         expect(linker.metadata.story_links).toEqual([]);
     });
 
-    it('lists the collection once for a refused cut', async () => {
+    it('lists the collection once for a summary put in front of the chat', async () => {
         const chatUUID = await chatReadTo11();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
+        // The tip comes back to the chat's length, so the check waits for the next time the chat gets shorter than it.
+        expect(getVectorizationTip(key(chatUUID))).toBe(7);
         state.listChunks.mockClear();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         expect(state.listChunks).not.toHaveBeenCalled();
@@ -253,5 +267,67 @@ describe('auto-sync on a chat whose end was deleted', () => {
         await expect(autoSync(story(0, 5), chatUUID)).resolves.not.toThrow();
         expect(state.points).toHaveLength(6);
         expect(log.warn).toHaveBeenCalled();
+    });
+
+    it('keeps everything as it was when the events cannot be removed', async () => {
+        const chatUUID = await chatReadTo11();
+        const tipBefore = getVectorizationTip(key(chatUUID));
+        const windowsBefore = readEventBaseProgress(key(chatUUID)).extractedWindows;
+        deleteVectorItems.mockRejectedValueOnce(new Error('Qdrant is unreachable'));
+        await expect(autoSync(story(0, 5), chatUUID)).resolves.not.toThrow();
+        expect(state.points).toHaveLength(6);
+        expect(log.warn).toHaveBeenCalled();
+        expect(log.lifecycle).not.toHaveBeenCalledWith(expect.stringContaining('of messages deleted at the end of the chat'));
+        expect(getVectorizationTip(key(chatUUID))).toBe(tipBefore);
+        expect(readEventBaseProgress(key(chatUUID)).extractedWindows).toEqual(windowsBefore);
+    });
+});
+
+describe('auto-sync after a summary that dropped the messages it stands for', () => {
+    it('keeps the events of messages still in the chat when the route after the summary is deleted', async () => {
+        const chatUUID = await chatReadTo11();
+        // A Flatten puts one summary where messages 0 to 4 were; play goes on to message 19.
+        for (let last = 9; last <= 19; last++) await autoSync([SUMMARY, ...story(5, last)], chatUUID);
+        expect(storedTexts()).toContain(eventTextOf(10, 11));
+        expect(storedTexts().some(text => text.includes('message 17'))).toBe(true);
+        // The user deletes messages 15 to 19: messages 10 and 11 are still in the chat, at 6 and 7.
+        await autoSync([SUMMARY, ...story(5, 14)], chatUUID);
+        expect(storedTexts()).toContain(eventTextOf(10, 11));
+        for (let deleted = 15; deleted <= 19; deleted++) {
+            expect(storedTexts().some(text => text.includes(`message ${deleted}`))).toBe(false);
+        }
+    });
+
+    it('removes nothing while the chat grows, when Vectorize Content read wider windows than auto-sync', async () => {
+        const chatUUID = newChatUUID();
+        await vectorizeBySix(story(0, 35), chatUUID);
+        await stampAutoSyncMarker(key(chatUUID), SETTINGS);
+        const readBefore = storedTexts();
+        // A Flatten puts one summary where messages 0 to 9 were; play goes on, and no message is deleted.
+        for (let last = 30; last <= 46; last++) await autoSync([summaryOf(0, 9), ...story(10, last)], chatUUID);
+        expect(storedTexts()).toEqual(expect.arrayContaining(readBefore));
+        expect(storedTexts()).toContain(eventTextOf(30, 35));
+    });
+
+    it('removes nothing when a summary takes the place of the chat\'s last messages', async () => {
+        const chatUUID = await chatReadTo11();
+        await autoSync([...story(0, 9), summaryOf(10, 13)], chatUUID);
+        expect(deleteVectorItems).not.toHaveBeenCalled();
+        expect(state.points).toHaveLength(6);
+    });
+});
+
+describe('a window cut in two wider than auto-sync\'s windows', () => {
+    it('reads its kept messages again', async () => {
+        const chatUUID = newChatUUID();
+        await vectorizeBySix(story(0, 35), chatUUID);
+        await stampAutoSyncMarker(key(chatUUID), SETTINGS);
+        extractEvents.mockClear();
+        // The cut falls inside the window of messages 30 to 35, read by Vectorize Content.
+        await autoSync(story(0, 34), chatUUID);
+        expect(storedTexts()).not.toContain(eventTextOf(30, 35));
+        for (let last = 35; last <= 42; last++) await autoSync([...story(0, 34), ...routeB(35, last)], chatUUID);
+        const messagesRead = extractEvents.mock.calls.flatMap(([{ messages }]) => messages.map(message => message.mes));
+        expect(messagesRead).toEqual(expect.arrayContaining(['message 30', 'message 31', 'message 32', 'message 33', 'message 34']));
     });
 });
