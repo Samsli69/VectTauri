@@ -2,14 +2,14 @@
  * LoreBase's vectors of another size than the embedding model makes. Pure: no host imports. What each entry whose
  * vectors were not written says (vectorSizeMismatchDetail), and the question before LoreBase deletes them to write them
  * again (vectorRewriteConfirmLines, asked by lorebase-vector-size.js). In the account's own Qdrant collection,
- * vf_lorebase_<account>, LoreBase can delete them all and write them again at the new size. vectfox_main, where
+ * vf_lorebase_<account>, LoreBase can delete them all and write them again at the new size. vecttauri_main, where
  * "One shared collection" puts them, holds chat memory too, so there the way out is the embedding model used before.
  * Either way the keys collection stays: it holds no vectors.
  */
 import { counted } from '../../shared/counted.js';
 
 /** Similharity's collection of LoreBase's keys: it holds no vectors, so a new embedding model never needs it deleted. */
-export const LOREBASE_KEYS_COLLECTION = 'vectfox_lorebase_keys';
+export const LOREBASE_KEYS_COLLECTION = 'vecttauri_lorebase_keys';
 
 const KEEP_KEYS = `Keep ${LOREBASE_KEYS_COLLECTION} in Qdrant: it holds your keys, not vectors.`;
 

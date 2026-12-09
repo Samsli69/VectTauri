@@ -250,8 +250,6 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
                 finishEvent(event, null, err);
             }
         }
-        tally.finishedCount++;
-        onEventFinished(tally);
     };
 
     const batchesAtOnce = new CallQueue({ callsAtOnce: parallelCalls });

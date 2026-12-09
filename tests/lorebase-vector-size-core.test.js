@@ -1,7 +1,7 @@
 /**
  * LoreBase's vectors of another size than the embedding model makes, the pure part
  * (src/features/lorebase/lorebase-vector-size-core.js): what an entry whose vectors were not written says, in the
- * account's own collection the way to write them again and in vectfox_main the model used before, the keys collection
+ * account's own collection the way to write them again and in vecttauri_main the model used before, the keys collection
  * kept either way; and the question before the account's own collection is deleted, naming the collection, both
  * sizes, how many parts of how many lorebooks go, and what stays, or that they could not be counted.
  */
@@ -22,9 +22,9 @@ describe('what an entry whose vectors were not written says', () => {
         );
     });
 
-    it('sends vectfox_main back to the embedding model used before, as it holds chat memory too', () => {
-        const detail = vectorSizeMismatchDetail({ ...OWN, collection: 'vectfox_main' }, { isAccountCollection: false });
-        expect(detail).toContain('"One shared collection" keeps your chat memory in vectfox_main too, so switch back to the embedding model you used.');
+    it('sends vecttauri_main back to the embedding model used before, as it holds chat memory too', () => {
+        const detail = vectorSizeMismatchDetail({ ...OWN, collection: 'vecttauri_main' }, { isAccountCollection: false });
+        expect(detail).toContain('"One shared collection" keeps your chat memory in vecttauri_main too, so switch back to the embedding model you used.');
         expect(detail).not.toContain('Generate vectors');
         expect(detail).toContain(`Keep ${LOREBASE_KEYS_COLLECTION} in Qdrant`);
     });

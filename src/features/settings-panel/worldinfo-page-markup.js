@@ -122,7 +122,7 @@ function loreBaseModelCard() {
                     ${field([
                         fieldLabel({ text: 'Jev API key', forId: 'VectFox_lorebase_jev_apikey' }),
                         controlRow([keyInput({ id: 'VectFox_lorebase_jev_apikey', placeholder: 'Not set' }), clearKeyButton('VectFox_lorebase_jev_apikey_clear')]),
-                        hint({ text: 'TauriTavern keeps profile keys hidden, so Jev or Gemini Decision uses this key, kept in VectTauri.' }),
+                        hint({ text: 'TauriTavern hides profile keys, so Jev or Gemini Decision uses this key.' }),
                     ])}
                 </div>
                 ${testConnectionButton('VectFox_lorebase_jev', { hintText: 'Asks Jev one made-up question, never your chat.' })}

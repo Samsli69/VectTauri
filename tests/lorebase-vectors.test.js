@@ -402,7 +402,7 @@ describe('writing vectors', () => {
         expect(result.failures).toHaveLength(3);
         expect(result.failures[0].detail).toBe("LoreBase's vectors in vf_lorebase_heron are size 1024, and your embedding model makes size 4096, so none were written. "
             + 'Press Generate vectors and agree to delete them: VectFox writes them again with your embedding model. '
-            + 'Keep vectfox_lorebase_keys in Qdrant: it holds your keys, not vectors.');
+            + 'Keep vecttauri_lorebase_keys in Qdrant: it holds your keys, not vectors.');
     });
 
     it('raises the popup for vectors of another size in vectfox_main, which LoreBase never deletes, and keeps nothing for the run', async () => {

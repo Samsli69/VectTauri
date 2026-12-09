@@ -79,23 +79,23 @@ export function noticeQdrantFailure(reply) {
     if (failure.kind === 'damaged-storage') {
         globalThis.toastr?.error(
             `Qdrant cannot read part of what it stored for ${where} (Qdrant said: ${failure.detail}), so searching or `
-            + 'listing it fails. The damage is on Qdrant\'s disk, and VectFox cannot repair it. It happens when Qdrant '
+            + 'listing it fails. The damage is on Qdrant\'s disk, and VectTauri cannot repair it. It happens when Qdrant '
             + 'keeps its data in a Windows folder mounted into Docker or WSL, on a network share, or after a power '
-            + 'loss. Move Qdrant\'s data into a Docker volume, as "Qdrant on your own computer" in VectFox\'s guide '
+            + 'loss. Move Qdrant\'s data into a Docker volume, as "Qdrant on your own computer" in VectTauri\'s guide '
             + 'shows, then vectorize this collection again.',
             'VectFox — Qdrant\'s stored data is damaged',
             sticky,
         );
     } else if (failure.kind === 'no-answer') {
         globalThis.toastr?.error(
-            `Similharity got no answer from Qdrant at ${failure.address}${failure.detail ? ` ${failure.detail}` : ''}. `
-            + 'Check that Qdrant is running, and that VectFox\'s Qdrant settings on the Core page point at it.',
+            `VectTauri got no answer from Qdrant at ${failure.address}${failure.detail ? ` ${failure.detail}` : ''}. `
+            + 'Check that Qdrant is running, and that VectTauri\'s Qdrant settings on the Core page point at it.',
             'VectFox — can\'t reach Qdrant',
             sticky,
         );
     } else {
         globalThis.toastr?.error(
-            `Qdrant answered ${failure.status} for ${where}: an error inside Qdrant, not in VectFox, so Qdrant's own `
+            `Qdrant answered ${failure.status} for ${where}: an error inside Qdrant, not in VectTauri, so Qdrant's own `
             + `log says more. Qdrant said: ${failure.detail.slice(0, 300)}`,
             'VectFox — Qdrant failed',
             { timeOut: 15000, extendedTimeOut: 5000 },

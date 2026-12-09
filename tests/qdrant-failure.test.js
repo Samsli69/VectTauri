@@ -76,8 +76,8 @@ describe('Qdrant giving no answer', () => {
         expect(toastr.error).toHaveBeenCalledTimes(1);
         const [message, title, options] = toastr.error.mock.calls[0];
         expect(title).toBe('VectFox — can\'t reach Qdrant');
-        expect(message).toBe('Similharity got no answer from Qdrant at http://192.0.2.7:6333 (fetch failed: ECONNREFUSED). '
-            + 'Check that Qdrant is running, and that VectFox\'s Qdrant settings on the Core page point at it.');
+        expect(message).toBe('VectTauri got no answer from Qdrant at http://192.0.2.7:6333 (fetch failed: ECONNREFUSED). '
+            + 'Check that Qdrant is running, and that VectTauri\'s Qdrant settings on the Core page point at it.');
         expect(options).toEqual({ timeOut: 0, extendedTimeOut: 0 });
     });
 });
@@ -89,7 +89,7 @@ describe('any other failure inside Qdrant', () => {
         expect(failure).toMatchObject({ kind: 'qdrant-error', status: 503 });
         const [message, title, options] = toastr.error.mock.calls[0];
         expect(title).toBe('VectFox — Qdrant failed');
-        expect(message).toBe('Qdrant answered 503 for the Qdrant collection "vf_g": an error inside Qdrant, not in VectFox, '
+        expect(message).toBe('Qdrant answered 503 for the Qdrant collection "vf_g": an error inside Qdrant, not in VectTauri, '
             + 'so Qdrant\'s own log says more. Qdrant said: Service Unavailable');
         expect(options).toEqual({ timeOut: 15000, extendedTimeOut: 5000 });
     });

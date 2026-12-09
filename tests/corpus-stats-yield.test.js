@@ -28,7 +28,7 @@ vi.mock('../src/sillytavern/requests.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
 }));
 
-const log = vi.hoisted(() => ({ lifecycle: vi.fn(), warn: vi.fn(), trace: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() }));
+const log = vi.hoisted(() => ({ lifecycle: vi.fn(), verbose: vi.fn(), warn: vi.fn(), trace: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() }));
 
 vi.mock('../src/sillytavern/log.js', () => ({ log }));
 

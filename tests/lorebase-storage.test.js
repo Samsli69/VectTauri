@@ -700,7 +700,7 @@ describe('deleting', () => {
     it("counts the book tenants and parts one collection holds, for the question before it is deleted", async () => {
         host.listing = { keys: [], vectors: LISTED_TENANTS };
         expect(await storage.collectionHoldings('vf_lorebase_heron')).toEqual({ bookCount: 2, partCount: 7 });
-        expect(await storage.collectionHoldings('vectfox_main')).toEqual({ bookCount: 1, partCount: 2 });
+        expect(await storage.collectionHoldings('vecttauri_main')).toEqual({ bookCount: 1, partCount: 2 });
     });
 
     it("deletes the account's own collection, forgets the failures, then writes every selected entry's vectors again, keys left as they are", async () => {

@@ -3,7 +3,7 @@
  * writing run on the progress panel met them (writeBookVectors), ask to delete them all and write them again with the
  * embedding model set now (deleteVectorsAndWriteAgain), naming the collection, how many parts of how many lorebooks go,
  * and what stays (vectorRewriteConfirmLines). The question comes after the run has returned, so a caller waiting on
- * the run, the public API's included, waits for no answer. In vectfox_main, which holds chat memory too, no run asks:
+ * the run, the public API's included, waits for no answer. In vecttauri_main, which holds chat memory too, no run asks:
  * the entries' failures say to switch back to the embedding model used before.
  */
 import { log } from '../../sillytavern/log.js';
