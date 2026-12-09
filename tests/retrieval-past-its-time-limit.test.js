@@ -13,6 +13,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { forgetReusableSearch } from '../src/features/eventbase/eventbase-search-reuse.js';
 
 const state = vi.hoisted(() => ({
     extensionSettings: { vecttauri: {} },
@@ -111,10 +112,10 @@ const deletedProfileNamed = profileName => `Embedding: its connection profile "$
  * @returns {{reply: Promise<void>, retrieval: () => Promise<void>}} The reply step's wait, and the search itself,
  *   which keeps running past the time limit
  */
-function startReplyRetrieval() {
+function startReplyRetrieval(settings = SETTINGS, searchText = 'who won the duel') {
     let retrieval;
     const reply = runWithinTimeLimit(
-        run => (retrieval = runEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, run })),
+        run => (retrieval = runEventBaseRetrieval({ chat: CHAT, searchText, settings, run })),
         { name: 'EventBase search', contextLabel: 'EventBase', sourceName: 'event memory', timeLimitMs: TIME_LIMIT_MS },
     );
     return { reply, retrieval: () => retrieval };
@@ -132,6 +133,8 @@ beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     resetRetrievalFailureNotifications();
+    // Each test's reply reads what the one before read: it must search, not reuse that search.
+    forgetReusableSearch();
     state.prompts = {};
     state.archive = Promise.resolve([]);
     state.turn = Promise.resolve(FOUND);
@@ -410,5 +413,57 @@ describe('a preview past a reply search\'s time limit (D7 of reply-search-steps-
         await vi.advanceTimersByTimeAsync(6000);
 
         expect((await preview.answer).failureMessage).toContain('EventBase search stopped at its 21.0 s limit while embedding the search text');
+    });
+});
+
+describe('a reply that reads what the last reply read, such as a swipe', () => {
+    /** Runs one reply's search to its end. */
+    const reply = async (...args) => {
+        const { reply: done, retrieval } = startReplyRetrieval(...args);
+        await done;
+        await retrieval();
+    };
+
+    it('reuses the last search: no archive search, no turn path, the same block', async () => {
+        await reply();
+        state.prompts = {};
+        await reply();
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(1);
+        const { searchArchiveEvents } = await import('../src/features/eventbase/eventbase-retrieval.js');
+        expect(searchArchiveEvents).toHaveBeenCalledTimes(1);
+        expect(state.prompts[EVENTBASE_BLOCK]).toBe('- the duel at the mill');
+    });
+
+    it('searches again for another search text, or with Reuse memory on swipe off', async () => {
+        await reply();
+        await reply(SETTINGS, 'who lost the duel');
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(2);
+        const off = { ...SETTINGS, eventbase_reuse_search_on_swipe: false };
+        await reply(off);
+        await reply(off);
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(4);
+    });
+
+    it('searches again after a search with a failed search, which it never keeps', async () => {
+        state.turn = Promise.resolve({ events: [], debug: { failedSearchCount: 1, searchFailureMessage: EMBEDDING_FAILURE } });
+        await reply();
+        state.turn = Promise.resolve(FOUND);
+        await reply();
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(2);
+    });
+
+    it('searches again once a collection it searched changed', async () => {
+        const { invalidateStoryEventsCache } = await import('../src/features/eventbase/story-arc-events-cache.js');
+        await reply();
+        invalidateStoryEventsCache('qdrant:vf_archiveevent_harbor');
+        await reply();
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(2);
+    });
+
+    it('is neither read nor kept by a preview', async () => {
+        await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS });
+        await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS });
+        await reply();
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(3);
     });
 });

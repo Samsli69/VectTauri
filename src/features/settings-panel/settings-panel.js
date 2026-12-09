@@ -1153,6 +1153,14 @@ function bindSettingsEvents(settings, callbacks) {
     // EventBase Event variety — how much a repeated event type cedes seats (event-variety-core.js). 0 = off.
     bindNumberSetting(settings, { id: 'VectFox_eventbase_event_variety', key: 'eventbase_event_variety', initial: settings.eventbase_event_variety ?? 0.15 });
 
+    // Reuse memory on swipe — a generation whose search reads what the last reply's read reuses it (eventbase-search-reuse.js).
+    $('#VectFox_eventbase_reuse_search_on_swipe')
+        .prop('checked', settings.eventbase_reuse_search_on_swipe !== false)
+        .on('change', function () {
+            settings.eventbase_reuse_search_on_swipe = $(this).prop('checked');
+            saveSettingsDebounced();
+        });
+
     // Keyword scoring method (bm25 = A1 fast re-rank; hybrid = A2 client-side hybrid fusion, ANN-bound ≤100)
     $('#VectFox_keyword_scoring_method')
         .val(settings.keyword_scoring_method || 'hybrid')

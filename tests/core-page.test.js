@@ -41,7 +41,7 @@ const WIRED_IDS = [
     'VectFox_summarize_model_choose', 'VectFox_summarize_model_list', 'VectFox_generation_rate_limit_calls', 'VectFox_generation_rate_limit_interval',
     'VectFox_should_send_temperature', 'VectFox_should_use_max_completion_tokens', 'VectFox_model_reasoning_effort',
     'VectFox_should_search_eventbase_on_reply', 'VectFox_query_depth',
-    'VectFox_min_chat_length', 'VectFox_deduplication_depth', 'VectFox_eventbase_dedup_window_gap', 'VectFox_eventbase_anchor_boost', 'VectFox_eventbase_event_variety',
+    'VectFox_min_chat_length', 'VectFox_deduplication_depth', 'VectFox_eventbase_dedup_window_gap', 'VectFox_eventbase_anchor_boost', 'VectFox_eventbase_event_variety', 'VectFox_eventbase_reuse_search_on_swipe',
     'VectFox_retrieval_timeout_ms', 'VectFox_eventbase_native_rerank_wrapper', 'VectFox_eventbase_native_rerank', 'VectFox_retrieval_popup_on_start',
     'VectFox_retrieval_popup_on_result', 'VectFox_injection_position', 'VectFox_injection_depth_row', 'VectFox_injection_depth',
     'VectFox_keyword_method_section', 'VectFox_keyword_scoring_method', 'VectFox_native_hybrid_info', 'VectFox_bm25_params', 'VectFox_bm25_k1',
@@ -74,7 +74,7 @@ describe('Core page markup', () => {
         const advanced = [...document.querySelectorAll('.is-advanced')].map(box => box.querySelector('input[id]').id);
         expect(advanced).toEqual([
             'VectFox_rate_limit_calls', 'VectFox_insert_batch_size', 'VectFox_vector_hedge_enabled', 'VectFox_generation_rate_limit_calls',
-            'VectFox_should_search_eventbase_on_reply', 'VectFox_query_depth', 'VectFox_min_chat_length', 'VectFox_eventbase_max_search_pieces', 'VectFox_deduplication_depth', 'VectFox_eventbase_dedup_window_gap', 'VectFox_eventbase_anchor_boost', 'VectFox_eventbase_event_variety',
+            'VectFox_should_search_eventbase_on_reply', 'VectFox_query_depth', 'VectFox_min_chat_length', 'VectFox_eventbase_max_search_pieces', 'VectFox_deduplication_depth', 'VectFox_eventbase_dedup_window_gap', 'VectFox_eventbase_anchor_boost', 'VectFox_eventbase_event_variety', 'VectFox_eventbase_reuse_search_on_swipe',
             'VectFox_retrieval_timeout_ms', 'VectFox_eventbase_native_rerank',
         ]);
     });
