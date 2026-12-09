@@ -1762,6 +1762,14 @@ function bindSettingsEvents(settings, callbacks) {
             saveSettingsDebounced();
         });
 
+    $('#VectFox_eventbase_version_labels')
+        .prop('checked', settings.eventbase_version_labels !== false)
+        .on('change', function() {
+            settings.eventbase_version_labels = $(this).prop('checked');
+            Object.assign(extension_settings.vecttauri, settings);
+            saveSettingsDebounced();
+        });
+
     // Re-rank weights: saved on leaving the box, then all four rescaled to add up to 1.
     ['rerank_w_cosine', 'rerank_w_importance', 'rerank_w_persist', 'rerank_w_recency'].forEach(k => {
         $(`#VectFox_eventbase_${k}`)
