@@ -8,15 +8,24 @@
  *
  * An event lies past the cut when its window ends at or after the chat's length.
  * That includes a window cut in two, whose kept messages are read again by the
- * caller. Each such event is weighed on its own messages: those it holds before
- * the cut have to be the ones the chat holds at their places, and those it holds
- * at or after the cut have to be gone from the chat. An event that fails either
- * stays. A message deleted from the middle moves the messages after it, so the
- * events before the cut no longer find theirs at their places; a summary keeps
- * the messages it moves in the chat, so the events past the cut still find
- * theirs. In both, the chat did not lose its end and nothing is removed. Events
- * stored before a summary moved the messages, and events stored at the new
- * places after it, are each weighed against their own places.
+ * caller. Nothing is removed unless the chat can be trusted to have lost only its
+ * end, which three checks decide:
+ *
+ * - The last window that ends before the cut still holds its messages at their
+ *   places. A message deleted from the middle, or a summary put in front of the
+ *   chat, moves them, so the positions are no longer the ones the events were
+ *   stored under.
+ * - Each event past the cut is weighed on its own messages: those it holds before
+ *   the cut have to be the ones the chat holds at their places, and those it holds
+ *   at or after the cut have to be gone from the chat. An event that fails either
+ *   stays, as an event stored before a summary moved its messages, which are still
+ *   in the chat, does.
+ * - No event past the cut has lost its messages at or after the cut while those
+ *   before it moved: that is a summary put in place of the chat's last messages,
+ *   and the chat moved at the cut instead of losing its end.
+ *
+ * When the first or the last check fails, nothing is removed, and the refusal
+ * says why. A summary's events are the chat's memory and never go.
  *
  * The caller reads and writes the collection.
  * ============================================================================
@@ -28,21 +37,21 @@ function hasWindow(event) {
 }
 
 /**
- * Whether an event holds messages deleted at the end of the chat: each of its messages before the cut is the one the
- * story holds at its place, and each at or after the cut is nowhere in the story.
+ * Whether an event's messages are the ones the story holds at the places of its window.
  *
- * @param {object} event - An event whose window ends at or after the story's length
+ * @param {object} event
  * @param {string[][]} storyHashes - Every hash of each message of the story, by position
- * @param {Set<string>} storyHashSet - Every hash of every message of the story
  * @returns {boolean}
  */
-function holdsDeletedEnd(event, storyHashes, storyHashSet) {
+function holdsItsMessages(event, storyHashes) {
+    return fillsItsWindow(event)
+        && event.source_message_hashes.every((hash, i) => (storyHashes[event.source_window_start + i] ?? []).includes(String(hash)));
+}
+
+/** Whether an event holds one hash for each message of its window. */
+function fillsItsWindow(event) {
     const hashes = event.source_message_hashes;
-    const { source_window_start: start, source_window_end: end } = event;
-    if (!Array.isArray(hashes) || hashes.length !== end - start + 1) return false;
-    return hashes.every((hash, i) => (start + i < storyHashes.length
-        ? (storyHashes[start + i] ?? []).includes(String(hash))
-        : !storyHashSet.has(String(hash))));
+    return Array.isArray(hashes) && hashes.length === event.source_window_end - event.source_window_start + 1;
 }
 
 /**
@@ -50,11 +59,32 @@ function holdsDeletedEnd(event, storyHashes, storyHashSet) {
  *
  * @param {object[]} storedEvents - The collection's events
  * @param {string[][]} storyHashes - Every hash (sourceMessageHashes) of each message of the story, by position
- * @returns {object[]} The events to remove
+ * @returns {{ removedEvents: object[], refusal: null|'nothing-kept'|'story-moved'|'moved-at-the-cut' }} refusal says
+ *   why nothing is removed, when the chat cannot be trusted to have lost only its end
  */
 export function findEventsOfDeletedMessages(storedEvents, storyHashes) {
+    const length = storyHashes.length;
+    const windowed = storedEvents.filter(hasWindow);
+    const pastCut = windowed.filter(event => event.source_window_end >= length);
+    const kept = windowed.filter(event => event.source_window_end < length);
+    const nothingRemoved = refusal => ({ removedEvents: [], refusal });
+
+    if (pastCut.length === 0) return nothingRemoved(null);
+    if (kept.length === 0) return nothingRemoved('nothing-kept');
+    const lastKeptEnd = Math.max(...kept.map(event => event.source_window_end));
+    const lastKept = kept.filter(event => event.source_window_end === lastKeptEnd);
+    if (!lastKept.some(event => holdsItsMessages(event, storyHashes))) return nothingRemoved('story-moved');
+
     const storyHashSet = new Set(storyHashes.flat().map(String));
-    return storedEvents
-        .filter(event => hasWindow(event) && event.source_window_end >= storyHashes.length)
-        .filter(event => holdsDeletedEnd(event, storyHashes, storyHashSet));
+    const removedEvents = [];
+    for (const event of pastCut.filter(fillsItsWindow)) {
+        const start = event.source_window_start;
+        const hashes = event.source_message_hashes.map(String);
+        const isEndGone = hashes.every((hash, i) => start + i < length || !storyHashSet.has(hash));
+        if (!isEndGone) continue;
+        const isStartInPlace = hashes.every((hash, i) => start + i >= length || (storyHashes[start + i] ?? []).includes(hash));
+        if (!isStartInPlace) return nothingRemoved('moved-at-the-cut');
+        removedEvents.push(event);
+    }
+    return { removedEvents, refusal: null };
 }

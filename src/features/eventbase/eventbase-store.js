@@ -651,6 +651,11 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
 // Messages deleted at the end of a chat: their events go, with everything that points at them
 // ---------------------------------------------------------------------------
 
+// What each collection's last refused check of the chat's end was made under: registry key → `${tip}:${chat length}`.
+// A refusal changes nothing, so the tip stays past the chat's end; the same check is not made again until the tip or the
+// chat's length moves, so a chat that stays as it is reads its collection once.
+const _deletedMessagesRefused = new Map();
+
 /**
  * Auto-sync, when the chat got shorter than the tip: removes the events of the messages deleted at the end of the chat
  * (eventbase-deleted-messages-core.js decides which those are), so a later turn does not recall moments the chat no
@@ -659,8 +664,9 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
  * removed, so the kept messages of a window cut in two are read again with the messages that come after, however wide
  * that window was.
  *
- * Once the collection was read, the tip comes back to the chat's length, or to that first message when it is earlier,
+ * Once a check is made, the tip comes back to the chat's length, or to that first message when it is earlier,
  * whether or not anything was removed: the check runs again only when the chat gets shorter than the tip once more.
+ * A refused check, as after a summary or a message deleted from the middle, changes nothing, the tip included.
  *
  * Never throws. When the collection cannot be read or the events cannot be removed, nothing changes and the run goes
  * on; the next auto-sync run checks again.
@@ -674,6 +680,8 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
     try {
         const tip = getVectorizationTip(registryKey);
         if (typeof tip !== 'number' || tip <= messages.length) return 0;
+        const checkKey = `${tip}:${messages.length}`;
+        if (_deletedMessagesRefused.get(registryKey) === checkKey) return 0;
 
         const { collectionId } = parseRegistryKey(registryKey);
         let storedEvents;
@@ -684,7 +692,12 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
             return 0;
         }
         const storyHashes = messages.map(sourceMessageHashes);
-        const removedEvents = findEventsOfDeletedMessages(storedEvents, storyHashes);
+        const { removedEvents, refusal } = findEventsOfDeletedMessages(storedEvents, storyHashes);
+        if (refusal) {
+            log.verbose(`[EventBase] Removed no event of ${collectionId} for the chat's shorter end (${refusal})`);
+            _deletedMessagesRefused.set(registryKey, checkKey);
+            return 0;
+        }
 
         if (removedEvents.length > 0) {
             try {

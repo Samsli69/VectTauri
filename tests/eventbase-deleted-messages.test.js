@@ -252,8 +252,8 @@ describe('auto-sync on a chat whose end was deleted', () => {
     it('lists the collection once for a summary put in front of the chat', async () => {
         const chatUUID = await chatReadTo11();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
-        // The tip comes back to the chat's length, so the check waits for the next time the chat gets shorter than it.
-        expect(getVectorizationTip(key(chatUUID))).toBe(7);
+        // A refused check changes nothing: the tip stays past the chat's end.
+        expect(getVectorizationTip(key(chatUUID))).toBe(12);
         state.listChunks.mockClear();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         expect(state.listChunks).not.toHaveBeenCalled();
@@ -309,7 +309,14 @@ describe('auto-sync after a summary that dropped the messages it stands for', ()
         expect(storedTexts()).toContain(eventTextOf(30, 35));
     });
 
-    it('removes nothing when a summary takes the place of the last window read', async () => {
+    it('removes nothing when a summary of most of the chat is put in front of it', async () => {
+        const chatUUID = await chatReadTo11();
+        await autoSync([summaryOf(0, 9), ...story(10, 11)], chatUUID);
+        expect(deleteVectorItems).not.toHaveBeenCalled();
+        expect(state.points).toHaveLength(6);
+    });
+
+    it('removes nothing when a summary takes the place of the chat\'s last messages', async () => {
         const chatUUID = await chatReadTo11();
         await autoSync([...story(0, 9), summaryOf(10, 13)], chatUUID);
         expect(deleteVectorItems).not.toHaveBeenCalled();
