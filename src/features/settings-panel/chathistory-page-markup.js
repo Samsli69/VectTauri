@@ -85,6 +85,7 @@ function retrievalCard() {
                 hint({ text: 'DenseText writes compact lines, JSONArray every field, Summary only the least.' }),
             ])}
             ${switchRow({ id: 'VectFox_eventbase_version_labels', title: 'Mark outdated events', description: 'Notes on an event when a later one about the same people or item exists.', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_presence_hints', title: 'Presence hints', description: 'Notes which characters in the scene now an event does not name.', isSpan: true, isAdvanced: true })}
             ${field([
                 fieldLabel({ text: 'Core facts to inject', forId: 'VectFox_eventbase_core_facts_max' }),
                 sliderNumber({ id: 'VectFox_eventbase_core_facts_max', min: 0, max: 30, step: 1, title: 'Pinned events' }),

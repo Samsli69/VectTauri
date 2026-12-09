@@ -31,7 +31,10 @@ import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
 import { changedSinceLabels } from './eventbase-subject-keys-core.js';
-import { newestPositionOf } from './eventbase-subject-index.js';
+import { knownCharacterNames, newestPositionOf } from './eventbase-subject-index.js';
+import { notPresentLabels } from './eventbase-presence-core.js';
+import { readEntityMerges } from './story-arc-entities.js';
+import { accountPersonaNames } from '../../sillytavern/personas.js';
 import { keepSearch, reusableSearch, reuseEpoch, searchReuseKey } from '../../shared/eventbase-search-reuse.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
@@ -1269,6 +1272,9 @@ function searchedCollectionsOf(settings, { chatUUID = null, inUse = null } = {})
     };
 }
 
+/** How many of the scene's last messages the presence hints read for who is present now. */
+const PRESENCE_MESSAGE_COUNT = 4;
+
 /**
  * A preview's answer: what it found laid over nothing found, with how many collections it searched.
  * @param {{lockedLiveCollections: object[], archiveCollections: object[]}} searched - From searchedCollectionsOf
@@ -1458,9 +1464,22 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         key => (ownCollection ? newestPositionOf(ownCollection.collectionId, key) : null),
         ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [],
     );
+    // Marks the characters present in the scene now, named in its last messages, that an event does not name, so may
+    // not know of (eventbase-presence-core.js): with a narrator card, nothing else tells the model who was there.
+    const notPresent = settings.eventbase_presence_hints === false || !ownCollection ? undefined : notPresentLabels({
+        blockEvents: events,
+        knownNames: knownCharacterNames(ownCollection.collectionId),
+        recentTexts: [
+            ...(chat || []).filter(message => !message.is_system).slice(-PRESENCE_MESSAGE_COUNT)
+                .map(message => cleanText(substituteParams(String(message.mes ?? '')))),
+            ...(testMessage ? [testMessage] : []),
+        ],
+        personaNames: accountPersonaNames(),
+        merges: readEntityMerges([ownCollection.registryKey]),
+    });
     const injectionResult = storyArcShape
-        ? formatStoryArcForInjection(events, storyArcShape, storyArcEntityNames, { changedSince })
-        : formatEventsForInjectionDetailed(events, settings, { changedSince });
+        ? formatStoryArcForInjection(events, storyArcShape, storyArcEntityNames, { changedSince, notPresent })
+        : formatEventsForInjectionDetailed(events, settings, { changedSince, notPresent });
     let injectionText = injectionResult.text;
     const injectedCount = injectionResult.includedCount;
     if (!injectionText) {
