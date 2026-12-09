@@ -34,8 +34,26 @@
     box-shadow: var(--vfx-dialog-shadow);
 }
 
+/* The card never grows past the window, so its header and close stay on screen however many errors a run meets: the
+ * errors list scrolls inside it instead. */
+.vfx-ui .vfx-progress-card {
+    box-sizing: border-box;
+    max-height: calc(100vh - 40px);
+}
+
 .vfx-ui.vfx-progress.is-touch .vfx-progress-card {
     max-width: 420px;
+    max-height: 100%;
+}
+
+.vfx-ui .vfx-progress-card > * {
+    flex: none;
+}
+
+.vfx-ui .vfx-progress-card > [data-progress-part="errors"] {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
 }
 
 .vfx-ui .vfx-progress-header {
