@@ -105,6 +105,7 @@ vi.mock('../../../../textgen-settings.js', () => ({}));
 vi.mock('../../../../utils.js', () => ({}));
 
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
+const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
 const { getVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
 const { getPinnedHashes, setEventsPinned } = await import('../src/features/collections/eventbase-pins.js');
@@ -182,6 +183,24 @@ describe('auto-sync on a chat whose end was deleted', () => {
         const call = extractEvents.mock.calls.find(([{ windowStart }]) => windowStart === 6);
         expect(call[0].messages.map(message => message.mes)).toEqual(['message 6', 'route B 7']);
         expect(state.points.some(point => point.text.includes('message 8'))).toBe(false);
+    });
+
+    it('reads again the kept message of a split window that stored no event', async () => {
+        const chatUUID = await chatReadTo11();
+        // The window at 6 was read and stored nothing: only the record holds it.
+        state.points = state.points.filter(point => point.metadata.source_window_start !== 6);
+        const originalExtract = extractEvents.getMockImplementation();
+        extractEvents.mockImplementation(async ({ messages, windowStart, windowEnd }) => (windowStart === 6 ? [] : [{
+            event_id: `eb_${++state.clock}_${windowStart}_0_t`, importance: 5, summary: messages.map(message => message.mes).join(' | '),
+            source_window_start: windowStart, source_window_end: windowEnd, source_message_hashes: messages.map(hashSourceMessage),
+            window_event_order: 0, created_at: state.clock,
+        }]));
+        await autoSync(story(0, 6), chatUUID);
+        vi.clearAllMocks();
+        await autoSync([...story(0, 6), ...routeB(7, 11)], chatUUID);
+        const call = extractEvents.mock.calls.find(([{ windowStart }]) => windowStart === 6);
+        extractEvents.mockImplementation(originalExtract);
+        expect(call[0].messages.map(message => message.mes)).toEqual(['message 6', 'route B 7']);
     });
 
     it('removes nothing on a regenerate', async () => {

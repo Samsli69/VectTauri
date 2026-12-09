@@ -686,55 +686,59 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
             log.warn(`[EventBase] Could not read ${collectionId} for the events of messages deleted at the end of the chat, so they stay:`, err);
             return 0;
         }
-        const { removedEvents, keptTip, refusal, deletedMessageHashes } = findEventsOfDeletedMessages(storedEvents, messages.map(sourceMessageHashes));
+        const storyHashes = messages.map(sourceMessageHashes);
+        const { removedEvents, keptTip, refusal } = findEventsOfDeletedMessages(storedEvents, storyHashes);
         if (refusal) {
             log.verbose(`[EventBase] Removed no event of ${collectionId} for the chat's shorter end (${refusal})`);
             _deletedMessagesChecked.set(registryKey, checkKey);
             return 0;
         }
-        if (removedEvents.length === 0) {
-            _deletedMessagesChecked.set(registryKey, checkKey);
-            return 0;
-        }
 
-        try {
-            await deleteVectorItems(collectionId, removedEvents.map(event => event._hash), settings);
-        } catch (err) {
-            log.warn(`[EventBase] Could not remove ${removedEvents.length} event(s) of messages deleted at the end of the chat from ${collectionId}, so they stay:`, err);
-            return 0;
-        }
-        const removedIds = removedEvents.map(event => event.event_id);
-        announceEventsRemoved(collectionId, removedIds);
-        invalidateCoreFactsCache(collectionId);
-        invalidateStoryEventsCache(collectionId);
-        movePinsOffReplacedEvents(`${getRegistryBackend(settings?.vector_backend)}:${collectionId}`, removedEvents, new Map());
-
-        const removedIdSet = new Set(removedIds);
-        const keptEvents = storedEvents.filter(event => !removedIdSet.has(event.event_id));
-        let isLinkDropped = false;
-        for (const { event, links } of linksMovedToReplacements(keptEvents, new Map(removedIds.map(id => [id, null])))) {
+        if (removedEvents.length > 0) {
             try {
-                await writeStoredFields(collectionId, event._hash, { story_links: links }, settings);
-                isLinkDropped = true;
+                await deleteVectorItems(collectionId, removedEvents.map(event => event._hash), settings);
             } catch (err) {
-                log.warn(`[EventBase] Could not drop the links of the event at message ${event.source_window_start} to events of deleted messages:`, err);
+                log.warn(`[EventBase] Could not remove ${removedEvents.length} event(s) of messages deleted at the end of the chat from ${collectionId}, so they stay:`, err);
+                return 0;
             }
-        }
-        if (isLinkDropped) invalidateStoryEventsCache(collectionId);
+            const removedIds = removedEvents.map(event => event.event_id);
+            announceEventsRemoved(collectionId, removedIds);
+            invalidateCoreFactsCache(collectionId);
+            invalidateStoryEventsCache(collectionId);
+            movePinsOffReplacedEvents(`${getRegistryBackend(settings?.vector_backend)}:${collectionId}`, removedEvents, new Map());
 
-        // The windows those messages were read in are no longer the chat's: off the record, and off the unfinished one.
-        const isOfDeletedMessage = fingerprint => fingerprint.split(',').some(hash => deletedMessageHashes.has(hash));
+            const removedIdSet = new Set(removedIds);
+            const keptEvents = storedEvents.filter(event => !removedIdSet.has(event.event_id));
+            let isLinkDropped = false;
+            for (const { event, links } of linksMovedToReplacements(keptEvents, new Map(removedIds.map(id => [id, null])))) {
+                try {
+                    await writeStoredFields(collectionId, event._hash, { story_links: links }, settings);
+                    isLinkDropped = true;
+                } catch (err) {
+                    log.warn(`[EventBase] Could not drop the links of the event at message ${event.source_window_start} to events of deleted messages:`, err);
+                }
+            }
+            if (isLinkDropped) invalidateStoryEventsCache(collectionId);
+        }
+
+        // The windows read past the chat's end are no longer the chat's, whether or not they stored an event: off the
+        // record and the unfinished one, so the kept messages of a window cut in two are read again.
+        const storyHashSet = new Set(storyHashes.flat().map(String));
+        const isPastTheEnd = fingerprint => fingerprint.split(',').some(hash => !storyHashSet.has(hash));
         const windows = readEventBaseProgress(registryKey).extractedWindows;
         if (Array.isArray(windows)) {
-            const keptWindows = windows.filter(fingerprint => !isOfDeletedMessage(fingerprint));
+            const keptWindows = windows.filter(fingerprint => !isPastTheEnd(fingerprint));
             if (keptWindows.length !== windows.length) writeEventBaseProgress(registryKey, { extractedWindows: keptWindows.length > 0 ? keptWindows : undefined });
         }
-        _keepUnfinishedWindows(registryKey, fingerprint => !isOfDeletedMessage(fingerprint));
-        forgetEventWindows(registryKey);
-        await loadEventWindows(registryKey, settings);
+        _keepUnfinishedWindows(registryKey, fingerprint => !isPastTheEnd(fingerprint));
+        if (removedEvents.length > 0) {
+            forgetEventWindows(registryKey);
+            await loadEventWindows(registryKey, settings);
+        }
         clearVectorizationTip(registryKey);
         if (typeof keptTip === 'number') setVectorizationTip(registryKey, keptTip);
 
+        if (removedEvents.length === 0) return 0;
         log.lifecycle(`[EventBase] Removed ${removedEvents.length} event(s) of messages deleted at the end of the chat, in ${new Set(removedEvents.map(windowSpanOf)).size} window(s)`);
         return removedEvents.length;
     } catch (err) {
