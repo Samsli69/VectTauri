@@ -2,8 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { findEventsOfDeletedMessages } from '../src/features/eventbase/eventbase-deleted-messages-core.js';
 import { windowSpanOf } from '../src/features/eventbase/eventbase-window-replacement-core.js';
 
-function ev(start, end, hashes) {
-    return { event_id: `e${start}-${end}`, source_window_start: start, source_window_end: end, source_message_hashes: hashes };
+/** An event of the window `start` to `end`, whose extraction call started at `readStartedAt` (by default, its start). */
+function ev(start, end, hashes, readStartedAt = start) {
+    return {
+        event_id: `e${start}-${end}`, source_window_start: start, source_window_end: end, source_message_hashes: hashes,
+        read_started_at: readStartedAt,
+    };
 }
 
 function hashesOf(start, end) {
@@ -74,7 +78,7 @@ describe('findEventsOfDeletedMessages', () => {
         // Read to message 11, then messages 0 to 4 became one summary and play went on: messages 12 to 17 were read
         // at 8 to 13. Deleting back to message 13 leaves messages 10 and 11, read at 10 and 11, at 6 and 7.
         const before = windowsOfTwo(0, 11);
-        const after = [ev(8, 9, ['h12', 'h13']), ev(10, 11, ['h14', 'h15']), ev(12, 13, ['h16', 'h17'])];
+        const after = [ev(8, 9, ['h12', 'h13'], 108), ev(10, 11, ['h14', 'h15'], 110), ev(12, 13, ['h16', 'h17'], 112)];
         const chat = [['S'], ...story(14).slice(5)];
         const result = findEventsOfDeletedMessages([...before, ...after], chat);
         expect(result.refusal).toBeNull();
@@ -85,9 +89,41 @@ describe('findEventsOfDeletedMessages', () => {
         // Read at windows of 6 to message 35, then messages 0 to 9 became one summary; messages 35 to 38 were read
         // at 26 to 29, and the chat now ends at message 40.
         const before = [0, 6, 12, 18, 24, 30].map(start => ev(start, start + 5, hashesOf(start, start + 5)));
-        const after = [ev(26, 27, ['h35', 'h36']), ev(28, 29, ['h37', 'h38'])];
+        const after = [ev(26, 27, ['h35', 'h36'], 126), ev(28, 29, ['h37', 'h38'], 128)];
         const chat = [['S'], ...story(41).slice(10)];
         expect(findEventsOfDeletedMessages([...before, ...after], chat).removedEvents).toEqual([]);
+    });
+
+    it('keeps the events of summarized messages that lie wholly past the cut, read before the window it follows', () => {
+        // Read to message 19, then messages 0 to 14 became one summary; messages 20 to 25 were read at 6 to 11, and the
+        // last turn, messages 24 and 25, is deleted. The events of messages 10 to 13 were read before the summary.
+        const before = windowsOfTwo(0, 19);
+        const after = [ev(6, 7, ['h20', 'h21'], 106), ev(8, 9, ['h22', 'h23'], 108), ev(10, 11, ['h24', 'h25'], 110)];
+        const chat = [['S'], ...story(24).slice(15)];
+        const result = findEventsOfDeletedMessages([...before, ...after], chat);
+        expect(result.refusal).toBeNull();
+        expect(result.removedEvents.map(event => event.source_message_hashes)).toEqual([['h24', 'h25']]);
+    });
+
+    it('keeps an event past the cut whose read started before the window it follows', () => {
+        const events = [ev(0, 1, hashesOf(0, 1), 50), ev(2, 3, hashesOf(2, 3), 10)];
+        expect(findEventsOfDeletedMessages(events, story(2))).toEqual({ removedEvents: [], refusal: null });
+    });
+
+    it('removes an event past the cut whose read started with the window it follows, in the same batch', () => {
+        const events = [ev(0, 1, hashesOf(0, 1), 50), ev(2, 3, hashesOf(2, 3), 50)];
+        expect(spansOf(findEventsOfDeletedMessages(events, story(2)))).toEqual(['2-3']);
+    });
+
+    it('keeps an event past the cut that records no start of its read', () => {
+        const { read_started_at: _none, ...unstamped } = ev(2, 3, hashesOf(2, 3));
+        expect(findEventsOfDeletedMessages([ev(0, 1, hashesOf(0, 1)), unstamped], story(2)).removedEvents).toEqual([]);
+    });
+
+    it('takes the time of an older kept event from when its extraction ran', () => {
+        const { read_started_at: _none, ...older } = { ...ev(0, 1, hashesOf(0, 1)), created_at: 40 };
+        expect(spansOf(findEventsOfDeletedMessages([older, ev(2, 3, hashesOf(2, 3), 30), ev(4, 5, hashesOf(4, 5), 45)], story(3))))
+            .toEqual(['4-5']);
     });
 
     it('accepts a message held under its whole-text hash', () => {

@@ -625,7 +625,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 // LLM extraction
                 let rawEvents;
                 const extractStart = performance.now();
-                // A window read again with no event found replaces only the events written before this.
+                // When this window's read starts, before its call waits its turn. A window read again with no event
+                // found replaces only the events written before this; the events it stores carry it (read_started_at).
                 const readStartedAt = Date.now();
                 try {
                     // The call waits its turn on the EventBase model's connection,
@@ -684,8 +685,9 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     return { skipped: false, events: [], failed: true, failureDetail: err.message };
                 }
 
-                // Attach chat_uuid to each event
-                const annotated = rawEvents.map(e => ({ ...e, chat_uuid: uuid }));
+                // Attach chat_uuid to each event, and when the call that read its window started: the windows of a
+                // batch start in the order of their messages, whatever order their replies come back in.
+                const annotated = rawEvents.map(e => ({ ...e, chat_uuid: uuid, read_started_at: readStartedAt }));
 
                 // Filter by minimum importance
                 const toStore = annotated.filter(e => e.importance >= minImportanceStore);

@@ -163,6 +163,10 @@ beforeEach(() => {
     state.chat = [];
     state.listChunks = vi.fn(async () => ({ items: state.points.map(point => ({ hash: point.hash, text: point.text, metadata: point.metadata })) }));
     vi.clearAllMocks();
+    // Each read of the clock is a later time, so the start of each extraction call (read_started_at) follows the order
+    // the calls were made in, as a slower clock in production does across runs and across the windows of one batch.
+    let now = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => ++now);
 });
 
 
@@ -321,6 +325,52 @@ describe('auto-sync after a summary that dropped the messages it stands for', ()
         await autoSync([...story(0, 9), summaryOf(10, 13)], chatUUID);
         expect(deleteVectorItems).not.toHaveBeenCalled();
         expect(state.points).toHaveLength(6);
+    });
+});
+
+describe('the time each window\'s read started', () => {
+    it('removes a route whose windows replied before the window it follows, in the same run', async () => {
+        const chatUUID = newChatUUID();
+        // One run reads every window; the replies come back last window first, so each event's created_at is earlier
+        // than the one of the window before it.
+        const originalExtract = extractEvents.getMockImplementation();
+        extractEvents.mockImplementation(async ({ messages, windowStart, windowEnd }) => [{
+            event_id: `eb_${9000 - windowStart}_${windowStart}_0_t`, importance: 5, summary: messages.map(message => message.mes).join(' | '),
+            source_window_start: windowStart, source_window_end: windowEnd, source_message_hashes: messages.map(hashSourceMessage),
+            window_event_order: 0, created_at: 9000 - windowStart,
+        }]);
+        await vectorize(story(0, 11), chatUUID);
+        extractEvents.mockImplementation(originalExtract);
+        await stampAutoSyncMarker(key(chatUUID), SETTINGS);
+        expect(state.points.every(point => typeof point.metadata.read_started_at === 'number')).toBe(true);
+        await autoSync(story(0, 5), chatUUID);
+        expect(storedTexts().sort()).toEqual([eventTextOf(0, 1), eventTextOf(2, 3), eventTextOf(4, 5)].sort());
+    });
+
+    it('keeps the events of summarized messages past the cut when the last turn after a Flatten is deleted', async () => {
+        const chatUUID = newChatUUID();
+        await vectorize(story(0, 19), chatUUID);
+        await stampAutoSyncMarker(key(chatUUID), SETTINGS);
+        // A Flatten puts one summary where messages 0 to 14 were; play goes on to message 27.
+        const summary = summaryOf(0, 14);
+        for (let last = 19; last <= 27; last++) await autoSync([summary, ...story(15, last)], chatUUID);
+        await autoSync([summary, ...story(15, 23)], chatUUID);
+        expect(storedTexts()).toContain(eventTextOf(10, 11));
+        expect(storedTexts()).toContain(eventTextOf(12, 13));
+        for (let deleted = 24; deleted <= 27; deleted++) {
+            expect(storedTexts().some(text => text.includes(`message ${deleted}`))).toBe(false);
+        }
+    });
+
+    it('keeps them when the one turn deleted is the first read after the Flatten', async () => {
+        const chatUUID = newChatUUID();
+        await vectorize(story(0, 19), chatUUID);
+        await stampAutoSyncMarker(key(chatUUID), SETTINGS);
+        const summary = summaryOf(0, 14);
+        for (let last = 19; last <= 25; last++) await autoSync([summary, ...story(15, last)], chatUUID);
+        await autoSync([summary, ...story(15, 23)], chatUUID);
+        expect(storedTexts()).toContain(eventTextOf(10, 11));
+        expect(storedTexts()).toContain(eventTextOf(12, 13));
     });
 });
 

@@ -25,12 +25,24 @@
  *   and the chat moved at the cut instead of losing its end.
  *
  * When the first or the last check fails, nothing is removed, and the refusal
- * says why. A summary's events are the chat's memory and never go.
+ * says why.
+ *
+ * An event that passes them all goes only when its read started no earlier than
+ * the read of the last kept window's events that hold their places
+ * (read_started_at, or for an event stored before reads recorded it, the time its
+ * extraction ran). A route is read after the window it follows: the windows of one
+ * run start in the order of their messages, and runs come one after the other. The
+ * events of messages a summary replaced were read before the summary, so before
+ * any window read at the places it gave the chat, and they stay even when they lie
+ * wholly past the cut. An event that records no start of its read stays too. A
+ * summary's events are the chat's memory and never go.
  *
  * The caller reads and writes the collection.
  * ============================================================================
  */
 
+
+import { extractionTimeOf } from './eventbase-window-replacement-core.js';
 
 function hasWindow(event) {
     return typeof event?.source_window_start === 'number' && typeof event?.source_window_end === 'number';
@@ -72,8 +84,10 @@ export function findEventsOfDeletedMessages(storedEvents, storyHashes) {
     if (pastCut.length === 0) return nothingRemoved(null);
     if (kept.length === 0) return nothingRemoved('nothing-kept');
     const lastKeptEnd = kept.reduce((max, event) => Math.max(max, event.source_window_end), -Infinity);
-    const lastKept = kept.filter(event => event.source_window_end === lastKeptEnd);
-    if (!lastKept.some(event => holdsItsMessages(event, storyHashes))) return nothingRemoved('story-moved');
+    const lastKeptInPlace = kept.filter(event => event.source_window_end === lastKeptEnd && holdsItsMessages(event, storyHashes));
+    if (lastKeptInPlace.length === 0) return nothingRemoved('story-moved');
+    // When the last kept window's read started: an event read after it started no earlier.
+    const lastKeptReadAt = lastKeptInPlace.reduce((newest, event) => Math.max(newest, event.read_started_at ?? extractionTimeOf(event) ?? -Infinity), -Infinity);
 
     const storyHashSet = new Set(storyHashes.flat().map(String));
     const removedEvents = [];
@@ -84,7 +98,7 @@ export function findEventsOfDeletedMessages(storedEvents, storyHashes) {
         if (!isEndGone) continue;
         const isStartInPlace = hashes.every((hash, i) => start + i >= length || (storyHashes[start + i] ?? []).includes(hash));
         if (!isStartInPlace) return nothingRemoved('moved-at-the-cut');
-        removedEvents.push(event);
+        if (typeof event.read_started_at === 'number' && event.read_started_at >= lastKeptReadAt) removedEvents.push(event);
     }
     return { removedEvents, refusal: null };
 }
