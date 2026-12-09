@@ -21,6 +21,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
         info: vi.fn(),
         debug: vi.fn(),
         trace: vi.fn(),
+        verbose: vi.fn(),
         lifecycle: vi.fn(),
     },
 }));

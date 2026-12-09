@@ -252,7 +252,7 @@ function evictLRUBackendIfNeeded() {
             }
         }
         if (oldestBackend) {
-            log.lifecycle(`VectFox: Evicting LRU backend from cache: ${oldestBackend}`);
+            log.verbose(`VectFox: Evicting LRU backend from cache: ${oldestBackend}`);
             delete backendInstances[oldestBackend];
             delete backendHealthStatus[oldestBackend];
             delete backendAccessTimestamps[oldestBackend];
@@ -276,7 +276,7 @@ export async function initializeBackend(backendName, settings, throwOnFail = tru
     if (backendInstances[normalizedName] && backendHealthStatus[normalizedName]) {
         // If health cache is stale, re-verify health before returning
         if (isHealthCacheStale(normalizedName)) {
-            log.lifecycle(`VectFox: Health cache stale for ${normalizedName}, re-verifying...`);
+            log.verbose(`VectFox: Health cache stale for ${normalizedName}, re-verifying...`);
             try {
                 const healthy = await backendInstances[normalizedName].healthCheck();
                 recordHealthCheck(normalizedName, healthy); // VEC-18: Record health check
@@ -318,7 +318,7 @@ export async function initializeBackend(backendName, settings, throwOnFail = tru
         return null;
     }
 
-    log.lifecycle(`VectFox: Initializing ${normalizedName} backend${backendName !== normalizedName ? ` (from alias: ${backendName})` : ''}...`);
+    log.verbose(`VectFox: Initializing ${normalizedName} backend${backendName !== normalizedName ? ` (from alias: ${backendName})` : ''}...`);
 
     try {
         // Create and initialize new backend

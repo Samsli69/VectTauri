@@ -84,7 +84,7 @@ Then it gathers the entries you turned on that are ready, with their keys and ve
 
 ### Fast and Cheap [Jev]
 
-Jev is a small model that only answers yes or no questions, with how sure it is. It answers in under a second, for a fraction of what a normal model costs. It runs on a profile of its own, in the model card's **Jev** group: a Custom one with the model `jev-latest`, on OpenRouter's URL or on Typesafe's own. [Jev, for LoreBase](../getting-started/first-setup.md#jev-for-lorebase) has both.
+Jev is a small model that only answers yes or no questions, with how sure it is. It answers in under a second, for a fraction of what a normal model costs. It runs on a profile of its own, in the model card's **Jev** group: a Custom one with the model `jev-latest`, on OpenRouter's URL or on Typesafe's own. Google's Gemini Decision, `models/gemini-decision-1` on Google's API, answers the same questions, but it isn't for adult chats. Google's input filter refuses explicit scenes, so those replies get none of your LoreBase entries. In my test on an adult chat, it refused 3 of 14 scenes, which Jev all answered. On the scenes it did answer, it found less of the lore they needed than Jev did. [Jev, for LoreBase](../getting-started/first-setup.md#jev-for-lorebase) has all three.
 
 1. **The search, only above 100 entries.** When the books locked here have more than 100 ready entries in all, a search narrows them down to 100 first. It searches with your last message and the one before it, usually the AI's last reply, both in 1 request to your embedding model. An entry scores by its best part, and the 100 best stay. With 100 entries or fewer, there's no search, and Jev gets all of them.
 2. **Jev's questions.** Jev reads the scene, and one question per entry, made from its title and its keys:
@@ -126,7 +126,7 @@ High Accuracy never searches, so it never uses the vectors. Every entry still ne
 
 ### When a call fails
 
-The reply goes on without that lore, and a toast tells you which step failed or was too slow, and what to check. A failed search, Jev call or pick leaves out every entry you turned on, for that reply. Jev and the LoreBase model get 30 seconds to answer, and the whole pick gets your **Retrieval timeout**, on the Core page in the **Advanced** view, plus 30 seconds, so a stuck search or call never holds your reply longer than that. Regenerating the message tries again.
+The reply goes on without that lore, and a toast tells you which step failed or was too slow, and what to check. A failed search, Jev call or pick leaves out every entry you turned on, for that reply. Jev and the LoreBase model get 30 seconds to answer, and the whole pick gets your **Retrieval timeout**, on the Core page in the **Advanced** view, plus 30 seconds, so a stuck search or call never holds your reply longer than that. Regenerating the message tries again. The one exception is Google's input filter on Gemini Decision: it refuses the same messages again, so its toast tells you to switch to Jev instead.
 
 ### Which one to choose
 
@@ -370,6 +370,10 @@ An entry you turn on takes part only once it has its keys and its vectors. Until
 So when you close Choose entries with new entries on, VectTauri asks to write them, and a progress panel counts them. Say **Not now**, and LoreBase goes on with the ready ones. It only turns off when no entry is ready at all.
 
 The Generate buttons on the **LoreBase books** card write whatever is missing later. **Generate all** writes both. **Generate keys** writes just the missing keys, and **Generate vectors** just the missing vectors. Generate vectors never calls the LoreBase model, so it costs almost nothing. It's the one to press after you switch your embedding model.
+
+If your new embedding model makes vectors of another size, like 4,096 dimensions where the old one made 1,024, the new vectors can't sit beside the old ones. So when Generate vectors meets them, VectTauri asks to delete every LoreBase vector of your account, and tells you how many parts of how many lorebooks that is. Press **Delete and write again**, and it writes them all again with your new model. Your keys and selections stay, so that's no LoreBase model call either. With **One shared collection** on, your LoreBase vectors share a collection with your chat memory, so VectTauri can't delete them for you. Switch back to the model you used instead.
+
+Don't delete `vecttauri_lorebase_keys` in Qdrant yourself. It holds your keys, not vectors, so a new embedding model never needs it gone, and deleting it loses every key LoreBase wrote. Export them first if you want a copy.
 
 Each book's row on the card tells you where its selection in use here stands, like `313 selected, 313 with keys, 300 with vectors`. Its pill says what that means: **Ready**, or what the rest still need, like `13 need vectors`. While a run writes the book, the pill counts along, like `Vectorizing, 120 of 313`. If some entries failed, it says how many, and the line under the numbers gives the first reason. After you switch your embedding model, it says **Vectors from another embedding model**.
 

@@ -19,17 +19,17 @@
  */
 
 import { fetchPortableChunks } from '../collections/index.js';
+import { CallQueue } from '../../shared/call-queue.js';
 import { exportFileHeader } from '../../shared/export-file-header.js';
 import { resolveStoryArcMaxTokens } from '../../shared/retrieval-budget.js';
 import { searchEventCollection } from './eventbase-search.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
-import { LLM_CALL_FEATURES, readOpenRouterModelPrice } from '../llm-provider/index.js';
+import { LLM_CALL_FEATURES, modelCallQueueOf, readOpenRouterModelPrice } from '../llm-provider/index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { log } from '../../sillytavern/log.js';
 import { callLlmForJson, resolveStoryLinkLlmConfig } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText } from './eventbase-chat-collections.js';
 import { writeStoredFields } from './eventbase-write-turns.js';
-import { generationRateLimiter, generationRateLimitSettings } from './generation-rate-limiter.js';
 import { isStoryArcActive } from './story-arc-core.js';
 import {
     LINK_BATCH_SIZE,
@@ -69,43 +69,35 @@ const LINK_WRITES_AT_ONCE = LINK_PARALLEL_CALLS_MAX;
 /** Hits a new event's candidates come from. Older events far outnumber newer ones, so few hits are lost as later events. */
 const NEW_EVENT_POOL_SIZE = 40;
 
-/** One LLM decision, without storing it. Events with nothing earlier need no call. */
+/** One LLM decision, without storing it, in its turn on the link model's connection. Events with nothing earlier need no call. */
 async function _decideLinks(event, candidates, llmConnection, settings) {
     if (!candidates.length) return { links: [], droppedCount: 0 };
-    const reply = await generationRateLimiter.execute(
-        () => callLlmForJson({
-            systemPrompt: STORY_LINK_PROMPT,
-            userMessage: buildStoryLinkMessage(event, candidates),
-            llmConnection,
-            timeoutMs: LINK_TIMEOUT_MS,
-            maxTokens: resolveStoryArcMaxTokens(settings),
-            contextLabel: 'StoryArc links',
-            feature: LLM_CALL_FEATURES.storyArc,
-        }),
-        generationRateLimitSettings(settings),
-        'story-links',
-    );
+    const reply = await modelCallQueueOf(llmConnection).run(() => callLlmForJson({
+        systemPrompt: STORY_LINK_PROMPT,
+        userMessage: buildStoryLinkMessage(event, candidates),
+        llmConnection,
+        timeoutMs: LINK_TIMEOUT_MS,
+        maxTokens: resolveStoryArcMaxTokens(settings),
+        contextLabel: 'StoryArc links',
+        feature: LLM_CALL_FEATURES.storyArc,
+    }));
     return readStoryLinks(reply, candidates);
 }
 
-/** One LLM request decides the links of a batch of events, without storing them. */
+/** One LLM request decides the links of a batch of events, without storing them, in its turn on the link model's connection. */
 async function _decideLinkBatch(decisions, llmConnection, settings) {
     const oneEvent = decisions.length === 1;
-    const reply = await generationRateLimiter.execute(
-        () => callLlmForJson({
-            systemPrompt: STORY_LINK_PROMPT,
-            userMessage: oneEvent
-                ? buildStoryLinkMessage(decisions[0].event, decisions[0].candidates)
-                : buildStoryLinkBatchMessage(decisions),
-            llmConnection,
-            timeoutMs: LINK_TIMEOUT_MS,
-            maxTokens: resolveStoryArcMaxTokens(settings),
-            contextLabel: 'StoryArc links',
-            feature: LLM_CALL_FEATURES.storyArc,
-        }),
-        generationRateLimitSettings(settings),
-        'story-links',
-    );
+    const reply = await modelCallQueueOf(llmConnection).run(() => callLlmForJson({
+        systemPrompt: STORY_LINK_PROMPT,
+        userMessage: oneEvent
+            ? buildStoryLinkMessage(decisions[0].event, decisions[0].candidates)
+            : buildStoryLinkBatchMessage(decisions),
+        llmConnection,
+        timeoutMs: LINK_TIMEOUT_MS,
+        maxTokens: resolveStoryArcMaxTokens(settings),
+        contextLabel: 'StoryArc links',
+        feature: LLM_CALL_FEATURES.storyArc,
+    }));
     return oneEvent ? [readStoryLinks(reply, decisions[0].candidates)] : readStoryLinkBatch(reply, decisions);
 }
 
@@ -167,7 +159,6 @@ async function _tryTwice(work, description) {
 async function _linkEvents({ events, parallelCalls, findCandidates, collectionId, llmConnection, settings, shouldStop = () => false, onEventFailed, onEventFinished = () => {} }) {
     const tally = { finishedCount: 0, linkedCount: 0, failedCount: 0, droppedLinkCount: 0, stopReason: '' };
     let consecutiveFailures = 0;
-    let nextBatch = 0;
     const batches = [];
     for (let start = 0; start < events.length; start += LINK_BATCH_SIZE) batches.push(events.slice(start, start + LINK_BATCH_SIZE));
 
@@ -261,13 +252,8 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
         }
     };
 
-    const runWorker = async () => {
-        while (nextBatch < batches.length && !shouldStop() && !tally.stopReason) {
-            const batch = batches[nextBatch++];
-            await runBatch(batch);
-        }
-    };
-    await Promise.all(Array.from({ length: Math.min(parallelCalls, batches.length) }, runWorker));
+    const batchesAtOnce = new CallQueue({ callsAtOnce: parallelCalls });
+    await Promise.all(batches.map(batch => batchesAtOnce.run(() => runBatch(batch))));
     if (tally.finishedCount - tally.failedCount > 0) invalidateStoryEventsCache(collectionId);
     return tally;
 }
@@ -463,7 +449,7 @@ export async function linkNewStoryEvents({ collectionId, newEventIds, settings }
         const newIds = new Set(newEventIds);
         const newEvents = inTimelineOrder(events.filter(event => newIds.has(event.event_id)));
         if (!shouldLinkNewEvents(events.filter(event => !newIds.has(event.event_id)))) {
-            log.domain('story_arc', 'lifecycle', `[VectFox-StoryArc] ${collectionId} has had no link pass, so its ${newEvents.length} new events wait for Regenerate links`);
+            log.verbose(`[VectFox-StoryArc] ${collectionId} has had no link pass, so its ${newEvents.length} new events wait for Regenerate links`);
             return;
         }
         const ordered = inTimelineOrder(events);
@@ -617,30 +603,28 @@ async function _storeLinksOnEvents(writes, collectionId, settings, wording) {
     let writtenCount = 0;
     let failedCount = 0;
     let consecutiveFailures = 0;
-    let next = 0;
     progressTracker.show(wording.title, writes.length, 'Events', { unitLabel: 'Events' });
     progressTracker.setCancelHandler(() => { isStopRequested = true; });
-    const runWorker = async () => {
-        while (next < writes.length && !isStopRequested && !stopReason) {
-            const { event, links } = writes[next++];
-            try {
-                await _tryTwice(() => _storeEventLinks(collectionId, event, links, settings), `The event at message ${event.source_window_start}: storing its links`);
-                writtenCount++;
-                consecutiveFailures = 0;
-            } catch (err) {
-                failedCount++;
-                consecutiveFailures++;
-                progressTracker.addError(`Message ${event.source_window_start}: ${err?.message || err}`);
-                if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-                    stopReason = `${MAX_CONSECUTIVE_FAILURES} events failed in a row. Last error: ${err?.message || err}`;
-                }
+    const storeInTurn = async ({ event, links }) => {
+        if (isStopRequested || stopReason) return;
+        try {
+            await _tryTwice(() => _storeEventLinks(collectionId, event, links, settings), `The event at message ${event.source_window_start}: storing its links`);
+            writtenCount++;
+            consecutiveFailures = 0;
+        } catch (err) {
+            failedCount++;
+            consecutiveFailures++;
+            progressTracker.addError(`Message ${event.source_window_start}: ${err?.message || err}`);
+            if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                stopReason = `${MAX_CONSECUTIVE_FAILURES} events failed in a row. Last error: ${err?.message || err}`;
             }
-            progressTracker.updateEmbeddingProgress(writtenCount + failedCount, writes.length);
-            progressTracker.updateProgress(writtenCount + failedCount, `${writtenCount} events ${wording.doneWord}, ${failedCount} failed`);
         }
+        progressTracker.updateEmbeddingProgress(writtenCount + failedCount, writes.length);
+        progressTracker.updateProgress(writtenCount + failedCount, `${writtenCount} events ${wording.doneWord}, ${failedCount} failed`);
     };
+    const writesAtOnce = new CallQueue({ callsAtOnce: LINK_WRITES_AT_ONCE });
     try {
-        await Promise.all(Array.from({ length: Math.min(LINK_WRITES_AT_ONCE, writes.length) }, runWorker));
+        await Promise.all(writes.map(write => writesAtOnce.run(() => storeInTurn(write))));
         if (writtenCount > 0) invalidateStoryEventsCache(collectionId);
         const outcome = `${writtenCount} of ${writes.length} events ${wording.doneWord}, ${failedCount} failed`;
         log.lifecycle(`[VectFox-StoryArc] ${wording.logName} on ${collectionId}: ${outcome}${stopReason ? `. Stopped: ${stopReason}` : ''}`);

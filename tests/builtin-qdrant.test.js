@@ -1067,3 +1067,97 @@ describe('builtin Qdrant Similharity-Plugin-Dev parity (gaps 1-10)', () => {
         expect(netErrData.error).toContain('ECONNREFUSED');
     });
 });
+
+describe('builtin Qdrant failures and own collections (Similharity 4.0.3 and 4.0.5)', () => {
+    it("makes LoreBase's keys collection again, empty, when a write finds it deleted, and sends the write once more", async () => {
+        let isDeleted = false;
+        let keyWrites = 0;
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections/vecttauri_lorebase_keys' && call.method === 'GET' && isDeleted) {
+                return json({ status: { error: 'Not found: Collection `vecttauri_lorebase_keys` doesn\'t exist!' } }, 404);
+            }
+            if (call.path === '/collections/vecttauri_lorebase_keys' && call.method === 'PUT') {
+                isDeleted = false;
+                return json({ result: true });
+            }
+            if (call.path === '/collections/vecttauri_lorebase_keys/points' && call.method === 'PUT') {
+                keyWrites += 1;
+                if (keyWrites === 2) {
+                    isDeleted = true;
+                    return json({ status: { error: 'Not found: Collection `vecttauri_lorebase_keys` doesn\'t exist!' } }, 404);
+                }
+            }
+            return null;
+        });
+        await initializeLocal();
+        const body = { user: 'Alice', book: 'Book', entries: [{ uid: 1, keys: ['harbor'] }] };
+
+        expect((await post(`${H}/lorebase/keys/write`, body)).ok).toBe(true);
+        // Deleted in Qdrant meanwhile: the next write makes it again and is sent once more.
+        expect((await post(`${H}/lorebase/keys/write`, body)).ok).toBe(true);
+
+        expect(keyWrites).toBe(3);
+        const made = calls.filter(call => call.path === '/collections/vecttauri_lorebase_keys' && call.method === 'PUT');
+        expect(made).toHaveLength(1);
+    });
+
+    it('tells discovery why Qdrant could not be scanned instead of reading it as holding no collection', async () => {
+        let isFailing = false;
+        mockQdrant(call => {
+            if (isFailing && call.path === '/collections' && call.method === 'GET') {
+                return json({ status: { error: 'Service internal error: Failed to decompress LZ4 value: OffsetZero' } }, 400);
+            }
+            return null;
+        });
+        await initializeLocal();
+        isFailing = true;
+
+        const response = await builtinFetch(`${H}/collections`, { method: 'GET' });
+        const data = await response.json();
+
+        expect(data.success).toBe(true);
+        expect(data.qdrantScanned).toBe(false);
+        expect(data.qdrantError).toBe('Qdrant GET /collections failed: 400 Service internal error: Failed to decompress LZ4 value: OffsetZero');
+        const { noticeQdrantFailure } = await import('../src/features/vector-backend/qdrant-failure.js');
+        expect(noticeQdrantFailure(data.qdrantError)).toMatchObject({ kind: 'damaged-storage' });
+    });
+
+    it("hands a failed route's reply to the Qdrant failure toast in a shape it reads", async () => {
+        const { noticeQdrantFailure } = await import('../src/features/vector-backend/qdrant-failure.js');
+        vi.stubGlobal('toastr', { error: vi.fn() });
+        mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: [{ name: 'vf_damaged' }] } });
+            }
+            if (call.path === '/collections/vf_damaged/points/scroll') {
+                return json({ status: { error: 'Service internal error: Failed to decompress LZ4 value: OffsetZero' } }, 400);
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const response = await post(`${H}/chunks/list`, { collectionId: 'vf_damaged', backend: 'qdrant' });
+
+        expect(response.ok).toBe(false);
+        expect(noticeQdrantFailure(await response.text())).toMatchObject({ kind: 'damaged-storage', collection: 'vf_damaged' });
+        vi.unstubAllGlobals();
+    });
+
+    it('words a request Qdrant never answers as "no answer from Qdrant at <URL>"', async () => {
+        mockQdrant();
+        await initializeLocal();
+        globalThis.fetch = vi.fn(async () => {
+            throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+        });
+        vi.useFakeTimers();
+        try {
+            const pending = builtinFetch(`${H}/collections`, { method: 'GET' });
+            await vi.runAllTimersAsync();
+            const data = await (await pending).json();
+            expect(data.qdrantScanned).toBe(false);
+            expect(data.qdrantError).toMatch(/^Qdrant GET \/collections failed: no answer from Qdrant at http:\/\/127\.0\.0\.1:6333 \(fetch failed/);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});

@@ -170,6 +170,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => ({
 vi.mock('../src/features/eventbase/eventbase-extractor.js', () => ({
     extractEvents: (...a) => state.extractEvents(...a),
     testEventBaseConnection: vi.fn(),
+    extractionCallQueue: () => ({ run: call => call() }),
 }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: () => ({
