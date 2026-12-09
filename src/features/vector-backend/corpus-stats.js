@@ -33,6 +33,7 @@ import { tokenize } from '../keyword-search/index.js';
 import { getModelFromSettings } from '../embedding/index.js';
 import { log } from '../../sillytavern/log.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
+import { readErrorBody } from '../../shared/server-error-text.js';
 import { qdrantTarget } from './qdrant-target.js';
 
 const _cache = new Map(); // collectionId -> { totalDocs, documentFrequencies, avgDocLength, builtAt }
@@ -194,7 +195,7 @@ async function _buildStats(collectionId, settings, generation) {
         }),
     });
     if (!response.ok) {
-        throw new Error(`chunks/list ${response.status}`);
+        throw new Error(`chunks/list ${response.status}: ${await readErrorBody(response)}`);
     }
     const tFetchMs = _ms(tFetch);
 

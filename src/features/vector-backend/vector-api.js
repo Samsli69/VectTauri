@@ -29,6 +29,7 @@ import { resolveBackendForCollection } from '../../shared/collection-ids.js';
 import { getModelFromSettings, resolveEmbeddingProfile, resolveProviderApiUrl } from '../embedding/index.js';
 import { qdrantTarget } from './qdrant-target.js';
 import { isInvalidModelConfigError } from '../../shared/model-config-notifier.js';
+import { readErrorBody } from '../../shared/server-error-text.js';
 import {
     getOverfetchAmount,
     applyBM25Scoring,
@@ -456,6 +457,8 @@ export async function getSavedHashes(collectionId, settings, includeMetadata = f
                     metadata: data.items.map(item => item.metadata || item)
                 };
             }
+        } else {
+            log.warn(`VectFox: The chunks API could not list ${collectionId} (${response.status}), returning hashes only: ${await readErrorBody(response)}`);
         }
     } catch (error) {
         log.warn('VectFox: Failed to get full metadata from chunks API, returning hashes only', error);
