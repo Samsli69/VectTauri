@@ -35,12 +35,13 @@ describe('ChatHistory page markup', () => {
         expect(new Set(ids).size).toBe(ids.length);
     });
 
-    it('shows the extraction numbers, three retrieval numbers and the re-rank weights card only in the Advanced view', () => {
+    it('shows the extraction numbers, three retrieval numbers, the outdated-event switch and the re-rank weights card only in the Advanced view', () => {
         const advanced = [...document.querySelectorAll('.is-advanced')].map(box => (box.matches('.vfx-card') ? box.querySelector('.vfx-card-title').textContent : box.querySelector('input[id]').id));
         expect(advanced).toEqual([
             'VectFox_eventbase_min_importance_store', 'VectFox_eventbase_max_events_per_window', 'VectFox_eventbase_temperature',
             'VectFox_eventbase_max_tokens', 'VectFox_eventbase_timeout_ms', 'VectFox_eventbase_retrieval_top_k',
-            'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold', 'EventBase re-rank weights',
+            'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold', 'VectFox_eventbase_version_labels',
+            'EventBase re-rank weights',
         ]);
     });
 

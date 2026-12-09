@@ -53,31 +53,37 @@ export function subjectKeysOf(event) {
 
 /**
  * For each event of a block, the position (source_window_end) of the newest later event about one of its subjects, or
- * null when none is later. Later events are looked for among the block's events of the same frame (_sortFrame, set on
- * archive events), and, for the chat's own events (no _sortFrame), in the collection's index too. A tie is not later.
+ * null when none is later. Positions only compare within one conversation: later events are looked for among the
+ * block's events of the same frame (_sortFrame, the collection a search found the event in), and, for events of the
+ * chat's own collection, in that collection's index too. A tie is not later.
  *
  * @param {object[]} blockEvents
- * @param {(key: string) => number|null} newestByKey - The newest position the chat's collection holds for a key
+ * @param {(key: string) => number|null} newestByKey - The newest position the chat's own collection holds for a key
+ * @param {string[]} [ownFrames] - The frames the chat's own collection goes by (its registry key and its bare ID). An
+ *   event with no frame counts as the chat's own.
  * @returns {Array<number|null>} One entry per block event, in the block's order
  */
-export function changedSinceLabels(blockEvents, newestByKey) {
+export function changedSinceLabels(blockEvents, newestByKey, ownFrames = []) {
+    const own = new Set(ownFrames);
+    const frameOf = event => (event._sortFrame == null || own.has(event._sortFrame) ? '' : String(event._sortFrame));
     const keysOfEvent = blockEvents.map(subjectKeysOf);
     const newestInFrame = new Map();
     blockEvents.forEach((event, index) => {
         const position = event.source_window_end;
         if (typeof position !== 'number') return;
         for (const key of keysOfEvent[index]) {
-            const frameKey = `${event._sortFrame ?? ''}\u0000${key}`;
+            const frameKey = `${frameOf(event)}\u0000${key}`;
             if (!(newestInFrame.get(frameKey) >= position)) newestInFrame.set(frameKey, position);
         }
     });
     return blockEvents.map((event, index) => {
         const position = event.source_window_end;
         if (typeof position !== 'number') return null;
+        const frame = frameOf(event);
         let newest = null;
         for (const key of keysOfEvent[index]) {
-            const candidates = [newestInFrame.get(`${event._sortFrame ?? ''}\u0000${key}`)];
-            if (event._sortFrame == null) candidates.push(newestByKey(key));
+            const candidates = [newestInFrame.get(`${frame}\u0000${key}`)];
+            if (frame === '') candidates.push(newestByKey(key));
             for (const candidate of candidates) {
                 if (typeof candidate === 'number' && candidate > position && (newest === null || candidate > newest)) newest = candidate;
             }

@@ -345,6 +345,7 @@ const defaultSettings = {
     eventbase_max_search_pieces: 4,               // Most pieces one search text is cut into; over it the first and last pieces keep, the middle drop. Whole number, at least 1
     eventbase_score_threshold: 0,                 // Similarity floor for every event search (ChatHistory page → EventBase retrieval); 0 keeps every match
     eventbase_injection_format: 'densetext',      // Injection format: 'densetext' or 'jsonarray'
+    eventbase_version_labels: true,               // Mark an injected event a later one about the same people or item may have outdated
     eventbase_retrieval_filters_enabled: true,
     eventbase_autosync_popup: true,               // Show popup toast when auto-sync extraction runs
     autosync_show_progress_modal: false,          // Show progress modal popup during auto-sync (default: silent)

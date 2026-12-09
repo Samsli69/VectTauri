@@ -104,6 +104,8 @@ The **RAG** page sets the text around them. **Context prompt** goes before the e
 - **JSONArray** writes every field.
 - **Summary only** writes the least.
 
+**Mark outdated events**, on by default, notes on an event that a later one about the same people or the same item exists, like "changed since msg 40 (may be outdated)". An oath followed by a betrayal of the same pair, a place left since, an item lost since: the model then reads the older event as possibly past. Only relationships, oaths, betrayals, places, a character's state, allegiances and items are compared, and the later event counts even when it is not in the block. The event itself stays in the block. Two spellings of one name count as two people.
+
 To see exactly what a message would bring back, press **Test a query** on the **Action** page. It runs the search for any text you type, and shows the block without sending anything.
 
 ## The settings
@@ -135,6 +137,7 @@ The **EventBase retrieval** card, all but **Injection format** in the **Advanced
 - **Min importance to retrieve**: events rated below this never come back.
 - **Similarity threshold**: events less similar to the search than this are dropped. 0 keeps them all.
 - **Injection format**, above.
+- **Mark outdated events**, above.
 
 The **EventBase re-rank weights** card, in the **Advanced** view, sets how each event scores. The 4 weights add up to 1:
 

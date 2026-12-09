@@ -88,6 +88,7 @@ export function newestPositionOf(collectionId, key) {
 }
 
 /**
+ * @internal Read by tests only.
  * @param {string} collectionId
  * @returns {boolean} Whether the collection was listed into the index this page load
  */

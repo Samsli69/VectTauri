@@ -83,6 +83,7 @@ function _cleanEventForInjection(event, timeAgo = '') {
         keywords: event.keywords || [],
         open_threads: event.open_threads || [],
         should_persist: event.should_persist === true,
+        ...(typeof event._changedSince === 'number' ? { changed_since: `msg ${event._changedSince} (may be outdated)` } : {}),
     };
 }
 
@@ -114,10 +115,13 @@ function _stringifyList(value) {
  * @param {object} event
  * @param {number} idx
  * @param {string} [label]
- * @param {boolean} includeEventTypeAndImportance
+ * @param {boolean} includeEventTypeAndImportance - Dense text; summary-only otherwise, which marks a possibly
+ *   outdated event at the end of its summary line instead of on a line of its own
+ * @param {number} [changedSince] - Where a later event that may have outdated it is
  * @returns {string[]}
  */
-function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportance) {
+function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportance, changedSince) {
+    const isChanged = typeof changedSince === 'number';
     const lines = [
         `# Event ${idx + 1}`,
         `context_relevance_rank: ${event.context_relevance_rank || '-'}`,
@@ -130,7 +134,8 @@ function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportanc
     }
     lines.push(
         `message_order: ${event.message_order ?? '-'}`,
-        `summary: ${event.summary || '-'}`,
+        ...(isChanged && includeEventTypeAndImportance ? [`changed_since: ${event.changed_since}`] : []),
+        `summary: ${event.summary || '-'}${isChanged && !includeEventTypeAndImportance ? _changedSinceMention(changedSince) : ''}`,
         `DateTime: ${event.DateTime || '-'}${label && event.DateTime ? ` (${label})` : ''}`,
         `scene_time: ${event.scene_time || '-'}`,
     );
@@ -147,7 +152,7 @@ function _formatAsDenseText(events, labels = []) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
         return [
-            ..._formatEventHeaderLines(event, idx, labels?.[idx], true),
+            ..._formatEventHeaderLines(event, idx, labels?.[idx], true, rawEvent._changedSince),
             `cause: ${event.cause || '-'}`,
             `result: ${event.result || '-'}`,
             `characters: ${_stringifyList(event.characters)}`,
@@ -213,7 +218,7 @@ function _whenAndWhere(event) {
 function _formatAsSummaryOnly(events, labels = []) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
-        return _formatEventHeaderLines(event, idx, labels?.[idx], false).join('\n');
+        return _formatEventHeaderLines(event, idx, labels?.[idx], false, rawEvent._changedSince).join('\n');
     }).join('\n\n');
 }
 
@@ -236,6 +241,31 @@ const INJECTION_HEADER =
 const RELATIVE_TIME_NOTE =
     'time_ago / "(… earlier)" is measured against the latest dated event in this block, '
     + 'not against real-world time.';
+
+/** Appended to the header only when at least one event is marked as possibly outdated. */
+const CHANGED_SINCE_NOTE =
+    'changed_since / "(changed since msg N …)" marks an event that may be outdated: '
+    + 'a later event about the same people or item exists at msg N.';
+
+/**
+ * The end-of-line mention of an event a later one may have outdated.
+ * @param {number} position - Where the later event is
+ * @returns {string}
+ */
+function _changedSinceMention(position) {
+    return ` (changed since msg ${position}, may be outdated)`;
+}
+
+/**
+ * Copies of the events, each carrying the position of the later event that may have outdated it, so the mark
+ * survives the presentation re-sort.
+ * @param {object[]} events
+ * @param {Array<number|null>|undefined} changedSince - One entry per event, in the events' order
+ * @returns {object[]}
+ */
+function _withChangedSince(events, changedSince) {
+    return events.map((event, i) => (typeof changedSince?.[i] === 'number' ? { ...event, _changedSince: changedSince[i] } : event));
+}
 
 /**
  * Re-order retrieved events for presentation: chronological, oldest → newest.
@@ -304,15 +334,17 @@ const STORY_ARC_HEADER_BY_SHAPE = {
  * @param {{name: string, keptName: string}[]} [entityNames] - Other names the player used
  * @returns {{text: string, includedCount: number, requestedCount: number}}
  */
-export function formatStoryArcForInjection(events, shape, entityNames = []) {
+export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince } = {}) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
-    const ordered = _orderEventsForPresentation(events);
-    const lines = (shape === 'current' ? ordered.reverse() : ordered).map(formatStoryLine);
+    const ordered = _orderEventsForPresentation(_withChangedSince(events, changedSince));
+    const lines = (shape === 'current' ? ordered.reverse() : ordered)
+        .map(event => formatStoryLine(event) + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : ''));
+    const header = STORY_ARC_HEADER_BY_SHAPE[shape] ?? STORY_ARC_HEADER_BY_SHAPE.chain;
     return {
         text: [
-            STORY_ARC_HEADER_BY_SHAPE[shape] ?? STORY_ARC_HEADER_BY_SHAPE.chain,
+            ordered.some(event => typeof event._changedSince === 'number') ? `${header} ${CHANGED_SINCE_NOTE}` : header,
             ...entityNames.map(({ name, keptName }) => `${name} is written ${keptName} here.`),
             ...lines,
         ].join('\n'),
@@ -332,15 +364,18 @@ export function formatStoryArcForInjection(events, shape, entityNames = []) {
  *
  * @param {object[]} events   - Re-ranked EventRecord objects (highest score first)
  * @param {object}   _settings - VectTauri settings
+ * @param {object}   [options]
+ * @param {Array<number|null>} [options.changedSince] - Per event, in the events' order: where a later event about its
+ *   subject is (changedSinceLabels), or null
  * @returns {{ text: string, includedCount: number, requestedCount: number }}
  */
-export function formatEventsForInjectionDetailed(events, _settings) {
+export function formatEventsForInjectionDetailed(events, _settings, { changedSince } = {}) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
 
     const total = events.length;
-    const ranked = events.map((e, i) => ({ ...e, _contextRelevanceRank: i + 1, _contextRelevanceTotal: total }));
+    const ranked = _withChangedSince(events, changedSince).map((e, i) => ({ ...e, _contextRelevanceRank: i + 1, _contextRelevanceTotal: total }));
 
     const ordered = _orderEventsForPresentation(ranked);
 
@@ -351,7 +386,9 @@ export function formatEventsForInjectionDetailed(events, _settings) {
         : format === 'summaryonly'
             ? _formatAsSummaryOnly(ordered, labels)
             : _formatAsJson(ordered, labels);
-    const header = labels.some(Boolean) ? `${INJECTION_HEADER} ${RELATIVE_TIME_NOTE}` : INJECTION_HEADER;
+    const isAnyChanged = ordered.some(e => typeof e._changedSince === 'number');
+    const header = [INJECTION_HEADER, labels.some(Boolean) && RELATIVE_TIME_NOTE, isAnyChanged && CHANGED_SINCE_NOTE]
+        .filter(Boolean).join(' ');
 
     return {
         text: `${header}\n${body}`,

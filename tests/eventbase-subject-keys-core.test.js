@@ -51,6 +51,20 @@ describe('changedSinceLabels', () => {
         expect(lookup).toHaveBeenCalledTimes(1);
     });
 
+    it('reads the index for events framed as the chat\'s own collection', () => {
+        const ownOath = { ...oath, _sortFrame: 'qdrant:chat' };
+        const otherOath = { ...oath, _sortFrame: 'qdrant:other' };
+        const lookup = vi.fn(() => 40);
+        expect(changedSinceLabels([ownOath, otherOath], lookup, ['qdrant:chat', 'chat'])).toEqual([40, null]);
+        expect(lookup).toHaveBeenCalledTimes(1);
+    });
+
+    it('compares a chat event found under its registry key with one framed by its bare ID', () => {
+        const older = { ...oath, _sortFrame: 'qdrant:chat' };
+        const later = ev('betrayal', 30, { characters: ['Elena', 'Marc'], _sortFrame: 'chat' });
+        expect(changedSinceLabels([older, later], noIndex, ['qdrant:chat', 'chat'])).toEqual([30, null]);
+    });
+
     it('never labels across families', () => {
         const fight = ev('combat', 5, { characters: ['Elena', 'Marc'] });
         const bond = ev('relationship_change', 50, { characters: ['Elena', 'Marc'] });

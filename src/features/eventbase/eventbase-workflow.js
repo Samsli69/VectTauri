@@ -30,6 +30,8 @@ import { insertEvents, isWindowAlreadyExtracted, markWindowExtracted, markWindow
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
+import { changedSinceLabels } from './eventbase-subject-keys-core.js';
+import { newestPositionOf } from './eventbase-subject-index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
 import { isInvalidModelConfigError, notifyInvalidModel, notifyMemoryNotInjected } from '../../shared/model-config-notifier.js';
@@ -1427,9 +1429,16 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         return;
     }
 
+    // Marks an event a later one about the same people or item may have outdated, from the block itself and the chat's
+    // own collection's subject index, which holds no read at reply time.
+    const changedSince = settings.eventbase_version_labels === false ? undefined : changedSinceLabels(
+        events,
+        key => (ownCollection ? newestPositionOf(ownCollection.collectionId, key) : null),
+        ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [],
+    );
     const injectionResult = storyArcShape
-        ? formatStoryArcForInjection(events, storyArcShape, storyArcEntityNames)
-        : formatEventsForInjectionDetailed(events, settings);
+        ? formatStoryArcForInjection(events, storyArcShape, storyArcEntityNames, { changedSince })
+        : formatEventsForInjectionDetailed(events, settings, { changedSince });
     let injectionText = injectionResult.text;
     const injectedCount = injectionResult.includedCount;
     if (!injectionText) {
