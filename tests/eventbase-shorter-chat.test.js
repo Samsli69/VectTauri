@@ -108,6 +108,7 @@ const { runEventBaseIngestion } = await import('../src/features/eventbase/eventb
 const { capAutoSyncMarker, clearWindowCache, getAutoSyncMarker, getVectorizationTip, stampAutoSyncMarker, windowFingerprint, writeEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
 const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
+const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
 const { setMessageSource, storyMessages } = await import('../src/shared/chat-messages.js');
 const { inlineSummaryOriginals } = await import('../tools/public-api-sample/message-source.js');
 
@@ -162,6 +163,7 @@ describe('auto-sync on a chat shorter than its start marker', () => {
         await autoSync([SUMMARY, ...story(5, 13)], chatUUID);
         expect(windowsSent()).toEqual([6]);
         expect(extractEvents.mock.calls[0][0].messages.map(message => message.mes)).toEqual(['message 10', 'message 11']);
+        expect(deleteVectorItems).not.toHaveBeenCalled();
     });
 
     it('reads the turn auto-sync held back before the chat got shorter', async () => {
@@ -181,6 +183,7 @@ describe('auto-sync on a chat shorter than its start marker', () => {
         await autoSync([summaryOfSeven, ...story(7, 15)], chatUUID);
         expect(windowsSent()).toEqual([6]);
         expect(extractEvents.mock.calls[0][0].messages.map(message => message.mes)).toEqual(['message 12', 'message 13']);
+        expect(deleteVectorItems).not.toHaveBeenCalled();
     });
 
     it('moves the marker back to the chat\'s unread end, and leaves one inside the chat as it is', () => {
@@ -293,6 +296,7 @@ describe('beside a summarizer that registered a message source', () => {
         state.chat = story(0, 13);
         await autoSync(storyMessages(), chatUUID);
         expect(windowsSent()).toEqual([]);
+        expect(deleteVectorItems).not.toHaveBeenCalled();
     });
 
     it('keeps auto-sync reading when the story gets shorter, as a summary whose originals are gone reads as itself', async () => {
@@ -312,5 +316,6 @@ describe('beside a summarizer that registered a message source', () => {
         await autoSync(storyMessages(), chatUUID);
         expect(windowsSent()).toEqual([6]);
         expect(extractEvents.mock.calls[0][0].messages.map(message => message.mes)).toEqual(['message 10', 'message 11']);
+        expect(deleteVectorItems).not.toHaveBeenCalled();
     });
 });
