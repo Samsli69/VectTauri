@@ -32,7 +32,7 @@ async function offerToWriteVectorsAgain(mismatch) {
     });
     if (!isAgreed) return;
     try {
-        await deleteVectorsAndWriteAgain(extension_settings.vectfox);
+        await deleteVectorsAndWriteAgain(extension_settings.vecttauri);
     } catch (error) {
         log.error(`LoreBase: deleting ${mismatch.collection} to write its vectors again failed:`, error);
         // toastr is SillyTavern's page global, absent where no page is loaded.
