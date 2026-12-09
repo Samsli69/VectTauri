@@ -21,6 +21,7 @@ import { deleteVectorItems, describeEmbeddingFailure, getChunk, insertVectorItem
 import { getStringHash } from '../../sillytavern/identifiers.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 import { announceEventsRemoved } from './eventbase-announcements.js';
+import { addIndexedEvents, forgetIndexedEvents } from './eventbase-subject-index.js';
 import { buildEmbedText, parseEmbedText } from './eventbase-schema.js';
 import { eventPointHash, keepWindowsOfRemovedEvents } from './eventbase-store.js';
 import { inTextEditTurn, writeStoredFields } from './eventbase-write-turns.js';
@@ -187,13 +188,18 @@ export async function writeEventFields(collectionId, eventId, fields, settings) 
         return true;
     }
     const { summary: _summaryInText, ...payload } = fields;
+    let editedEvent = null;
     const saved = await writeStoredText(collectionId, { hash: eventPointHash(eventId) }, (stored) => {
         if (stored.metadata?.event_id !== eventId) return null;
+        editedEvent = { ...stored.metadata, ...payload };
         return { text: buildEmbedText({ ...storedEventOf(stored), ...fields }), payload };
     }, settings);
     if (saved !== null) {
         invalidateCoreFactsCache(collectionId);
         invalidateStoryEventsCache(collectionId);
+        // A changed cast moves the event to another subject.
+        forgetIndexedEvents(collectionId, [eventId]);
+        addIndexedEvents(collectionId, [editedEvent]);
     }
     return saved !== null;
 }

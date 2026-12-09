@@ -147,6 +147,17 @@ describe('an event named by its ID', () => {
         expect(backend.updateChunkMetadata).not.toHaveBeenCalled();
     });
 
+    it('moves an event whose cast changed to its new subject in the subject index', async () => {
+        const { indexCollectionEvents, newestPositionOf, forgetIndexedEvents } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        const betrayal = { hash: EVENT_HASH, text: '[betrayal] Alice betrays Bob.', metadata: { hash: EVENT_HASH, event_id: 'evt-key', event_type: 'betrayal', characters: ['Alice', 'Bob'], source_window_end: 50 } };
+        indexCollectionEvents(HARBOR, [betrayal.metadata]);
+        backend.getChunk.mockResolvedValue(betrayal);
+        expect(await writeEventFields(HARBOR, 'evt-key', { characters: ['Alice', 'Carol'] }, SETTINGS)).toBe(true);
+        expect(newestPositionOf(HARBOR, 'link:alice|bob')).toBeNull();
+        expect(newestPositionOf(HARBOR, 'link:alice|carol')).toBe(50);
+        forgetIndexedEvents(HARBOR, null);
+    });
+
     it('sets importance alone on the stored event, with no embedding', async () => {
         backend.getChunk.mockResolvedValue(extractedEvent());
         expect(await writeEventFields(HARBOR, 'evt-key', { importance: 9 }, SETTINGS)).toBe(true);
