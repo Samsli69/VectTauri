@@ -7,6 +7,7 @@
  * operations itself. Standard/Vectra requests never enter this module.
  */
 
+import { log } from '../../sillytavern/log.js';
 import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
 import { assertSendableHeaders, formatError, serverFailureText } from './builtin-safety.js';
 import { createCollectionWriteOrder, itemsStillToWrite, TENANT_FIELDS } from './builtin-write-order.js';
@@ -193,6 +194,16 @@ function isAlreadyExistsError(error) {
     return error?.status === 409 || Boolean(error?.message?.includes('409') || /already exists/i.test(error?.message ?? ''));
 }
 
+/**
+ * The error for a request Qdrant gave no answer to, in the shape of every failed request's message, naming where the
+ * shim looked for Qdrant: "Qdrant <method> <endpoint> failed: no answer from Qdrant at <URL> ...". VectTauri reads this
+ * shape to tell the user that Qdrant itself failed (qdrant-failure.js).
+ */
+function noAnswerError(method, endpoint, error, isTimedOut) {
+    const why = isTimedOut ? `within ${REQUEST_TIMEOUT_MS / 1000} s` : `(${formatError(error)})`;
+    return new QdrantRequestError(`Qdrant ${method} ${endpoint} failed: no answer from Qdrant at ${baseUrl} ${why}`);
+}
+
 async function request(method, endpoint, body = undefined, { signal = null, retries = 3, extraHeaders = null } = {}) {
     if (!baseUrl) throw new QdrantRequestError('Qdrant not initialized');
     const headers = { 'Content-Type': 'application/json' };
@@ -265,13 +276,16 @@ async function request(method, endpoint, body = undefined, { signal = null, retr
             }
         } catch (error) {
             if (error instanceof QdrantRequestError) throw error;
-            if (requestSignal.aborted) throw error;
+            if (signal?.aborted) throw error;
+            // The time limit passing is Qdrant giving no answer; the caller hears it in the shape it reads
+            // (qdrant-failure.js), as Similharity 4.0.5 words it.
+            if (timeout.aborted) throw noAnswerError(method, endpoint, error, true);
             if (attempt < retries) {
                 lastError = error;
                 await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 10_000)));
                 continue;
             }
-            throw new QdrantRequestError(`Qdrant ${method} ${endpoint} failed: ${formatError(error)}`);
+            throw noAnswerError(method, endpoint, error, false);
         }
     }
     throw lastError;
@@ -1195,6 +1209,31 @@ async function ensureVectorlessWithIndexes(collectionId, indexConfigs, options =
     }
 }
 
+/**
+ * A request on one of the shim's own vectorless collections (LoreBase's keys, the change log), made first where it is
+ * not there. A user may delete one in Qdrant while TauriTavern runs, or point VectTauri at a new Qdrant on the same
+ * address: a request that then finds it gone makes it again, empty, and is sent once more. A second 404, or any other
+ * failure, is not retried (Similharity 4.0.3's qdrant-own-collections.js).
+ */
+async function requestOnOwnCollection({ ensure, forget, name }, method, endpoint, body, options = {}) {
+    await ensure(options);
+    try {
+        return await request(method, endpoint, body, options);
+    } catch (error) {
+        if (!isMissingCollectionError(error)) throw error;
+        forget();
+        log.warn(`[builtin] ${name} is gone from Qdrant, so it is made again, empty, and ${method} ${endpoint} is sent once more`);
+        await ensure(options);
+        return await request(method, endpoint, body, options);
+    }
+}
+
+const CHANGE_LOG = Object.freeze({
+    name: CHANGES_COLLECTION,
+    ensure: options => ensureChangeLog(options),
+    forget: () => readyChangeLogs.delete(baseUrl),
+});
+
 async function ensureChangeLog(options = {}) {
     if (readyChangeLogs.has(baseUrl)) return;
     await ensureVectorlessWithIndexes(CHANGES_COLLECTION, [
@@ -1276,7 +1315,6 @@ async function takeNumbers(collectionId, count, options = {}) {
 
 async function writeRecords(records, options = {}) {
     if (!records.length) return;
-    await ensureChangeLog(options);
     const recordedAt = new Date().toISOString();
     const points = [];
     for (const record of records) {
@@ -1286,7 +1324,7 @@ async function writeRecords(records, options = {}) {
             payload: { ...record, recorded_at: recordedAt },
         });
     }
-    await request('PUT', collectionPath(CHANGES_COLLECTION, '/points?wait=true'), { points }, options);
+    await requestOnOwnCollection(CHANGE_LOG, 'PUT', collectionPath(CHANGES_COLLECTION, '/points?wait=true'), { points }, options);
 }
 
 async function pointsDeleted(collectionId, hashes, body, options = {}) {
@@ -1523,14 +1561,11 @@ async function describeCollections() {
 
 /**
  * Scans Qdrant collections for `/collections`, returning `{ collections, qdrantScanned, qdrantTenantsScanned }`.
+ * @throws {QdrantRequestError} When Qdrant cannot be read, so discovery says why (`qdrantError`) instead of reading
+ *   a failed listing as Qdrant holding no collection
  */
 export async function scanBuiltinQdrantCollections() {
     if (!baseUrl) {
-        return { collections: [], qdrantScanned: false, qdrantTenantsScanned: false };
-    }
-    try {
-        await request('GET', '/collections', undefined, { retries: 0 });
-    } catch {
         return { collections: [], qdrantScanned: false, qdrantTenantsScanned: false };
     }
     const { collections, tenantsListed } = await describeCollections();
@@ -1560,6 +1595,12 @@ async function ensureLoreKeysCollection(options = {}) {
     loreKeysCollectionReady = true;
 }
 
+const LORE_KEYS = Object.freeze({
+    name: LORE_KEYS_COLLECTION,
+    ensure: options => ensureLoreKeysCollection(options),
+    forget: () => { loreKeysCollectionReady = false; },
+});
+
 function checkedKeyEntries(entries) {
     if (!Array.isArray(entries) || entries.length < 1 || entries.length > 2000) {
         throw new QdrantRequestError('entries must list 1 to 2000 entries', 400);
@@ -1587,7 +1628,6 @@ async function writeLoreKeys(user, book, entries, options = {}) {
     assertLoreName(user, 'The user');
     assertLoreName(book, 'The book');
     const checked = checkedKeyEntries(entries);
-    await ensureLoreKeysCollection(options);
     const writtenAt = new Date().toISOString();
     for (let start = 0; start < checked.length; start += 256) {
         const points = [];
@@ -1598,7 +1638,7 @@ async function writeLoreKeys(user, book, entries, options = {}) {
                 payload: { user, book, uid, ...stored, written_at: writtenAt },
             });
         }
-        await request('PUT', collectionPath(LORE_KEYS_COLLECTION, '/points?wait=true'), { points }, options);
+        await requestOnOwnCollection(LORE_KEYS, 'PUT', collectionPath(LORE_KEYS_COLLECTION, '/points?wait=true'), { points }, options);
     }
     return checked.length;
 }
@@ -1642,7 +1682,6 @@ async function deleteLoreKeys(user, books, uids, options = {}) {
         }
         for (const uid of uids) assertLoreName(String(uid), "An entry's uid");
     }
-    await ensureLoreKeysCollection(options);
     const must = [{ key: 'user', match: { value: user } }];
     if (books !== undefined) must.push({ key: 'book', match: { any: books } });
     if (uids !== undefined) {
@@ -1651,8 +1690,8 @@ async function deleteLoreKeys(user, books, uids, options = {}) {
         must.push({ has_id: ids });
     }
     const filter = { must };
-    const counted = await request('POST', collectionPath(LORE_KEYS_COLLECTION, '/points/count'), { filter, exact: true }, options);
-    await request('POST', collectionPath(LORE_KEYS_COLLECTION, '/points/delete?wait=true'), { filter }, options);
+    const counted = await requestOnOwnCollection(LORE_KEYS, 'POST', collectionPath(LORE_KEYS_COLLECTION, '/points/count'), { filter, exact: true }, options);
+    await requestOnOwnCollection(LORE_KEYS, 'POST', collectionPath(LORE_KEYS_COLLECTION, '/points/delete?wait=true'), { filter }, options);
     return counted?.result?.count ?? 0;
 }
 

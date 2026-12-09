@@ -778,6 +778,7 @@ async function handleCollections() {
         }
         let qdrantScanned = false;
         let qdrantTenantsScanned = false;
+        let qdrantError = null;
         try {
             const qdrant = await scanBuiltinQdrantCollections();
             collections.push(...qdrant.collections);
@@ -785,10 +786,15 @@ async function handleCollections() {
             qdrantTenantsScanned = qdrant.qdrantTenantsScanned;
         } catch (error) {
             // A Qdrant outage must not hide healthy built-in collections or make
-            // the discovery flow prune unrelated local metadata.
-            log.warn(`[builtin] Qdrant collection scan failed: ${error.message}`);
+            // the discovery flow prune unrelated local metadata: qdrantScanned stays
+            // false, and qdrantError says why, as Similharity 4.0.5 does.
+            qdrantError = error.message;
+            log.warn(`[builtin] Qdrant collection scan failed: ${qdrantError}`);
         }
-        return ok({ success: true, count: collections.length, collections, qdrantScanned, qdrantTenantsScanned });
+        return ok({
+            success: true, count: collections.length, collections, qdrantScanned, qdrantTenantsScanned,
+            ...(qdrantError ? { qdrantError } : {}),
+        });
     } catch (e) {
         return fail(500, e.message);
     }
