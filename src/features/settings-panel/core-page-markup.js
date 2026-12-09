@@ -220,6 +220,7 @@ function retrievalCard({ retrievalTimeout }) {
             ], { isAdvanced: true })}
             ${field([fieldLabel({ text: 'Anchor boost', forId: 'VectFox_eventbase_anchor_boost' }), sliderNumber({ id: 'VectFox_eventbase_anchor_boost', min: 0, max: 0.5, step: 0.05, title: 'Anchor boost' }), hint({ text: 'Score added to an event whose keyword is in your last message.' })], { isAdvanced: true })}
             ${field([fieldLabel({ text: 'Event variety', forId: 'VectFox_eventbase_event_variety' }), sliderNumber({ id: 'VectFox_eventbase_event_variety', min: 0, max: 0.5, step: 0.05, title: 'Event variety' }), hint({ text: 'Lowers each repeat of an event type already kept, so other types get seats. 0: off.' })], { isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_reuse_search_on_swipe', title: 'Reuse memory on swipe', description: 'A swipe or regenerate reuses the last memory search when nothing it read changed.', isSpan: true, isAdvanced: true })}
             ${field([
                 fieldLabel({ text: 'Retrieval timeout (ms)', forId: 'VectFox_retrieval_timeout_ms', hasHelp: true }),
                 input({ id: 'VectFox_retrieval_timeout_ms', type: 'number', min: minMs, max: maxMs, step: 1000 }),

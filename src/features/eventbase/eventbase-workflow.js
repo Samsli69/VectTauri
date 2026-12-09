@@ -32,6 +32,7 @@ import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, shar
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
 import { changedSinceLabels } from './eventbase-subject-keys-core.js';
 import { newestPositionOf } from './eventbase-subject-index.js';
+import { keepSearch, reusableSearch, reuseEpoch, searchReuseKey } from '../../shared/eventbase-search-reuse.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
 import { isInvalidModelConfigError, notifyInvalidModel, notifyMemoryNotInjected } from '../../shared/model-config-notifier.js';
@@ -1353,8 +1354,28 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
 
     // --- Query archive event collections in parallel ---
     const topK = (settings.eventbase_retrieval_top_k || 8) * 2;
-    let turnSearch;
-    try {
+    // A reply whose search reads what the last reply's read, such as a swipe or a regenerate, reuses that search
+    // (eventbase-search-reuse.js). The key holds the chat the reply step received, which on a swipe leaves out the
+    // reply it redoes; a write while the search runs keeps it from being kept. A preview neither reads nor keeps one.
+    const chatLength = storyMessages().length;
+    const reuseKey = !dryRun && settings.eventbase_reuse_search_on_swipe !== false
+        ? searchReuseKey({
+            chatUUID: uuid,
+            chat,
+            searchText: effectiveSearchText,
+            keywordQuery,
+            collections: [
+                ...lockedLiveCollections.map(c => [c.registryKey === ownCollection?.registryKey ? 'own' : 'other', c.registryKey]),
+                ...archiveCollections.map(c => ['archive', c.registryKey]),
+            ],
+            settings,
+        })
+        : null;
+    const epochAtStart = reuseEpoch();
+    const reusedSearch = reuseKey ? reusableSearch(reuseKey) : null;
+    let turnSearch = reusedSearch;
+    if (reusedSearch) log.lifecycle('[EventBase] Reusing the last reply\'s memory search: nothing it read has changed');
+    else try {
         const additionalCandidates = await searchArchiveEvents(archiveCollections, effectiveSearchText, topK, settings, run);
 
         if (additionalCandidates.length > 0) {
@@ -1370,7 +1391,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             searchText: effectiveSearchText,
             keywordQuery,
             // The story's length, in the message numbers the events' windows hold, for recency and "already in context".
-            chatLength: storyMessages().length,
+            chatLength,
             settings,
             // Canonical routing (Doc/technical/collection_helper.md): the registry-key form
             // ("backend:id") searches each locked collection on the backend it was
@@ -1412,6 +1433,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     const hasFailedSearch = Boolean(debug?.setupFailureMessage) || debug?.failedSearchCount > 0;
     const failureMessage = hasFailedSearch ? (debug?.setupFailureMessage || debug?.searchFailureMessage || 'a memory search failed') : '';
     if (!isQuiet && !debug?.setupFailureMessage && debug?.failedSearchCount > 0) notifyMemoryNotInjected(debug.searchFailureMessage, Boolean(events?.length));
+    if (reuseKey && !reusedSearch && !hasFailedSearch) keepSearch(reuseKey, turnSearch, epochAtStart);
 
     if (!events?.length) {
         log.lifecycle('[EventBase] No events to inject');

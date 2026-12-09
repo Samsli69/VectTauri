@@ -150,6 +150,8 @@ On the **Core** page, the **Retrieval** card has a few more, in the **Advanced**
 
 **Event variety**, in the same card, keeps one kind of event from taking every seat. Each event of a type already kept makes the next one of that type lose a share of its score, 15 % by default, so five fights do not push out the oath ranked just below them, while a fight that matches clearly better still gets in. 0 keeps the top scores as they are.
 
+**Reuse memory on swipe**, also there and on by default, makes a swipe or a regenerate reuse the last reply's memory search instead of searching again, with no embedding, no search and no StoryArc or Agent Mode model call. It does so only when nothing the search read has changed: the same chat, the same last messages, no event added, edited, linked or removed, and the same settings, within 5 minutes. A change made inside a SillyTavern connection profile is not seen, so after switching a profile's model, turn this off or wait 5 minutes. Off, every reply searches.
+
 </details>
 
 Next: [The search](search.md), for how the right events are found.

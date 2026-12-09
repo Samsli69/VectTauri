@@ -14,6 +14,7 @@
  */
 
 import { getCollectionMeta, setCollectionMeta } from './collection-metadata.js';
+import { forgetReusableSearch } from '../../shared/eventbase-search-reuse.js';
 
 /** Setting bounds for `eventbase_core_facts_max` (0 = off). The fallback serves a caller with no settings; src/index.js declares the setting's default, 0. */
 const CORE_FACTS_MAX_DEFAULT = 8;
@@ -72,6 +73,8 @@ export function setEventsPinned(registryKey, hashes, pinned) {
     }
     if (!changed) return false;
     setCollectionMeta(registryKey, { pinnedEventHashes: [...set].map(Number) });
+    // The search leaves out pinned events (dedupeAgainstCoreFacts): a swipe searches again.
+    forgetReusableSearch();
     return true;
 }
 

@@ -8,6 +8,7 @@
  */
 import { log } from '../../sillytavern/log.js';
 import { forgetIndexedEvents } from './eventbase-subject-index.js';
+import { forgetReusableSearch } from '../../shared/eventbase-search-reuse.js';
 
 /**
  * @type {{onRunEnded: Function|null, onEventsRemoved: Function|null, onCollectionInUseChanged: Function|null,
@@ -65,6 +66,8 @@ export function announceEventsRemoved(collectionId, eventIds) {
     if (Array.isArray(eventIds) && eventIds.length === 0) return;
     // The subject index forgets them first, so the next block no longer reads them as a later event.
     forgetIndexedEvents(collectionId, eventIds);
+    // A swipe searches again rather than bring them back (eventbase-search-reuse.js).
+    forgetReusableSearch();
     tell('onEventsRemoved', collectionId, eventIds);
 }
 
@@ -74,6 +77,7 @@ export function announceEventsRemoved(collectionId, eventIds) {
  *   open; collectionId: the collection it uses, null with none
  */
 export function announceCollectionInUseChanged(inUse) {
+    forgetReusableSearch();
     tell('onCollectionInUseChanged', inUse);
 }
 
@@ -83,6 +87,7 @@ export function announceCollectionInUseChanged(inUse) {
  *   registry key; keptName: the name the entity goes by; otherNames: every other name of it now
  */
 export function announceEntityNamesMerged(merge) {
+    forgetReusableSearch();
     tell('onEntityNamesMerged', merge);
 }
 
@@ -92,5 +97,6 @@ export function announceEntityNamesMerged(merge) {
  *   registry key; keptName: the name the entity goes by; splitName: the name split off it, an entity of its own now
  */
 export function announceEntityNameSplit(split) {
+    forgetReusableSearch();
     tell('onEntityNameSplit', split);
 }
