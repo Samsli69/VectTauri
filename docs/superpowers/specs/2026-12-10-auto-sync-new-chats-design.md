@@ -39,6 +39,8 @@ history and no collection is left alone: reading it all would be many model call
 
 - A short old chat (4 messages or fewer) counts as new when the user writes in it.
 - A branch made at the greeting has few messages, so it gets a fresh collection instead of the parent's events.
+- A new chat's collection is kept by discovery and the orphan cleanup even before its first insert (`madeForNewChat`); one
+  made in a chat later left with no event stays listed, empty, until deleted in the Database Browser.
 
 ## Left to the builder
 

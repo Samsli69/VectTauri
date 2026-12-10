@@ -15,10 +15,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../src/sillytavern/log.js', () => ({ log: mocks.log }));
 vi.mock('../src/features/collections/index.js', () => ({
     setCollectionAutoSync: vi.fn((key, on) => mocks.calls.push(['setCollectionAutoSync', key, on])),
+    setCollectionMeta: vi.fn((key, parts) => mocks.calls.push(['setCollectionMeta', key, parts])),
 }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     startNewChatCollection: mocks.startNewChatCollection,
-    useChatCollection: vi.fn(key => mocks.calls.push(['useChatCollection', key])),
+    useChatCollection: vi.fn(key => mocks.useChatCollection(key)),
 }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
     writeEventBaseProgress: vi.fn((key, parts) => mocks.calls.push(['writeEventBaseProgress', key, parts])),
@@ -35,6 +36,8 @@ beforeEach(() => {
     vi.clearAllMocks();
     mocks.calls.length = 0;
     globalThis.toastr = { info: vi.fn() };
+    globalThis.document = { dispatchEvent: vi.fn(event => mocks.calls.push(['dispatchEvent', event.type])) };
+    mocks.useChatCollection = key => mocks.calls.push(['useChatCollection', key]);
 });
 
 describe('a new chat for auto-sync', () => {
@@ -70,9 +73,12 @@ describe('starting auto-sync in a new chat', () => {
 
         expect(mocks.startNewChatCollection).toHaveBeenCalledWith(ON, { windowSize: 2 });
         expect(mocks.calls).toEqual([
+            ['setCollectionMeta', 'qdrant:vf_eventbase_new', { madeForNewChat: true }],
             ['useChatCollection', 'qdrant:vf_eventbase_new'],
             ['setCollectionAutoSync', 'qdrant:vf_eventbase_new', true],
             ['writeEventBaseProgress', 'qdrant:vf_eventbase_new', { autoSyncStartMarker: 0 }],
+            // Once all is set, so the AutoSync page's switch shows it on.
+            ['dispatchEvent', 'vectfox:collections-updated'],
         ]);
         expect(globalThis.toastr.info).toHaveBeenCalledWith('Auto-sync is on for this chat.', 'VectFox');
     });
@@ -83,6 +89,16 @@ describe('starting auto-sync in a new chat', () => {
         expect(startNewChatAutoSync(ON)).toBeNull();
 
         expect(mocks.calls).toEqual([]);
+        expect(mocks.log.warn).toHaveBeenCalled();
+        expect(globalThis.toastr.info).not.toHaveBeenCalled();
+    });
+
+    it('gives null and says nothing when a step after making it fails', () => {
+        mocks.startNewChatCollection.mockReturnValue({ registryKey: 'qdrant:vf_eventbase_new', collectionId: 'vf_eventbase_new', name: 'Mira' });
+        mocks.useChatCollection = () => { throw new Error('settings not loaded'); };
+
+        expect(startNewChatAutoSync(ON)).toBeNull();
+
         expect(mocks.log.warn).toHaveBeenCalled();
         expect(globalThis.toastr.info).not.toHaveBeenCalled();
     });

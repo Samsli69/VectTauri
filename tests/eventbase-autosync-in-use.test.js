@@ -50,7 +50,7 @@ vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
     SLOW_EXTRACTION_ADVICE: 'Pick a faster EventBase model, or raise Retrieval timeout (Advanced view), on the Core page.',
 }));
 
-const { runAutoSync, runAutoSyncBeforeReply } = await import('../src/features/eventbase/eventbase-chat-sync.js');
+const { noteUserMessageSent, runAutoSync, runAutoSyncBeforeReply } = await import('../src/features/eventbase/eventbase-chat-sync.js');
 const { collectionInUse } = await import('../src/features/eventbase/eventbase-chat-collections.js');
 const { getChatUUID } = await import('../src/shared/collection-ids.js');
 
@@ -143,6 +143,7 @@ describe('auto-sync in a new chat', () => {
 
     it("makes the chat's collection at the user's message and reads into it", async () => {
         mocks.inUse = NONE;
+        noteUserMessageSent();
         // Made and locked here, the route gives it in use.
         mocks.startNewChatAutoSync.mockImplementation(() => {
             mocks.inUse = { collection: { ...MADE, isLockedHere: true }, reason: null, collections: [MADE], lockedElsewhere: [] };
@@ -155,9 +156,38 @@ describe('auto-sync in a new chat', () => {
 
     it('makes none with the setting off', async () => {
         mocks.inUse = NONE;
+        noteUserMessageSent();
         await runAutoSync(SETTINGS, 'MESSAGE_SENT');
         expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
         expect(mocks.runEventBaseIngestion).not.toHaveBeenCalled();
+    });
+
+    it("makes it when the user sent, though the reply's event came inside the same wait and the run names it", async () => {
+        mocks.inUse = NONE;
+        noteUserMessageSent();
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_RECEIVED');
+        expect(mocks.startNewChatAutoSync).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes none before a reply the user sent no message for (a swipe, regenerate, continue or impersonate)', async () => {
+        mocks.inUse = NONE;
+        await runAutoSyncBeforeReply(NEW_SETTINGS, 60000);
+        expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+    });
+
+    it("makes it before a reply to the user's message", async () => {
+        mocks.inUse = NONE;
+        noteUserMessageSent();
+        await runAutoSyncBeforeReply(NEW_SETTINGS, 60000);
+        expect(mocks.startNewChatAutoSync).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks once for one message sent: a later run with no new message makes none', async () => {
+        mocks.inUse = NONE;
+        noteUserMessageSent();
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SWIPED');
+        expect(mocks.startNewChatAutoSync).toHaveBeenCalledTimes(1);
     });
 
     it('makes none for a reply or a swipe', async () => {
@@ -169,6 +199,7 @@ describe('auto-sync in a new chat', () => {
 
     it('makes none when the chat has a collection on another backend', async () => {
         mocks.inUse = NONE;
+        noteUserMessageSent();
         mocks.ownCollections = [{ registryKey: 'vectra:vf_eventbase_first' }];
         await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
         expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
@@ -176,6 +207,7 @@ describe('auto-sync in a new chat', () => {
 
     it('makes none in a chat of 5 messages', async () => {
         mocks.inUse = NONE;
+        noteUserMessageSent();
         mocks.chat.splice(0, mocks.chat.length, ...['a', 'b', 'c', 'd', 'e'].map(mes => ({ mes })));
         await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
         expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
@@ -183,6 +215,7 @@ describe('auto-sync in a new chat', () => {
 
     it('reads nothing when the collection could not be made', async () => {
         mocks.inUse = NONE;
+        noteUserMessageSent();
         await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
         expect(mocks.startNewChatAutoSync).toHaveBeenCalled();
         expect(mocks.runEventBaseIngestion).not.toHaveBeenCalled();

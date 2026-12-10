@@ -26,7 +26,7 @@ import {
     setEventBaseWindowsForExport,
 } from './features/collections/index.js';
 import {
-    clearCachesForDeletedOrImportedCollection, followCollectionInUse, refreshWorldInfoEntryDepthCache, runAutoSync,
+    clearCachesForDeletedOrImportedCollection, followCollectionInUse, noteUserMessageSent, refreshWorldInfoEntryDepthCache, runAutoSync,
     runEventBaseReplyStep, setEventBaseListeners, setMemoryCutWarning, windowsReadForExport,
 } from './features/eventbase/index.js';
 import { setLlmCallFinishedListener, setOwnRequestMarker } from './features/llm-provider/index.js';
@@ -745,6 +745,8 @@ jQuery(async () => {
         onChatEvent();
     };
     eventSource.on(event_types.MESSAGE_DELETED, trigger('MESSAGE_DELETED'));
+    // Before the debounce, so a new chat's first message is known however the run is named (eventbase-chat-sync.js).
+    eventSource.on(event_types.MESSAGE_SENT, noteUserMessageSent);
     eventSource.on(event_types.MESSAGE_SENT, trigger('MESSAGE_SENT'));
     eventSource.on(event_types.MESSAGE_RECEIVED, trigger('MESSAGE_RECEIVED'));
     eventSource.on(event_types.MESSAGE_SWIPED, trigger('MESSAGE_SWIPED'));

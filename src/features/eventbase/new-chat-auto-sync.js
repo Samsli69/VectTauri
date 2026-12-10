@@ -6,7 +6,7 @@
  */
 
 import { log } from '../../sillytavern/log.js';
-import { setCollectionAutoSync } from '../collections/index.js';
+import { setCollectionAutoSync, setCollectionMeta } from '../collections/index.js';
 import { startNewChatCollection, useChatCollection } from './eventbase-chat-collections.js';
 import { writeEventBaseProgress } from './eventbase-store.js';
 import { getAutoSyncWindowSize } from './eventbase-workflow.js';
@@ -21,14 +21,18 @@ export function startNewChatAutoSync(settings) {
     let registryKey;
     try {
         ({ registryKey } = startNewChatCollection(settings, { windowSize: getAutoSyncWindowSize(settings) }));
+        // No backend lists it before its first insert: discovery and the orphan cleanup keep it for this mark.
+        setCollectionMeta(registryKey, { madeForNewChat: true });
+        useChatCollection(registryKey);
+        setCollectionAutoSync(registryKey, true);
+        writeEventBaseProgress(registryKey, { autoSyncStartMarker: 0 });
     } catch (error) {
-        log.warn('[AutoSync] New chat: its collection could not be made, so auto-sync stays off:', error?.message || error);
+        log.warn('[AutoSync] New chat: auto-sync could not be turned on for it:', error?.message || error);
         return null;
     }
-    useChatCollection(registryKey);
-    setCollectionAutoSync(registryKey, true);
-    writeEventBaseProgress(registryKey, { autoSyncStartMarker: 0 });
     log.lifecycle(`[AutoSync] New chat: auto-sync on for ${registryKey}, reading from message 0`);
+    // useChatCollection said so before auto-sync was on: say it again, so the AutoSync page's switch shows it on.
+    globalThis.document?.dispatchEvent(new CustomEvent('vectfox:collections-updated'));
     globalThis.toastr?.info('Auto-sync is on for this chat.', 'VectFox');
     return registryKey;
 }

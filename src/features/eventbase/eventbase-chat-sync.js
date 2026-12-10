@@ -41,6 +41,19 @@ const AUTO_SYNC_RUN_NAME = 'Auto-sync';
 const TRIGGERS_WITHOUT_POPUP = new Set(['MESSAGE_SENT', BEFORE_REPLY_TRIGGER]);
 
 /**
+ * The chat the user last sent a message in, until a sync reads it: what tells a new chat's first message
+ * (new-chat-auto-sync.js) from a swipe, regenerate, continue or impersonate, which run auto-sync before their reply
+ * too, and holds when the reply's MESSAGE_RECEIVED comes inside the same debounce and names the run.
+ * @type {string|null}
+ */
+let userSentInChat = null;
+
+/** The user sent a message in the open chat (MESSAGE_SENT). */
+export function noteUserMessageSent() {
+    userSentInChat = getCurrentChatId() ?? null;
+}
+
+/**
  * The auto-sync run going on, which any auto-sync asked for meanwhile joins, so two runs never read the chat at once:
  * its end, and its timed run when it runs before a reply.
  * @type {{ending: Promise<void>, run: import('../../shared/timed-run.js').TimedRun|null}|null}
@@ -81,11 +94,14 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
 
     // Only the collection in use counts, with the auto-sync switch the AutoSync page shows for it: a flag left on
     // another of the chat's collections, from another persona or backend, never writes.
+    // Read once: one message sent asks for a new chat's collection once.
+    const isUserSend = userSentInChat === chatId;
+    userSentInChat = null;
     let inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
     // A new chat, at the user's message, gets its collection with auto-sync on (new-chat-auto-sync.js).
     if (!inUse.collection && isNewChatForAutoSync({
         settings,
-        isUserSend: TRIGGERS_WITHOUT_POPUP.has(triggerEvent),
+        isUserSend,
         ownCollectionCount: findEventBaseCollectionsForChat(uuid).length,
         messageCount: storyMessages().length,
     }) && startNewChatAutoSync(settings)) {
