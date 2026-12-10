@@ -29,6 +29,17 @@ export const TRACE_STATUS = Object.freeze({
     BELOW_MIN_IMPORTANCE: 'below_min_importance',
     DEDUPED: 'deduped',
     FILTERED_OTHER: 'filtered_other',
+    // Pinned: the Core Facts block already shows it, so the memory block leaves it out.
+    ALREADY_CORE_FACT: 'already_core_fact',
+    // Within top-K, but Event variety gave its seat to an event of another type.
+    CEDED_TO_VARIETY: 'ceded_to_variety',
+});
+
+/** Hover text for the statuses whose reason the label alone does not tell. */
+const STATUS_NOTES = Object.freeze({
+    [TRACE_STATUS.FILTERED_OTHER]: 'already visible in recent context (dedup depth)',
+    [TRACE_STATUS.ALREADY_CORE_FACT]: 'pinned, so the Core Facts block already shows it',
+    [TRACE_STATUS.CEDED_TO_VARIETY]: 'scored within top-K, but Event variety gave its seat to an event of another type',
 });
 
 /** @param {object} [settings] */
@@ -65,6 +76,8 @@ function _keyOf(e) {
  * @param {object[]} input.scored           - post importance filter, sorted by final score (desc)
  * @param {object[]} input.deduped          - survivors of similarity dedup
  * @param {object[]} input.contextDeduped   - survivors of dedup-depth filter
+ * @param {object[]} [input.coreDeduped]    - survivors of the Core Facts dedup (omitted: none left out)
+ * @param {object[]} [input.ceded]          - top-K events that gave their seat to Event variety
  * @param {object[]} input.final            - top-K slice (injected)
  * @param {Map<object, object>|WeakMap<object, object>} [input.components] - per-scored-object score components
  * @returns {object|null} trace, or null on malformed input
@@ -78,6 +91,8 @@ export function buildRetrievalTrace(input) {
         const contextSet = new Set(contextDeduped);
         const finalSet = new Set(final);
         const scoredSet = new Set(scored);
+        const coreSet = Array.isArray(input.coreDeduped) ? new Set(input.coreDeduped) : null;
+        const cededSet = new Set(Array.isArray(input.ceded) ? input.ceded : []);
 
         const rows = [];
         const pushRow = (e, rank, scoredEntry) => {
@@ -87,6 +102,8 @@ export function buildRetrievalTrace(input) {
             else if (!scoredSet.has(e)) status = TRACE_STATUS.BELOW_MIN_IMPORTANCE;   // only reachable via `rejected`
             else if (!dedupedSet.has(e)) status = TRACE_STATUS.DEDUPED;
             else if (!contextSet.has(e)) status = TRACE_STATUS.FILTERED_OTHER;
+            else if (coreSet && !coreSet.has(e)) status = TRACE_STATUS.ALREADY_CORE_FACT;
+            else if (cededSet.has(e)) status = TRACE_STATUS.CEDED_TO_VARIETY;
             else status = TRACE_STATUS.BELOW_TOP_K;
 
             const comps = scoredEntry ? (input.components?.get?.(e) || null) : null;
@@ -102,7 +119,7 @@ export function buildRetrievalTrace(input) {
                 finalScore: scoredEntry ? _num(e._finalScore) : null,
                 native: !!e._rerankApplied,
                 components: comps,
-                note: status === TRACE_STATUS.FILTERED_OTHER ? 'already visible in recent context (dedup depth)' : null,
+                note: STATUS_NOTES[status] ?? null,
             });
         };
 

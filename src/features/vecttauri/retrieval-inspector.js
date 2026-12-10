@@ -14,6 +14,8 @@ const STATUS_LABELS = {
     below_min_importance: 'Below min importance',
     deduped: 'Deduped',
     filtered_other: 'Filtered (in context)',
+    already_core_fact: 'Already a Core Fact',
+    ceded_to_variety: 'Gave its seat to another event type (Event variety)',
 };
 
 const esc = (value) => escapeHtml(String(value ?? ''));
