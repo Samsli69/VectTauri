@@ -1260,3 +1260,27 @@ describe('builtin Qdrant payload indexes Qdrant refuses', () => {
         }
     });
 });
+
+describe('builtin Qdrant LoreBase key IDs without crypto.subtle', () => {
+    it('gives an entry the same key point ID where the WebView has no crypto.subtle (plain http on a LAN address)', async () => {
+        const calls = mockQdrant();
+        await initializeLocal();
+        const body = { user: 'Alice', book: 'Book', entries: [{ uid: 1, keys: ['harbor'] }] };
+        const keyIds = () => calls
+            .filter(call => call.path === '/collections/vecttauri_lorebase_keys/points' && call.method === 'PUT')
+            .at(-1).body.points.map(point => point.id);
+
+        expect((await post(`${H}/lorebase/keys/write`, body)).ok).toBe(true);
+        const secureIds = keyIds();
+        vi.stubGlobal('crypto', {});
+        try {
+            expect((await post(`${H}/lorebase/keys/write`, body)).ok).toBe(true);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+
+        // SHA-256 of "Alice\0Book\01", its first 16 bytes written as a UUID.
+        expect(secureIds).toEqual(['bbd5dcfd-a9ae-2f89-ae6b-b2b9249401dd']);
+        expect(keyIds()).toEqual(secureIds);
+    });
+});

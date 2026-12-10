@@ -9,6 +9,7 @@
 
 import { log } from '../../sillytavern/log.js';
 import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
+import { sha256 } from '../../shared/sha256.js';
 import { assertSendableHeaders, formatError, serverFailureText } from './builtin-safety.js';
 import { createCollectionWriteOrder, itemsStillToWrite, TENANT_FIELDS } from './builtin-write-order.js';
 import { canEmbedInWebView, embedSingleInWebView, embedTextsInWebView } from './builtin-embedding.js';
@@ -1188,22 +1189,17 @@ function recordsOf(collectionId) {
     return { key: RECORD_COLLECTION_FIELD, match: { value: collectionId } };
 }
 
-/** Deterministic UUID for a point ID (SHA-256 in the WebView, FNV-1a where SubtleCrypto is absent). */
+/**
+ * Deterministic UUID for a point ID: the first 16 bytes of the input's SHA-256. crypto.subtle hashes it where the page
+ * is a secure context; elsewhere (plain http on a LAN address) the plain-JavaScript SHA-256 gives the same bytes, so a
+ * LoreBase key keeps one ID and its per-entry delete finds it from either kind of page.
+ */
 async function uuidFrom(input) {
     const bytes = new TextEncoder().encode(input);
-    let hex;
-    if (globalThis.crypto?.subtle?.digest) {
-        const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-        hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-    } else {
-        const parts = [];
-        for (let seed = 0; seed < 4; seed++) {
-            let hash = (2166136261 ^ Math.imul(seed + 1, 0x9e3779b9)) >>> 0;
-            for (const byte of bytes) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
-            parts.push(hash.toString(16).padStart(8, '0'));
-        }
-        hex = parts.join('');
-    }
+    const digest = globalThis.crypto?.subtle?.digest
+        ? new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes))
+        : sha256(bytes);
+    const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
