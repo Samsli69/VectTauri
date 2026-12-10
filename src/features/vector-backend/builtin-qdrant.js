@@ -324,6 +324,25 @@ function isIndexAsConfigured(reported, schema) {
     return !isTenantField || reported.params?.is_tenant === true;
 }
 
+/**
+ * Whether Qdrant answered a payload index request by refusing that one index: a 4xx answer about the request itself.
+ * Not a refusal, so it goes up to the caller: no answer at all (network error, time limit, abort: no status), a 5xx
+ * left after request()'s retries, 401/403 (the key is refused, not the index), 404 (the collection is gone) and 429
+ * (Qdrant is busy), and a 4xx in which Qdrant reports its own "Service internal error", as it does with a 400 for
+ * damaged storage (qdrant-failure.js). 409 "already exists" is handled before this is asked.
+ */
+function isRefusedIndexError(error) {
+    const status = error?.status ?? 0;
+    return status >= 400 && status < 500 && ![401, 403, 404, 429].includes(status)
+        && !/Service internal error/i.test(error?.message ?? '');
+}
+
+/**
+ * Makes every payload index in `configs` that the collection lacks or holds with another schema. An index Qdrant
+ * refuses is logged as a warning and the pass goes on with the other fields, as the Similharity plugin does, so one
+ * field Qdrant will not index neither leaves the later fields unindexed nor fails the write that asked for the pass.
+ * Returns false when the collection does not exist, true once the pass is done.
+ */
 async function diffPayloadIndexes(collectionId, configs, { wait = false, ...options } = {}) {
     const resolved = parseCollectionName(collectionId);
     let payloadSchema = null;
@@ -344,14 +363,22 @@ async function diffPayloadIndexes(collectionId, configs, { wait = false, ...opti
                 field_schema: schema,
             }, options);
         } catch (error) {
-            if (!isAlreadyExistsError(error)) throw error;
+            if (isAlreadyExistsError(error)) continue;
+            if (!isRefusedIndexError(error)) throw error;
+            log.warn(`[builtin] Qdrant refused the payload index on "${field}" in ${resolved}, so filters on it run unindexed: ${error.message}`);
         }
     }
     return true;
 }
 
+/**
+ * Runs the payload index pass over every field in INDEX_CONFIGS. A finished pass counts the collection as checked, so
+ * prepareChanges does not run it again, also when ensureCollection has just run it for a new collection.
+ */
 async function createPayloadIndexes(collectionId, options = {}) {
-    return diffPayloadIndexes(collectionId, INDEX_CONFIGS, options);
+    const isDone = await diffPayloadIndexes(collectionId, INDEX_CONFIGS, options);
+    if (isDone) checkedChangeCollections.add(`${baseUrl}\u0000${parseCollectionName(collectionId)}`);
+    return isDone;
 }
 
 async function ensurePayloadIndexes(collectionId, options = {}) {
@@ -1290,11 +1317,9 @@ async function highestNumber(collectionId, filter, options = {}) {
 
 async function prepareChanges(collectionId, options = {}) {
     await ensureChangeLog(options);
-    const key = `${baseUrl}\u0000${collectionId}`;
+    const key = `${baseUrl}\u0000${parseCollectionName(collectionId)}`;
     if (!checkedChangeCollections.has(key)) {
-        if (await createPayloadIndexes(collectionId, options)) {
-            checkedChangeCollections.add(key);
-        }
+        await createPayloadIndexes(collectionId, options);
     }
 }
 
