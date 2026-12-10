@@ -35,6 +35,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
         error: () => {}, warn: () => {}, lifecycle: () => {}, verbose: () => {}, trace: () => {}, domain: () => {},
     },
 }));
+vi.mock('../src/sillytavern/vecttauri-popup.js', () => ({ openVectTauriPopup: vi.fn(async () => {}) }));
 vi.mock('../../../../extensions.js', () => ({}));
 vi.mock('../../../../../script.js', () => ({}));
 vi.mock('../../../../openai.js', () => ({}));
@@ -46,6 +47,7 @@ import {
     isInspectorEnabled, MAX_CANDIDATES, MAX_SUMMARY_CHARS, TRACE_STATUS,
 } from '../src/shared/retrieval-trace.js';
 import { retrieveEvents } from '../src/features/eventbase/eventbase-retrieval.js';
+import { renderTraceRows } from '../src/features/vecttauri/retrieval-inspector.js';
 import { startTimedRun } from '../src/shared/timed-run.js';
 
 const ev = (i, extra = {}) => ({ event_id: `e${i}`, summary: `summary ${i}`, importance: 5, _finalScore: 1 - i * 0.01, ...extra });
@@ -71,6 +73,37 @@ describe('buildRetrievalTrace', () => {
         expect(by.e5.rank).toBeNull();
         expect(trace.injectedCount).toBe(1);
         expect(trace.rerank).toBe('js');
+    });
+
+    it('marks an event that gave its seat to Event variety apart from one that scored too low', () => {
+        const seated = ev(1), ceded = ev(2), varied = ev(3), low = ev(4);
+        const trace = buildRetrievalTrace({
+            rejected: [],
+            scored: [seated, ceded, varied, low],
+            deduped: [seated, ceded, varied, low],
+            contextDeduped: [seated, ceded, varied, low],
+            final: [seated, varied],
+            ceded: [ceded],
+        });
+        const by = Object.fromEntries(trace.candidates.map(c => [c.key, c]));
+        expect(by.e2.status).toBe(TRACE_STATUS.CEDED_TO_VARIETY);
+        expect(by.e2.note).toMatch(/Event variety/);
+        expect(by.e4.status).toBe(TRACE_STATUS.BELOW_TOP_K);
+    });
+
+    it('marks an event left out because it is already a Core Fact', () => {
+        const kept = ev(1), pinned = ev(2), low = ev(3);
+        const trace = buildRetrievalTrace({
+            rejected: [],
+            scored: [kept, pinned, low],
+            deduped: [kept, pinned, low],
+            contextDeduped: [kept, pinned, low],
+            coreDeduped: [kept, low],
+            final: [kept],
+        });
+        const by = Object.fromEntries(trace.candidates.map(c => [c.key, c]));
+        expect(by.e2.status).toBe(TRACE_STATUS.ALREADY_CORE_FACT);
+        expect(by.e3.status).toBe(TRACE_STATUS.BELOW_TOP_K);
     });
 
     it('caps candidates and truncates strings', () => {
@@ -177,5 +210,42 @@ describe('retrieveEvents integration', () => {
         expect(byKey.evt_3).toBe('below_top_k');
         expect(byKey.evt_4).toBe('below_min_importance');
         expect(trace.candidates[0].components).toHaveProperty('cosine');
+    });
+
+    /** Two events of one type ahead of a third of another type, scores close enough for variety to reorder them. */
+    const repeatTypeMetadata = () => [1, 2, 3].map(i => ({
+        event_id: `evt_${i}`, event_type: i === 3 ? 'revelation' : 'combat', text: `Event ${i}`, importance: 6,
+        should_persist: false, source_window_end: i * 30, score: 0.9 - i * 0.05, keywords: [], characters: [`c${i}`],
+    }));
+
+    it('marks the repeat that gave its seat to another event type as ceded to Event variety', async () => {
+        const metadata = repeatTypeMetadata();
+        queryCollectionMock.mockImplementation(async () => ({ hashes: metadata.map((_, i) => `h${i}`), metadata: metadata.map(m => ({ ...m })) }));
+        await run({ eventbase_event_variety: 0.5 });
+        const byKey = Object.fromEntries(getLastRetrievalTrace(CHAT).candidates.map(c => [c.key, c.status]));
+        expect(byKey.evt_3).toBe('injected');
+        expect([byKey.evt_1, byKey.evt_2].sort()).toEqual(['ceded_to_variety', 'injected']);
+    });
+
+    it('cedes no seat when Event variety is 0', async () => {
+        const metadata = repeatTypeMetadata();
+        queryCollectionMock.mockImplementation(async () => ({ hashes: metadata.map((_, i) => `h${i}`), metadata: metadata.map(m => ({ ...m })) }));
+        await run({ eventbase_event_variety: 0 });
+        const byKey = Object.fromEntries(getLastRetrievalTrace(CHAT).candidates.map(c => [c.key, c.status]));
+        expect(byKey).toEqual({ evt_1: 'injected', evt_2: 'injected', evt_3: 'below_top_k' });
+    });
+});
+
+describe('retrieval inspector rows', () => {
+    it('shows the Event variety and Core Fact reasons in plain words', () => {
+        const html = renderTraceRows({
+            candidates: [
+                { key: 'a', summary: 'ceded', status: 'ceded_to_variety', rank: 2 },
+                { key: 'b', summary: 'pinned', status: 'already_core_fact', rank: 3 },
+            ],
+        });
+        expect(html).toContain('Gave its seat to another event type (Event variety)');
+        expect(html).toContain('Already a Core Fact');
+        expect(html).not.toContain('Below top-K');
     });
 });

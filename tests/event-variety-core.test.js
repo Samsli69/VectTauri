@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickVariedEvents, eventVarietyStrength } from '../src/features/eventbase/event-variety-core.js';
+import { pickVariedEvents, eventVarietyStrength, eventsCededToVariety } from '../src/features/eventbase/event-variety-core.js';
 
 const ev = (id, event_type, _finalScore) => ({ event_id: id, event_type, _finalScore });
 const ids = events => events.map(event => event.event_id);
@@ -46,5 +46,20 @@ describe('eventVarietyStrength', () => {
         expect(eventVarietyStrength({ eventbase_event_variety: 0 })).toBe(0);
         expect(eventVarietyStrength({ eventbase_event_variety: 2 })).toBe(0.5);
         expect(eventVarietyStrength({ eventbase_event_variety: -1 })).toBe(0);
+    });
+});
+
+describe('eventsCededToVariety', () => {
+    const fights = [ev('f1', 'combat', 0.8), ev('f2', 'combat', 0.8), ev('f3', 'combat', 0.8), ev('f4', 'combat', 0.78)];
+    const revelation = ev('r', 'revelation', 0.6);
+
+    it('names the top-K repeat that gave its seat to another type', () => {
+        const events = [...fights, revelation];
+        expect(ids(eventsCededToVariety(events, 4, pickVariedEvents(events, 4, 0.15)))).toEqual(['f4']);
+    });
+
+    it('names none at strength 0', () => {
+        const events = [...fights, revelation];
+        expect(eventsCededToVariety(events, 4, pickVariedEvents(events, 4, 0))).toEqual([]);
     });
 });

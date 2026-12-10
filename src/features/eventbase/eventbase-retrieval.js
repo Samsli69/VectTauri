@@ -25,7 +25,7 @@ import { dedupeAgainstCoreFacts } from '../collections/index.js';
 import { parseEmbedText } from './eventbase-schema.js';
 import { eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection, databaseSearchStepOf } from './eventbase-search.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
-import { eventVarietyStrength, pickVariedEvents } from './event-variety-core.js';
+import { eventVarietyStrength, eventsCededToVariety, pickVariedEvents } from './event-variety-core.js';
 import { isInvalidModelConfigError } from '../../shared/model-config-notifier.js';
 import { ON_STEP_FAILURE, STEP_KINDS } from '../../shared/timed-run.js';
 import { log } from '../../sillytavern/log.js';
@@ -935,7 +935,9 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
             scored,
             deduped: dedupedEvents,
             contextDeduped: contextDedupedEvents,
+            coreDeduped: dedupedAgainstCore,
             final: finalEvents,
+            ceded: eventsCededToVariety(dedupedAgainstCore, finalTopK, finalEvents),
             components: new Map(scored.map(event => [event, event._rerankApplied
                 ? {
                     formula: event._formulaScore ?? event.score ?? null,

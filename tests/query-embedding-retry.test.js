@@ -25,20 +25,21 @@ const { clearEmbeddingCache } = await import('../src/features/vector-backend/emb
 
 const SETTINGS = { embedding_provider: 'openrouter' };
 
+/** A fixed SHA-256 digest, so the cache's key resolves on a microtask the fake clock's pump always waits for. */
+const FIXED_DIGEST = new Uint8Array(32).buffer;
+
+let digest;
 beforeEach(() => {
     clearEmbeddingCache();
-    // Only setTimeout is faked: the key's SHA-256 resolves on a real macrotask, which the timer pump cannot wait for.
+    // The real SubtleCrypto digest settles on a macrotask the timer pump does not wait for: under load the clock could
+    // move before the first embedQuery call and set the retry pause too late. A digest stub keeps every step on microtasks.
+    digest = vi.spyOn(crypto.subtle, 'digest').mockResolvedValue(FIXED_DIGEST);
     vi.useFakeTimers({ toFake: ['setTimeout'] });
 });
-afterEach(() => vi.useRealTimers());
-
-/** Let the cache's SHA-256 finish before the test reads the backend's calls. */
-const settleHash = async (until) => {
-    for (let turn = 0; turn < 200; turn++) {
-        await new Promise(resolve => setImmediate(resolve));
-        if (until && until()) return;
-    }
-};
+afterEach(() => {
+    vi.useRealTimers();
+    digest.mockRestore();
+});
 
 describe('getQueryVector', () => {
     it('waits a short pause before its one retry', async () => {
@@ -49,7 +50,6 @@ describe('getQueryVector', () => {
         };
 
         const vector = getQueryVector(backend, 'who won the duel', SETTINGS);
-        await settleHash(() => backend.embedQuery.mock.calls.length > 0);
         await vi.advanceTimersByTimeAsync(QUERY_EMBEDDING_RETRY_PAUSE_MS - 1);
         expect(backend.embedQuery).toHaveBeenCalledTimes(1);
 
@@ -70,7 +70,6 @@ describe('getQueryVector', () => {
         };
 
         const vector = getQueryVector(backend, 'who won the duel', SETTINGS);
-        await settleHash(() => backend.embedQuery.mock.calls.length > 0);
         const outcome = expect(vector).rejects.toThrow('second failure');
         await vi.advanceTimersByTimeAsync(QUERY_EMBEDDING_RETRY_PAUSE_MS);
         await outcome;

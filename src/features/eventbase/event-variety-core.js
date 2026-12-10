@@ -56,3 +56,18 @@ export function pickVariedEvents(events, seatCount, strength) {
     }
     return seated.sort((a, b) => a.order - b.order).map(({ event }) => event);
 }
+
+/**
+ * The events plain top-K would have seated that variety passed over for another type, so the inspector can say they
+ * gave their seat to Event variety rather than scored too low. Empty at strength 0, where the seats are the first
+ * events.
+ *
+ * @param {object[]} events - The candidates given to pickVariedEvents
+ * @param {number} seatCount
+ * @param {object[]} seated - What pickVariedEvents returned
+ * @returns {object[]}
+ */
+export function eventsCededToVariety(events, seatCount, seated) {
+    const seatedSet = new Set(seated);
+    return events.slice(0, seatCount).filter(event => !seatedSet.has(event));
+}

@@ -9,6 +9,7 @@
 
 import { log } from '../../sillytavern/log.js';
 import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
+import { sha256 } from '../../shared/sha256.js';
 import { assertSendableHeaders, formatError, serverFailureText } from './builtin-safety.js';
 import { createCollectionWriteOrder, itemsStillToWrite, TENANT_FIELDS } from './builtin-write-order.js';
 import { canEmbedInWebView, embedSingleInWebView, embedTextsInWebView } from './builtin-embedding.js';
@@ -324,6 +325,25 @@ function isIndexAsConfigured(reported, schema) {
     return !isTenantField || reported.params?.is_tenant === true;
 }
 
+/**
+ * Whether Qdrant answered a payload index request by refusing that one index: a 4xx answer about the request itself.
+ * Not a refusal, so it goes up to the caller: no answer at all (network error, time limit, abort: no status), a 5xx
+ * left after request()'s retries, 401/403 (the key is refused, not the index), 404 (the collection is gone), 408/499 (a
+ * time limit, Qdrant's or a proxy's) and 429 (Qdrant is busy), and a 4xx in which Qdrant reports its own "Service internal error", as it does with a 400 for
+ * damaged storage (qdrant-failure.js). 409 "already exists" is handled before this is asked.
+ */
+function isRefusedIndexError(error) {
+    const status = error?.status ?? 0;
+    return status >= 400 && status < 500 && ![401, 403, 404, 408, 429, 499].includes(status)
+        && !/Service internal error/i.test(error?.message ?? '');
+}
+
+/**
+ * Makes every payload index in `configs` that the collection lacks or holds with another schema. An index Qdrant
+ * refuses is logged as a warning and the pass goes on with the other fields, as the Similharity plugin does, so one
+ * field Qdrant will not index neither leaves the later fields unindexed nor fails the write that asked for the pass.
+ * Returns false when the collection does not exist, true once the pass is done.
+ */
 async function diffPayloadIndexes(collectionId, configs, { wait = false, ...options } = {}) {
     const resolved = parseCollectionName(collectionId);
     let payloadSchema = null;
@@ -344,14 +364,22 @@ async function diffPayloadIndexes(collectionId, configs, { wait = false, ...opti
                 field_schema: schema,
             }, options);
         } catch (error) {
-            if (!isAlreadyExistsError(error)) throw error;
+            if (isAlreadyExistsError(error)) continue;
+            if (!isRefusedIndexError(error)) throw error;
+            log.warn(`[builtin] Qdrant refused the payload index on "${field}" in ${resolved}, so filters on it run unindexed: ${error.message}`);
         }
     }
     return true;
 }
 
+/**
+ * Runs the payload index pass over every field in INDEX_CONFIGS. A finished pass counts the collection as checked, so
+ * prepareChanges does not run it again, also when ensureCollection has just run it for a new collection.
+ */
 async function createPayloadIndexes(collectionId, options = {}) {
-    return diffPayloadIndexes(collectionId, INDEX_CONFIGS, options);
+    const isDone = await diffPayloadIndexes(collectionId, INDEX_CONFIGS, options);
+    if (isDone) checkedChangeCollections.add(`${baseUrl}\u0000${parseCollectionName(collectionId)}`);
+    return isDone;
 }
 
 async function ensurePayloadIndexes(collectionId, options = {}) {
@@ -1161,23 +1189,42 @@ function recordsOf(collectionId) {
     return { key: RECORD_COLLECTION_FIELD, match: { value: collectionId } };
 }
 
-/** Deterministic UUID for a point ID (SHA-256 in the WebView, FNV-1a where SubtleCrypto is absent). */
+/** The first 32 hex digits of a hash, written as a UUID, the ID form Qdrant takes. */
+function uuidShaped(hex) {
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Deterministic UUID for a point ID: the first 16 bytes of the input's SHA-256. crypto.subtle hashes it where the page
+ * is a secure context; elsewhere (plain http on a LAN address) the plain-JavaScript SHA-256 gives the same bytes, so a
+ * LoreBase key keeps one ID and its per-entry delete finds it from either kind of page.
+ */
 async function uuidFrom(input) {
     const bytes = new TextEncoder().encode(input);
-    let hex;
-    if (globalThis.crypto?.subtle?.digest) {
-        const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-        hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-    } else {
-        const parts = [];
-        for (let seed = 0; seed < 4; seed++) {
-            let hash = (2166136261 ^ Math.imul(seed + 1, 0x9e3779b9)) >>> 0;
-            for (const byte of bytes) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
-            parts.push(hash.toString(16).padStart(8, '0'));
-        }
-        hex = parts.join('');
+    const digest = globalThis.crypto?.subtle?.digest
+        ? new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes))
+        : sha256(bytes);
+    const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+    return uuidShaped(hex);
+}
+
+/**
+ * The ID uuidFrom gave before it had a plain-JS SHA-256: a four-seed FNV-1a hash, used where the page has no
+ * crypto.subtle (plain http on a LAN address). LoreBase key points written there are still stored under it, so a write
+ * drops them and a delete reaches them (writeLoreKeys, deleteLoreKeys).
+ * @param {string} input
+ * @returns {string}
+ */
+function legacyFnvIdFrom(input) {
+    const bytes = new TextEncoder().encode(input);
+    const parts = [];
+    for (let seed = 0; seed < 4; seed++) {
+        let hash = (2166136261 ^ Math.imul(seed + 1, 0x9e3779b9)) >>> 0;
+        for (const byte of bytes) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+        parts.push(hash.toString(16).padStart(8, '0'));
     }
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+    const hex = parts.join('');
+    return uuidShaped(hex);
 }
 
 async function ensureVectorlessWithIndexes(collectionId, indexConfigs, options = {}) {
@@ -1290,11 +1337,9 @@ async function highestNumber(collectionId, filter, options = {}) {
 
 async function prepareChanges(collectionId, options = {}) {
     await ensureChangeLog(options);
-    const key = `${baseUrl}\u0000${collectionId}`;
+    const key = `${baseUrl}\u0000${parseCollectionName(collectionId)}`;
     if (!checkedChangeCollections.has(key)) {
-        if (await createPayloadIndexes(collectionId, options)) {
-            checkedChangeCollections.add(key);
-        }
+        await createPayloadIndexes(collectionId, options);
     }
 }
 
@@ -1631,14 +1676,20 @@ async function writeLoreKeys(user, book, entries, options = {}) {
     const writtenAt = new Date().toISOString();
     for (let start = 0; start < checked.length; start += 256) {
         const points = [];
+        const legacyIds = [];
         for (const { uid, ...stored } of checked.slice(start, start + 256)) {
             points.push({
                 id: await uuidFrom(`${user}\u0000${book}\u0000${uid}`),
                 vector: {},
                 payload: { user, book, uid, ...stored, written_at: writtenAt },
             });
+            legacyIds.push(legacyFnvIdFrom(`${user}\u0000${book}\u0000${uid}`));
         }
         await requestOnOwnCollection(LORE_KEYS, 'PUT', collectionPath(LORE_KEYS_COLLECTION, '/points?wait=true'), { points }, options);
+        // A point an earlier version wrote for the same entry under its old ID would keep the entry's old keys.
+        await requestOnOwnCollection(LORE_KEYS, 'POST', collectionPath(LORE_KEYS_COLLECTION, '/points/delete?wait=true'), {
+            filter: { must: [{ key: 'user', match: { value: user } }, { key: 'book', match: { value: book } }, { has_id: legacyIds }] },
+        }, options);
     }
     return checked.length;
 }
@@ -1686,7 +1737,11 @@ async function deleteLoreKeys(user, books, uids, options = {}) {
     if (books !== undefined) must.push({ key: 'book', match: { any: books } });
     if (uids !== undefined) {
         const ids = [];
-        for (const uid of uids) ids.push(await uuidFrom(`${user}\u0000${books[0]}\u0000${String(uid)}`));
+        for (const uid of uids) {
+            const point = `${user}\u0000${books[0]}\u0000${String(uid)}`;
+            // Also the ID an earlier version gave it on a page with no crypto.subtle (legacyFnvIdFrom).
+            ids.push(await uuidFrom(point), legacyFnvIdFrom(point));
+        }
         must.push({ has_id: ids });
     }
     const filter = { must };
