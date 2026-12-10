@@ -14,7 +14,9 @@ import { progressTracker } from '../../shared/progress-tracker.js';
 import { describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { isBackendAvailable } from '../vector-backend/index.js';
 import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
-import { pauseCollectionAutoSync } from './eventbase-store.js';
+import { findEventBaseCollectionsForChat, pauseCollectionAutoSync } from './eventbase-store.js';
+import { startNewChatAutoSync } from './new-chat-auto-sync.js';
+import { isNewChatForAutoSync } from './new-chat-auto-sync-core.js';
 import {
     EVENT_WINDOWS_UNREAD, SLOW_EXTRACTION_ADVICE, countUnfinishedWindows, getAutoSyncWindowSize, notifyUnfinishedWindows,
     runEventBaseIngestion,
@@ -79,7 +81,16 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
 
     // Only the collection in use counts, with the auto-sync switch the AutoSync page shows for it: a flag left on
     // another of the chat's collections, from another persona or backend, never writes.
-    const inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
+    let inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
+    // A new chat, at the user's message, gets its collection with auto-sync on (new-chat-auto-sync.js).
+    if (!inUse.collection && isNewChatForAutoSync({
+        settings,
+        isUserSend: TRIGGERS_WITHOUT_POPUP.has(triggerEvent),
+        ownCollectionCount: findEventBaseCollectionsForChat(uuid).length,
+        messageCount: storyMessages().length,
+    }) && startNewChatAutoSync(settings)) {
+        inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
+    }
     const chatCollections = [...inUse.collections, ...inUse.lockedElsewhere];
     log.verbose(`[AutoSync] uuid=${uuid}, in use: ${inUse.collection?.registryKey ?? inUse.reason}, `
         + `autoSyncFlags=[${chatCollections.map(({ registryKey, isAutoSyncOn }) => `${registryKey}=${isAutoSyncOn}`).join(', ')}]`);

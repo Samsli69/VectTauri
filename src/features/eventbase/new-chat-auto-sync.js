@@ -11,26 +11,6 @@ import { startNewChatCollection, useChatCollection } from './eventbase-chat-coll
 import { writeEventBaseProgress } from './eventbase-store.js';
 import { getAutoSyncWindowSize } from './eventbase-workflow.js';
 
-/** Story messages a chat may hold and still count as new. */
-const NEW_CHAT_MAX_MESSAGES = 4;
-
-/**
- * Whether auto-sync should start a collection for the open chat.
- *
- * @param {object} what
- * @param {object} what.settings - VectFox settings
- * @param {boolean} what.isUserSend - The user's own message set the sync off (not a reply or a swipe)
- * @param {number} what.ownCollectionCount - The chat's EventBase collections in the registry, on any backend
- * @param {number} what.messageCount - The chat's story messages
- * @returns {boolean}
- */
-export function isNewChatForAutoSync({ settings, isUserSend, ownCollectionCount, messageCount }) {
-    return settings?.eventbase_auto_sync_new_chats === true
-        && isUserSend === true
-        && ownCollectionCount === 0
-        && messageCount <= NEW_CHAT_MAX_MESSAGES;
-}
-
 /**
  * Make the open chat's collection and turn auto-sync on for it, reading from message 0.
  *

@@ -25,7 +25,8 @@ vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
 }));
 vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({ getAutoSyncWindowSize: vi.fn(() => 2) }));
 
-const { isNewChatForAutoSync, startNewChatAutoSync } = await import('../src/features/eventbase/new-chat-auto-sync.js');
+const { startNewChatAutoSync } = await import('../src/features/eventbase/new-chat-auto-sync.js');
+const { isNewChatForAutoSync } = await import('../src/features/eventbase/new-chat-auto-sync-core.js');
 
 const ON = { eventbase_auto_sync_new_chats: true };
 const NEW_CHAT = { settings: ON, isUserSend: true, ownCollectionCount: 0, messageCount: 2 };

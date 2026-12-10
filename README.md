@@ -170,7 +170,7 @@ VectTauri s’appuie sur les **profils de connexion** de TauriTavern : un profil
 4. **Core → EventBase model** : choisir le profil du LLM qui écrit les événements, puis **Test connection**. Modèles rapides et économiques : `openai/gpt-4o-mini`, `google/gemini-3.1-flash-lite`. Réglez **Reasoning effort** selon ce que votre modèle accepte.
 5. **Core → Keywords → CJK tokenizer** : choisir la langue de l’histoire **avant** de vectoriser. Les événements sont toujours écrits dans la langue du chat ; ce réglage ne change que le découpage des mots-clés.
 6. **Action → Vectorize content → Chat → Vectorize** : construit la première collection. **Obligatoire** une fois par chat.
-7. **AutoSync → Auto-sync this chat** : garde la collection à jour automatiquement. Sinon, **Action → Sync chat** à la main, ou `/vf-sync`.
+7. **AutoSync → Auto-sync this chat** : garde la collection à jour automatiquement. Sinon, **Action → Sync chat** à la main, ou `/vf-sync`. Avec **Auto-sync new chats** activé, un chat neuf n’a besoin ni de cette étape ni de l’étape 6.
 8. *(Optionnel)* **AutoSync → Summarizer Injection**, puis **Ghosting**.
 9. *(Optionnel)* **WorldInfo → LoreBase** et **Entity-Lore** (Qdrant requis).
 10. *(Optionnel)* **AgentMode** ou **StoryArc** une fois que le reste fonctionne.
@@ -387,6 +387,7 @@ Voir [Story State](#story-state).
 | Réglage | Usage |
 |---|---|
 | **Auto-sync this chat** | Extrait les événements des nouveaux messages. Le chat doit avoir été vectorisé une fois. |
+| **Auto-sync new chats** | Coupé par défaut. Dans un chat neuf (sans collection, 4 messages au plus), ton premier message crée la collection et active auto-sync, en lisant depuis le message d’accueil. |
 | **Auto-sync window** | Tours de chat par extraction (un tour = votre message et sa réponse). |
 | **Toast on extraction** | Toast à chaque nouvelle fenêtre. |
 | **Progress window** | Affiche la progression pendant l’auto-sync. |

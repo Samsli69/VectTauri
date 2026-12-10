@@ -348,6 +348,7 @@ const defaultSettings = {
     eventbase_version_labels: true,               // Mark an injected event a later one about the same people or item may have outdated
     eventbase_presence_hints: true,               // Mark the characters present in the scene now that an injected event does not name
     eventbase_retrieval_filters_enabled: true,
+    eventbase_auto_sync_new_chats: false,         // A new chat (4 messages or fewer, no collection) gets its collection, auto-sync on, at the user's first message
     eventbase_autosync_popup: true,               // Show popup toast when auto-sync extraction runs
     autosync_show_progress_modal: false,          // Show progress modal popup during auto-sync (default: silent)
     chat_lock_index: {},                          // Reverse index: chatId -> [collectionId, ...] for O(1) tab lookups

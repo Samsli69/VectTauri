@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
     showNoCollectionInUse: vi.fn(),
     pauseCollectionAutoSync: vi.fn(),
     notifyInvalidModel: vi.fn(),
+    ownCollections: [],
+    startNewChatAutoSync: vi.fn(() => null),
     log: { error: vi.fn(), warn: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), enabled: () => false },
 }));
 
@@ -38,7 +40,11 @@ vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: vi.fn(() => mocks.inUse),
     showNoCollectionInUse: mocks.showNoCollectionInUse,
 }));
-vi.mock('../src/features/eventbase/eventbase-store.js', () => ({ pauseCollectionAutoSync: mocks.pauseCollectionAutoSync }));
+vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
+    pauseCollectionAutoSync: mocks.pauseCollectionAutoSync,
+    findEventBaseCollectionsForChat: vi.fn(() => mocks.ownCollections),
+}));
+vi.mock('../src/features/eventbase/new-chat-auto-sync.js', () => ({ startNewChatAutoSync: mocks.startNewChatAutoSync }));
 vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
     EVENT_WINDOWS_UNREAD: 'event_windows_unread', runEventBaseIngestion: mocks.runEventBaseIngestion, countUnfinishedWindows: vi.fn(() => 0), getAutoSyncWindowSize: vi.fn(() => 2), notifyUnfinishedWindows: vi.fn(),
     SLOW_EXTRACTION_ADVICE: 'Pick a faster EventBase model, or raise Retrieval timeout (Advanced view), on the Core page.',
@@ -55,6 +61,8 @@ const LATER = collection('qdrant:vf_eventbase_later', false);
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.ownCollections = [];
+    mocks.startNewChatAutoSync.mockImplementation(() => null);
     mocks.chat.splice(0, mocks.chat.length, { mes: 'The gate is shut.' }, { mes: 'Open it.' });
     globalThis.toastr = { warning: vi.fn() };
 });
@@ -124,6 +132,60 @@ describe('auto-sync and the collection in use', () => {
         expect(mocks.notifyInvalidModel).toHaveBeenCalledWith('model not found');
         expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledTimes(1);
         expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_later');
+    });
+});
+
+// Before the runs-at-a-time tests: one of them leaves its auto-sync going on, which a later run would join.
+describe('auto-sync in a new chat', () => {
+    const NEW_SETTINGS = { ...SETTINGS, eventbase_auto_sync_new_chats: true };
+    const NONE = { collection: null, reason: 'no-collection', collections: [], lockedElsewhere: [] };
+    const MADE = collection('qdrant:vf_eventbase_made', true);
+
+    it("makes the chat's collection at the user's message and reads into it", async () => {
+        mocks.inUse = NONE;
+        // Made and locked here, the route gives it in use.
+        mocks.startNewChatAutoSync.mockImplementation(() => {
+            mocks.inUse = { collection: { ...MADE, isLockedHere: true }, reason: null, collections: [MADE], lockedElsewhere: [] };
+            return MADE.registryKey;
+        });
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        expect(mocks.startNewChatAutoSync).toHaveBeenCalledWith(NEW_SETTINGS);
+        expect(mocks.runEventBaseIngestion).toHaveBeenCalledWith(expect.objectContaining({ collectionIdOverride: 'vf_eventbase_made' }));
+    });
+
+    it('makes none with the setting off', async () => {
+        mocks.inUse = NONE;
+        await runAutoSync(SETTINGS, 'MESSAGE_SENT');
+        expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+        expect(mocks.runEventBaseIngestion).not.toHaveBeenCalled();
+    });
+
+    it('makes none for a reply or a swipe', async () => {
+        mocks.inUse = NONE;
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_RECEIVED');
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SWIPED');
+        expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+    });
+
+    it('makes none when the chat has a collection on another backend', async () => {
+        mocks.inUse = NONE;
+        mocks.ownCollections = [{ registryKey: 'vectra:vf_eventbase_first' }];
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+    });
+
+    it('makes none in a chat of 5 messages', async () => {
+        mocks.inUse = NONE;
+        mocks.chat.splice(0, mocks.chat.length, ...['a', 'b', 'c', 'd', 'e'].map(mes => ({ mes })));
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+    });
+
+    it('reads nothing when the collection could not be made', async () => {
+        mocks.inUse = NONE;
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        expect(mocks.startNewChatAutoSync).toHaveBeenCalled();
+        expect(mocks.runEventBaseIngestion).not.toHaveBeenCalled();
     });
 });
 
@@ -319,3 +381,4 @@ describe('one auto-sync run at a time', () => {
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();
     });
 });
+
