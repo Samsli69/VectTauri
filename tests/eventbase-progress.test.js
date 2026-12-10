@@ -61,6 +61,7 @@ import {
     writeEventBaseProgress,
 } from '../src/features/eventbase/eventbase-store.js';
 import { setEventBaseListeners } from '../src/features/eventbase/eventbase-announcements.js';
+import { indexCollectionEvents, newestPositionOf } from '../src/features/eventbase/eventbase-subject-index.js';
 import { readEntityMerges, readHiddenEntityNames, saveEntityMerges, saveHiddenEntityNames } from '../src/features/eventbase/story-arc-entities.js';
 
 const CHAT_UUID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -297,6 +298,20 @@ describe("Start over's emptying (§2.6)", () => {
         expect(readHiddenEntityNames(registryKey)).toEqual(HIDDEN_NAMES);
         // Not emptied: the feed carries what each delete removed.
         expect(removals).toEqual([]);
+    });
+
+    it('leaves no deleted event in the subject index when a delete fails after the first page', async () => {
+        const registryKey = freshCollectionKey();
+        const collectionId = registryKey.slice('qdrant:'.length);
+        indexCollectionEvents(collectionId, [
+            { event_id: 'first-page', event_type: 'promise_or_oath', characters: ['Elena', 'Marc'], source_window_end: 40 },
+            { event_id: 'second-page', event_type: 'promise_or_oath', characters: ['Elena', 'Marc'], source_window_end: 10 },
+        ]);
+        getSavedHashes.mockResolvedValueOnce([11]).mockResolvedValueOnce([12]);
+        deleteVectorItems.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Qdrant refused the delete'));
+
+        await expect(emptyEventBaseCollection(registryKey, {}, { windowSize: 6 })).rejects.toThrow('Qdrant refused the delete');
+        expect(newestPositionOf(collectionId, 'link:elena|marc')).toBeNull();
     });
 });
 

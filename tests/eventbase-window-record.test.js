@@ -54,6 +54,10 @@ import {
     windowsReadOf,
     writeEventBaseProgress,
 } from '../src/features/eventbase/eventbase-store.js';
+import { announceEventsRemoved } from '../src/features/eventbase/eventbase-announcements.js';
+import {
+    addIndexedEvents, forgetIndexedEvents, knownCharacterNames, newestPositionOf,
+} from '../src/features/eventbase/eventbase-subject-index.js';
 
 const CHAT_UUID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 const SETTINGS = { vector_backend: 'qdrant' };
@@ -306,5 +310,48 @@ describe('removed events', () => {
         keepWindowsOfRemovedEvents(collectionId, [{ text: 'a chunk' }], SETTINGS);
 
         expect(readEventBaseProgress(registryKey)).toEqual({});
+    });
+});
+
+describe("the subject index a listing fills", () => {
+    const KEY = 'link:elena|marc';
+    /** A stored oath between Elena and Marc, or between the cast given, ending at this message. */
+    const oath = (eventId, end, characters = ['Elena', 'Marc']) => ({ eventbase: true, event_id: eventId, event_type: 'promise_or_oath', characters, source_window_end: end, source_message_hashes: [end] });
+
+    it('keeps an insert, a removal and an edit made while the listing ran', async () => {
+        const { collectionId, registryKey } = freshCollection();
+        let landListing;
+        backend.listChunks.mockImplementation(() => new Promise(resolve => { landListing = resolve; }));
+        const load = loadEventWindows(registryKey, SETTINGS);
+        await vi.waitFor(() => expect(landListing).toBeTypeOf('function'));
+
+        addIndexedEvents(collectionId, [oath('inserted', 90)]);
+        announceEventsRemoved(collectionId, ['removed']);
+        forgetIndexedEvents(collectionId, ['edited']);
+        addIndexedEvents(collectionId, [oath('edited', 30, ['Elena', 'Bram'])]);
+        // The listing read the collection before those writes: the removed event and the edit's old cast are in it.
+        const points = [oath('kept', 10), oath('removed', 95), oath('edited', 30)].map((metadata, hash) => ({ hash, text: 'an event', metadata }));
+        landListing({ items: points, total: points.length, hasMore: false });
+        expect(await load).toEqual({ isRead: true });
+
+        expect(newestPositionOf(collectionId, KEY)).toBe(90);
+        expect(newestPositionOf(collectionId, 'link:bram|elena')).toBe(30);
+        expect(knownCharacterNames(collectionId).sort()).toEqual(['Bram', 'Elena', 'Marc']);
+        forgetIndexedEvents(collectionId, ['inserted']);
+        expect(newestPositionOf(collectionId, KEY)).toBe(10);
+    });
+
+    it('keeps nothing of a listing whose collection was emptied while it ran', async () => {
+        const { collectionId, registryKey } = freshCollection();
+        let landListing;
+        backend.listChunks.mockImplementation(() => new Promise(resolve => { landListing = resolve; }));
+        const load = loadEventWindows(registryKey, SETTINGS);
+        await vi.waitFor(() => expect(landListing).toBeTypeOf('function'));
+
+        announceEventsRemoved(collectionId, null);
+        landListing({ items: [{ hash: 1, text: 'an event', metadata: oath('gone', 50) }], total: 1, hasMore: false });
+        await load;
+
+        expect(newestPositionOf(collectionId, KEY)).toBeNull();
     });
 });
