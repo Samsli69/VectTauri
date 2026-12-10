@@ -20,14 +20,16 @@ import { getAutoSyncWindowSize } from './eventbase-workflow.js';
 export function startNewChatAutoSync(settings) {
     let registryKey;
     try {
-        ({ registryKey } = startNewChatCollection(settings, { windowSize: getAutoSyncWindowSize(settings) }));
+        ({ registryKey } = startNewChatCollection(settings, { windowSize: getAutoSyncWindowSize(settings), isFirst: true }));
         // No backend lists it before its first insert: discovery and the orphan cleanup keep it for this mark.
         setCollectionMeta(registryKey, { madeForNewChat: true });
         useChatCollection(registryKey);
         setCollectionAutoSync(registryKey, true);
         writeEventBaseProgress(registryKey, { autoSyncStartMarker: 0 });
     } catch (error) {
-        log.warn('[AutoSync] New chat: auto-sync could not be turned on for it:', error?.message || error);
+        const why = error?.message || String(error);
+        log.warn('[AutoSync] New chat: auto-sync could not be turned on for it:', why);
+        globalThis.toastr?.warning(`Auto-sync could not be turned on for this chat: ${why}`, 'VectFox — Auto-sync new chats');
         return null;
     }
     log.lifecycle(`[AutoSync] New chat: auto-sync on for ${registryKey}, reading from message 0`);

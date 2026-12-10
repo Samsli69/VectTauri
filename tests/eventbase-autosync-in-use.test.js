@@ -53,6 +53,7 @@ vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
 const { noteUserMessageSent, runAutoSync, runAutoSyncBeforeReply } = await import('../src/features/eventbase/eventbase-chat-sync.js');
 const { collectionInUse } = await import('../src/features/eventbase/eventbase-chat-collections.js');
 const { getChatUUID } = await import('../src/shared/collection-ids.js');
+const { isBackendAvailable } = await import('../src/features/vector-backend/index.js');
 
 const SETTINGS = { enabled: true, vector_backend: 'qdrant' };
 const collection = (registryKey, isAutoSyncOn) => ({ registryKey, collectionId: registryKey.slice(7), isAutoSyncOn, isLockedHere: false, isPaused: false });
@@ -188,6 +189,16 @@ describe('auto-sync in a new chat', () => {
         await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
         await runAutoSync(NEW_SETTINGS, 'MESSAGE_SWIPED');
         expect(mocks.startNewChatAutoSync).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes none while the vector backend does not answer, and says so', async () => {
+        mocks.inUse = NONE;
+        noteUserMessageSent();
+        isBackendAvailable.mockResolvedValueOnce(false);
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        expect(isBackendAvailable).toHaveBeenCalledWith('qdrant', NEW_SETTINGS);
+        expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+        expect(globalThis.toastr.warning).toHaveBeenCalledWith(expect.stringContaining('not reachable'), 'VectFox — Auto-sync new chats');
     });
 
     it('makes none for a reply or a swipe', async () => {

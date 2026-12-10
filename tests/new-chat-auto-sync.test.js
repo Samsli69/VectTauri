@@ -35,7 +35,7 @@ const NEW_CHAT = { settings: ON, isUserSend: true, ownCollectionCount: 0, messag
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.calls.length = 0;
-    globalThis.toastr = { info: vi.fn() };
+    globalThis.toastr = { info: vi.fn(), warning: vi.fn() };
     globalThis.document = { dispatchEvent: vi.fn(event => mocks.calls.push(['dispatchEvent', event.type])) };
     mocks.useChatCollection = key => mocks.calls.push(['useChatCollection', key]);
 });
@@ -71,7 +71,7 @@ describe('starting auto-sync in a new chat', () => {
 
         expect(startNewChatAutoSync(ON)).toBe('qdrant:vf_eventbase_new');
 
-        expect(mocks.startNewChatCollection).toHaveBeenCalledWith(ON, { windowSize: 2 });
+        expect(mocks.startNewChatCollection).toHaveBeenCalledWith(ON, { windowSize: 2, isFirst: true });
         expect(mocks.calls).toEqual([
             ['setCollectionMeta', 'qdrant:vf_eventbase_new', { madeForNewChat: true }],
             ['useChatCollection', 'qdrant:vf_eventbase_new'],
@@ -83,13 +83,14 @@ describe('starting auto-sync in a new chat', () => {
         expect(globalThis.toastr.info).toHaveBeenCalledWith('Auto-sync is on for this chat.', 'VectFox');
     });
 
-    it('gives null, warns in the log and says nothing when the collection cannot be made', () => {
-        mocks.startNewChatCollection.mockImplementation(() => { throw new Error('This chat has no UUID of its own'); });
+    it('gives null and tells the user why, in a yellow toast and the log, when the collection cannot be made', () => {
+        mocks.startNewChatCollection.mockImplementation(() => { throw new Error('No chat is open.'); });
 
         expect(startNewChatAutoSync(ON)).toBeNull();
 
         expect(mocks.calls).toEqual([]);
         expect(mocks.log.warn).toHaveBeenCalled();
+        expect(globalThis.toastr.warning).toHaveBeenCalledWith(expect.stringContaining('No chat is open.'), 'VectFox — Auto-sync new chats');
         expect(globalThis.toastr.info).not.toHaveBeenCalled();
     });
 

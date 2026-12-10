@@ -61,6 +61,23 @@ export function noteUserMessageSent() {
 let autoSyncRunGoingOn = null;
 
 /**
+ * Whether the vector backend answers, before a new chat's collection is made and the user told auto-sync is on
+ * (new-chat-auto-sync.js). When it does not, the user is told, and their next message in the chat tries again.
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<boolean>}
+ */
+async function isNewChatBackendUp(settings) {
+    const backendName = settings.vector_backend || 'standard';
+    if (await isBackendAvailable(backendName, settings)) return true;
+    log.warn(`[AutoSync] New chat: the "${backendName}" backend is not reachable, so auto-sync stays off for now.`);
+    globalThis.toastr?.warning(
+        `The vector backend "${backendName}" is not reachable, so auto-sync is not on for this chat yet. Your next message tries again while the chat is new.`,
+        'VectFox — Auto-sync new chats',
+    );
+    return false;
+}
+
+/**
  * Auto-sync: runs EventBase over the open chat's new windows when the chat's collection in use (collectionInUse) has
  * auto-sync on. With none in use it writes nothing, and while one of the chat's collections has auto-sync on, it says
  * so in red for each message (D18 of vectfox-multi-collection-per-chat.md). A model the provider no longer knows turns
@@ -104,7 +121,7 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
         isUserSend,
         ownCollectionCount: findEventBaseCollectionsForChat(uuid).length,
         messageCount: storyMessages().length,
-    }) && startNewChatAutoSync(settings)) {
+    }) && await isNewChatBackendUp(settings) && startNewChatAutoSync(settings)) {
         inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
     }
     const chatCollections = [...inUse.collections, ...inUse.lockedElsewhere];
