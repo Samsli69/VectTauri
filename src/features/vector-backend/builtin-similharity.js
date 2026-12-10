@@ -100,6 +100,10 @@ function chunkNamespace(collectionId) {
 // do not re-read every chunkmeta::* key from extension_settings/localStorage.
 const _collectionCache = new Map(); // bareCollectionId -> Map<string, object>
 const _collectionMutationGen = new Map(); // bareCollectionId -> number
+// Counts every whole-cache invalidation (purge-all). A read that started
+// before one must not be cached, and resetting the per-collection counters
+// instead would let a counter return to the value the read began with.
+let _purgeAllGen = 0;
 let _collectionCacheEpoch = -1;
 
 function syncCacheEpoch() {
@@ -124,6 +128,7 @@ async function loadCollectionRecordMap(collectionId) {
     if (cached) return cached;
 
     const genAtStart = _collectionMutationGen.get(id) || 0;
+    const purgeAllGenAtStart = _purgeAllGen;
     const ns = chunkNamespace(id);
     const keys = await storeListKeys(ns);
     const sorted = keys.slice().sort();
@@ -135,7 +140,9 @@ async function loadCollectionRecordMap(collectionId) {
         }
     }
     syncCacheEpoch();
-    if ((_collectionMutationGen.get(id) || 0) === genAtStart && _collectionCacheEpoch === getBuiltinStoreEpoch()) {
+    if ((_collectionMutationGen.get(id) || 0) === genAtStart
+        && _purgeAllGen === purgeAllGenAtStart
+        && _collectionCacheEpoch === getBuiltinStoreEpoch()) {
         _collectionCache.set(id, map);
     }
     return map;
@@ -170,8 +177,10 @@ function invalidateCollectionCache(collectionId = null) {
         bumpCollectionMutationGen(id);
         _collectionCache.delete(id);
     } else {
+        // Keep the per-collection counters: clearing them would reset them to
+        // the value a pending read began with, and it would cache what it read.
+        _purgeAllGen += 1;
         _collectionCache.clear();
-        _collectionMutationGen.clear();
     }
 }
 
