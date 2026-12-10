@@ -1161,3 +1161,102 @@ describe('builtin Qdrant failures and own collections (Similharity 4.0.3 and 4.0
         }
     });
 });
+
+describe('builtin Qdrant payload indexes Qdrant refuses', () => {
+    /** Qdrant refusing the keywords index in one collection only, so startup's pass over vecttauri_main is not counted. */
+    const refusedIndexIn = collection => call => (call.path === `/collections/${collection}/index` && call.method === 'PUT'
+        && call.body?.field_name === 'keywords'
+        ? json({ status: { error: 'Wrong input: cannot index the field keywords' } }, 400)
+        : null);
+    const indexPuts = (calls, collection, field) => calls.filter(call => call.path === `/collections/${collection}/index`
+        && call.method === 'PUT' && call.body?.field_name === field);
+
+    it('lets the first insert into a new collection succeed when Qdrant refuses one payload index, makes the others, and warns once', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const calls = mockQdrant(refusedIndexIn('vf_new'));
+            await initializeLocal();
+
+            const response = await post(`${H}/chunks/insert`, {
+                backend: 'qdrant', collectionId: 'vf_new', source: 'custom',
+                items: [{ hash: 1, text: 'x', vector: [1, 0] }],
+            });
+
+            expect(response.ok).toBe(true);
+            expect(indexPuts(calls, 'vf_new', 'text')).toHaveLength(1);
+            expect(indexPuts(calls, 'vf_new', 'event_type')).toHaveLength(1);
+            const warnings = warn.mock.calls.map(args => args.join(' ')).filter(text => text.includes('keywords'));
+            expect(warnings).toHaveLength(1);
+            expect(warnings[0]).toContain('vf_new');
+            expect(warnings[0]).toContain('cannot index the field keywords');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it('does not run the payload index pass again on the next change read once it has finished with a refused index', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const calls = mockQdrant(call => refusedIndexIn('vf_old')(call)
+                ?? (call.path.endsWith('/points/scroll') ? json({ result: { points: [], next_page_offset: null } }) : null));
+            await initializeLocal();
+
+            const first = await post(`${H}/chunks/changes`, { backend: 'qdrant', collectionId: 'vf_old' });
+            const second = await post(`${H}/chunks/changes`, { backend: 'qdrant', collectionId: 'vf_old' });
+
+            expect(first.ok).toBe(true);
+            expect(second.ok).toBe(true);
+            expect(indexPuts(calls, 'vf_old', 'keywords')).toHaveLength(1);
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it('still fails the insert when Qdrant gives no answer to the payload index requests', async () => {
+        mockQdrant(call => {
+            if (call.path.endsWith('/index') && call.method === 'PUT') throw new TypeError('fetch failed');
+            return null;
+        });
+        await initializeLocal();
+        vi.useFakeTimers();
+        try {
+            const pending = post(`${H}/chunks/insert`, {
+                backend: 'qdrant', collectionId: 'vf_new', source: 'custom',
+                items: [{ hash: 1, text: 'x', vector: [1, 0] }],
+            });
+            await vi.runAllTimersAsync();
+            const response = await pending;
+            expect(response.ok).toBe(false);
+            expect(await response.text()).toMatch(/no answer from Qdrant at http:\/\/127\.0\.0\.1:6333/);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('still fails the eventbase index route when Qdrant answers the payload index requests with a 400 saying its storage is damaged', async () => {
+        mockQdrant(call => (call.path === '/collections/vf_old/index' && call.method === 'PUT'
+            ? json({ status: { error: 'Service internal error: Failed to decompress LZ4 value: OffsetZero' } }, 400)
+            : null));
+        await initializeLocal();
+
+        const response = await post(`${H}/chunks/ensure-eventbase-indexes`, { backend: 'qdrant', collectionId: 'vf_old' });
+
+        expect(response.ok).toBe(false);
+        expect(await response.text()).toContain('Failed to decompress LZ4 value: OffsetZero');
+    });
+
+    it('still fails the eventbase index route when Qdrant answers the payload index requests with a server error', async () => {
+        mockQdrant(call => (call.path.endsWith('/index') && call.method === 'PUT'
+            ? json({ status: { error: 'Service internal error' } }, 503)
+            : null));
+        await initializeLocal();
+        vi.useFakeTimers();
+        try {
+            const pending = post(`${H}/chunks/ensure-eventbase-indexes`, { backend: 'qdrant', collectionId: 'vf_old' });
+            await vi.runAllTimersAsync();
+            expect((await pending).ok).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
