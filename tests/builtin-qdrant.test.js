@@ -662,6 +662,34 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
         ]));
         expect(data.vectors.some(vector => vector.tenant.includes('bob'))).toBe(false);
     });
+
+    /** The ID a version before the plain-JS SHA-256 gave Alice's entry 1 in Book where the page had no crypto.subtle. */
+    const LEGACY_ID = '62747abe-4b68-af51-cdd3-27ac552eb277';
+    const legacyPoint = () => ({ id: LEGACY_ID, vector: {}, payload: { user: 'Alice', book: 'Book', uid: '1', keys: ['old'], written_at: '2026-01-01T00:00:00.000Z' } });
+
+    it('drops the key point an earlier plain-http version stored under its old ID when the entry is written again', async () => {
+        const { stores, seed } = statefulQdrant();
+        await initializeLocal();
+        seed('vecttauri_lorebase_keys', [legacyPoint()]);
+
+        expect((await post(`${H}/lorebase/keys/write`, { user: 'Alice', book: 'Book', entries: [{ uid: 1, keys: ['new'] }] })).ok).toBe(true);
+
+        expect(stores.get('vecttauri_lorebase_keys').points.has(LEGACY_ID)).toBe(false);
+        const read = await post(`${H}/lorebase/keys/read`, { user: 'Alice', books: ['Book'] });
+        expect((await read.json()).books).toEqual({ Book: { 1: ['new'] } });
+    });
+
+    it("deletes an entry's key point stored under its old plain-http ID", async () => {
+        const { seed } = statefulQdrant();
+        await initializeLocal();
+        seed('vecttauri_lorebase_keys', [legacyPoint()]);
+
+        const deleted = await post(`${H}/lorebase/keys/delete`, { user: 'Alice', books: ['Book'], uids: [1] });
+
+        expect((await deleted.json()).deleted).toBe(1);
+        const read = await post(`${H}/lorebase/keys/read`, { user: 'Alice', books: ['Book'] });
+        expect((await read.json()).books).toEqual({ Book: {} });
+    });
 });
 
 describe('builtin Qdrant metadata change numbers', () => {
@@ -1243,6 +1271,21 @@ describe('builtin Qdrant payload indexes Qdrant refuses', () => {
 
         expect(response.ok).toBe(false);
         expect(await response.text()).toContain('Failed to decompress LZ4 value: OffsetZero');
+    });
+
+    it.each([408, 499])('still fails the eventbase index route when the payload index request times out (%i)', async status => {
+        mockQdrant(call => (call.path === '/collections/vf_old/index' && call.method === 'PUT'
+            ? json({ status: { error: 'Timeout error: Operation timed out' } }, status)
+            : null));
+        await initializeLocal();
+        vi.useFakeTimers();
+        try {
+            const pending = post(`${H}/chunks/ensure-eventbase-indexes`, { backend: 'qdrant', collectionId: 'vf_old' });
+            await vi.runAllTimersAsync();
+            expect((await pending).ok).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('still fails the eventbase index route when Qdrant answers the payload index requests with a server error', async () => {
