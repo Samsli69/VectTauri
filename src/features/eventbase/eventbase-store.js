@@ -35,7 +35,9 @@ import { readErrorBody } from '../../shared/server-error-text.js';
 import { announceEventsRemoved } from './eventbase-announcements.js';
 import { writeStoredFields } from './eventbase-write-turns.js';
 import { saveHiddenEntityNames } from './story-arc-entities.js';
-import { addIndexedEvents, forgetIndexedEvents, indexCollectionEvents } from './eventbase-subject-index.js';
+import {
+    addIndexedEvents, closeCollectionListing, forgetIndexedEvents, indexCollectionEvents, startCollectionListing,
+} from './eventbase-subject-index.js';
 
 // ---------------------------------------------------------------------------
 // The pointer: how far EventBase has read a chat into one collection
@@ -1136,20 +1138,33 @@ export function clearExtractionCaches(registryKey) {
  * @param {object} settings - VectFox settings
  * @param {{windowSize: number}} reading - The window size the collection is read with from now on
  * @returns {Promise<number>} How many events were deleted
- * @throws {Error} When the backend refuses a delete, or a delete leaves events it was given; the pointer stays as it was
+ * @throws {Error} When the backend refuses a delete, or a delete leaves events it was given; the pointer stays as it was,
+ *   and the subject index and the windows its events showed are forgotten in memory, as some of them may be gone
  */
 export async function emptyEventBaseCollection(registryKey, settings, { windowSize }) {
     const { collectionId } = parseRegistryKey(registryKey);
     let deletedCount = 0;
     let listed = await getSavedHashes(collectionId, settings);
-    while (listed.length) {
-        await deleteVectorItems(collectionId, listed, settings);
-        const deleted = new Set(listed);
-        const next = await getSavedHashes(collectionId, settings);
-        const keptCount = next.filter(hash => deleted.has(hash)).length;
-        if (keptCount) throw new Error(`${keptCount} of the ${listed.length} events it was asked to delete are still stored`);
-        deletedCount += listed.length;
-        listed = next;
+    let isDeleteTried = false;
+    try {
+        while (listed.length) {
+            isDeleteTried = true;
+            await deleteVectorItems(collectionId, listed, settings);
+            const deleted = new Set(listed);
+            const next = await getSavedHashes(collectionId, settings);
+            const keptCount = next.filter(hash => deleted.has(hash)).length;
+            if (keptCount) throw new Error(`${keptCount} of the ${listed.length} events it was asked to delete are still stored`);
+            deletedCount += listed.length;
+            listed = next;
+        }
+    } catch (error) {
+        // Some events may be gone, known by hash only: the subject index forgets the whole collection, and its
+        // windows are listed again on their next load, which indexes what is left.
+        if (isDeleteTried) {
+            forgetIndexedEvents(collectionId, null);
+            forgetEventWindows(registryKey);
+        }
+        throw error;
     }
     clearExtractionCaches(registryKey);
     invalidateCoreFactsCache(collectionId);
@@ -1301,8 +1316,22 @@ export async function loadEventWindows(registryKey, settings) {
     return load;
 }
 
-/** loadEventWindows' read: the listing, the windows its events show, and the trim. */
+/**
+ * loadEventWindows' read: the listing, the windows its events show, and the trim. The subject index hears of the
+ * listing from its start, so the inserts, removals and edits made while it runs outlive it (startCollectionListing).
+ */
 async function _readEventWindows(registryKey, settings) {
+    const { collectionId } = parseRegistryKey(registryKey);
+    const listing = startCollectionListing(collectionId);
+    try {
+        return await _readEventWindowsInto(registryKey, settings, listing);
+    } finally {
+        closeCollectionListing(listing);
+    }
+}
+
+/** _readEventWindows' work, the subject index's listing given. */
+async function _readEventWindowsInto(registryKey, settings, listing) {
     const generation = _eventWindowGenerations.get(registryKey) ?? 0;
     const { collectionId } = parseRegistryKey(registryKey);
     let items;
@@ -1322,7 +1351,7 @@ async function _readEventWindows(registryKey, settings) {
     const storedEvents = items.map(item => item?.metadata ?? {});
     const eventWindows = eventWindowsOf(storedEvents);
     _eventWindowsByRegistryKey.set(registryKey, eventWindows);
-    indexCollectionEvents(collectionId, storedEvents);
+    indexCollectionEvents(collectionId, storedEvents, listing);
     _trimWindowRecord(registryKey, eventWindows.fingerprints);
     return { isRead: true };
 }
