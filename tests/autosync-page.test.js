@@ -18,7 +18,7 @@ const { IN_USE_NEW } = await import('../src/features/settings-panel/in-use-switc
 
 // The ids settings-panel.js wires on the AutoSync page.
 const WIRED_IDS = [
-    'VectFox_autosync_collection', 'VectFox_autosync_enabled', 'VectFox_autosync_status', 'VectFox_eventbase_autosync_window_turns', 'VectFox_autosync_window_lock_hint',
+    'VectFox_autosync_collection', 'VectFox_autosync_enabled', 'VectFox_eventbase_auto_sync_new_chats', 'VectFox_autosync_status', 'VectFox_eventbase_autosync_window_turns', 'VectFox_autosync_window_lock_hint',
     'VectFox_autosync_popup', 'VectFox_autosync_show_progress_modal', 'VectFox_summarizer_injection_group', 'VectFox_summarizer_injection_enabled',
     'VectFox_summarizer_injection_count', 'VectFox_summarizer_injection_max_chars', 'VectFox_summarizer_injection_full_detail',
     'VectFox_eventbase_ghost_group', 'VectFox_eventbase_ghost_needs_summarizer', 'VectFox_eventbase_ghost_enabled', 'VectFox_eventbase_ghost_keep_recent',
@@ -70,7 +70,7 @@ describe('AutoSync page markup', () => {
         expect(limitsOf('VectFox_eventbase_ghost_keep_recent')).toEqual(['1', '50', '1']);
         expect(limitsOf('VectFox_eventbase_ghost_batch_size')).toEqual(['1', '100', '1']);
         expect(limitsOf('VectFox_summarizer_injection_max_chars')).toEqual(['0', '100000', '500']);
-        for (const id of ['VectFox_autosync_enabled', 'VectFox_autosync_popup', 'VectFox_autosync_show_progress_modal', 'VectFox_summarizer_injection_enabled',
+        for (const id of ['VectFox_autosync_enabled', 'VectFox_eventbase_auto_sync_new_chats', 'VectFox_autosync_popup', 'VectFox_autosync_show_progress_modal', 'VectFox_summarizer_injection_enabled',
             'VectFox_summarizer_injection_full_detail', 'VectFox_eventbase_ghost_enabled']) {
             expect(document.getElementById(id).getAttribute('role'), id).toBe('switch');
         }

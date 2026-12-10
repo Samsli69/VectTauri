@@ -1385,6 +1385,15 @@ function bindSettingsEvents(settings, callbacks) {
     _applySummarizerLock();
     _refreshSummarizerInjectionAvailability();
 
+    // Auto-sync new chats — a new chat gets its collection, auto-sync on, at the user's first message (new-chat-auto-sync.js).
+    $('#VectFox_eventbase_auto_sync_new_chats')
+        .prop('checked', settings.eventbase_auto_sync_new_chats === true)
+        .on('change', function() {
+            settings.eventbase_auto_sync_new_chats = $(this).prop('checked');
+            Object.assign(extension_settings.vecttauri, settings);
+            saveSettingsDebounced();
+        });
+
     // Auto-sync popup toggle
     $('#VectFox_autosync_popup')
         .prop('checked', settings.eventbase_autosync_popup !== false)

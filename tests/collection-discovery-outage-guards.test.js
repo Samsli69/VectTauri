@@ -301,3 +301,45 @@ describe("LoreBase's vectors and the registry", () => {
         expect(getCollectionRegistry()).toEqual(['qdrant:vf_eventbase_qdrant_testpersona_harbor_chat']);
     });
 });
+
+// ---------------------------------------------------------------------------
+// A new chat's collection (Auto-sync new chats, new-chat-auto-sync.js) is registered before its first insert, so no
+// backend lists it until then: discovery and the orphan cleanup must not take it, with its lock and auto-sync, for gone.
+// ---------------------------------------------------------------------------
+describe("a new chat's collection before its first insert", () => {
+    const NEW_QDRANT = 'qdrant:vf_eventbase_qdrant_testpersona_newchat_1x2y';
+    const NEW_STANDARD = 'standard:transformers:vf_eventbase_testpersona_newchat_1x2y';
+
+    it('stays in the registry when a full Qdrant scan does not list it', async () => {
+        seedRegistry([NEW_QDRANT]);
+        extension_settings.vecttauri.collections = { [NEW_QDRANT]: { madeForNewChat: true, autoSync: true } };
+        mockPluginFetch({ success: true, qdrantScanned: true, collections: [VECTRA_LIVE] });
+
+        await discoverExistingCollections(SETTINGS);
+
+        expect(getCollectionRegistry()).toContain(NEW_QDRANT);
+    });
+
+    it('stays in the registry when the fallback probe finds no data', async () => {
+        global.fetch = vi.fn(async () => { throw new Error('plugin not installed'); });
+        seedRegistry([NEW_STANDARD]);
+        extension_settings.vecttauri.collections = { [NEW_STANDARD]: { madeForNewChat: true, autoSync: true } };
+        getSavedHashes.mockResolvedValue([]);
+
+        await discoverExistingCollections(SETTINGS);
+
+        expect(getCollectionRegistry()).toContain(NEW_STANDARD);
+    });
+
+    it('keeps its metadata, lock and auto-sync, through the orphan cleanup', () => {
+        extension_settings.vecttauri.collections = {
+            [QDRANT_KEY]: { lockedToChatIds: ['chat-1'] },
+            [NEW_QDRANT]: { madeForNewChat: true, autoSync: true, lockedToChatIds: ['chat-2'] },
+        };
+
+        const result = cleanupOrphanedMeta([QDRANT_KEY]);
+
+        expect(result.removed).toBe(0);
+        expect(extension_settings.vecttauri.collections[NEW_QDRANT]).toMatchObject({ autoSync: true, lockedToChatIds: ['chat-2'] });
+    });
+});

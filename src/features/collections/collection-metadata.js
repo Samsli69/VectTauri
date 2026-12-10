@@ -214,6 +214,17 @@ export function setCollectionAutoSync(collectionId, autoSync) {
 }
 
 /**
+ * Whether Auto-sync new chats made the collection (new-chat-auto-sync.js). It is registered before its first insert,
+ * so no backend lists it until then: discovery and the orphan cleanup keep it. Deleting it in the Database Browser
+ * still removes it.
+ * @param {string} collectionId Collection identifier (registry key)
+ * @returns {boolean}
+ */
+export function isMadeForNewChat(collectionId) {
+    return extension_settings.vecttauri?.collections?.[collectionId]?.madeForNewChat === true;
+}
+
+/**
  * Checks if auto-sync is enabled for a collection
  * @param {string} collectionId Collection identifier
  * @returns {boolean} Whether auto-sync is enabled (default: false)
@@ -289,7 +300,7 @@ export function cleanupOrphanedMeta(actualCollectionIds) {
     const orphaned = [];
 
     for (const collectionId in extension_settings.vecttauri.collections) {
-        if (!actualSet.has(collectionId)) {
+        if (!actualSet.has(collectionId) && !isMadeForNewChat(collectionId)) {
             orphaned.push(collectionId);
         }
     }

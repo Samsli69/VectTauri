@@ -64,7 +64,7 @@ You HAVE to do this once, to build the chat's first database. A progress panel s
 
 ## 4. Keep it in sync
 
-On the **AutoSync** page, turn on **Auto-sync this chat**, and VectTauri reads each new turn as you play. **Turns** sets how many turns go into each read. Turn on Summarizer and then turn on Ghosting. The default setting should serve you well.
+On the **AutoSync** page, turn on **Auto-sync this chat**, and VectTauri reads each new turn as you play. **Turns** sets how many turns go into each read. Turn on **Auto-sync new chats** too, and a chat you start from scratch does this by itself at your first message. Turn on Summarizer and then turn on Ghosting. The default setting should serve you well.
 
 ![Summarizer Injection and Ghosting on the AutoSync page](../../image/recent-memory.webp)
 

@@ -26,6 +26,7 @@ function autoSyncCard() {
         <div class="vfx-card-body vfx-grid">
             <div id="VectFox_autosync_collection" class="vfx-span"></div>
             ${switchRow({ id: 'VectFox_autosync_enabled', title: 'Auto-sync this chat', description: 'Extracts events from new messages. The chat must be vectorized once first.', isSpan: true })}
+            ${switchRow({ id: 'VectFox_eventbase_auto_sync_new_chats', title: 'Auto-sync new chats', description: 'Turns auto-sync on in a new chat at your first message.', isSpan: true })}
             <div id="VectFox_autosync_status" class="vfx-span" aria-live="polite"></div>
             ${field([
                 fieldLabel({ text: 'Auto-sync window', forId: 'VectFox_eventbase_autosync_window_turns' }),

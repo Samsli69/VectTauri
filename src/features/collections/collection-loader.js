@@ -19,6 +19,7 @@ import {
     getCollectionMeta,
     setCollectionMeta,
     isCollectionActiveHere,
+    isMadeForNewChat,
 } from './collection-metadata.js';
 import { log } from '../../sillytavern/log.js';
 // Import from collection-ids.js - single source of truth for collection ID operations
@@ -677,7 +678,8 @@ async function discoverViaPlugin(settings) {
             const qdrantVerified = data.qdrantScanned === true
                 && (!settings?.qdrant_multitenancy || data.qdrantTenantsScanned === true);
             const updatedRegistry = getCollectionRegistry();
-            const staleCandidates = updatedRegistry.filter(key => !pluginKeySet.has(key));
+            // A new chat's collection is listed only once its first insert lands (isMadeForNewChat).
+            const staleCandidates = updatedRegistry.filter(key => !pluginKeySet.has(key) && !isMadeForNewChat(key));
             const staleEntries = qdrantVerified
                 ? staleCandidates
                 : staleCandidates.filter(key => parseRegistryKey(key).backend !== 'qdrant');
@@ -919,6 +921,9 @@ async function discoverViaFallback(settings) {
             // Transport/backend error — unknown state, NOT proof of deletion.
             validRegistryEntries.push(registryKey);
             log.warn(`VectFox: Could not verify registry entry ${registryKey} (probe failed) — keeping it and its metadata; will re-verify on next discovery.`);
+        } else if (isMadeForNewChat(registryKey)) {
+            // A new chat's collection, before its first insert: nothing to probe yet.
+            validRegistryEntries.push(registryKey);
         } else {
             // Remove stale entry
             unregisterCollection(registryKey);

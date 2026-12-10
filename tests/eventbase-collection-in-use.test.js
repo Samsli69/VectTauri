@@ -438,6 +438,25 @@ describe('New collection', () => {
         expect(collections.registerCollection).not.toHaveBeenCalled();
         expect(collections.setCollectionMeta).not.toHaveBeenCalled();
     });
+
+    it("as the chat's first, is its first ID, with the first's automatic name, listed", () => {
+        host.registry = [OTHER_CHAT];
+        expect(chatCollections.startNewChatCollection(SETTINGS, { windowSize: 2, isFirst: true })).toEqual({
+            registryKey: FIRST, collectionId: FIRST.slice(7), name: AUTOMATIC_NAME,
+        });
+        expect(collections.setCollectionMeta).toHaveBeenCalledWith(FIRST, { displayName: AUTOMATIC_NAME, scope: 'chat' });
+        expect(store.setCollectionWindowSize).toHaveBeenCalledWith(FIRST, 2);
+        expect(host.registry).toContain(FIRST);
+    });
+
+    it("as the chat's first, is made for a chat whose file name stands in for its UUID, under the ID its first run builds", () => {
+        host.registry = [];
+        host.chatUUID = null;
+        const target = chatCollections.resolveEventBaseRunTarget(SETTINGS, CHAT_ID);
+        const made = chatCollections.startNewChatCollection(SETTINGS, { windowSize: 2, isFirst: true });
+        expect(made.collectionId).toBe(target.collectionId);
+        expect(host.registry).toEqual([made.registryKey]);
+    });
 });
 
 describe('following the collection the open chat uses', () => {

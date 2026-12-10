@@ -14,7 +14,9 @@ import { progressTracker } from '../../shared/progress-tracker.js';
 import { describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { isBackendAvailable } from '../vector-backend/index.js';
 import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
-import { pauseCollectionAutoSync } from './eventbase-store.js';
+import { findEventBaseCollectionsForChat, pauseCollectionAutoSync } from './eventbase-store.js';
+import { startNewChatAutoSync } from './new-chat-auto-sync.js';
+import { isNewChatForAutoSync } from './new-chat-auto-sync-core.js';
 import {
     EVENT_WINDOWS_UNREAD, SLOW_EXTRACTION_ADVICE, countUnfinishedWindows, getAutoSyncWindowSize, notifyUnfinishedWindows,
     runEventBaseIngestion,
@@ -39,11 +41,41 @@ const AUTO_SYNC_RUN_NAME = 'Auto-sync';
 const TRIGGERS_WITHOUT_POPUP = new Set(['MESSAGE_SENT', BEFORE_REPLY_TRIGGER]);
 
 /**
+ * The chat the user last sent a message in, until a sync reads it: what tells a new chat's first message
+ * (new-chat-auto-sync.js) from a swipe, regenerate, continue or impersonate, which run auto-sync before their reply
+ * too, and holds when the reply's MESSAGE_RECEIVED comes inside the same debounce and names the run.
+ * @type {string|null}
+ */
+let userSentInChat = null;
+
+/** The user sent a message in the open chat (MESSAGE_SENT). */
+export function noteUserMessageSent() {
+    userSentInChat = getCurrentChatId() ?? null;
+}
+
+/**
  * The auto-sync run going on, which any auto-sync asked for meanwhile joins, so two runs never read the chat at once:
  * its end, and its timed run when it runs before a reply.
  * @type {{ending: Promise<void>, run: import('../../shared/timed-run.js').TimedRun|null}|null}
  */
 let autoSyncRunGoingOn = null;
+
+/**
+ * Whether the vector backend answers, before a new chat's collection is made and the user told auto-sync is on
+ * (new-chat-auto-sync.js). When it does not, the user is told, and their next message in the chat tries again.
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<boolean>}
+ */
+async function isNewChatBackendUp(settings) {
+    const backendName = settings.vector_backend || 'standard';
+    if (await isBackendAvailable(backendName, settings)) return true;
+    log.warn(`[AutoSync] New chat: the "${backendName}" backend is not reachable, so auto-sync stays off for now.`);
+    globalThis.toastr?.warning(
+        `The vector backend "${backendName}" is not reachable, so auto-sync is not on for this chat yet. Your next message tries again while the chat is new.`,
+        'VectFox — Auto-sync new chats',
+    );
+    return false;
+}
 
 /**
  * Auto-sync: runs EventBase over the open chat's new windows when the chat's collection in use (collectionInUse) has
@@ -79,7 +111,19 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
 
     // Only the collection in use counts, with the auto-sync switch the AutoSync page shows for it: a flag left on
     // another of the chat's collections, from another persona or backend, never writes.
-    const inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
+    // Read once: one message sent asks for a new chat's collection once.
+    const isUserSend = userSentInChat === chatId;
+    userSentInChat = null;
+    let inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
+    // A new chat, at the user's message, gets its collection with auto-sync on (new-chat-auto-sync.js).
+    if (!inUse.collection && isNewChatForAutoSync({
+        settings,
+        isUserSend,
+        ownCollectionCount: findEventBaseCollectionsForChat(uuid).length,
+        messageCount: storyMessages().length,
+    }) && await isNewChatBackendUp(settings) && startNewChatAutoSync(settings)) {
+        inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
+    }
     const chatCollections = [...inUse.collections, ...inUse.lockedElsewhere];
     log.verbose(`[AutoSync] uuid=${uuid}, in use: ${inUse.collection?.registryKey ?? inUse.reason}, `
         + `autoSyncFlags=[${chatCollections.map(({ registryKey, isAutoSyncOn }) => `${registryKey}=${isAutoSyncOn}`).join(', ')}]`);

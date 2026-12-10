@@ -368,15 +368,19 @@ export async function askWhichChatCollection(settings, { canMakeNew = false } = 
  * 2"; read at the window size given; scoped to chats and listed at once. Its run locks it to the chat as it starts,
  * unlocking the chat's others there (runEventBaseIngestion, through useChatCollection); auto-sync starts off for it.
  * @param {object} settings - VectFox settings
- * @param {{windowSize: number}} reading - The Vectorize dialog's window size, which the collection keeps
+ * @param {{windowSize: number, isFirst?: boolean}} reading - The Vectorize dialog's window size, which the collection
+ *   keeps; isFirst: the chat has no collection yet, so this one takes the chat's first ID (Auto-sync new chats)
  * @returns {{registryKey: string, collectionId: string, name: string}}
  * @throws {Error} With no chat open, or one whose UUID its file name stands in for (getChatUUID's fallback), which a
  *   later collection's suffix cannot be told from
  */
-export function startNewChatCollection(settings, { windowSize }) {
+export function startNewChatCollection(settings, { windowSize, isFirst = false }) {
     const chatUUID = getChatUUID();
     const firstId = chatUUID ? buildEventBaseCollectionId(chatUUID, settings?.vector_backend) : null;
     if (!firstId) throw new Error('No chat is open.');
+    // The chat's first takes its first ID, as its first run would (resolveEventBaseRunTarget), so a chat whose file
+    // name stands in for its UUID can have one too: only a later one's suffix needs a UUID of its own.
+    if (isFirst) return listNewChatCollection(buildRegistryKey(firstId, settings), windowSize, collectionNameOf);
     const laterPrefix = `${firstId}_`;
     const takenSuffixes = getCollectionRegistry()
         .map(key => parseRegistryKey(key).collectionId ?? '')
@@ -386,12 +390,23 @@ export function startNewChatCollection(settings, { windowSize }) {
     if (parseCollectionId(collectionId).chatUUID !== chatUUID) {
         throw new Error('This chat has no UUID of its own, so a second collection of it could not be told from its first.');
     }
-    const registryKey = buildRegistryKey(collectionId, settings);
-    // The name its ID gives with no record yet: the chat's first collection's automatic name.
-    const name = numberedName(collectionNameOf(registryKey), chatOwnCollections(settings).map(collection => collection.name));
+    // The name its ID gives with no record yet, the chat's first collection's automatic name, numbered.
+    const otherNames = chatOwnCollections(settings).map(collection => collection.name);
+    return listNewChatCollection(buildRegistryKey(collectionId, settings), windowSize, key => numberedName(collectionNameOf(key), otherNames));
+}
+
+/**
+ * Name, scope, window size and list a collection of the open chat that startNewChatCollection makes.
+ * @param {string} registryKey
+ * @param {number} windowSize
+ * @param {(registryKey: string) => string} nameOf - Its name
+ * @returns {{registryKey: string, collectionId: string, name: string}}
+ */
+function listNewChatCollection(registryKey, windowSize, nameOf) {
+    const name = nameOf(registryKey);
     setCollectionMeta(registryKey, { displayName: name, scope: 'chat' });
     setCollectionWindowSize(registryKey, windowSize);
     registerCollection(registryKey);
     log.lifecycle(`[EventBase] New collection ${registryKey}, "${name}", window size ${windowSize}`);
-    return { registryKey, collectionId, name };
+    return { registryKey, collectionId: parseRegistryKey(registryKey).collectionId, name };
 }

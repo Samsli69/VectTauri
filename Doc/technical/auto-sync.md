@@ -422,6 +422,21 @@ Turning **Auto-sync this chat** on finds the collection first, asking which one 
 
 </details>
 
+### Auto-sync new chats
+
+With **Auto-sync new chats** on (`eventbase_auto_sync_new_chats`, off by default), a chat started from scratch turns auto-sync on by itself, without the switch.
+
+<details>
+<summary>Technical detail</summary>
+
+- `MESSAGE_SENT` calls `noteUserMessageSent()` before the debounce. `synchronizeChat` reads that note once per run: it says the user sent a message in this chat. A run's trigger name does not, since the reply's `MESSAGE_RECEIVED` can name a debounced run, and a swipe, regenerate, continue or impersonate also runs auto-sync before its reply.
+- With no collection in use, `isNewChatForAutoSync` (`new-chat-auto-sync-core.js`) asks for: the setting on, the note, no EventBase collection of the chat in the registry on any backend (`findEventBaseCollectionsForChat`), and 4 story messages or fewer.
+- `synchronizeChat` first checks the backend with `isBackendAvailable`. When it does not answer, a yellow toast says so, nothing is made, and the user's next message tries again while the chat is still new.
+- `startNewChatAutoSync` (`new-chat-auto-sync.js`) makes the collection with `startNewChatCollection(settings, { windowSize, isFirst: true })` at the auto-sync window size. `isFirst` gives it the chat's first ID, the one its first run would build, so a chat whose file name stands in for its UUID gets one too. It marks it `madeForNewChat`, puts it in use, turns auto-sync on and writes the start marker at 0, so the greeting is read with the first turn. It then sends `vectfox:collections-updated` and an info toast. On any failure it logs a warning, shows it in a yellow toast, and the run bails as before.
+- No backend lists the collection before its first insert. So discovery and `cleanupOrphanedMeta` keep a `madeForNewChat` entry (`isMadeForNewChat`). Deleting it in the Database Browser still removes it.
+
+</details>
+
 ## Branches and checkpoints
 
 TauriTavern gives every new branch and checkpoint its own chat UUID, so it starts with no EventBase collection of its own, even when its parent's collection is locked to it. And it can't write into the parent's: after the split, the 2 chats' message numbers tell different stories, and the parent's tip is already past the branch's messages.
