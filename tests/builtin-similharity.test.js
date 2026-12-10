@@ -838,6 +838,69 @@ describe('builtin shim list / stats parity with the plugin', () => {
     });
 });
 
+describe('builtin shim record cache and purge-all', () => {
+    const COL = 'similharity_purge_race';
+    let realFetch;
+    beforeEach(() => {
+        resetBuiltinStoreProbe();
+        realFetch = globalThis.fetch;
+        globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
+    });
+    afterEach(() => {
+        globalThis.fetch = realFetch;
+        vi.unstubAllGlobals();
+        resetBuiltinStoreProbe();
+    });
+
+    it('does not keep records a list read before a purge-all that ran while the read was pending', async () => {
+        // A TauriTavern store whose reads can be held: a held read takes the
+        // value the store has when it is asked, and answers only when released.
+        const data = new Map();
+        const slot = (ns) => { if (!data.has(ns)) data.set(ns, new Map()); return data.get(ns); };
+        let holdReads = false;
+        let releaseRead;
+        let readReached;
+        const readHeld = new Promise(resolve => { readReached = resolve; });
+        let listCalls = 0;
+        const store = {
+            setJson: async ({ namespace, key, value }) => { slot(namespace).set(key, value); },
+            getJson: async ({ namespace, key }) => slot(namespace).get(key) ?? null,
+            tryGetJson: async ({ namespace, key }) => {
+                const ns = slot(namespace);
+                const res = ns.has(key) ? { found: true, value: ns.get(key) } : { found: false };
+                if (!holdReads) return res;
+                holdReads = false;
+                readReached();
+                await new Promise(resolve => { releaseRead = resolve; });
+                return res;
+            },
+            deleteJson: async ({ namespace, key }) => { slot(namespace).delete(key); },
+            listKeys: async ({ namespace }) => { listCalls += 1; return Array.from(slot(namespace).keys()); },
+        };
+        vi.stubGlobal('window', { __TAURITAVERN__: { api: { extension: { store } } } });
+
+        await post(`${H}/chunks/insert`, {
+            collectionId: COL, source: 'transformers', model: 'm',
+            items: [{ hash: 'h1', text: 'kept from before', index: 0, vector: [1], metadata: {} }],
+        });
+        // As after a reload: the collection has had no write in this session.
+        resetBuiltinStoreProbe();
+
+        holdReads = true;
+        const firstList = post(`${H}/chunks/list`, { collectionId: COL });
+        await readHeld;
+        const purge = await post(`${H}/purge-all`, {});
+        expect(purge.ok).toBe(true);
+        releaseRead();
+        await firstList;
+
+        const listsBefore = listCalls;
+        const second = await (await post(`${H}/chunks/list`, { collectionId: COL })).json();
+        expect(second.items).toHaveLength(0);
+        expect(listCalls).toBeGreaterThan(listsBefore);
+    });
+});
+
 describe('builtin shim query score honesty', () => {
     const COL = 'similharity_scores';
     let realFetch;
