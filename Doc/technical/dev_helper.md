@@ -547,9 +547,9 @@ The rules for new code:
 
 - **The Standard backend** (`src/features/vector-backend/standard.js`): every transport call MUST check `this.pluginAvailable`, and every such call MUST have a fallback to TauriTavern's own API, except on a llama.cpp, KoboldCPP or Custom profile, where the fallback is `refuseSillyTavernEmbeddingRoute`, never TauriTavern's own route. No transport call without the check. In TauriTavern the built-in transport answers the probe, so the check passes; the fallback is what a page without it gets.
 - **The UI and other modules**, outside `src/features/vector-backend/`: check `browserState.pluginAvailable` in the UI, or make a health check, before calling the transport, and show a plain message when it's not there, never an unhandled error.
-- **Import and export** (`src/features/collections/collection-export.js`): `insertChunksWithVectors` uses TauriTavern's `/api/vector/insert` on the Standard backend, never the transport's `/chunks/insert`, so a Standard import needs nothing but the host. A llama.cpp, KoboldCPP or Custom profile is refused first (`refuseSillyTavernEmbeddingRoute`), with the advice to import into Qdrant.
+- **Import, export and the fork** (`src/features/collections/collection-export.js`): `insertChunksWithVectors`, the write of an import and of a branch's fork, goes through the backend's own `insertVectorItems`, the route every live write takes. On Standard that's the transport's `/chunks/insert`, which the built-in transport answers in TauriTavern and which stores the vectors and the payload as they come; without it, TauriTavern's own route with the provider's fields. So a copy works wherever a live write works, and fails only where every write fails. An export reads through the transport's `/chunks/list`.
 
-Why imports skip the transport: routing them through it would make an import depend on it. TauriTavern's own route takes vectors already made, through its `embeddings` map, so an import needs no transport at all. Live inserts and searches do go through the built-in transport, for the keywords and importance it stores and gives back.
+Why a copy takes the live route: the host's own `/api/vector/insert` stores only the hash, text and index, so a copy sent there lost its events' payload, and on SillyTavern it embeds each text again on most providers.
 
 </details>
 
