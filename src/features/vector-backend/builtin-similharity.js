@@ -358,10 +358,15 @@ async function handleInsert(body, { signal = null } = {}) {
                 : itemsToWrite;
 
             if (!skipNativeInsert) {
+                // An import or a fork carries the vectors it was exported with: the host's embeddings map takes them,
+                // as VectTauri's own import route did, so it need not embed each text again. Only when every item has
+                // one, since the map is all the host would read.
+                const carriesVectors = itemsToWrite.every(it => Array.isArray(it.vector) && it.vector.length > 0);
                 await nativeVector('insert', {
                     ...nativeBody(body),
                     collectionId,
                     items: itemsToWrite.map(it => ({ hash: it.hash, text: it.text || '', index: it.index ?? 0 })),
+                    ...(carriesVectors ? { embeddings: Object.fromEntries(itemsToWrite.map(it => [it.text || '', it.vector])) } : {}),
                 });
             } else {
                 log.verbose(`[builtin] insert: ${itemsWithVectors.length} item(s) embedded in the WebView for ${collectionId} — native insert skipped (source=${source})`);
