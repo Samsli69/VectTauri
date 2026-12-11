@@ -387,7 +387,7 @@ Voir [Story State](#story-state).
 | Réglage | Usage |
 |---|---|
 | **Auto-sync this chat** | Extrait les événements des nouveaux messages. Le chat doit avoir été vectorisé une fois. |
-| **Auto-sync new chats** | Coupé par défaut. Dans un chat neuf (sans collection, 4 messages au plus), ton premier message crée la collection et active auto-sync, en lisant depuis le message d’accueil. |
+| **Auto-sync new chats** | Coupé par défaut. Dans un chat neuf (sans collection, 4 messages au plus), ton premier message crée la collection et active auto-sync, en lisant depuis le message d’accueil. Une branche ou un checkpoint n’est pas concerné. |
 | **Auto-sync window** | Tours de chat par extraction (un tour = votre message et sa réponse). |
 | **Toast on extraction** | Toast à chaque nouvelle fenêtre. |
 | **Progress window** | Affiche la progression pendant l’auto-sync. |

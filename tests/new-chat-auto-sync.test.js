@@ -30,7 +30,7 @@ const { startNewChatAutoSync } = await import('../src/features/eventbase/new-cha
 const { isNewChatForAutoSync } = await import('../src/features/eventbase/new-chat-auto-sync-core.js');
 
 const ON = { eventbase_auto_sync_new_chats: true };
-const NEW_CHAT = { settings: ON, isUserSend: true, ownCollectionCount: 0, messageCount: 2 };
+const NEW_CHAT = { settings: ON, isUserSend: true, ownCollectionCount: 0, messageCount: 2, isBranch: false };
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -45,6 +45,10 @@ describe('a new chat for auto-sync', () => {
         expect(isNewChatForAutoSync(NEW_CHAT)).toBe(true);
         expect(isNewChatForAutoSync({ ...NEW_CHAT, messageCount: 4 })).toBe(true);
         expect(isNewChatForAutoSync({ ...NEW_CHAT, messageCount: 0 })).toBe(true);
+    });
+
+    it('is not one in a branch or a checkpoint, however short', () => {
+        expect(isNewChatForAutoSync({ ...NEW_CHAT, isBranch: true })).toBe(false);
     });
 
     it('is not one with 5 messages', () => {

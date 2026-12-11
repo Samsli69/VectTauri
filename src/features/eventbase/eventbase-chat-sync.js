@@ -13,7 +13,7 @@ import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/mode
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { isBackendAvailable } from '../vector-backend/index.js';
-import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
+import { branchParentChatId, collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
 import { findEventBaseCollectionsForChat, pauseCollectionAutoSync } from './eventbase-store.js';
 import { startNewChatAutoSync } from './new-chat-auto-sync.js';
 import { isNewChatForAutoSync } from './new-chat-auto-sync-core.js';
@@ -121,6 +121,7 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
         isUserSend,
         ownCollectionCount: findEventBaseCollectionsForChat(uuid).length,
         messageCount: storyMessages().length,
+        isBranch: branchParentChatId() !== null,
     }) && await isNewChatBackendUp(settings) && startNewChatAutoSync(settings)) {
         inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
     }

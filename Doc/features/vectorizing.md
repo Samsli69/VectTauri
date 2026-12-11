@@ -60,7 +60,7 @@ Once a chat is vectorized, it has to keep up with the new messages. 2 ways:
 - **Auto-sync this chat**, on the **AutoSync** page, reads each new turn as you play. **Turns** sets how many turns go into 1 read, and a turn is your message and its reply.
 - **Sync chat**, on the **Action** page, reads what EventBase hasn't read yet, after you confirm. That's for when auto-sync is off.
 
-**Auto-sync new chats**, on the **AutoSync** page and off by default, skips both steps in a chat you start from scratch. At your first message in a chat that has no collection yet and 4 messages or fewer, it makes the chat's collection and turns auto-sync on, reading from the greeting. A toast says so. An older chat with no collection is left alone, since reading it all costs many model calls: vectorize it once as above.
+**Auto-sync new chats**, on the **AutoSync** page and off by default, skips both steps in a chat you start from scratch. At your first message in a chat that has no collection yet and 4 messages or fewer, it makes the chat's collection and turns auto-sync on, reading from the greeting. A toast says so. An older chat with no collection is left alone, since reading it all costs many model calls: vectorize it once as above. A branch or a checkpoint is left alone too: it asks before its first read, below.
 
 Auto-sync waits for the latest turn to settle before it reads it. So a swipe or a regenerate doesn't leave the old reply's events behind.
 

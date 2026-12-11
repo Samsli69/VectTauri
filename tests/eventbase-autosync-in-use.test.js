@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     pauseCollectionAutoSync: vi.fn(),
     notifyInvalidModel: vi.fn(),
     ownCollections: [],
+    branchParent: null,
     startNewChatAutoSync: vi.fn(() => null),
     log: { error: vi.fn(), warn: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), enabled: () => false },
 }));
@@ -38,6 +39,7 @@ vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: { complet
 vi.mock('../src/features/vector-backend/index.js', () => ({ isBackendAvailable: vi.fn(async () => true) }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: vi.fn(() => mocks.inUse),
+    branchParentChatId: vi.fn(() => mocks.branchParent),
     showNoCollectionInUse: mocks.showNoCollectionInUse,
 }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
@@ -153,6 +155,20 @@ describe('auto-sync in a new chat', () => {
         await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
         expect(mocks.startNewChatAutoSync).toHaveBeenCalledWith(NEW_SETTINGS);
         expect(mocks.runEventBaseIngestion).toHaveBeenCalledWith(expect.objectContaining({ collectionIdOverride: 'vf_eventbase_made' }));
+    });
+
+    // A branch's first read is a question with Cancel first, and turning auto-sync on there offers the fork.
+    it('makes none in a branch or a checkpoint, which keeps its own first-read question', async () => {
+        mocks.inUse = NONE;
+        mocks.branchParent = 'Parent chat';
+        try {
+            noteUserMessageSent();
+            await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+            expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+            expect(mocks.runEventBaseIngestion).not.toHaveBeenCalled();
+        } finally {
+            mocks.branchParent = null;
+        }
     });
 
     it('makes none with the setting off', async () => {
