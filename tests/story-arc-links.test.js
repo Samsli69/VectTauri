@@ -329,6 +329,8 @@ describe('runStoryLinkPass', () => {
         const pass = runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true, parallelCalls: 3 });
         await vi.waitFor(() => expect(answerFirstCall).toBeTypeOf('function'));
         await new Promise(resolve => setTimeout(resolve, 0));
+        // One batch request sent, the other waiting its turn on the connection: the Stop has to refuse a real wait.
+        expect(connection.queue.size).toBe(2);
 
         progressMock.setCancelHandler.mock.lastCall[0]();
         const headings = [...firstMessage.matchAll(/EVENT N(\d+):/g)].map(match => match[1]);
@@ -344,6 +346,23 @@ describe('runStoryLinkPass', () => {
         expect(result).toEqual({ decidedCount: 1 + headings.length, failedCount: 0, isStopped: true });
         expect(progressMock.addError).not.toHaveBeenCalled();
         expect(progressMock.complete).toHaveBeenCalledWith(false, expect.stringContaining(`Stopped by you: ${1 + headings.length} of 10 events decided`));
+    });
+
+    // A batch's answer is paid for once it comes back: a Stop must not lose the entries after one it left out.
+    it('stores every entry a batch answered though it stopped at an entry the answer left out', async () => {
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20), chunk(3, 30), chunk(4, 40), chunk(5, 50)]);
+        callLlmForJsonMock.mockImplementationOnce(async () => {
+            progressMock.setCancelHandler.mock.lastCall[0]();
+            const link = [{ id: 'E1', type: 'continues', thread: 'A' }];
+            return { results: [{ event: 'N1', links: link }, { event: 'N3', links: link }, { event: 'N4', links: link }] };
+        });
+        const result = await runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
+
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        // Event 3 (N2) had no answer, and the Stop keeps its own decision from starting: it stays undecided.
+        expect(Object.keys(writtenLinks()).sort()).toEqual(['1', '2', '4', '5']);
+        expect(result).toEqual({ decidedCount: 4, failedCount: 0, isStopped: true });
+        expect(progressMock.addError).not.toHaveBeenCalled();
     });
 
     it('tries no failed decision again once stopped, and counts the event neither decided nor failed', async () => {

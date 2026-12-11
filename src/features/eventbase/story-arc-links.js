@@ -266,7 +266,9 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
             try {
                 let decision = results[i];
                 if (!decision) {
-                    if (!run.isCurrent()) return;
+                    // Once the run has ended, this event's own decision is refused (StoppedWaitingError), but the
+                    // entries the batch's paid answer holds for the events after it are still stored.
+                    if (!run.isCurrent()) continue;
                     decision = await decideOne(event, candidates, label);
                 }
                 await storeDecision(event, decision, label);
