@@ -63,6 +63,7 @@ vi.mock('../src/features/eventbase/index.js', () => ({
     refreshWorldInfoEntryDepthCache: vi.fn(),
     runEventBaseReplyStep: vi.fn(),
     noteUserMessageSent: vi.fn(),
+    noticeBranchWithoutCollection: vi.fn(),
     runAutoSync: vi.fn(),
     setEventBaseListeners: vi.fn(),
     setMemoryCutWarning: vi.fn(),

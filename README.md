@@ -1,6 +1,6 @@
 # VectTauri — mémoire longue durée pour TauriTavern
 
-> Fork de **VectFox** (KritBlade), adapté à **TauriTavern**. VectTauri reprend toutes les fonctionnalités de VectFox jusqu’à la version **4.1.11** (`vectfox/Dev` `0ba54f47`) et y ajoute un transport Similharity intégré au WebView (aucun plugin serveur à installer), Qdrant en direct, des appels d’embedding et de Jev depuis le WebView, Story State, Core Facts et Last retrieval.
+> Fork de **VectFox** (KritBlade), adapté à **TauriTavern**. VectTauri reprend toutes les fonctionnalités de VectFox jusqu’à la version **4.1.27** (`vectfox/Dev` `805771b3`) et y ajoute un transport Similharity intégré au WebView (aucun plugin serveur à installer), Qdrant en direct, des appels d’embedding et de Jev depuis le WebView, Story State, Core Facts et Last retrieval.
 >
 > **Compatibilité :** l’objet public reste nommé `VectFox`, les événements gardent le préfixe `vectfox_*`, les slash commands restent `/vf-*` et les identifiants d’interface gardent le préfixe `VectFox_`. Les extensions écrites pour l’API publique de VectFox fonctionnent donc sans changement. Seuls les réglages sont stockés sous `extension_settings.vecttauri`.
 
@@ -387,7 +387,7 @@ Voir [Story State](#story-state).
 | Réglage | Usage |
 |---|---|
 | **Auto-sync this chat** | Extrait les événements des nouveaux messages. Le chat doit avoir été vectorisé une fois. |
-| **Auto-sync new chats** | Coupé par défaut. Dans un chat neuf (sans collection, 4 messages au plus), ton premier message crée la collection et active auto-sync, en lisant depuis le message d’accueil. |
+| **Auto-sync new chats** | Coupé par défaut. Dans un chat neuf (sans collection, 4 messages au plus), ton premier message crée la collection et active auto-sync, en lisant depuis le message d’accueil. Une branche ou un checkpoint n’est pas concerné. |
 | **Auto-sync window** | Tours de chat par extraction (un tour = votre message et sa réponse). |
 | **Toast on extraction** | Toast à chaque nouvelle fenêtre. |
 | **Progress window** | Affiche la progression pendant l’auto-sync. |
@@ -974,6 +974,8 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `3f808c03` | Les vecteurs LoreBase sont bien supprimés de Qdrant ; les épingles Core Facts suivent une branche et une fenêtre relue ; l’insertion Qdrant n’utilise plus le cache des requêtes ; Stop et le délai agissent pendant une insertion. |
 | `52bd723f` | Portage de VectFox **4.1.10** et **4.1.11** : identifiants masqués dans les URL affichées, barre de navigation élargie avec une grande police. |
 | `c114f69c`, `acb1abf3` | Caches d’embeddings, StoryArc et Core Facts : plus rien d’annulé, de dégradé ou de périmé n’est gardé ; un événement épinglé n’est injecté qu’une fois ; la lecture du Summarizer s’arrête avec son exécution. |
+| `9cf85a31` | Portage de VectFox **4.1.12** à **4.1.19** et de Similharity **4.0.5** : file d’appels équitable par connexion (les appels d’une réponse d’abord), Gemini Decision pour Jev, toasts des pannes Qdrant. |
+| *(port 4.1.27)* | Portage de VectFox **4.1.20** à **4.1.27** : Stop n’envoie plus aucun appel en attente (liens StoryArc, clés LoreBase, Entity-Lore), panneau Entity-Lore qui compte les noms restants, note de Jev dans la file de son profil, branche ou checkpoint annoncé comme une nouvelle histoire (carte AutoSync, toast, question avant la première lecture, Cancel par défaut), import et fork par l’insertion du backend qui gardent vecteurs, données et hash exportés. Adapté à VectTauri : liens StoryArc toujours par lots de 5, un seul toast de modèle invalide par lot, vecteurs copiés transmis à TauriTavern par le transport intégré, **Auto-sync new chats** sans effet dans une branche. |
 
 ---
 

@@ -10,6 +10,7 @@ Vectorizing is how a chat gets into EventBase. VectTauri reads the chat in windo
 - [Reading part of a chat again](#reading-part-of-a-chat-again)
 - [Built to finish](#built-to-finish)
 - [Collections, and which ones a chat reads](#collections-and-which-ones-a-chat-reads)
+- [Branches and checkpoints](#branches-and-checkpoints)
 
 ## The first time
 
@@ -59,7 +60,7 @@ Once a chat is vectorized, it has to keep up with the new messages. 2 ways:
 - **Auto-sync this chat**, on the **AutoSync** page, reads each new turn as you play. **Turns** sets how many turns go into 1 read, and a turn is your message and its reply.
 - **Sync chat**, on the **Action** page, reads what EventBase hasn't read yet, after you confirm. That's for when auto-sync is off.
 
-**Auto-sync new chats**, on the **AutoSync** page and off by default, skips both steps in a chat you start from scratch. At your first message in a chat that has no collection yet and 4 messages or fewer, it makes the chat's collection and turns auto-sync on, reading from the greeting. A toast says so. An older chat with no collection is left alone, since reading it all costs many model calls: vectorize it once as above.
+**Auto-sync new chats**, on the **AutoSync** page and off by default, skips both steps in a chat you start from scratch. At your first message in a chat that has no collection yet and 4 messages or fewer, it makes the chat's collection and turns auto-sync on, reading from the greeting. A toast says so. An older chat with no collection is left alone, since reading it all costs many model calls: vectorize it once as above. A branch or a checkpoint is left alone too: it asks before its first read, below.
 
 Auto-sync waits for the latest turn to settle before it reads it. So a swipe or a regenerate doesn't leave the old reply's events behind.
 
@@ -107,5 +108,21 @@ The **Database Browser**, on the **Action** page, lists every collection, with w
 Delete collections only in the Database Browser. The [FAQ](../getting-started/faq.md#how-do-i-delete-a-collection-safely) explains why.
 
 **One shared collection**, on the **Core** page, puts every chat into 1 collection, kept apart by filters. Off, which is the default, each chat gets its own.
+
+## Branches and checkpoints
+
+A branch or a checkpoint in SillyTavern is a new chat file, with a copy of your story up to the message you branched at. To VectFox it's a new story. It gets a collection of its own, and it never writes into the parent's. That's on purpose: if a branch wrote into the parent's collection, the parent's memory would be wrong for good once you went back to it.
+
+So a new branch has no memory yet, and auto-sync doesn't run in it until you vectorize it. VectFox tells you so:
+
+- The **AutoSync** page says the chat is a branch, and isn't vectorized yet.
+- Opening the branch shows a yellow toast, when the parent chat uses auto-sync.
+- The first **Vectorize** or **Resume** asks before it reads the branch as a new story. You pay for each window, as in any chat.
+
+Turning **Auto-sync this chat** on in the branch can save you most of that bill. It offers to copy the parent's events for the messages both chats share, with no model calls, then reads only what's new in the branch.
+
+Don't lock the parent's collection to the branch in the **Database Browser**. Replies there would read the parent's whole story, including what happened after the branch point.
+
+On a SillyTavern older than 1.19.0, a branch keeps its parent's ID, so VectFox can't tell the 2 apart. There, pick **New collection** in the branch, never the parent's collection.
 
 [Back to the README](../../README.md)

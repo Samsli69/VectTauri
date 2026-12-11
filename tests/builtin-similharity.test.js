@@ -113,6 +113,30 @@ describe('builtin shim chunks contract', () => {
         expect(r.status).toBe(400);
     });
 
+    // An import or a fork carries the vectors it was exported with: the host gets them, so it need not embed again.
+    it('hands the host the vectors an insert carries, and none when an item has no vector', async () => {
+        const bodies = [];
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = async (url, init) => {
+            if (String(url).includes('/api/vector/insert')) bodies.push(JSON.parse(init.body));
+            return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        };
+        try {
+            await post(`${H}/chunks/insert`, {
+                backend: 'vectra', collectionId: 'similharity_chat_V', source: 'openai', model: 'text-embedding-3-small',
+                items: [{ hash: 1, text: 'one', index: 0, vector: [1, 0] }, { hash: 2, text: 'two', index: 1, vector: [0, 1] }],
+            });
+            await post(`${H}/chunks/insert`, {
+                backend: 'vectra', collectionId: 'similharity_chat_V', source: 'openai', model: 'text-embedding-3-small',
+                items: [{ hash: 3, text: 'three', index: 2, vector: [1, 1] }, { hash: 4, text: 'four', index: 3 }],
+            });
+            expect(bodies[0].embeddings).toEqual({ one: [1, 0], two: [0, 1] });
+            expect(bodies[1].embeddings).toBeUndefined();
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
     it('insert → list round-trips metadata with paging', async () => {
         // insert calls native /api/vector/insert via global fetch — stub it.
         const nativeCalls = [];

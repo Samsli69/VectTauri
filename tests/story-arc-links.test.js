@@ -4,6 +4,8 @@
  * Guards that:
  *   - a pass stores each decision, reports failures, and keeps going past one,
  *   - it stops on an invalid model and on a run of failures, and when asked,
+ *   - once it has stopped no decision starts, one waiting its turn on the connection or due to be tried again included,
+ *     while one already sent is stored, and one it kept from starting counts neither decided nor failed,
  *   - it can skip events already decided, and shows its cost first,
  *   - a new event is linked only when that spends nothing unasked for,
  *   - after a stretch is read again, every new event is linked and each event whose links went into it is decided
@@ -33,10 +35,12 @@ vi.mock('../src/shared/collection-ids.js', () => ({
 }));
 
 // The price from OpenRouter's model list, read through the stubbed fetch; the rest of the barrel reaches SillyTavern.
+// The link model's connection is a real queue, with no limit unless a test sets one (fullWindowQueue).
+const connection = vi.hoisted(() => ({ queue: null }));
 vi.mock('../src/features/llm-provider/index.js', async () => ({
     LLM_CALL_FEATURES: (await vi.importActual('../src/features/llm-provider/llm-call-report.js')).LLM_CALL_FEATURES,
     readOpenRouterModelPrice: (await vi.importActual('../src/features/llm-provider/openrouter-model-price.js')).readOpenRouterModelPrice,
-    modelCallQueueOf: () => ({ run: call => call() }),
+    modelCallQueueOf: () => connection.queue,
 }));
 
 const callLlmForJsonMock = vi.fn();
@@ -95,6 +99,10 @@ const {
     writeImportedStoryLinks,
 } = await import('../src/features/eventbase/story-arc-links.js');
 const { inTextEditTurn } = await import('../src/features/eventbase/eventbase-write-turns.js');
+const { CallQueue } = await import('../src/shared/call-queue.js');
+
+/** The connection as Generation rate limit at 1 call a minute leaves it: the first decision starts, the next wait their turn. */
+const fullWindowQueue = () => new CallQueue({ limitsOf: () => ({ callsPerWindow: 1, windowSeconds: 60 }) });
 
 const COLLECTION = 'vf_eventbase_chat';
 const settings = {
@@ -114,6 +122,7 @@ const writtenLinks = () => Object.fromEntries(updateChunkMetadataMock.mock.calls
 
 beforeEach(() => {
     vi.clearAllMocks();
+    connection.queue = new CallQueue();
     fetchPortableChunksMock.mockReset();
     queryCollectionMock.mockReset();
     updateChunkMetadataMock.mockReset().mockResolvedValue({});
@@ -304,6 +313,86 @@ describe('runStoryLinkPass', () => {
         expect(result.isStopped).toBe(true);
         expect(updateChunkMetadataMock.mock.calls.length).toBeLessThan(100);
         expect(progressMock.complete.mock.calls[0][1]).toContain('Stopped by you');
+    });
+
+    // The live check on 4.1.19: three link calls waiting for the rate window still went out after Stop. Here the events
+    // after the first go in two batch requests: the first is sent, the second waits for the window.
+    it('sends no batch that waits its turn on the connection once stopped, and stores the one already sent', async () => {
+        connection.queue = fullWindowQueue();
+        fetchPortableChunksMock.mockResolvedValue(Array.from({ length: 10 }, (_, i) => chunk(i + 1, (i + 1) * 10)));
+        let answerFirstCall = null;
+        let firstMessage = '';
+        callLlmForJsonMock.mockImplementationOnce(({ userMessage }) => {
+            firstMessage = userMessage;
+            return new Promise(resolve => { answerFirstCall = resolve; });
+        });
+        const pass = runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true, parallelCalls: 3 });
+        await vi.waitFor(() => expect(answerFirstCall).toBeTypeOf('function'));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // One batch request sent, the other waiting its turn on the connection: the Stop has to refuse a real wait.
+        expect(connection.queue.size).toBe(2);
+
+        progressMock.setCancelHandler.mock.lastCall[0]();
+        const headings = [...firstMessage.matchAll(/EVENT N(\d+):/g)].map(match => match[1]);
+        answerFirstCall({ results: headings.map(heading => ({ event: `N${heading}`, links: [{ id: 'E1', type: 'continues', thread: 'A' }] })) });
+        const result = await pass;
+
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        expect(headings.length).toBeGreaterThan(1);
+        // Event 1 has nothing earlier and needs no call; each event of the sent batch is stored with its link.
+        expect(writtenLinks()[1]).toEqual([]);
+        expect(Object.keys(writtenLinks())).toHaveLength(1 + headings.length);
+        expect(Object.entries(writtenLinks()).filter(([hash]) => hash !== '1').every(([, links]) => links[0]?.event_id === 'id1')).toBe(true);
+        expect(result).toEqual({ decidedCount: 1 + headings.length, failedCount: 0, isStopped: true });
+        expect(progressMock.addError).not.toHaveBeenCalled();
+        expect(progressMock.complete).toHaveBeenCalledWith(false, expect.stringContaining(`Stopped by you: ${1 + headings.length} of 10 events decided`));
+    });
+
+    // A batch's answer is paid for once it comes back: a Stop must not lose the entries after one it left out.
+    it('stores every entry a batch answered though it stopped at an entry the answer left out', async () => {
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20), chunk(3, 30), chunk(4, 40), chunk(5, 50)]);
+        callLlmForJsonMock.mockImplementationOnce(async () => {
+            progressMock.setCancelHandler.mock.lastCall[0]();
+            const link = [{ id: 'E1', type: 'continues', thread: 'A' }];
+            return { results: [{ event: 'N1', links: link }, { event: 'N3', links: link }, { event: 'N4', links: link }] };
+        });
+        const result = await runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
+
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        // Event 3 (N2) had no answer, and the Stop keeps its own decision from starting: it stays undecided.
+        expect(Object.keys(writtenLinks()).sort()).toEqual(['1', '2', '4', '5']);
+        expect(result).toEqual({ decidedCount: 4, failedCount: 0, isStopped: true });
+        expect(progressMock.addError).not.toHaveBeenCalled();
+    });
+
+    it('tries no failed decision again once stopped, and counts the event neither decided nor failed', async () => {
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20)]);
+        callLlmForJsonMock.mockImplementation(async () => {
+            progressMock.setCancelHandler.mock.lastCall[0]();
+            throw new Error('a blip');
+        });
+        const result = await runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
+
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        expect(logWarnMock).toHaveBeenCalledWith(expect.stringContaining('failed on attempt 1 of 2'), expect.objectContaining({ message: 'a blip' }));
+        expect(result).toEqual({ decidedCount: 1, failedCount: 0, isStopped: true });
+        expect(progressMock.addError).not.toHaveBeenCalled();
+        expect(writtenLinks()).toEqual({ 1: [] });
+    });
+
+    it('ends on an invalid model, says so once, and the batch waiting its turn on the connection never starts', async () => {
+        connection.queue = fullWindowQueue();
+        fetchPortableChunksMock.mockResolvedValue(Array.from({ length: 10 }, (_, i) => chunk(i + 1, (i + 1) * 10)));
+        callLlmForJsonMock.mockRejectedValue(Object.assign(new Error('no such model'), { code: 'invalid_model_config' }));
+        const result = await runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true, parallelCalls: 3 });
+
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        const sentEvents = callLlmForJsonMock.mock.calls[0][0].userMessage.match(/^EVENT N\d+:/gm).length;
+        expect(notifyInvalidModelMock).toHaveBeenCalledTimes(1);
+        // The events of the sent batch failed with it; those of the batch left waiting stay undecided, counted neither way.
+        expect(result.failedCount).toBe(sentEvents);
+        expect(result.isStopped).toBe(true);
+        expect(progressMock.complete).toHaveBeenCalledWith(false, expect.stringContaining('Stopped: no such model'));
     });
 
     it('reports a failure to read the events, and clears the Stop button', async () => {
@@ -528,7 +617,7 @@ describe('linkEventsReadAgain', () => {
     const STEP_TITLES = { newEvents: 'Reading again, step 2 of 3: linking new events', movedLinks: 'Reading again, step 3 of 3: deciding moved links again' };
     const readAgainLinks = (options = {}) => linkEventsReadAgain({
         collectionId: COLLECTION, newEventIds: ['id2', 'id3'], eventIdsWithMovedLinks: ['id4'], settings,
-        shouldStop: () => false, stepTitles: STEP_TITLES, ...options,
+        signal: new AbortController().signal, stepTitles: STEP_TITLES, ...options,
     });
 
     beforeEach(() => {
@@ -569,11 +658,28 @@ describe('linkEventsReadAgain', () => {
     });
 
     it('decides nothing once stopped, leaving every event for the StoryArc tab', async () => {
-        const tallies = await readAgainLinks({ shouldStop: () => true });
+        const tallies = await readAgainLinks({ signal: AbortSignal.abort() });
 
         expect(callLlmForJsonMock).not.toHaveBeenCalled();
         expect(updateChunkMetadataMock).not.toHaveBeenCalled();
         expect(tallies).toMatchObject({ newEvents: { total: 2, finishedCount: 0 }, movedLinks: { total: 1, finishedCount: 0 } });
+    });
+
+    it('ends with the reading\'s Stop: the batch already sent is stored, and the moved links are left', async () => {
+        connection.queue = fullWindowQueue();
+        const reading = new AbortController();
+        callLlmForJsonMock.mockImplementationOnce(async () => {
+            reading.abort();
+            return { results: [{ event: 'N1', links: [] }, { event: 'N2', links: [] }] };
+        });
+
+        const tallies = await readAgainLinks({ signal: reading.signal });
+
+        // The two new events share the one request sent; the moved-links step never starts.
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        expect(Object.keys(writtenLinks()).sort()).toEqual(['2', '3']);
+        expect(tallies).toMatchObject({ newEvents: { total: 2, finishedCount: 2, failedCount: 0 }, movedLinks: { total: 1, finishedCount: 0 } });
+        expect(progressMock.addError).not.toHaveBeenCalled();
     });
 
     it('leaves the moved links undone once an invalid model stops the new events, and says so', async () => {
