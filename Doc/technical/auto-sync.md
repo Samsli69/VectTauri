@@ -378,7 +378,7 @@ It gives 1 of:
 - `vectfox:eventbase-synced`, after a run ends,
 - the master switch: off shows the paused status, on comes after the network start-up runs again.
 
-Each refresh also draws **Collection in use here** at the top of the Auto-sync card (`autoSyncCollectionMarkup`, on the in-use switcher): the chat's own collections, the one in use picked as the route gives it (`getChatAutoSyncStatus`'s registry key), "None in use here" while none is, several locked to the chat included, so each one can be picked, then New collection. A chat with no collection gets nothing. A choice puts it in use through `useChatCollection` and draws the page again (`bindCollectionInUse` in `autosync-collection-in-use.js`). New collection opens Vectorize Content on New collection and puts nothing in use. Opening such a chat says nothing: auto-sync says so in red for each message it doesn't write, while one of the chat's collections has it on.
+Each refresh also draws **Collection in use here** at the top of the Auto-sync card (`autoSyncCollectionMarkup`, on the in-use switcher): the chat's own collections, the one in use picked as the route gives it (`getChatAutoSyncStatus`'s registry key), "None in use here" while none is, several locked to the chat included, so each one can be picked, then New collection. A chat with no collection gets nothing. A choice puts it in use through `useChatCollection` and draws the page again (`bindCollectionInUse` in `autosync-collection-in-use.js`). New collection opens Vectorize Content on New collection and puts nothing in use. Opening a chat with collections and none in use says nothing: auto-sync says so in red for each message it doesn't write, while one of the chat's collections has it on. Opening a branch with no collection of its own, while its parent uses auto-sync, shows a yellow toast ([Branches and checkpoints](#branches-and-checkpoints)).
 
 While the master switch is off, `refreshAutoSyncCheckbox` passes `shouldProbeBackend: false`, so nothing calls the backend: no listing, no probe. Every state with a collection shows the paused status then, and the counts leave out that the latest turn waits to settle. It still runs on a chat change, so the switch matches the chat, as the Summarizer Injection switch reads it.
 
@@ -388,6 +388,7 @@ While the master switch is off, `refreshAutoSyncCheckbox` passes `shouldProbeBac
 | --- | --- | --- | --- | --- | --- |
 | `no-chat` | | | off | warning | "No chat open." |
 | `no-collection` | | | off | warning | "Not vectorized yet. Turning auto-sync on starts it." |
+| `no-collection`, a branch or a checkpoint | | | off | warning | "This chat is a branch of "*parent*", a new story to VectTauri. It isn't vectorized yet, so auto-sync doesn't run here. Turning auto-sync on starts it." ([Branches and checkpoints](#branches-and-checkpoints)) |
 | `none-locked` | | none of the chat's in use | off | warning | The route's words (`noneInUseText`), like "No collection is in use in this chat, so EventBase reads and writes nothing here. Choose one above." |
 | a collection, master switch off | any | any | on if saved and locked | plain | "Paused while VectTauri is off." and the counts |
 | a collection | off, or no lock | | off | plain | "Off for this chat." and the counts |
@@ -439,16 +440,26 @@ With **Auto-sync new chats** on (`eventbase_auto_sync_new_chats`, off by default
 
 ## Branches and checkpoints
 
-TauriTavern gives every new branch and checkpoint its own chat UUID, so it starts with no EventBase collection of its own, even when its parent's collection is locked to it. And it can't write into the parent's: after the split, the 2 chats' message numbers tell different stories, and the parent's tip is already past the branch's messages.
+A branch or a checkpoint is a new chat file, holding a copy of the story up to the message it was made at. VectTauri reads it as a new story: it gets a collection of its own, and it never writes into its parent's. It can't: after the split, the 2 chats' message numbers tell different stories, and events the branch wrote into the parent's collection would be wrong in the parent for good.
 
-So the branch forks. The parent's events for the shared messages are copied into the branch's own collection, with their stored vectors, so no LLM call and no embedding. Then auto-sync reads only what comes after the split. Like photocopying a notebook up to the page where the 2 stories split, then writing on in your own.
+So a new branch has no memory, and auto-sync doesn't run in it, until it's vectorized. VectTauri says so in 3 places: the AutoSync card, a yellow toast when the branch opens while its parent uses auto-sync, and a question before the first read.
+
+Turning auto-sync on in the branch offers a fork instead of a full read. The parent's events for the shared messages are copied into the branch's own collection, with their stored vectors, so no LLM call and no embedding. Then auto-sync reads only what comes after the split. Like photocopying a notebook up to the page where the 2 stories split, then writing on in your own.
 
 <details>
 <summary>Technical detail</summary>
 
-TauriTavern gives each new branch and checkpoint its own `chat_metadata.integrity` (SillyTavern #5943), so `collectionInUse` finds none of its own.
+TauriTavern gives each new branch and checkpoint its own `chat_metadata.integrity` (SillyTavern #5943) and a file name of its own, which VectTauri keeps locks under. So `collectionInUse` finds none of its own, and nothing is locked to it. TauriTavern copies the parent's chat metadata into it, with `main_chat` naming the parent's file, which `branchParentChatId()` reads.
 
-**When:** the auto-sync switch is turned on, `getChatAutoSyncStatus` reports `no-collection`, and the chat has `chat_metadata.main_chat`, which TauriTavern sets only on branches and checkpoints.
+**Saying so**, while the branch has no collection of its own on the backend in use:
+
+- **The AutoSync card:** for `no-collection`, `refreshAutoSyncCheckbox` hands `autoSyncStatusMarkup` the parent's name (`branchOf`), and the status says the chat is a branch of it, a new story that isn't vectorized yet, so auto-sync doesn't run here. The switch shows off, as for any chat with no collection.
+- **The toast:** on `CHAT_CHANGED`, with VectTauri on, `noticeBranchWithoutCollection` shows a yellow toast when an EventBase collection locked to the parent chat has auto-sync on. Each time the branch opens, until it has a collection.
+- **The first read:** `readFirstCollection` in [content-vectorizer.js](../../src/features/eventbase/content-vectorizer.js) asks first (`isNewStoryReadConfirmed`), naming the parent and the message the read starts from, with **Read as a new story** or Cancel. Vectorize and Resume both go through it, and so do Sync chat, `/vf-sync` and `/vf-vectorize`, which open Vectorize Content for a chat with nothing stored.
+
+A collection the user locks into the branch by hand stays locked. Without reading events, the parent's own collection can't be told from one locked into both chats on purpose.
+
+**The fork, when:** the auto-sync switch is turned on, `getChatAutoSyncStatus` reports `no-collection`, and `branchParentChatId()` names a parent.
 
 **Finding the parent**, by message content, so it works after the parent's chat file is deleted, as deleting a chat doesn't delete its collection:
 
@@ -461,6 +472,8 @@ TauriTavern gives each new branch and checkpoint its own `chat_metadata.integrit
 
 | Function | File | What it does |
 | --- | --- | --- |
+| `branchParentChatId()` | [eventbase-chat-collections.js](../../src/features/eventbase/eventbase-chat-collections.js) | The chat the open chat was branched from (`main_chat`), or null for a chat that is no branch |
+| `noticeBranchWithoutCollection(settings)` | eventbase-chat-collections.js | The yellow toast on opening a branch with no collection of its own while its parent uses auto-sync |
 | `findEventBaseForkSource(settings)` | [eventbase-fork.js](../../src/features/eventbase/eventbase-fork.js) | `{ source, problem }`: the source locked to the parent chat and the split, or none, with why when collections of another chat hold the branch's messages but none is locked to its parent |
 | `forkEventBaseFromSource(settings, source)` | eventbase-fork.js | The copy and putting it in use, with the progress panel |
 | `rankForkSourcesFromWindowRecords`, `measureSharedPrefix`, `selectChunksBeforeSplit` and the others | [eventbase-fork-core.js](../../src/features/eventbase/eventbase-fork-core.js) | The pure rules for matching and choosing |
