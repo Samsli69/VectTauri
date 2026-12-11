@@ -24,7 +24,8 @@ Ce rapport répond à trois questions :
 >   - **Test instable** corrigé : `query-embedding-retry.test.js` simule le SHA-256 et n'attend plus de vraie tâche.
 >   - **Étiquettes « ancien », limites 1 et 2** corrigées : une insertion, suppression ou modification faite pendant la lecture de la collection n'est plus perdue ; un vidage qui échoue en cours oublie l'index de la collection, qui se reconstruit.
 >   - **Inspecteur** : un événement qui a cédé sa place à Event variety, ou écarté parce qu'il est déjà un Core Fact, a maintenant son propre motif au lieu de « Below top-K ».
-> - **Reste ouvert** : le README dit encore « jusqu'à la version 4.1.11 » ; les README JP/KR/ZH et l'image inutilisée (section 4) ; les autres écarts du shim (signal d'annulation, PATCH sans tenant) ; le point 5 côté TauriTavern ; les limites 3 et 4 des étiquettes, NaN et « other » de la diversité, et celles de la réutilisation au swipe ; les tests manquants des points 2, 15 et 17.
+> - **11 décembre 2026** : portage de VectFox 4.1.20 à 4.1.27 ; le README annonce maintenant la version 4.1.27 et son historique liste les portages 4.1.19 et 4.1.27.
+> - **Reste ouvert** : les README JP/KR/ZH et l'image inutilisée (section 4) ; les autres écarts du shim (signal d'annulation, PATCH sans tenant) ; le point 5 côté TauriTavern ; les limites 3 et 4 des étiquettes, NaN et « other » de la diversité, et celles de la réutilisation au swipe ; les tests manquants des points 2, 15 et 17.
 
 ---
 
