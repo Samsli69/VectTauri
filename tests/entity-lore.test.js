@@ -288,6 +288,53 @@ describe('when a run starts (§4.1)', () => {
         expect(readChatStoryEvents).toHaveBeenCalledTimes(2);
         expect(createLorebookEntry).toHaveBeenCalledTimes(1);
     });
+
+    // The follow-up a second EventBase run queued is dropped once the user stopped the first run: Stop holds.
+    it('starts no follow-up run once the user stopped the run a second EventBase run ended during', async () => {
+        host.events = eventsNaming('Tamsin', 12);
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        const model = answering();
+        host.ask = vi.fn(async (messages) => {
+            if (isCheck(messages)) await held;
+            return model(messages);
+        });
+        onEventBaseRunEnded({ collectionId: 'harbor-collection', eventsAdded: 3 });
+        await vi.waitFor(() => expect(host.ask).toHaveBeenCalled());
+        onEventBaseRunEnded({ collectionId: 'harbor-collection', eventsAdded: 2 });
+        progressTracker.setCancelHandler.mock.calls.at(-1)[0]();
+        release();
+        await settle();
+
+        expect(readChatStoryEvents).toHaveBeenCalledTimes(1);
+        expect(createLorebookEntry).not.toHaveBeenCalled();
+        expect(progressTracker.complete).toHaveBeenCalledWith(false, 'Stopped by you: 0 entries written; 1 name still due');
+    });
+
+    // A run a provider failure cut short still gets its follow-up, as before: only a stopped run holds Stop.
+    it('runs once more when an EventBase run ends during a run whose name check failed', async () => {
+        host.events = eventsNaming('Tamsin', 12);
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        const model = answering();
+        let isFirstCheck = true;
+        host.ask = vi.fn(async (messages) => {
+            if (isCheck(messages) && isFirstCheck) {
+                isFirstCheck = false;
+                await held;
+                throw new Error('The provider is down.');
+            }
+            return model(messages);
+        });
+        onEventBaseRunEnded({ collectionId: 'harbor-collection', eventsAdded: 3 });
+        await vi.waitFor(() => expect(host.ask).toHaveBeenCalled());
+        onEventBaseRunEnded({ collectionId: 'harbor-collection', eventsAdded: 2 });
+        release();
+        await settle();
+
+        expect(readChatStoryEvents).toHaveBeenCalledTimes(2);
+        expect(createLorebookEntry).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('a run (§4.2 to §4.6)', () => {
@@ -1616,5 +1663,47 @@ describe('Stop', () => {
         expect(host.books[BOOK].entries[3].content).toBe('Tamsin trades salt.');
         expect(record().entries.Tamsin).toMatchObject({ writtenAtEvents: 10, lastReadEventSortKey: host.events[9].timeline_sort_key });
         expect(progressTracker.complete).toHaveBeenCalledWith(false, '0 entries written; 1 name still due');
+    });
+
+    // Stop pressed while the book is loaded to add a matched name to a written entry's keys: the name is not added.
+    it("adds no matched name to a written entry's keys once Stop is pressed while its book is being loaded to save them", async () => {
+        host.events = [...eventsNaming('Tamsin', 12), ...eventsNaming('Tam', 10)];
+        host.worldNames.push(BOOK);
+        host.chatBooks.push(BOOK);
+        host.books[BOOK] = { entries: { 0: { uid: 0, comment: 'Tamsin', key: ['Tamsin'], content: 'Tamsin trades salt.' } } };
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: {
+            Tamsin: { state: 'written', uid: '0', writtenAtEvents: 12, contentHash: entryContentHash('Tamsin trades salt.') },
+        } } };
+        const model = answering({ Tam: { answer: 'same_as', same_as: 'Tamsin' } });
+        let isArmed = false;
+        let releaseLoad;
+        const loadHeld = new Promise((resolve) => { releaseLoad = resolve; });
+        let markLoadStarted;
+        const loadStarted = new Promise((resolve) => { markLoadStarted = resolve; });
+        host.ask = vi.fn(async (messages) => {
+            if (isCheck(messages)) isArmed = true;
+            return model(messages);
+        });
+        const asLoadedBefore = loadWorldInfo.getMockImplementation();
+        loadWorldInfo.mockImplementation(async (bookName) => {
+            if (isArmed && bookName === BOOK) {
+                isArmed = false;
+                markLoadStarted();
+                await loadHeld;
+            }
+            return asLoadedBefore(bookName);
+        });
+        try {
+            onEventBaseRunEnded({ collectionId: 'harbor-collection', eventsAdded: 3 });
+            await loadStarted;
+            pressStop();
+            releaseLoad();
+            await settle();
+        } finally {
+            loadWorldInfo.mockImplementation(asLoadedBefore);
+        }
+
+        expect(saveLorebookEntry).not.toHaveBeenCalled();
+        expect(host.books[BOOK].entries[0].key).toEqual(['Tamsin']);
     });
 });
