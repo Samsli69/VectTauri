@@ -1057,7 +1057,7 @@ async function handlePatchText(hash, body) {
     return updateChunkInTurn(collectionId, hash, async (found) => {
         const { rec } = found;
         const oldHash = rec.hash ?? found.hash;
-        const { getStringHash } = await import('../../../../../../utils.js');
+        const { getStringHash } = await import('../../sillytavern/identifiers.js');
         const newHash = getStringHash(text);
         const textUnchanged = (rec.text ?? '') === text;
         if (String(newHash) === String(oldHash) && textUnchanged) {

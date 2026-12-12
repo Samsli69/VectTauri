@@ -1042,7 +1042,7 @@ async function updateText(collectionId, hash, body, options = {}) {
         const existing = await getItem(resolved, oldHash, body, options);
         if (!existing) throw new QdrantRequestError('Chunk not found', 404);
 
-        const { getStringHash } = await import('../../../../../../utils.js');
+        const { getStringHash } = await import('../../sillytavern/identifiers.js');
         const newHash = normalizePointId(getStringHash(body.text));
         const named = !!existing.vector && !Array.isArray(existing.vector);
         let sparseVector = body.sparseVector;
@@ -1935,7 +1935,7 @@ async function loreUserFrom(body) {
 }
 
 async function keyStatus() {
-    const { secret_state } = await import('../../../../../../secrets.js');
+    const { secret_state } = await import('../../sillytavern/secrets.js');
     const state = secret_state?.api_key_qdrant;
     const hostSet = Array.isArray(state) ? state.length > 0 : Boolean(state);
     const builtinSet = canKeepBuiltinKeys() && await hasBuiltinKey(KEY_SLOTS.qdrant);
