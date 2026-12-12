@@ -41,6 +41,7 @@ import {
     testReciprocalRankFusion,
     testWeightedCombination,
     sweepLeftoverTestCollections,
+    snapshotDiagnosticCollections,
     isDiagnosticCollection
 } from './production-tests.js';
 
@@ -55,6 +56,10 @@ import { cleanupTestCollections } from '../collections/index.js';
  */
 export async function runDiagnostics(settings, includeProductionTests = false) {
     log.verbose('VectFox Diagnostics: Running health checks...');
+
+    // Snapshot the diagnostic-named collections that already exist, before any check can create one: the
+    // closing sweep removes only what this run created, never a pre-existing `vf_test_*`/`VectFox_diag*`.
+    const preExistingDiagnosticIds = await snapshotDiagnosticCollections();
 
     // The running VectFox's version, from its manifest.json.
     let extensionVersion = 'Unknown';
@@ -141,11 +146,11 @@ export async function runDiagnostics(settings, includeProductionTests = false) {
         categories.production.push(await testWeightedCombination(settings));
     }
 
-    // Always run last: delete any diagnostic collection still left (`vf_test_*`,
-    // `VectFox_diag*`): one a production test made and could not clean up, or a
-    // probe collection whose removal failed, in this run or an earlier one. Listed
+    // Always run last: delete any diagnostic collection still left that this run created (`vf_test_*`,
+    // `VectFox_diag*`): one a production test made and could not clean up, or a probe collection whose
+    // removal failed. Collections that pre-existed the run are preserved (see the snapshot above). Listed
     // under infrastructure so users see it whether or not production tests ran.
-    categories.infrastructure.push(await sweepLeftoverTestCollections(settings));
+    categories.infrastructure.push(await sweepLeftoverTestCollections(settings, preExistingDiagnosticIds));
 
     // Flatten all checks
     const allChecks = [

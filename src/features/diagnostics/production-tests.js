@@ -45,23 +45,56 @@ const DIAGNOSTIC_COLLECTION_PATTERNS = [/^vf_test_/, /^VectFox_diag(_|$)/];
 export const isDiagnosticCollection = (id) => DIAGNOSTIC_COLLECTION_PATTERNS.some(pattern => pattern.test(id ?? ''));
 
 /**
- * Delete the diagnostic collections still left after a run: a production test collection a run could not clean up,
- * and a probe collection whose removal failed. Each goes from the backend and the source folders that hold it, as the
- * Database Browser deletes, since a probe in Standard storage is not on the backend VectFox uses.
+ * The diagnostic-named collections currently listed, or null when the listing could not be read (a non-OK
+ * response); a failed request throws for the caller to handle.
+ * @returns {Promise<Array<object>|null>}
+ */
+async function listDiagnosticCollections() {
+    const response = await fetch('/api/plugins/similharity/collections', {
+        method: 'GET',
+        headers: getRequestHeaders(),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return (data.collections || []).filter(collection => isDiagnosticCollection(collection.id));
+}
+
+/**
+ * Snapshot the IDs of the diagnostic collections that already exist, taken before a diagnostics run starts.
+ * The sweep removes only collections created during the run, so one that pre-existed it (a user's own
+ * `vf_test_*`, say) is never deleted by Diagnostics. Null when the listing could not be read.
+ * @returns {Promise<Set<string>|null>}
+ */
+export async function snapshotDiagnosticCollections() {
+    try {
+        const listed = await listDiagnosticCollections();
+        return listed === null ? null : new Set(listed.map(collection => collection.id));
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Delete the diagnostic collections a run created and could not clean up: a production test collection, and a
+ * probe collection whose removal failed — but only those absent from the pre-run snapshot, never one that
+ * already existed before the run. Without a snapshot nothing can be proven created during the run, so the
+ * sweep preserves everything. Each removed collection goes from the backend and the source folders that hold
+ * it, as the Database Browser deletes, since a probe in Standard storage is not on the backend VectFox uses.
  *
  * @param {object} settings
+ * @param {Iterable<string>|null} [preExistingIds] - diagnostic collection IDs present before the run
  * @returns {Promise<{name: string, status: string, message: string, category: string}>}
  */
-export async function sweepLeftoverTestCollections(settings) {
+export async function sweepLeftoverTestCollections(settings, preExistingIds) {
     const result = (status, message) => ({ name: 'Diagnostic Collection Sweep', status, message, category: 'infrastructure' });
+    if (preExistingIds == null) {
+        return result('pass', 'Skipped sweep: no pre-run snapshot taken, so existing diagnostic collections are preserved');
+    }
+    const preserved = new Set(preExistingIds);
     try {
-        const response = await fetch('/api/plugins/similharity/collections', {
-            method: 'GET',
-            headers: getRequestHeaders(),
-        });
-        if (!response.ok) return result('pass', 'Could not list collections (skipping sweep)');
-        const data = await response.json();
-        const leftovers = (data.collections || []).filter(collection => isDiagnosticCollection(collection.id));
+        const diagnostic = await listDiagnosticCollections();
+        if (diagnostic === null) return result('pass', 'Could not list collections (skipping sweep)');
+        const leftovers = diagnostic.filter(collection => !preserved.has(collection.id));
 
         const removed = [];
         const failed = [];

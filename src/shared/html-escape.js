@@ -22,15 +22,13 @@ export function escapeHtml(value) {
 }
 
 /**
- * Escapes characters for safe inclusion inside HTML attribute values.
- * @param {string} value
+ * Escapes characters for safe inclusion inside HTML attribute values. Same input contract as escapeHtml:
+ * null and undefined become ''; any other value (a numeric uid, say) goes through String() first.
+ * @param {*} value
  * @returns {string}
  */
 export function escapeHtmlAttribute(value) {
-    if (typeof value !== 'string') {
-        return '';
-    }
-    return value
+    return String(value ?? '')
         .replace(/&/g, '&amp;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;')

@@ -398,7 +398,9 @@ export class StandardBackend extends VectorBackend {
                 `metadata field sizes:`, metadataFieldSizes
             );
             if (bodyJson.length > 500 * 1024) {
-                log.warn(`VectFox DEBUG: ⚠️ insert body exceeds 500 KB — dumping first 1000 chars: ${bodyJson.slice(0, 1000)}`);
+                // The fact stays at warn; the body itself is content, so the dump goes to gated trace.
+                log.warn(`VectFox DEBUG: ⚠️ insert body exceeds 500 KB (${sizeKB} KB)`);
+                log.trace(`VectFox DEBUG: insert body first 1000 chars: ${bodyJson.slice(0, 1000)}`);
             }
 
             const response = await fetch(endpoint, {

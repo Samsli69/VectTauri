@@ -32,6 +32,56 @@ const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 
 /** Keyword for VectFox data in PNG tEXt/zTXt chunks */
 const VectFox_KEYWORD = 'VectFox';
 
+/**
+ * Absolute ceiling on decompressed zTXt output, in bytes: 128 MiB.
+ * Imported files may be admitted up to MAX_IMPORT_FILE_BYTES (400 MiB, collection-export.js), but the payload
+ * here is export JSON text, and a ratio-of-input cap would still let a minuscule zTXt expand to hundreds of
+ * mebibytes in memory. 128 MiB bounds that allocation while leaving ample room for real collection exports.
+ */
+const MAX_DECOMPRESSED_PNG_BYTES = 128 * 1024 * 1024;
+
+const PNG_DECOMPRESSION_LIMIT_CODE = 'PNG_DECOMPRESSED_LIMIT';
+
+function pngDecompressionLimitError() {
+    const error = new Error(
+        `Decompressed PNG data exceeds the 128 MiB limit (${MAX_DECOMPRESSED_PNG_BYTES} bytes)`
+    );
+    error.code = PNG_DECOMPRESSION_LIMIT_CODE;
+    return error;
+}
+
+const isPngDecompressionLimitError = (error) => error?.code === PNG_DECOMPRESSION_LIMIT_CODE;
+
+/**
+ * Reads a decompression stream to completion under MAX_DECOMPRESSED_PNG_BYTES: the chunk that crosses the
+ * ceiling cancels the reader and throws instead of being kept, so output memory stays bounded by the ceiling
+ * plus one stream chunk, whatever the compressed input claims to expand to.
+ * @param {ReadableStreamDefaultReader<Uint8Array>} reader
+ * @returns {Promise<Uint8Array>}
+ */
+async function collectBoundedDecompression(reader) {
+    const chunks = [];
+    let totalLength = 0;
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalLength += value.length;
+        if (totalLength > MAX_DECOMPRESSED_PNG_BYTES) {
+            await reader.cancel().catch(() => {});
+            throw pngDecompressionLimitError();
+        }
+        chunks.push(value);
+    }
+
+    const result = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return result;
+}
+
 // ============================================================================
 // CRC32 CALCULATION (Required for PNG chunks)
 // ============================================================================
@@ -163,23 +213,11 @@ async function decompressDeflateRaw(data) {
             writer.write(data);
             writer.close();
 
-            const chunks = [];
-            const reader = ds.readable.getReader();
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                chunks.push(value);
-            }
-
-            const totalLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-            const result = new Uint8Array(totalLength);
-            let offset = 0;
-            for (const chunk of chunks) {
-                result.set(chunk, offset);
-                offset += chunk.length;
-            }
-            return result;
+            return await collectBoundedDecompression(ds.readable.getReader());
         } catch (e) {
+            // Over the ceiling is final, not a format guess: the zlib-wrapped retry would expand the same
+            // payload and hit the same bound, just after another unbounded read.
+            if (isPngDecompressionLimitError(e)) throw e;
             // Try wrapping in zlib format for regular deflate decoder
             log.warn('VectFox PNG: deflate-raw decompress failed, trying with zlib wrapper:', e);
         }
@@ -202,23 +240,9 @@ async function decompressDeflateRaw(data) {
             writer.write(zlibData);
             writer.close();
 
-            const chunks = [];
-            const reader = ds.readable.getReader();
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                chunks.push(value);
-            }
-
-            const totalLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-            const result = new Uint8Array(totalLength);
-            let offset = 0;
-            for (const chunk of chunks) {
-                result.set(chunk, offset);
-                offset += chunk.length;
-            }
-            return result;
+            return await collectBoundedDecompression(ds.readable.getReader());
         } catch (e) {
+            if (isPngDecompressionLimitError(e)) throw e;
             log.error('VectFox PNG: All decompression methods failed', e);
             throw new Error('Failed to decompress PNG data. Browser may not support required compression.');
         }
@@ -266,6 +290,9 @@ function createChunk(type, data) {
  */
 function parseChunks(pngData) {
     // Verify PNG signature
+    if (pngData.length < PNG_SIGNATURE.length) {
+        throw new Error('Invalid PNG signature');
+    }
     for (let i = 0; i < 8; i++) {
         if (pngData[i] !== PNG_SIGNATURE[i]) {
             throw new Error('Invalid PNG signature');
@@ -276,8 +303,18 @@ function parseChunks(pngData) {
     let offset = 8; // Skip signature
 
     while (offset < pngData.length) {
+        // A chunk needs at least its 8-byte length+type header, then its declared data plus the 4-byte CRC:
+        // anything less is truncated input, not a shorter chunk to slice silently.
+        if (pngData.length - offset < 8) {
+            throw new Error(`Truncated PNG chunk at offset ${offset}: incomplete chunk header`);
+        }
         const view = new DataView(pngData.buffer, pngData.byteOffset + offset);
         const length = view.getUint32(0, false);
+        if (length > pngData.length - offset - 12) {
+            throw new Error(
+                `Truncated PNG chunk at offset ${offset}: declared length ${length} exceeds the remaining file bytes`
+            );
+        }
         const type = new TextDecoder().decode(pngData.slice(offset + 4, offset + 8));
         const data = pngData.slice(offset + 8, offset + 8 + length);
 

@@ -475,8 +475,9 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
             identKeys: ['event_type', 'summary', 'importance'],
         });
     } catch (parseErr) {
-        // Always log full raw reply on parse failure — this is a real failure.
-        log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: parse failed. Full raw reply:\n${rawReply}`);
+        // The parse failure is a fact for warn; the full raw reply is content, so it goes to gated trace.
+        log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: parse failed.`);
+        log.trace(`[EventBase] Window ${windowIndex} ${msgRange}: parse failed. Full raw reply:\n${rawReply}`);
         throw new EventBaseExtractionError(
             `EventBase: JSON parse failed for window ${windowIndex} (${msgRange}): ${parseErr.message}`,
             windowIndex,
@@ -570,7 +571,8 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
     // The model answered with events and none of them could be used, which is not the
     // same as answering with an empty array: marked extracted, this window would be lost.
     if (validatedEvents.length === 0) {
-        log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: no valid event in the reply. Full raw reply:\n${rawReply}`);
+        log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: no valid event in the reply.`);
+        log.trace(`[EventBase] Window ${windowIndex} ${msgRange}: no valid event in the reply. Full raw reply:\n${rawReply}`);
         throw new EventBaseExtractionError(
             `EventBase: none of the ${rawArray.length} event(s) in the reply for window ${windowIndex} (${msgRange}) were valid. See the console.`,
             windowIndex,
