@@ -40,7 +40,7 @@ vi.mock('../src/sillytavern/log.js', () => {
     return { log: { lifecycle: record, verbose: record, warn: record, error: record, trace: record } };
 });
 
-const { migrateLegacyApiKeys } = await import('../src/shared/api-keys.js');
+const { captureLegacyEmbeddingKeyCopies, migrateLegacyApiKeys } = await import('../src/shared/api-keys.js');
 
 const MADE_UP_KEY = 'sk-or-v1-' + 'f00d'.repeat(16);
 const STICKY = { timeOut: 0, extendedTimeOut: 0 };
@@ -255,5 +255,56 @@ describe('the legacy Custom and Electron Hub embedding keys', () => {
         expect(host.written).toEqual(['api_key_custom', 'api_key_vllm']);
         expect(host.settings.vecttauri).toEqual({});
         expect(globalThis.toastr.error).not.toHaveBeenCalled();
+    });
+});
+
+describe('capturing the legacy embedding keys for a local Tauri copy (before the migration deletes them)', () => {
+    it('value present and slot empty: the key is captured for its slot, trimmed', () => {
+        host.settings = { vecttauri: { embedding_custom_api_key: `  ${MADE_UP_KEY}  `, embedding_electronhub_api_key: MADE_UP_KEY } };
+
+        expect(captureLegacyEmbeddingKeyCopies()).toEqual([
+            { slot: 'api_key_custom', value: MADE_UP_KEY },
+            { slot: 'api_key_electronhub', value: MADE_UP_KEY },
+        ]);
+    });
+
+    it('slot already holding a key: nothing is captured for that slot', () => {
+        host.secretState = {
+            api_key_custom: [{ id: 'theirs-custom', value: '*******abc', active: true }],
+            api_key_electronhub: [{ id: 'theirs-hub', value: '*******xyz', active: true }],
+        };
+        host.settings = { vecttauri: { embedding_custom_api_key: MADE_UP_KEY, embedding_electronhub_api_key: MADE_UP_KEY } };
+
+        expect(captureLegacyEmbeddingKeyCopies()).toEqual([]);
+    });
+
+    it('only the Electron Hub slot is empty: only its key is captured', () => {
+        host.secretState = { api_key_custom: [{ id: 'theirs-custom', value: '*******abc', active: true }] };
+        host.settings = { vecttauri: { embedding_custom_api_key: MADE_UP_KEY, embedding_electronhub_api_key: MADE_UP_KEY } };
+
+        expect(captureLegacyEmbeddingKeyCopies()).toEqual([{ slot: 'api_key_electronhub', value: MADE_UP_KEY }]);
+    });
+
+    it('a vLLM legacy key will fill the shared Custom slot in the same run: the Custom embedding key is not captured', () => {
+        host.settings = {
+            vecttauri: {
+                vllm_api_key: 'vllm-key',
+                embedding_custom_api_key: MADE_UP_KEY,
+                embedding_electronhub_api_key: MADE_UP_KEY,
+            },
+        };
+
+        expect(captureLegacyEmbeddingKeyCopies()).toEqual([{ slot: 'api_key_electronhub', value: MADE_UP_KEY }]);
+    });
+
+    it('empty, absent or non-string fields capture nothing', () => {
+        host.settings = { vecttauri: { embedding_custom_api_key: '  ', embedding_electronhub_api_key: 42 } };
+        expect(captureLegacyEmbeddingKeyCopies()).toEqual([]);
+
+        host.settings = { vecttauri: {} };
+        expect(captureLegacyEmbeddingKeyCopies()).toEqual([]);
+
+        host.settings = {};
+        expect(captureLegacyEmbeddingKeyCopies()).toEqual([]);
     });
 });
