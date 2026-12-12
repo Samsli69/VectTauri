@@ -24,6 +24,7 @@ export { clearCorpusStatsCache } from './corpus-stats.js';
 export { clearEmbeddingCache } from './embedding-cache.js';
 export { reciprocalRankFusion, weightedCombination } from './hybrid-search.js';
 export { setInsertedCollectionRegistrar } from './qdrant.js';
+export { clearCollectionMetadataCache } from './tokenizer-lock.js';
 export { noticeQdrantFailure } from './qdrant-failure.js';
 export { MULTITENANCY_COLLECTION, copiedPointId, qdrantTarget } from './qdrant-target.js';
 export { describeEmbeddingFailure } from './embedding-failure.js';

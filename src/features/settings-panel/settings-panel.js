@@ -20,7 +20,8 @@ import {
     getCustomApiKey,
     fetchQdrantApiKeyPresence,
 } from '../../shared/api-keys.js';
-import { clearEmbeddingCache, resetBackendHealth } from '../vector-backend/index.js';
+import { clearCollectionMetadataCache, clearEmbeddingCache, resetBackendHealth } from '../vector-backend/index.js';
+import { reinitializeQdrantBackend } from './qdrant-connection-core.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import {
     describeStoryLinkPass, hideStoryArcPage, linkEstimateText, linkParallelCallsOf, linkPassChoices, openContentVectorizer, readStoryLinkCoverage, runStoryLinkPass,
@@ -1061,6 +1062,28 @@ function bindSettingsEvents(settings, callbacks) {
     // Initial state only — no health reset, no backend init, no toast.
     applyQdrantModeVisibility(settings.qdrant_use_cloud || false);
 
+    // A host/port/URL edit must also move the initialized backend: saving alone left writes
+    // landing on the previous server. The reset runs on `change` (blur/Enter), not per
+    // keystroke, so a half-typed host never thrashes re-initialization; `input` still
+    // saves the setting as it is typed.
+    const resetQdrantAfterConnectionChange = async () => {
+        log.lifecycle('VectFox: Qdrant connection changed, forcing re-initialization...');
+        try {
+            const { reinitialized } = await reinitializeQdrantBackend(settings, {
+                resetBackendHealth,
+                clearCollectionMetadataCache,
+                initializeBackend: async (backendName, backendSettings, throwOnFail) =>
+                    (await import('../vector-backend/index.js')).initializeBackend(backendName, backendSettings, throwOnFail),
+            });
+            if (reinitialized) {
+                log.lifecycle('VectFox: Qdrant re-initialized with the new connection settings.');
+            }
+        } catch (e) {
+            log.error('VectFox: Failed to reinitialize Qdrant:', e);
+            toastr.warning('Failed to reinitialize Qdrant: ' + e.message, 'VectFox');
+        }
+    };
+
     // Qdrant settings
     $('#VectFox_qdrant_host')
         .val(settings.qdrant_host || '127.0.0.1')
@@ -1068,6 +1091,12 @@ function bindSettingsEvents(settings, callbacks) {
             settings.qdrant_host = String($(this).val());
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
+        })
+        .on('change', async function() {
+            settings.qdrant_host = String($(this).val());
+            Object.assign(extension_settings.vecttauri, settings);
+            saveSettingsDebounced();
+            await resetQdrantAfterConnectionChange();
         });
 
     $('#VectFox_qdrant_port')
@@ -1077,6 +1106,13 @@ function bindSettingsEvents(settings, callbacks) {
             settings.qdrant_port = isNaN(value) ? 6333 : value;
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
+        })
+        .on('change', async function() {
+            const value = parseInt($(this).val());
+            settings.qdrant_port = isNaN(value) ? 6333 : value;
+            Object.assign(extension_settings.vecttauri, settings);
+            saveSettingsDebounced();
+            await resetQdrantAfterConnectionChange();
         });
 
     $('#VectFox_qdrant_url')
@@ -1085,6 +1121,12 @@ function bindSettingsEvents(settings, callbacks) {
             settings.qdrant_url = String($(this).val());
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
+        })
+        .on('change', async function() {
+            settings.qdrant_url = String($(this).val());
+            Object.assign(extension_settings.vecttauri, settings);
+            saveSettingsDebounced();
+            await resetQdrantAfterConnectionChange();
         });
 
     // Qdrant API key — stored in ST's secret_state under the custom slot

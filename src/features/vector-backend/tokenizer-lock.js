@@ -7,7 +7,7 @@
  * switch silently breaks query→indexed token matching.
  *
  * Before a search, settleTokenizerMismatch reads the collection's sentinel
- * metadata (cached per session) and compares its mode with the saved setting.
+ * metadata (cached per session and server) and compares its mode with the saved setting.
  * When they differ it asks the user, in one blocking question for every search
  * that meets the mismatch while it is open, to revert the setting or stop the
  * reply. A collection with no sentinel (legacy or non-sparse) is never locked.
@@ -21,6 +21,23 @@ import { readErrorBody } from '../../shared/server-error-text.js';
 
 const metadataCache = new Map();
 
+/**
+ * The Qdrant server the saved settings point at, derived the way the backends derive it
+ * (cloud URL in cloud mode, else host:port — builtin-qdrant.js initialize). The sentinel cache is keyed by
+ * server + collection, so two servers holding a collection of the same name never share an entry; the settings
+ * panel also clears the cache when the connection changes (qdrant-connection-core.js).
+ */
+function qdrantServerKey() {
+    const saved = extension_settings.vecttauri ?? {};
+    const cloudUrl = saved.qdrant_use_cloud ? String(saved.qdrant_url || '').trim().replace(/\/+$/, '') : '';
+    if (cloudUrl) return cloudUrl;
+    return `http://${String(saved.qdrant_host || '127.0.0.1').trim()}:${Number(saved.qdrant_port || 6333)}`;
+}
+
+function metadataCacheKey(actualCollectionId) {
+    return `${qdrantServerKey()}\u0000${actualCollectionId}`;
+}
+
 /** The question open now, as a promise of its answer, shared by every search that meets a mismatch meanwhile. */
 let openQuestion = null;
 
@@ -31,8 +48,9 @@ let openQuestion = null;
  * @returns {Promise<object|null>} Null when the collection has no sentinel, or it could not be read
  */
 export async function fetchCollectionMetadata(actualCollectionId) {
-    if (metadataCache.has(actualCollectionId)) {
-        return metadataCache.get(actualCollectionId);
+    const cacheKey = metadataCacheKey(actualCollectionId);
+    if (metadataCache.has(cacheKey)) {
+        return metadataCache.get(cacheKey);
     }
     try {
         const resp = await fetch('/api/plugins/similharity/chunks/collection-metadata', {
@@ -46,7 +64,7 @@ export async function fetchCollectionMetadata(actualCollectionId) {
         }
         const data = await resp.json();
         const payload = data?.payload || null;
-        metadataCache.set(actualCollectionId, payload);
+        metadataCache.set(cacheKey, payload);
         return payload;
     } catch (error) {
         log.warn(`[TokenizerLock] The record of ${actualCollectionId} could not be read:`, error);
@@ -55,10 +73,21 @@ export async function fetchCollectionMetadata(actualCollectionId) {
 }
 
 /**
- * Forget the cached sentinel for a collection, so the next search reads it again after a purge.
+ * Forget the cached sentinel for a collection on every server, so the next search reads it again after a purge.
  */
 export function invalidateCollectionMetadata(actualCollectionId) {
-    metadataCache.delete(actualCollectionId);
+    const suffix = `\u0000${actualCollectionId}`;
+    for (const key of metadataCache.keys()) {
+        if (key.endsWith(suffix)) metadataCache.delete(key);
+    }
+}
+
+/**
+ * Forget every cached sentinel. The settings panel calls this when the Qdrant connection changes, so no entry
+ * read from the previous server can be served for the new one.
+ */
+export function clearCollectionMetadataCache() {
+    metadataCache.clear();
 }
 
 /**
