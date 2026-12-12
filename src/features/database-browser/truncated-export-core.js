@@ -25,10 +25,8 @@ function truncatedExportChunkCount(exportData) {
     return null;
 }
 
-const carriedCount = (exportData) => {
-    const count = truncatedExportChunkCount(exportData);
-    return count === null ? '' : ` — ${count} chunks exported`;
-};
+const countWords = (count) => (count === null ? '' : ` — ${count} chunks exported`);
+const carriedCount = (exportData) => countWords(truncatedExportChunkCount(exportData));
 
 /**
  * The warning on a single export's toast, or null when the export is not truncated.
@@ -51,14 +49,27 @@ export function describeTruncatedImport(data) {
 }
 
 /**
+ * The part of one bulk export the final toast still needs — its name and the count it carried — when it
+ * truncated, or null when it did not. By the time the bulk loop summarizes an export it has downloaded it,
+ * so the full export can go: keeping it until the toast would hold every ticked collection's chunks in
+ * memory at once, to derive one short sentence from them.
+ * @param {string} name
+ * @param {unknown} exportData
+ * @returns {{name: string, chunkCount: number|null}|null}
+ */
+export function summarizeTruncatedExport(name, exportData) {
+    if (!isTruncatedExport(exportData)) return null;
+    return { name, chunkCount: truncatedExportChunkCount(exportData) };
+}
+
+/**
  * The warning on the bulk export's toast, naming each truncated export and the count it carried, or null when
- * none of them truncated.
- * @param {Array<{name: string, exportData: unknown}>} exports
+ * none of them truncated. Takes the summaries summarizeTruncatedExport kept, never the full exports.
+ * @param {Array<{name: string, chunkCount: number|null}>} summaries
  * @returns {string|null}
  */
-export function describeTruncatedBulkExport(exports) {
-    const truncated = (exports ?? []).filter(({ exportData }) => isTruncatedExport(exportData));
-    if (!truncated.length) return null;
-    const named = truncated.map(({ name, exportData }) => `${name}${carriedCount(exportData)}`).join(', ');
+export function describeTruncatedBulkExport(summaries) {
+    if (!summaries?.length) return null;
+    const named = summaries.map(({ name, chunkCount }) => `${name}${countWords(chunkCount)}`).join(', ');
     return `Warning: truncated at the export limit — ${named}; chunks beyond the limit may be missing.`;
 }

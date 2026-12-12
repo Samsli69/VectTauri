@@ -15,6 +15,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
+import { describeTruncatedBulkExport, describeTruncatedExport, summarizeTruncatedExport } from '../src/features/database-browser/truncated-export-core.js';
 
 const host = vi.hoisted(() => ({ answer: true, close: null, fileData: null, target: null, collections: [], exportData: null }));
 
@@ -308,5 +309,39 @@ describe('Truncated exports in the Database Browser', () => {
         expect(warningText()).toContain('50000');
         expect(warningText()).toContain(ROAD.name);
         expect(warningText()).toContain('may be missing');
+    });
+});
+
+describe('truncated-export-core summaries and counter fallbacks', () => {
+    it('summarizes a truncated bulk export to name and carried count only, holding no reference to the full export', () => {
+        const exportData = { truncated: true, stats: { chunkCount: 50000, truncated: true }, chunks: [{ text: 'the gate opens' }] };
+
+        const summary = summarizeTruncatedExport("Mira's road", exportData);
+
+        expect(summary).toEqual({ name: "Mira's road", chunkCount: 50000 });
+        expect(Object.keys(summary).sort()).toEqual(['chunkCount', 'name']);
+        // The summary copied the count out: changing or dropping the full export cannot reach it.
+        exportData.stats.chunkCount = 1;
+        exportData.chunks.length = 0;
+        expect(summary.chunkCount).toBe(50000);
+        expect(describeTruncatedBulkExport([summary])).toContain("Mira's road");
+        expect(describeTruncatedBulkExport([summary])).toContain('50000');
+        expect(describeTruncatedBulkExport([summary])).toContain('may be missing');
+    });
+
+    it('summarizes nothing for an untruncated export, so the bulk loop retains nothing for it', () => {
+        expect(summarizeTruncatedExport("Mira's road", { truncated: false, stats: { chunkCount: 3 } })).toBeNull();
+        expect(describeTruncatedBulkExport([])).toBeNull();
+    });
+
+    it('falls back to chunks.length when stats carries no count, and omits the count when neither carries one', () => {
+        expect(describeTruncatedExport({ truncated: true, chunks: [{}, {}] })).toContain('2 chunks exported');
+        expect(describeTruncatedExport({ stats: { truncated: true } })).toBe(
+            'Warning: truncated at the export limit, and chunks beyond the limit may be missing.',
+        );
+        expect(describeTruncatedExport({ truncated: true })).toBe(
+            'Warning: truncated at the export limit, and chunks beyond the limit may be missing.',
+        );
+        expect(summarizeTruncatedExport('Road', { truncated: true })).toEqual({ name: 'Road', chunkCount: null });
     });
 });

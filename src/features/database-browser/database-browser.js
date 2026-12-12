@@ -117,7 +117,7 @@ import { searchPieces } from "../embedding/index.js";
 import { bindSizeInspector } from "./size-inspector.js";
 import { editCollectionSettings, renameCollection, switchCollectionModel } from "./collection-dialogs.js";
 import { activeLockLine } from "./collection-settings-core.js";
-import { describeTruncatedBulkExport, describeTruncatedExport, describeTruncatedImport } from "./truncated-export-core.js";
+import { describeTruncatedBulkExport, describeTruncatedExport, describeTruncatedImport, summarizeTruncatedExport } from "./truncated-export-core.js";
 import { formatBytes, utf8ByteLength } from "../../shared/byte-size.js";
 import { counted } from "../../shared/counted.js";
 import {
@@ -1767,18 +1767,21 @@ async function exportTicked() {
 
   toastr.info(`Exporting ${collections.length} collection(s)...`, "VectFox");
   let successCount = 0;
-  const downloadedExports = [];
+  // Only a truncated export's summary (name + carried count) is kept for the final toast. The full export is
+  // downloaded and done with here; retaining it would hold every ticked collection's chunks until the toast.
+  const truncatedSummaries = [];
   for (const collection of collections) {
     try {
       const exportData = await readCollectionExport(collection);
       downloadExport(exportData, collection.name || collection.id);
-      downloadedExports.push({ name: collection.name || collection.id, exportData });
+      const truncatedSummary = summarizeTruncatedExport(collection.name || collection.id, exportData);
+      if (truncatedSummary) truncatedSummaries.push(truncatedSummary);
       successCount++;
     } catch (error) {
       log.error(`VectFox: Failed to export ${collection.id}`, error);
     }
   }
-  const truncatedWarning = describeTruncatedBulkExport(downloadedExports);
+  const truncatedWarning = describeTruncatedBulkExport(truncatedSummaries);
   if (truncatedWarning && successCount === collections.length) {
     toastr.warning(`Exported ${successCount} collection(s). ${truncatedWarning}`, "VectFox");
   } else if (truncatedWarning) {
