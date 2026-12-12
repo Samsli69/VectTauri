@@ -1375,9 +1375,11 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     const topK = (settings.eventbase_retrieval_top_k || 8) * 2;
     // A reply whose search reads what the last reply's read, such as a swipe or a regenerate, reuses that search
     // (eventbase-search-reuse.js). The key holds the chat the reply step received, which on a swipe leaves out the
-    // reply it redoes; a write while the search runs keeps it from being kept. A preview neither reads nor keeps one.
+    // reply it redoes; a write while the search runs keeps it from being kept. A preview reads a kept search on its
+    // exact key too — the same chat, search text and keywords, collections and settings — but never keeps one, so
+    // what a preview finds never stands in for a reply's search.
     const chatLength = storyMessages().length;
-    const reuseKey = !dryRun && settings.eventbase_reuse_search_on_swipe !== false
+    const reuseKey = settings.eventbase_reuse_search_on_swipe !== false
         ? searchReuseKey({
             chatUUID: uuid,
             chat,
@@ -1452,7 +1454,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     const hasFailedSearch = Boolean(debug?.setupFailureMessage) || debug?.failedSearchCount > 0;
     const failureMessage = hasFailedSearch ? (debug?.setupFailureMessage || debug?.searchFailureMessage || 'a memory search failed') : '';
     if (!isQuiet && !debug?.setupFailureMessage && debug?.failedSearchCount > 0) notifyMemoryNotInjected(debug.searchFailureMessage, Boolean(events?.length));
-    if (reuseKey && !reusedSearch && !hasFailedSearch) keepSearch(reuseKey, turnSearch, epochAtStart);
+    if (reuseKey && !dryRun && !reusedSearch && !hasFailedSearch) keepSearch(reuseKey, turnSearch, epochAtStart);
 
     if (!events?.length) {
         log.lifecycle('[EventBase] No events to inject');

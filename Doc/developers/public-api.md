@@ -70,7 +70,7 @@ Once you have the object, `await VectFox.whenReady()` does the same wait as a pr
 
 | Name | What it gives you |
 |---|---|
-| `apiVersion` | The API's version, like `'1.6.0'`. See Versions below |
+| `apiVersion` | The API's version, like `'2.0.0'`. See Versions below |
 | `extensionVersion` | VectTauri's own version from its manifest, like `'3.6.249'`, once VectTauri is ready. `null` before that, or when VectTauri could not read its manifest (the console says why) |
 | `isReady()` | `true` once VectTauri has finished starting up |
 | `whenReady()` | A promise that resolves when VectTauri has finished starting up. It's the same promise every time you ask |
@@ -110,8 +110,8 @@ So compare the major version only:
 
 ```js
 const [major] = VectFox.apiVersion.split('.').map(Number);
-if (major !== 1) {
-    console.warn(`My extension was written for VectTauri API 1, and this VectTauri has API ${VectFox.apiVersion}`);
+if (major !== 2) {
+    console.warn(`My extension was written for VectTauri API 2, and this VectTauri has API ${VectFox.apiVersion}`);
 }
 ```
 
@@ -420,10 +420,12 @@ The numbers live in Qdrant with the events, through the Similharity transport, n
 
 `eventBase.search()` gives you what VectTauri would inject from EventBase on a reply, for a text you choose. It runs the reply's own search on the open chat: the collection in use, the re-rank, the thresholds, StoryArc and Agent Mode, all as the user set them. Nothing reaches the prompt. `capabilities` has `'eventbase.search'` when this VectTauri has it.
 
+A search makes a reply's model calls, so it asks who is running it: pass an `owner` naming your extension, as the writes do. The search is then logged under that name in the console's lifecycle lines, one line per search that went through. No popup asks the user — a search changes nothing, it only spends the same model calls a reply would. The plain reads (`listEvents`, `listCollections`) ask for no owner and log nothing, as they make no model call.
+
 Think of asking a librarian which books they'd pull for a question, without checking any out. You see what a reply would get, and the reply itself is untouched.
 
 ```js
-const answer = await VectFox.eventBase.search({ text: 'Where did Mira hide the compass?' });
+const answer = await VectFox.eventBase.search({ owner: 'Hearth Summaries', text: 'Where did Mira hide the compass?' });
 if (answer.ok) {
     console.log(answer.injectionText || 'Nothing found');
     for (const event of answer.events) console.log(event.summary);
@@ -444,12 +446,15 @@ Everything in an answer is frozen.
 
 ### What you can pass
 
-- `text`: what to search with. Leave it out, and it searches with what a reply would: the chat's last messages.
+- `owner`: your extension's name, as the console names it in the lifecycle line. Required — a search without one is a call that can't be right.
+- `text`: what to search with, at most 20,000 characters. Leave it out, and it searches with what a reply would: the chat's last messages.
 - `chatId`: the chat the search is about, a safety check like `listCollections`'s. It has to be the open one, or you get `'no-chat'`.
 
 ### What a search costs
 
 The same as a reply's search. That's an embedding call for the text, more for a long one, and the LLM calls the user's modes make on a reply. With StoryArc mode on, that's its router's call, plus up to two more for a question about the story's past: picking its threads and cutting a long block. With StoryArc mode off and Agent Mode on, it's the planner's call. So search when you need the answer, not on every keystroke. The retrieval popups the user switched on are for replies, so a search shows none of them.
+
+One exception: if the last reply searched with exactly your text, on the same chat, with the same settings, your search reuses that search instead of paying for it again. The reuse the user switches on for swipes covers it. A search never becomes the kept one for a reply, though: what it finds is yours alone.
 
 ### When a search says no
 
@@ -458,7 +463,7 @@ The same as a reply's search. That's an embedding call for the text, more for a 
 - `'no-collection'`: the open chat has no collection to search, of its own or locked to it.
 - `'read-failed'`: a search didn't get through, like the embedding provider or Qdrant failing. Or it took longer than a reply's search may: the Retrieval timeout on the Core page, in the Advanced view, plus Agent Mode's or StoryArc's timeouts when one is on. Then it stops there, so your `await` never waits longer, and its requests still running are cancelled. The console says why, naming the step that failed or was too slow. Ask again in a bit.
 
-`search` only rejects for a call that can't be right, with a `TypeError`: a request that's there but isn't an object, a `text` that isn't a string, or a `chatId` that's empty or isn't a string.
+`search` only rejects for a call that can't be right, with a `TypeError`: a request that's there but isn't an object, an `owner` that's missing, empty or isn't a string, a `text` that isn't a string or is longer than 20,000 characters, or a `chatId` that's empty or isn't a string.
 
 ## Reading LoreBase
 
@@ -764,6 +769,8 @@ Think of a book where someone tore out pages 30 to 211 and put a one-page recap 
 
 `chat.registerMessageSource({ owner, originalsOf })` registers your function, and gives you back a function that unregisters it. `owner` names your extension, and the console uses that name if your function ever fails. You can register any time, before VectTauri is ready too, and it counts from VectTauri's next read. It stays registered for every chat until you unregister it, so register once, when your extension loads.
 
+VectTauri keeps at most 32 message sources, as each one is asked about every message on every read; registering a 33rd is a call that can't be right. Registering the same `owner` with the same function again registers nothing new — it is already registered, and your new unregister stops that one registration — so a double registration can't make VectTauri ask your function twice over.
+
 ```js
 const stop = VectFox.chat.registerMessageSource({
     owner: 'Hearth Summaries',
@@ -791,17 +798,18 @@ The messages in your list are message objects like the chat's, with `name`, `is_
 
 ### The rules
 
-Your function runs every single time VectTauri reads the chat, once per message. So keep it to 4 rules:
+Your function runs every single time VectTauri reads the chat, once per message. So keep it to 5 rules:
 - Answer at once, no promise and no `await`.
 - Give the same answer as long as the message and `chatMetadata` stay the same.
 - Read your answer from the message itself, or from `chatMetadata`, never by keeping the message object, like as a `WeakMap` key. TauriTavern makes new message objects every time it loads a chat, and InlineSummary reloads the chat after every summary.
-- Change nothing you're handed, not the message and not `chatMetadata`.
+- Change nothing you're handed, not the message and not `chatMetadata`. What you're handed is a frozen copy, deep, of both: writing into it fails, and the real message and metadata behind it are never touched either way. Read the copy as you would the message.
+- Answer with the messages themselves, not with copies of copies of summaries, and answer the same way for a message you have already answered for: VectTauri opens at most 8,192 summaries in one read, however shallow they sit.
 
 If your function throws, or answers anything but `null` or a list of messages, VectTauri reads that message as an ordinary one and says so in the console, once.
 
 With several sources registered, VectTauri asks them in the order they registered, and the first one that answers with a list decides. A source that throws counts as `null`, so the next one still gets asked.
 
-VectTauri opens summaries 64 levels deep. A summary deeper than that, or one whose list holds a summary it sits inside, is read as itself, and the console says so.
+VectTauri opens summaries 64 levels deep, and at most 8,192 summaries in one read. A summary deeper than that, one past that count, or one whose list holds a summary it sits inside, is read as itself, and the console says so.
 
 ### What VectTauri does with it
 

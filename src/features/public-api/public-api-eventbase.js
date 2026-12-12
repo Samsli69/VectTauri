@@ -16,7 +16,8 @@ import {
     writeEventFields,
 } from '../eventbase/index.js';
 import {
-    PUBLIC_API_REASONS, collectionsAnswer, eventChangesOf, eventFeedAnswer, refusal, requestObjectOf, searchAnswer, writtenAnswer,
+    MAX_SEARCH_TEXT_LENGTH, PUBLIC_API_REASONS, collectionsAnswer, eventChangesOf, eventFeedAnswer, refusal, requestObjectOf,
+    searchAnswer, writtenAnswer,
 } from './public-api-core.js';
 import { deleteEventsQuestionOf, writeOwnerOf } from './public-api-questions-core.js';
 
@@ -106,19 +107,24 @@ function listEventsRequestOf(request) {
 }
 
 /**
- * What `eventBase.search()` was asked: each part optional, a text left out as ''.
+ * What `eventBase.search()` was asked: the owner naming the extension that asks, required as on a write — a search
+ * makes a reply's model calls, so it is logged under who ran it, with no popup asked — and the rest optional, a text
+ * left out as '' and bounded by MAX_SEARCH_TEXT_LENGTH.
  * @param {unknown} request
- * @returns {{text: string, chatId: string|null}}
+ * @returns {{owner: string, text: string, chatId: string|null}}
  * @throws {TypeError} When the call cannot be right, a bug in the calling code
  */
 function searchRequestOf(request) {
     const call = 'VectFox.eventBase.search()';
-    if (request === undefined) return { text: '', chatId: null };
-    const { text = null, chatId = null } = requestObjectOf(request, call, '{ text, chatId }, each part optional');
+    const { owner, text = null, chatId = null } = requestObjectOf(request, call, '{ owner, text, chatId }, owner naming your extension, the rest optional');
+    writeOwnerOf(owner, call);
     if (text !== null && typeof text !== 'string') {
         throw new TypeError(`${call}: text must be a string, or left out to search with what a reply would`);
     }
-    return { text: text ?? '', chatId: chatIdOf(chatId, call) };
+    if (typeof text === 'string' && text.length > MAX_SEARCH_TEXT_LENGTH) {
+        throw new TypeError(`${call}: text must be at most ${MAX_SEARCH_TEXT_LENGTH} characters, as a search makes a reply's model calls on it`);
+    }
+    return { owner, text: text ?? '', chatId: chatIdOf(chatId, call) };
 }
 
 /**
@@ -216,14 +222,16 @@ export function createEventBaseGroup({ isReady, readSettings, writeQuestions }) 
      * reply's own retrieval on the open chat (searchEventBaseAsReply): the collection in use, the search, the re-rank,
      * StoryArc mode and Agent Mode go as on a reply, with the model calls they make there (StoryArc's router, or with
      * StoryArc mode off, Agent Mode's planner), and nothing reaches the prompt. With no text it searches with what a
-     * reply would. A `chatId` given is the chat the search must be about, which must be the open one.
-     * @param {{text?: string, chatId?: string}} [request]
+     * reply would. A `chatId` given is the chat the search must be about, which must be the open one. The owner naming
+     * the extension that asks is required, as on a write: the search is logged under it in the lifecycle log, and no
+     * question is asked — the reads above stay unlogged and unasked, as they make no model call.
+     * @param {{owner: string, text?: string, chatId?: string}} request
      * @returns {Promise<Readonly<object>>} `{ ok: true, chatId, injectionText, events }`, or a refusal with
      *   `not-ready`, `no-chat`, `backend-unsupported`, `no-collection` or `read-failed`
      * @throws {TypeError} When the request cannot be right, as a rejection
      */
     async function search(request) {
-        const { text, chatId } = searchRequestOf(request);
+        const { owner, text, chatId } = searchRequestOf(request);
         const read = openChatRead(chatId);
         if (read.refused) return read.refused;
         const { settings, inUse } = read;
@@ -240,6 +248,7 @@ export function createEventBaseGroup({ isReady, readSettings, writeQuestions }) 
             log.warn(`VectFox public API: search answers read-failed, as a search failed: ${found.failureMessage}`);
             return refusal(PUBLIC_API_REASONS.readFailed);
         }
+        log.lifecycle(`VectFox public API: ${owner} searched EventBase in chat ${inUse.chatId}, ${counted(found.events.length, 'event')} found`);
         return searchAnswer({ chatId: inUse.chatId, injectionText: found.injectionText, events: found.events });
     }
 

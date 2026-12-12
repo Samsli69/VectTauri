@@ -115,14 +115,14 @@ describe('chat.registerMessageSource', () => {
             owner: 'Lantern Summaries',
             originalsOf: (message) => {
                 asked.push(`Lantern: ${message.mes}`);
-                return message === byLantern ? [say('Wren', 'what Lantern summarized')] : null;
+                return message.mes === byLantern.mes ? [say('Wren', 'what Lantern summarized')] : null;
             },
         });
         api.chat.registerMessageSource({
             owner: 'Hearth Summaries',
             originalsOf: (message) => {
                 asked.push(`Hearth: ${message.mes}`);
-                return message === byHearth || message === byLantern ? [say('Wren', 'what Hearth summarized')] : null;
+                return message.mes === byHearth.mes || message.mes === byLantern.mes ? [say('Wren', 'what Hearth summarized')] : null;
             },
         });
         host.context = { chat: [byLantern, byHearth] };
@@ -174,6 +174,85 @@ describe('chat.registerMessageSource', () => {
         expect(said).toHaveLength(answers.size - 2);
         expect(said.every(text => text.startsWith('VectFox public API: Lantern Summaries hook failed: its message source answered'))).toBe(true);
         expect(said.some(text => text.includes('a promise, where it must answer at once'))).toBe(true);
+    });
+
+    it('hands its source a frozen deep copy: what the source does to it never reaches the real message or the metadata', async () => {
+        const { api, storyMessages } = await loadWiredApi();
+        const originals = story(0, 1);
+        const real = { name: 'Summary', is_user: false, mes: 'Summary of 2 messages.', extra: {}, ILS_Data: { OriginalMessages: originals } };
+        const metadata = { nested: { kept: 'as it was' } };
+        let seen;
+        api.chat.registerMessageSource({
+            owner: 'Mutating Summaries',
+            originalsOf: (message, { chatMetadata }) => {
+                if (message.name !== 'Summary') return null;
+                seen = { message, chatMetadata };
+                // A source that writes into what it was handed, top level and nested alike.
+                for (const mutate of [
+                    () => { message.mes = 'hacked'; },
+                    () => { message.ILS_Data.OriginalMessages.length = 0; },
+                    () => { message.extra.injected = true; },
+                    () => { chatMetadata.nested.kept = 'hacked'; },
+                ]) {
+                    try { mutate(); } catch { /* a frozen copy refuses, as it must */ }
+                }
+                return [say('Wren', 'what the summary stood for')];
+            },
+        });
+        host.context = { chat: [real], chatMetadata: metadata };
+
+        expect(storyMessages().map(message => message.mes)).toEqual(['what the summary stood for']);
+        expect(real.mes).toBe('Summary of 2 messages.');
+        expect(real.ILS_Data.OriginalMessages).toBe(originals);
+        expect(real.extra).toEqual({});
+        expect(metadata).toEqual({ nested: { kept: 'as it was' } });
+        expect(seen.message).not.toBe(real);
+        expect(seen.message).toEqual(real);
+        expect(Object.isFrozen(seen.message)).toBe(true);
+        expect(Object.isFrozen(seen.message.ILS_Data)).toBe(true);
+        expect(Object.isFrozen(seen.message.ILS_Data.OriginalMessages)).toBe(true);
+        expect(Object.isFrozen(seen.message.extra)).toBe(true);
+        expect(seen.chatMetadata).not.toBe(metadata);
+        expect(Object.isFrozen(seen.chatMetadata)).toBe(true);
+        expect(Object.isFrozen(seen.chatMetadata.nested)).toBe(true);
+    });
+
+    it('bounds how many sources are registered, and refuses the next one cleanly', async () => {
+        const { api } = await loadWiredApi();
+        const { MAX_MESSAGE_SOURCES } = await import('../src/features/public-api/public-api-core.js');
+        for (let place = 0; place < MAX_MESSAGE_SOURCES; place++) {
+            api.chat.registerMessageSource({ owner: `Summaries ${place}`, originalsOf: () => null });
+        }
+        expect(() => api.chat.registerMessageSource({ owner: 'One Too Many', originalsOf: () => null })).toThrow(TypeError);
+    });
+
+    it('registers the same owner and function only once: it is asked once, and one unregister stops it', async () => {
+        const { api, storyMessages } = await loadWiredApi();
+        const originalsOf = vi.fn(() => null);
+        const first = api.chat.registerMessageSource({ owner: 'Lantern Summaries', originalsOf });
+        api.chat.registerMessageSource({ owner: 'Lantern Summaries', originalsOf });
+        host.context = { chat: story(0, 1) };
+        storyMessages();
+        expect(originalsOf).toHaveBeenCalledTimes(2);
+
+        first();
+        storyMessages();
+        expect(originalsOf).toHaveBeenCalledTimes(2);
+    });
+
+    it('bounds the expansions one read opens: a summary answering with two of itself stops at the cap', async () => {
+        const { api, storyMessages, log } = await loadWiredApi();
+        const { MAX_SUMMARY_EXPANSIONS_PER_READ } = await import('../src/shared/chat-messages-core.js');
+        const originalsOf = vi.fn(message => [{ ...message }, { ...message }]);
+        api.chat.registerMessageSource({ owner: 'Doubling Summaries', originalsOf });
+        host.context = { chat: [say('Summary', 'a summary of itself')] };
+
+        const messages = storyMessages();
+        expect(messages.length).toBeGreaterThan(0);
+        expect(messages.length).toBeLessThanOrEqual(4 * MAX_SUMMARY_EXPANSIONS_PER_READ);
+        expect(originalsOf.mock.calls.length).toBeLessThanOrEqual(4 * MAX_SUMMARY_EXPANSIONS_PER_READ);
+        expect(messages.every(message => message.mes === 'a summary of itself')).toBe(true);
+        expect(log.warn.mock.calls.map(([text]) => text).some(text => text.includes('Doubling Summaries') && text.includes('expansion'))).toBe(true);
     });
 });
 
@@ -259,7 +338,9 @@ describe('story order across a summary and a restore', () => {
         expect(chat).toHaveLength(6);
         const summarized = storyMessages();
         expect(summarized).toHaveLength(10);
-        summarized.forEach((message, place) => expect(message, `message ${place}`).toBe(before[place]));
+        // The same messages in the same places: a summary's originals reach VectFox through the frozen copy its
+        // source was handed, so they are equal to what was read before, not the very objects.
+        summarized.forEach((message, place) => expect(message, `message ${place}`).toEqual(before[place]));
         expect(summarized.map(hashSourceMessage)).toEqual(hashesBefore);
         expect(openChatStoryOrder().places.map(({ start, end }) => [start, end])).toEqual([[0, 1], [1, 2], [2, 7], [7, 8], [8, 9], [9, 10]]);
 

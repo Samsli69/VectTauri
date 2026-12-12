@@ -18,7 +18,7 @@ import { fileURLToPath } from 'url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const CONTRACT = Object.freeze({
-    apiVersion: '1.6.0',
+    apiVersion: '2.0.0',
     // Each member of globalThis.VectFox and what it is.
     members: {
         apiVersion: 'string',
@@ -105,7 +105,7 @@ const CONTRACT = Object.freeze({
     // The fields of each read's request that takes one, every one needed; and the fields a read's request may give,
     // all that listEvents, listCollections and search take.
     readRequests: { readBook: ['bookName'] },
-    readRequestOptions: { listEvents: ['chatId', 'collectionId', 'after'], listCollections: ['chatId'], search: ['text', 'chatId'] },
+    readRequestOptions: { listEvents: ['chatId', 'collectionId', 'after'], listCollections: ['chatId'], search: ['owner', 'text', 'chatId'] },
     // The fields of each write's request, every one needed; the fields a request may give beside them, newSelection's
     // selection to copy and setLock's character in place of its chat; the fields that name an entry, in setSelection's
     // entries; and the changes updateEvent() takes, by their public names.
@@ -493,7 +493,7 @@ describe('the contract of the calls', () => {
             getSettingsSnapshot: () => api.getSettingsSnapshot(),
             listEvents: () => api.eventBase.listEvents(),
             listCollections: () => api.eventBase.listCollections(),
-            search: () => api.eventBase.search({ text: 'who trims the wick' }),
+            search: () => api.eventBase.search({ owner: 'Lantern Search', text: 'who trims the wick' }),
             updateEvent: () => api.eventBase.updateEvent({ ...LAMP_WRITE, eventId: 'evt-lamp', changes: { importance: 5 } }),
             deleteEvents: () => api.eventBase.deleteEvents({ ...LAMP_WRITE, eventIds: ['evt-lamp'] }),
             listBooks: () => api.loreBase.listBooks(),
@@ -592,7 +592,7 @@ describe('the contract of the calls', () => {
         const given = {
             listEvents: { chatId: LANTERN_UUID, collectionId: LANTERN_EVENTS, after: 0 },
             listCollections: { chatId: LANTERN_UUID },
-            search: { text: 'who trims the wick', chatId: LANTERN_UUID },
+            search: { owner: 'Lantern Search', text: 'who trims the wick', chatId: LANTERN_UUID },
         };
 
         expect({ keyState: sorted(Object.values(core.PUBLIC_KEY_STATES)), vectorState: sorted(Object.values(core.PUBLIC_VECTOR_STATES)) })
@@ -713,8 +713,11 @@ describe('the contract of a message source', () => {
         expect(asked.map(({ message }) => message)).toEqual([summary, lamp]);
         for (const { context } of asked) {
             expect(sorted(Object.keys(context))).toEqual(sorted(CONTRACT.messageSource.asked));
-            expect(context.chatMetadata).toBe(host.context.chatMetadata);
+            // A frozen copy of the metadata, deep: equal to the chat's, never the chat's own object.
+            expect(context.chatMetadata).toEqual(host.context.chatMetadata);
+            expect(context.chatMetadata).not.toBe(host.context.chatMetadata);
             expect(Object.isFrozen(context)).toBe(true);
+            expect(Object.isFrozen(context.chatMetadata)).toBe(true);
         }
         expect(MAX_SUMMARY_DEPTH).toBe(CONTRACT.messageSource.maxSummaryDepth);
         expect(unregister()).toBeUndefined();
