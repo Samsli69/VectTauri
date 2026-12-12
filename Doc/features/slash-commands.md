@@ -38,6 +38,8 @@ VectTauri puts EventBase's memories in every reply by itself, at the spot the Co
 
 Open its editor, and under **Auto-Execute**, tick **Execute on user message**. Tick **Invisible (auto-execute only)** too if you don't want a button for it.
 
+Heads up: `/vf-search` asks before every search, since it costs model calls (see [/vf-search](#vf-search)). So with this Quick Reply, every message you send opens a question first. **Search** gets the memories. **Cancel** gets none for this message, and the variable is emptied.
+
 **3. Put the macro in your Author's Note**, wherever you want the memories:
 
 ```
@@ -78,6 +80,8 @@ Want to see what it gives? Send it to a popup:
 Nothing found gives an empty text. With no chat open, or no collection to search, a toast says so and it gives nothing. A search that fails stops the script with an error, so the variable keeps what it held before. So does a search that takes longer than a reply's search may: the **Retrieval timeout** on the **Core** page, in the **Advanced** view, plus Agent Mode's or StoryArc's timeouts when one is on. Its error names the step that was still running, so a slow embedding provider never holds your script.
 
 A search costs the same as a reply's search. That's an embedding call, plus the LLM calls your modes make on a reply. With StoryArc mode on, that's its router's call, and up to 2 more for a question about the story's past. With StoryArc mode off and Agent Mode on, it's the planner's call. That's why step 1 above matters: with **Search memory on each reply** still on, every message pays for 2 searches.
+
+So it asks first, every time, even when a script runs it: "Search EventBase as a reply would?" **Search** goes on. **Cancel** makes no call, says so in a toast, and gives an empty text, so `/setvar` empties the variable.
 
 `/vf-search` works whatever **Search memory on each reply** says. That switch only decides whether a reply searches by itself.
 
@@ -148,7 +152,9 @@ Turns VectTauri on or off, the same as the master switch on the Action page. Off
 
 It takes `on`, `off` and `toggle`. With no word, it only tells you whether VectTauri is on, in a toast: "VectTauri is on." It says the same after it switches.
 
-`return=object` gives a script `true` or `false`, and `/vf-enable` takes those back as on and off. So a script can turn VectTauri off for a while, then put it back the way it was:
+When it would switch, it asks first, even when a script runs it: **Turn off** or **Turn on**, or **Cancel**. Cancel changes nothing, says so in a toast, and gives an empty text, even with `return=object`. With no word, or a word that leaves it as it is, it asks nothing.
+
+`return=object` gives a script `true` or `false`, and `/vf-enable` takes those back as on and off. So a script can turn VectTauri off for a while, then put it back the way it was. Each switch asks first:
 
 ```
 /vf-enable return=object | /setvar key=wasOn |

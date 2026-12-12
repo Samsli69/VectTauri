@@ -265,7 +265,7 @@ Le second sélecteur, au même endroit, choisit le thème : **Night Slate** (som
 | Réglage | Usage |
 |---|---|
 | **Backend** | **Standard** (Vectra, stocké par TauriTavern, rien à installer) ou **Qdrant** (base vectorielle, chemin A3). |
-| **Host / Port** | Adresse de votre serveur Qdrant local (`127.0.0.1:6333` par défaut). |
+| **Host / Port** | Adresse de votre serveur Qdrant local (`127.0.0.1:6333` par défaut). Quand vous quittez le champ (ou **Entrée**), VectTauri se reconnecte au nouveau serveur, comme pour **URL** ; un échec s’affiche dans un toast. |
 | **Use Qdrant Cloud / URL / API key** | Qdrant Cloud : l’URL du cluster et sa clé. La clé collée dans **API key** est gardée dans le store d’extension de TauriTavern (jamais dans les réglages) ; la boîte affiche *Key saved* au rechargement et la poubelle la supprime. Le transport intégré l’envoie à Qdrant, et **Diagnostics** l’utilise aussi. Si le WebView refuse l’appel (CORS, CSP), il repasse par le `fetch` HTTP natif de Tauri quand l’hôte l’expose. |
 | **One shared collection** | Tous les chats dans une seule collection (`vecttauri_main`), séparés par filtres. Off : une collection par chat. |
 
@@ -308,7 +308,7 @@ Le second sélecteur, au même endroit, choisit le thème : **Night Slate** (som
 | **Anchor boost** | Bonus pour un événement dont un mot-clé figure dans votre dernier message (défaut 0,20). |
 | **Search pieces** | Nombre maximum de morceaux dans lesquels un long message est cherché (défaut 4, de 1 à 16). Au-delà, les premiers et les derniers sont gardés, ceux du milieu tombent. Chaque morceau coûte un embedding. |
 | **Retrieval timeout (ms)** | Combien de temps un tour attend la mémoire avant de partir sans elle. |
-| **Re-rank in Qdrant** | Qdrant pondère importance, persistance et fraîcheur dans sa propre requête (Qdrant 1.13+). |
+| **Re-rank in Qdrant** | Qdrant pondère importance, persistance et fraîcheur dans sa propre requête (Qdrant 1.13+). **Off par défaut** depuis l’audit du 12/12/2026 : à poids égaux, Qdrant ne donne pas le même ordre que le classement de VectTauri, car sa « similarité » est un score de fusion RRF et non un cosinus. Les installations qui l’avaient sur on sont repassées une fois sur off ; vous pouvez le rallumer. Détail : [hybrid-backend-comparison.md](Doc/technical/hybrid-backend-comparison.md). |
 | **Toast when a search starts / Toast with the result count** | Notifications de recherche. |
 
 ### Injection
@@ -332,7 +332,7 @@ Tous les blocs VectTauri (mémoire, Summarizer, Core Facts, Story State) vont à
 
 ### Keywords — CJK tokenizer
 
-Découpage des mots pour BM25 : défaut (Intl.Segmenter, adapté au chinois, au coréen et aux écritures latines), **Jieba** (chinois simplifié), **Jieba TW** (chinois traditionnel), **TinySegmenter** (japonais). Toutes les langues fonctionnent ; anglais, japonais, coréen, chinois traditionnel et simplifié ont une liste de mots vides dédiée.
+Découpage des mots pour BM25 : défaut (Intl.Segmenter, adapté au chinois, au coréen et aux écritures latines), **Jieba** (chinois simplifié), **Jieba TW** (chinois traditionnel), **TinySegmenter** (japonais). Les deux Jieba sont fournis avec VectTauri et chargés au premier usage : rien n’est téléchargé depuis Internet. Toutes les langues fonctionnent ; anglais, japonais, coréen, chinois traditionnel et simplifié ont une liste de mots vides dédiée.
 
 ⚠️ Le tokenizer est **verrouillé dans chaque collection Qdrant** à la première écriture. Le changer ensuite déclenche un avertissement « Tokenizer mismatch » : revenez à l’ancien mode ou revectorisez la collection.
 
@@ -623,6 +623,8 @@ Ouvert par **Action → Open browser** ou `/vf-browser`. **But :** voir et gére
 - **Filtres** : par type, par verrou (*Active here*, *Active here only*, *A chat*, *A character*), en pause ou non, par nom ou ID.
 - Sur chaque ligne : **pause** (une collection en pause sort des recherches), **Edit collection settings** (nom, **Active for this chat**, gestion des verrous chat et personnage, **Embedding model** utilisé pour la recherche), **Rename**, **Export as JSON**, **Export as PNG card**, **Compact collection** (Qdrant, collections EventBase et archives : retire les événements en double, sans appel LLM et sans retour arrière ; exportez avant), **Delete**.
 - **Import a collection** : réimporte un export JSON ou PNG. Un import **conserve les listes StoryArc** qu’un fichier ne contient pas (un fichier 4.0.0 les remplace, listes vides comprises ; un fichier 3.6.x les laisse intactes), et sa confirmation nomme tout ce qu’il remplace : les chunks et leurs liens StoryArc, les fusions et les noms masqués, l’enregistrement d’Entity-Lore, le nom affiché, les verrous chat et personnage (déverrouillés), l’auto-sync (coupée) et la pause (levée) — et ce qu’il **conserve** parce que le fichier ne le porte pas. Après l’import, les collections sont relues, donc la ligne remplacée compte de nouveau ses chunks.
+  - **Un import qui remplace une collection en garde une copie.** Avant d’effacer, il copie ses chunks. Si l’écriture échoue ou si vous l’arrêtez, la partie importée est effacée et les chunks d’origine sont remis, avec le pointeur d’auto-sync (trois essais). Si cette remise échoue aussi, la console l’indique et la collection peut garder une partie de l’import. Si la copie ne peut pas être lue, l’import s’arrête avant de toucher à la collection. Une collection de **50 000 chunks ou plus** n’est pas remplacée : sa copie serait incomplète.
+  - **Export tronqué.** Un export s’arrête à 50 000 chunks. Quand il atteint cette limite, le toast d’export le dit, le fichier le porte (`truncated`), et la confirmation d’import d’un tel fichier prévient qu’il peut ne contenir qu’une partie de la collection.
 - **Resync registry** : reconstruit le registre des collections depuis le backend.
 - Liens StoryArc : **Export links**, **Import links**, **Delete links**. La couverture des liens se lit **par page de 50 événements** (paginateur) : la ligne compte les événements de la page qui ont au moins un lien, même quand la cible est sur une autre page.
 
@@ -660,9 +662,9 @@ Six commandes permettent à une Quick Reply ou à un script de faire ce que font
 
 | Commande | But |
 |---|---|
-| `/vf-search [return=…] [texte]` | Renvoie le texte qu’EventBase injecterait pour ce texte (même recherche qu’une réponse : collection en usage, re-rank, StoryArc et Agent Mode selon vos réglages). Rien n’est injecté ; le résultat part dans le *pipe*. Sans texte : cherche avec les derniers messages, autant que **Query depth**. |
+| `/vf-search [return=…] [texte]` | Renvoie le texte qu’EventBase injecterait pour ce texte (même recherche qu’une réponse : collection en usage, re-rank, StoryArc et Agent Mode selon vos réglages). Rien n’est injecté ; le résultat part dans le *pipe*. Sans texte : cherche avec les derniers messages, autant que **Query depth**. **Demande confirmation à chaque fois**, même lancée par un script, car elle coûte des appels au modèle ; **Cancel** ne fait aucun appel et renvoie un texte vide. |
 | `/vf-status [return=…]` | État du chat (comme la page AutoSync). Seul : toast. `return=object` : JSON (`isVectFoxOn`, `state`, `collectionName`, `isAutoSyncOn`, `messageCount`, `readMessageCount`, `unreadMessageCount`, `failedWindowCount`). |
-| `/vf-enable [return=…] [on\|off\|toggle]` | Allume ou éteint VectTauri (interrupteur général). Sans argument : indique l’état. |
+| `/vf-enable [return=…] [on\|off\|toggle]` | Allume ou éteint VectTauri (interrupteur général). Sans argument : indique l’état. Demande confirmation quand l’état changerait ; **Cancel** ne change rien. |
 | `/vf-sync` | Lit ce qu’EventBase n’a pas encore lu, après confirmation. Répond `read`, `up-to-date`, `cancelled`, `stopped`, `failed`, `busy`, `no-chat`, `no-collection`, `new-collection` ou `no-model`. |
 | `/vf-vectorize start=<ID> end=<ID> [again=true]` | Lit une plage de messages par leurs ID. `again=true` relit et remplace. Chaque borne s’étend à la fenêtre entière qui la contient. |
 | `/vf-browser` | Ouvre le Database Browser. |
@@ -684,6 +686,8 @@ Six commandes permettent à une Quick Reply ou à un script de faire ce que font
    ```
 
 La Quick Reply s’exécute avant la construction du prompt : les souvenirs correspondent toujours au message que vous venez d’envoyer. Un *swipe* ou un *regenerate* garde les souvenirs du dernier message, qui est bien celui auquel l’IA répond.
+
+**Attention :** comme `/vf-search` demande confirmation, cette Quick Reply ouvre une question à chaque message envoyé. **Cancel** laisse ce message sans souvenirs (la variable est vidée).
 
 **Recette — synchroniser tous les 20 messages** (Quick Reply en *Execute on AI message*) :
 
@@ -871,7 +875,7 @@ Augmentez **Windows at once** dans Vectorize Content, et mettez **Core → Embed
 Coupez **Send temperature**, activez **Use max_completion_tokens** si le modèle le demande, et essayez un autre **Reasoning effort** (Low ou Model default).
 
 **Puis-je changer le tokenizer CJK ou le modèle d’embedding en cours de route ?**
-Non. Choisissez-les avant la première vectorisation. Un changement impose de revectoriser la collection.
+Non. Choisissez-les avant la première vectorisation. Un changement impose de revectoriser la collection. Depuis le 12/12/2026, une recherche ignore les vecteurs faits par un autre modèle d’embedding que celui avec lequel elle cherche, même de même taille, au lieu de les noter avec des scores absurdes. Le modèle compte avec son fournisseur : le même modèle passé d’OpenRouter à un profil Custom compte comme un autre modèle. Après un tel changement, la mémoire trouve donc moins d’événements (aucun si toute la collection vient de l’ancien modèle) tant que la collection n’est pas revectorisée. Les vecteurs qui ne disent pas quel modèle les a faits (collections plus anciennes) sont encore utilisés.
 
 **Comment configurer NanoGPT ?**
 Deux profils Custom dans TauriTavern : embedding sur `https://nano-gpt.com/api/v1/embeddings` (chemin complet) avec `Qwen/Qwen3-Embedding-8B`, modèle EventBase sur `https://nano-gpt.com/api/v1`. Activez « Enable paid models on API » dans votre compte NanoGPT. Collez la clé une fois dans la boîte vLLM de VectTauri pour les embeddings. Pour DeepSeek V4.1 Flash, **Reasoning effort** sur Low ou Model default.
@@ -931,14 +935,14 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 npm test
 ```
 
-Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat observé (07/12/2026) :
+Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat observé (12/12/2026, après la fusion de la PR #1) :
 
 ```text
-290 fichiers de tests passés, 1 ignoré
-4499 tests passés, 6 ignorés
+316 fichiers de tests passés, 1 ignoré
+4891 tests passés, 6 ignorés
 ```
 
-Les contrôles `host-imports` et `profile-request-signal` sont ignorés sans checkout SillyTavern/TauriTavern voisin. Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.
+Les contrôles `host-imports` et `profile-request-signal` demandent un checkout SillyTavern (variable `ST_ROOT`, ou un dossier voisin). En local, sans lui, ils sont ignorés avec un avertissement visible ; avec `CI=true`, ils échouent. La CI GitHub ([.github/workflows/phase0-ci.yml](.github/workflows/phase0-ci.yml)) lance `npm test` contre un SillyTavern épinglé (1.19.1), puis `npm run test:coverage`, qui échoue sous des planchers de couverture (lignes 78 %, instructions 67 %, branches 60 %, fonctions 69 %, hors `src/vendor/`). Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.
 
 Ces contrôles tournent sous Node : ils ne remplacent pas un essai dans TauriTavern (les tests Playwright demandent une instance TauriTavern en marche).
 
@@ -976,6 +980,7 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `c114f69c`, `acb1abf3` | Caches d’embeddings, StoryArc et Core Facts : plus rien d’annulé, de dégradé ou de périmé n’est gardé ; un événement épinglé n’est injecté qu’une fois ; la lecture du Summarizer s’arrête avec son exécution. |
 | `9cf85a31` | Portage de VectFox **4.1.12** à **4.1.19** et de Similharity **4.0.5** : file d’appels équitable par connexion (les appels d’une réponse d’abord), Gemini Decision pour Jev, toasts des pannes Qdrant. |
 | *(port 4.1.27)* | Portage de VectFox **4.1.20** à **4.1.27** : Stop n’envoie plus aucun appel en attente (liens StoryArc, clés LoreBase, Entity-Lore), panneau Entity-Lore qui compte les noms restants, note de Jev dans la file de son profil, branche ou checkpoint annoncé comme une nouvelle histoire (carte AutoSync, toast, question avant la première lecture, Cancel par défaut), import et fork par l’insertion du backend qui gardent vecteurs, données et hash exportés. Adapté à VectTauri : liens StoryArc toujours par lots de 5, un seul toast de modèle invalide par lot, vecteurs copiés transmis à TauriTavern par le transport intégré, **Auto-sync new chats** sans effet dans une branche. |
+| `e1a6e13d` (PR #1) | Correctifs de l’audit du 12/12/2026 (« Phase 0 + Lot A ») : **Re-rank in Qdrant** off par défaut (il ne classe pas comme VectTauri à poids égaux) ; BM25 qui compte enfin les répétitions d’un mot, et mot absent du corpus qui garde un poids ; poids corrigés quand Standard ne renvoie pas de score ; changement d’hôte, de port ou d’URL Qdrant appliqué tout de suite ; aucune collection retirée sur une erreur 5xx passagère ; vecteurs d’un autre modèle d’embedding ignorés à la recherche ; import qui remplace une collection restaurable et export tronqué signalé ; Jieba classique fourni avec l’extension (plus de CDN) ; anciennes clés Custom / Electron Hub déplacées vers le stockage des secrets ; confirmation pour `/vf-search` et `/vf-enable` ; délai de 60 s sur les lectures de collections ; Agent Mode ne paie plus son planificateur sans collection à interroger ; CI GitHub avec SillyTavern et planchers de couverture. Sans rapport avec la « Phase 0 » de `de0d3630..8544a694`. |
 
 ---
 

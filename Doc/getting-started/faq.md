@@ -24,6 +24,8 @@ No, don't. The tokenizer is locked into each Qdrant collection when its first ev
 
 It's because the keywords were split by the old tokenizer, and the new one splits them differently, so the 2 never match. The same goes for the embedding model. Pick both before you vectorize a chat, and stick with them.
 
+Since December 12, 2026, a search skips the vectors another embedding model made, even when they're the same size, instead of scoring them with numbers that mean nothing. The provider counts too: the same model moved from OpenRouter to a Custom profile is another model. So after a switch like that, the memory finds fewer events, or none if the whole chat came from the old model, until you vectorize the chat again. Vectors that don't say which model made them, from older collections, are still used.
+
 ### How do I delete a collection safely?
 
 ALWAYS in VectTauri's **Database Browser**: the **Action** page, then **Open browser**, then the red trash button on the collection's row. That deletes it from the vector database AND from VectTauri's own records.

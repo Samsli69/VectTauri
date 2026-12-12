@@ -148,12 +148,14 @@ So each Qdrant collection remembers its tokenizer, and a search checks it before
 
 EventBase doesn't take a search's order as it is. It ranks events by 4 things: how close they are to the message, how important they are, whether they should persist, and how recent they are.
 
-On A3 that ranking runs inside Qdrant too, in the same request as the search. And it ranks a wider pool than the final list, so an important event that plain RRF put just outside the top can still make it in.
+On A3 that ranking can run inside Qdrant too, in the same request as the search, with **Re-rank in Qdrant** on the Core page. It ranks a wider pool than the final list, so an important event that plain RRF put just outside the top can still make it in.
+
+**It's off by default since the audit of December 12, 2026.** In Qdrant, the "similarity" part of the formula is the RRF score of the search (`$score`), not a cosine. So at the same 4 weights, Qdrant doesn't give the order the JavaScript ranking gives. Measured on a test collection on a real Qdrant server, the median Spearman between the two was 0.65, and 0.72 with the RRF score multiplied by 3. On the same pool of candidates, that factor didn't bring them closer (0.900 at 3, 0.909 at 1). So the switch is off on new installs, and installs that had saved it on were turned off once (`eventbase-native-rerank-off` in `settings-migration-forced-values.js`). You can still turn it back on. Turning it on by default again would take a measurement on a real chat with a median Spearman above 0.95 and none below 0.90.
 
 <details>
 <summary>Technical detail</summary>
 
-While `eventbase_native_rerank` is on, the default, `_runOneLiveQuery` in `src/features/eventbase/eventbase-retrieval.js` calls `QdrantBackend.hybridQueryWithRerank`. It posts to `/chunks/hybrid-query-rerank`, and the plugin's `hybridQueryNativeWithRerank` sends 1 request:
+While `eventbase_native_rerank` is on (off by default, see above), `_runOneLiveQuery` in `src/features/eventbase/eventbase-retrieval.js` calls `QdrantBackend.hybridQueryWithRerank`. It posts to `/chunks/hybrid-query-rerank`, and the plugin's `hybridQueryNativeWithRerank` sends 1 request:
 
 ```json
 {
@@ -304,7 +306,7 @@ These reach every path. On A3 with EventBase's ranking on the server, the minimu
 | `eventbase_retrieval_min_importance` | 1 | Drops events below this importance |
 | `eventbase_score_threshold`, Similarity threshold | 0 | The similarity an event needs. Standard applies it inside its query, and on Qdrant VectTauri drops the hits below it. The new-event link pass searches with 0 |
 | `eventbase_rerank_w_cosine`, `_w_importance`, `_w_persist`, `_w_recency` | 0.55, 0.20, 0.15, 0.10 | The 4 ranking weights. A3 with native ranking applies them in Qdrant, the others in `eventbase-retrieval.js` |
-| `eventbase_native_rerank` | `true` | A3 only: ranks inside Qdrant's query, which needs Qdrant 1.13 |
+| `eventbase_native_rerank` | `false` | A3 only: ranks inside Qdrant's query, which needs Qdrant 1.13. Off by default since December 12, 2026: it doesn't rank like the JavaScript path at the same weights |
 | Compare re-rank, the `rerank` log domain, and Compare per event, `eventbase_compare_rerank_verbose` | off | A3 only: logs the JavaScript ranking beside the server's, the second with a line per event. Both are on the Action page |
 
 </details>

@@ -24,8 +24,8 @@ The meaning half of the search works in any language as it is. The words half ha
 | Choice | For |
 | --- | --- |
 | **Intl.Segmenter (English / Latin)**, the default | English and other Latin scripts. It also suits Chinese and Korean, with nothing to download |
-| **Simplified Chinese (Jieba WASM)** | Simplified Chinese |
-| **Traditional Chinese (Jieba WASM)** | Traditional Chinese. It downloads a dictionary of 2 to 5 MB once |
+| **Simplified Chinese (Jieba WASM)** | Simplified Chinese. Its tokenizer, about 6.5 MB, comes with VectTauri and loads the first time you use it |
+| **Traditional Chinese (Jieba WASM)** | Traditional Chinese. Its tokenizer and dictionary, about 4 MB each, come with VectTauri and load the first time you use them |
 | **Japanese (TinySegmenter)** | Japanese |
 | **Korean (Intl.Segmenter)** | Korean |
 | **Others (Intl.Segmenter)** | Every other language: Spanish, German, Thai, Arabic, Hindi, and so on |
