@@ -36,7 +36,7 @@ vi.mock('../src/sillytavern/popup.js', () => ({
 vi.mock('../src/shared/pick-files.js', () => ({ pickFiles: vi.fn(async () => host.files) }));
 
 const { openTextCleaningDialog } = await import('../src/features/text-cleaning/text-cleaning-dialog.js');
-const { getActivePatterns, BUILTIN_PATTERNS } = await import('../src/features/text-cleaning/text-cleaning.js');
+const { getActivePatterns, BUILTIN_PATTERNS, cleanText } = await import('../src/features/text-cleaning/text-cleaning.js');
 const { patternFromText, patternText, setupFileName } = await import('../src/features/text-cleaning/text-cleaning-dialog-core.js');
 const { saveSettingsDebounced } = await import('../src/sillytavern/settings.js');
 const { confirmPopup } = await import('../src/sillytavern/popup.js');
@@ -107,6 +107,33 @@ describe('cleaning with custom patterns', () => {
             ],
         };
         expect(getActivePatterns().map(each => each.name)).toEqual(['Tide']);
+    });
+
+    it('blocks a trapped pattern restored from settings before it ever cleans, in well under 100 ms', () => {
+        host.root.vecttauri.cleaning = {
+            selectedPreset: 'custom',
+            enabledBuiltins: [],
+            customPatterns: [
+                { id: 'evil', name: 'Evil', pattern: '^(a+){1,}$', flags: 'g', replacement: '', enabled: true },
+                { id: 'tide', name: 'Tide', pattern: 'tide', flags: 'gi', enabled: true },
+            ],
+        };
+        expect(getActivePatterns().map(each => each.name)).toEqual(['Tide']);
+        const sample = `${'a'.repeat(22)}!`;
+        const start = Date.now();
+        expect(cleanText(sample)).toBe(sample);
+        expect(Date.now() - start).toBeLessThan(100);
+    });
+
+    it('flags a trapped pattern typed by hand, so cleaning skips it', async () => {
+        host.root.vecttauri.cleaning = { selectedPreset: 'custom', enabledBuiltins: [], customPatterns: [] };
+        void openTextCleaningDialog();
+        click('add-pattern');
+        const [added] = cleaning().customPatterns;
+        change(record(added.id).querySelector('[data-tc-field="pattern"]'), '/^(a+){1,}$/g');
+        expect(record(added.id).querySelector('[data-tc-part="pattern-problem"]').textContent).toContain('Not a valid pattern, so cleaning skips it');
+        expect(record(added.id).querySelector('[data-tc-part="pattern-problem"]').textContent).toMatch(/backtracking/i);
+        expect(getActivePatterns()).toEqual([]);
     });
 });
 
@@ -200,6 +227,22 @@ describe('the Text Cleaning dialog', () => {
         host.files = [{ name: 'broken.json', text: async () => 'not json' }];
         click('import');
         await vi.waitFor(() => expect(part('import-result').textContent).toContain('This file could not be read'));
+    });
+
+    it('refuses an import file over the byte cap before reading it', async () => {
+        host.root.vecttauri.cleaning = { selectedPreset: 'none', enabledBuiltins: [], customPatterns: [] };
+        void openTextCleaningDialog();
+        let reads = 0;
+        host.files = [{
+            name: 'big.json',
+            size: 1024 * 1024 + 1,
+            text: async () => { reads++; return JSON.stringify([{ name: 'Gulls', pattern: 'gull' }]); },
+        }];
+        click('import');
+        await vi.waitFor(() => expect(part('import-result').textContent).toContain('This file could not be read'));
+        expect(part('import-result').textContent).toMatch(/too large/i);
+        expect(reads).toBe(0);
+        expect(cleaning().customPatterns).toEqual([]);
     });
 
     it('leaves out and names a preset and built-ins this VectFox does not have, so the setup never cleans less than it says', async () => {

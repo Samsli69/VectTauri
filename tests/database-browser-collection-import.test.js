@@ -59,7 +59,14 @@ vi.mock('../src/features/eventbase/index.js', () => ({ STORY_LINKS_FILE_TYPE: 'v
 vi.mock('../src/features/vector-backend/index.js', () => ({}));
 vi.mock('../src/features/embedding/index.js', () => ({ searchPieces: text => [text], getModelFromSettings: () => 'baai/bge-m3' }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: async () => true }));
-vi.mock('../src/shared/pick-files.js', () => ({ pickFiles: vi.fn(async () => [{ name: 'tamsin.vectfox.json', size: 100, type: 'application/json' }]) }));
+vi.mock('../src/shared/pick-files.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        pickFiles: vi.fn(async () => [{ name: 'tamsin.vectfox.json', size: 100, type: 'application/json' }]),
+        imageFileProblem: vi.fn(async (file) => actual.imageFileProblem(file)),
+    };
+});
 vi.mock('../src/sillytavern/popup.js', () => ({
     confirmPopup: vi.fn(async () => host.answer),
     // The dialog door: the browser is on the page while it is open, until the test closes it.
@@ -77,6 +84,7 @@ vi.mock('../src/features/database-browser/collection-dialogs.js', () => ({ editC
 
 const { initializeDatabaseBrowser, openDatabaseBrowser } = await import('../src/features/database-browser/database-browser.js');
 const { confirmPopup } = await import('../src/sillytavern/popup.js');
+const { imageFileProblem } = await import('../src/shared/pick-files.js');
 const { importCollection, loadAllCollections, readImportTarget, downloadExport, downloadPNG } = await import('../src/features/collections/index.js');
 
 const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter', superadmin: true, story_arc_mode_enabled: true };
@@ -294,6 +302,16 @@ describe('Truncated exports in the Database Browser', () => {
         expect(warningText()).toContain('truncated at the export limit');
         expect(warningText()).toContain('50000');
         expect(warningText()).toContain('may be missing');
+    });
+
+    it('refuses its own picture over the image ceilings and exports nothing', async () => {
+        imageFileProblem.mockResolvedValueOnce('Image too large: 20000×20000 (400000000 pixels, max 32000000).');
+        await openWithRoad();
+
+        document.querySelector('[data-collection-action="export-png"]').click();
+
+        await vi.waitFor(() => expect(globalThis.toastr.error).toHaveBeenCalledWith('Image too large: 20000×20000 (400000000 pixels, max 32000000).', 'VectFox Export'));
+        expect(downloadPNG).not.toHaveBeenCalled();
     });
 
     it('warns on a bulk export when one of the ticked collections truncated, naming it and its count', async () => {

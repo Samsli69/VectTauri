@@ -29,7 +29,7 @@ import { buildArchiveEventCollectionId, buildRegistryKey, getChatUUID, parseRegi
 import { chooseCleaningPreset, cleaningPresetChoices, getCleaningSettings, openTextCleaningDialog, presetDescription } from '../text-cleaning/index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
-import { pickFiles } from '../../shared/pick-files.js';
+import { pickFiles, pickedFileTooLarge } from '../../shared/pick-files.js';
 import { bindGeneBehaviours, syncSliders } from '../../shared/gui-dna/gene-behaviours.js';
 import {
     CHAT_FILE_FORMATS,
@@ -196,6 +196,9 @@ function chooseSource() {
 async function loadFile(file) {
     paintFile(loadedSourceMarkup({ state: 'busy', busyText: `Reading ${file.name}…` }));
     try {
+        // The ceiling stands here, in the sink both the picker and a drop reach, before the file is read whole.
+        const tooLarge = pickedFileTooLarge(file);
+        if (tooLarge) throw new Error(tooLarge);
         const text = await file.text();
         const { messages, metadata } = parseChatFile(text, fileExtension(file.name));
         if (!messages.length) throw new Error('It holds no messages.');

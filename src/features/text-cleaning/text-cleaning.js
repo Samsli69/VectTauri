@@ -372,11 +372,16 @@ export function chooseCleaningPreset(presetId) {
 export function patternProblem(pattern, flags) {
     try {
         new RegExp(pattern, flags || 'g');
-        return '';
     } catch (error) {
         // EXPECTED: a pattern half typed or mistyped; the editor shows the reason.
         return error.message;
     }
+    // A pattern that compiles can still freeze the tab: cleaning runs it
+    // synchronously on every message, where no timeout can interrupt it.
+    if (isBlockedPatternSource(pattern)) {
+        return 'matches a catastrophic-backtracking motif (a quantified group holding a quantifier or alternation), so cleaning skips it';
+    }
+    return '';
 }
 
 /**
@@ -417,6 +422,9 @@ export function getActivePatterns() {
 // TEXT CLEANING
 // ============================================================================
 
+// Patterns blocked at runtime, each reported once a page load, as cleaning runs on every message.
+const reportedBlockedPatterns = new Set();
+
 /**
  * Applies a single pattern to text
  * @param {string} text - Text to clean
@@ -424,6 +432,15 @@ export function getActivePatterns() {
  * @returns {string} Cleaned text
  */
 function applyPattern(text, pattern) {
+    // Runtime guard, whatever road the pattern took here (imported, typed by hand, or restored from
+    // settings): a blocked pattern never reaches the engine. Built-ins are code, not user input.
+    if (!pattern.builtin && isBlockedPatternSource(pattern.pattern)) {
+        if (!reportedBlockedPatterns.has(pattern.pattern)) {
+            reportedBlockedPatterns.add(pattern.pattern);
+            log.warn(`VectFox Text Cleaning: pattern "${pattern.name || pattern.pattern}" was blocked because it matches a catastrophic-backtracking motif, so it did not clean this text`);
+        }
+        return text;
+    }
     try {
         const regex = new RegExp(pattern.pattern, pattern.flags || 'g');
         return text.replace(regex, pattern.replacement || '');
@@ -626,29 +643,152 @@ export function cleaningSetupFile(name) {
  * under 200 chars; 300 leaves headroom without restricting normal use. */
 const MAX_IMPORTED_PATTERN_LEN = 300;
 
-/** Catastrophic-backtracking motifs commonly found in ReDoS payloads:
- *  - nested quantifier: (X+)+ or (X*)* — exponential on inputs that
- *    can be split multiple ways
- *  - quantified alternation with overlapping branches: (X|X)+ — same
- *    class of exponential ambiguity
- * These heuristics intentionally don't sweep up legitimate patterns
- * like `(foo)+` (single non-quantified group, then quantifier). */
-const REDOS_MOTIF_RE = /\([^)]*[+*][^)]*\)\s*[+*]|\([^)]*\|[^)]*\)\s*[+*]/;
+/** Import ceilings. A legitimate setup file is a few KiB and tens of patterns at most, so these
+ *  sit far above real use while keeping a hostile file from bloating the saved settings. */
+export const MAX_CLEANING_IMPORT_FILE_BYTES = 1024 * 1024;
+export const MAX_CLEANING_IMPORT_PATTERNS = 100;
+export const MAX_IMPORTED_PATTERN_NAME_LEN = 100;
+export const MAX_IMPORTED_REPLACEMENT_LEN = 1000;
+
+/** The built-ins' own sources, trusted wherever they appear: they are code, and a user pattern
+ *  spelled exactly like one cleans exactly as it does. */
+const BUILTIN_PATTERN_SOURCES = new Set(Object.values(BUILTIN_PATTERNS).map(({ pattern }) => pattern));
 
 /**
- * Validate an imported pattern string for length + ReDoS shape before
- * it reaches `new RegExp(...)`. Returns { ok: true } if safe to import,
- * or { ok: false, reason: string } if it should be skipped.
+ * The quantifier at `index`, if one stands there: `*`, `+`, `?` or `{m,n}` (a `{` that is not one
+ * is a literal). `repeatable` is whether it can match more than once (`?` and `{0,1}` cannot);
+ * a lazy `?` suffix is consumed with it.
  */
-function _validateImportedPattern(pattern) {
+function quantifierAt(source, index) {
+    const char = source[index];
+    let repeatable;
+    let next;
+    if (char === '*' || char === '+') {
+        repeatable = true;
+        next = index + 1;
+    } else if (char === '?') {
+        repeatable = false;
+        next = index + 1;
+    } else if (char === '{') {
+        const match = /^\{(\d+)(?:,(\d*))?\}/.exec(source.slice(index));
+        if (!match) return null;
+        const max = match[2] === undefined ? Number(match[1]) : (match[2] === '' ? Infinity : Number(match[2]));
+        repeatable = max !== 1;
+        next = index + match[0].length;
+    } else {
+        return null;
+    }
+    if (source[next] === '?') next++;
+    return { repeatable, next };
+}
+
+/**
+ * Whether a pattern holds the catastrophic-backtracking shape: a group repeated more than once
+ * (`+`, `*`, `{m,n}`) whose inside also repeats or alternates — `(a+)+`, `(a+){1,}`, `(a{1,3})+`,
+ * `(?:(a+))+`, `(a|aa)+`. Such a group can split one run of characters between its inner and outer
+ * repetitions in exponentially many ways, so a near-miss input freezes the tab. The scan tracks
+ * nesting, character classes and escapes, and lookarounds are opaque: what repeats inside an
+ * assertion cannot be split by anything outside it. A heuristic, by design: `(foo)+` passes, and
+ * a disjoint alternation like `(cat|dog)+` is refused too — cleaning patterns rarely need either.
+ */
+function hasRedosMotif(source) {
+    const stack = [{ lookahead: false, hasAlternation: false, hasQuantified: false }];
+    const top = () => stack[stack.length - 1];
+    let index = 0;
+    while (index < source.length) {
+        const char = source[index];
+        if (char === '\\') {
+            index += 2;
+        } else if (char === '[') {
+            index++;
+            if (source[index] === '^') index++;
+            while (index < source.length && source[index] !== ']') {
+                if (source[index] === '\\') index++;
+                index++;
+            }
+            index++;
+        } else if (char === '(') {
+            let lookahead = false;
+            let advance = 1;
+            if (source.startsWith('(?:', index)) advance = 3;
+            else if (source.startsWith('(?=', index) || source.startsWith('(?!', index)) { lookahead = true; advance = 3; }
+            else if (source.startsWith('(?<=', index) || source.startsWith('(?<!', index)) { lookahead = true; advance = 4; }
+            else if (source.startsWith('(?<', index)) {
+                const close = source.indexOf('>', index + 3);
+                advance = close === -1 ? 1 : close - index + 1;
+            } else if (source.startsWith('(?', index)) {
+                const flags = /^\(\?[A-Za-z-]*([:)])/.exec(source.slice(index));
+                if (!flags) advance = 1;
+                else if (flags[1] === ')') { index += flags[0].length; continue; }
+                else advance = flags[0].length;
+            }
+            stack.push({ lookahead, hasAlternation: false, hasQuantified: false });
+            index += advance;
+            continue;
+        } else if (char === ')') {
+            const frame = stack.length > 1 ? stack.pop() : { lookahead: false, hasAlternation: false, hasQuantified: false };
+            index++;
+            const quantifier = quantifierAt(source, index);
+            if (quantifier) index = quantifier.next;
+            if (!frame.lookahead) {
+                if (quantifier?.repeatable && (frame.hasQuantified || frame.hasAlternation)) return true;
+                const parent = top();
+                parent.hasQuantified ||= frame.hasQuantified || Boolean(quantifier);
+                parent.hasAlternation ||= frame.hasAlternation;
+            }
+            continue;
+        } else if (char === '|') {
+            top().hasAlternation = true;
+            index++;
+            continue;
+        } else {
+            index++;
+        }
+        const quantifier = quantifierAt(source, index);
+        if (quantifier) {
+            top().hasQuantified = true;
+            index = quantifier.next;
+        }
+    }
+    return false;
+}
+
+/** Whether a user pattern source is blocked at runtime: it holds the motif and is no built-in's own source. */
+function isBlockedPatternSource(pattern) {
+    return typeof pattern === 'string' && !BUILTIN_PATTERN_SOURCES.has(pattern) && hasRedosMotif(pattern);
+}
+
+/**
+ * Validate one imported pattern entry before it joins the settings: field lengths, flag allowlist,
+ * compilation, and the backtracking motif. Returns { ok: true } or { ok: false, reason } to skip it.
+ */
+function _validateImportedPattern({ pattern, name, replacement, flags, enabled }) {
     if (typeof pattern !== 'string') {
         return { ok: false, reason: 'pattern is not a string' };
     }
     if (pattern.length > MAX_IMPORTED_PATTERN_LEN) {
-        return { ok: false, reason: `exceeds ${MAX_IMPORTED_PATTERN_LEN} char limit (got ${pattern.length})` };
+        return { ok: false, reason: `pattern exceeds ${MAX_IMPORTED_PATTERN_LEN} char limit (got ${pattern.length})` };
     }
-    if (REDOS_MOTIF_RE.test(pattern)) {
-        return { ok: false, reason: 'matches a catastrophic-backtracking motif (nested quantifier or quantified alternation) — add manually if intended' };
+    if (name !== undefined && name !== null && (typeof name !== 'string' || name.length > MAX_IMPORTED_PATTERN_NAME_LEN)) {
+        return { ok: false, reason: `name must be a string of at most ${MAX_IMPORTED_PATTERN_NAME_LEN} chars` };
+    }
+    if (replacement !== undefined && replacement !== null && (typeof replacement !== 'string' || replacement.length > MAX_IMPORTED_REPLACEMENT_LEN)) {
+        return { ok: false, reason: `replacement must be a string of at most ${MAX_IMPORTED_REPLACEMENT_LEN} chars` };
+    }
+    const flagsToUse = flags || 'g';
+    if (typeof flagsToUse !== 'string' || !/^[dgimsuvy]*$/.test(flagsToUse) || new Set(flagsToUse).size !== flagsToUse.length) {
+        return { ok: false, reason: `flags "${String(flagsToUse).slice(0, 20)}" are not a plain flag list` };
+    }
+    if (enabled !== undefined && typeof enabled !== 'boolean') {
+        return { ok: false, reason: 'enabled must be true or false' };
+    }
+    try {
+        new RegExp(pattern, flagsToUse);
+    } catch (error) {
+        return { ok: false, reason: `pattern does not compile: ${error.message}` };
+    }
+    if (isBlockedPatternSource(pattern)) {
+        return { ok: false, reason: 'matches a catastrophic-backtracking motif (a quantified group holding a quantifier or alternation) — it would freeze cleaning on a near-miss message' };
     }
     return { ok: true };
 }
@@ -660,14 +800,50 @@ function _validateImportedPattern(pattern) {
  */
 export function importPatterns(json) {
     try {
+        if (typeof json === 'string') {
+            const bytes = new TextEncoder().encode(json).length;
+            if (bytes > MAX_CLEANING_IMPORT_FILE_BYTES) {
+                return { success: false, count: 0, error: `Import file too large: ${bytes} bytes exceeds the ${MAX_CLEANING_IMPORT_FILE_BYTES} byte limit. Import a smaller setup file.` };
+            }
+        }
         const data = JSON.parse(json);
         const settings = getCleaningSettings();
         settings.customPatterns = settings.customPatterns || [];
         const warnings = [];
 
+        const tooManyPatterns = incoming => (incoming.length > MAX_CLEANING_IMPORT_PATTERNS
+            ? { success: false, count: 0, error: `Too many patterns: ${incoming.length} exceeds the ${MAX_CLEANING_IMPORT_PATTERNS} pattern limit. Import a smaller file.` }
+            : null);
+
+        // One entry joins the settings unless it fails validation or duplicates a pattern already there.
+        const importOne = (pattern) => {
+            if (!pattern || typeof pattern !== 'object' || !pattern.pattern) return false;
+            const validation = _validateImportedPattern(pattern);
+            if (!validation.ok) {
+                const shownName = typeof pattern.name === 'string' && pattern.name ? pattern.name.slice(0, 80) : '(unnamed)';
+                warnings.push(`Pattern "${shownName}" skipped: ${validation.reason}`);
+                return false;
+            }
+            if (settings.customPatterns.some(p => p.pattern === pattern.pattern)) return false;
+            settings.customPatterns.push({
+                id: uuidv4(),
+                name: pattern.name || 'Imported Pattern',
+                pattern: pattern.pattern,
+                replacement: pattern.replacement || '',
+                flags: pattern.flags || 'g',
+                enabled: pattern.enabled !== false,
+                builtin: false,
+            });
+            return true;
+        };
+        const importAll = incoming => incoming.reduce((count, pattern) => count + (importOne(pattern) ? 1 : 0), 0);
+
         // A whole setup (preset, ticked built-ins, custom patterns). A preset or built-in this VectFox does not have is
         // left out and named, so the setup never cleans less than the result says.
         if (data.customPatterns && !Array.isArray(data)) {
+            const incoming = Array.isArray(data.customPatterns) ? data.customPatterns : [];
+            const refused = tooManyPatterns(incoming);
+            if (refused) return refused;
             if (data.preset) {
                 if (isKnownPresetId(data.preset)) {
                     settings.selectedPreset = data.preset;
@@ -685,30 +861,7 @@ export function importPatterns(json) {
                 }
             }
 
-            let count = 0;
-            for (const pattern of (data.customPatterns || [])) {
-                if (!pattern.pattern) continue;
-
-                const validation = _validateImportedPattern(pattern.pattern);
-                if (!validation.ok) {
-                    warnings.push(`Pattern "${pattern.name || '(unnamed)'}" skipped: ${validation.reason}`);
-                    continue;
-                }
-
-                const exists = settings.customPatterns.some(p => p.pattern === pattern.pattern);
-                if (!exists) {
-                    settings.customPatterns.push({
-                        id: uuidv4(),
-                        name: pattern.name || 'Imported Pattern',
-                        pattern: pattern.pattern,
-                        replacement: pattern.replacement || '',
-                        flags: pattern.flags || 'g',
-                        enabled: pattern.enabled !== false,
-                        builtin: false,
-                    });
-                    count++;
-                }
-            }
+            const count = importAll(incoming);
 
             saveCleaningSettings(settings);
             return { success: true, count, warnings, isTemplate: true, templateName: data.name || 'Unnamed Template' };
@@ -719,31 +872,9 @@ export function importPatterns(json) {
             return { success: false, count: 0, error: 'Invalid format - expected array or template object' };
         }
 
-        let count = 0;
-        for (const pattern of data) {
-            if (!pattern.pattern) continue;
-
-            const validation = _validateImportedPattern(pattern.pattern);
-            if (!validation.ok) {
-                warnings.push(`Pattern "${pattern.name || '(unnamed)'}" skipped: ${validation.reason}`);
-                continue;
-            }
-
-            // Check for duplicates by pattern string
-            const exists = settings.customPatterns.some(p => p.pattern === pattern.pattern);
-            if (!exists) {
-                settings.customPatterns.push({
-                    id: uuidv4(),
-                    name: pattern.name || 'Imported Pattern',
-                    pattern: pattern.pattern,
-                    replacement: pattern.replacement || '',
-                    flags: pattern.flags || 'g',
-                    enabled: true,
-                    builtin: false,
-                });
-                count++;
-            }
-        }
+        const refused = tooManyPatterns(data);
+        if (refused) return refused;
+        const count = importAll(data);
 
         saveCleaningSettings(settings);
         return { success: true, count, warnings };
@@ -762,6 +893,9 @@ export function importPatterns(json) {
  * @returns {{success: boolean, result?: string, error?: string}}
  */
 export function testPattern(pattern, flags, replacement, sampleText) {
+    if (isBlockedPatternSource(pattern)) {
+        return { success: false, error: 'Pattern blocked: it matches a catastrophic-backtracking motif (a quantified group holding a quantifier or alternation) and would freeze the page on a near-miss sample' };
+    }
     try {
         const regex = new RegExp(pattern, flags || 'g');
         const result = sampleText.replace(regex, replacement || '');
