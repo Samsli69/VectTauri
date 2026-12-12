@@ -33,10 +33,15 @@ const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 
 const VectFox_KEYWORD = 'VectFox';
 
 /**
- * Absolute ceiling on decompressed zTXt output, in bytes: 128 MiB.
+ * Absolute ceiling on text-chunk output, in bytes: 128 MiB.
  * Imported files may be admitted up to MAX_IMPORT_FILE_BYTES (400 MiB, collection-export.js), but the payload
  * here is export JSON text, and a ratio-of-input cap would still let a minuscule zTXt expand to hundreds of
  * mebibytes in memory. 128 MiB bounds that allocation while leaving ample room for real collection exports.
+ *
+ * The ceiling is a per-FILE budget, not only a per-attempt one: one extraction shares a single budget across
+ * every text chunk it reads — decompressed zTXt output charged as the stream produces it, raw tEXt data
+ * charged in full before any scan or decode, and iTXt data charged the same way even though iTXt is never
+ * parsed. Ten chunks that each pass alone therefore still stop together at the ceiling.
  */
 const MAX_DECOMPRESSED_PNG_BYTES = 128 * 1024 * 1024;
 
@@ -53,20 +58,36 @@ function pngDecompressionLimitError() {
 const isPngDecompressionLimitError = (error) => error?.code === PNG_DECOMPRESSION_LIMIT_CODE;
 
 /**
- * Reads a decompression stream to completion under MAX_DECOMPRESSED_PNG_BYTES: the chunk that crosses the
- * ceiling cancels the reader and throws instead of being kept, so output memory stays bounded by the ceiling
- * plus one stream chunk, whatever the compressed input claims to expand to.
+ * Charges `byteLength` of text output against a per-file budget ({ used } counted up across one extraction),
+ * throwing the same clean limit error once the total crosses the ceiling.
+ * @param {{used: number}} budget
+ * @param {number} byteLength
+ */
+function chargePngTextBudget(budget, byteLength) {
+    budget.used += byteLength;
+    if (budget.used > MAX_DECOMPRESSED_PNG_BYTES) {
+        throw pngDecompressionLimitError();
+    }
+}
+
+/**
+ * Reads a decompression stream to completion under the shared per-file budget: each produced chunk is charged
+ * to the budget as it arrives, and the chunk that crosses the ceiling cancels the reader and throws instead
+ * of being kept, so output memory stays bounded by the ceiling plus one stream chunk, whatever the
+ * compressed input claims to expand to — across all text chunks and attempts of one file combined.
  * @param {ReadableStreamDefaultReader<Uint8Array>} reader
+ * @param {{used: number}} [budget] Per-file budget shared across chunks; a fresh one bounds this attempt alone.
  * @returns {Promise<Uint8Array>}
  */
-async function collectBoundedDecompression(reader) {
+async function collectBoundedDecompression(reader, budget = { used: 0 }) {
     const chunks = [];
     let totalLength = 0;
     while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         totalLength += value.length;
-        if (totalLength > MAX_DECOMPRESSED_PNG_BYTES) {
+        budget.used += value.length;
+        if (budget.used > MAX_DECOMPRESSED_PNG_BYTES) {
             await reader.cancel().catch(() => {});
             throw pngDecompressionLimitError();
         }
@@ -202,9 +223,10 @@ async function compressDeflateRaw(data) {
 /**
  * Decompresses deflate-raw data using browser's native DecompressionStream
  * @param {Uint8Array} data - Compressed data
+ * @param {{used: number}} [budget] Per-file budget shared across chunks; every attempt charges what it produces.
  * @returns {Promise<Uint8Array>} Decompressed data
  */
-async function decompressDeflateRaw(data) {
+async function decompressDeflateRaw(data, budget = { used: 0 }) {
     if (typeof DecompressionStream !== 'undefined') {
         // Try deflate-raw first
         try {
@@ -213,7 +235,7 @@ async function decompressDeflateRaw(data) {
             writer.write(data);
             writer.close();
 
-            return await collectBoundedDecompression(ds.readable.getReader());
+            return await collectBoundedDecompression(ds.readable.getReader(), budget);
         } catch (e) {
             // Over the ceiling is final, not a format guess: the zlib-wrapped retry would expand the same
             // payload and hit the same bound, just after another unbounded read.
@@ -240,7 +262,7 @@ async function decompressDeflateRaw(data) {
             writer.write(zlibData);
             writer.close();
 
-            return await collectBoundedDecompression(ds.readable.getReader());
+            return await collectBoundedDecompression(ds.readable.getReader(), budget);
         } catch (e) {
             if (isPngDecompressionLimitError(e)) throw e;
             log.error('VectFox PNG: All decompression methods failed', e);
@@ -403,11 +425,19 @@ async function createZTXtChunk(keyword, text) {
 /**
  * Reads a tEXt or zTXt chunk
  * @param {object} chunk - Parsed chunk {type, data}
+ * @param {{used: number}} [budget] Per-file budget shared across chunks; a fresh one bounds this chunk alone.
  * @returns {Promise<{keyword: string, text: string} | null>}
  */
-async function readTextChunk(chunk) {
+async function readTextChunk(chunk, budget = { used: 0 }) {
     if (chunk.type !== 'tEXt' && chunk.type !== 'zTXt') {
         return null;
+    }
+
+    if (chunk.type === 'tEXt') {
+        // Uncompressed text is charged in full up front — before the keyword scan, the slice copy and the
+        // decode — so a single oversized tEXt chunk (or many that add up past the budget) fails cleanly
+        // instead of being materialised as a string first.
+        chargePngTextBudget(budget, chunk.data.length);
     }
 
     // Find null separator
@@ -443,7 +473,7 @@ async function readTextChunk(chunk) {
         }
 
         const compressedData = chunk.data.slice(nullIndex + 2);
-        const decompressed = await decompressDeflateRaw(compressedData);
+        const decompressed = await decompressDeflateRaw(compressedData, budget);
         const text = new TextDecoder().decode(decompressed);
 
         return { keyword, text };
@@ -589,11 +619,20 @@ export async function embedDataInPNG(exportData, pngData = null) {
 export async function extractDataFromPNG(pngData) {
     const chunks = parseChunks(pngData);
 
+    // One budget for the whole file: every text chunk's output draws on the same 128 MiB, so chunks that
+    // each pass alone still stop together. iTXt is never parsed, but its bytes are charged like any other
+    // text output before moving on.
+    const textBudget = { used: 0 };
+
     // Look for VectFox keyword in text chunks
     for (const chunk of chunks) {
-        if (chunk.type === 'tEXt' || chunk.type === 'zTXt') {
+        if (chunk.type === 'tEXt' || chunk.type === 'zTXt' || chunk.type === 'iTXt') {
             try {
-                const textData = await readTextChunk(chunk);
+                if (chunk.type === 'iTXt') {
+                    chargePngTextBudget(textBudget, chunk.data.length);
+                    continue;
+                }
+                const textData = await readTextChunk(chunk, textBudget);
                 if (textData && textData.keyword === VectFox_KEYWORD) {
                     const exportData = JSON.parse(textData.text);
                     log.verbose('VectFox PNG: Successfully extracted data from PNG');
@@ -601,6 +640,9 @@ export async function extractDataFromPNG(pngData) {
                 }
             } catch (e) {
                 log.warn('VectFox PNG: Failed to read text chunk:', e);
+                // A spent budget is terminal for this file: later chunks would only be charged against an
+                // already-exceeded total, so stop instead of feeding them through the same passes again.
+                if (isPngDecompressionLimitError(e)) return null;
             }
         }
     }
