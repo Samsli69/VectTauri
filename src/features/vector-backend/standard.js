@@ -96,6 +96,26 @@ async function getProviderSpecificParams(settings, isQuery = false) {
     return { ...params, ...(await embeddingProfileRequestFields(settings)) };
 }
 
+/**
+ * The saved-hashes status contract, shared by the plugin and native list routes: a 404 means the
+ * collection is absent, so the caller lists it as empty; every other non-OK status — a 5xx included —
+ * throws instead. An empty list reads as "collection gone", and discovery prunes on absence, so a
+ * transient outage must never read as deletion: throwing is what keeps a live collection's registry
+ * entry, metadata and locks through it. [] is reserved for a collection the backend answered about.
+ * Callers invoke this only on a non-OK response.
+ * @param {Response} response - A non-OK saved-hashes list response
+ * @returns {Promise<boolean>} true when the collection is absent (404)
+ * @throws {Error} With `status` set, on any non-OK status other than 404
+ */
+async function absentSavedHashesList(response) {
+    if (response.status === 404) return true;
+    const errorBody = await readErrorBody(response, 'No response body');
+    throw Object.assign(
+        new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`),
+        { status: response.status },
+    );
+}
+
 // What a llama.cpp, KoboldCPP or Custom profile's user does when the Standard backend would send it to SillyTavern's
 // own routes: the backend decided at startup that no plugin was there, and only a reload looks again.
 const RELOAD_FOR_PLUGIN = 'The Standard backend started without finding Similharity, so reload the page to let it find the plugin.';
@@ -205,16 +225,9 @@ export class StandardBackend extends VectorBackend {
                 return items.map(item => item?.hash).filter(h => h !== undefined && h !== null);
             }
             // 404 = the plugin answered "no such collection": absent, listable as [].
-            // A 5xx is a transient outage, NOT proof of deletion — throw so callers that
-            // prune on absence (discovery) keep the collection instead of purging it.
-            if (response.status === 404) {
+            if (await absentSavedHashesList(response)) {
                 return [];
             }
-            const errorBody = await readErrorBody(response, 'No response body');
-            throw Object.assign(
-                new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`),
-                { status: response.status },
-            );
         }
 
         const providerParams = await getProviderSpecificParams(settings, false);
@@ -234,17 +247,10 @@ export class StandardBackend extends VectorBackend {
 
         if (!response.ok) {
             // 404 = absent (a proxy/shim may answer it; ST's own route creates an empty
-            // index and answers 200 [] for a missing collection). Anything else — a 5xx
-            // included — is an error, never read as "empty": throwing is what lets
-            // discovery's probe report unreachable instead of pruning a live collection.
-            if (response.status === 404) {
+            // index and answers 200 [] for a missing collection).
+            if (await absentSavedHashesList(response)) {
                 return [];
             }
-            const errorBody = await readErrorBody(response, 'No response body');
-            throw Object.assign(
-                new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`),
-                { status: response.status },
-            );
         }
 
         const data = await response.json();
