@@ -16,9 +16,12 @@ vi.mock('../../../../../script.js', () => ({
 }));
 
 import { extension_settings } from '../../../../extensions.js';
+import { saveSettingsDebounced } from '../../../../../script.js';
 import {
+    clearMadeForNewChat,
     ensureCollectionMeta,
     getCollectionMeta,
+    isMadeForNewChat,
     setCollectionMeta,
 } from '../src/features/collections/collection-metadata.js';
 import { RETIRED_COLLECTION_FIELDS } from '../src/app/settings-migration-collection-retired-fields.js';
@@ -62,5 +65,27 @@ describe('collection metadata defaults', () => {
         for (const meta of [stored['vectra:test'], stored['vectra:VectFox_diag'], getCollectionMeta('qdrant:vf_never_stored')]) {
             expect(Object.keys(meta).filter(field => RETIRED_COLLECTION_FIELDS.includes(field))).toEqual([]);
         }
+    });
+
+    // Phase 0 T9 (M6): discovery clears the new-chat exemption the first time the collection is seen
+    // real on a backend; the clear is persisted, idempotent, and keeps the rest of the record.
+    it('clearMadeForNewChat clears the flag, saves, and keeps the other metadata', () => {
+        const KEY = 'qdrant:vf_eventbase_qdrant_wren_newchat';
+        setCollectionMeta(KEY, { madeForNewChat: true, autoSync: true, lockedToChatIds: ['chat-1'] });
+        expect(isMadeForNewChat(KEY)).toBe(true);
+        saveSettingsDebounced.mockClear();
+
+        expect(clearMadeForNewChat(KEY)).toBe(true);
+
+        expect(isMadeForNewChat(KEY)).toBe(false);
+        expect(saveSettingsDebounced).toHaveBeenCalledTimes(1);
+        expect(extension_settings.vecttauri.collections[KEY]).toMatchObject({ autoSync: true, lockedToChatIds: ['chat-1'] });
+        expect(extension_settings.vecttauri.collections[KEY].madeForNewChat).not.toBe(true);
+
+        // Idempotent: a second clear changes nothing and writes nothing.
+        saveSettingsDebounced.mockClear();
+        expect(clearMadeForNewChat(KEY)).toBe(false);
+        expect(saveSettingsDebounced).not.toHaveBeenCalled();
+        expect(clearMadeForNewChat('qdrant:vf_eventbase_qdrant_wren_absent')).toBe(false);
     });
 });

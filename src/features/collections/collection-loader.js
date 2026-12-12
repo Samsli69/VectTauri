@@ -20,6 +20,7 @@ import {
     setCollectionMeta,
     isCollectionActiveHere,
     isMadeForNewChat,
+    clearMadeForNewChat,
 } from './collection-metadata.js';
 import { log } from '../../sillytavern/log.js';
 // Import from collection-ids.js - single source of truth for collection ID operations
@@ -708,6 +709,9 @@ async function discoverViaPlugin(settings) {
                     log.verbose(`   ⏭️  Already registered: ${key}`);
                 }
                 registerCollection(key);
+                // Seen on the backend at last: a new chat's collection no longer needs its creation-window
+                // exemption from the stale pruning above (which it escaped by being listed, not by the mark).
+                clearMadeForNewChat(key);
             }
             if (newRegistrations > 0) {
                 log.verbose(`   ✅ Registered ${newRegistrations} new collections`);
@@ -918,6 +922,9 @@ async function discoverViaFallback(settings) {
             if (!discovered.includes(registryKey)) {
                 discovered.push(registryKey);
             }
+            // Probed real on the backend: the new-chat creation window is over (an unreachable probe above
+            // proves nothing and keeps the mark — T14).
+            clearMadeForNewChat(registryKey);
             log.verbose(`VectFox: Verified registry entry: ${collectionId} (${result.count} chunks)`);
         } else if (result.unreachable) {
             // Transport/backend error — unknown state, NOT proof of deletion.
