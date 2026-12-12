@@ -166,16 +166,19 @@ export async function fetchPortableChunks(collectionId, settings) {
  *
  * @param {string} collectionId - Collection to snapshot
  * @param {object} settings - VectFox settings
- * @returns {Promise<Array>} The collection's points in the portable chunk shape
+ * @returns {Promise<{chunks: Array, rawCount: number}>} The collection's content points in the portable chunk
+ *   shape, and how many points the capped read returned before filtering. The raw count is what the caller
+ *   checks against the export limit: the read is capped on raw points, so filtering first would let a
+ *   truncated snapshot under the limit hide behind its sentinel (raw 50 000 − sentinel = 49 999 content).
  */
 async function captureRollbackSnapshot(collectionId, settings) {
     try {
         const chunks = await fetchPortableChunks(collectionId, settings);
         // The backend's sentinel/metadata point rides along the read with no text or hash; it is not content,
         // the insert path rewrites it, and reinserting it as a chunk would fail on its missing hash.
-        return chunks.filter(chunk => chunk.text && chunk.text.trim());
+        return { chunks: chunks.filter(chunk => chunk.text && chunk.text.trim()), rawCount: chunks.length };
     } catch (error) {
-        if (error?.status === 404) return [];
+        if (error?.status === 404) return { chunks: [], rawCount: 0 };
         throw error;
     }
 }
@@ -665,12 +668,15 @@ export async function importCollection(exportData, settings, options = {}) {
         progressTracker.updateProgress(1, 'Preparing collection...');
 
         if (options.overwrite) {
+            let snapshotRawCount = 0;
             try {
-                rollbackSnapshot = await captureRollbackSnapshot(collectionId, settings);
+                const snapshot = await captureRollbackSnapshot(collectionId, settings);
+                rollbackSnapshot = snapshot.chunks;
+                snapshotRawCount = snapshot.rawCount;
             } catch (error) {
                 throw new Error(`Import aborted before purging ${collectionId}: the rollback snapshot of the existing collection could not be captured (${error.message}), so it was left untouched.`);
             }
-            if (rollbackSnapshot.length >= EXPORT_CHUNK_LIMIT) {
+            if (snapshotRawCount >= EXPORT_CHUNK_LIMIT) {
                 throw new Error(`Import refused: ${collectionId} holds at least ${EXPORT_CHUNK_LIMIT} chunks, so the rollback snapshot taken before purging would be truncated and the original content could not be restored on failure. Nothing was purged.`);
             }
         }

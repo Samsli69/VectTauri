@@ -67,6 +67,9 @@ const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter', e
 
 const storedItem = (hash, text, index) => ({ hash, text, index, vector: [0.1, 0.2], metadata: { keywords: [] } });
 const originalItems = () => [storedItem(111, 'ORIGINAL one', 0), storedItem(222, 'ORIGINAL two', 1)];
+// The backend's sentinel/metadata point as a chunks/list read returns it: no text, no hash. It rides along
+// every read of a real collection without being content.
+const sentinelItem = () => ({ hash: undefined, text: '', index: null, vector: [0.1, 0.2], metadata: { sentinel: true } });
 
 let storedItems = [];
 let insertMode = 'ok'; // 'ok' | 'failSecond' | 'failAfterFirst' | 'stopAfterFirst'
@@ -81,7 +84,7 @@ const fileWith = count => ({
     chunks: Array.from({ length: count }, (_, i) => storedItem(1000 + i, `IMPORTED ${i}`, i)),
 });
 
-function fakeFetch(url) {
+function fakeFetch(url, request) {
     if (String(url).endsWith('/chunks/list')) {
         if (listStatus !== 200) {
             return Promise.resolve({
@@ -89,7 +92,10 @@ function fakeFetch(url) {
                 json: async () => ({}), text: async () => '',
             });
         }
-        return Promise.resolve({ ok: true, status: 200, statusText: 'OK', json: async () => ({ success: true, items: storedItems }) });
+        // As the real endpoint does: the request's limit caps how many points the read returns, sentinel included.
+        const limit = Number(JSON.parse(request?.body || '{}')?.limit);
+        const items = Number.isFinite(limit) && limit > 0 ? storedItems.slice(0, limit) : storedItems;
+        return Promise.resolve({ ok: true, status: 200, statusText: 'OK', json: async () => ({ success: true, items }) });
     }
     throw new Error(`Unexpected request: ${url}`);
 }
@@ -168,6 +174,29 @@ describe('an import in overwrite mode keeps the original collection restorable',
 
         expect(purgeVectorIndex).not.toHaveBeenCalled();
         expect(storedItems).toHaveLength(50000);
+    });
+
+    // The read is capped on raw points, sentinel included: a collection of 50 000 content points plus its
+    // sentinel reads back 49 999 content points under the cap, a truncated snapshot that must still refuse.
+    it('refuses to purge when the raw snapshot (sentinel included) reaches the export limit', async () => {
+        storedItems = [sentinelItem(), ...Array.from({ length: 50000 }, (_, i) => storedItem(i + 1, `ORIGINAL ${i}`, i))];
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/truncat/i);
+
+        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(storedItems).toHaveLength(50001);
+    });
+
+    it('proceeds under the limit with a sentinel in the snapshot, and does not restore it as a chunk', async () => {
+        storedItems = [sentinelItem(), ...originalItems()];
+        insertMode = 'failSecond';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom on batch 2');
+
+        // The content is restored; the sentinel (no text) is not reinserted as a chunk.
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
     });
 
     it('warns when the rollback itself cannot restore the snapshot, and still reports the import failure', async () => {
