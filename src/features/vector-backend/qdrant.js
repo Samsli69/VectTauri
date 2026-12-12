@@ -134,6 +134,38 @@ function _warnDimensionMismatch(errorBody, collection) {
     notifyInvalidModel(message);
 }
 
+/**
+ * A vector size mismatch is a deliberate dead end on every search path, NOT a fallback:
+ * it fails identically everywhere, so retrying another path just burns a round-trip.
+ * Warns (via _warnDimensionMismatch) and returns true when the caller must stop with an
+ * empty result.
+ * @param {string} errorBody
+ * @param {string} collection
+ * @returns {boolean}
+ */
+function _emptyIfDimensionMismatch(errorBody, collection) {
+    if (!_isDimensionMismatch(errorBody)) return false;
+    _warnDimensionMismatch(errorBody, collection);
+    return true;
+}
+
+/**
+ * The failure preamble both hybrid query paths share after a non-OK response: read the
+ * error body, time the failure, and stop on a dimension mismatch. Returns null when the
+ * mismatch was handled (the caller returns its empty result); otherwise the body and
+ * elapsed milliseconds for the path's own failure log/throw/fallback.
+ * @param {Response} response
+ * @param {number} startedAt - performance.now() when the request started
+ * @param {string} collection
+ * @returns {Promise<{errorBody: string, failMs: string}|null>}
+ */
+async function _queryFailureOf(response, startedAt, collection) {
+    const errorBody = await readErrorBody(response, '(no body)');
+    const failMs = (performance.now() - startedAt).toFixed(1);
+    if (_emptyIfDimensionMismatch(errorBody, collection)) return null;
+    return { errorBody, failMs };
+}
+
 // A query request sent WITHOUT a queryVector embeds the search text server-side
 // before touching Qdrant. Qdrant on LAN answers in <50ms, so a slow/504 response
 // then almost always means the embedding provider is the bottleneck — not Qdrant.
@@ -172,6 +204,25 @@ function dropOtherModelRows(rows, settings, serverMismatches = 0) {
         kept.push(row);
     }
     return { rows: kept, embeddingModelMismatches };
+}
+
+/**
+ * One plugin-Qdrant query path's result shaping (Lot A gate jscpd): map the plugin rows
+ * (`hash`/`text`, then the path's own fields, then the payload spread last so it wins as
+ * before), drop other-model hits via dropOtherModelRows, and shape the shared
+ * `{hashes, metadata, embeddingModelMismatches}` return. Dense paths pass only `score`;
+ * the hybrid paths add their fusion/rerank fields — the score SOURCE differs per path
+ * (cosine lookup vs formula score) and stays at the caller.
+ * @param {object[]} results - The plugin response's result rows
+ * @param {object} settings - VectFox settings (current source/model)
+ * @param {number} [serverMismatches] - Mismatches the transport already counted
+ * @param {(row: object) => object} extraFieldsFor - The path's fields between text and payload
+ * @returns {{hashes: number[], metadata: object[], embeddingModelMismatches: number}}
+ */
+function shapedQueryResultOf(results, settings, serverMismatches, extraFieldsFor) {
+    const mapped = results.map(r => ({ hash: r.hash, text: r.text, ...extraFieldsFor(r), ...r.metadata }));
+    const { rows: metadata, embeddingModelMismatches } = dropOtherModelRows(mapped, settings, serverMismatches);
+    return { hashes: metadata.map(r => r.hash), metadata, embeddingModelMismatches };
 }
 
 function _embedTimeoutHint(settings) {
@@ -591,15 +642,7 @@ export class QdrantBackend extends VectorBackend {
 
         // Format results to match expected output, dropping hits another embedding
         // model made (Lot A W2; a no-op over the built-in transport, which dropped them).
-        const mapped = data.results.map(r => ({
-            hash: r.hash,
-            text: r.text,
-            score: r.score,
-            ...r.metadata,
-        }));
-        const { rows: metadata, embeddingModelMismatches } = dropOtherModelRows(mapped, settings, data.embeddingModelMismatches);
-
-        return { hashes: metadata.map(r => r.hash), metadata, embeddingModelMismatches };
+        return shapedQueryResultOf(data.results, settings, data.embeddingModelMismatches, r => ({ score: r.score }));
     }
 
     /**
@@ -651,19 +694,9 @@ export class QdrantBackend extends VectorBackend {
                 if (response.ok) {
                     const data = await response.json();
                     const resultArray = data.results || data.chunks || [];
-                    const mapped = resultArray.map(r => ({
-                        hash: r.hash,
-                        text: r.text,
-                        score: r.score,
-                        ...r.metadata,
-                    }));
-                    const { rows: metadata, embeddingModelMismatches } = dropOtherModelRows(mapped, settings, data.embeddingModelMismatches);
-
-                    results[collectionId] = {
-                        hashes: metadata.map(r => r.hash),
-                        metadata,
-                        embeddingModelMismatches,
-                    };
+                    results[collectionId] = shapedQueryResultOf(
+                        resultArray, settings, data.embeddingModelMismatches, r => ({ score: r.score }),
+                    );
                 } else {
                     const errorBody = await readErrorBody(response, 'No response body');
                     const errorMsg = `${response.status} ${response.statusText} - ${errorBody}`;
@@ -1113,13 +1146,10 @@ export class QdrantBackend extends VectorBackend {
             if (cosineLookup.__cosineLookupError) throw cosineLookup.__cosineLookupError;
             const cosineScoreByHash = new Map(cosineLookup.metadata.map(m => [m.hash, m.score]));
 
-            const mapped = data.results.map(r => ({
-                hash: r.hash,
-                text: r.text,
-                // score is COSINE similarity (0-1) so every downstream
-                // threshold means "how similar", same as Vectra. Array order
-                // stays the RRF fusion order; the raw fused score is kept as
-                // fusionScore for debugging.
+            // score is COSINE similarity (0-1) so every downstream threshold means
+            // "how similar", same as Vectra. Array order stays the RRF fusion order;
+            // the raw fused score is kept as fusionScore for debugging.
+            return shapedQueryResultOf(data.results, settings, data.embeddingModelMismatches, r => ({
                 score: cosineScoreByHash.get(r.hash) ?? 0,
                 fusionScore: r.score,
                 vectorScore: r.vectorScore,
@@ -1127,28 +1157,13 @@ export class QdrantBackend extends VectorBackend {
                 fusionMethod: r.fusionMethod || 'rrf',
                 hybridSearch: true,
                 nativeSparse: true,
-                ...r.metadata,
             }));
-            const { rows: metadata, embeddingModelMismatches } = dropOtherModelRows(mapped, settings, data.embeddingModelMismatches);
-
-            return {
-                hashes: metadata.map(r => r.hash),
-                metadata,
-                embeddingModelMismatches,
-            };
         }
 
-        const errorBody = await readErrorBody(response, '(no body)');
-        const failMs = (performance.now() - tNetStart).toFixed(1);
-        if (_isDimensionMismatch(errorBody)) {
-            // Deliberate dead end, NOT a fallback: a vector size mismatch fails
-            // identically on every path, so retrying vector-only would just burn
-            // another round-trip. _warnDimensionMismatch tells the user.
-            _warnDimensionMismatch(errorBody, actualCollectionId);
-            return { hashes: [], metadata: [] };
-        }
-        log.warn(`[Qdrant timing] hybridQuery FAILED after ${failMs}ms (HTTP ${response.status}). Server said: ${errorBody.slice(0, 500)}`);
-        throw new Error(`[Qdrant] Hybrid query failed for ${collectionId}: ${response.status} ${response.statusText} - ${errorBody.slice(0, 500)}`);
+        const failure = await _queryFailureOf(response, tNetStart, actualCollectionId);
+        if (!failure) return { hashes: [], metadata: [] };
+        log.warn(`[Qdrant timing] hybridQuery FAILED after ${failure.failMs}ms (HTTP ${response.status}). Server said: ${failure.errorBody.slice(0, 500)}`);
+        throw new Error(`[Qdrant] Hybrid query failed for ${collectionId}: ${response.status} ${response.statusText} - ${failure.errorBody.slice(0, 500)}`);
     }
 
     /**
@@ -1245,33 +1260,19 @@ export class QdrantBackend extends VectorBackend {
                 log.verbose(`[Qdrant timing] hybrid+rerank total=${totalMs}ms, embed=${data.timings?.embedMs ?? 'n/a'}ms, qdrant=${data.timings?.queryMs ?? 'n/a'}ms, results=${data.results?.length || 0}`);
                 warnIfEmbeddingSlow(data.timings?.embedMs, settings, 'hybrid-query-rerank');
 
-                const mapped = data.results.map(r => ({
-                    hash: r.hash,
-                    text: r.text,
+                return shapedQueryResultOf(data.results, settings, data.embeddingModelMismatches, r => ({
                     score: r.score,                  // = formula score
                     formulaScore: r.formulaScore,
                     fusionMethod: r.fusionMethod || 'rrf',
                     hybridSearch: true,
                     nativeSparse: true,
                     rerankApplied: true,
-                    ...r.metadata,
                 }));
-                const { rows: metadata, embeddingModelMismatches } = dropOtherModelRows(mapped, settings, data.embeddingModelMismatches);
-
-                return {
-                    hashes: metadata.map(r => r.hash),
-                    metadata,
-                    embeddingModelMismatches,
-                };
             }
 
-            const errorBody = await readErrorBody(response, '(no body)');
-            const failMs = (performance.now() - tNetStart).toFixed(1);
-            if (_isDimensionMismatch(errorBody)) {
-                _warnDimensionMismatch(errorBody, actualCollectionId);
-                return { hashes: [], metadata: [] };
-            }
-            log.warn(`[Qdrant timing] hybrid+rerank FAILED after ${failMs}ms (HTTP ${response.status}), falling back to hybridQuery.${embedHint} Server said: ${errorBody.slice(0, 500)}`);
+            const failure = await _queryFailureOf(response, tNetStart, actualCollectionId);
+            if (!failure) return { hashes: [], metadata: [] };
+            log.warn(`[Qdrant timing] hybrid+rerank FAILED after ${failure.failMs}ms (HTTP ${response.status}), falling back to hybridQuery.${embedHint} Server said: ${failure.errorBody.slice(0, 500)}`);
         } catch (error) {
             // A query its signal cancelled is over: no fallback request.
             if (signal?.aborted) throw error;
