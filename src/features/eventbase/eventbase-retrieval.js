@@ -648,7 +648,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
     // Native rerank: push importance filter + dedup-depth filter + weighted-sum
     // scoring into Qdrant via a formula query, in the same /query call as the
     // existing dense+sparse RRF hybrid. Gated on Qdrant backend + native hybrid
-    // preference + the "Re-rank in Qdrant" switch (on by default). When on, the per-collection call
+    // preference + the "Re-rank in Qdrant" switch (off by default, opt-in). When on, the per-collection call
     // returns events with their formula score already in `score`, and the rest
     // of this pipeline (anchor boost, pairwise dedup, final trim) runs on top.
     // See InternalProject/Vectfox/plans/executed/qdrant-native-eventbase-rerank-formula.md.

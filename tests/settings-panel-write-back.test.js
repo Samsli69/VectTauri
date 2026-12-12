@@ -259,6 +259,29 @@ describe('settings panel write-back', () => {
         expect(extension_settings.vecttauri.source).toBeUndefined();
     });
 
+    it('forces native rerank off at start-up on an inherited install that saved it on, once', async () => {
+        const appliedBefore = [
+            'summarizer-injection-count-15', 'ghosting-keep-recent-1', 'injection-position-in-chat', 'injection-depth-2',
+            'eventbase-extraction-prompt-built-in',
+        ];
+        const { extension_settings } = await loadPage({
+            eventbase_native_rerank: true, query: 4, forced_setting_values_applied: [...appliedBefore],
+        });
+
+        expect(panel.settings.eventbase_native_rerank).toBe(false);
+        expect(extension_settings.vecttauri.eventbase_native_rerank).toBe(false);
+        expect(panel.settings.query).toBe(4);
+        expect(extension_settings.vecttauri.forced_setting_values_applied)
+            .toEqual([...appliedBefore, 'eventbase-native-rerank-off']);
+
+        // Recorded now: a manual re-enable in the panel survives the next start-up untouched.
+        await loadPage({
+            eventbase_native_rerank: true, query: 4,
+            forced_setting_values_applied: [...appliedBefore, 'eventbase-native-rerank-off'],
+        });
+        expect(panel.settings.eventbase_native_rerank).toBe(true);
+    });
+
     it('deletes the settings only ChunkBase read, and each per-chunk metadata key, keeping the rest', async () => {
         const { extension_settings } = await loadPage({
             top_k: 25, score_threshold: 0.25, reformat_provider: 'openrouter', custom_stopwords: 'the, a',
