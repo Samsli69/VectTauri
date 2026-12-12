@@ -500,16 +500,18 @@ export class BM25Scorer {
             // Note: Boosted tokens count for TF but NOT for document length
             // This prevents length normalization from penalizing field-boosted docs
             if (this.fieldBoosting) {
-                // Title tokens (4x weight)
+                // Title tokens (4x weight). dedupe:false everywhere in indexing
+                // so term frequency is real (tf>1 on repeats); the query side
+                // keeps the deduped default (Phase 2 owns query tokenization).
                 if (doc.title) {
-                    const titleTokens = tokenize(doc.title);
+                    const titleTokens = tokenize(doc.title, { dedupe: false });
                     for (let i = 0; i < 4; i++) {
                         allTokens.push(...titleTokens);
                     }
                 }
                 // Tag tokens (4x weight) - high weight since tags are curated keywords
                 if (doc.tags && Array.isArray(doc.tags)) {
-                    const tagTokens = doc.tags.flatMap(tag => tokenize(tag));
+                    const tagTokens = doc.tags.flatMap(tag => tokenize(tag, { dedupe: false }));
                     for (let i = 0; i < 4; i++) {
                         allTokens.push(...tagTokens);
                     }
@@ -517,7 +519,7 @@ export class BM25Scorer {
             }
 
             // Content tokens (1x weight)
-            const contentTokens = tokenize(doc.text);
+            const contentTokens = tokenize(doc.text, { dedupe: false });
             allTokens.push(...contentTokens);
             contentLength = contentTokens.length;
 

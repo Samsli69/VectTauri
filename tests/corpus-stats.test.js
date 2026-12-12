@@ -74,6 +74,11 @@ function makeCorpus(count) {
 /**
  * The pass as it ran before the slicing: one uninterrupted loop, the same
  * tokenizer. This is the reference the sliced pass must match exactly.
+ *
+ * avgDocLength is over the RAW (non-deduped) token count so it stays
+ * commensurate with the client BM25 indexer's document lengths, which now
+ * keep real term frequency; document frequencies stay deduped (one count
+ * per term per document).
  */
 function referenceStats(items) {
     const documentFrequencies = new Map();
@@ -81,7 +86,7 @@ function referenceStats(items) {
     for (const item of items) {
         const text = item?.text || item?.metadata?.text || '';
         if (!text) continue;
-        const tokens = tokenize(text);
+        const tokens = tokenize(text, { dedupe: false });
         totalLength += tokens.length;
         for (const term of new Set(tokens)) {
             documentFrequencies.set(term, (documentFrequencies.get(term) || 0) + 1);
@@ -133,7 +138,7 @@ describe('getCorpusStats', () => {
 
         expect(stats.totalDocs).toBe(300);
         expect(stats.documentFrequencies.size).toBe(40);
-        expect(stats.avgDocLength).toBeCloseTo(6.466666666666667, 12);
+        expect(stats.avgDocLength).toBeCloseTo(11.333333333333334, 12); // raw-length mean: 3400 tokens / 300 chunks
         expect(stats.documentFrequencies.get('dragon')).toBe(94);
         expect(stats.documentFrequencies.get('run')).toBe(100);
         expect(stats.documentFrequencies.get('poni')).toBe(97);
@@ -160,6 +165,31 @@ describe('getCorpusStats', () => {
         expect(stats.totalDocs).toBe(7);
         expect(stats.documentFrequencies).toEqual(expected.documentFrequencies);
         expect(stats.avgDocLength).toBeCloseTo(expected.avgDocLength, 12);
+    });
+
+    it('measures avgDocLength on raw token counts while df stays deduped per document', async () => {
+        const dragon = tokenize('dragon')[0];
+        const wizard = tokenize('wizard')[0];
+        const castle = tokenize('castle')[0];
+        const river = tokenize('river')[0];
+        const items = [
+            // raw 3 tokens (dragon x2 + wizard), deduped 2
+            { id: 'a', text: 'dragon dragon wizard' },
+            // raw 5 tokens (castle x4 + river), deduped 2
+            { id: 'b', text: 'castle castle castle castle river' },
+        ];
+        fetchMock.mockResolvedValueOnce(responseWith(items));
+
+        const stats = await getCorpusStats('col-rawlen', SETTINGS);
+
+        expect(stats.totalDocs).toBe(2);
+        // (3 + 5) / 2 on RAW lengths — a deduped-length build would give 2.
+        expect(stats.avgDocLength).toBe(4);
+        // df counts each term once per document however often it repeats.
+        expect(stats.documentFrequencies.get(dragon)).toBe(1);
+        expect(stats.documentFrequencies.get(wizard)).toBe(1);
+        expect(stats.documentFrequencies.get(castle)).toBe(1);
+        expect(stats.documentFrequencies.get(river)).toBe(1);
     });
 
     it('rebuilds nothing on a second call for the same collection', async () => {

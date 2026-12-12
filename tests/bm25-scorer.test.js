@@ -281,6 +281,50 @@ describe('BM25Scorer', () => {
             expect(emptyScorer.totalDocs).toBe(0);
             expect(emptyScorer.avgDocLength).toBe(0);
         });
+
+        it('should keep real term frequency: repeating a rare term raises the score, with saturating gains', () => {
+            // Identical documents except repetitions of the rare term (1x, 2x, 4x).
+            // Indexing must preserve term frequency (tokenize dedupe:false) so tf
+            // is not identically 1; the sublinear tf (log(1+tf)) plus the k1
+            // saturation/(lengthNorm) denominator must bound the gain:
+            // successive doublings add strictly less score each time.
+            const rare = 'quixotic';
+            const base = 'alpha bravo charlie delta echo';
+            const scorer = new BM25Scorer(); // defaults: k1=1.5, b=0.75, sublinearTf=true
+            scorer.indexDocuments([
+                { text: `${base} ${rare}` },
+                { text: `${base} ${rare} ${rare}` },
+                { text: `${base} ${rare} ${rare} ${rare} ${rare}` },
+                { text: 'golf hotel india juliet kilo' },
+                { text: 'lima mike november oscar papa' },
+            ]);
+
+            const queryTokens = tokenize(rare);
+            expect(queryTokens.length).toBe(1);
+            const [score1x, score2x, score4x] = [0, 1, 2].map(i => scorer.scoreDocument(queryTokens, i));
+
+            // Real TF is indexed, not deduped to 1.
+            expect(scorer.documentTermFreqs[0].get(queryTokens[0])).toBe(1);
+            expect(scorer.documentTermFreqs[1].get(queryTokens[0])).toBe(2);
+            expect(scorer.documentTermFreqs[2].get(queryTokens[0])).toBe(4);
+            // Document length follows the raw (non-deduped) content length.
+            expect(scorer.documentLengths[0]).toBe(6);
+            expect(scorer.documentLengths[1]).toBe(7);
+            expect(scorer.documentLengths[2]).toBe(9);
+
+            // Monotone in the repetition count...
+            expect(score2x).toBeGreaterThan(score1x);
+            expect(score4x).toBeGreaterThan(score2x);
+
+            // ...but bounded by saturation: with sublinear tf = log(1+rawTf),
+            // the per-term score ratio for 4x vs 1x can never reach the raw
+            // log ratio log(5)/log(2) (the denominator also grows with tf
+            // and with lengthNorm), and the second doubling gains less than
+            // the first.
+            const ratio4x1x = score4x / score1x;
+            expect(ratio4x1x).toBeLessThan(Math.log(5) / Math.log(2));
+            expect(score4x - score2x).toBeLessThan(score2x - score1x);
+        });
     });
 
     describe('scoreDocument', () => {
