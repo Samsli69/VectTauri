@@ -363,22 +363,39 @@ export class QdrantBackend extends VectorBackend {
         });
         if (!response.ok) {
             const errorBody = await readErrorBody(response, 'No response body');
-            throw new Error(`${errorPrefix}: ${response.status} ${response.statusText} - ${errorBody}`);
+            throw Object.assign(
+                new Error(`${errorPrefix}: ${response.status} ${response.statusText} - ${errorBody}`),
+                { status: response.status },
+            );
         }
         return response.json();
     }
 
     async getSavedHashes(collectionId, settings) {
         const target = qdrantTarget(collectionId, settings);
-        const data = await this._fetchChunksList({
-            backend: BACKEND_TYPE,
-            collectionId: target.collectionId,
-            filters: target.filters,
-            source: settings.embedding_provider || 'transformers',
-            model: getModelFromSettings(settings),
-            limit: VECTOR_LIST_LIMIT,
-            withPayload: ['hash'],
-        }, `[Qdrant] Failed to get saved hashes for ${collectionId}`);
+        let data;
+        try {
+            data = await this._fetchChunksList({
+                backend: BACKEND_TYPE,
+                collectionId: target.collectionId,
+                filters: target.filters,
+                source: settings.embedding_provider || 'transformers',
+                model: getModelFromSettings(settings),
+                limit: VECTOR_LIST_LIMIT,
+                withPayload: ['hash'],
+            }, `[Qdrant] Failed to get saved hashes for ${collectionId}`);
+        } catch (error) {
+            // A 404 is the backend answering "no such collection": proven absence, marked on the
+            // empty list (non-enumerable `collectionAbsent`, same contract as standard.js) so a
+            // discovery probe can tell it from an ambiguous empty/malformed 200 below. Every
+            // other failure still throws — unreachable, never absence.
+            if (error?.status === 404) {
+                const hashes = [];
+                Object.defineProperty(hashes, 'collectionAbsent', { value: true });
+                return hashes;
+            }
+            throw error;
+        }
         return data.items ? data.items.map(item => item.hash) : [];
     }
 

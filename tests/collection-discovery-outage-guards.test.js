@@ -386,6 +386,27 @@ describe("a new chat's collection before its first insert", () => {
         expect(saveSettingsDebounced).toHaveBeenCalled();
     });
 
+    it('clears the flag and unregisters when a plugin-scan absence is confirmed by an explicit 404 probe (W4)', async () => {
+        seedRegistry([NEW_QDRANT]);
+        extension_settings.vecttauri.collections = { [NEW_QDRANT]: { madeForNewChat: true, autoSync: true, lockedToChatIds: ['chat-2'] } };
+        mockPluginFetch({ success: true, qdrantScanned: true, collections: [VECTRA_LIVE] });
+        const absent = [];
+        Object.defineProperty(absent, 'collectionAbsent', { value: true });
+        getSavedHashes.mockResolvedValue(absent);
+
+        await discoverExistingCollections(SETTINGS);
+
+        // The never-listed entry is probed on its own backend (bare ID, qdrant settings).
+        expect(getSavedHashes).toHaveBeenCalledWith(
+            'vf_eventbase_qdrant_testpersona_newchat_1x2y',
+            expect.objectContaining({ vector_backend: 'qdrant' }),
+        );
+        expect(getCollectionRegistry()).not.toContain(NEW_QDRANT);
+        expect(isMadeForNewChat(NEW_QDRANT)).toBe(false);
+        // Metadata/lock survive discovery; with the flag gone the orphan cleanup can take them.
+        expect(extension_settings.vecttauri.collections[NEW_QDRANT]).toMatchObject({ autoSync: true, lockedToChatIds: ['chat-2'] });
+    });
+
     it('does NOT clear the flag when the fallback probe is unreachable (T14: a 5xx proves nothing)', async () => {
         global.fetch = vi.fn(async () => { throw new Error('plugin not installed'); });
         const NEW_STD = 'standard:vf_eventbase_testpersona_newchat_1x2y';

@@ -116,6 +116,20 @@ async function absentSavedHashesList(response) {
     );
 }
 
+/**
+ * The hash list for a collection the backend answered "no such collection" (404): an empty list,
+ * marked `collectionAbsent` so a probe can tell this PROVEN absence from an ambiguous empty answer
+ * (a real but empty collection, or a malformed 200 — both also list as []). The mark is
+ * non-enumerable: equality, spreading the elements and serializing the list all keep seeing a
+ * plain []. Same contract in qdrant.js's getSavedHashes.
+ * @returns {number[]} An empty list carrying the proven-absence mark
+ */
+function absentHashList() {
+    const hashes = [];
+    Object.defineProperty(hashes, 'collectionAbsent', { value: true });
+    return hashes;
+}
+
 // What a llama.cpp, KoboldCPP or Custom profile's user does when the Standard backend would send it to SillyTavern's
 // own routes: the backend decided at startup that no plugin was there, and only a reload looks again.
 const RELOAD_FOR_PLUGIN = 'The Standard backend started without finding Similharity, so reload the page to let it find the plugin.';
@@ -224,9 +238,9 @@ export class StandardBackend extends VectorBackend {
                 const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data?.results) ? data.results : []);
                 return items.map(item => item?.hash).filter(h => h !== undefined && h !== null);
             }
-            // 404 = the plugin answered "no such collection": absent, listable as [].
+            // 404 = the plugin answered "no such collection": absent, and marked as proven absent.
             if (await absentSavedHashesList(response)) {
-                return [];
+                return absentHashList();
             }
         }
 
@@ -246,10 +260,11 @@ export class StandardBackend extends VectorBackend {
         });
 
         if (!response.ok) {
-            // 404 = absent (a proxy/shim may answer it; ST's own route creates an empty
-            // index and answers 200 [] for a missing collection).
+            // 404 = absent, marked as proven (a proxy/shim may answer it; ST's own route creates
+            // an empty index and answers 200 [] for a missing collection — that 200 [] stays
+            // unmarked: it also lists a real, empty collection).
             if (await absentSavedHashesList(response)) {
-                return [];
+                return absentHashList();
             }
         }
 
