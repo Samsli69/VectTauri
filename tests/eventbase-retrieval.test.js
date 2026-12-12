@@ -65,6 +65,8 @@ vi.mock('../src/sillytavern/chat.js', () => ({
 
 vi.mock('../src/features/collections/index.js', () => ({
     dedupeAgainstCoreFacts: vi.fn((retrieved) => retrieved),
+    getCollectionMeta: vi.fn(() => ({})),
+    setCollectionMeta: vi.fn(),
 }));
 
 vi.mock('../src/features/eventbase/eventbase-schema.js', () => ({
@@ -103,6 +105,7 @@ vi.mock('../../../../textgen-settings.js', () => ({}));
 
 import {
     dedupeEventsByIdentity,
+    isDuplicateEvent,
     retrieveEvents as retrieveEventsInRun,
     searchArchiveEvents as searchArchiveEventsInRun,
 } from '../src/features/eventbase/eventbase-retrieval.js';
@@ -780,6 +783,73 @@ describe('retrieveEvents event variety', () => {
     it('keeps the top scores at variety 0', async () => {
         const { events } = await search({ eventbase_event_variety: 0 });
         expect(events.map(e => e.event_id)).toEqual(['evt_1', 'evt_2', 'evt_3', 'evt_4']);
+    });
+});
+
+describe('isDuplicateEvent: normalized comparison (case, accents, merges)', () => {
+    const settings = {};
+    const ev = (overrides = {}) => ({
+        event_type: 'combat',
+        characters: ['Aria'],
+        source_window_end: 100,
+        score: 0.4,
+        ...overrides,
+    });
+
+    it('recognizes Zoë/Zoe, NFC/NFD and trailing-space spellings as the same cast', () => {
+        expect(isDuplicateEvent(ev({ characters: ['Zoe'] }), ev({ characters: ['Zoë'] }), settings)).toBe(true);
+        expect(isDuplicateEvent(ev({ characters: ['Zoë'] }), ev({ characters: ['Zoë'] }), settings)).toBe(true);
+        expect(isDuplicateEvent(ev({ characters: ['Aria '] }), ev({ characters: ['Aria'] }), settings)).toBe(true);
+    });
+
+    it('recognizes Combat/combat as the same type', () => {
+        expect(isDuplicateEvent(ev({ event_type: 'Combat' }), ev({ event_type: 'combat' }), settings)).toBe(true);
+        expect(isDuplicateEvent(ev({ event_type: 'Combat' }), ev({ event_type: 'travel' }), settings)).toBe(false);
+    });
+
+    it('resolves a merged alias to its kept name, without mutating either event', () => {
+        const candidate = ev({ characters: ['the Queen'] });
+        const accepted = ev({ characters: ['Aria'] });
+        expect(isDuplicateEvent(candidate, accepted, settings, { Aria: ['the Queen'] })).toBe(true);
+        expect(isDuplicateEvent(candidate, accepted, settings)).toBe(false);
+        expect(candidate.characters).toEqual(['the Queen']);
+        expect(accepted.characters).toEqual(['Aria']);
+    });
+
+    it('treats two empty casts explicitly: same type in one window duplicates, one empty cast does not', () => {
+        expect(isDuplicateEvent(ev({ characters: [] }), ev({ characters: [] }), settings)).toBe(true);
+        expect(isDuplicateEvent(ev({ characters: [] }), ev({ characters: ['Aria'] }), settings)).toBe(false);
+        expect(isDuplicateEvent(ev({ characters: ['Aria'] }), ev({ characters: [] }), settings)).toBe(false);
+        // No type and no cast on either side is no evidence of a repeat at all.
+        expect(isDuplicateEvent({ characters: [], source_window_end: 100, score: 0.4 }, { characters: [], source_window_end: 100, score: 0.4 }, settings)).toBe(false);
+    });
+
+    it('still separates different casts and far-apart windows', () => {
+        expect(isDuplicateEvent(ev({ characters: ['Bram'] }), ev({ characters: ['Aria'] }), settings)).toBe(false);
+        expect(isDuplicateEvent(ev({ source_window_end: 200 }), ev({ source_window_end: 100 }), settings)).toBe(false);
+    });
+
+    it('suppresses an alias duplicate in retrieveEvents when merges are given, stored names unchanged', async () => {
+        const kept = {
+            event_id: 'a', event_type: 'Combat', characters: ['Aria'],
+            source_window_end: 100, importance: 5, score: 0.4, vectorScore: 0.4, text: 'Aria fights',
+        };
+        const duplicate = {
+            event_id: 'b', event_type: 'combat', characters: ['the Queen'],
+            source_window_end: 102, importance: 5, score: 0.3, vectorScore: 0.3, text: 'the Queen fights',
+        };
+        const { events } = await retrieveEvents({
+            searchText: 'q',
+            keywordQuery: 'q',
+            chatLength: 200,
+            settings: baseSettings,
+            liveCollectionIds: [],
+            additionalCandidates: [duplicate, kept],
+            skipLiveQuery: true,
+            entityMerges: { Aria: ['the Queen'] },
+        });
+        expect(events.map(e => e.event_id)).toEqual(['a']);
+        expect(events[0].characters).toEqual(['Aria']);
     });
 });
 

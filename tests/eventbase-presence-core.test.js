@@ -27,6 +27,10 @@ describe('notPresentLabels', () => {
         expect(labels({ recentTexts: ['Marcus and Arianne talk.'] })).toEqual([null, null]);
     });
 
+    it('finds names only where no digit or underscore touches them', () => {
+        expect(labels({ recentTexts: ['Aria2 and the_Aria_x walk in.'] })).toEqual([null, null]);
+    });
+
     it('never marks a persona name, even one stored as a character', () => {
         expect(labels({ recentTexts: ['You draw. Aria watches.'] })).toEqual([['Aria'], null]);
     });

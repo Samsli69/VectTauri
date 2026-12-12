@@ -23,6 +23,7 @@ import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { getChatUUID, parseRegistryKey } from '../../shared/collection-ids.js';
 import { dedupeAgainstCoreFacts } from '../collections/index.js';
 import { parseEmbedText } from './eventbase-schema.js';
+import { readEntityMerges } from './story-arc-entities.js';
 import { eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection, databaseSearchStepOf } from './eventbase-search.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { eventVarietyStrength, eventsCededToVariety, pickVariedEvents } from './event-variety-core.js';
@@ -48,15 +49,57 @@ const DEFAULT_WEIGHTS = {
 // ---------------------------------------------------------------------------
 
 /**
- * Compute overlap ratio between two string arrays (Jaccard index).
+ * The key a name or event type compares by in the duplicate check: trimmed, composed and
+ * decomposed spellings and accents folded (Zoë = Zoe, Aria␣ = Aria), case folded
+ * (Combat = combat). Comparison only — stored names stay as written.
+ * @param {unknown} value
+ * @returns {string}
+ */
+function _comparisonKey(value) {
+    return String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC').toLowerCase().trim();
+}
+
+/**
+ * StoryArc merges ({ kept name: [other names] }) as comparison keys: every name of one
+ * entity keys as its kept name, so an alias (the Queen) compares as the name it merged into.
+ * @param {Record<string, string[]>|null} entityMerges
+ * @returns {Map<string, string>}
+ */
+function _keptKeyByNameKey(entityMerges) {
+    const byKey = new Map();
+    for (const [kept, others] of Object.entries(entityMerges ?? {})) {
+        const keptKey = _comparisonKey(kept);
+        if (keptKey) byKey.set(keptKey, keptKey);
+        for (const other of Array.isArray(others) ? others : []) {
+            const otherKey = _comparisonKey(other);
+            if (otherKey) byKey.set(otherKey, keptKey);
+        }
+    }
+    return byKey;
+}
+
+/**
+ * Compute overlap ratio between two string arrays (Jaccard index) on comparison keys
+ * (_comparisonKey, with StoryArc merges resolved to kept names when given). Two empty
+ * casts compare equal (1): no cast on either side is no mismatch, never a forced 0 that
+ * could never call a repeat a duplicate. One empty cast against a named one is 0.
  * @param {string[]} a
  * @param {string[]} b
+ * @param {Record<string, string[]>|null} [entityMerges]
  * @returns {number} 0..1
  */
-function _characterOverlap(a, b) {
-    if (!a?.length || !b?.length) return 0;
-    const setA = new Set(a.map(s => s.toLowerCase()));
-    const setB = new Set(b.map(s => s.toLowerCase()));
+function _characterOverlap(a, b, entityMerges = null) {
+    const keptKeyByNameKey = entityMerges ? _keptKeyByNameKey(entityMerges) : null;
+    const keysOf = (list) => new Set((Array.isArray(list) ? list : [])
+        .map(value => {
+            const key = _comparisonKey(value);
+            return keptKeyByNameKey?.get(key) ?? key;
+        })
+        .filter(Boolean));
+    const setA = keysOf(a);
+    const setB = keysOf(b);
+    if (setA.size === 0 && setB.size === 0) return 1;
+    if (setA.size === 0 || setB.size === 0) return 0;
     let intersection = 0;
     for (const v of setA) {
         if (setB.has(v)) intersection++;
@@ -467,9 +510,13 @@ function _duplicateWindowGap(settings) {
 
 /**
  * Whether a candidate repeats an event already accepted. All of these have to hold:
- *   (a) the same event_type, and
- *   (b) a character overlap (Jaccard) of 60% or more, which together catch the same cast
- *       and scene type that overlapping ingestion windows produce;
+ *   (a) the same event_type, compared trimmed and case-folded (Combat = combat), and
+ *   (b) a character overlap (Jaccard) of 60% or more on comparison keys — trimmed, case-
+ *       and accent-folded (Zoë = Zoe), with StoryArc merges resolved to kept names when
+ *       `entityMerges` is given and two empty casts counting as equal only when a real type
+ *       ties the events (typeless, cast-less hits — planner seats, metadata-less backends —
+ *       carry no evidence of a repeat) — which together catch the same cast and scene type
+ *       that overlapping ingestion windows produce;
  *   (c) source windows closer than the gap, since the same cast and type far apart are two
  *       scenes. When either event has no source_window_end, the distance cannot be checked,
  *       so this counts as close;
@@ -482,11 +529,17 @@ function _duplicateWindowGap(settings) {
  * @param {object} candidate
  * @param {object} accepted
  * @param {object} settings
+ * @param {Record<string, string[]>|null} [entityMerges] - StoryArc merges, resolving aliases to kept names for the comparison only
  * @returns {boolean}
  */
-export function isDuplicateEvent(candidate, accepted, settings) {
-    if (accepted.event_type !== candidate.event_type) return false;
-    if (_characterOverlap(accepted.characters || [], candidate.characters || []) < 0.6) return false;
+export function isDuplicateEvent(candidate, accepted, settings, entityMerges = null) {
+    const typeKey = _comparisonKey(candidate.event_type);
+    if (typeKey !== _comparisonKey(accepted.event_type)) return false;
+    // Two empty casts weigh nothing against a repeat only when a real type ties the events:
+    // typeless, cast-less hits carry no evidence of a repeat and are never duplicates here.
+    const hasCast = event => (Array.isArray(event.characters) ? event.characters : []).some(name => _comparisonKey(name));
+    if (!typeKey && !hasCast(candidate) && !hasCast(accepted)) return false;
+    if (_characterOverlap(accepted.characters || [], candidate.characters || [], entityMerges) < 0.6) return false;
 
     const acceptedEnd = accepted.source_window_end;
     const candidateEnd = candidate.source_window_end;
@@ -659,11 +712,12 @@ function _tagFrame(events, frame) {
  * @param {object[]} [params.additionalCandidates] - The archive search's events
  * @param {boolean} [params.skipLiveQuery]
  * @param {boolean} [params.skipContextDedup]
+ * @param {Record<string, string[]>} [params.entityMerges] - StoryArc merges resolving aliases in the duplicate check; read from the live collections when absent
  * @param {import('../../shared/timed-run.js').TimedRun} params.run - The search's run: each embedding and each
  *   collection's search is a step of it
  * @returns {Promise<{events: object[], poolEvents: object[], debug: object}>}
  */
-export async function retrieveEvents({ searchText, keywordQuery, chatLength, settings, liveCollectionIds, ownCollectionKey = null, additionalCandidates, skipLiveQuery, skipContextDedup = false, run }) {
+export async function retrieveEvents({ searchText, keywordQuery, chatLength, settings, liveCollectionIds, ownCollectionKey = null, additionalCandidates, skipLiveQuery, skipContextDedup = false, entityMerges = null, run }) {
     const topK = (settings.eventbase_retrieval_top_k || 8) * 2; // overfetch for re-rank
     const minImportance = settings.eventbase_retrieval_min_importance || 1;
 
@@ -902,10 +956,12 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
 
     scored.sort((a, b) => b._finalScore - a._finalScore);
 
-    // 5. Duplicate suppression (isDuplicateEvent).
+    // 5. Duplicate suppression (isDuplicateEvent). StoryArc merges resolve aliases for the
+    // comparison only (the Queen counts as Aria); stored names stay as written.
+    const mergesForDedup = entityMerges ?? (liveCollectionIds?.length ? readEntityMerges(liveCollectionIds) : null);
     const dedupedEvents = [];
     for (const candidate of scored) {
-        const repeated = dedupedEvents.find(accepted => isDuplicateEvent(candidate, accepted, settings));
+        const repeated = dedupedEvents.find(accepted => isDuplicateEvent(candidate, accepted, settings, mergesForDedup));
         if (!repeated) {
             dedupedEvents.push(candidate);
         } else if (log.enabled('verbose')) {
