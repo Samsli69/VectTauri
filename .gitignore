@@ -9,7 +9,9 @@ VECTOR_LIST.md
 node_modules/
 .playwright-auth.json
 .claude/
-.github/
+.github/*
+!.github/workflows/
+!.github/workflows/**
 CLAUDE.md
 npm-debug.log*
 yarn-debug.log**
