@@ -467,6 +467,26 @@ async function handleList(body) {
     }
 }
 
+// The embedding model that made a record's vector, as one composite (source, model) key —
+// LoreBase's embeddingModelKey (lorebase-vectors-core.js). A record's own metadata
+// (embeddingSource/embeddingModel, when an insert carried them) wins; the collection registry
+// (entry.model/entry.source, overwritten at every insert above) is the fallback, because most
+// records carry no model of their own. No model anywhere (no metadata model, no registry
+// model) means no key: the record stays scorable, as collections predating the field must
+// (design §6 n°4). A query naming no model likewise filters nothing.
+const MODEL_KEY_SEPARATOR = '\u001f';
+
+function recordModelKey(rec, registry) {
+    const metadata = rec?.metadata && typeof rec.metadata === 'object' ? rec.metadata : {};
+    if (typeof metadata.embeddingModel === 'string' && metadata.embeddingModel) {
+        return `${metadata.embeddingSource || ''}${MODEL_KEY_SEPARATOR}${metadata.embeddingModel}`;
+    }
+    if (typeof registry?.model === 'string' && registry.model) {
+        return `${registry.source || ''}${MODEL_KEY_SEPARATOR}${registry.model}`;
+    }
+    return null;
+}
+
 /**
  * Cosine similarity for dense vectors (client-side scoring for builtin mode).
  */
@@ -527,9 +547,39 @@ async function handleQuery(body, { signal = null } = {}) {
             return fail(400, 'chunks/query: the stored chunks carry no vectors to compare, and no searchText was given to let the host embed the query');
         }
 
+        // Another embedding model's vectors are never scored against this query, even at equal
+        // dimension (Task 6): they are excluded before cosine and counted once per record in
+        // embeddingModelMismatches (the count rides the response; no toast per query).
+        const currentModelKey = body?.model
+            ? `${body?.source || ''}${MODEL_KEY_SEPARATOR}${body.model}`
+            : null;
+        // The registry is only the fallback key source: a store read that fails must not break a
+        // query that previously answered, so it degrades to "no recorded model" (scorable).
+        let registry = null;
+        if (currentModelKey) {
+            try {
+                registry = await getRegistryEntry(collectionId);
+            } catch {
+                registry = null;
+            }
+        }
+        let embeddingModelMismatches = 0;
+        const mismatchCounted = new Set();
+        const isOtherModelRecord = (rec) => {
+            if (!currentModelKey) return false;
+            const storedKey = recordModelKey(rec, registry);
+            if (storedKey !== null && storedKey !== currentModelKey && !mismatchCounted.has(rec)) {
+                mismatchCounted.add(rec);
+                embeddingModelMismatches++;
+                return true;
+            }
+            return storedKey !== null && storedKey !== currentModelKey;
+        };
+
         const resultsByHash = new Map();
         if (denseVector && hasStoredVectors) {
             for (const rec of vectorRecords) {
+                if (isOtherModelRecord(rec)) continue;
                 const score = cosine(denseVector, rec.vector);
                 if (score >= threshold) {
                     const hit = {
@@ -566,6 +616,9 @@ async function handleQuery(body, { signal = null } = {}) {
                     if (rawHash === undefined || rawHash === null) return;
                     const rec = byHash.get(String(rawHash));
                     if (!rec) return;
+                    // The local pass already refused this record's model; a native hit must not
+                    // bring its (host-side) score back in through the other door.
+                    if (isOtherModelRecord(rec)) return;
                     const explicitScore = isObject && typeof raw.score === 'number'
                         ? raw.score
                         : (typeof nativeScores?.[i] === 'number'
@@ -608,6 +661,7 @@ async function handleQuery(body, { signal = null } = {}) {
         return ok({
             success: true,
             count: results.length,
+            embeddingModelMismatches,
             scoresSynthetic: usedSyntheticScores,
             results,
             timings: { embedMs, queryMs },
