@@ -495,10 +495,13 @@ describe('retrieveEvents: the similarity threshold', () => {
         expect(backend.hybridQueryWithRerank.mock.calls.map(call => call[5])).toEqual([{ prefetchLimit }, { prefetchLimit }]);
     });
 
-    it('emits rrfScoreScale 3.0 in rerankParams and keeps re-ranked events without importance/source_window_end', async () => {
-        // T1 (0.1/01-10): the client sends the RRF scale as a constant, and an
-        // event carrying neither importance nor source_window_end survives the
-        // native path exactly as the JS path keeps it (missing => pass).
+    it('emits no rrfScoreScale in rerankParams and keeps re-ranked events without importance/source_window_end', async () => {
+        // T1 decomposition (fix round 1): the client sends NO RRF scale — the
+        // builtin default 1 applies (see builtin-qdrant.js). This test only
+        // pins the JS-side exemption: an event carrying neither importance
+        // nor source_window_end survives the pipeline (missing => pass);
+        // native-side tolerance is proven by the builtin form test + the
+        // real measurement in task-1-report.md.
         const missing = makeEvent(9, { importance: undefined, source_window_end: undefined, should_persist: undefined, rerankApplied: true });
         backend.hybridQueryWithRerank.mockResolvedValue({
             hashes: [9, 1],
@@ -507,7 +510,7 @@ describe('retrieveEvents: the similarity threshold', () => {
         const { events } = await retrieve(qdrantSettings);
         const params = backend.hybridQueryWithRerank.mock.calls.map(call => call[4]);
         expect(params.length).toBeGreaterThan(0);
-        for (const p of params) expect(p.rrfScoreScale).toBe(3.0);
+        for (const p of params) expect(Object.hasOwn(p, 'rrfScoreScale')).toBe(false);
         expect(events.map(event => event.event_id)).toContain('evt_9');
     });
 

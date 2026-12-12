@@ -404,10 +404,16 @@ const defaultSettings = {
     // Native rerank: push importance filter + dedup-depth filter + weighted-sum
     // scoring into Qdrant via a formula query, in the same /query call as the
     // dense+sparse RRF hybrid. A3 (Qdrant) only — Standard backend ignores this.
-    // On by default ("Re-rank in Qdrant" on the Core page). Requires Qdrant 1.13+;
-    // falls back to the JS re-rank pipeline when the route returns an error.
+    // OFF by default ("Re-rank in Qdrant" on the Core page is opt-in): real
+    // measurement showed the native ranking is not equivalent to the JS one
+    // at the displayed weights (median Spearman 0.719; same-pool 0.900 at
+    // scale 3 vs 0.909 at scale 1 — task-1-report.md). Re-enabling by default
+    // (or sending an RRF scale > 1) requires a pre-registered protocol on a
+    // real chat: common fixed pool, median Spearman > 0.95, min > 0.90,
+    // $score regime pinned by a saved probe. Requires Qdrant 1.13+; falls
+    // back to the JS re-rank pipeline when the route returns an error.
     // See InternalProject/Vectfox/plans/executed/qdrant-native-eventbase-rerank-formula.md.
-    eventbase_native_rerank: true,
+    eventbase_native_rerank: false,
     // Compare per event: with Compare re-rank on (its switch saves the `rerank` log domain), also print the
     // per-event score breakdowns of the events present in both top-K lists.
     eventbase_compare_rerank_verbose: false,

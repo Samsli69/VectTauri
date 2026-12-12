@@ -695,10 +695,10 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
         minImportance,
         visibleThreshold: visibleThresholdForFilter,
         applyContextDedupFilter: !skipContextDedup,
-        // T1 (0.1): constant, no UI setting in Phase 0. The native formula's
-        // $score is an RRF fusion score (single-leg rank 1 = 1/3 at k=2), so
-        // scale 3.0 makes it read like the JS path's cosine term.
-        rrfScoreScale: 3.0,
+        // No rrfScoreScale is sent (T1 decomposition): backends apply their
+        // own default (builtin: 1). Scaling the RRF $score by 3.0 was
+        // measured NOT to make the native ranking equivalent to this JS
+        // path at the displayed weights — see builtin-qdrant.js.
     };
 
     if (log.enabled('verbose')) {

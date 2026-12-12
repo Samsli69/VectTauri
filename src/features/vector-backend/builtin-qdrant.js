@@ -1080,11 +1080,19 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     const minImportance = params.minImportance ?? 1;
     const visibleThreshold = params.visibleThreshold ?? -1;
     const applyContextDedupFilter = params.applyContextDedupFilter ?? true;
-    // T1 (0.1): $score is an RRF fusion score (k=2: a single leg's rank 1 is
-    // 1/3), not a cosine. Scale 3.0 makes a single-leg rank 1 read as 1.0, so
-    // the cosine weight means what the JS path means. Sent by the client in
-    // rerankParams (eventbase-retrieval.js); 3.0 is also the builtin default.
-    const rrfScoreScale = params.rrfScoreScale ?? 3;
+    // $score here is an RRF fusion score, not a cosine, so this formula does
+    // NOT rank like the JS path at the displayed weights (native rerank is
+    // therefore opt-in, default off — src/index.js). Real measurement
+    // (task-1-report.md, disposable collection on dedicated Qdrant):
+    // median Spearman vs JS 0.719 at scale 3 (0.654 at scale 1), and at an
+    // identical pool scale 3 was no closer than scale 1 (0.900 vs 0.909);
+    // at k=2 a double rank-1 also scales to 2.0, outside the cosine range,
+    // and Qdrant may normalize $score — no scale fixes that. Do not raise
+    // this default or re-emit a scale from the client until a pre-registered
+    // protocol on a real chat proves otherwise: common fixed candidate
+    // pool, median Spearman > 0.95 and min > 0.90, $score regime pinned by
+    // a saved probe. The scale is still read when a caller sends one.
+    const rrfScoreScale = params.rrfScoreScale ?? 1;
     const hybridOptions = { ...(body.hybridOptions || {}), ...(body.options || {}) };
     const topK = Number(body.topK) || 16;
     const prefetchLimit = hybridOptions.prefetchLimit || topK * 4;
@@ -1125,11 +1133,14 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
                     { mult: [weights.recency, { exp_decay: { x: 'source_window_end', target: chatLength, scale: halfLife, midpoint: 0.5 } }] },
                 ],
             },
-            // JS missing-field defaults (eventbase-retrieval.js: importance
-            // `?? 5` in _jsFinalScore, windowEnd `?? -1` at :504). Without
-            // these Qdrant rejects the whole formula on any candidate that
-            // lacks the field.
-            defaults: { importance: 5, source_window_end: -1 },
+            // JS scoring missing-field defaults (eventbase-retrieval.js:
+            // importance `?? 5` in _jsFinalScore, windowEnd `?? 0` in
+            // _recencyBonus — the exp_decay is this default's only consumer;
+            // the dedup-depth filter's `?? -1` at :504 is a different site,
+            // mirrored by the is_empty clause above, not by this value).
+            // Without these Qdrant rejects the whole formula on any
+            // candidate that lacks the field.
+            defaults: { importance: 5, source_window_end: 0 },
         },
         filter: {
             ...(outerMust.length ? { must: outerMust } : {}),
