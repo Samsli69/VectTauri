@@ -134,6 +134,15 @@ describe('loading', () => {
         const body = JSON.parse(fetch.mock.calls[0][1].body);
         expect(body).toMatchObject({ backend: 'qdrant', collectionId: 'vf_lorebook_harbor' });
     });
+
+    it('bounds the chunk list and the collection record reads with an abort signal each', async () => {
+        await openHarbor({ vector_backend: 'qdrant' });
+        await vi.waitFor(() => expect(fetch.mock.calls.length).toBeGreaterThanOrEqual(2));
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
+            '/api/plugins/similharity/chunks/list', '/api/plugins/similharity/chunks/collection-metadata',
+        ]));
+        for (const [, init] of fetch.mock.calls) expect(init.signal).toBeInstanceOf(AbortSignal);
+    });
 });
 
 describe('the search', () => {

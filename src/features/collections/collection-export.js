@@ -61,6 +61,10 @@ export const EXPORT_FILE_EXTENSION = '.vectfox.json';
  * exactly this size is reported truncated too — the false positive is accepted rather than silent loss). */
 const EXPORT_CHUNK_LIMIT = 50000;
 
+/** How long a Similharity answer may take before a chunks read is given up, aligned on the built-in Qdrant path's
+ * 60 s request timeout (builtin-qdrant.js). This read is handed no caller's signal. */
+const PLUGIN_FETCH_TIMEOUT_MS = 60_000;
+
 /**
  * What an export file holds: 'collection' for a collection export, of one collection or several (`type: 'multi'`),
  * or the `type` a row's own file names, as a StoryArc links file and LoreBase's keys and vectors files do. The
@@ -93,6 +97,7 @@ async function fetchChunksWithVectors(collectionId, settings) {
     const response = await fetch('/api/plugins/similharity/chunks/list', {
         method: 'POST',
         headers: getRequestHeaders(),
+        signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
         body: JSON.stringify({
             backend: backendName === 'standard' ? 'vectra' : backendName,
             collectionId: target.collectionId,

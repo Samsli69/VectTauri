@@ -38,6 +38,10 @@ import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 // getCollectionFilterReason's reason for LoreBase's vectors, which registerCollection skips too.
 const LOREBASE_VECTORS_REASON = 'lorebase-vectors';
 
+/** How long a Similharity answer may take before a collection read or purge is given up, aligned on the built-in
+ * Qdrant path's 60 s request timeout (builtin-qdrant.js). None of these reads is handed a caller's signal. */
+const PLUGIN_FETCH_TIMEOUT_MS = 60_000;
+
 /**
  * Detect collection IDs that VECTFOX should NOT register or query.
  * Four categories:
@@ -528,7 +532,8 @@ async function discoverViaPlugin(settings) {
         // Plugin now scans ALL sources, not just the current one
         const response = await fetch(`/api/plugins/similharity/collections`, {
             method: 'GET',
-            headers: getRequestHeaders()
+            headers: getRequestHeaders(),
+            signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
         });
 
         if (!response.ok) {
@@ -739,6 +744,7 @@ export async function deleteVectorsFolder() {
     const response = await fetch('/api/plugins/similharity/purge-all', {
         method: 'POST',
         headers: getRequestHeaders(),
+        signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
     });
     if (!response.ok) {
         const body = await readErrorBody(response);
@@ -767,6 +773,7 @@ export async function cleanupCorruptedCollections() {
         const response = await fetch('/api/plugins/similharity/collections', {
             method: 'GET',
             headers: getRequestHeaders(),
+            signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
         });
 
         if (!response.ok) {
@@ -818,6 +825,7 @@ export async function cleanupCorruptedCollections() {
                 const purgeResp = await fetch('/api/plugins/similharity/chunks/purge', {
                     method: 'POST',
                     headers: getRequestHeaders(),
+                    signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
                     body: JSON.stringify({
                         backend: target.backend,
                         collectionId: target.collectionId,

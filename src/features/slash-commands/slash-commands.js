@@ -8,6 +8,7 @@
  * Vectorize Content reads one.
  */
 import { commandReturnOf, registerVectFoxCommand } from '../../sillytavern/slash-commands.js';
+import { confirmPopup } from '../../sillytavern/popup.js';
 import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { log } from '../../sillytavern/log.js';
@@ -75,7 +76,8 @@ export function registerSlashCommands() {
     registerVectFoxCommand({
         name: 'vf-enable',
         helpString: 'Turns VectFox on or off, as the master switch on its Action page does: off takes every VectFox '
-            + 'block out of the prompt at once and stops auto-sync, on does again the work skipped while off. With no '
+            + 'block out of the prompt at once and stops auto-sync, on does again the work skipped while off. When it '
+            + 'would turn VectFox the other way it asks first, and a refusal changes nothing. With no '
             + 'argument it only says whether VectFox is on. Shown in a toast; return=object gives a script true or '
             + 'false, which /vf-enable takes back as on and off.',
         returns: 'whether VectFox is on: true or false with return=object',
@@ -84,7 +86,18 @@ export function registerSlashCommands() {
         callback: async (named, unnamed) => {
             const request = enableRequestOf(unnamed);
             if (request === null) throw new Error(`/vf-enable takes on, off or toggle, not "${unnamed.trim()}".`);
-            const isEnabled = await setVectFoxEnabled(isEnabledAfter(request, isVectFoxEnabled(extension_settings.vecttauri)));
+            const isEnabledNow = isVectFoxEnabled(extension_settings.vecttauri);
+            const nextIsEnabled = isEnabledAfter(request, isEnabledNow);
+            // Asked only when the state would change: with no argument this is a status request, and turning VectFox
+            // to the state it is already in changes nothing. A refusal leaves the master switch as it stands.
+            if (nextIsEnabled !== isEnabledNow) {
+                const isConfirmed = await confirmPopup(nextIsEnabled
+                    ? [{ text: 'Turn VectFox on?' }, { text: 'Turning VectFox on does again the work skipped while it was off, auto-sync included.' }]
+                    : [{ text: 'Turn VectFox off?' }, { text: 'Off takes every VectFox block out of the prompt at once and stops auto-sync.' }],
+                nextIsEnabled ? { okButton: 'Turn on', isCostly: true } : { okButton: 'Turn off', isDestructive: true });
+                if (!isConfirmed) return nothingDone(`Cancelled, so VectFox stays ${isEnabledNow ? 'on' : 'off'}.`);
+            }
+            const isEnabled = await setVectFoxEnabled(nextIsEnabled);
             return commandReturnOf(String(named.return), isEnabled, enabledText);
         },
     });
@@ -92,7 +105,8 @@ export function registerSlashCommands() {
         name: 'vf-search',
         helpString: 'The text VectFox would inject from EventBase for the text given, searched as a reply searches: the '
             + 'collection in use, the re-rank, StoryArc and Agent Mode as set, with the model calls they make on a reply: '
-            + 'StoryArc\'s router, or with StoryArc off, Agent Mode\'s planner. With no text it searches with what a reply '
+            + 'StoryArc\'s router, or with StoryArc off, Agent Mode\'s planner. It asks first, and a refusal makes no '
+            + 'model call. With no text it searches with what a reply '
             + 'would. Nothing found gives an empty text, and a search that fails stops the script. The text goes to the '
             + 'pipe, for /setvar or /setinput; return=object gives the events instead, as JSON.',
         returns: 'the text VectFox would inject, or the events as JSON with return=object',
@@ -100,6 +114,12 @@ export function registerSlashCommands() {
         returnArgument: { defaultValue: 'pipe', isObjectAllowed: true },
         callback: async (named, unnamed) => {
             if (!getCurrentChatId()) return nothingDone('No chat is open, so /vf-search has nothing to search.');
+            // Asked before any model call, as /vf-sync asks before it reads: a refusal searches nothing.
+            const isConfirmed = await confirmPopup([
+                { text: 'Search EventBase as a reply would?' },
+                { text: 'This makes the model calls a reply makes: StoryArc\'s router, or with StoryArc off, Agent Mode\'s planner, and the embedding and re-rank calls they lead to.' },
+            ], { okButton: 'Search', isCostly: true });
+            if (!isConfirmed) return nothingDone('Search cancelled, so /vf-search gives nothing.');
             const found = await searchEventBaseAsReply(extension_settings.vecttauri, { text: unnamed });
             if (found.failureMessage) throw new Error(`/vf-search: a search failed, so it gives nothing: ${found.failureMessage}`);
             if (found.searchedCollectionCount === 0) return nothingDone('This chat has no EventBase collection to search, so /vf-search gives nothing.');
