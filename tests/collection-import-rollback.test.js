@@ -1,0 +1,208 @@
+/**
+ * An import in overwrite mode is restorable (collection-export.js, Task 5): before purging, the import captures a
+ * snapshot of the collection it replaces through the export read path, and on insert failure or user stop it purges
+ * the partial import and reinserts that snapshot, so the original content is what remains visible. An absent
+ * collection snapshots empty and the import proceeds; a real capture error aborts before anything is purged; a
+ * snapshot at the export limit (50 000) refuses the purge outright. An export that reaches the limit says so:
+ * `truncated: true` on the export data and a warning.
+ *
+ * Runs the real importCollection/exportCollection with only the backend registry and the plugin's chunks/list
+ * endpoint faked; the fake backend stores what an import writes so the visible content can be asserted.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const COLLECTION_ID = 'vf_eventbase_qdrant_heron_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+
+vi.mock('../../../../extensions.js', () => ({
+    extension_settings: { vecttauri: {} },
+    getContext: vi.fn(() => ({ name1: 'Heron', name2: 'Tamsin', chat: [] })),
+}));
+vi.mock('../../../../../script.js', () => ({
+    characters: [],
+    saveSettingsDebounced: vi.fn(),
+    getRequestHeaders: vi.fn(() => ({})),
+    getCurrentChatId: vi.fn(() => 'chat.jsonl'),
+}));
+vi.mock('../../../../utils.js', () => ({
+    getStringHash: vi.fn(text => [...text].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000000007, 7)),
+}));
+vi.mock('../../../../openai.js', () => ({}));
+vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
+vi.mock('../../../../textgen-settings.js', () => ({}));
+vi.mock('../src/sillytavern/log.js', () => ({
+    log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), enabled: () => false },
+}));
+vi.mock('../src/shared/progress-tracker.js', () => ({
+    progressTracker: {
+        show: vi.fn(),
+        updateCurrentItem: vi.fn(),
+        updateChunks: vi.fn(),
+        updateProgress: vi.fn(),
+        updateEmbeddingProgress: vi.fn(),
+        setCancelHandler: vi.fn(),
+        clearCancelHandler: vi.fn(),
+        complete: vi.fn(),
+        addError: vi.fn(),
+    },
+}));
+vi.mock('../src/features/vector-backend/index.js', async () => ({
+    insertVectorItems: vi.fn(),
+    purgeVectorIndex: vi.fn(),
+    textWithKeywordSuffix: vi.fn(text => text),
+    encodeSparseVector: vi.fn(() => ({ indices: [], values: [] })),
+    getSavedHashes: vi.fn(),
+    getBackend: vi.fn(),
+    setInsertedCollectionRegistrar: vi.fn(),
+    qdrantTarget: (await import('../src/features/vector-backend/qdrant-target.js')).qdrantTarget,
+    copiedPointId: (await import('../src/features/vector-backend/qdrant-target.js')).copiedPointId,
+}));
+
+import { extension_settings } from '../../../../extensions.js';
+import { log } from '../src/sillytavern/log.js';
+import { progressTracker } from '../src/shared/progress-tracker.js';
+import { getBackend, purgeVectorIndex } from '../src/features/vector-backend/index.js';
+import { exportCollection, importCollection } from '../src/features/collections/collection-export.js';
+
+const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter', embedding_openrouter_model: 'test-model' };
+
+const storedItem = (hash, text, index) => ({ hash, text, index, vector: [0.1, 0.2], metadata: { keywords: [] } });
+const originalItems = () => [storedItem(111, 'ORIGINAL one', 0), storedItem(222, 'ORIGINAL two', 1)];
+
+let storedItems = [];
+let insertMode = 'ok'; // 'ok' | 'failSecond' | 'failAfterFirst' | 'stopAfterFirst'
+let insertCalls = 0;
+let listStatus = 200; // the chunks/list answer for the snapshot/export read
+
+const fileWith = count => ({
+    version: '1.0.0',
+    embedding: { source: 'openrouter', model: 'test-model', backend: 'qdrant', dimension: 2, hasVectors: true },
+    collection: { id: COLLECTION_ID, name: 'Tamsin at sea', contentType: 'chat' },
+    settings: {},
+    chunks: Array.from({ length: count }, (_, i) => storedItem(1000 + i, `IMPORTED ${i}`, i)),
+});
+
+function fakeFetch(url) {
+    if (String(url).endsWith('/chunks/list')) {
+        if (listStatus !== 200) {
+            return Promise.resolve({
+                ok: false, status: listStatus, statusText: listStatus === 404 ? 'Not Found' : 'Server Error',
+                json: async () => ({}), text: async () => '',
+            });
+        }
+        return Promise.resolve({ ok: true, status: 200, statusText: 'OK', json: async () => ({ success: true, items: storedItems }) });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+}
+
+describe('an import in overwrite mode keeps the original collection restorable', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        storedItems = originalItems();
+        insertMode = 'ok';
+        insertCalls = 0;
+        listStatus = 200;
+        vi.stubGlobal('fetch', fakeFetch);
+        purgeVectorIndex.mockImplementation(async () => {
+            storedItems = [];
+            return true;
+        });
+        getBackend.mockResolvedValue({
+            insertVectorItems: vi.fn(async (_collectionId, items) => {
+                insertCalls += 1;
+                if (insertMode === 'failSecond' && insertCalls === 2) throw new Error('backend boom on batch 2');
+                if (insertMode === 'failAfterFirst' && insertCalls >= 2) throw new Error('backend boom');
+                storedItems = [...storedItems, ...items.map(item => storedItem(item.hash, item.text, item.index))];
+                if (insertMode === 'stopAfterFirst' && insertCalls === 1) {
+                    // The user stops the import between the first and second batch.
+                    progressTracker.setCancelHandler.mock.calls.at(-1)?.[0]?.();
+                }
+            }),
+        });
+    });
+
+    it('restores the original content when the backend fails on the second batch', async () => {
+        insertMode = 'failSecond';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom on batch 2');
+
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+    });
+
+    it('restores the original content when the user stops the import mid-insert', async () => {
+        insertMode = 'stopAfterFirst';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/stopped by user/i);
+
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+    });
+
+    it('proceeds when the collection an overwrite replaces is absent (empty snapshot)', async () => {
+        storedItems = [];
+        listStatus = 404;
+
+        const result = await importCollection(fileWith(3), SETTINGS, { overwrite: true });
+
+        expect(result.success).toBe(true);
+        expect(purgeVectorIndex).toHaveBeenCalled();
+        expect(storedItems.map(item => item.text)).toEqual(['IMPORTED 0', 'IMPORTED 1', 'IMPORTED 2']);
+    });
+
+    it('aborts before purging when capturing the snapshot fails for real', async () => {
+        listStatus = 500;
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/snapshot/i);
+
+        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+    });
+
+    it('refuses to purge when the snapshot reaches the export limit and may be truncated', async () => {
+        storedItems = Array.from({ length: 50000 }, (_, i) => storedItem(i + 1, `ORIGINAL ${i}`, i));
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/truncat/i);
+
+        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(storedItems).toHaveLength(50000);
+    });
+
+    it('warns when the rollback itself cannot restore the snapshot, and still reports the import failure', async () => {
+        insertMode = 'failAfterFirst';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom');
+
+        expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/rollback/i), expect.anything());
+    });
+});
+
+describe('an export that reaches the chunk limit says it may be truncated', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        listStatus = 200;
+        vi.stubGlobal('fetch', fakeFetch);
+    });
+
+    it('marks an export at exactly 50 000 chunks truncated and warns', async () => {
+        storedItems = Array.from({ length: 50000 }, (_, i) => storedItem(i + 1, `chunk ${i}`, i));
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.truncated).toBe(true);
+        expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/truncat/i));
+    });
+
+    it('marks a small export not truncated', async () => {
+        storedItems = originalItems();
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.truncated).toBe(false);
+        expect(log.warn).not.toHaveBeenCalledWith(expect.stringMatching(/truncat/i));
+    });
+});

@@ -57,6 +57,10 @@ import { exportFileHeader } from '../../shared/export-file-header.js';
 /** File extension for VectFox exports */
 export const EXPORT_FILE_EXTENSION = '.vectfox.json';
 
+/** Chunks one export read asks for at most. An export that returns this many may be truncated (a collection of
+ * exactly this size is reported truncated too — the false positive is accepted rather than silent loss). */
+const EXPORT_CHUNK_LIMIT = 50000;
+
 /**
  * What an export file holds: 'collection' for a collection export, of one collection or several (`type: 'multi'`),
  * or the `type` a row's own file names, as a StoryArc links file and LoreBase's keys and vectors files do. The
@@ -95,7 +99,7 @@ async function fetchChunksWithVectors(collectionId, settings) {
             filters: target.filters,
             source: settings.embedding_provider || 'transformers',
             model: getModelFromSettings(settings),
-            limit: 50000, // High limit to get all chunks
+            limit: EXPORT_CHUNK_LIMIT, // High limit to get all chunks; EXPORT_CHUNK_LIMIT is where exports say so
             includeVectors: true, // Include the actual embedding vectors
             // Qdrant scroll batch — pure read, no indexing overhead, so push past the
             // default 100 to amortize round-trip latency. 500 keeps each scroll well
@@ -105,7 +109,9 @@ async function fetchChunksWithVectors(collectionId, settings) {
     });
 
     if (!response.ok) {
-        throw new Error(`Failed to fetch chunks: ${response.status} ${response.statusText}`);
+        // The status rides on the error so a snapshot caller can tell an absent collection (404, nothing to
+        // restore) from a real read failure without parsing the message.
+        throw Object.assign(new Error(`Failed to fetch chunks: ${response.status} ${response.statusText}`), { status: response.status });
     }
 
     const data = await response.json();
@@ -150,6 +156,28 @@ export async function fetchPortableChunks(collectionId, settings) {
             },
         };
     });
+}
+
+/**
+ * The snapshot an overwrite import takes of the collection it is about to purge, through the same read an export
+ * makes, so a failed or stopped insert can put the original content back instead of leaving the partial import
+ * visible. An absent collection (404, or the empty answer the built-in transports give for one) snapshots empty —
+ * there is nothing to restore — while a real capture error propagates, and the import aborts before it purges.
+ *
+ * @param {string} collectionId - Collection to snapshot
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<Array>} The collection's points in the portable chunk shape
+ */
+async function captureRollbackSnapshot(collectionId, settings) {
+    try {
+        const chunks = await fetchPortableChunks(collectionId, settings);
+        // The backend's sentinel/metadata point rides along the read with no text or hash; it is not content,
+        // the insert path rewrites it, and reinserting it as a chunk would fail on its missing hash.
+        return chunks.filter(chunk => chunk.text && chunk.text.trim());
+    } catch (error) {
+        if (error?.status === 404) return [];
+        throw error;
+    }
 }
 
 // How an export works out the windows read it writes for EventBase's pointer: index.js hands it EventBase's
@@ -212,6 +240,12 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
         // Step 2: Get all chunks WITH vectors
         progressTracker.updateProgress(2, 'Loading chunks and vectors...');
         const chunks = await fetchPortableChunks(collectionId, exportSettings);
+        // At the limit the read may have stopped short of the whole collection: say so on the file and to the
+        // user, rather than presenting a partial export as complete.
+        const truncated = chunks.length >= EXPORT_CHUNK_LIMIT;
+        if (truncated) {
+            log.warn(`VectFox Export: ${collectionId} reached the ${EXPORT_CHUNK_LIMIT}-chunk export limit, so this export may be truncated and missing chunks beyond the limit.`);
+        }
 
         progressTracker.updateChunks(chunks.length);
 
@@ -265,16 +299,20 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
             // Chunks (text + metadata + vectors)
             chunks: chunks,
 
+            // Whether the read reached the export limit, so the file may hold only part of the collection
+            truncated,
+
             // Stats
             stats: {
                 chunkCount: chunks.length,
+                truncated,
                 chunksWithVectors,
                 hasText: chunks.filter(c => c.text).length,
                 hasKeywords: chunks.filter(c => c.metadata?.keywords?.length > 0).length,
             },
         };
 
-        progressTracker.complete(true, `Exported ${chunks.length} chunks`);
+        progressTracker.complete(true, `Exported ${chunks.length} chunks${truncated ? ' (truncated at the export limit)' : ''}`);
         return exportData;
 
     } catch (error) {
@@ -608,9 +646,34 @@ export async function importCollection(exportData, settings, options = {}) {
 
     const errors = [];
 
+    // An overwrite import snapshots what it replaces before it purges, and puts that snapshot back on failure or
+    // stop. Null until the snapshot is captured; rollbackSnapshot stays null when nothing was purged, so a
+    // failure before the purge restores nothing (there is nothing to restore).
+    let rollbackSnapshot = null;
+    let purgeAttempted = false;
+    const restoreRollbackSnapshot = async () => {
+        const purged = await purgeVectorIndex(collectionId, settings);
+        if (purged === false) throw new Error(`purging the partial import of ${collectionId} failed`);
+        if (rollbackSnapshot.length > 0) {
+            // No abort signal: the restore runs even when the user stopped the import itself.
+            await insertChunksWithVectors(collectionId, rollbackSnapshot, settings);
+        }
+    };
+
     try {
         // Step 1: Handle existing collection
         progressTracker.updateProgress(1, 'Preparing collection...');
+
+        if (options.overwrite) {
+            try {
+                rollbackSnapshot = await captureRollbackSnapshot(collectionId, settings);
+            } catch (error) {
+                throw new Error(`Import aborted before purging ${collectionId}: the rollback snapshot of the existing collection could not be captured (${error.message}), so it was left untouched.`);
+            }
+            if (rollbackSnapshot.length >= EXPORT_CHUNK_LIMIT) {
+                throw new Error(`Import refused: ${collectionId} holds at least ${EXPORT_CHUNK_LIMIT} chunks, so the rollback snapshot taken before purging would be truncated and the original content could not be restored on failure. Nothing was purged.`);
+            }
+        }
 
         // The record a replaced collection left keeps its fields through setCollectionMeta's merge, but its
         // EventBase pointer describes events this import replaces: it goes now, and only a whole import writes the
@@ -619,6 +682,7 @@ export async function importCollection(exportData, settings, options = {}) {
 
         if (options.overwrite) {
             try {
+                purgeAttempted = true;
                 await purgeVectorIndex(collectionId, settings);
                 log.verbose(`VectFox Import: Purged existing collection ${collectionId}`);
             } catch (e) {
@@ -745,7 +809,30 @@ export async function importCollection(exportData, settings, options = {}) {
 
     } catch (error) {
         const isStopped = error?.name === 'AbortError' || String(error?.message || '').toLowerCase().includes('stopped by user');
-        if (isStopped) {
+        if (rollbackSnapshot !== null && purgeAttempted) {
+            // The overwrite purged the original collection and the import then failed or was stopped: purge the
+            // partial import and put the snapshot back, so the original content is what remains. The restore is
+            // retried a few times because the failure that stopped the import (a server going away) can still be
+            // in flight when the rollback starts; each attempt purges first, so a partial restore is redone from
+            // the snapshot. A rollback that itself fails is warned about, and the import's own error still goes
+            // to the user below.
+            let restored = false;
+            let rollbackError = null;
+            for (let attempt = 0; attempt < 3 && !restored; attempt++) {
+                try {
+                    await restoreRollbackSnapshot();
+                    restored = true;
+                } catch (error2) {
+                    rollbackError = error2;
+                    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 2000));
+                }
+            }
+            if (restored) {
+                log.lifecycle(`VectFox Import: restored the original content of ${collectionId} after the failed import`);
+            } else {
+                log.warn(`VectFox Import: rollback of ${collectionId} failed, so it may hold part of the import instead of its original content:`, rollbackError);
+            }
+        } else if (isStopped) {
             // Best-effort cleanup: the collection was purged in step 1 but a partial
             // batch may have been written. Purge again so the user doesn't end up with
             // a half-imported collection.
@@ -754,6 +841,8 @@ export async function importCollection(exportData, settings, options = {}) {
             } catch (cleanupErr) {
                 log.warn(`VectFox Import: purging "${collectionId}" after the stop failed, so it may hold part of the import:`, cleanupErr);
             }
+        }
+        if (isStopped) {
             progressTracker.complete(false, 'Import stopped');
         } else {
             progressTracker.addError(error.message);

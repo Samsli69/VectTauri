@@ -121,6 +121,8 @@ describe('importing a collection resets its pointer', () => {
         setDeletedOrImportedCollectionCleanup(clearCachesForDeletedOrImportedCollection);
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
+        // The rollback snapshot an overwrite import takes before purging reads the collection empty here.
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, items: [] }) })));
         seedOldPointer(IMPORTED_KEY);
     });
 
@@ -155,7 +157,8 @@ describe('importing a collection resets its pointer', () => {
 
         await expect(importCollection(exportFile(), SETTINGS, { overwrite: true })).rejects.toThrow('insert refused');
 
-        expect(purgeVectorIndex).toHaveBeenCalledTimes(1);
+        // Once for the overwrite, once to purge the partial import for the rollback.
+        expect(purgeVectorIndex).toHaveBeenCalledTimes(2);
         expect(pointerState(IMPORTED_KEY)).toEqual(NO_POINTER);
     });
 
@@ -284,6 +287,7 @@ describe('importing a collection keeps its name', () => {
         extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, items: [] }) })));
     });
 
     // An export of a collection with no typed name carries its ID as the name; the import once kept that ID as a
@@ -310,6 +314,7 @@ describe("an import's point IDs", () => {
         extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, items: [] }) })));
     });
 
     it('gives each point embedded again an ID of the collection it goes into, in the shared collection only', async () => {
