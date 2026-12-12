@@ -82,7 +82,6 @@ const KEY_NEW_GONE = 'standard:transformers:vf_chat_testpersona_newgone_17000000
 const KEY_NEW_500 = 'standard:transformers:vf_chat_testpersona_newoutage_1700000000004';
 const KEY_NEW_EMPTY = 'standard:transformers:vf_chat_testpersona_newempty_1700000000005';
 const KEY_VECTRA_LIVE = 'vectra:vf_chat_testpersona_vectralive_1700000000006';
-const BARE_VECTRA_LIVE = 'vf_chat_testpersona_vectralive_1700000000006';
 
 function seedMadeForNewChat(key) {
     seedRegistry(key);
