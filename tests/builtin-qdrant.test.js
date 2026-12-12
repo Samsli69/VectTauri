@@ -322,8 +322,44 @@ describe('builtin Qdrant REST transport', () => {
         expect(reranked.ok).toBe(true);
         const rerankCall = calls.filter(call => call.path === '/collections/c/points/query').at(-1);
         expect(rerankCall.body.query.formula.sum).toHaveLength(4);
-        expect(rerankCall.body.filter.must).toContainEqual({ key: 'importance', range: { gte: 3 } });
+        // T1 (0.1): the cosine-weight term reads the RRF $score scaled by 3.0 —
+        // the builtin default when rerankParams carries no rrfScoreScale.
+        expect(rerankCall.body.query.formula.sum[0]).toEqual({ mult: [0.4, { mult: [3, '$score'] }] });
+        // Missing-field tolerance (01-10): a point without importance /
+        // source_window_end is NOT excluded by a hard range filter (same
+        // outcome as the JS path, eventbase-retrieval.js:818); present-field
+        // points still face the min-importance / dedup-depth bounds.
+        expect(rerankCall.body.filter.must).toContainEqual({
+            should: [
+                { key: 'importance', range: { gte: 3 } },
+                { is_empty: { key: 'importance' } },
+            ],
+        });
+        expect(rerankCall.body.filter.must).toContainEqual({
+            should: [
+                { key: 'source_window_end', range: { lt: 90 } },
+                { is_empty: { key: 'source_window_end' } },
+            ],
+        });
+        expect(rerankCall.body.filter.must).not.toContainEqual({ key: 'importance', range: { gte: 3 } });
+        // Formula defaults mirror the JS missing-field defaults: importance
+        // ?? 5 (eventbase-retrieval.js _jsFinalScore), windowEnd ?? -1 (:504).
+        expect(rerankCall.body.query.defaults).toEqual({ importance: 5, source_window_end: -1 });
         expect((await reranked.json()).results[0]).toMatchObject({ formulaScore: 0.25, rerankApplied: true });
+
+        // An explicit rrfScoreScale from the client is honoured verbatim.
+        const scaled = await post(`${H}/chunks/hybrid-query-rerank`, {
+            backend: 'qdrant', collectionId: 'c', queryVector: [1, 0],
+            sparseQueryVector: { indices: [42], values: [1] }, topK: 2,
+            rerankParams: {
+                weights: { cosine: 0.4, importance: 0.2, persist: 0.2, recency: 0.2 },
+                chatLength: 100, halfLife: 40, minImportance: 3, visibleThreshold: 90,
+                rrfScoreScale: 3.0,
+            },
+        });
+        expect(scaled.ok).toBe(true);
+        const scaledCall = calls.filter(call => call.path === '/collections/c/points/query').at(-1);
+        expect(scaledCall.body.query.formula.sum[0]).toEqual({ mult: [0.4, { mult: [3, '$score'] }] });
     });
 
     it('re-embeds supplied text and preserves named sparse vectors when editing a chunk', async () => {

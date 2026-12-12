@@ -695,6 +695,10 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
         minImportance,
         visibleThreshold: visibleThresholdForFilter,
         applyContextDedupFilter: !skipContextDedup,
+        // T1 (0.1): constant, no UI setting in Phase 0. The native formula's
+        // $score is an RRF fusion score (single-leg rank 1 = 1/3 at k=2), so
+        // scale 3.0 makes it read like the JS path's cosine term.
+        rrfScoreScale: 3.0,
     };
 
     if (log.enabled('verbose')) {

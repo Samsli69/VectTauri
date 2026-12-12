@@ -495,6 +495,22 @@ describe('retrieveEvents: the similarity threshold', () => {
         expect(backend.hybridQueryWithRerank.mock.calls.map(call => call[5])).toEqual([{ prefetchLimit }, { prefetchLimit }]);
     });
 
+    it('emits rrfScoreScale 3.0 in rerankParams and keeps re-ranked events without importance/source_window_end', async () => {
+        // T1 (0.1/01-10): the client sends the RRF scale as a constant, and an
+        // event carrying neither importance nor source_window_end survives the
+        // native path exactly as the JS path keeps it (missing => pass).
+        const missing = makeEvent(9, { importance: undefined, source_window_end: undefined, should_persist: undefined, rerankApplied: true });
+        backend.hybridQueryWithRerank.mockResolvedValue({
+            hashes: [9, 1],
+            metadata: [missing, makeEvent(1, { rerankApplied: true })],
+        });
+        const { events } = await retrieve(qdrantSettings);
+        const params = backend.hybridQueryWithRerank.mock.calls.map(call => call[4]);
+        expect(params.length).toBeGreaterThan(0);
+        for (const p of params) expect(p.rrfScoreScale).toBe(3.0);
+        expect(events.map(event => event.event_id)).toContain('evt_9');
+    });
+
     it('runs no plain search at threshold 0, where every re-ranked event stays', async () => {
         const { events } = await retrieve(qdrantSettings);
         expect(backend.queryCollection).not.toHaveBeenCalled();

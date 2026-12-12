@@ -1080,7 +1080,11 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     const minImportance = params.minImportance ?? 1;
     const visibleThreshold = params.visibleThreshold ?? -1;
     const applyContextDedupFilter = params.applyContextDedupFilter ?? true;
-    const rrfScoreScale = params.rrfScoreScale ?? 1;
+    // T1 (0.1): $score is an RRF fusion score (k=2: a single leg's rank 1 is
+    // 1/3), not a cosine. Scale 3.0 makes a single-leg rank 1 read as 1.0, so
+    // the cosine weight means what the JS path means. Sent by the client in
+    // rerankParams (eventbase-retrieval.js); 3.0 is also the builtin default.
+    const rrfScoreScale = params.rrfScoreScale ?? 3;
     const hybridOptions = { ...(body.hybridOptions || {}), ...(body.options || {}) };
     const topK = Number(body.topK) || 16;
     const prefetchLimit = hybridOptions.prefetchLimit || topK * 4;
@@ -1088,11 +1092,22 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     const dense = { query: vector, limit: prefetchLimit, filter: tenantFilter };
     const sparse = { query: body.sparseQueryVector, using: 'text_sparse', limit: prefetchLimit, filter: tenantFilter };
     const outerMust = [...(tenantFilter.must || [])];
+    // Missing-field tolerance (01-10): the JS path keeps a point whose
+    // importance/source_window_end is absent (eventbase-retrieval.js:818
+    // `imp == null` passes; windowEnd `?? -1` at :504 is below any visible
+    // threshold), so the native bounds accept `is_empty` beside the range —
+    // present-field points face the same bounds as before.
     if (typeof minImportance === 'number' && minImportance > 0) {
-        outerMust.push({ key: 'importance', range: { gte: minImportance } });
+        outerMust.push({ should: [
+            { key: 'importance', range: { gte: minImportance } },
+            { is_empty: { key: 'importance' } },
+        ] });
     }
     if (applyContextDedupFilter && typeof visibleThreshold === 'number' && visibleThreshold >= 0) {
-        outerMust.push({ key: 'source_window_end', range: { lt: visibleThreshold } });
+        outerMust.push({ should: [
+            { key: 'source_window_end', range: { lt: visibleThreshold } },
+            { is_empty: { key: 'source_window_end' } },
+        ] });
     }
 
     const queryBody = {
@@ -1110,6 +1125,11 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
                     { mult: [weights.recency, { exp_decay: { x: 'source_window_end', target: chatLength, scale: halfLife, midpoint: 0.5 } }] },
                 ],
             },
+            // JS missing-field defaults (eventbase-retrieval.js: importance
+            // `?? 5` in _jsFinalScore, windowEnd `?? -1` at :504). Without
+            // these Qdrant rejects the whole formula on any candidate that
+            // lacks the field.
+            defaults: { importance: 5, source_window_end: -1 },
         },
         filter: {
             ...(outerMust.length ? { must: outerMust } : {}),
