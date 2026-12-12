@@ -538,7 +538,7 @@ export async function insertEvents(events, settings, abortSignal, collectionId) 
  * @param {object[]} replacedEvents - Stored events just removed, each with its _hash
  * @param {Map<string, string|null>} replacementIds - From replacementIdsOf
  */
-function movePinsOffReplacedEvents(registryKey, replacedEvents, replacementIds) {
+export function movePinsOffReplacedEvents(registryKey, replacedEvents, replacementIds) {
     const pinnedReplaced = replacedEvents.filter(event => isEventPinned(registryKey, event._hash));
     if (!pinnedReplaced.length) return;
     setEventsPinned(registryKey, pinnedReplaced.map(event => event._hash), false);
