@@ -825,14 +825,11 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
 
     log.verbose(`[EventBase] After importance filter (>=${minImportance}): ${importanceFiltered.length} candidates`);
 
-    // 3. Build weights from settings
-    const rawWeights = {
-        cosine: settings.eventbase_rerank_w_cosine ?? DEFAULT_WEIGHTS.cosine,
-        importance: settings.eventbase_rerank_w_importance ?? DEFAULT_WEIGHTS.importance,
-        persist: settings.eventbase_rerank_w_persist ?? DEFAULT_WEIGHTS.persist,
-        recency: settings.eventbase_rerank_w_recency ?? DEFAULT_WEIGHTS.recency,
-    };
-    const weights = _normalizeWeights(rawWeights);
+    // 3. Weights: the coerced set already computed above (rerankWeights) — the
+    // same one the native rerank params and compare mode use. Rebuilding them
+    // here from settings would drop the Standard-without-plugin cosine
+    // coercion, so the JS scoring (and debug.weights below) must read this one.
+    const weights = rerankWeights;
 
     // 4. Re-rank
     // Pre-build anchor keyword lookup from the user's last message so that events

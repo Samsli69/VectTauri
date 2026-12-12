@@ -460,6 +460,41 @@ describe('retrieveEvents', () => {
     });
 });
 
+describe('retrieveEvents: coerced rerank weights (Standard without plugin)', () => {
+    it('applies the coerced weights it reports: cosine 0, share redistributed, anchor not overweighted', async () => {
+        // Standard without the plugin answers score 0 for every hit (standard.js:
+        // `score: m.score || 0` on the native path), so the cosine weight is coerced
+        // to 0 upstream and its share redistributed. The JS scoring must apply the
+        // SAME coerced weights it reports — before the fix it rebuilt the raw
+        // weights from settings, leaving the anchor boost (unscaled) to dominate
+        // the capped signal budget (0.45 instead of 1.0).
+        checkPluginAvailableMock.mockResolvedValue(false);
+        const anchored = makeEvent(1, { event_type: 'anchored', score: 0, importance: 1, should_persist: false, source_window_end: 0, keywords: ['bridge'] });
+        const stronger = makeEvent(2, { event_type: 'stronger', score: 0, importance: 9, should_persist: false, source_window_end: 0, keywords: ['harbor'] });
+        const metadata = [anchored, stronger];
+        queryCollectionMock.mockResolvedValue({ hashes: metadata.map(m => m.event_id), metadata });
+
+        const { events, debug } = await retrieveEvents({
+            searchText: 'what happened after the duel',
+            keywordQuery: 'the bridge duel',
+            chatLength: 100,
+            settings: baseSettings,
+            liveCollectionIds: ['standard:vf_eventbase_x'],
+            additionalCandidates: [],
+            skipLiveQuery: false,
+        });
+
+        expect(debug.weights.cosine).toBe(0);
+        expect(debug.weights.importance).toBeCloseTo(0.20 / 0.45);
+        expect(debug.weights.persist).toBeCloseTo(0.15 / 0.45);
+        expect(debug.weights.recency).toBeCloseTo(0.10 / 0.45);
+        // The anchored event (importance 1) must not outrank the stronger one
+        // (importance 9) on the anchor boost alone: with the redistributed
+        // weights its signal gap (0.4444 × 0.8 ≈ 0.356) exceeds the 0.20 boost.
+        expect(events.map(e => e.event_id)).toEqual(['evt_2', 'evt_1']);
+    });
+});
+
 describe('retrieveEvents: the similarity threshold', () => {
     const qdrantSettings = { ...baseSettings, vector_backend: 'qdrant', eventbase_native_rerank: true };
     const prefetchLimit = baseSettings.eventbase_retrieval_top_k * 2 * 4;
