@@ -117,6 +117,7 @@ import { searchPieces } from "../embedding/index.js";
 import { bindSizeInspector } from "./size-inspector.js";
 import { editCollectionSettings, renameCollection, switchCollectionModel } from "./collection-dialogs.js";
 import { activeLockLine } from "./collection-settings-core.js";
+import { describeTruncatedBulkExport, describeTruncatedExport, describeTruncatedImport } from "./truncated-export-core.js";
 import { formatBytes, utf8ByteLength } from "../../shared/byte-size.js";
 import { counted } from "../../shared/counted.js";
 import {
@@ -477,6 +478,11 @@ async function importCollectionFile(file) {
       { text: "Chunks:", name: `${info.totalChunks}, ${info.totalChunksWithVectors} with vectors` },
       storyArcListsLine(data.settings),
     ].filter(Boolean);
+    // A truncated export may hold only part of its collection: say so here, before the overwrite below.
+    const truncatedImportWarning = describeTruncatedImport(data);
+    if (truncatedImportWarning) {
+      lines.push({ icon: "fa-triangle-exclamation", parts: [{ name: truncatedImportWarning }] });
+    }
     if (info.embedding) {
       // The backend move tells the user whether the data changes backend on the way in.
       const normalBackend = b => (String(b || "standard").toLowerCase() === "vectra" ? "standard" : String(b || "standard").toLowerCase());
@@ -1663,10 +1669,13 @@ async function exportCollectionJson(collection) {
     toastr.info("Exporting collection...", "VectFox");
     const exportData = await readCollectionExport(collection);
     downloadExport(exportData, collection.name || collection.id);
-    toastr.success(
-      `Exported ${exportData.stats.chunkCount} chunks (${exportData.stats.chunksWithVectors} with vectors)`,
-      "VectFox Export",
-    );
+    const truncatedWarning = describeTruncatedExport(exportData);
+    const exportedWords = `Exported ${exportData.stats.chunkCount} chunks (${exportData.stats.chunksWithVectors} with vectors)`;
+    if (truncatedWarning) {
+      toastr.warning(`${exportedWords}. ${truncatedWarning}`, "VectFox Export");
+    } else {
+      toastr.success(exportedWords, "VectFox Export");
+    }
   } catch (error) {
     log.error("VectFox: Export failed", error);
     toastr.error(`Export failed: ${error.message}`, "VectFox");
@@ -1714,12 +1723,16 @@ async function performPngExport(collection, imageFile) {
 
     const jsonSize = utf8ByteLength(JSON.stringify(exportData));
     const pngSize = pngWithData.length;
-    toastr.success(
+    const exportedWords =
       `PNG export complete!\n${exportData.stats.chunkCount} chunks\n` +
-        `Original: ${formatBytes(jsonSize)}\n` +
-        `PNG: ${formatBytes(pngSize)} (${Math.round((pngSize / jsonSize) * 100)}%)`,
-      "VectFox Export",
-    );
+      `Original: ${formatBytes(jsonSize)}\n` +
+      `PNG: ${formatBytes(pngSize)} (${Math.round((pngSize / jsonSize) * 100)}%)`;
+    const truncatedWarning = describeTruncatedExport(exportData);
+    if (truncatedWarning) {
+      toastr.warning(`${exportedWords}\n${truncatedWarning}`, "VectFox Export");
+    } else {
+      toastr.success(exportedWords, "VectFox Export");
+    }
   } catch (error) {
     log.error("VectFox: PNG export failed", error);
     toastr.error(`PNG export failed: ${error.message}`, "VectFox");
@@ -1754,15 +1767,23 @@ async function exportTicked() {
 
   toastr.info(`Exporting ${collections.length} collection(s)...`, "VectFox");
   let successCount = 0;
+  const downloadedExports = [];
   for (const collection of collections) {
     try {
-      downloadExport(await readCollectionExport(collection), collection.name || collection.id);
+      const exportData = await readCollectionExport(collection);
+      downloadExport(exportData, collection.name || collection.id);
+      downloadedExports.push({ name: collection.name || collection.id, exportData });
       successCount++;
     } catch (error) {
       log.error(`VectFox: Failed to export ${collection.id}`, error);
     }
   }
-  if (successCount === collections.length) {
+  const truncatedWarning = describeTruncatedBulkExport(downloadedExports);
+  if (truncatedWarning && successCount === collections.length) {
+    toastr.warning(`Exported ${successCount} collection(s). ${truncatedWarning}`, "VectFox");
+  } else if (truncatedWarning) {
+    toastr.warning(`Exported ${successCount} of ${collections.length} collections. ${truncatedWarning} The console has the reason.`, "VectFox");
+  } else if (successCount === collections.length) {
     toastr.success(`Exported ${successCount} collection(s)`, "VectFox");
   } else {
     toastr.warning(`Exported ${successCount} of ${collections.length} collections. The console has the reason.`, "VectFox");
