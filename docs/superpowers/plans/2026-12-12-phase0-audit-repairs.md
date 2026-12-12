@@ -55,8 +55,8 @@ Les cinq entrées les plus susceptibles de mordre, chacune épinglée par un tes
 | `src/shared/html-escape.js` | T10 | `escapeHtmlAttribute` : `String(value ?? '')` |
 | `src/features/diagnostics/production-tests.js` | T10 | Sweep limité aux collections créées pendant le run |
 | `src/features/slash-commands/slash-commands.js` | T11 | Confirmations `/vf-search`, `/vf-enable` |
-| `src/features/collections/collection-loader.js`, `chunk-visualizer.js` | T11 | Timeouts fetch (`AbortSignal.timeout`) |
-| `src/features/vector-backend/standard.js`, `src/sillytavern/collection-loader.js` | T14 | Discovery : 5xx = unreachable, jamais élagué |
+| `src/features/collections/collection-loader.js`, `src/features/database-browser/chunk-visualizer.js` | T11 | Timeouts fetch (`AbortSignal.timeout`) |
+| `src/features/vector-backend/standard.js`, `src/features/collections/collection-loader.js` | T14 | Discovery : 5xx = unreachable, jamais élagué |
 | `src/features/llm-provider/llm-config-validation.js` | T12 | Coercion défensive non-string |
 | `tools/sillytavern-folder.mjs`, `tools/check-host-imports.mjs`, `tools/check-profile-request-signal.mjs`, `vitest.config.js`, `.github/workflows/phase0-ci.yml` (nouveau) | T13 | Candidat Linux, mode strict CI, seuils couverture, workflow CI |
 | `tests/*` (nouveaux ou étendus, un par tâche) | T1–T13 | Preuve TDD de chaque tâche |
@@ -71,7 +71,7 @@ Les cinq entrées les plus susceptibles de mordre, chacune épinglée par un tes
 - Consumes: remotes `vectfox` (KritBlade/VectFox) et `upstream` (lunarcadedigital/VectTauri) déjà configurées.
 - Produces: pour chaque tâche T1–T13, la mention « amont a déjà fixé / amont n’a pas fixé / amont injoignable » + commits amont pertinents.
 
-- [ ] **Step 1: Fetch et comptage** — Run: `git fetch vectfox upstream` puis `git rev-list --count HEAD..vectfox/Dev` et `git log --oneline HEAD..vectfox/Dev -- <fichiers des tâches>`. Expected: liste (éventuellement vide) des commits amont touchant les fichiers de la phase.
+- [ ] **Step 1: Fetch et comptage** — Run: `git fetch vectfox && git fetch upstream` (fetchs séparés — un seul fetch multi-remotes échoue, constat T0) puis `git rev-list --count HEAD..vectfox/Dev` et `git log --oneline HEAD..vectfox/Dev -- <fichiers des tâches>`. Expected: liste (éventuellement vide) des commits amont touchant les fichiers de la phase. (Rappel T0 : le comptage par hash surestime les non-portés fonctionnels ; l’arbitrage se fait par grep du tip `vectfox/Dev`, pas par le comptage.)
 - [ ] **Step 2: Arbitrage par fichier** — Pour chaque finding hérité (01-1, 01-2, 01-4, 01-5, 01-8, M1–M11), noter dans le ledger : corrigé en amont (porter) / présent en amont aussi (fix local à reporter) / injoignable. Aucun code ici.
 - [ ] **Step 3: Règle de la phase** — Si un fix amont est portable tel quel, la tâche correspondante l’applique avec attribution dans le message de commit ; sinon elle implémente depuis le design. Consigner la décision par tâche dans le ledger avant dispatch.
 
@@ -105,7 +105,7 @@ Les cinq entrées les plus susceptibles de mordre, chacune épinglée par un tes
 
 - [ ] **Step 1: Failing test** — Deux documents identiques sauf répétition d’un terme rare : le score du document répété est supérieur et la saturation borne l’écart (assertions chiffrées, pas seulement `>`).
 - [ ] **Step 2: Verify RED** — `npx vitest run tests/bm25-scorer.test.js` Expected: FAIL aujourd’hui (tf≡1 ⇒ scores égaux).
-- [ ] **Step 3: Implement** — Passer `dedupe:false` dans les trois tokenisations d'`indexDocuments` (titre, tags, contenu) ; `dl` suit la longueur réelle (lire :522-528) ; côté corpus-stats, `avgLen` sur longueur **brute** et `df` toujours dédoublonné (`corpus-stats.js:227,267`) pour ne pas biaiser `lengthNorm` (builder-check).
+- [ ] **Step 3: Implement** — Passer `dedupe:false` dans les trois tokenisations d'`indexDocuments` (titre, tags, contenu) ; `dl` suit la longueur réelle (lire :522-528) ; côté corpus-stats, `avgLen` sur longueur **brute** et `df` toujours dédoublonné (`src/features/vector-backend/corpus-stats.js:227,267`) pour ne pas biaiser `lengthNorm` (builder-check).
 - [ ] **Step 4: Verify GREEN** — même commande + `tests/bm25-overfetch-amount.test.js`, `tests/corpus-stats*.test.js` Expected: PASS (corpus-stats garde son dédoublonnage propre).
 - [ ] **Step 4bis: Mesure réelle (avant/après)** — **Step 0 : baseline sur HEAD propre.** Banc minimal : chunks d’un export local du chat de test comme documents, 30 questions réelles du chat comme requêtes, pertinence **binaire jugée à la main**, Recall@10 **macro-moyenné** sur les 30, même script jetable (workspace SDD, données locales) **avant** et **après**. Aucun seuil gain/arrêt en Phase 0 : le chiffre est rapporté même en baisse ; la décision de fond appartient au banc Phase 2.
 - [ ] **Step 5: Commit** — `fix: keep term frequency in client BM25 indexing instead of deduping it away`
@@ -255,7 +255,7 @@ Les cinq entrées les plus susceptibles de mordre, chacune épinglée par un tes
 
 **Files:**
 - Modify: `src/features/slash-commands/slash-commands.js:75-108` (`/vf-search`, `/vf-enable` → `confirmPopup` pattern de `/vf-sync` :111-125)
-- Modify: `src/features/collections/collection-loader.js:528,735,763,814`, `collection-export.js:89`, `chunk-visualizer.js:146,222` (`AbortSignal.timeout`)
+- Modify: `src/features/collections/collection-loader.js:528,735,763,814`, `src/features/collections/collection-export.js:89`, `src/features/database-browser/chunk-visualizer.js:146,222` (`AbortSignal.timeout`)
 - Test: `tests/slash-commands*.test.js` existants étendus
 
 **Interfaces:**
@@ -298,7 +298,7 @@ Les cinq entrées les plus susceptibles de mordre, chacune épinglée par un tes
 
 - [ ] **Step 1: Failing checks** — (a) `CI=true node tools/check-host-imports.mjs` sans checkout ST → exit ≠ 0 attendu (aujourd’hui exit 0) ; (b) seuil couverture temporairement relevé au-dessus du réel → run en échec (preuve que le seuil est branché).
 - [ ] **Step 2: Verify RED** — Expected: (a) exit 0 aujourd’hui.
-- [ ] **Step 3: Implement** — Branche `process.env.CI` dans les deux checks (échec explicite + message actionnable ; warn visible hors CI) ; workflow `.github/workflows/phase0-ci.yml` : checkout du dépôt + **checkout SillyTavern épinglé** (`SillyTavern/SillyTavern` à une ref nommée consignée au rapport) avec **`ST_ROOT` explicite en env du job** (pas de candidat relatif dépendant du cwd dans le finder pour la CI ; le candidat Linux local peut s’ajouter en plus, même style) ; `npm ci` ; le job lance **`npm run test:coverage`** (les seuils ne s’appliquent que si la couverture tourne — `npm test` seul ne les déclencherait jamais) ; seuils vitest ci-dessus. ⚠️ **Interaction T7** : la couverture inclut `src/vendor/**` (`vitest.config.js:59-60`) — mesurer les ratios **après T7** et exécuter la tranche prévue (ajustement à la baisse justifié au rapport, ou exclusion du vendor du calcul des seuils, décision consignée).
+- [ ] **Step 3: Implement** — Branche `process.env.CI` dans les deux checks (échec explicite + message actionnable ; warn visible hors CI) ; **ne pas porter le gate amont tel quel** (chez VectFox le vicieux est strict par défaut, ici SKIP exit 0 : constat T0 — notre design strict-CI/warn-local est la décision) ; workflow `.github/workflows/phase0-ci.yml` : checkout du dépôt + **checkout SillyTavern épinglé** (`SillyTavern/SillyTavern` à une ref nommée consignée au rapport) avec **`ST_ROOT` explicite en env du job** (pas de candidat relatif dépendant du cwd dans le finder pour la CI ; le candidat Linux local peut s’ajouter en plus, même style) ; `npm ci` ; le job lance **`npm run test:coverage`** (les seuils ne s’appliquent que si la couverture tourne — `npm test` seul ne les déclencherait jamais) ; seuils vitest ci-dessus. ⚠️ **Interaction T7** : la couverture inclut `src/vendor/**` (`vitest.config.js:59-60`) — mesurer les ratios **après T7** et exécuter la tranche prévue (ajustement à la baisse justifié au rapport, ou exclusion du vendor du calcul des seuils, décision consignée).
 - [ ] **Step 4: Verify GREEN** — `CI=true` simulé sans ST = échec propre ; suite + couverture locales vertes avec seuils ; chiffres consignés. **Mesure réelle (§2bis)** : push borné de la branche de phase **autorisé par l’utilisateur (2026-12-12, design §6 n°5)** → le job GitHub Actions tourne réellement ; sa sortie (succès/échec, durée, gates non sautés) est la mesure. Jamais de « YAML lu » présenté comme une preuve ; si le job échoue pour une raison d’environnement CI, la correction du YAML fait partie de la tâche.
 - [ ] **Step 5: Commit** — `ci: run host gates strictly in CI and floor coverage thresholds`
 
@@ -308,7 +308,7 @@ Les cinq entrées les plus susceptibles de mordre, chacune épinglée par un tes
 
 **Files:**
 - Modify: `src/features/vector-backend/standard.js:200-202,222-227` (`getSavedHashes` distingue 5xx/réseau de 404)
-- Modify: `src/sillytavern/collection-loader.js:856-872,927-931` (`probeCollection` : `unreachable:true` sur 5xx ; aucun chemin d’élagage ne consomme `unreachable`)
+- Modify: `src/features/collections/collection-loader.js:856-872,927-931` (`probeCollection` : `unreachable:true` sur 5xx ; aucun chemin d’élagage ne consomme `unreachable`)
 - Test: fichier le plus proche (`tests/collection-delete-where-discovered.test.js` ou nouveau `tests/collection-discovery-unreachable.test.js`)
 
 **Interfaces:**

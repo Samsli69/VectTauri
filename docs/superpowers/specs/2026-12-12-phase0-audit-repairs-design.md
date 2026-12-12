@@ -14,7 +14,8 @@ La Phase 0 répare **ce que les scores prétendent être** et les pertes de donn
 - M2 (sentinel tokenizer multitenancy), M9 (payload `type/sourceId` écrasés), M10 (toggle multitenancy sans migration), M11 (amplification retries, bornée en Phase 1 item 1.4) ;
 - S2/S3 (clés en clair dans le store — design assumé du shim WebView), S5 (monkey-patch `fetch`), S6/S7 (consentement Public API), S8 (XSS `toastr` suspect, non vérifiable sans hôte), S12 (ReDoS text-cleaning), S15 (validation d’import inégale, sauf la partie import collection traitée en T5) ;
 - Q1 (fichiers géants), Q3/Q4 (baseline jscpd, code mort), R1/R2/R3/R5 (robustesse hôte large) ;
-- tokenisation requête A1/A2 (Phase 2, alternative 1), divergence RRF k=2/k=60 (Phase 2, A/B), MMR, BM25F (Phase 2).
+- tokenisation requête A1/A2 (Phase 2, alternative 1), divergence RRF k=2/k=60 (Phase 2, A/B), MMR, BM25F (Phase 2) ;
+- findings 01-4 (troncature silencieuse du corpus-IDF à 10 000 chunks : seul le correctif `avgLen` brute de T2 est en périmètre, pas le warning de troncature) et 01-8 (rappel A2 borné à l’univers ANN + fusion réordonnée) : confirmés à l’audit, hors Phase 0 (Phase 2, alternatives 4 et 3).
 
 ## 2. Décisions par item
 
