@@ -454,6 +454,107 @@ describe('BM25Scorer with Field Boosting', () => {
 });
 
 // =============================================================================
+// CORPUS-IDF FALLBACK FOR CORPUS-ABSENT TERMS (W9)
+// =============================================================================
+
+describe('BM25Scorer corpus-IDF fallback for corpus-absent terms', () => {
+    // Replicates the corpus-stats.js construction: the corpus map tokenizes
+    // item.text only (never entryName/title or keywords), deduped per chunk.
+    function corpusStatsFromTexts(docs) {
+        const documentFrequencies = new Map();
+        let totalLength = 0;
+        for (const doc of docs) {
+            const tokens = tokenize(doc.text, { dedupe: false });
+            totalLength += tokens.length;
+            for (const term of new Set(tokens)) {
+                documentFrequencies.set(term, (documentFrequencies.get(term) || 0) + 1);
+            }
+        }
+        return {
+            totalDocs: docs.length,
+            documentFrequencies,
+            avgDocLength: totalLength / docs.length,
+        };
+    }
+
+    // 100 candidates, all content length 5:
+    // - 'zephyrine': title-only of doc 0 (fieldBoosting injects it x4) => absent
+    //   from the text-only corpus map, df_local = 1.
+    // - 'ubiquititle': title of every candidate => absent from the corpus map,
+    //   df_local = 100 (locally ubiquitous).
+    // - 'common': in every candidate text => present in the corpus map, df = 100.
+    // - 'raretext': in doc 0 text only => present in the corpus map, df = 1.
+    function makeFixture() {
+        const docs = [];
+        for (let i = 0; i < 100; i++) {
+            docs.push({
+                title: i === 0 ? 'zephyrine ubiquititle' : 'ubiquititle',
+                text: i === 0
+                    ? 'common bravo charlie delta raretext'
+                    : 'common bravo charlie delta echo',
+            });
+        }
+        return docs;
+    }
+
+    const docs = makeFixture();
+    const corpusScorer = new BM25Scorer({ fieldBoosting: true });
+    corpusScorer.indexDocuments(docs, { corpusStats: corpusStatsFromTexts(docs) });
+    const localScorer = new BM25Scorer({ fieldBoosting: true });
+    localScorer.indexDocuments(docs);
+
+    it('scores a title-only term absent from the corpus map comparably to local mode (never 0)', () => {
+        const queryTokens = tokenize('zephyrine');
+        expect(queryTokens).toHaveLength(1);
+        expect(corpusStatsFromTexts(docs).documentFrequencies.has(queryTokens[0])).toBe(false);
+
+        const corpusScore = corpusScorer.scoreDocument(queryTokens, 0);
+        const localScore = localScorer.scoreDocument(queryTokens, 0);
+
+        // Hunt-43 probe (N=100, df=1, rawTf=4 from the title x4): corpus 0,0
+        // before the fix, local ~6.1-6.7 after the coverage bonus.
+        expect(localScore).toBeGreaterThan(6);
+        expect(corpusScore).toBeGreaterThan(0);
+        // Corpus N and local N are both 100 on this fixture, so the candidate-df
+        // fallback IDF equals the local IDF exactly.
+        expect(corpusScore).toBeCloseTo(localScore, 6);
+    });
+
+    it('discriminates corpus-absent terms by candidate df: locally ubiquitous title term stays at the floor', () => {
+        const rareTokens = tokenize('zephyrine');
+        const ubiquitousTokens = tokenize('ubiquititle');
+        expect(ubiquitousTokens).toHaveLength(1);
+
+        const rareScore = corpusScorer.scoreDocument(rareTokens, 0);
+        const ubiquitousScore = corpusScorer.scoreDocument(ubiquitousTokens, 0);
+
+        expect(ubiquitousScore).toBeGreaterThan(0);
+        // Same rawTf (title x4), same length: the score ratio is the IDF ratio.
+        // df_local 1/100 => IDF 4.6947; df_local 100/100 => IDF delta = 0.5.
+        // A blanket delta floor would give ratio 1; a corpus df=1 assumption
+        // would also give ratio 1. Both flatten this discrimination away.
+        expect(rareScore / ubiquitousScore).toBeGreaterThan(5);
+        expect(ubiquitousScore).toBeCloseTo(localScorer.scoreDocument(ubiquitousTokens, 0), 6);
+    });
+
+    it('leaves terms present in the corpus map unchanged (corpus score equals local score on this fixture)', () => {
+        for (const word of ['common', 'raretext']) {
+            const queryTokens = tokenize(word);
+            expect(queryTokens).toHaveLength(1);
+            expect(corpusStatsFromTexts(docs).documentFrequencies.has(queryTokens[0])).toBe(true);
+            expect(corpusScorer.scoreDocument(queryTokens, 0))
+                .toBeCloseTo(localScorer.scoreDocument(queryTokens, 0), 6);
+        }
+    });
+
+    it('still scores 0 for a term absent from the document entirely', () => {
+        const queryTokens = tokenize('nonexistentterm');
+        expect(queryTokens).toHaveLength(1);
+        expect(corpusScorer.scoreDocument(queryTokens, 0)).toBe(0);
+    });
+});
+
+// =============================================================================
 // HELPER FUNCTIONS TESTS
 // =============================================================================
 

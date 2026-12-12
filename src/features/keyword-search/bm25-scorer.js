@@ -442,6 +442,31 @@ function _idfFromDocumentFrequencies(documentFrequency, totalDocs, delta = DEFAU
 }
 
 /**
+ * Fallback IDF for terms absent from the corpus map but present in candidate
+ * TFs. The corpus map tokenizes text only (vector-backend/corpus-stats.js),
+ * so a title/tag-only term (boosted x4 at index time under fieldBoosting) can
+ * be present in a document yet missing from the map; with no fallback its IDF
+ * is 0 and the match scores 0 (W9, hunt-43 finding 1).
+ *
+ * The fallback reuses candidate (local) df and N in the same BM25+ formula:
+ * a term rare among candidates keeps a high IDF, a locally ubiquitous one
+ * drops to the delta floor. This was chosen over a blanket delta floor
+ * (flattens rare and ubiquitous title terms alike) and over assuming corpus
+ * df=1 (inflates a ubiquitous title term to maximal IDF) — measurements in
+ * the task-9 report. Corpus stats construction is unchanged.
+ */
+function _absentTermIdfFromCandidates(documentTermFreqs, totalDocs, corpusIdf, delta = DEFAULT_DELTA) {
+    const localDf = new Map();
+    for (const tfMap of documentTermFreqs) {
+        for (const term of tfMap.keys()) {
+            if (corpusIdf.has(term)) continue;
+            localDf.set(term, (localDf.get(term) || 0) + 1);
+        }
+    }
+    return _idfFromDocumentFrequencies(localDf, totalDocs, delta);
+}
+
+/**
  * BM25+ Scorer class (Enhanced)
  * Maintains corpus statistics for efficient scoring
  *
@@ -475,6 +500,9 @@ export class BM25Scorer {
         this.documentLengths = [];
         this.avgDocLength = 0;
         this.idf = new Map();
+        // Corpus-mode only: IDF fallback for candidate terms absent from the
+        // corpus map (see _absentTermIdfFromCandidates). Empty in local mode.
+        this.absentIdf = new Map();
         this.totalDocs = 0;
     }
 
@@ -493,6 +521,7 @@ export class BM25Scorer {
         this.totalDocs = documents.length;
         this.documentTermFreqs = [];
         this.documentLengths = [];
+        this.absentIdf = new Map();
 
         // Tokenize and calculate TF for each document
         let totalLength = 0;
@@ -544,7 +573,8 @@ export class BM25Scorer {
                 ? corpusStats.avgDocLength
                 : (this.totalDocs > 0 ? totalLength / this.totalDocs : 0);
             this.idf = _idfFromDocumentFrequencies(corpusStats.documentFrequencies, this.corpusN, this.delta);
-            log.verbose(`[BM25+] Indexed ${this.totalDocs} candidates with FULL-CORPUS IDF (corpusN=${this.corpusN}, terms=${corpusStats.documentFrequencies.size}, avgLen=${this.avgDocLength.toFixed(1)})`);
+            this.absentIdf = _absentTermIdfFromCandidates(this.documentTermFreqs, this.totalDocs, this.idf, this.delta);
+            log.verbose(`[BM25+] Indexed ${this.totalDocs} candidates with FULL-CORPUS IDF (corpusN=${this.corpusN}, terms=${corpusStats.documentFrequencies.size}, corpusAbsentTerms=${this.absentIdf.size}, avgLen=${this.avgDocLength.toFixed(1)})`);
         } else {
             this.corpusN = this.totalDocs;
             this.avgDocLength = this.totalDocs > 0 ? totalLength / this.totalDocs : 0;
@@ -586,7 +616,10 @@ export class BM25Scorer {
             // Sublinear TF: log(1 + tf) prevents frequent terms from dominating
             const tf = this.sublinearTf ? Math.log(1 + rawTf) : rawTf;
 
-            const idf = this.idf.get(token) || 0;
+            // Corpus map sees text only: a title/tag-only term present in this
+            // document can be absent from it (W9). Fall back to the candidate-df
+            // IDF, then to delta — never 0 for a term present in the document.
+            const idf = this.idf.get(token) ?? this.absentIdf.get(token) ?? this.delta;
 
             // Length normalization factor
             const lengthNorm = 1 - this.b + this.b * (docLength / this.avgDocLength);
