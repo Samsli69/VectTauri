@@ -685,9 +685,20 @@ export async function importCollection(exportData, settings, options = {}) {
 
     // An overwrite import snapshots what it replaces before it purges, and puts that snapshot back on failure or
     // stop. Null until the snapshot is captured; rollbackSnapshot stays null when nothing was purged, so a
-    // failure before the purge restores nothing (there is nothing to restore).
+    // failure before the purge puts back no points (there is nothing to restore) — its pointer still comes back
+    // below, deleted at step 1 over content that was never purged.
     let rollbackSnapshot = null;
     let purgeAttempted = false;
+    // The collection's EventBase pointer, copied before step 1 deletes it. A rollback that puts the original
+    // points back but leaves the pointer deleted loses the auto-sync marker, window size, unfinished windows
+    // and tip with them, so the pointer is restored wherever the original content is: after a successful
+    // rollback, and after an abort before anything was purged (the collection then never lost it in effect).
+    let eventbaseProgressSnapshot = undefined;
+    let eventbaseProgressCaptured = false;
+    const restoreEventbaseProgressSnapshot = () => {
+        if (!eventbaseProgressCaptured) return;
+        setCollectionMeta(registryKey, { eventbaseProgress: copyEventbaseProgress(eventbaseProgressSnapshot) });
+    };
     const restoreRollbackSnapshot = async () => {
         const purged = await purgeVectorIndex(collectionId, settings);
         if (purged === false) throw new Error(`purging the partial import of ${collectionId} failed`);
@@ -717,18 +728,30 @@ export async function importCollection(exportData, settings, options = {}) {
 
         // The record a replaced collection left keeps its fields through setCollectionMeta's merge, but its
         // EventBase pointer describes events this import replaces: it goes now, and only a whole import writes the
-        // file's.
-        if (getCollectionMeta(registryKey).eventbaseProgress) setCollectionMeta(registryKey, { eventbaseProgress: undefined });
+        // file's. It is copied first (its window lists are mutated in place elsewhere) so a rollback — or an
+        // abort before the purge — can put it back with the content it describes.
+        eventbaseProgressSnapshot = copyEventbaseProgress(getCollectionMeta(registryKey).eventbaseProgress);
+        eventbaseProgressCaptured = true;
+        if (eventbaseProgressSnapshot) setCollectionMeta(registryKey, { eventbaseProgress: undefined });
 
         if (options.overwrite) {
+            // The purge facade never throws: it returns false when the backend could not delete (vector-api.js),
+            // so its return value is the signal — the same test the rollback makes. Proceeding past a failed
+            // purge would insert this file's chunks over the collection's old points and report a merge as an
+            // overwrite, so abort instead while the original collection is still intact. purgeAttempted is set
+            // only once the purge has happened, so this abort takes the nothing-was-purged path in the catch
+            // below (pointer restored, no rollback purge).
+            let purged;
             try {
-                purgeAttempted = true;
-                await purgeVectorIndex(collectionId, settings);
-                log.verbose(`VectFox Import: Purged existing collection ${collectionId}`);
+                purged = await purgeVectorIndex(collectionId, settings);
             } catch (e) {
-                // Collection might not exist, that's fine - log at verbose
-                log.verbose(`VectFox Import: Could not purge ${collectionId} (may not exist):`, e.message);
+                throw new Error(`Import aborted: purging ${collectionId} failed (${e.message}), so the existing collection was left untouched and no chunks were imported.`);
             }
+            if (purged === false) {
+                throw new Error(`Import aborted: purging ${collectionId} failed, so the existing collection was left untouched and no chunks were imported.`);
+            }
+            purgeAttempted = true;
+            log.verbose(`VectFox Import: Purged existing collection ${collectionId}`);
         }
 
         if (abortController.signal.aborted) {
@@ -869,9 +892,23 @@ export async function importCollection(exportData, settings, options = {}) {
             }
             if (restored) {
                 log.lifecycle(`VectFox Import: restored the original content of ${collectionId} after the failed import`);
+                // The points are the original collection's again, so its EventBase pointer — deleted before
+                // the purge — belongs back too; left deleted, the collection would re-read its windows from
+                // the restored content instead of carrying on where it left off.
+                try {
+                    restoreEventbaseProgressSnapshot();
+                } catch (restoreError) {
+                    log.warn(`VectFox Import: the original content of ${collectionId} was restored, but its EventBase pointer could not be put back:`, restoreError);
+                }
             } else {
                 log.warn(`VectFox Import: rollback of ${collectionId} failed, so it may hold part of the import instead of its original content:`, rollbackError);
             }
+        } else if (!purgeAttempted && !isStopped) {
+            // Nothing was purged — a failed initial purge, or a failure before step 1's purge: the original
+            // collection still stands as it was, points and pointer alike, so put the pointer deleted at
+            // step 1 back. (A stopped import keeps the cleanup below: its content may be gone, so its
+            // pointer must not claim otherwise.)
+            restoreEventbaseProgressSnapshot();
         } else if (isStopped) {
             // Best-effort cleanup: the collection was purged in step 1 but a partial
             // batch may have been written. Purge again so the user doesn't end up with
@@ -891,7 +928,8 @@ export async function importCollection(exportData, settings, options = {}) {
         throw error;
     } finally {
         // Whatever the outcome, what is held in memory of the collection no longer matches it: its record
-        // holds the file's pointer after a whole import, and none after a failed or stopped one.
+        // holds the file's pointer after a whole import, the restored original's after a rollback, and none
+        // after a failed or stopped one whose rollback could not run.
         clearStateOfDeletedOrImportedCollection(collectionId);
         progressTracker.clearCancelHandler();
     }
@@ -921,6 +959,21 @@ function eventBaseProgressOfFile(value) {
     if (isMessageCount(value.autoSyncStartMarker)) progress.autoSyncStartMarker = value.autoSyncStartMarker;
     if (Number.isInteger(value.windowSize) && value.windowSize > 0) progress.windowSize = value.windowSize;
     return Object.keys(progress).length ? progress : undefined;
+}
+
+/**
+ * A copy of an EventBase pointer kept across an import: its window lists are mutated in place elsewhere
+ * (eventbase-store.js), so keeping the record's own arrays would let later writes rewrite the snapshot.
+ *
+ * @param {unknown} progress - `eventbaseProgress` of a collection record
+ * @returns {object|undefined} The copy, or undefined when the record carries no pointer
+ */
+function copyEventbaseProgress(progress) {
+    if (!progress || typeof progress !== 'object' || Array.isArray(progress)) return undefined;
+    const copy = { ...progress };
+    if (Array.isArray(progress.extractedWindows)) copy.extractedWindows = [...progress.extractedWindows];
+    if (Array.isArray(progress.unfinishedWindows)) copy.unfinishedWindows = [...progress.unfinishedWindows];
+    return copy;
 }
 
 /**

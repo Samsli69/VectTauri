@@ -152,14 +152,16 @@ describe('importing a collection resets its pointer', () => {
         expect(pointerState(SAME_CHAT_OTHER_BACKEND_KEY)).toEqual(OLD_POINTER);
     });
 
-    it('forgets it when the import fails after the purge', async () => {
+    it('restores it when the import fails after the purge and the rollback puts the original content back', async () => {
         insertVectorItems.mockRejectedValue(new Error('insert refused'));
 
         await expect(importCollection(exportFile(), SETTINGS, { overwrite: true })).rejects.toThrow('insert refused');
 
-        // Once for the overwrite, once to purge the partial import for the rollback.
+        // Once for the overwrite, once to purge the partial import for the rollback. The snapshot here reads
+        // empty, so the rollback restores no points — but the pointer it deleted before purging belongs with
+        // the original collection and is put back (Lot A W3; it used to be forgotten with the points).
         expect(purgeVectorIndex).toHaveBeenCalledTimes(2);
-        expect(pointerState(IMPORTED_KEY)).toEqual(NO_POINTER);
+        expect(pointerState(IMPORTED_KEY)).toEqual(OLD_POINTER);
     });
 
     it('keeps it when the file holds nothing to import', async () => {

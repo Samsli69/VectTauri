@@ -8,6 +8,11 @@
  *
  * Runs the real importCollection/exportCollection with only the backend registry and the plugin's chunks/list
  * endpoint faked; the fake backend stores what an import writes so the visible content can be asserted.
+ *
+ * Lot A W3: the facade's purge reports failure as `false` (it never throws), so an overwrite import whose initial
+ * purge fails aborts before any insert — the original collection is no merge base. And a rollback that puts the
+ * original points back also puts back the EventBase pointer deleted before the purge (marker, window size,
+ * unfinished windows, tip), on insert failure and on user stop alike.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -62,8 +67,10 @@ import { log } from '../src/sillytavern/log.js';
 import { progressTracker } from '../src/shared/progress-tracker.js';
 import { getBackend, purgeVectorIndex } from '../src/features/vector-backend/index.js';
 import { exportCollection, importCollection } from '../src/features/collections/collection-export.js';
+import { buildRegistryKey } from '../src/shared/collection-ids.js';
 
 const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter', embedding_openrouter_model: 'test-model' };
+const REGISTRY_KEY = buildRegistryKey(COLLECTION_ID, SETTINGS);
 
 const storedItem = (hash, text, index) => ({ hash, text, index, vector: [0.1, 0.2], metadata: { keywords: [] } });
 const originalItems = () => [storedItem(111, 'ORIGINAL one', 0), storedItem(222, 'ORIGINAL two', 1)];
@@ -74,7 +81,24 @@ const sentinelItem = () => ({ hash: undefined, text: '', index: null, vector: [0
 let storedItems = [];
 let insertMode = 'ok'; // 'ok' | 'failSecond' | 'failAfterFirst' | 'stopAfterFirst'
 let insertCalls = 0;
+let onInsert = null; // optional hook run inside each fake insert (e.g. mutating a seeded pointer in place)
 let listStatus = 200; // the chunks/list answer for the snapshot/export read
+
+// The EventBase pointer an overwrite import deletes before purging: auto-sync marker, window size, the windows
+// read and those unfinished, and the vectorization tip.
+const originalProgress = () => ({
+    vectorizationTip: 42,
+    autoSyncStartMarker: 7,
+    windowSize: 6,
+    extractedWindows: ['11,22', '33,44'],
+    unfinishedWindows: ['55,66'],
+});
+const seedEventbaseProgress = () => {
+    const progress = originalProgress();
+    extension_settings.vecttauri.collections[REGISTRY_KEY] = { eventbaseProgress: progress };
+    return progress;
+};
+const storedProgress = () => extension_settings.vecttauri.collections[REGISTRY_KEY]?.eventbaseProgress;
 
 const fileWith = count => ({
     version: '1.0.0',
@@ -107,6 +131,7 @@ describe('an import in overwrite mode keeps the original collection restorable',
         storedItems = originalItems();
         insertMode = 'ok';
         insertCalls = 0;
+        onInsert = null;
         listStatus = 200;
         vi.stubGlobal('fetch', fakeFetch);
         purgeVectorIndex.mockImplementation(async () => {
@@ -116,6 +141,7 @@ describe('an import in overwrite mode keeps the original collection restorable',
         getBackend.mockResolvedValue({
             insertVectorItems: vi.fn(async (_collectionId, items) => {
                 insertCalls += 1;
+                onInsert?.(insertCalls);
                 if (insertMode === 'failSecond' && insertCalls === 2) throw new Error('backend boom on batch 2');
                 if (insertMode === 'failAfterFirst' && insertCalls >= 2) throw new Error('backend boom');
                 storedItems = [...storedItems, ...items.map(item => storedItem(item.hash, item.text, item.index))];
@@ -206,6 +232,63 @@ describe('an import in overwrite mode keeps the original collection restorable',
             .rejects.toThrow('Failed to insert chunks: backend boom');
 
         expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/rollback/i), expect.anything());
+    });
+
+    // Lot A W3a: purgeVectorIndex's facade reports failure as `false` without throwing (vector-api.js), so the
+    // initial purge's return value is the only signal. Ignoring it turned an overwrite into a silent merge over
+    // the tenant's old points, reported as success.
+    it('aborts before any insert when the initial purge reports failure, leaving the original collection and its pointer intact', async () => {
+        const progress = seedEventbaseProgress();
+        // The facade contract on failure: `false`, no throw, and nothing deleted (the backend stops before
+        // deleting — e.g. multitenancy with an outdated Similharity plugin, qdrant.js).
+        purgeVectorIndex.mockImplementation(async () => false);
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/purging .* failed/i);
+
+        expect(purgeVectorIndex).toHaveBeenCalledTimes(1);
+        expect(insertCalls).toBe(0);
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+        expect(storedProgress()).toEqual(progress);
+    });
+
+    it('aborts before any insert when the initial purge throws, leaving the original collection and its pointer intact', async () => {
+        const progress = seedEventbaseProgress();
+        purgeVectorIndex.mockRejectedValue(new Error('backend unreachable'));
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/purging .* failed/i);
+
+        expect(purgeVectorIndex).toHaveBeenCalledTimes(1);
+        expect(insertCalls).toBe(0);
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+        expect(storedProgress()).toEqual(progress);
+    });
+
+    // Lot A W3b: the pointer is deleted before the purge, so a rollback that only reinserts the points still
+    // loses the collection's EventBase progress (auto-sync marker, windowSize, unfinished windows, tip).
+    it('restores the EventBase pointer when the rollback restores the points after an insert failure', async () => {
+        const progress = seedEventbaseProgress();
+        // The window record is mutated in place elsewhere; the snapshot taken before the purge must not see it.
+        onInsert = () => { progress.extractedWindows.push('mutated-during-import'); };
+        insertMode = 'failSecond';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom on batch 2');
+
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+        expect(storedProgress()).toEqual(originalProgress());
+    });
+
+    it('restores the EventBase pointer when the rollback restores the points after the user stops the import', async () => {
+        seedEventbaseProgress();
+        insertMode = 'stopAfterFirst';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/stopped by user/i);
+
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+        expect(storedProgress()).toEqual(originalProgress());
     });
 });
 
