@@ -33,7 +33,11 @@ const DEFAULT_DELTA = 0.5;
 
 // CJK_TOKENIZER_MODES and DEFAULT_CJK_TOKENIZER_MODE are imported from language-modes.js
 // and re-exported below for back-compat with existing importers.
-const JIEBA_WASM_MODULE_URL = 'https://cdn.jsdelivr.net/gh/cxumol/jieba-wasm-html@gh-pages/jieba_rs_wasm.js';
+// Classic Jieba assets — vendored under src/vendor/jieba-classic/ (wrapper +
+// WASM binary, same relative names as upstream cxumol/jieba-wasm-html@gh-pages,
+// whose init() resolves the .wasm next to the wrapper). Lazy-loaded like
+// jieba_tw below; nothing fetches until cjk_tokenizer_mode='jieba'.
+const JIEBA_WASM_MODULE_URL = new URL('../../vendor/jieba-classic/jieba_rs_wasm.js', import.meta.url).href;
 // Jieba TW (Traditional Chinese) assets — fully vendored under src/vendor/jieba/ so
 // the loader has zero network dependencies once the user picks `jieba_tw` mode.
 // These files are still lazy-loaded: nothing fetches until cjk_tokenizer_mode='jieba_tw'.
@@ -65,7 +69,7 @@ function setCjkTokenizerMode(mode) {
 }
 
 /**
- * Lazily load Jieba WASM tokenizer from CDN.
+ * Lazily load the vendored Jieba WASM tokenizer (src/vendor/jieba-classic/).
  * This is only called when mode is explicitly set to jieba.
  * @returns {Promise<boolean>}
  */

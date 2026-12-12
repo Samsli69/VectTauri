@@ -10,6 +10,9 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // bm25-scorer.js imports src/sillytavern/log.js, which imports ../../../../extensions.js
 // (a SillyTavern host path that doesn't resolve under vitest). Mock it so the
@@ -23,6 +26,7 @@ import {
     BM25Scorer,
     createBM25Scorer,
     applyBM25Scoring,
+    ensureJiebaTokenizerLoaded,
     extractCJKTokens,
     porterStemmer,
     tokenize,
@@ -585,6 +589,30 @@ describe('IDF Calculation', () => {
         const commonIdf = scorer.idf.get(porterStemmer('common'));
 
         expect(rareIdf).toBeGreaterThan(commonIdf);
+    });
+});
+
+describe('classic jieba vendoring (static, node)', () => {
+    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+    it('references no remote URL for the classic jieba module', () => {
+        const source = readFileSync(path.join(root, 'src/features/keyword-search/bm25-scorer.js'), 'utf8');
+        expect(source).not.toMatch(/https?:\/\//);
+        expect(source).not.toContain('cdn.jsdelivr');
+        expect(source).toContain("vendor/jieba-classic/jieba_rs_wasm.js");
+    });
+
+    it('ships the classic jieba wrapper and its WASM binary locally', () => {
+        for (const name of ['jieba_rs_wasm.js', 'jieba_rs_wasm_bg.wasm']) {
+            const file = path.join(root, 'src/vendor/jieba-classic', name);
+            expect(existsSync(file), name).toBe(true);
+            expect(statSync(file).size).toBeGreaterThan(0);
+        }
+    });
+
+    it('ensureJiebaTokenizerLoaded returns false without window (node)', async () => {
+        expect(typeof window === 'undefined' || globalThis.window === undefined).toBe(true);
+        await expect(ensureJiebaTokenizerLoaded()).resolves.toBe(false);
     });
 });
 
