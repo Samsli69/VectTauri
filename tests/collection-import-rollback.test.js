@@ -235,3 +235,53 @@ describe('an export that reaches the chunk limit says it may be truncated', () =
         expect(log.warn).not.toHaveBeenCalledWith(expect.stringMatching(/truncat/i));
     });
 });
+
+// Lot A W2b: the export header must declare the model the carried vectors were made by
+// (read from the chunks' own poinçons), never the exporter's current settings model.
+describe('an export header names the carried vectors\' model, not the current settings (Lot A W2b)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        listStatus = 200;
+        vi.stubGlobal('fetch', fakeFetch);
+    });
+
+    const stamped = (hash, model) => ({
+        hash, text: `chunk ${hash}`, index: 0, vector: [0.1, 0.2],
+        metadata: { keywords: [], embeddingSource: 'ollama', embeddingModel: model },
+    });
+
+    it('declares the chunks\' model B although the current settings say test-model', async () => {
+        storedItems = [stamped(1, 'model-b'), stamped(2, 'model-b')];
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.embedding).toMatchObject({ source: 'ollama', model: 'model-b' });
+    });
+
+    it('declares no model at all for a mixed-model collection, so no importer reuses its vectors blindly', async () => {
+        storedItems = [stamped(1, 'model-a'), stamped(2, 'model-b')];
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.embedding.source).toBe('');
+        expect(file.embedding.model).toBe('');
+    });
+
+    it('declares no model when only part of the vector chunks carry a poinçon', async () => {
+        storedItems = [stamped(1, 'model-b'), originalItems()[0]];
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: 'model-b' });
+
+        expect(file.embedding.source).toBe('');
+        expect(file.embedding.model).toBe('');
+    });
+
+    it('keeps the discovered source (and no model) for legacy chunks carrying no poinçon', async () => {
+        storedItems = originalItems();
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.embedding).toMatchObject({ source: 'openrouter', model: '' });
+    });
+});

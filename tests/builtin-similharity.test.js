@@ -732,7 +732,12 @@ describe('builtin shim per-chunk routes (plugin parity)', () => {
         });
         const data = await r.json();
         expect(data.success).toBe(true);
-        expect(data.metadata).toEqual({ keywords: ['a', 'b'], enabled: true, name: 'N' });
+        // The insert stamped this record's poinçon (Lot A W2: source transformers, model m);
+        // the metadata patch merges over it without touching it.
+        expect(data.metadata).toEqual({
+            keywords: ['a', 'b'], enabled: true, name: 'N',
+            embeddingSource: 'transformers', embeddingModel: 'm',
+        });
 
         const chunk = (await (await get(`${H}/chunks/111?collectionId=${COL}`)).json()).chunk;
         expect(chunk.text).toBe('alpha');

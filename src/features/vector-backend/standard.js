@@ -340,12 +340,30 @@ export class StandardBackend extends VectorBackend {
                 backend: 'vectra',
                 collectionId: collectionId,
                 items: items.map(item => {
+                    // Stamp the poinçon of the model that made this item's vector (Lot A
+                    // W2): an item carrying both its vector and its poinçon (a fork/import
+                    // copy) keeps them; an item without a vector is embedded by the plugin
+                    // from this request's source/model, and one with a vector but no
+                    // poinçon was embedded upstream under those same settings — both take
+                    // the request's pair. The built-in shim applies the same rule, so the
+                    // poinçon survives whichever transport stores the chunk.
+                    const payload = chunkPayload(item);
+                    const carried = Array.isArray(item.vector) && item.vector.length > 0
+                        && typeof payload.embeddingModel === 'string' && payload.embeddingModel;
+                    const stampSource = settings.embedding_provider || 'transformers';
+                    const metadata = carried
+                        ? { ...payload, embeddingSource: payload.embeddingSource || stampSource }
+                        : {
+                            ...payload,
+                            ...(stampSource ? { embeddingSource: stampSource } : {}),
+                            ...(model ? { embeddingModel: model } : {}),
+                        };
                     const mappedItem = {
                         hash: item.hash,
                         text: item.text || '',
                         index: item.index ?? 0,
                         vector: item.vector,
-                        metadata: chunkPayload(item),
+                        metadata,
                     };
                     // Debug: Log first item's metadata
                     if (item === items[0] && item.keywords?.length > 0) {

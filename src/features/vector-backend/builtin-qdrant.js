@@ -705,8 +705,19 @@ async function insertVectorsInTurn(collectionId, items, pointIds, body, options 
                 hash,
                 type: tenant.type || 'chat',
                 sourceId: tenant.sourceId || 'unknown',
-                embeddingSource: source,
-                embeddingModel: model,
+                // Provenance (Lot A W2): a point that arrives carrying its poinçon — a
+                // fork/import copy, whose vector was made by that model — keeps it, per
+                // field; only an absent/empty half is filled from this request. Stamping
+                // the current settings over a carried poinçon relabelled foreign vectors
+                // as conforming and blinded the cross-model filter for good. Callers that
+                // embed the vector in this request (list insert of a vectorless item,
+                // updateText) overwrite the poinçon with their body's before calling.
+                embeddingSource: typeof item.metadata?.embeddingSource === 'string' && item.metadata.embeddingSource
+                    ? item.metadata.embeddingSource
+                    : source,
+                embeddingModel: typeof item.metadata?.embeddingModel === 'string' && item.metadata.embeddingModel
+                    ? item.metadata.embeddingModel
+                    : model,
                 timestamp: item.metadata?.timestamp || Date.now(),
                 messageIndex: item.index ?? item.metadata?.messageIndex ?? null,
                 importance: item.importance ?? item.metadata?.importance ?? 100,
@@ -736,7 +747,24 @@ async function insertVectors(collectionId, items, body, options = {}) {
         },
     })));
     try {
-        const itemsWithVectors = await resolveItemsWithVectors(items, body, options);
+        const resolvedItems = await resolveItemsWithVectors(items, body, options);
+        // An item whose vector this insert just embedded (it arrived without one) was made
+        // by THIS request's model, whatever poinçon its carried metadata claims (an import
+        // being re-embedded keeps the file's metadata): stamp the body's pair over it
+        // (Lot A W2). Items arriving with their vector keep their carried poinçon, which
+        // insertVectorsInTurn now preserves.
+        const itemsWithVectors = resolvedItems.map((item, position) => (
+            Array.isArray(items[position]?.vector) && items[position].vector.length > 0
+                ? item
+                : {
+                    ...item,
+                    metadata: {
+                        ...(item.metadata || {}),
+                        embeddingSource: body.source || 'transformers',
+                        embeddingModel: body.model || '',
+                    },
+                }
+        ));
         await writeOrder.queueWrite(writeKey, async () => {
             const keptEntries = itemsStillToWrite(
                 itemsWithVectors.map((item, position) => ({ item, id: pointIds[position] })),
@@ -1051,6 +1079,14 @@ async function updateText(collectionId, hash, body, options = {}) {
             sparseVector = encodeSparseVector(body.text);
         }
         const metadata = { ...(existing.metadata || {}), hash: newHash, text: body.text };
+        // The new text's vector is embedded from this request (or carried in body.vector
+        // by a caller that embedded it with this request's model), so a named model
+        // re-stamps the poinçon; with no model named the existing poinçon stands instead
+        // of being erased to '' (Lot A W2, hunt03#5).
+        if (typeof body.model === 'string' && body.model) {
+            metadata.embeddingModel = body.model;
+            if (body.source) metadata.embeddingSource = body.source;
+        }
         const mergedFilters = {
             ...(body.filters && typeof body.filters === 'object' ? body.filters : {}),
             ...(existing.metadata?.[TENANT_FIELD] ? { [TENANT_FIELD]: existing.metadata[TENANT_FIELD] } : {}),

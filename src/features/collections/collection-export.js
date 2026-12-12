@@ -265,6 +265,35 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
         const vectorDimension = sampleVector ? sampleVector.length : null;
         const chunksWithVectors = chunks.filter(c => c.vector).length;
 
+        // Header provenance (Lot A W2): the header declares the model the CARRIED VECTORS
+        // were made by, read from the chunks' own poinçons — never the current settings'
+        // model, which used to let an importer reuse another model's vectors under its
+        // own label forever. Every vector chunk stamped with one same pair declares it;
+        // mixed or partly stamped chunks declare none ('') — canUseVectors then cannot
+        // match on source and the import re-embeds, rather than trusting a claim nobody
+        // attested. Legacy chunks carrying no poinçon at all fall back to
+        // the CALLER's discovered source/model for this collection (collectionInfo, from
+        // the backend scan — not the settings): a discovered source with model '' keeps
+        // the pre-existing empty-model import acceptance, without inventing a model.
+        const vectorChunks = chunks.filter(c => c.vector);
+        const poincons = vectorChunks.map(chunk => {
+            const meta = chunk.metadata || {};
+            return typeof meta.embeddingModel === 'string' && meta.embeddingModel
+                ? { source: typeof meta.embeddingSource === 'string' ? meta.embeddingSource : '', model: meta.embeddingModel }
+                : null;
+        });
+        let headerEmbedding;
+        if (vectorChunks.length > 0 && poincons.every(Boolean)) {
+            const distinct = [...new Map(poincons.map(p => [`${p.source}\u001f${p.model}`, p])).values()];
+            headerEmbedding = distinct.length === 1 ? distinct[0] : { source: '', model: '' };
+        } else if (vectorChunks.length > 0 && poincons.some(Boolean)) {
+            // Partiellement tamponnés : les uns attestent un modèle, les autres rien —
+            // aucun modèle ne peut être déclaré pour l'ensemble.
+            headerEmbedding = { source: '', model: '' };
+        } else {
+            headerEmbedding = { source: collectionInfo.source || '', model: collectionInfo.model || '' };
+        }
+
         const exportData = {
             ...exportFileHeader(),
 
@@ -272,8 +301,8 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
             // NOTE: source + model must match for vectors to be compatible
             // backend is just storage location - vectors work across backends
             embedding: {
-                source: exportSettings.embedding_provider || 'transformers',
-                model: getModelFromSettings(exportSettings),
+                source: headerEmbedding.source,
+                model: headerEmbedding.model,
                 backend: exportSettings.vector_backend || 'standard', // For reference only
                 dimension: vectorDimension,
                 hasVectors: chunksWithVectors > 0,
