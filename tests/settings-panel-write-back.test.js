@@ -80,6 +80,8 @@ vi.mock('../src/features/llm-provider/index.js', () => ({
     setOwnRequestMarker: vi.fn(),
 }));
 vi.mock('../src/shared/api-keys.js', () => ({
+    // No fixture below carries a legacy embedding key field, so the real capture returns [] for this store.
+    captureLegacyEmbeddingKeyCopies: vi.fn(() => []),
     migrateLegacyApiKeys: vi.fn(),
 }));
 vi.mock('../src/app/network-startup.js', () => ({
