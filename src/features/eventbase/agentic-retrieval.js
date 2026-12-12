@@ -52,6 +52,7 @@ import {
 import { resolveAgenticPlannerTimeoutMs, resolveAgenticQueryTimeoutMs, resolveAgenticMaxTokens, resolveStoryArcMaxTokens } from '../../shared/retrieval-budget.js';
 import { ORDINARY_TURN_ROUTE, STORY_ROUTER_PROMPT, STORY_ROUTE_RULE, THREAD_PICK_PROMPT, buildBlockCutMessage, buildBlockCutPrompt, buildStoryRouterMessage, buildThreadPickMessage, hasRecipe, isOrdinaryTurn, isStoryArcActive, listStoryThreads, readBlockCut, readStoryRoute, readThreadPick } from './story-arc-core.js';
 import { retrieveStoryRecipeEvents, startStoryRecipeReads } from './story-arc-retrieval.js';
+import { readEntityMerges } from './story-arc-entities.js';
 import { isInvalidModelConfigError, notifyInvalidModel, notifySetupIncomplete } from '../../shared/model-config-notifier.js';
 import { log } from '../../sillytavern/log.js';
 
@@ -193,7 +194,7 @@ function _logStoryArcTurn(storyArc, startedAt, recalled = null) {
  * @returns {Promise<{events: object[], debug: object}>}
  */
 async function _retrieveWithPlanner(params) {
-    const { settings, chatLength, skipContextDedup } = params;
+    const { settings, chatLength, skipContextDedup, liveCollectionIds, entityMerges } = params;
     const tAgentStart = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const [preSearch, planned] = await Promise.all([retrieveEvents(params), _searchPlannedQueries(params)]);
     if (!planned) {
@@ -204,6 +205,10 @@ async function _retrieveWithPlanner(params) {
     }
 
     const minImportance = settings.eventbase_retrieval_min_importance || 1;
+    // StoryArc merges resolve aliases in the duplicate check, read from the
+    // turn's live collections exactly as the pre-search reads them
+    // (retrieveEvents) — or the turn's own override. Comparison only.
+    const mergesForDedup = entityMerges ?? (liveCollectionIds?.length ? readEntityMerges(liveCollectionIds) : null);
     const seatedEvents = preSearch.events;
     const addedEvents = seatPlannerHits({
         hitLists: planned.hitLists,
@@ -213,7 +218,7 @@ async function _retrieveWithPlanner(params) {
             && removeEventsVisibleInContext([event], { chatLength, settings, skipContextDedup }).length > 0
             // The pre-search left a pinned event to the Core Facts block: a planner hit for it takes no seat either.
             && dedupeAgainstCoreFacts([event], preSearch.coreFacts).length > 0,
-        isDuplicate: (candidate, seated) => isDuplicateEvent(candidate, seated, settings),
+        isDuplicate: (candidate, seated) => isDuplicateEvent(candidate, seated, settings, mergesForDedup),
     });
 
     const hitCount = planned.hitLists.reduce((sum, hits) => sum + hits.length, 0);

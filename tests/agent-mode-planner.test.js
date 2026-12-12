@@ -24,8 +24,9 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
 }));
 vi.mock('../../../../extensions.js', () => ({ extension_settings: { vecttauri: {} } }));
 vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}), saveSettings: () => {}, saveSettingsDebounced: () => {} }));
+const getCollectionMetaMock = vi.fn(() => ({}));
 vi.mock('../src/features/collections/index.js', async () => ({
-    getCollectionMeta: () => ({}),
+    getCollectionMeta: (...args) => getCollectionMetaMock(...args),
     setCollectionMeta: vi.fn(),
     // The real rule: which events repeat a pinned one.
     dedupeAgainstCoreFacts: (await vi.importActual('../src/features/collections/eventbase-pins.js')).dedupeAgainstCoreFacts,
@@ -132,6 +133,8 @@ beforeEach(() => {
     retrieveEventsMock.mockResolvedValue(preSearch);
     getQueryVectorMock.mockReset();
     getQueryVectorMock.mockResolvedValue([0.1, 0.2, 0.3]);
+    getCollectionMetaMock.mockReset();
+    getCollectionMetaMock.mockReturnValue({});
     connectionQueueRunMock.mockReset();
     connectionQueueRunMock.mockImplementation(call => call());
 });
@@ -208,6 +211,36 @@ describe('Agent Mode seats', () => {
         planReturns({ queries: ['only query'] });
         hitsReturn({ 'only query': [event('twin', { ...scene, source_window_end: 103 }), event('later', { ...scene, source_window_end: 400 })] });
         const result = await callAgent();
+        expect(ids(result.events)).toEqual(['kept', 'later']);
+    });
+
+    // The cast differs only by a StoryArc-merged alias ("the Queen" is Aria): the
+    // pre-search dedup resolves it, and a planner seat must too — the same merges,
+    // read from the turn's live collections, never a second system.
+    it('gives no seat to a duplicate that differs only by a merged alias from the live collections', async () => {
+        getCollectionMetaMock.mockReturnValue({ storyEntityMerges: { Aria: ['the Queen'] } });
+        const scene = { event_type: 'battle', characters: ['Aria', 'Rin'] };
+        const aliasScene = { event_type: 'battle', characters: ['the Queen', 'Rin'] };
+        retrieveEventsMock.mockResolvedValue({ events: [event('kept', { ...scene, source_window_end: 100 })], poolEvents: [], debug: {} });
+        planReturns({ queries: ['only query'] });
+        hitsReturn({ 'only query': [event('twin', { ...aliasScene, source_window_end: 103 }), event('later', { ...aliasScene, source_window_end: 400 })] });
+
+        const result = await callAgent();
+
+        expect(ids(result.events)).toEqual(['kept', 'later']);
+        // The comparison resolves the alias; stored names are never rewritten.
+        expect(result.events[0].characters).toEqual(['Aria', 'Rin']);
+    });
+
+    it('resolves merged aliases from the turn\'s entityMerges override, as the pre-search does', async () => {
+        const scene = { event_type: 'battle', characters: ['Aria', 'Rin'] };
+        const aliasScene = { event_type: 'battle', characters: ['the Queen', 'Rin'] };
+        retrieveEventsMock.mockResolvedValue({ events: [event('kept', { ...scene, source_window_end: 100 })], poolEvents: [], debug: {} });
+        planReturns({ queries: ['only query'] });
+        hitsReturn({ 'only query': [event('twin', { ...aliasScene, source_window_end: 103 }), event('later', { ...aliasScene, source_window_end: 400 })] });
+
+        const result = await retrieveEventsForTurn({ ...baseParams, settings: agentOn, run: searchRun(), entityMerges: { Aria: ['the Queen'] } });
+
         expect(ids(result.events)).toEqual(['kept', 'later']);
     });
 });
