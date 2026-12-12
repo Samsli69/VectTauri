@@ -10,8 +10,10 @@
  * stored as it finishes, so a stopped pass keeps its work.
  * Each pass is a run with no time limit (src/shared/timed-run.js), which its Stop,
  * an invalid model or a run of failures ends. Every decision waits its turn on the
- * link model's connection with the run's signal, so none starts once the run has
- * ended, a retry included, and one already sent is stored as it finishes.
+ * link model's connection with the run's signal and hands that signal to its request,
+ * so none starts once the run has ended, a retry included, one in flight is cancelled
+ * rather than running to its timeout, and a batch answer already back is stored as it
+ * finishes.
  * A collection's links can also be saved to a file, put back, deleted, or moved off the events
  * Compact collection removes, with no LLM call.
  * Every link write goes through writeStoredFields, in its turn with the text
@@ -76,8 +78,8 @@ const NEW_EVENT_POOL_SIZE = 40;
 
 /**
  * One LLM decision, without storing it, in its turn on the link model's connection. Events with nothing earlier need no
- * call. The pass's run's signal ends the wait for the turn, and refuses the call once the run has ended
- * (StoppedWaitingError); a call that started runs on, so its answer is kept.
+ * call. The pass's run's signal ends the wait for the turn, refuses the call once the run has ended
+ * (StoppedWaitingError), and is handed to the request, so a call in flight when the run ends is cancelled.
  */
 async function _decideLinks(event, candidates, llmConnection, settings, signal) {
     if (!candidates.length) return { links: [], droppedCount: 0 };
@@ -89,13 +91,14 @@ async function _decideLinks(event, candidates, llmConnection, settings, signal) 
         maxTokens: resolveStoryArcMaxTokens(settings),
         contextLabel: 'StoryArc links',
         feature: LLM_CALL_FEATURES.storyArc,
+        signal,
     }), { signal });
     return readStoryLinks(reply, candidates);
 }
 
 /**
  * One LLM request decides the links of a batch of events, without storing them, in its turn on the link model's
- * connection. The run's signal ends the wait for the turn as for _decideLinks.
+ * connection. The run's signal ends the wait for the turn and cancels a request in flight, as for _decideLinks.
  */
 async function _decideLinkBatch(decisions, llmConnection, settings, signal) {
     const oneEvent = decisions.length === 1;
@@ -109,6 +112,7 @@ async function _decideLinkBatch(decisions, llmConnection, settings, signal) {
         maxTokens: resolveStoryArcMaxTokens(settings),
         contextLabel: 'StoryArc links',
         feature: LLM_CALL_FEATURES.storyArc,
+        signal,
     }), { signal });
     return oneEvent ? [readStoryLinks(reply, decisions[0].candidates)] : readStoryLinkBatch(reply, decisions);
 }
@@ -130,16 +134,21 @@ function _storeEventLinks(collectionId, event, links, settings) {
 
 /**
  * Run `work`, trying once more after a failure, unless the model is invalid, which no retry can fix, or the call never
- * started as its run had ended (StoppedWaitingError), which sent nothing.
+ * started as its run had ended (StoppedWaitingError), which sent nothing. A store's run, when given, is rechecked
+ * before the second attempt: a write the queue holds carries no signal of its own, so without the recheck a stopped
+ * pass would write again after abandon. The first attempt is never refused this way, so an answer already paid for
+ * is still stored as it finishes.
  *
  * @param {() => Promise<any>} work
  * @param {string} description - What failed, for the log
+ * @param {import('../../shared/timed-run.js').TimedRun} [run]
  * @returns {Promise<any>} what `work` returned
- * @throws the last error
+ * @throws the last error, or a StoppedWaitingError when a store's second attempt would start after its run ended
  */
-async function _tryTwice(work, description) {
+async function _tryTwice(work, description, run = null) {
     let lastError;
     for (let attempt = 1; attempt <= LINK_ATTEMPTS; attempt++) {
+        if (attempt > 1 && run && !run.isCurrent()) throw new StoppedWaitingError(run.signal);
         try {
             return await work();
         } catch (err) {
@@ -167,7 +176,7 @@ async function _tryTwice(work, description) {
  * @param {object} params.llmConnection
  * @param {object} params.settings
  * @param {import('../../shared/timed-run.js').TimedRun} params.run - The pass's run, with no time limit: its signal ends
- *   each decision's wait for its turn
+ *   each decision's wait for its turn and cancels its request in flight
  * @param {(event: object, err: Error) => void} params.onEventFailed
  * @param {(tally: object) => void} [params.onEventFinished]
  * @returns {Promise<{finishedCount: number, linkedCount: number, failedCount: number, droppedLinkCount: number, stopReason: string}>}
@@ -206,7 +215,7 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
     };
 
     const storeDecision = (event, decision, label) =>
-        _tryTwice(() => _storeEventLinks(collectionId, event, decision.links, settings), `${label}: storing its links`);
+        _tryTwice(() => _storeEventLinks(collectionId, event, decision.links, settings), `${label}: storing its links`, run);
 
     const decideOne = (event, candidates, label) =>
         _tryTwice(() => _decideLinks(event, candidates, llmConnection, settings, run.signal), `${label}: its link decision`);
@@ -218,6 +227,9 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
             const label = `The event at message ${event.source_window_start}`;
             try {
                 const candidates = await findCandidates(event);
+                // The run may have ended while the candidates were sought (a parallel batch's invalid model ends
+                // it): nothing is stored from a late answer, empty or not.
+                if (!run.isCurrent()) return;
                 if (candidates.length) {
                     decisions.push({ event, candidates, label });
                 } else {
@@ -297,7 +309,11 @@ export async function readLinkModelPrice(settings) {
     return readOpenRouterModelPrice(settings.story_arc_link_model);
 }
 
-/** A collection's stored events with their stored vectors, in timeline order, for decisions made from those vectors. */
+/**
+ * A collection's stored events with their stored vectors, in timeline order, for decisions made from those vectors.
+ * fetchPortableChunks takes no signal, so this read cannot be cancelled; a caller whose run ended during it
+ * rechecks the run before using what it read.
+ */
 async function _readEventsWithVectors(collectionId, settings) {
     const chunks = await fetchPortableChunks(collectionId, settings);
     return inTimelineOrder(chunks
@@ -404,6 +420,13 @@ export async function runStoryLinkPass({ collectionId, settings, shouldRelinkDec
     try {
         const events = await _readEventsWithVectors(collectionId, settings);
         const toLink = shouldRelinkDecided ? events : events.filter(event => !Array.isArray(event.story_links));
+        // fetchPortableChunks takes no signal, so a Stop during that long read is only seen here: the data just
+        // read is not used for any call or store once the run has ended.
+        if (!run.isCurrent()) {
+            log.lifecycle(`[VectFox-StoryArc] Link pass on ${collectionId}: 0 of ${toLink.length} events decided, 0 with links, 0 failed`);
+            progressTracker.complete(false, `Stopped by you: 0 of ${toLink.length} events decided, 0 with links, 0 failed. Press the button again to link the rest.`);
+            return { decidedCount: 0, failedCount: 0, isStopped: true };
+        }
 
         progressTracker.show('Linking story events', toLink.length, 'Events', { unitLabel: 'Events' });
         progressTracker.setCancelHandler(run.end);
@@ -483,15 +506,17 @@ export async function linkNewStoryEvents({ collectionId, newEventIds, settings }
         }
         const ordered = inTimelineOrder(events);
         const eventByHash = new Map(events.map(event => [event._hash, event]));
+        // No Stop button: only an invalid model or a run of failures ends it, and the same signal then cancels a
+        // candidates search or link call still in flight in a parallel batch.
+        const run = startTimedRun({ name: 'StoryArc links of new events', timeLimitMs: null });
         const { failedCount, stopReason } = await _linkEvents({
             events: newEvents,
             parallelCalls: NEW_EVENT_PARALLEL_CALLS,
-            // No Stop: only an invalid model or a run of failures ends it.
-            run: startTimedRun({ name: 'StoryArc links of new events', timeLimitMs: null }),
+            run,
             findCandidates: async (event) => {
                 const earlierEvents = earlierEventsOf(event, ordered);
                 // Link candidates are not retrieval, so no similarity threshold cuts them.
-                const { hashes } = earlierEvents.length ? await searchEventCollection(collectionId, event.text, NEW_EVENT_POOL_SIZE, settings, { threshold: 0 }) : { hashes: [] };
+                const { hashes } = earlierEvents.length ? await searchEventCollection(collectionId, event.text, NEW_EVENT_POOL_SIZE, settings, { threshold: 0, signal: run.signal }) : { hashes: [] };
                 const nearest = (hashes ?? [])
                     .map(hash => eventByHash.get(Number(hash)))
                     .filter(hit => hit && hit.source_window_start < event.source_window_start)
@@ -647,10 +672,13 @@ async function _storeLinksOnEvents(writes, collectionId, settings, wording) {
     const storeInTurn = async ({ event, links }) => {
         if (!run.isCurrent()) return;
         try {
-            await _tryTwice(() => _storeEventLinks(collectionId, event, links, settings), `The event at message ${event.source_window_start}: storing its links`);
+            await _tryTwice(() => _storeEventLinks(collectionId, event, links, settings), `The event at message ${event.source_window_start}: storing its links`, run);
             writtenCount++;
             consecutiveFailures = 0;
         } catch (err) {
+            // A second attempt the run's end refused sent nothing: the event stays unwritten for a later run,
+            // counted neither written nor failed, as for a decision the end kept from starting.
+            if (err instanceof StoppedWaitingError) return;
             failedCount++;
             consecutiveFailures++;
             progressTracker.addError(`Message ${event.source_window_start}: ${err?.message || err}`);

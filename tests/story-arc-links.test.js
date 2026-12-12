@@ -5,7 +5,8 @@
  *   - a pass stores each decision, reports failures, and keeps going past one,
  *   - it stops on an invalid model and on a run of failures, and when asked,
  *   - once it has stopped no decision starts, one waiting its turn on the connection or due to be tried again included,
- *     while one already sent is stored, and one it kept from starting counts neither decided nor failed,
+ *     its signal cancels a call or candidates search in flight and a failed store is not tried again, while an answer
+ *     already back is stored, and one it kept from starting counts neither decided nor failed,
  *   - it can skip events already decided, and shows its cost first,
  *   - a new event is linked only when that spends nothing unasked for,
  *   - after a stretch is read again, every new event is linked and each event whose links went into it is decided
@@ -315,6 +316,55 @@ describe('runStoryLinkPass', () => {
         expect(progressMock.complete.mock.calls[0][1]).toContain('Stopped by you');
     });
 
+    // Bug-hunt 30 finding 2: the run's signal reached only the wait for a turn, so a call already in flight ran to
+    // its 180s timeout after Stop. The request itself must carry it: a mock that honours it rejects on abort, and
+    // no store or retry follows.
+    it('hands the run signal to a batch link call in flight, so Stop cancels the request', async () => {
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20)]);
+        let signalSeen;
+        callLlmForJsonMock.mockImplementation(({ signal }) => {
+            signalSeen = signal;
+            return new Promise((_, reject) => {
+                signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+            });
+        });
+        const pass = runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
+        await vi.waitFor(() => expect(callLlmForJsonMock).toHaveBeenCalledTimes(1));
+        expect(signalSeen).toBeInstanceOf(AbortSignal);
+
+        progressMock.setCancelHandler.mock.lastCall[0]();
+        const result = await pass;
+
+        expect(signalSeen.aborted).toBe(true);
+        // The aborted call is not retried (its retry never leaves the queue) and nothing is stored for it.
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        expect(writtenLinks()).toEqual({ 1: [] });
+        expect(result).toEqual({ decidedCount: 1, failedCount: 0, isStopped: true });
+    });
+
+    it('hands the run signal to a single-event link call in flight, so Stop cancels the request', async () => {
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20), chunk(3, 30)]);
+        let signalSeen;
+        callLlmForJsonMock.mockImplementation(({ userMessage, signal }) => {
+            if (userMessage.includes('EVENT N')) return Promise.resolve({ results: [] });
+            signalSeen = signal;
+            return new Promise((_, reject) => {
+                signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+            });
+        });
+        const pass = runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
+        await vi.waitFor(() => expect(callLlmForJsonMock).toHaveBeenCalledTimes(2));
+        expect(signalSeen).toBeInstanceOf(AbortSignal);
+
+        progressMock.setCancelHandler.mock.lastCall[0]();
+        const result = await pass;
+
+        expect(signalSeen.aborted).toBe(true);
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(2);
+        expect(writtenLinks()).toEqual({ 1: [] });
+        expect(result).toEqual({ decidedCount: 1, failedCount: 0, isStopped: true });
+    });
+
     // The live check on 4.1.19: three link calls waiting for the rate window still went out after Stop. Here the events
     // after the first go in two batch requests: the first is sent, the second waits for the window.
     it('sends no batch that waits its turn on the connection once stopped, and stores the one already sent', async () => {
@@ -378,6 +428,24 @@ describe('runStoryLinkPass', () => {
         expect(result).toEqual({ decidedCount: 1, failedCount: 0, isStopped: true });
         expect(progressMock.addError).not.toHaveBeenCalled();
         expect(writtenLinks()).toEqual({ 1: [] });
+    });
+
+    // Bug-hunt 13 P2-4: a failed store's second attempt is a new write; once the run has ended it must not start.
+    it('does not try a failed store again once stopped during its first attempt', async () => {
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20)]);
+        callLlmForJsonMock.mockResolvedValue({ links: [] });
+        updateChunkMetadataMock.mockImplementation(async (_, hash) => {
+            if (hash === 2) {
+                progressMock.setCancelHandler.mock.lastCall[0]();
+                throw new Error('write failed');
+            }
+        });
+        const result = await runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
+
+        // One write for the first event's empty decision, one failed attempt for the second: no retry after Stop.
+        expect(updateChunkMetadataMock).toHaveBeenCalledTimes(2);
+        expect(updateChunkMetadataMock.mock.calls.filter(([, hash]) => hash === 2)).toHaveLength(1);
+        expect(result).toEqual({ decidedCount: 1, failedCount: 0, isStopped: true });
     });
 
     it('ends on an invalid model, says so once, and the batch waiting its turn on the connection never starts', async () => {
@@ -595,6 +663,34 @@ describe('linkNewStoryEvents', () => {
         expect(logWarnMock.mock.lastCall[0]).toContain('1 of 1 new events');
     });
 
+    // Bug-hunt 13 P2-6: the candidates search carried no signal, so a search in flight when a parallel batch ends
+    // the run (here an invalid model) was not cancelled, and its late answer fed a store after abandon.
+    it('hands the run signal to the candidates search, and stores nothing when the run ends during it', async () => {
+        const newEvents = Array.from({ length: 12 }, (_, i) => stored(100 + i, 100 + i));
+        listStoryEventsMock.mockResolvedValue([...decidedOlder, ...newEvents]);
+        const firstText = newEvents[0].text;
+        let releaseSearch;
+        queryCollectionMock.mockImplementation((_, text) => (
+            text === firstText
+                ? new Promise(resolve => { releaseSearch = () => resolve({ hashes: [1] }); })
+                : Promise.resolve({ hashes: [1] })
+        ));
+        callLlmForJsonMock.mockRejectedValue(Object.assign(new Error('no such model'), { code: 'invalid_model_config' }));
+
+        const running = run(newEvents.map(item => item.event_id));
+        await vi.waitFor(() => expect(queryCollectionMock.mock.calls.some(([, text]) => text === firstText)).toBe(true));
+        await vi.waitFor(() => expect(callLlmForJsonMock).toHaveBeenCalled());
+        const callsAtEnd = callLlmForJsonMock.mock.calls.length;
+        releaseSearch();
+        await running;
+
+        const searchCall = queryCollectionMock.mock.calls.find(([, text]) => text === firstText);
+        expect(searchCall[5]?.signal).toBeInstanceOf(AbortSignal);
+        expect(searchCall[5].signal.aborted).toBe(true);
+        expect(callLlmForJsonMock.mock.calls.length).toBe(callsAtEnd);
+        expect(updateChunkMetadataMock).not.toHaveBeenCalled();
+    });
+
     it('tells the player about an invalid model', async () => {
         listStoryEventsMock.mockResolvedValue([...decidedOlder, stored(3, 30)]);
         queryCollectionMock.mockResolvedValue({ hashes: [1] });
@@ -767,6 +863,21 @@ describe('links files and deleting links', () => {
         const result = await writeImportedStoryLinks(writesFor(1), collection.id, settings);
         expect(result).toEqual({ writtenCount: 1, failedCount: 0, isStopped: false });
         expect(updateChunkMetadataMock).toHaveBeenCalledTimes(2);
+    });
+
+    // The same P2-4 guard on the import/delete/move writes, which share _tryTwice and their own run.
+    it('does not try a failed write again once stopped during its first attempt', async () => {
+        let attempts = 0;
+        updateChunkMetadataMock.mockImplementation(async () => {
+            attempts++;
+            if (attempts === 1) {
+                progressMock.setCancelHandler.mock.lastCall[0]();
+                throw new Error('write failed');
+            }
+        });
+        const result = await writeImportedStoryLinks(writesFor(1), COLLECTION, settings);
+        expect(updateChunkMetadataMock).toHaveBeenCalledTimes(1);
+        expect(result).toEqual({ writtenCount: 0, failedCount: 0, isStopped: true });
     });
 
     it('keeps going past an event that fails, and says so', async () => {
