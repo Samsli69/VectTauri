@@ -43,6 +43,7 @@ vi.mock('../../../../utils.js', () => ({
 
 import { builtinFetch, isBuiltinRoute, BUILTIN_PLUGIN_VERSION } from '../src/features/vector-backend/builtin-similharity.js';
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
+import { resetHostSecretProbe } from '../src/features/vector-backend/builtin-credentials.js';
 import { extension_settings } from '../../../../extensions.js';
 
 const H = '/api/plugins/similharity';
@@ -691,6 +692,8 @@ describe('builtin shim per-chunk routes (plugin parity)', () => {
         nativeCalls = [];
         realFetch = globalThis.fetch;
         globalThis.fetch = async (url, init) => {
+            // A credential lookup is not a native vector call.
+            if (String(url).includes('/api/secrets/find')) return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
             nativeCalls.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null });
             return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
         };
@@ -1018,21 +1021,25 @@ describe('builtin shim alpha routes', () => {
     });
 
     it.each([
-        ['custom', 'embedding_custom_url', 'embedding_custom_model', 'embedding_custom_api_key', 'https://embed.example/v1'],
-        ['electronhub', 'embedding_electronhub_url', 'embedding_electronhub_model', 'embedding_electronhub_api_key', 'https://hub.example/v1'],
-    ])('embeds a %s batch through the WebView OpenAI-compatible provider', async (source, urlField, modelField, keyField, url) => {
+        ['custom', 'embedding_custom_url', 'embedding_custom_model', 'https://embed.example/v1'],
+        ['electronhub', 'embedding_electronhub_url', 'embedding_electronhub_model', 'https://hub.example/v1'],
+    ])('embeds a %s batch through the WebView OpenAI-compatible provider', async (source, urlField, modelField, url) => {
+        resetHostSecretProbe();
         const settings = extension_settings.vecttauri;
-        const fields = ['embedding_provider', urlField, modelField, keyField];
+        const fields = ['embedding_provider', urlField, modelField];
         const saved = Object.fromEntries(fields.map(field => [field, settings[field]]));
         Object.assign(settings, {
             embedding_provider: source,
             [urlField]: url,
             [modelField]: 'text-embedding-test',
-            [keyField]: 'test-key',
         });
         const calls = [];
         const realFetch = globalThis.fetch;
         globalThis.fetch = async (endpoint, init) => {
+            // The key comes from the secret slot, as after the legacy-settings drain.
+            if (String(endpoint).includes('/api/secrets/find')) {
+                return { ok: true, status: 200, json: async () => ({ value: 'test-key' }), text: async () => '{"value":"test-key"}' };
+            }
             calls.push({ endpoint: String(endpoint), init });
             const body = {
                 object: 'list',
@@ -1096,17 +1103,22 @@ describe('builtin shim alpha routes', () => {
     });
 
     it('redacts masked keys from Custom embedding errors via serverFailureText', async () => {
+        resetHostSecretProbe();
         const settings = extension_settings.vecttauri;
         settings.embedding_custom_url = 'https://embed.example/v1';
         settings.embedding_custom_model = 'm';
-        settings.embedding_custom_api_key = 'sk-real-secret';
         const realFetch = globalThis.fetch;
-        globalThis.fetch = vi.fn(async () => ({
-            ok: false,
-            status: 401,
-            statusText: 'Unauthorized',
-            text: async () => 'Incorrect API key provided: sk-real***cret',
-        }));
+        globalThis.fetch = vi.fn(async (url) => {
+            if (String(url).includes('/api/secrets/find')) {
+                return { ok: true, status: 200, json: async () => ({ value: 'sk-real-secret' }), text: async () => '' };
+            }
+            return {
+                ok: false,
+                status: 401,
+                statusText: 'Unauthorized',
+                text: async () => 'Incorrect API key provided: sk-real***cret',
+            };
+        });
         try {
             const res = await post(`${H}/batch-embeddings`, { texts: ['hi'], source: 'custom' });
             expect(res.status).toBe(502);
@@ -1117,7 +1129,6 @@ describe('builtin shim alpha routes', () => {
             globalThis.fetch = realFetch;
             delete settings.embedding_custom_url;
             delete settings.embedding_custom_model;
-            delete settings.embedding_custom_api_key;
         }
     });
 
@@ -1172,20 +1183,22 @@ describe('builtin shim Standard retrieval', () => {
     });
 
     it('embeds only the client-side items that arrive without a vector, and persists the vector', async () => {
+        resetHostSecretProbe();
         const settings = extension_settings.vecttauri;
         const saved = {
             embedding_custom_url: settings.embedding_custom_url,
             embedding_custom_model: settings.embedding_custom_model,
-            embedding_custom_api_key: settings.embedding_custom_api_key,
         };
         Object.assign(settings, {
             embedding_custom_url: 'https://embed.example/v1',
             embedding_custom_model: 'test-embed',
-            embedding_custom_api_key: 'test-key',
         });
         const embeddingBodies = [];
         const nativeCalls = [];
         globalThis.fetch = async (url, init) => {
+            if (String(url).includes('/api/secrets/find')) {
+                return { ok: true, status: 200, json: async () => ({ value: 'test-key' }), text: async () => '{"value":"test-key"}' };
+            }
             if (String(url).endsWith('/embeddings')) {
                 const body = JSON.parse(init.body);
                 embeddingBodies.push(body);

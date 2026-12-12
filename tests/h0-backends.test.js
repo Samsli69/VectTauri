@@ -507,9 +507,9 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
             extension_settings.vecttauri = {
                 ...extension_settings.vecttauri,
                 embedding_electronhub_url: 'http://local-openai:8080/v1',
-                embedding_electronhub_api_key: 'sk-local',
                 embedding_electronhub_model: 'local-embed',
             };
+            await rememberBuiltinKey(KEY_SLOTS.electronhub, 'sk-local');
             const editResult = await backend.updateChunkText('std_col_1', 20, 'updated hero text', {
                 embedding_provider: 'electronhub',
                 embedding_electronhub_url: 'http://local-openai:8080/v1',

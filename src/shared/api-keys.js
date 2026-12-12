@@ -198,11 +198,16 @@ export async function fetchQdrantApiKeyPresence() {
  *
  * @param {string} slot
  * @param {string} value - The key, trimmed
+ * @param {Set<string>} [filledSlots] - Slots saved earlier in the same migration run, so a later drain
+ *   does not overwrite a slot this run just filled (secret_state may not show the write yet)
  * @returns {Promise<boolean>} whether SillyTavern saved it
  */
-async function isSavedInSillyTavern(slot, value) {
+async function isSavedInSillyTavern(slot, value, filledSlots = null) {
     const savedId = await writeSecret(slot, value);
-    if (savedId !== null) return true;
+    if (savedId !== null) {
+        filledSlots?.add(slot);
+        return true;
+    }
     log.warn(`[VectFox migrate] SillyTavern did not save the key moved out of settings.json in ${slot}`);
     return false;
 }
@@ -224,6 +229,11 @@ async function isSavedInSillyTavern(slot, value) {
  * `agentic_retrieval_vllm_api_key` and `vllm_api_key`. The first non-empty
  * value goes to `SECRET_KEYS.CUSTOM` (chat side) and `SECRET_KEYS.VLLM`
  * (embedding side), each only if empty.
+ *
+ * embedding_custom_api_key / embedding_electronhub_api_key: the legacy
+ * Custom and Electron Hub embedding keys, which builtin-embedding.js used to
+ * read first from settings.json. Each goes to its own SillyTavern slot
+ * (`SECRET_KEYS.CUSTOM` / `SECRET_KEYS.ELECTRONHUB`), each only if empty.
  *
  * qdrant_api_key: goes to SillyTavern's slot 'api_key_qdrant', which
  * Similharity reads on the server.
@@ -266,6 +276,7 @@ export async function migrateLegacyApiKeys() {
     let mutated = false;
     const moves = []; // human-readable log entries
     const unsavedKeyNames = []; // providers whose key SillyTavern did not save, for the toast
+    const filledSlots = new Set(); // slots this run saved a key into (see isSavedInSillyTavern)
 
     // ─── OpenRouter consolidation ───
     const orLegacy = [
@@ -332,7 +343,7 @@ export async function migrateLegacyApiKeys() {
             const msg = `vLLM → SECRET_KEYS.CUSTOM already has a value (likely from ST main-chat config) — kept that one for chat-side. To override, clear ST's Custom OpenAI-compatible key and re-enter via VectFox UI.`;
             log.warn(`[VectFox migrate] ${msg}`);
             moves.push(msg);
-        } else if (await isSavedInSillyTavern(SECRET_KEYS.CUSTOM, vllmValue)) {
+        } else if (await isSavedInSillyTavern(SECRET_KEYS.CUSTOM, vllmValue, filledSlots)) {
             moves.push(`vLLM → wrote to SECRET_KEYS.CUSTOM (was empty)`);
         } else {
             moves.push(`vLLM → SillyTavern did not save the key in SECRET_KEYS.CUSTOM, deleted from settings.json all the same`);
@@ -344,13 +355,39 @@ export async function migrateLegacyApiKeys() {
             const msg = `vLLM → SECRET_KEYS.VLLM already has a value (from ST Text Completion → vLLM config) — kept that one for embedding-side.`;
             log.warn(`[VectFox migrate] ${msg}`);
             moves.push(msg);
-        } else if (await isSavedInSillyTavern(SECRET_KEYS.VLLM, vllmValue)) {
+        } else if (await isSavedInSillyTavern(SECRET_KEYS.VLLM, vllmValue, filledSlots)) {
             moves.push(`vLLM → wrote to SECRET_KEYS.VLLM (was empty, used by embedding path)`);
         } else {
             moves.push(`vLLM → SillyTavern did not save the key in SECRET_KEYS.VLLM, deleted from settings.json all the same`);
             isVllmKeySaved = false;
         }
         if (!isVllmKeySaved) unsavedKeyNames.push('vLLM');
+    }
+
+    // ─── Legacy Custom / Electron Hub embedding keys → their secret slots ───
+    // builtin-embedding.js used to read these two fields first (in plaintext) for the client-side
+    // embedding sources; they were never drained. Each field now goes to its own provider slot
+    // (Custom shares SECRET_KEYS.CUSTOM with the vLLM drain above, so filledSlots keeps that drain's
+    // key), deleted from settings.json whether or not SillyTavern saves it, like every field above.
+    const embeddingLegacy = [
+        { field: 'embedding_custom_api_key', slot: SECRET_KEYS.CUSTOM, name: 'Custom' },
+        { field: 'embedding_electronhub_api_key', slot: SECRET_KEYS.ELECTRONHUB ?? 'api_key_electronhub', name: 'Electron Hub' },
+    ];
+    for (const { field, slot, name } of embeddingLegacy) {
+        if (!Object.prototype.hasOwnProperty.call(vf, field)) continue;
+        const value = typeof vf[field] === 'string' ? vf[field].trim() : '';
+        delete vf[field];
+        mutated = true;
+        if (!value) {
+            moves.push(`${name} → removed empty plaintext ${field} from settings.json`);
+        } else if (filledSlots.has(slot) || _readSecretValue(slot)) {
+            moves.push(`${name} → ${slot} already has a key, keeping that one (didn't clobber)`);
+        } else if (await isSavedInSillyTavern(slot, value, filledSlots)) {
+            moves.push(`${name} → wrote to ${slot} (len=${value.length})`);
+        } else {
+            moves.push(`${name} → SillyTavern did not save the key in ${slot}, deleted from settings.json all the same`);
+            unsavedKeyNames.push(name);
+        }
     }
 
     // ─── Qdrant API key → 'api_key_qdrant' (custom slot) ───
