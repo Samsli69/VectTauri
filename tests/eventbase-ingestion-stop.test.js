@@ -4,7 +4,8 @@
  * each window's extraction call is a step of the run, on the step's signal, and each batch's insert a step that
  * finishes past the run's end: the run's end cancels the call running, starts no later window, insert or resend pass,
  * and no StoryArc link-writing, while an insert on its way finishes with its window record. A failed call ends the run at once. The
- * user's Stop lets an insert on its way finish with its record too, and starts no retry after it.
+ * user's Stop (no run) is carried by both the extraction call and the insert on its way, so stopping cancels either at once and
+ * starts no retry after it; a run with no signal from its caller (auto-sync after a reply) stops from the progress panel's Stop.
  *
  * Drives the real runEventBaseIngestion with the real window record and the real timed run, on real timers with short
  * limits; only SillyTavern, the extractor, the rate limiter, the insert and StoryArc's link-writing are stubbed.
@@ -20,6 +21,7 @@ const state = vi.hoisted(() => ({
     inserts: [],
     queueWaits: [],
     linkNewStoryEvents: null,
+    cancelHandler: null,
 }));
 
 vi.mock('../../../../../script.js', () => ({
@@ -76,7 +78,13 @@ vi.mock('../src/features/collections/collection-metadata.js', async (importOrigi
     isCollectionEnabled: () => true, isCollectionActiveHere: () => true,
     setCollectionLock: vi.fn(), getChatLockedCollections: () => [],
 }));
-vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: new Proxy({}, { get: () => () => {} }) }));
+vi.mock('../src/shared/progress-tracker.js', () => ({
+    progressTracker: new Proxy({}, {
+        get: (_target, prop) => (prop === 'setCancelHandler'
+            ? handler => { state.cancelHandler = handler; }
+            : () => {}),
+    }),
+}));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), domain: vi.fn(), enabled: () => false } }));
 
 vi.mock('../../../../openai.js', () => ({}));
@@ -133,6 +141,7 @@ beforeEach(() => {
     state.extractions.length = 0;
     state.inserts.length = 0;
     state.queueWaits.length = 0;
+    state.cancelHandler = null;
     state.linkNewStoryEvents = vi.fn();
 });
 
@@ -223,26 +232,80 @@ describe('auto-sync before a reply, in its run', () => {
 });
 
 describe("the user's Stop", () => {
-    it('lets an insert on its way finish with its window record, the insert taking no signal, its calls not urgent', async () => {
+    it("carries the Stop signal to each extraction call and each insert, its calls not urgent", async () => {
+        const chat = newChat();
+        const stop = new AbortController();
+
+        await autoSyncRun(buildChat(6), chat, { abortSignal: stop.signal });
+
+        expect(state.extractions.map(call => call.signal)).toEqual([stop.signal, stop.signal]);
+        expect(state.inserts.map(sent => sent.signal)).toEqual([stop.signal, stop.signal]);
+        expect(state.queueWaits.length).toBeGreaterThan(0);
+        expect(state.queueWaits.every(wait => wait.signal === stop.signal && wait.isUrgent === false)).toBe(true);
+    });
+
+    it('cancels the extraction call on its way at once, starting nothing after it', async () => {
+        const chat = newChat();
+        const messages = buildChat(8);
+        state.extract = async ({ windowStart, windowEnd, signal }) => (windowStart === 0
+            ? [eventOf(windowStart, windowEnd)]
+            : (signal ? untilAborted(signal) : new Promise(() => {})));
+        const stop = new AbortController();
+
+        const ingestion = autoSyncRun(messages, chat, { abortSignal: stop.signal });
+        await waitUntil(() => state.extractions.length === 2, 'the second extraction call');
+        const stoppedAt = Date.now();
+        stop.abort();
+        await ingestion;
+
+        expect(Date.now() - stoppedAt).toBeLessThan(1000);
+        expect(state.extractions[1].signal).toBe(stop.signal);
+        expect(state.inserts).toHaveLength(1);
+        expect(isWindowRead(messages, 0, chat)).toBe(true);
+        expect(isWindowRead(messages, 2, chat)).toBe(false);
+    });
+
+    it('cancels an insert on its way at once, its window staying unread, its calls not urgent', async () => {
         const chat = newChat();
         const messages = buildChat(6);
-        const insert = held();
-        state.insert = () => insert.promise;
+        state.insert = async (_events, signal) => (signal ? untilAborted(signal) : new Promise(() => {}));
         const stop = new AbortController();
 
         const ingestion = autoSyncRun(messages, chat, { abortSignal: stop.signal });
         await waitUntil(() => state.inserts.length === 1, 'the insert');
+        const stoppedAt = Date.now();
         stop.abort();
-        await sleep(20);
-        insert.release();
         await ingestion;
 
-        expect(state.inserts.map(sent => sent.signal)).toEqual([null]);
+        expect(Date.now() - stoppedAt).toBeLessThan(1000);
+        expect(state.inserts.map(sent => sent.signal)).toEqual([stop.signal]);
         expect(state.queueWaits.length).toBeGreaterThan(0);
         expect(state.queueWaits.every(wait => wait.signal === stop.signal && wait.isUrgent === false)).toBe(true);
-        expect(isWindowRead(messages, 0, chat)).toBe(true);
+        expect(isWindowRead(messages, 0, chat)).toBe(false);
         expect(isWindowRead(messages, 2, chat)).toBe(false);
         expect(state.inserts).toHaveLength(1);
+    });
+
+    it('stops from the progress panel when no caller gave a signal (auto-sync after a reply)', async () => {
+        const chat = newChat();
+        const messages = buildChat(8);
+        state.extract = async ({ windowStart, windowEnd, signal }) => (windowStart === 0
+            ? [eventOf(windowStart, windowEnd)]
+            : (signal ? untilAborted(signal) : new Promise(() => {})));
+
+        const ingestion = autoSyncRun(messages, chat, {});
+        await waitUntil(() => state.extractions.length === 2, 'the second extraction call');
+        expect(state.cancelHandler).toEqual(expect.any(Function));
+        expect(state.extractions[1].signal).toEqual(expect.any(AbortSignal));
+
+        const stoppedAt = Date.now();
+        state.cancelHandler();
+        await ingestion;
+
+        expect(Date.now() - stoppedAt).toBeLessThan(1000);
+        expect(state.extractions[1].signal.aborted).toBe(true);
+        expect(state.inserts).toHaveLength(1);
+        expect(isWindowRead(messages, 2, chat)).toBe(false);
     });
 
     it("starts no insert retry after it, the wait before one ending at once", async () => {

@@ -545,7 +545,7 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
                     }
                     throw err;
                 }
-            }, RETRY_CONFIG);
+            }, { ...RETRY_CONFIG, signal: abortSignal });
         };
 
         // Every POST waits its turn on the embedding connection, one call of its rate limit, and a wait for its turn

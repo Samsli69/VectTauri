@@ -1,5 +1,7 @@
 // retry.js — re-runs a failing async operation with exponential backoff.
 
+import { waitUnlessAborted } from './abortable-wait.js';
+
 /**
  * Run `operation`; when it throws, wait and run it again, multiplying the wait by `backoffFactor`
  * after each failure (never above `maxDelay`), until a run succeeds or `maxAttempts` runs have
@@ -15,6 +17,8 @@
  * @param {(attempt: number, error: *) => void} [options.onRetry] - called before each wait with
  *   the failed run's number and its error
  * @param {(error: *) => boolean} [options.shouldRetry] - return false to throw that error at once
+ * @param {AbortSignal|null} [options.signal] - aborts the wait before a retry: a stop at once throws the
+ *   signal's reason instead of waiting out the backoff and running again. Without it, waits run in full.
  * @returns {Promise<T>} the result of the first run that succeeds
  */
 export async function retry(operation, options = {}) {
@@ -25,6 +29,7 @@ export async function retry(operation, options = {}) {
         backoffFactor = 2,
         onRetry = null,
         shouldRetry = () => true,
+        signal = null,
     } = options;
 
     let lastError;
@@ -39,12 +44,17 @@ export async function retry(operation, options = {}) {
             if (attempt === maxAttempts || !shouldRetry(error)) {
                 throw error;
             }
+            if (signal?.aborted) {
+                // Stopped while the run was in flight (or before it): the stop's reason, not the failure it cut off.
+                throw signal.reason;
+            }
 
             if (onRetry) {
                 onRetry(attempt, error);
             }
 
-            await new Promise(resolve => setTimeout(resolve, currentDelay));
+            await waitUnlessAborted(currentDelay, signal);
+            signal?.throwIfAborted();
             currentDelay = Math.min(currentDelay * backoffFactor, maxDelay);
         }
     }

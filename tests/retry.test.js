@@ -69,6 +69,33 @@ describe('retry', () => {
         expect(operation).toHaveBeenCalledTimes(1);
     });
 
+    it('abandons the backoff wait at once when its signal aborts', async () => {
+        const operation = vi.fn().mockRejectedValue(new Error('always fails'));
+        const stop = new AbortController();
+
+        const pending = retry(operation, { maxAttempts: 4, delay: 3000, signal: stop.signal });
+        // Let the first attempt fail and the backoff wait begin, then stop.
+        await new Promise(resolve => setTimeout(resolve, 30));
+        const stoppedAt = Date.now();
+        stop.abort();
+
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+        expect(Date.now() - stoppedAt).toBeLessThan(100);
+        expect(operation).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not wait out the backoff when its signal has aborted already', async () => {
+        const operation = vi.fn().mockRejectedValue(new Error('always fails'));
+        const stop = new AbortController();
+        stop.abort();
+
+        const startedAt = Date.now();
+        await expect(retry(operation, { maxAttempts: 4, delay: 3000, signal: stop.signal }))
+            .rejects.toMatchObject({ name: 'AbortError' });
+        expect(Date.now() - startedAt).toBeLessThan(100);
+        expect(operation).toHaveBeenCalledTimes(1);
+    });
+
     it('should apply exponential backoff', async () => {
         const operation = vi.fn()
             .mockRejectedValueOnce(new Error('fail'))

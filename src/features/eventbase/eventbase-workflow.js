@@ -239,8 +239,15 @@ function messagesNamed(start, end) {
  *          held a StoryArc link to an event the run replaced
  */
 export async function runEventBaseIngestion({ messages, chatUUID, settings, abortSignal: userStop = null, run = null, progressPlan = null, collectionIdOverride = null, parallelWindows = 3, isAutoSync = false, suppressAutoSyncPopup = false, skipTipFallback = false, windowSizeOverride = undefined, windowOverlapOverride = undefined, startFromMessage = 1, endAtMessage = null, isReadingAgain = false, shouldCompleteProgress = true, progressTitle = 'EventBase Extraction' }) {
-    // What stops the run: the end of auto-sync before a reply's run, or else the user's Stop.
-    const abortSignal = run?.signal ?? userStop;
+    // What stops the run: the end of auto-sync before a reply's run, or else the user's Stop. A run no caller
+    // gave a signal to (auto-sync after a reply) owns one, which the progress panel's Stop fires (registered
+    // where the panel is shown below; progressTracker.complete clears the handler at every end of the run).
+    const ownStop = !run && !userStop ? new AbortController() : null;
+    const abortSignal = run?.signal ?? userStop ?? ownStop?.signal ?? null;
+    // What an insert attempt carries: in a timed run, nothing, so an attempt on its way finishes past the
+    // run's end with its window record (D11); under the user's Stop (or the panel's), the stop signal, so
+    // Stop cancels the attempt in flight instead of waiting out its own timeout.
+    const insertSignal = run ? null : abortSignal;
     const uuid = chatUUID || getChatUUID();
 
     // The collection the run writes. Precedence:
@@ -441,6 +448,9 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     if (showProgressModal) {
         progressTracker.show(progressTitle, windows.length, 'Windows', { unitLabel: 'Messages', foundLabel: 'Events' });
     }
+    // The panel's Stop for a run that owns its signal (above): pressing it aborts the run's extraction calls,
+    // inserts and waits. A caller that brought its own signal already wired the panel to it.
+    if (ownStop) progressTracker.setCancelHandler?.(() => ownStop.abort());
 
     const totalLegacyChunks = Number(progressPlan?.totalChunks) || 0;
     const legacyStrategy = progressPlan?.strategy || 'per_message';
@@ -651,14 +661,14 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     rawEvents = await extractionCalls.run(
                         () => (run
                             ? run.step({ ...EXTRACTION_CALL_STEP, label: `the extraction call for ${messagesNamed(win.start, win.end)}`, detail: extractionConnection }, extract)
-                            : extract(null)),
+                            : extract(abortSignal)),
                         { signal: abortSignal, isUrgent: Boolean(run) },
                     );
                     const extractMs = performance.now() - extractStart;
                     log.verbose(`[EventBase concurrency] Window ${wIdx}: LLM extract done in ${extractMs.toFixed(0)}ms (finished at +${(performance.now() - batchStartedAt).toFixed(1)}ms from batch start)`);
                 } catch (err) {
                     // A window the run's end or the user's Stop cut off: expected, silent. The run's signal cancels
-                    // the call itself; the user's Stop reaches no call, which runs on, its answer dropped here. A step
+                    // the call itself, and so does the user's Stop, which the call now carries outside a run. A step
                     // whose own failure ended the run is told with the run's end (runAutoSyncBeforeReply).
                     if (abortSignal?.aborted) {
                         log.verbose(`[EventBase] Window ${wIdx}: ${run ? 'cut off as auto-sync before the reply ended' : 'request aborted by user'}`);
@@ -752,11 +762,13 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
      * can show the underlying Qdrant message. A configuration error, such as a
      * collection holding another vector size, fails the same way every time, so
      * it stops the run at once as an EventBaseFatalError tagged
-     * "invalid_model_config", which pauses auto-sync. An attempt takes no abort
-     * signal: once sent it finishes, as Similharity writes it anyway and the
-     * window record is written only once it answers (D11 of
-     * reply-search-steps-and-cancel.md). Once the run's end or the user's Stop
-     * has come, no attempt starts, and the wait before one ends at once.
+     * "invalid_model_config", which pauses auto-sync. In a timed run an attempt
+     * takes no abort signal: once sent it finishes past the run's end, as
+     * Similharity writes it anyway and the window record is written only once
+     * it answers (D11 of reply-search-steps-and-cancel.md). Under the user's
+     * Stop it carries that signal, so Stop cancels the attempt in flight and
+     * its windows stay unread for the next run. Either way, once the run has
+     * stopped no attempt starts, and the wait before one ends at once.
      */
     async function _insertWithRetry(events, batchFirstIdx) {
         let lastErr;
@@ -767,7 +779,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 throw err;
             }
             try {
-                await insertEvents(events, settings, null, collectionId);
+                await insertEvents(events, settings, insertSignal, collectionId);
                 if (attempt > 1) log.verbose(`[EventBase] Insert recovered on attempt ${attempt}/3`);
                 return; // success
             } catch (err) {
@@ -958,11 +970,12 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     while (true) {
         if (abortSignal?.aborted) {
             // Per design: drain in-flight insert so what landed in Qdrant is
-            // accompanied by its mark+tip writes; it takes no abort signal, so
-            // it finishes (D11). Discard any in-flight extract (its events were
-            // never inserted): the run's end cancels its call, Stop waits for
-            // it. Discard queuedResult (same reason). On the next run, those
-            // windows re-extract from a clean state.
+            // accompanied by its mark+tip writes; in a timed run it takes no
+            // abort signal, so it finishes (D11), and under the user's Stop its
+            // signal cancels it at once. Discard any in-flight extract (its
+            // events were never inserted): the run's end and Stop alike cancel
+            // its call. Discard queuedResult (same reason). On the next run,
+            // those windows re-extract from a clean state.
             if (pendingInsert) {
                 try { await pendingInsert; } catch (_) { /* swallow — we're stopping */ }
             }
