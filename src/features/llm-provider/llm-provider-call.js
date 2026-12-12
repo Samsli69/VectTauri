@@ -71,6 +71,7 @@ import { readErrorBody, redactUrl } from '../../shared/server-error-text.js';
  *  - 'empty'         2xx but genuinely no assistant content and no error in the body;
  *                    its message says what the reply held (describeNoTextAnswer)
  *  - 'parse'         parseJsonArrayFromLlm could not find a usable array
+ *  - 'circuit_open'  the per-(connection, model) breaker is open (see below); the call was never sent
  */
 export class LlmCallError extends Error {
     /**
@@ -86,6 +87,115 @@ export class LlmCallError extends Error {
         this.status = status;
         this.provider = provider;
         this.rejectionCauses = rejectionCauses;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Circuit breaker: a repeated failure on one (connection, model) must not be
+// paid for again on every turn. Opens after 5 consecutive classified failures
+// for 60 s, then lets one half-open trial through; a `model_config` failure
+// latches it open at once, until the provider+model fingerprint changes (a
+// different model is a different key, a profile whose source changed is caught
+// by the fingerprint check at the gate). A success resets the streak. Only
+// classified failures count (`http`/`upstream_error`/`connection`/`empty`/
+// `parse`/`model_config`): a caller abort, a run's time limit, or a call's own
+// timeout is no failure of the provider, so those never count — and a trial an
+// abort ends merely frees the half-open slot. Keys mirror the model-call
+// queues (model-call-queue.js): a profile by its ID, vLLM by its URL, any
+// other manual provider by name — each plus the model.
+// ---------------------------------------------------------------------------
+
+const CIRCUIT_FAILURE_THRESHOLD = 5;
+const CIRCUIT_COOLDOWN_MS = 60_000;
+const CIRCUIT_COUNTED_KINDS = new Set(['http', 'upstream_error', 'connection', 'empty', 'parse', 'model_config']);
+
+/** @type {Map<string, {fingerprint: string, failures: number, openUntil: number, configOpen: boolean, trialInFlight: boolean}>} */
+const circuitByKey = new Map();
+
+/** Clears every breaker. For tests, which share this module across cases; production state lives for the page's lifetime. */
+export function resetLlmCallCircuitBreakers() {
+    circuitByKey.clear();
+}
+
+/**
+ * The breaker key of a manual call: the connection as its model-call queue knows it, plus the model.
+ * @param {string} provider
+ * @param {string} [vllmUrl]
+ * @param {string} [model]
+ * @returns {string}
+ */
+function _circuitKeyOfManual(provider, vllmUrl, model) {
+    const name = String(provider ?? '').toLowerCase();
+    const connection = name === 'vllm' ? `vllm ${String(vllmUrl ?? '').trim()}` : name;
+    return `${connection}|${String(model ?? '').trim()}`;
+}
+
+/**
+ * Whether a call on this key may be sent. Throws a `circuit_open` LlmCallError — the call was never sent — while the
+ * breaker is open; once the cooldown passes it admits exactly one trial until that trial ends.
+ * @param {string} key
+ * @param {string} fingerprint - Provider+model; a changed fingerprint starts a fresh breaker (a latched
+ *        `model_config` breaker included)
+ * @param {string} contextLabel
+ * @param {string} modelLabel - The model as the branch names it, for the message
+ * @param {string|null} provider
+ * @returns {{key: string, trial: boolean}} The gate a sent call's outcome is recorded against
+ * @throws {LlmCallError} With kind `circuit_open`
+ */
+function _circuitGate(key, fingerprint, contextLabel, modelLabel, provider) {
+    let state = circuitByKey.get(key);
+    if (!state || state.fingerprint !== fingerprint) {
+        state = { fingerprint, failures: 0, openUntil: 0, configOpen: false, trialInFlight: false };
+        circuitByKey.set(key, state);
+    }
+    const refused = reason => new LlmCallError(
+        `${contextLabel}: the circuit breaker is open for model "${modelLabel}" (${reason}); the call was not sent. `
+        + 'Check the connection and model settings, then try again.',
+        { kind: 'circuit_open', provider },
+    );
+    const nowMs = Date.now();
+    if (state.configOpen) {
+        throw refused('the model configuration failed on every call until it changes');
+    }
+    if (state.openUntil > nowMs) {
+        throw refused(`retry in ${Math.ceil((state.openUntil - nowMs) / 1000)} s`);
+    }
+    if (state.openUntil) {
+        if (state.trialInFlight) throw refused('a trial call is already in progress');
+        state.trialInFlight = true;
+        return { key, trial: true };
+    }
+    return { key, trial: false };
+}
+
+/**
+ * Records how a sent call ended against its breaker gate: a success closes the breaker, a classified failure counts
+ * toward opening it (a trial's failure reopens it for a further cooldown, a `model_config` latches it), and anything
+ * else — a caller abort, a timeout — only frees a half-open trial.
+ * @param {{key: string, trial: boolean}|null} gate - From _circuitGate, null when no call was sent on this key
+ * @param {Error|null} error - Null on success
+ */
+function _circuitRecord(gate, error) {
+    if (!gate) return;
+    const state = circuitByKey.get(gate.key);
+    if (!state) return;
+    if (!error) {
+        circuitByKey.delete(gate.key);
+        return;
+    }
+    if (error.kind === 'model_config') {
+        state.configOpen = true;
+        state.trialInFlight = false;
+        return;
+    }
+    if (!CIRCUIT_COUNTED_KINDS.has(error.kind)) {
+        state.trialInFlight = false;
+        return;
+    }
+    state.failures++;
+    state.trialInFlight = false;
+    if (gate.trial || state.failures >= CIRCUIT_FAILURE_THRESHOLD) {
+        state.openUntil = Date.now() + CIRCUIT_COOLDOWN_MS;
     }
 }
 
@@ -259,7 +369,9 @@ export function resolveModelParameterStyle(settings = {}) {
  * @returns {Promise<{content: string, finishReason: string|null, cutReason: string|null, usage: object|null, data: any}>}
  *          `cutReason` says why the provider cut a reply that has text, null when the model finished it. The caller
  *          decides what a cut reply is worth, since only it knows whether part of its answer is any use.
- * @throws {LlmCallError}
+ * @throws {LlmCallError} With kind `circuit_open`, without sending anything, while the breaker of this
+ *         (connection, model) is open after repeated classified failures (a `model_config` failure opens it at once,
+ *         until the provider+model fingerprint changes)
  * @throws {TypeError} When `feature` is not one of LLM_CALL_FEATURES
  */
 export async function postChatCompletion({
@@ -287,8 +399,9 @@ export async function postChatCompletion({
         throw new TypeError(`postChatCompletion: feature '${feature}' is not one an LLM call reports (${Object.values(LLM_CALL_FEATURES).join(', ')})`);
     }
     signal?.throwIfAborted();
-    // What the route sent, filled in as it sends: the connection the request left on, and the tokens of any reply read.
-    const sending = { route: null, sentAt: 0, usage: null };
+    // What the route sent, filled in as it sends: the connection the request left on, the tokens and finish of any
+    // reply read, and the breaker gate the call was sent through (null until the gate lets it send).
+    const sending = { route: null, sentAt: 0, usage: null, finishReason: null, cutReason: null, breaker: null };
     try {
         const result = provider === CONNECTION_PROFILE_PROVIDER
             ? await _postOnConnectionProfile({
@@ -301,28 +414,36 @@ export async function postChatCompletion({
                 contextLabel, authBranch, shouldNotifyProviderFailure, shouldNotifyUpstreamRejection, sendTemperature,
                 tokenLimitParameter, reasoningEffort, signal,
             }, sending);
+        _circuitRecord(sending.breaker, null);
         _reportSentCall(feature, sending, LLM_CALL_OUTCOMES.ok);
         return result;
     } catch (error) {
+        _circuitRecord(sending.breaker, error);
         _reportSentCall(feature, sending, outcomeOfFailedCall(error, signal));
         throw error;
     }
 }
 
 /**
- * Reports a call once it ends, if it was sent.
+ * Reports a call once it ends, if it was sent. The tokens the reply spent on reasoning, its finish reason and why
+ * the provider cut it ride along only when the reply carried them, so a tracker can tell thinking from an answer
+ * and a cut reply reported `ok` from a finished one.
  * @param {string} feature
- * @param {{route: object|null, sentAt: number, usage: object|null}} sending
+ * @param {{route: object|null, sentAt: number, usage: object|null, finishReason: string|null, cutReason: string|null}} sending
  * @param {string} outcome - One of LLM_CALL_OUTCOMES
  */
 function _reportSentCall(feature, sending, outcome) {
     if (!sending.route) return;
+    const reasoningTokens = sending.usage?.reasoning_tokens ?? null;
     reportLlmCallFinished({
         feature,
         ...sending.route,
         durationMs: Math.round(performance.now() - sending.sentAt),
         outcome,
         usage: sending.usage,
+        ...(reasoningTokens != null ? { reasoningTokens } : {}),
+        ...(sending.finishReason ? { finishReason: sending.finishReason } : {}),
+        ...(sending.cutReason ? { cutReason: sending.cutReason } : {}),
     });
 }
 
@@ -365,6 +486,11 @@ async function _postOnManualConnection({
         }
         : { chat_completion_source: 'openrouter', ...body };
 
+    sending.breaker = _circuitGate(
+        _circuitKeyOfManual(provider, vllmUrl, model),
+        `${String(provider ?? '').toLowerCase()}|${String(model ?? '').trim()}`,
+        contextLabel, model, provider,
+    );
     sending.route = { connection: LLM_CALL_CONNECTIONS.manual, profileName: null, provider, model: model || null };
     sending.sentAt = performance.now();
     const response = await fetch('/api/backends/chat-completions/generate', {
@@ -408,6 +534,8 @@ async function _postOnManualConnection({
 
     const data = await response.json();
     sending.usage = _usageOf(data);
+    sending.finishReason = completionFinishReason(data) || null;
+    sending.cutReason = completionCutReason(data) || null;
     const content = data?.choices?.[0]?.message?.content?.trim() || null;
 
     if (!content) {
@@ -491,6 +619,11 @@ async function _postOnConnectionProfile({
     const model = profile.model || '(the server\'s)';
     const request = connectionProfileRequestShape({ api, source, maxTokens, temperature, sendTemperature, tokenLimitParameter, reasoningEffort, responseFormat });
 
+    sending.breaker = _circuitGate(
+        `profile ${connectionProfileId}|${String(profile.model ?? '').trim()}`,
+        `${source || api || CONNECTION_PROFILE_PROVIDER}|${String(profile.model ?? '').trim()}`,
+        contextLabel, model, CONNECTION_PROFILE_PROVIDER,
+    );
     sending.route = { connection: LLM_CALL_CONNECTIONS.profile, profileName: profile.name || null, provider: source || api || null, model: profile.model || null };
     sending.sentAt = performance.now();
     let data;
@@ -512,6 +645,8 @@ async function _postOnConnectionProfile({
     }
 
     sending.usage = _usageOf(data);
+    sending.finishReason = completionFinishReason(data) || null;
+    sending.cutReason = completionCutReason(data) || null;
     const content = connectionProfileReplyText(profile, data).trim() || null;
     if (!content) {
         _throwForReplyWithoutText({
@@ -544,10 +679,11 @@ function _completionResult(content, data, { contextLabel, label, model }) {
 
 /**
  * The tokens a reply reports, null when it reports none. cached_tokens: of the prompt's tokens, those the provider
- * read from its cache, where it reports them.
+ * read from its cache, where it reports them. reasoning_tokens: of the completion's tokens, those spent on
+ * reasoning the provider did not return as an answer, where it reports them.
  * @param {any} data - The parsed reply
  * @returns {{prompt_tokens: number|null, completion_tokens: number|null, total_tokens: number|null,
- *   cached_tokens: number|null}|null}
+ *   cached_tokens: number|null, reasoning_tokens: number|null}|null}
  */
 function _usageOf(data) {
     return data?.usage ? {
@@ -555,6 +691,7 @@ function _usageOf(data) {
         completion_tokens: data.usage.completion_tokens ?? null,
         total_tokens: data.usage.total_tokens ?? null,
         cached_tokens: data.usage.prompt_tokens_details?.cached_tokens ?? null,
+        reasoning_tokens: data.usage.completion_tokens_details?.reasoning_tokens ?? null,
     } : null;
 }
 

@@ -45,7 +45,13 @@ export const LLM_CALL_OUTCOMES = Object.freeze({
  * @property {number} durationMs - From sending the request to its end
  * @property {string} outcome - One of LLM_CALL_OUTCOMES
  * @property {{prompt_tokens: number|null, completion_tokens: number|null, total_tokens: number|null,
- *   cached_tokens: number|null}|null} usage - The tokens the reply reported, null when it reported none
+ *   cached_tokens: number|null, reasoning_tokens: number|null}|null} usage - The tokens the reply reported, null
+ *   when it reported none; reasoning_tokens is the completion's tokens spent on reasoning, where reported
+ * @property {number} [reasoningTokens] - The reply's reasoning tokens, present only when it reported any: the same
+ *   count as usage.reasoning_tokens, named for a tracker that reads the report's top level
+ * @property {string} [finishReason] - Why the reply stopped, in OpenAI's words, present only when it carried one
+ * @property {string} [cutReason] - Why the provider cut the reply, present only for a cut one — a cut reply can
+ *   still report outcome `ok`, with the text it managed
  */
 
 /** @type {((call: LlmCallFinished) => void)|null} */

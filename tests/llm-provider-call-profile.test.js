@@ -21,7 +21,7 @@ vi.mock('../src/shared/model-config-notifier.js', async () => ({
     notifyUpstreamRejection: (...args) => notices.upstream(...args),
 }));
 
-const { LlmCallError, llmConnectionLabel, postChatCompletion } = await import('../src/features/llm-provider/llm-provider-call.js');
+const { LlmCallError, llmConnectionLabel, postChatCompletion, resetLlmCallCircuitBreakers } = await import('../src/features/llm-provider/llm-provider-call.js');
 const { setLlmCallFinishedListener, setOwnRequestMarker } = await import('../src/features/llm-provider/llm-call-report.js');
 const { markOwnRequest } = await import('../src/features/public-api/public-api-core.js');
 
@@ -58,6 +58,7 @@ const PROFILES = {
 const host = vi.hoisted(() => ({ context: null, reply: null, failure: null }));
 
 beforeEach(() => {
+    resetLlmCallCircuitBreakers();
     notices.connection.mockClear();
     notices.upstream.mockClear();
     host.reply = { choices: [{ message: { content: '[{"name":"gate"}]' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 } };
@@ -225,6 +226,21 @@ describe('a profile call that cannot run', () => {
     });
 });
 
+describe('the circuit breaker on a profile', () => {
+    it('opens after 5 consecutive classified failures on the profile and model, and short-circuits without sending', async () => {
+        host.failure = failed('Connection refused: 127.0.0.1:8080');
+        for (let i = 0; i < 5; i++) {
+            await expect(call(PROFILES.custom)).rejects.toMatchObject({ kind: 'connection' });
+        }
+        expect(host.context.ConnectionManagerRequestService.sendRequest).toHaveBeenCalledTimes(5);
+
+        await expect(call(PROFILES.custom)).rejects.toMatchObject({
+            kind: 'circuit_open', message: expect.stringContaining('circuit'),
+        });
+        expect(host.context.ConnectionManagerRequestService.sendRequest).toHaveBeenCalledTimes(5);
+    });
+});
+
 describe('a connection as a timed run names its model call', () => {
     it('names a profile by its name and model, and a manual connection by its provider and model', () => {
         expect(llmConnectionLabel({ provider: 'connection_profile', model: 'harbor-model', connectionProfileId: 'p-custom' })).toBe('profile "Harbor custom" (harbor-model)');
@@ -270,8 +286,8 @@ describe('the report of a call on a profile', () => {
         await call(PROFILES.custom);
         expect(reports).toEqual([{
             feature: 'eventbase', connection: 'profile', profileName: 'Harbor custom', provider: 'custom', model: 'harbor-model',
-            durationMs: expect.any(Number), outcome: 'ok',
-            usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14, cached_tokens: null },
+            durationMs: expect.any(Number), outcome: 'ok', finishReason: 'stop',
+            usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14, cached_tokens: null, reasoning_tokens: null },
         }]);
         expect(JSON.stringify(reports)).not.toContain('secret-3');
     });
@@ -306,7 +322,8 @@ describe('the report of a call on a profile', () => {
         host.failure = failed('Unauthorized');
         await expect(call(PROFILES.custom)).rejects.toBeInstanceOf(LlmCallError);
         host.failure = failed('The operation timed out.', 'TimeoutError');
-        await expect(call(PROFILES.custom)).rejects.toMatchObject({ name: 'TimeoutError' });
+        // Another profile than the rejected key's: that model_config failure opened its breaker's latch at once.
+        await expect(call(PROFILES.claude)).rejects.toMatchObject({ name: 'TimeoutError' });
         host.failure = null;
         await expect(call({ id: 'p-deleted' })).rejects.toBeInstanceOf(LlmCallError);
         expect(reports.map(({ outcome, usage }) => ({ outcome, usage }))).toEqual([
