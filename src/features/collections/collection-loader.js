@@ -851,7 +851,9 @@ export async function cleanupCorruptedCollections() {
  * Probes a collection ID to check if it exists
  * @param {string} collectionId - Collection ID to probe
  * @param {object} settings - VECTFOX settings
- * @returns {Promise<{exists: boolean, count: number}>}
+ * @returns {Promise<{exists: boolean, count: number, unreachable: boolean}>}
+ *   `unreachable` is true when the backend could not answer (a 5xx/network error throws out
+ *   of getSavedHashes; a 404 resolves [] and reads as absent) — unknown state, never deletion.
  */
 async function probeCollection(collectionId, settings) {
     try {

@@ -171,9 +171,16 @@ export class StandardBackend extends VectorBackend {
     /**
      * Get saved hashes for a collection
      * Uses native ST API
+     *
+     * Status contract (Task 14): a 404 means the collection is absent and returns [].
+     * A 5xx (or a network failure, which rejects the fetch) THROWS instead of returning []:
+     * an empty list reads as "collection gone", and callers that prune on absence (discovery's
+     * probeCollection) would unregister a live collection and purge its metadata/locks on a
+     * transient backend outage. [] is reserved for a collection the backend answered about.
      * @param {string} collectionId
      * @param {object} settings - VectFox settings
      * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the request
+     * @throws {Error} With `status` set, on any non-OK status other than 404
      */
     async getSavedHashes(collectionId, settings, { signal = null } = {}) {
         if (this.pluginAvailable) {
@@ -197,11 +204,17 @@ export class StandardBackend extends VectorBackend {
                 const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data?.results) ? data.results : []);
                 return items.map(item => item?.hash).filter(h => h !== undefined && h !== null);
             }
-            if (response.status === 500 || response.status === 404) {
+            // 404 = the plugin answered "no such collection": absent, listable as [].
+            // A 5xx is a transient outage, NOT proof of deletion — throw so callers that
+            // prune on absence (discovery) keep the collection instead of purging it.
+            if (response.status === 404) {
                 return [];
             }
             const errorBody = await readErrorBody(response, 'No response body');
-            throw new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`);
+            throw Object.assign(
+                new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`),
+                { status: response.status },
+            );
         }
 
         const providerParams = await getProviderSpecificParams(settings, false);
@@ -220,13 +233,18 @@ export class StandardBackend extends VectorBackend {
         });
 
         if (!response.ok) {
-            // Collection doesn't exist or error
-            if (response.status === 500) {
-                // Likely collection doesn't exist
+            // 404 = absent (a proxy/shim may answer it; ST's own route creates an empty
+            // index and answers 200 [] for a missing collection). Anything else — a 5xx
+            // included — is an error, never read as "empty": throwing is what lets
+            // discovery's probe report unreachable instead of pruning a live collection.
+            if (response.status === 404) {
                 return [];
             }
             const errorBody = await readErrorBody(response, 'No response body');
-            throw new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`);
+            throw Object.assign(
+                new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`),
+                { status: response.status },
+            );
         }
 
         const data = await response.json();
@@ -928,8 +946,17 @@ export class StandardBackend extends VectorBackend {
             }
         }
 
-        // Fallback: use native list (hashes only)
-        let hashes = await this.getSavedHashes(collectionId, settings, { signal });
+        // Fallback: use native list (hashes only). A failed listing degrades to an empty
+        // page (warned) rather than failing the browser — display only, nothing prunes on
+        // this. A cancelled listing still propagates.
+        let hashes;
+        try {
+            hashes = await this.getSavedHashes(collectionId, settings, { signal });
+        } catch (e) {
+            if (signal?.aborted) throw e;
+            log.warn(`VectFox: listChunks fallback could not list ${collectionId} (${e.message}) — showing an empty list.`);
+            hashes = [];
+        }
         if (Array.isArray(options.hashes)) {
             const want = new Set(options.hashes.map(String));
             hashes = hashes.filter(h => want.has(String(h)));
@@ -1058,8 +1085,14 @@ export class StandardBackend extends VectorBackend {
             }
         }
 
-        // Fallback: just return count from hash list
-        const hashes = await this.getSavedHashes(collectionId, settings);
+        // Fallback: just return count from hash list. An unreachable backend reports 0
+        // (warned) instead of failing the caller — a count is display data, nothing prunes on it.
+        let hashes = [];
+        try {
+            hashes = await this.getSavedHashes(collectionId, settings);
+        } catch (e) {
+            log.warn(`VectFox: getStats fallback could not count ${collectionId} (${e.message}) — reporting 0 chunks.`);
+        }
         return {
             count: hashes.length,
             source: 'native',

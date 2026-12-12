@@ -293,8 +293,15 @@ describe('StandardBackend', () => {
             expect(result).toEqual([12345, 67890]);
         });
 
-        it('should return empty array on 500 status', async () => {
-            fetchMock.mockResolvedValueOnce(mockFetchError(500, 'Collection not found'));
+        it('should throw on 500 status (a transient outage is unreachable, not an empty collection)', async () => {
+            fetchMock.mockResolvedValueOnce(mockFetchError(500, 'Internal Server Error'));
+
+            await expect(backend.getSavedHashes('test-collection', defaultSettings))
+                .rejects.toThrow('Failed to get saved hashes: 500');
+        });
+
+        it('should return empty array on 404 status (collection absent)', async () => {
+            fetchMock.mockResolvedValueOnce(mockFetchError(404, 'Collection not found'));
 
             const result = await backend.getSavedHashes('test-collection', defaultSettings);
 
