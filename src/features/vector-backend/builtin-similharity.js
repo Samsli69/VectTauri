@@ -257,14 +257,61 @@ async function setRegistryEntry(collectionId, entry) {
     await globalSetJson(REGISTRY_NS, bareCollectionId(collectionId), entry);
 }
 
-async function updateRegistryOnInsert(collectionId, model, source) {
+/**
+ * Every (source, model) pair the registry has attested for a collection, oldest first.
+ * `entry.models` is the additive set (Lot A W2): an insert adds the models its records
+ * were stamped with and never removes one, so a mixed collection lists them all.
+ * A legacy entry written before the set existed seeds from its single model/source —
+ * the only pair it ever attested.
+ */
+function registryModelPairs(entry) {
+    const pairs = [];
+    const seen = new Set();
+    const add = (source, model) => {
+        if (typeof model !== 'string' || !model) return;
+        const key = `${source || ''}\u001f${model}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        pairs.push({ source: typeof source === 'string' ? source : '', model });
+    };
+    if (Array.isArray(entry?.models)) {
+        for (const known of entry.models) {
+            add(known?.source, known?.model ?? known?.name ?? known?.path);
+        }
+    }
+    if (pairs.length === 0) add(entry?.source, entry?.model);
+    return pairs;
+}
+
+async function updateRegistryOnInsert(collectionId, model, source, seenModels = []) {
     const entry = (await getRegistryEntry(collectionId)) ?? {
         id: collectionId,
         createdAt: Date.now(),
     };
     entry.lastUsed = Date.now();
-    entry.model = model || entry.model || null;
-    entry.source = source || entry.source || 'transformers';
+    const pairs = registryModelPairs(entry);
+    const known = new Set(pairs.map(pair => `${pair.source}\u001f${pair.model}`));
+    const add = (pairSource, pairModel) => {
+        if (typeof pairModel !== 'string' || !pairModel) return;
+        const key = `${pairSource || ''}\u001f${pairModel}`;
+        if (known.has(key)) return;
+        known.add(key);
+        pairs.push({ source: typeof pairSource === 'string' ? pairSource : '', model: pairModel });
+    };
+    for (const seen of seenModels) add(seen?.source, seen?.model);
+    // No per-record pair (the host embedded the batch from the request body): the body
+    // pair is the one model this insert attests.
+    if (seenModels.length === 0) add(source, model);
+    if (pairs.length > 0) entry.models = pairs;
+    // entry.model/source keep their legacy singular meaning for existing consumers
+    // (stats, collection-metadata, /collections): the FIRST attested pair, set once —
+    // overwriting it at every insert is what made the registry fallback blame the
+    // last model for every record in a mixed collection (Lot A W2).
+    if (!entry.model && pairs[0]) {
+        entry.model = pairs[0].model;
+        if (pairs[0].source) entry.source = pairs[0].source;
+    }
+    if (!entry.source) entry.source = source || pairs[0]?.source || 'transformers';
     await setRegistryEntry(collectionId, entry);
 }
 
@@ -374,26 +421,50 @@ async function handleInsert(body, { signal = null } = {}) {
 
             // Rich metadata: keep the vector here too, so builtin query can score
             // even when the native query path lacks the same model subfolder.
+            // Each record is stamped with the model that made ITS vector (Lot A W2):
+            // an item that arrives carrying its vector and its poinçon (a fork/import
+            // copy) keeps that poinçon — filling only a half the caller left absent —
+            // while an item whose vector this insert made (resolved in the WebView, or
+            // embedded by the host from the request body) takes the body's source/model.
+            // Without a per-record poinçon the registry fallback blamed one model for
+            // every record, so a mixed collection scored cross-model or not at all.
+            const carriedVectorHashes = new Set(
+                itemsToWrite
+                    .filter(item => Array.isArray(item.vector) && item.vector.length > 0)
+                    .map(item => String(item.hash)),
+            );
             const ns = chunkNamespace(collectionId);
+            const seenModels = [];
             for (const it of itemsWithVectors) {
                 const existing = (await storeGetJson(ns, it.hash)) ?? {};
                 const nextText = it.text || '';
                 const vector = Array.isArray(it.vector)
                     ? it.vector
                     : (existing.text === nextText ? existing.vector : undefined);
+                const metadata = { ...(existing.metadata ?? {}), ...(it.metadata ?? {}) };
+                if (carriedVectorHashes.has(String(it.hash))) {
+                    if (!metadata.embeddingModel && model) metadata.embeddingModel = model;
+                    if (!metadata.embeddingSource && source) metadata.embeddingSource = source;
+                } else {
+                    if (model) metadata.embeddingModel = model;
+                    if (source) metadata.embeddingSource = source;
+                }
                 const record = {
                     ...existing,
                     hash: it.hash,
                     text: nextText,
                     index: it.index ?? 0,
                     vector,
-                    metadata: { ...(existing.metadata ?? {}), ...(it.metadata ?? {}) },
+                    metadata,
                 };
+                if (typeof metadata.embeddingModel === 'string' && metadata.embeddingModel) {
+                    seenModels.push({ source: metadata.embeddingSource || '', model: metadata.embeddingModel });
+                }
                 await storeSetJson(ns, it.hash, record);
                 cacheUpsertRecord(collectionId, it.hash, record);
             }
 
-            await updateRegistryOnInsert(collectionId, model, source);
+            await updateRegistryOnInsert(collectionId, model, source, seenModels);
         });
         return ok({ success: true, inserted: items.length });
     } catch (e) {
@@ -467,6 +538,28 @@ async function handleList(body) {
     }
 }
 
+// The embedding model that made a record's vector, as one composite (source, model) key —
+// LoreBase's embeddingModelKey (lorebase-vectors-core.js). A record's own metadata
+// (embeddingSource/embeddingModel, stamped at insert since Lot A W2) wins. The registry is
+// only the fallback for records with no poinçon of their own (legacy, predating the stamp),
+// and only when it attests ONE model: with several attested, attributing any one of them
+// to an unstamped record would drop or score it for the wrong reason, so it has no key.
+// No key means the record stays scorable, as collections predating the field must
+// (design §6 n°4). A query naming no model likewise filters nothing.
+const MODEL_KEY_SEPARATOR = '\u001f';
+
+function recordModelKey(rec, registry) {
+    const metadata = rec?.metadata && typeof rec.metadata === 'object' ? rec.metadata : {};
+    if (typeof metadata.embeddingModel === 'string' && metadata.embeddingModel) {
+        return `${metadata.embeddingSource || ''}${MODEL_KEY_SEPARATOR}${metadata.embeddingModel}`;
+    }
+    const pairs = registryModelPairs(registry);
+    if (pairs.length === 1) {
+        return `${pairs[0].source || ''}${MODEL_KEY_SEPARATOR}${pairs[0].model}`;
+    }
+    return null;
+}
+
 /**
  * Cosine similarity for dense vectors (client-side scoring for builtin mode).
  */
@@ -527,9 +620,39 @@ async function handleQuery(body, { signal = null } = {}) {
             return fail(400, 'chunks/query: the stored chunks carry no vectors to compare, and no searchText was given to let the host embed the query');
         }
 
+        // Another embedding model's vectors are never scored against this query, even at equal
+        // dimension (Task 6): they are excluded before cosine and counted once per record in
+        // embeddingModelMismatches (the count rides the response; no toast per query).
+        const currentModelKey = body?.model
+            ? `${body?.source || ''}${MODEL_KEY_SEPARATOR}${body.model}`
+            : null;
+        // The registry is only the fallback key source: a store read that fails must not break a
+        // query that previously answered, so it degrades to "no recorded model" (scorable).
+        let registry = null;
+        if (currentModelKey) {
+            try {
+                registry = await getRegistryEntry(collectionId);
+            } catch {
+                registry = null;
+            }
+        }
+        let embeddingModelMismatches = 0;
+        const mismatchCounted = new Set();
+        const isOtherModelRecord = (rec) => {
+            if (!currentModelKey) return false;
+            const storedKey = recordModelKey(rec, registry);
+            if (storedKey !== null && storedKey !== currentModelKey && !mismatchCounted.has(rec)) {
+                mismatchCounted.add(rec);
+                embeddingModelMismatches++;
+                return true;
+            }
+            return storedKey !== null && storedKey !== currentModelKey;
+        };
+
         const resultsByHash = new Map();
         if (denseVector && hasStoredVectors) {
             for (const rec of vectorRecords) {
+                if (isOtherModelRecord(rec)) continue;
                 const score = cosine(denseVector, rec.vector);
                 if (score >= threshold) {
                     const hit = {
@@ -566,6 +689,9 @@ async function handleQuery(body, { signal = null } = {}) {
                     if (rawHash === undefined || rawHash === null) return;
                     const rec = byHash.get(String(rawHash));
                     if (!rec) return;
+                    // The local pass already refused this record's model; a native hit must not
+                    // bring its (host-side) score back in through the other door.
+                    if (isOtherModelRecord(rec)) return;
                     const explicitScore = isObject && typeof raw.score === 'number'
                         ? raw.score
                         : (typeof nativeScores?.[i] === 'number'
@@ -608,6 +734,7 @@ async function handleQuery(body, { signal = null } = {}) {
         return ok({
             success: true,
             count: results.length,
+            embeddingModelMismatches,
             scoresSynthetic: usedSyntheticScores,
             results,
             timings: { embedMs, queryMs },
@@ -760,7 +887,9 @@ async function handleCollectionMetadata(body) {
                 id: collectionId,
                 exists: keys.length > 0,
                 totalChunks: keys.length,
-                models: reg?.model ? [{ name: reg.model, size: null }] : [],
+                // Every model the registry attested (Lot A W2 additive set), oldest first;
+                // a legacy single-model entry reads as its one model, as before.
+                models: registryModelPairs(reg).map(pair => ({ name: pair.model, size: null })),
             },
         });
     } catch (e) {
@@ -779,15 +908,19 @@ async function handleCollections() {
         for (const id of ids) {
             const reg = await getRegistryEntry(id);
             const chunkCount = (await storeListKeys(chunkNamespace(id))).length;
-            const model = reg?.model || '';
+            // Legacy singular fields stay (model = first attested, source as recorded);
+            // models/modelCount expose the full additive set (Lot A W2) so discovery and
+            // purge-by-model see every partition this collection was inserted under.
+            const pairs = registryModelPairs(reg);
+            const model = reg?.model || pairs[0]?.model || '';
             collections.push({
                 id,
                 source: reg?.source ?? 'transformers',
                 backend: 'vectra',
                 chunkCount,
-                modelCount: model ? 1 : 0,
+                modelCount: pairs.length,
                 model,
-                models: model ? [{ name: model, path: model, chunkCount }] : [],
+                models: pairs.map(pair => ({ name: pair.model, path: pair.model, chunkCount })),
             });
         }
         let qdrantScanned = false;
@@ -1003,7 +1136,7 @@ async function handlePatchText(hash, body) {
     return updateChunkInTurn(collectionId, hash, async (found) => {
         const { rec } = found;
         const oldHash = rec.hash ?? found.hash;
-        const { getStringHash } = await import('../../../../../../utils.js');
+        const { getStringHash } = await import('../../sillytavern/identifiers.js');
         const newHash = getStringHash(text);
         const textUnchanged = (rec.text ?? '') === text;
         if (String(newHash) === String(oldHash) && textUnchanged) {
@@ -1012,7 +1145,15 @@ async function handlePatchText(hash, body) {
 
         const ns = chunkNamespace(collectionId);
         const index = rec.index ?? 0;
-        const metadata = rec.metadata ?? {};
+        // The replacement text is embedded from this request's source/model, so its vector
+        // takes that poinçon when the request names one (Lot A W2); with no model named,
+        // the existing poinçon is kept rather than erased to '' (which would make the
+        // record scorable against every model forever).
+        const metadata = { ...(rec.metadata ?? {}) };
+        if (typeof body?.model === 'string' && body.model) {
+            metadata.embeddingModel = body.model;
+            if (body?.source) metadata.embeddingSource = body.source;
+        }
         let newVector;
 
         if (isClientSide) {

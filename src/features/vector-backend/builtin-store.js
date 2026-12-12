@@ -17,7 +17,7 @@
  *     from every chat) via the global* functions.
  */
 
-import { extension_settings } from '../../sillytavern/settings.js';
+import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 
 const SETTINGS_FALLBACK_KEY = 'builtinStores';
 const GLOBAL_SETTINGS_KEY = 'builtinGlobal';
@@ -50,7 +50,11 @@ async function getTTStore() {
         if (!root) return null;
         if (root.extension?.store) candidates.push(root.extension.store);
         let chatHandle = root.chat;
-        if (typeof chatHandle === 'function') chatHandle = await chatHandle();
+        // A throwing chat factory (host not ready for per-chat handles) must not lose the candidates
+        // already collected above — extension.store is the correct global handle anyway.
+        if (typeof chatHandle === 'function') {
+            try { chatHandle = await chatHandle(); } catch { chatHandle = null; }
+        }
         if (chatHandle?.store) candidates.push(chatHandle.store);
     } catch {
         return null;
@@ -69,13 +73,19 @@ let ttStore = null;
 let ttStorePromise = null;
 
 /**
- * Awaits the verified store handle (single-flight).
+ * Awaits the verified store handle (single-flight while a probe is in flight).
+ * Only a positive resolution is cached: a null (host API not there yet) is forgotten as soon as the
+ * probe settles, so the next call re-probes and a late-appearing TauriTavern API is still found
+ * instead of the settings fallback being locked in for the whole session.
  * @returns {Promise<object|null>}
  */
 async function ttStoreOrFallback() {
     if (ttStore) return ttStore;
     if (!ttStorePromise) {
-        ttStorePromise = getTTStore().then(s => { ttStore = s; return s; });
+        const probe = getTTStore()
+            .then(s => { if (s) ttStore = s; return s; })
+            .finally(() => { if (ttStorePromise === probe) ttStorePromise = null; });
+        ttStorePromise = probe;
     }
     return ttStorePromise;
 }
@@ -298,6 +308,10 @@ export async function globalSetJson(namespace, key, value) {
     const tree = getGlobalTree();
     if (!tree[namespace]) tree[namespace] = {};
     tree[namespace][key] = value;
+    // Persist like registerCollection does: this tree holds the cross-chat registry, and a write no
+    // later writer happens to save would be lost on restart. Optional call: host test doubles that
+    // mock script.js minimally may not provide the saver.
+    saveSettingsDebounced?.();
 }
 
 /**
@@ -319,6 +333,7 @@ export async function globalGetJson(namespace, key) {
 export async function globalDeleteJson(namespace, key) {
     const tree = getGlobalTree();
     if (tree[namespace]) delete tree[namespace][key];
+    saveSettingsDebounced?.();
 }
 
 /**

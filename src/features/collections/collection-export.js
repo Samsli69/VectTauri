@@ -57,6 +57,14 @@ import { exportFileHeader } from '../../shared/export-file-header.js';
 /** File extension for VectFox exports */
 export const EXPORT_FILE_EXTENSION = '.vectfox.json';
 
+/** Chunks one export read asks for at most. An export that returns this many may be truncated (a collection of
+ * exactly this size is reported truncated too — the false positive is accepted rather than silent loss). */
+const EXPORT_CHUNK_LIMIT = 50000;
+
+/** How long a Similharity answer may take before a chunks read is given up, aligned on the built-in Qdrant path's
+ * 60 s request timeout (builtin-qdrant.js). This read is handed no caller's signal. */
+const PLUGIN_FETCH_TIMEOUT_MS = 60_000;
+
 /**
  * What an export file holds: 'collection' for a collection export, of one collection or several (`type: 'multi'`),
  * or the `type` a row's own file names, as a StoryArc links file and LoreBase's keys and vectors files do. The
@@ -89,13 +97,14 @@ async function fetchChunksWithVectors(collectionId, settings) {
     const response = await fetch('/api/plugins/similharity/chunks/list', {
         method: 'POST',
         headers: getRequestHeaders(),
+        signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
         body: JSON.stringify({
             backend: backendName === 'standard' ? 'vectra' : backendName,
             collectionId: target.collectionId,
             filters: target.filters,
             source: settings.embedding_provider || 'transformers',
             model: getModelFromSettings(settings),
-            limit: 50000, // High limit to get all chunks
+            limit: EXPORT_CHUNK_LIMIT, // High limit to get all chunks; EXPORT_CHUNK_LIMIT is where exports say so
             includeVectors: true, // Include the actual embedding vectors
             // Qdrant scroll batch — pure read, no indexing overhead, so push past the
             // default 100 to amortize round-trip latency. 500 keeps each scroll well
@@ -105,7 +114,9 @@ async function fetchChunksWithVectors(collectionId, settings) {
     });
 
     if (!response.ok) {
-        throw new Error(`Failed to fetch chunks: ${response.status} ${response.statusText}`);
+        // The status rides on the error so a snapshot caller can tell an absent collection (404, nothing to
+        // restore) from a real read failure without parsing the message.
+        throw Object.assign(new Error(`Failed to fetch chunks: ${response.status} ${response.statusText}`), { status: response.status });
     }
 
     const data = await response.json();
@@ -150,6 +161,31 @@ export async function fetchPortableChunks(collectionId, settings) {
             },
         };
     });
+}
+
+/**
+ * The snapshot an overwrite import takes of the collection it is about to purge, through the same read an export
+ * makes, so a failed or stopped insert can put the original content back instead of leaving the partial import
+ * visible. An absent collection (404, or the empty answer the built-in transports give for one) snapshots empty —
+ * there is nothing to restore — while a real capture error propagates, and the import aborts before it purges.
+ *
+ * @param {string} collectionId - Collection to snapshot
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<{chunks: Array, rawCount: number}>} The collection's content points in the portable chunk
+ *   shape, and how many points the capped read returned before filtering. The raw count is what the caller
+ *   checks against the export limit: the read is capped on raw points, so filtering first would let a
+ *   truncated snapshot under the limit hide behind its sentinel (raw 50 000 − sentinel = 49 999 content).
+ */
+async function captureRollbackSnapshot(collectionId, settings) {
+    try {
+        const chunks = await fetchPortableChunks(collectionId, settings);
+        // The backend's sentinel/metadata point rides along the read with no text or hash; it is not content,
+        // the insert path rewrites it, and reinserting it as a chunk would fail on its missing hash.
+        return { chunks: chunks.filter(chunk => chunk.text && chunk.text.trim()), rawCount: chunks.length };
+    } catch (error) {
+        if (error?.status === 404) return { chunks: [], rawCount: 0 };
+        throw error;
+    }
 }
 
 // How an export works out the windows read it writes for EventBase's pointer: index.js hands it EventBase's
@@ -212,6 +248,12 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
         // Step 2: Get all chunks WITH vectors
         progressTracker.updateProgress(2, 'Loading chunks and vectors...');
         const chunks = await fetchPortableChunks(collectionId, exportSettings);
+        // At the limit the read may have stopped short of the whole collection: say so on the file and to the
+        // user, rather than presenting a partial export as complete.
+        const truncated = chunks.length >= EXPORT_CHUNK_LIMIT;
+        if (truncated) {
+            log.warn(`VectFox Export: ${collectionId} reached the ${EXPORT_CHUNK_LIMIT}-chunk export limit, so this export may be truncated and missing chunks beyond the limit.`);
+        }
 
         progressTracker.updateChunks(chunks.length);
 
@@ -223,6 +265,35 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
         const vectorDimension = sampleVector ? sampleVector.length : null;
         const chunksWithVectors = chunks.filter(c => c.vector).length;
 
+        // Header provenance (Lot A W2): the header declares the model the CARRIED VECTORS
+        // were made by, read from the chunks' own poinçons — never the current settings'
+        // model, which used to let an importer reuse another model's vectors under its
+        // own label forever. Every vector chunk stamped with one same pair declares it;
+        // mixed or partly stamped chunks declare none ('') — canUseVectors then cannot
+        // match on source and the import re-embeds, rather than trusting a claim nobody
+        // attested. Legacy chunks carrying no poinçon at all fall back to
+        // the CALLER's discovered source/model for this collection (collectionInfo, from
+        // the backend scan — not the settings): a discovered source with model '' keeps
+        // the pre-existing empty-model import acceptance, without inventing a model.
+        const vectorChunks = chunks.filter(c => c.vector);
+        const poincons = vectorChunks.map(chunk => {
+            const meta = chunk.metadata || {};
+            return typeof meta.embeddingModel === 'string' && meta.embeddingModel
+                ? { source: typeof meta.embeddingSource === 'string' ? meta.embeddingSource : '', model: meta.embeddingModel }
+                : null;
+        });
+        let headerEmbedding;
+        if (vectorChunks.length > 0 && poincons.every(Boolean)) {
+            const distinct = [...new Map(poincons.map(p => [`${p.source}\u001f${p.model}`, p])).values()];
+            headerEmbedding = distinct.length === 1 ? distinct[0] : { source: '', model: '' };
+        } else if (vectorChunks.length > 0 && poincons.some(Boolean)) {
+            // Partiellement tamponnés : les uns attestent un modèle, les autres rien —
+            // aucun modèle ne peut être déclaré pour l'ensemble.
+            headerEmbedding = { source: '', model: '' };
+        } else {
+            headerEmbedding = { source: collectionInfo.source || '', model: collectionInfo.model || '' };
+        }
+
         const exportData = {
             ...exportFileHeader(),
 
@@ -230,8 +301,8 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
             // NOTE: source + model must match for vectors to be compatible
             // backend is just storage location - vectors work across backends
             embedding: {
-                source: exportSettings.embedding_provider || 'transformers',
-                model: getModelFromSettings(exportSettings),
+                source: headerEmbedding.source,
+                model: headerEmbedding.model,
                 backend: exportSettings.vector_backend || 'standard', // For reference only
                 dimension: vectorDimension,
                 hasVectors: chunksWithVectors > 0,
@@ -265,16 +336,20 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
             // Chunks (text + metadata + vectors)
             chunks: chunks,
 
+            // Whether the read reached the export limit, so the file may hold only part of the collection
+            truncated,
+
             // Stats
             stats: {
                 chunkCount: chunks.length,
+                truncated,
                 chunksWithVectors,
                 hasText: chunks.filter(c => c.text).length,
                 hasKeywords: chunks.filter(c => c.metadata?.keywords?.length > 0).length,
             },
         };
 
-        progressTracker.complete(true, `Exported ${chunks.length} chunks`);
+        progressTracker.complete(true, `Exported ${chunks.length} chunks${truncated ? ' (truncated at the export limit)' : ''}`);
         return exportData;
 
     } catch (error) {
@@ -608,23 +683,75 @@ export async function importCollection(exportData, settings, options = {}) {
 
     const errors = [];
 
+    // An overwrite import snapshots what it replaces before it purges, and puts that snapshot back on failure or
+    // stop. Null until the snapshot is captured; rollbackSnapshot stays null when nothing was purged, so a
+    // failure before the purge puts back no points (there is nothing to restore) — its pointer still comes back
+    // below, deleted at step 1 over content that was never purged.
+    let rollbackSnapshot = null;
+    let purgeAttempted = false;
+    // The collection's EventBase pointer, copied before step 1 deletes it. A rollback that puts the original
+    // points back but leaves the pointer deleted loses the auto-sync marker, window size, unfinished windows
+    // and tip with them, so the pointer is restored wherever the original content is: after a successful
+    // rollback, and after an abort before anything was purged (the collection then never lost it in effect).
+    let eventbaseProgressSnapshot = undefined;
+    let eventbaseProgressCaptured = false;
+    const restoreEventbaseProgressSnapshot = () => {
+        if (!eventbaseProgressCaptured) return;
+        setCollectionMeta(registryKey, { eventbaseProgress: copyEventbaseProgress(eventbaseProgressSnapshot) });
+    };
+    const restoreRollbackSnapshot = async () => {
+        const purged = await purgeVectorIndex(collectionId, settings);
+        if (purged === false) throw new Error(`purging the partial import of ${collectionId} failed`);
+        if (rollbackSnapshot.length > 0) {
+            // No abort signal: the restore runs even when the user stopped the import itself.
+            await insertChunksWithVectors(collectionId, rollbackSnapshot, settings);
+        }
+    };
+
     try {
         // Step 1: Handle existing collection
         progressTracker.updateProgress(1, 'Preparing collection...');
 
+        if (options.overwrite) {
+            let snapshotRawCount = 0;
+            try {
+                const snapshot = await captureRollbackSnapshot(collectionId, settings);
+                rollbackSnapshot = snapshot.chunks;
+                snapshotRawCount = snapshot.rawCount;
+            } catch (error) {
+                throw new Error(`Import aborted before purging ${collectionId}: the rollback snapshot of the existing collection could not be captured (${error.message}), so it was left untouched.`);
+            }
+            if (snapshotRawCount >= EXPORT_CHUNK_LIMIT) {
+                throw new Error(`Import refused: ${collectionId} holds at least ${EXPORT_CHUNK_LIMIT} chunks, so the rollback snapshot taken before purging would be truncated and the original content could not be restored on failure. Nothing was purged.`);
+            }
+        }
+
         // The record a replaced collection left keeps its fields through setCollectionMeta's merge, but its
         // EventBase pointer describes events this import replaces: it goes now, and only a whole import writes the
-        // file's.
-        if (getCollectionMeta(registryKey).eventbaseProgress) setCollectionMeta(registryKey, { eventbaseProgress: undefined });
+        // file's. It is copied first (its window lists are mutated in place elsewhere) so a rollback — or an
+        // abort before the purge — can put it back with the content it describes.
+        eventbaseProgressSnapshot = copyEventbaseProgress(getCollectionMeta(registryKey).eventbaseProgress);
+        eventbaseProgressCaptured = true;
+        if (eventbaseProgressSnapshot) setCollectionMeta(registryKey, { eventbaseProgress: undefined });
 
         if (options.overwrite) {
+            // The purge facade never throws: it returns false when the backend could not delete (vector-api.js),
+            // so its return value is the signal — the same test the rollback makes. Proceeding past a failed
+            // purge would insert this file's chunks over the collection's old points and report a merge as an
+            // overwrite, so abort instead while the original collection is still intact. purgeAttempted is set
+            // only once the purge has happened, so this abort takes the nothing-was-purged path in the catch
+            // below (pointer restored, no rollback purge).
+            let purged;
             try {
-                await purgeVectorIndex(collectionId, settings);
-                log.verbose(`VectFox Import: Purged existing collection ${collectionId}`);
+                purged = await purgeVectorIndex(collectionId, settings);
             } catch (e) {
-                // Collection might not exist, that's fine - log at verbose
-                log.verbose(`VectFox Import: Could not purge ${collectionId} (may not exist):`, e.message);
+                throw new Error(`Import aborted: purging ${collectionId} failed (${e.message}), so the existing collection was left untouched and no chunks were imported.`);
             }
+            if (purged === false) {
+                throw new Error(`Import aborted: purging ${collectionId} failed, so the existing collection was left untouched and no chunks were imported.`);
+            }
+            purgeAttempted = true;
+            log.verbose(`VectFox Import: Purged existing collection ${collectionId}`);
         }
 
         if (abortController.signal.aborted) {
@@ -745,7 +872,44 @@ export async function importCollection(exportData, settings, options = {}) {
 
     } catch (error) {
         const isStopped = error?.name === 'AbortError' || String(error?.message || '').toLowerCase().includes('stopped by user');
-        if (isStopped) {
+        if (rollbackSnapshot !== null && purgeAttempted) {
+            // The overwrite purged the original collection and the import then failed or was stopped: purge the
+            // partial import and put the snapshot back, so the original content is what remains. The restore is
+            // retried a few times because the failure that stopped the import (a server going away) can still be
+            // in flight when the rollback starts; each attempt purges first, so a partial restore is redone from
+            // the snapshot. A rollback that itself fails is warned about, and the import's own error still goes
+            // to the user below.
+            let restored = false;
+            let rollbackError = null;
+            for (let attempt = 0; attempt < 3 && !restored; attempt++) {
+                try {
+                    await restoreRollbackSnapshot();
+                    restored = true;
+                } catch (error2) {
+                    rollbackError = error2;
+                    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 2000));
+                }
+            }
+            if (restored) {
+                log.lifecycle(`VectFox Import: restored the original content of ${collectionId} after the failed import`);
+                // The points are the original collection's again, so its EventBase pointer — deleted before
+                // the purge — belongs back too; left deleted, the collection would re-read its windows from
+                // the restored content instead of carrying on where it left off.
+                try {
+                    restoreEventbaseProgressSnapshot();
+                } catch (restoreError) {
+                    log.warn(`VectFox Import: the original content of ${collectionId} was restored, but its EventBase pointer could not be put back:`, restoreError);
+                }
+            } else {
+                log.warn(`VectFox Import: rollback of ${collectionId} failed, so it may hold part of the import instead of its original content:`, rollbackError);
+            }
+        } else if (!purgeAttempted && !isStopped) {
+            // Nothing was purged — a failed initial purge, or a failure before step 1's purge: the original
+            // collection still stands as it was, points and pointer alike, so put the pointer deleted at
+            // step 1 back. (A stopped import keeps the cleanup below: its content may be gone, so its
+            // pointer must not claim otherwise.)
+            restoreEventbaseProgressSnapshot();
+        } else if (isStopped) {
             // Best-effort cleanup: the collection was purged in step 1 but a partial
             // batch may have been written. Purge again so the user doesn't end up with
             // a half-imported collection.
@@ -754,6 +918,8 @@ export async function importCollection(exportData, settings, options = {}) {
             } catch (cleanupErr) {
                 log.warn(`VectFox Import: purging "${collectionId}" after the stop failed, so it may hold part of the import:`, cleanupErr);
             }
+        }
+        if (isStopped) {
             progressTracker.complete(false, 'Import stopped');
         } else {
             progressTracker.addError(error.message);
@@ -762,7 +928,8 @@ export async function importCollection(exportData, settings, options = {}) {
         throw error;
     } finally {
         // Whatever the outcome, what is held in memory of the collection no longer matches it: its record
-        // holds the file's pointer after a whole import, and none after a failed or stopped one.
+        // holds the file's pointer after a whole import, the restored original's after a rollback, and none
+        // after a failed or stopped one whose rollback could not run.
         clearStateOfDeletedOrImportedCollection(collectionId);
         progressTracker.clearCancelHandler();
     }
@@ -792,6 +959,21 @@ function eventBaseProgressOfFile(value) {
     if (isMessageCount(value.autoSyncStartMarker)) progress.autoSyncStartMarker = value.autoSyncStartMarker;
     if (Number.isInteger(value.windowSize) && value.windowSize > 0) progress.windowSize = value.windowSize;
     return Object.keys(progress).length ? progress : undefined;
+}
+
+/**
+ * A copy of an EventBase pointer kept across an import: its window lists are mutated in place elsewhere
+ * (eventbase-store.js), so keeping the record's own arrays would let later writes rewrite the snapshot.
+ *
+ * @param {unknown} progress - `eventbaseProgress` of a collection record
+ * @returns {object|undefined} The copy, or undefined when the record carries no pointer
+ */
+function copyEventbaseProgress(progress) {
+    if (!progress || typeof progress !== 'object' || Array.isArray(progress)) return undefined;
+    const copy = { ...progress };
+    if (Array.isArray(progress.extractedWindows)) copy.extractedWindows = [...progress.extractedWindows];
+    if (Array.isArray(progress.unfinishedWindows)) copy.unfinishedWindows = [...progress.unfinishedWindows];
+    return copy;
 }
 
 /**

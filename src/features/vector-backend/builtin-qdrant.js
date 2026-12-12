@@ -705,8 +705,19 @@ async function insertVectorsInTurn(collectionId, items, pointIds, body, options 
                 hash,
                 type: tenant.type || 'chat',
                 sourceId: tenant.sourceId || 'unknown',
-                embeddingSource: source,
-                embeddingModel: model,
+                // Provenance (Lot A W2): a point that arrives carrying its poinçon — a
+                // fork/import copy, whose vector was made by that model — keeps it, per
+                // field; only an absent/empty half is filled from this request. Stamping
+                // the current settings over a carried poinçon relabelled foreign vectors
+                // as conforming and blinded the cross-model filter for good. Callers that
+                // embed the vector in this request (list insert of a vectorless item,
+                // updateText) overwrite the poinçon with their body's before calling.
+                embeddingSource: typeof item.metadata?.embeddingSource === 'string' && item.metadata.embeddingSource
+                    ? item.metadata.embeddingSource
+                    : source,
+                embeddingModel: typeof item.metadata?.embeddingModel === 'string' && item.metadata.embeddingModel
+                    ? item.metadata.embeddingModel
+                    : model,
                 timestamp: item.metadata?.timestamp || Date.now(),
                 messageIndex: item.index ?? item.metadata?.messageIndex ?? null,
                 importance: item.importance ?? item.metadata?.importance ?? 100,
@@ -736,7 +747,24 @@ async function insertVectors(collectionId, items, body, options = {}) {
         },
     })));
     try {
-        const itemsWithVectors = await resolveItemsWithVectors(items, body, options);
+        const resolvedItems = await resolveItemsWithVectors(items, body, options);
+        // An item whose vector this insert just embedded (it arrived without one) was made
+        // by THIS request's model, whatever poinçon its carried metadata claims (an import
+        // being re-embedded keeps the file's metadata): stamp the body's pair over it
+        // (Lot A W2). Items arriving with their vector keep their carried poinçon, which
+        // insertVectorsInTurn now preserves.
+        const itemsWithVectors = resolvedItems.map((item, position) => (
+            Array.isArray(items[position]?.vector) && items[position].vector.length > 0
+                ? item
+                : {
+                    ...item,
+                    metadata: {
+                        ...(item.metadata || {}),
+                        embeddingSource: body.source || 'transformers',
+                        embeddingModel: body.model || '',
+                    },
+                }
+        ));
         await writeOrder.queueWrite(writeKey, async () => {
             const keptEntries = itemsStillToWrite(
                 itemsWithVectors.map((item, position) => ({ item, id: pointIds[position] })),
@@ -875,6 +903,48 @@ async function resolveQueryVector(body, { signal = null } = {}) {
     return { vector, embedMs: performance.now() - started };
 }
 
+// The embedding model that made a point, as one composite (source, model) key — LoreBase's
+// embeddingModelKey (lorebase-vectors-core.js): the same model name under another source is
+// another model's vectors. A query that names no model has no key and filters nothing, and a
+// point whose payload names no model (absent/empty embeddingModel, collections predating the
+// field) has none either: both stay scorable (design §6 n°4, compatibility).
+const MODEL_KEY_SEPARATOR = '\u001f';
+
+function modelKeyOf(source, model) {
+    return `${source || ''}${MODEL_KEY_SEPARATOR}${model || ''}`;
+}
+
+function currentModelKey(body) {
+    const model = body?.model || '';
+    return model ? modelKeyOf(body?.source, model) : null;
+}
+
+function payloadModelKey(payload) {
+    const model = payload?.embeddingModel;
+    return typeof model === 'string' && model ? modelKeyOf(payload.embeddingSource, model) : null;
+}
+
+function isOtherModelPayload(payload, currentKey) {
+    if (!currentKey) return false;
+    const storedKey = payloadModelKey(payload);
+    return storedKey !== null && storedKey !== currentKey;
+}
+
+/** Results whose payload another embedding model made, dropped and counted (client-side filter). */
+function dropOtherModelResults(results, body) {
+    const currentKey = currentModelKey(body);
+    let embeddingModelMismatches = 0;
+    const kept = [];
+    for (const row of results) {
+        if (isOtherModelPayload(row.metadata, currentKey)) {
+            embeddingModelMismatches++;
+            continue;
+        }
+        kept.push(row);
+    }
+    return { results: kept, embeddingModelMismatches };
+}
+
 async function queryCollection(collectionId, body, options = {}) {
     const resolved = assertNotInternalCollection(collectionId);
     const { vector, embedMs } = await resolveQueryVector(body, options);
@@ -887,17 +957,29 @@ async function queryCollection(collectionId, body, options = {}) {
             filter: buildFilter(body, resolved),
         }, options);
         const threshold = Number(body.threshold) || 0;
+        // Client-side filter on the returned payloads (a server filter would leave the mismatch
+        // count unknowable without a second counting query): points another embedding model made
+        // are never scored against this query's vector, even at equal dimension. The search asked
+        // for topK, so the kept results may fall below topK — assumed and reported via the count.
+        const currentKey = currentModelKey(body);
+        let embeddingModelMismatches = 0;
         const results = (response?.result || [])
-            .filter(point => point.score >= threshold)
+            .filter(point => {
+                if (isOtherModelPayload(point.payload, currentKey)) {
+                    embeddingModelMismatches++;
+                    return false;
+                }
+                return point.score >= threshold;
+            })
             .map(point => ({
                 hash: point.payload?.hash,
                 text: point.payload?.text || '',
                 score: point.score,
                 metadata: point.payload || {},
             }));
-        return { results, embedMs, queryMs: performance.now() - started };
+        return { results, embedMs, queryMs: performance.now() - started, embeddingModelMismatches };
     } catch (error) {
-        if (error.status === 404) return { results: [], embedMs, queryMs: performance.now() - started };
+        if (error.status === 404) return { results: [], embedMs, queryMs: performance.now() - started, embeddingModelMismatches: 0 };
         throw error;
     }
 }
@@ -988,7 +1070,7 @@ async function updateText(collectionId, hash, body, options = {}) {
         const existing = await getItem(resolved, oldHash, body, options);
         if (!existing) throw new QdrantRequestError('Chunk not found', 404);
 
-        const { getStringHash } = await import('../../../../../../utils.js');
+        const { getStringHash } = await import('../../sillytavern/identifiers.js');
         const newHash = normalizePointId(getStringHash(body.text));
         const named = !!existing.vector && !Array.isArray(existing.vector);
         let sparseVector = body.sparseVector;
@@ -997,6 +1079,14 @@ async function updateText(collectionId, hash, body, options = {}) {
             sparseVector = encodeSparseVector(body.text);
         }
         const metadata = { ...(existing.metadata || {}), hash: newHash, text: body.text };
+        // The new text's vector is embedded from this request (or carried in body.vector
+        // by a caller that embedded it with this request's model), so a named model
+        // re-stamps the poinçon; with no model named the existing poinçon stands instead
+        // of being erased to '' (Lot A W2, hunt03#5).
+        if (typeof body.model === 'string' && body.model) {
+            metadata.embeddingModel = body.model;
+            if (body.source) metadata.embeddingSource = body.source;
+        }
         const mergedFilters = {
             ...(body.filters && typeof body.filters === 'object' ? body.filters : {}),
             ...(existing.metadata?.[TENANT_FIELD] ? { [TENANT_FIELD]: existing.metadata[TENANT_FIELD] } : {}),
@@ -1060,8 +1150,8 @@ async function hybridQuery(collectionId, body, options = {}) {
         limit: Number(body.topK) || 10,
         with_payload: resolveWithPayload(body.withPayload),
     }, options);
-    const results = mapHybridPoints(response?.result?.points);
-    return { results, embedMs, queryMs: performance.now() - started };
+    const { results, embeddingModelMismatches } = dropOtherModelResults(mapHybridPoints(response?.result?.points), body);
+    return { results, embedMs, queryMs: performance.now() - started, embeddingModelMismatches };
 }
 
 async function hybridQueryWithRerank(collectionId, body, options = {}) {
@@ -1080,6 +1170,18 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     const minImportance = params.minImportance ?? 1;
     const visibleThreshold = params.visibleThreshold ?? -1;
     const applyContextDedupFilter = params.applyContextDedupFilter ?? true;
+    // $score here is an RRF fusion score, not a cosine, so this formula does
+    // NOT rank like the JS path at the displayed weights (native rerank is
+    // therefore opt-in, default off — src/index.js). Real measurement
+    // (task-1-report.md, disposable collection on dedicated Qdrant):
+    // median Spearman vs JS 0.719 at scale 3 (0.654 at scale 1), and at an
+    // identical pool scale 3 was no closer than scale 1 (0.900 vs 0.909);
+    // at k=2 a double rank-1 also scales to 2.0, outside the cosine range,
+    // and Qdrant may normalize $score — no scale fixes that. Do not raise
+    // this default or re-emit a scale from the client until a pre-registered
+    // protocol on a real chat proves otherwise: common fixed candidate
+    // pool, median Spearman > 0.95 and min > 0.90, $score regime pinned by
+    // a saved probe. The scale is still read when a caller sends one.
     const rrfScoreScale = params.rrfScoreScale ?? 1;
     const hybridOptions = { ...(body.hybridOptions || {}), ...(body.options || {}) };
     const topK = Number(body.topK) || 16;
@@ -1088,11 +1190,22 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     const dense = { query: vector, limit: prefetchLimit, filter: tenantFilter };
     const sparse = { query: body.sparseQueryVector, using: 'text_sparse', limit: prefetchLimit, filter: tenantFilter };
     const outerMust = [...(tenantFilter.must || [])];
+    // Missing-field tolerance (01-10): the JS path keeps a point whose
+    // importance/source_window_end is absent (eventbase-retrieval.js:818
+    // `imp == null` passes; windowEnd `?? -1` at :504 is below any visible
+    // threshold), so the native bounds accept `is_empty` beside the range —
+    // present-field points face the same bounds as before.
     if (typeof minImportance === 'number' && minImportance > 0) {
-        outerMust.push({ key: 'importance', range: { gte: minImportance } });
+        outerMust.push({ should: [
+            { key: 'importance', range: { gte: minImportance } },
+            { is_empty: { key: 'importance' } },
+        ] });
     }
     if (applyContextDedupFilter && typeof visibleThreshold === 'number' && visibleThreshold >= 0) {
-        outerMust.push({ key: 'source_window_end', range: { lt: visibleThreshold } });
+        outerMust.push({ should: [
+            { key: 'source_window_end', range: { lt: visibleThreshold } },
+            { is_empty: { key: 'source_window_end' } },
+        ] });
     }
 
     const queryBody = {
@@ -1110,6 +1223,14 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
                     { mult: [weights.recency, { exp_decay: { x: 'source_window_end', target: chatLength, scale: halfLife, midpoint: 0.5 } }] },
                 ],
             },
+            // JS scoring missing-field defaults (eventbase-retrieval.js:
+            // importance `?? 5` in _jsFinalScore, windowEnd `?? 0` in
+            // _recencyBonus — the exp_decay is this default's only consumer;
+            // the dedup-depth filter's `?? -1` at :504 is a different site,
+            // mirrored by the is_empty clause above, not by this value).
+            // Without these Qdrant rejects the whole formula on any
+            // candidate that lacks the field.
+            defaults: { importance: 5, source_window_end: 0 },
         },
         filter: {
             ...(outerMust.length ? { must: outerMust } : {}),
@@ -1135,9 +1256,15 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
             throw error;
         }
     }
-    const results = mapHybridPoints(response?.result?.points, { rerankApplied: true })
-        .map(row => ({ ...row, formulaScore: row.score }));
-    return { results, embedMs, queryMs: performance.now() - started };
+    const { results, embeddingModelMismatches } = dropOtherModelResults(
+        mapHybridPoints(response?.result?.points, { rerankApplied: true }), body,
+    );
+    return {
+        results: results.map(row => ({ ...row, formulaScore: row.score })),
+        embedMs,
+        queryMs: performance.now() - started,
+        embeddingModelMismatches,
+    };
 }
 
 async function getStats(collectionId, body, options = {}) {
@@ -1844,7 +1971,7 @@ async function loreUserFrom(body) {
 }
 
 async function keyStatus() {
-    const { secret_state } = await import('../../../../../../secrets.js');
+    const { secret_state } = await import('../../sillytavern/secrets.js');
     const state = secret_state?.api_key_qdrant;
     const hostSet = Array.isArray(state) ? state.length > 0 : Boolean(state);
     const builtinSet = canKeepBuiltinKeys() && await hasBuiltinKey(KEY_SLOTS.qdrant);
@@ -1973,8 +2100,8 @@ export async function handleBuiltinQdrant(path, init = {}) {
                 });
             }
             case '/chunks/query': {
-                const { results, embedMs, queryMs } = await queryCollection(collectionId, body, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, results, timings: { embedMs, queryMs } });
+                const { results, embedMs, queryMs, embeddingModelMismatches } = await queryCollection(collectionId, body, { signal: init.signal });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, embeddingModelMismatches, results, timings: { embedMs, queryMs } });
             }
             case '/chunks/delete':
                 await deleteVectors(collectionId, body.hashes, body, { signal: init.signal });
@@ -1999,12 +2126,12 @@ export async function handleBuiltinQdrant(path, init = {}) {
                 await createPayloadIndexes(collectionId, { signal: init.signal });
                 return success({ ensured: true, collectionId: rawCollectionId });
             case '/chunks/hybrid-query': {
-                const { results, embedMs, queryMs } = await hybridQuery(collectionId, body, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, results, timings: { embedMs, queryMs } });
+                const { results, embedMs, queryMs, embeddingModelMismatches } = await hybridQuery(collectionId, body, { signal: init.signal });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, embeddingModelMismatches, results, timings: { embedMs, queryMs } });
             }
             case '/chunks/hybrid-query-rerank': {
-                const { results, embedMs, queryMs } = await hybridQueryWithRerank(collectionId, body, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, rerankApplied: true, results, timings: { embedMs, queryMs } });
+                const { results, embedMs, queryMs, embeddingModelMismatches } = await hybridQueryWithRerank(collectionId, body, { signal: init.signal });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, embeddingModelMismatches, rerankApplied: true, results, timings: { embedMs, queryMs } });
             }
             case '/chunks/changes': {
                 const changes = await writeOrder.queueWrite(

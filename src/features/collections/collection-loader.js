@@ -20,6 +20,7 @@ import {
     setCollectionMeta,
     isCollectionActiveHere,
     isMadeForNewChat,
+    clearMadeForNewChat,
 } from './collection-metadata.js';
 import { log } from '../../sillytavern/log.js';
 // Import from collection-ids.js - single source of truth for collection ID operations
@@ -28,6 +29,7 @@ import {
     parseCollectionId,
     parseRegistryKey,
     buildRegistryKey,
+    resolveBackendForCollection,
     sanitizeHandleId,
 } from '../../shared/collection-ids.js';
 import { checkPluginAvailable, isPluginDetected, resetPluginAvailableCache } from '../../shared/similharity-plugin.js';
@@ -36,6 +38,10 @@ import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 
 // getCollectionFilterReason's reason for LoreBase's vectors, which registerCollection skips too.
 const LOREBASE_VECTORS_REASON = 'lorebase-vectors';
+
+/** How long a Similharity answer may take before a collection read or purge is given up, aligned on the built-in
+ * Qdrant path's 60 s request timeout (builtin-qdrant.js). None of these reads is handed a caller's signal. */
+const PLUGIN_FETCH_TIMEOUT_MS = 60_000;
 
 /**
  * Detect collection IDs that VECTFOX should NOT register or query.
@@ -527,7 +533,8 @@ async function discoverViaPlugin(settings) {
         // Plugin now scans ALL sources, not just the current one
         const response = await fetch(`/api/plugins/similharity/collections`, {
             method: 'GET',
-            headers: getRequestHeaders()
+            headers: getRequestHeaders(),
+            signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
         });
 
         if (!response.ok) {
@@ -698,6 +705,23 @@ async function discoverViaPlugin(settings) {
                 }
             }
 
+            // The scan exempted madeForNewChat entries it did not list (creation window: their first
+            // insert may not have landed yet). That exemption must not outlive a PROVEN absence:
+            // probe each unlisted one on its own backend — only an explicit 404 clears the flag
+            // (and unregisters, like any proven-stale entry); a probe that finds it real clears the
+            // flag as seen; unreachable or ambiguously empty keeps flag and entry untouched.
+            const absentNewChatEntries = updatedRegistry.filter(key => !pluginKeySet.has(key) && isMadeForNewChat(key));
+            for (const key of absentNewChatEntries) {
+                const result = await probeCollection(key, settings);
+                if (result.absent) {
+                    clearMadeForNewChat(key);
+                    unregisterCollection(key);
+                    log.verbose(`   🗑️  New-chat collection ${key} proven absent (404 on its own backend) — cleared madeForNewChat and unregistered it.`);
+                } else if (result.exists) {
+                    clearMadeForNewChat(key);
+                }
+            }
+
             // Register all discovered collections with backend:id format
             let newRegistrations = 0;
             for (const key of uniqueKeys) {
@@ -708,6 +732,9 @@ async function discoverViaPlugin(settings) {
                     log.verbose(`   ⏭️  Already registered: ${key}`);
                 }
                 registerCollection(key);
+                // Seen on the backend at last: a new chat's collection no longer needs its creation-window
+                // exemption from the stale pruning above (which it escaped by being listed, not by the mark).
+                clearMadeForNewChat(key);
             }
             if (newRegistrations > 0) {
                 log.verbose(`   ✅ Registered ${newRegistrations} new collections`);
@@ -735,6 +762,7 @@ export async function deleteVectorsFolder() {
     const response = await fetch('/api/plugins/similharity/purge-all', {
         method: 'POST',
         headers: getRequestHeaders(),
+        signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
     });
     if (!response.ok) {
         const body = await readErrorBody(response);
@@ -763,6 +791,7 @@ export async function cleanupCorruptedCollections() {
         const response = await fetch('/api/plugins/similharity/collections', {
             method: 'GET',
             headers: getRequestHeaders(),
+            signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
         });
 
         if (!response.ok) {
@@ -814,6 +843,7 @@ export async function cleanupCorruptedCollections() {
                 const purgeResp = await fetch('/api/plugins/similharity/chunks/purge', {
                     method: 'POST',
                     headers: getRequestHeaders(),
+                    signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
                     body: JSON.stringify({
                         backend: target.backend,
                         collectionId: target.collectionId,
@@ -847,28 +877,71 @@ export async function cleanupCorruptedCollections() {
     return result;
 }
 
+// Registry-key backends and the embedding sources a legacy `backend:source:id` key can carry
+// between them. Mirrors KNOWN_BACKENDS/KNOWN_SOURCES in vector-backend/qdrant-target.js (whose
+// stripRegistryPrefix reads the same forms): keep the two lists in step when a source is added.
+const PROBE_BACKENDS = ['standard', 'vectra', 'qdrant'];
+const PROBE_SOURCES = ['transformers', 'openai', 'cohere', 'ollama', 'llamacpp', 'vllm', 'koboldcpp', 'webllm', 'openrouter'];
+
 /**
- * Probes a collection ID to check if it exists
- * @param {string} collectionId - Collection ID to probe
- * @param {object} settings - VECTFOX settings
- * @returns {Promise<{exists: boolean, count: number}>}
+ * The identity a discovery probe must use for one registry entry: its OWN backend and, for a
+ * legacy `backend:source:id` (or `source:id`) key, its own embedding source — never the current
+ * settings. The current settings route by `vector_backend`/`embedding_provider` (vector-api's
+ * getSavedHashes → getBackend), so probing a `vectra:` entry with backend=qdrant in settings
+ * asked Qdrant about a vectra collection, read its empty answer as "absent", and pruned it.
+ * @param {string} registryKey - Registry entry ("backend:id", legacy "backend:source:id", or bare)
+ * @returns {{backend: string|null, source: string|null, collectionId: string}} Bare ID to probe;
+ *   backend/source null when the key carries none (the caller then falls back to the settings)
  */
-async function probeCollection(collectionId, settings) {
-    try {
-        const hashes = await getSavedHashes(collectionId, settings);
-        if (hashes && hashes.length > 0) {
-            return { exists: true, count: hashes.length, unreachable: false };
+function probeIdentityFor(registryKey) {
+    const key = String(registryKey || '');
+    const parts = key.split(':');
+    if (parts.length >= 2 && PROBE_BACKENDS.includes(parts[0])) {
+        if (parts.length >= 3 && PROBE_SOURCES.includes(parts[1])) {
+            return { backend: parts[0], source: parts[1], collectionId: parts.slice(2).join(':') };
         }
+        return { backend: parts[0], source: null, collectionId: parts.slice(1).join(':') };
+    }
+    if (parts.length >= 2 && PROBE_SOURCES.includes(parts[0])) {
+        return { backend: null, source: parts[0], collectionId: parts.slice(1).join(':') };
+    }
+    // Bare ID: the backend a structured ID names (vf_…_standard_…, vf_…_qdrant_…), if any.
+    return { backend: resolveBackendForCollection(key).backend, source: null, collectionId: key };
+}
+
+/**
+ * Probes one registry entry, on that entry's own backend/source, to check if it exists
+ * @param {string} registryKey - Registry entry to probe ("backend:id" form)
+ * @param {object} settings - VECTFOX settings (only the fallback for what the entry does not carry)
+ * @returns {Promise<{exists: boolean, count: number, unreachable: boolean, absent: boolean}>}
+ *   `unreachable` is true when the backend could not answer (a 5xx/network error throws out
+ *   of getSavedHashes) — unknown state, never deletion. `absent` is true ONLY on an explicit
+ *   404 from that backend (getSavedHashes marks it `collectionAbsent`): proven absence. An
+ *   empty list without the mark — a real but empty collection, ST native's 200 [] for a missing
+ *   one, a malformed 200 — is ambiguous: exists:false with absent:false, and proves nothing.
+ */
+async function probeCollection(registryKey, settings) {
+    const { backend, source, collectionId } = probeIdentityFor(registryKey);
+    const probeSettings = {
+        ...settings,
+        ...(backend ? { vector_backend: backend } : {}),
+        ...(source ? { embedding_provider: source } : {}),
+    };
+    try {
+        const hashes = await getSavedHashes(collectionId, probeSettings);
+        if (hashes && hashes.length > 0) {
+            return { exists: true, count: hashes.length, unreachable: false, absent: false };
+        }
+        return { exists: false, count: 0, unreachable: false, absent: hashes?.collectionAbsent === true };
     } catch (error) {
         // A probe error is NOT "collection doesn't exist" — it usually means the
         // backend/transport was unavailable for this one request. Callers that
         // prune on exists:false must check `unreachable` first, or a transient
         // outage gets recorded as a permanent deletion (and cleanupOrphanedMeta
         // then wipes the collection's locks/metadata).
-        log.warn(`VectFox: probe of ${collectionId} failed; treating it as unreachable:`, error);
-        return { exists: false, count: 0, unreachable: true };
+        log.warn(`VectFox: probe of ${registryKey} failed; treating it as unreachable:`, error);
+        return { exists: false, count: 0, unreachable: true, absent: false };
     }
-    return { exists: false, count: 0, unreachable: false };
 }
 
 /**
@@ -910,19 +983,31 @@ async function discoverViaFallback(settings) {
             continue;
         }
 
-        const result = await probeCollection(collectionId, settings);
+        const result = await probeCollection(registryKey, settings);
         if (result.exists) {
             validRegistryEntries.push(registryKey);
             if (!discovered.includes(registryKey)) {
                 discovered.push(registryKey);
             }
+            // Probed real on the backend: the new-chat creation window is over (an unreachable probe above
+            // proves nothing and keeps the mark — T14).
+            clearMadeForNewChat(registryKey);
             log.verbose(`VectFox: Verified registry entry: ${collectionId} (${result.count} chunks)`);
         } else if (result.unreachable) {
             // Transport/backend error — unknown state, NOT proof of deletion.
             validRegistryEntries.push(registryKey);
             log.warn(`VectFox: Could not verify registry entry ${registryKey} (probe failed) — keeping it and its metadata; will re-verify on next discovery.`);
+        } else if (result.absent && isMadeForNewChat(registryKey)) {
+            // Proven absent: the entry's own backend answered 404 explicitly, so a never-seen
+            // new-chat collection (its first insert failed, or it was deleted before ever being
+            // listed) loses the creation-window exemption instead of keeping it forever. Clearing
+            // the flag is what lets cleanupOrphanedMeta purge its metadata/locks afterwards.
+            clearMadeForNewChat(registryKey);
+            unregisterCollection(registryKey);
+            log.verbose(`VectFox: New-chat collection ${registryKey} proven absent (404 on its own backend) — cleared madeForNewChat and unregistered it.`);
         } else if (isMadeForNewChat(registryKey)) {
-            // A new chat's collection, before its first insert: nothing to probe yet.
+            // A new chat's collection, before its first insert: an ambiguous empty probe (no 404)
+            // proves nothing — nothing to probe yet, and no proof it is gone either.
             validRegistryEntries.push(registryKey);
         } else {
             // Remove stale entry

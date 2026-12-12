@@ -285,6 +285,16 @@ async function _searchPlannedQueries(params) {
         return null;
     }
 
+    // The planner's queries run only in live collections: with none to query (an archive-only
+    // turn), its paid call would be thrown away. Returning null here keeps the pre-search alone
+    // and counts no failed search, exactly as the check after the call did.
+    if (!liveCollectionIds?.length) {
+        if (isAgentDebugOn) {
+            log.domain('agent', 'lifecycle', '[VectFox-Agentic] No live collections to query — falling back to pre-search only');
+        }
+        return null;
+    }
+
     if (isAgentDebugOn) {
         log.domain('agent', 'lifecycle', `[VectFox-Agentic] mode=ON  trigger=user_message_len=${(keywordQuery || '').length}`);
     }
@@ -393,13 +403,6 @@ async function _searchPlannedQueries(params) {
     if (validatedQueries.length === 0) {
         if (isAgentDebugOn) {
             log.domain('agent', 'lifecycle', '[VectFox-Agentic] Planner returned 0 valid queries — falling back to pre-search only');
-        }
-        return null;
-    }
-
-    if (!liveCollectionIds?.length) {
-        if (isAgentDebugOn) {
-            log.domain('agent', 'lifecycle', '[VectFox-Agentic] No live collections to query — falling back to pre-search only');
         }
         return null;
     }

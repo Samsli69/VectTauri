@@ -173,6 +173,101 @@ describe('builtin-embedding (OpenRouter)', () => {
         expect(nanoCall.headers.Authorization).toBe('Bearer nano-secret-key');
     });
 
+    function stubTauriStore() {
+        const memory = new Map();
+        vi.stubGlobal('window', {
+            __TAURI_RUNNING__: true,
+            __TAURITAVERN__: {
+                api: {
+                    extension: {
+                        store: {
+                            setJson: vi.fn(async ({ namespace, key, value }) => { memory.set(`${namespace}:${key}`, value); }),
+                            tryGetJson: vi.fn(async ({ namespace, key }) => (
+                                memory.has(`${namespace}:${key}`)
+                                    ? { found: true, value: memory.get(`${namespace}:${key}`) }
+                                    : { found: false }
+                            )),
+                            getJson: vi.fn(),
+                            deleteJson: vi.fn(),
+                        },
+                    },
+                },
+            },
+        });
+        return memory;
+    }
+
+    function embeddingFetch(calls) {
+        return vi.fn(async (url, init) => {
+            const target = String(url);
+            if (target === '/api/secrets/find') return { ok: false, status: 404, json: async () => ({}) };
+            calls.push({ url: target, headers: init.headers, body: JSON.parse(init.body) });
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ data: [{ index: 0, embedding: [0.1, 0.2] }] }),
+            };
+        });
+    }
+
+    it('embeds Electron Hub with the key from its secret slot, never a plaintext settings key', async () => {
+        stubTauriStore();
+        await rememberBuiltinKey(KEY_SLOTS.electronhub, 'sk-slot-electronhub');
+        extension_settings.vecttauri = {
+            embedding_electronhub_url: 'https://hub.example/v1',
+            embedding_electronhub_model: 'hub-embed-model',
+            embedding_electronhub_api_key: 'sk-plaintext-must-not-send',
+        };
+        const calls = [];
+        globalThis.fetch = embeddingFetch(calls);
+
+        const vectors = await embedTextsInWebView(['electronhub slot text'], { source: 'electronhub' });
+
+        expect(vectors).toEqual([[0.1, 0.2]]);
+        expect(calls).toHaveLength(1);
+        expect(calls[0].url).toBe('https://hub.example/v1/embeddings');
+        expect(calls[0].headers.Authorization).toBe('Bearer sk-slot-electronhub');
+        expect(calls[0].body.model).toBe('hub-embed-model');
+    });
+
+    it('refuses Electron Hub embedding when only a plaintext settings key remains', async () => {
+        stubTauriStore();
+        extension_settings.vecttauri = {
+            embedding_electronhub_url: 'https://hub.example/v1',
+            embedding_electronhub_model: 'hub-embed-model',
+            embedding_electronhub_api_key: 'sk-plaintext-must-not-send',
+        };
+        const calls = [];
+        globalThis.fetch = embeddingFetch(calls);
+
+        await expect(embedTextsInWebView(['electronhub plaintext text'], { source: 'electronhub' }))
+            .rejects.toMatchObject({ status: 400 });
+        expect(calls).toEqual([]);
+    });
+
+    it('treats a Custom key in its secret slot as the stored key, so the settings path (not the bare custom+URL path) runs', async () => {
+        stubTauriStore();
+        await rememberBuiltinKey(KEY_SLOTS.custom, 'sk-slot-custom');
+        extension_settings.vecttauri = {
+            embedding_custom_url: 'https://settings.example/v1',
+            embedding_custom_model: 'settings-custom-model',
+        };
+        const calls = [];
+        globalThis.fetch = embeddingFetch(calls);
+
+        const vectors = await embedTextsInWebView(['custom slot path text'], {
+            source: 'custom',
+            apiUrl: 'https://profile.example/v1',
+        });
+
+        expect(vectors).toEqual([[0.1, 0.2]]);
+        expect(calls).toHaveLength(1);
+        expect(calls[0].url).toBe('https://profile.example/v1/embeddings');
+        expect(calls[0].headers.Authorization).toBe('Bearer sk-slot-custom');
+        // The bare custom+URL path sends no model; the settings path sends the saved model.
+        expect(calls[0].body.model).toBe('settings-custom-model');
+    });
+
     it('sends Authorization Bearer key for vLLM OpenAI-compatible endpoints (e.g. NanoGPT)', async () => {
         const memory = new Map();
         vi.stubGlobal('window', {

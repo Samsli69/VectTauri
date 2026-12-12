@@ -68,6 +68,9 @@ const listChoices = { sort: 'index', filter: 'all', fetchLimit: 0 };
 
 /** How long the search waits after the last key before it filters. */
 const SEARCH_DELAY_MS = 200;
+/** How long a Similharity answer may take before a load or the collection record is given up, aligned on the
+ * built-in Qdrant path's 60 s request timeout (builtin-qdrant.js). Neither read is handed a caller's signal. */
+const PLUGIN_FETCH_TIMEOUT_MS = 60_000;
 /** The list's view as a search starts it, and as a load, an order or a filter shows (list-view-on-search.js). */
 const LIST_START_VIEW = Object.freeze({ shownLimit: LIST_PAGE_SIZE, scrollTop: 0 });
 
@@ -146,6 +149,7 @@ async function fetchChunks(collection, limit, settings) {
     const response = await fetch('/api/plugins/similharity/chunks/list', {
         method: 'POST',
         headers: getRequestHeaders(),
+        signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
         body: JSON.stringify({
             backend: collection.backend || 'vectra',
             collectionId: target.collectionId,
@@ -222,6 +226,7 @@ async function showCollectionRecord(root, session) {
         const response = await fetch('/api/plugins/similharity/chunks/collection-metadata', {
             method: 'POST',
             headers: getRequestHeaders(),
+            signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
             body: JSON.stringify({ backend: 'qdrant', collectionId }),
         });
         if (!response.ok) {

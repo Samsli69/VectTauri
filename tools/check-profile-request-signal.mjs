@@ -23,7 +23,16 @@ import { findSillyTavernFolder } from './sillytavern-folder.mjs';
 const TAG = 'profile-request-signal';
 const sillyTavernFolder = findSillyTavernFolder(TAG, { optional: true });
 if (!sillyTavernFolder) {
-    console.log(`[${TAG}] SKIP: no SillyTavern checkout available`);
+    // CI=true (GitHub Actions sets it) requires the checkout, so a missing SillyTavern fails the job
+    // instead of passing unseen; locally the skip stays a visible warning naming the remedy.
+    if (process.env.CI === 'true') {
+        console.error(`[${TAG}] FAIL: CI=true requires a SillyTavern checkout and none was found. `
+            + 'Check out SillyTavern pinned and point ST_ROOT at it (see .github/workflows/phase0-ci.yml); '
+            + 'without CI=true this check only warns and skips.');
+        process.exit(1);
+    }
+    console.warn(`[${TAG}] WARN: no SillyTavern checkout available, profile-request-signal check skipped. `
+        + 'Set ST_ROOT=<SillyTavern folder> to run it, or CI=true to require it.');
     process.exit(0);
 }
 const scriptsFolder = join(sillyTavernFolder, 'public', 'scripts');

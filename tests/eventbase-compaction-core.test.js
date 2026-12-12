@@ -39,6 +39,7 @@ describe('planCompaction', () => {
         ]);
         expect(idsOf(plan.repeats)).toEqual(['first', 'first-second-event']);
         expect(plan.repeatWindowCount).toBe(1);
+        expect(plan.replacementById).toEqual(new Map([['first', 'newest'], ['first-second-event', 'newest']]));
     });
 
     it('keeps every event of the newest extraction', () => {
@@ -95,7 +96,7 @@ describe('planCompaction', () => {
     });
 
     it('plans nothing for a collection without repeats', () => {
-        expect(planCompaction([eventOf('a', 0), eventOf('b', 2)])).toEqual({ repeats: [], repeatWindowCount: 0, linkMoves: [], movedLinkCount: 0 });
+        expect(planCompaction([eventOf('a', 0), eventOf('b', 2)])).toEqual({ repeats: [], repeatWindowCount: 0, linkMoves: [], movedLinkCount: 0, replacementById: new Map() });
     });
 });
 

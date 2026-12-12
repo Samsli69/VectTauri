@@ -325,6 +325,16 @@ describe('Dead code is removed (cleanup contract)', () => {
             expect(src).not.toMatch(/temporal_decay\s*:/);
         });
 
+        it('native Qdrant re-rank defaults off in index.js (T1 decomposition)', () => {
+            // Real measurement showed the native ranking is not equivalent to
+            // the JS one at the displayed weights (task-1-report.md); the
+            // native path stays opt-in until a pre-registered protocol on a
+            // real chat proves median Spearman > 0.95 (min > 0.90).
+            const src = readRel('src/index.js');
+            expect(src).toMatch(/eventbase_native_rerank:\s*false/);
+            expect(src).not.toMatch(/eventbase_native_rerank:\s*true/);
+        });
+
         it('nostalgia_* settings are gone from index.js defaults', () => {
             const src = readRel('src/index.js');
             expect(src).not.toMatch(/nostalgia_\w+\s*:/);

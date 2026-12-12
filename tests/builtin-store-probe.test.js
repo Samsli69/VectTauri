@@ -1,0 +1,109 @@
+/**
+ * Builtin store hardening (Phase 0 T9; findings M7 + R4):
+ *   - M7: the settings-backed global* functions mutate extension_settings, so they must persist it
+ *     (saveSettingsDebounced) like registerCollection does — otherwise a restart loses registry writes
+ *     that no other writer happened to save.
+ *   - R4: the TauriTavern store probe must not lose the `api.extension.store` candidate when the
+ *     `api.chat()` factory throws, and must not cache a null resolution for the session's lifetime:
+ *     only positive resolutions are cached, so a store that appears late is still found.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+vi.mock('../../../../extensions.js', () => ({
+    extension_settings: { vecttauri: {} },
+}));
+// builtin-store reads the settings through the facade, which the host's script.js serves.
+vi.mock('../src/sillytavern/settings.js', () => ({
+    extension_settings: { vecttauri: {} },
+    saveSettings: vi.fn(),
+    saveSettingsDebounced: vi.fn(),
+}));
+
+import { extension_settings, saveSettingsDebounced } from '../src/sillytavern/settings.js';
+import {
+    globalSetJson,
+    globalGetJson,
+    globalDeleteJson,
+    storeSetJson,
+    storeGetJson,
+    resetBuiltinStoreProbe,
+} from '../src/features/vector-backend/builtin-store.js';
+
+function ttStoreFake() {
+    const data = new Map();
+    return {
+        data,
+        setJson: vi.fn(async ({ namespace, key, value }) => { data.set(`${namespace}/${key}`, value); }),
+        getJson: vi.fn(async ({ namespace, key }) => data.get(`${namespace}/${key}`) ?? null),
+        deleteJson: vi.fn(async ({ namespace, key }) => { data.delete(`${namespace}/${key}`); }),
+        listKeys: vi.fn(async () => []),
+    };
+}
+
+beforeEach(() => {
+    resetBuiltinStoreProbe();
+    vi.clearAllMocks();
+    extension_settings.vecttauri = {};
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    resetBuiltinStoreProbe();
+});
+
+describe('global registry persistence (M7)', () => {
+    it('globalSetJson persists settings via saveSettingsDebounced', async () => {
+        await globalSetJson('__vecttauri_registry', 'col1', { chunkCount: 3 });
+
+        expect(saveSettingsDebounced).toHaveBeenCalledTimes(1);
+        await expect(globalGetJson('__vecttauri_registry', 'col1')).resolves.toEqual({ chunkCount: 3 });
+    });
+
+    it('globalDeleteJson persists settings via saveSettingsDebounced', async () => {
+        await globalSetJson('__vecttauri_registry', 'col1', { chunkCount: 3 });
+        saveSettingsDebounced.mockClear();
+
+        await globalDeleteJson('__vecttauri_registry', 'col1');
+
+        expect(saveSettingsDebounced).toHaveBeenCalledTimes(1);
+        await expect(globalGetJson('__vecttauri_registry', 'col1')).resolves.toBeNull();
+    });
+});
+
+describe('TT store probe (R4)', () => {
+    it('keeps the extension.store candidate when the chat() factory throws', async () => {
+        const store = ttStoreFake();
+        vi.stubGlobal('window', {
+            __TAURITAVERN__: {
+                api: {
+                    extension: { store },
+                    chat: vi.fn(async () => { throw new Error('chat factory unavailable'); }),
+                },
+            },
+        });
+
+        await storeSetJson('chunkmeta::col', 'hash1', { text: 'x' });
+
+        expect(store.setJson).toHaveBeenCalledTimes(1);
+        await expect(storeGetJson('chunkmeta::col', 'hash1')).resolves.toEqual({ text: 'x' });
+    });
+
+    it('does not cache a null resolution for life: an API appearing after the first call is found', async () => {
+        // First call: no TauriTavern API at all → settings fallback.
+        vi.stubGlobal('window', {});
+        await storeSetJson('ns', 'early', { n: 1 });
+        await expect(storeGetJson('ns', 'early')).resolves.toEqual({ n: 1 });
+
+        // The API appears later (late host init): the next call must re-probe and find it.
+        const store = ttStoreFake();
+        vi.stubGlobal('window', { __TAURITAVERN__: { api: { extension: { store } } } });
+
+        await storeSetJson('ns', 'late', { n: 2 });
+
+        expect(store.setJson).toHaveBeenCalledWith(
+            expect.objectContaining({ key: 'late', value: { n: 2 } }),
+        );
+        await expect(storeGetJson('ns', 'late')).resolves.toEqual({ n: 2 });
+    });
+});

@@ -158,4 +158,19 @@ describe('credential invariants (plan §10)', () => {
         // Similharity before 3.4.4 answers /qdrant/key-status with the key's last 4 characters, which is never read.
         expect(hitsOf(/presence\.masked|data\?\.masked|data\.masked/, { codeOnly: true })).toEqual([]);
     });
+
+    it('10: the legacy embedding key fields are read only by the migration that drains them', () => {
+        // embedding_custom_api_key / embedding_electronhub_api_key may appear in src/shared/api-keys.js, where
+        // migrateLegacyApiKeys deletes them from settings.json. Nowhere else may read them: after the drain the
+        // secret slot is the source (builtin-embedding.js resolves KEY_SLOTS.custom / electronhub).
+        const migration = fileAt('src/shared/api-keys.js');
+        expect(migration).toBeDefined();
+        expect(hitsOf(/embedding_custom_api_key/, { codeOnly: true, files: [migration] }).length).toBeGreaterThan(0);
+        expect(hitsOf(/embedding_electronhub_api_key/, { codeOnly: true, files: [migration] }).length).toBeGreaterThan(0);
+        expect(
+            hitsOf(/embedding_(?:custom|electronhub)_api_key/, { codeOnly: true })
+                .filter(hit => !hit.startsWith('src/shared/api-keys.js:')),
+        ).toEqual([]);
+    });
+
 });

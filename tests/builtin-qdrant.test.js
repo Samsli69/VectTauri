@@ -322,8 +322,51 @@ describe('builtin Qdrant REST transport', () => {
         expect(reranked.ok).toBe(true);
         const rerankCall = calls.filter(call => call.path === '/collections/c/points/query').at(-1);
         expect(rerankCall.body.query.formula.sum).toHaveLength(4);
-        expect(rerankCall.body.filter.must).toContainEqual({ key: 'importance', range: { gte: 3 } });
+        // T1 decomposition (fix round 1): no scale is emitted by the client,
+        // so the builtin default 1 applies when rerankParams carries no
+        // rrfScoreScale. The native ranking is NOT equivalent to the JS one
+        // at the displayed weights (real measurement: median Spearman 0.719,
+        // same-pool 0.900 vs 0.909 at scale 3) — see builtin-qdrant.js.
+        expect(rerankCall.body.query.formula.sum[0]).toEqual({ mult: [0.4, { mult: [1, '$score'] }] });
+        // Missing-field tolerance (01-10): a point without importance /
+        // source_window_end is NOT excluded by a hard range filter (same
+        // outcome as the JS path, eventbase-retrieval.js:818); present-field
+        // points still face the min-importance / dedup-depth bounds.
+        expect(rerankCall.body.filter.must).toContainEqual({
+            should: [
+                { key: 'importance', range: { gte: 3 } },
+                { is_empty: { key: 'importance' } },
+            ],
+        });
+        expect(rerankCall.body.filter.must).toContainEqual({
+            should: [
+                { key: 'source_window_end', range: { lt: 90 } },
+                { is_empty: { key: 'source_window_end' } },
+            ],
+        });
+        expect(rerankCall.body.filter.must).not.toContainEqual({ key: 'importance', range: { gte: 3 } });
+        // Formula defaults mirror the JS scoring missing-field defaults:
+        // importance ?? 5 (_jsFinalScore), windowEnd ?? 0 (_recencyBonus :76 —
+        // the recency term is the only formula consumer of the default; the
+        // dedup filter tolerance is the is_empty clause above, not this).
+        expect(rerankCall.body.query.defaults).toEqual({ importance: 5, source_window_end: 0 });
         expect((await reranked.json()).results[0]).toMatchObject({ formulaScore: 0.25, rerankApplied: true });
+
+        // An explicit rrfScoreScale, if a caller ever sends one, is honoured
+        // verbatim — sentinel 7, distinct from every default so a builtin
+        // ignoring the field cannot pass.
+        const scaled = await post(`${H}/chunks/hybrid-query-rerank`, {
+            backend: 'qdrant', collectionId: 'c', queryVector: [1, 0],
+            sparseQueryVector: { indices: [42], values: [1] }, topK: 2,
+            rerankParams: {
+                weights: { cosine: 0.4, importance: 0.2, persist: 0.2, recency: 0.2 },
+                chatLength: 100, halfLife: 40, minImportance: 3, visibleThreshold: 90,
+                rrfScoreScale: 7,
+            },
+        });
+        expect(scaled.ok).toBe(true);
+        const scaledCall = calls.filter(call => call.path === '/collections/c/points/query').at(-1);
+        expect(scaledCall.body.query.formula.sum[0]).toEqual({ mult: [0.4, { mult: [7, '$score'] }] });
     });
 
     it('re-embeds supplied text and preserves named sparse vectors when editing a chunk', async () => {

@@ -2,7 +2,8 @@
  * The sweep Diagnostics runs after its checks (src/features/diagnostics/production-tests.js): it removes only the
  * collections diagnostics make, under their reserved names, and each from the backend and source folders that hold
  * it. It once purged a Standard-storage probe through Qdrant, so the probe stayed while the sweep said it was cleaned,
- * and a real collection named `test` on Qdrant would have gone instead.
+ * and a real collection named `test` on Qdrant would have gone instead. It removes only collections created during
+ * the run — those absent from the pre-run snapshot — so a pre-existing `vf_test_*` survives a diagnostics run.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,7 +28,7 @@ vi.mock('../src/features/collections/index.js', () => ({
     deleteCollection: vi.fn(async id => ({ success: !host.failing.has(id) })),
 }));
 
-const { sweepLeftoverTestCollections, isDiagnosticCollection } = await import('../src/features/diagnostics/production-tests.js');
+const { sweepLeftoverTestCollections, snapshotDiagnosticCollections, isDiagnosticCollection } = await import('../src/features/diagnostics/production-tests.js');
 const { deleteCollection } = await import('../src/features/collections/index.js');
 
 const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter' };
@@ -49,13 +50,13 @@ beforeEach(() => {
 
 describe('the diagnostic collection sweep', () => {
     it('removes only the reserved diagnostic names, never a collection named test', async () => {
-        const outcome = await sweepLeftoverTestCollections(SETTINGS);
+        const outcome = await sweepLeftoverTestCollections(SETTINGS, new Set());
         expect(deleteCollection.mock.calls.map(([id]) => id)).toEqual(['VectFox_diag', 'vf_test_storage_1750000000000']);
         expect(outcome).toMatchObject({ status: 'pass', message: 'Removed 2 leftover diagnostic collection(s): VectFox_diag (vectra), vf_test_storage_1750000000000 (qdrant)' });
     });
 
     it('removes each from the backend and source folders that hold it', async () => {
-        await sweepLeftoverTestCollections(SETTINGS);
+        await sweepLeftoverTestCollections(SETTINGS, new Set());
         const [id, settings, registryKey] = deleteCollection.mock.calls[0];
         expect(id).toBe('VectFox_diag');
         expect(settings).toMatchObject({ vector_backend: 'vectra', embedding_provider: 'openrouter', _discoveredSources: [{ source: 'transformers', models: standardProbe.models }] });
@@ -64,7 +65,7 @@ describe('the diagnostic collection sweep', () => {
     });
 
     it('unregisters each under the "backend:collectionId" key the registry holds it by', async () => {
-        await sweepLeftoverTestCollections(SETTINGS);
+        await sweepLeftoverTestCollections(SETTINGS, new Set());
         expect(deleteCollection.mock.calls.map(([, , registryKey]) => registryKey)).toEqual(['vectra:VectFox_diag', 'qdrant:vf_test_storage_1750000000000']);
     });
 
@@ -75,13 +76,47 @@ describe('the diagnostic collection sweep', () => {
 
     it('warns, naming what it could not remove, instead of saying it cleaned it', async () => {
         host.failing.add('VectFox_diag');
-        const outcome = await sweepLeftoverTestCollections(SETTINGS);
+        const outcome = await sweepLeftoverTestCollections(SETTINGS, new Set());
         expect(outcome).toMatchObject({ status: 'warning', message: 'Could not remove: VectFox_diag (vectra)' });
     });
 
     it('says so when there is nothing to remove', async () => {
         host.collections = [{ id: 'vf_eventbase_qdrant_harbor', backend: 'qdrant', source: 'openrouter' }];
-        expect((await sweepLeftoverTestCollections(SETTINGS)).message).toBe('No leftover diagnostic collections found');
+        expect((await sweepLeftoverTestCollections(SETTINGS, new Set())).message).toBe('No leftover diagnostic collections found');
         expect(deleteCollection).not.toHaveBeenCalled();
+    });
+
+    it('leaves a vf_test collection that pre-existed the run intact, and purges only the one created during it', async () => {
+        host.collections = [
+            { id: 'vf_test_x', backend: 'qdrant', source: 'openrouter', models: [] },
+            { id: 'VectFox_diag', backend: 'vectra', source: 'transformers', models: [] },
+        ];
+        const preExisting = new Set(['vf_test_x', 'VectFox_diag']);
+        host.collections.push({ id: 'vf_test_storage_42', backend: 'qdrant', source: 'openrouter', models: [] });
+
+        const outcome = await sweepLeftoverTestCollections(SETTINGS, preExisting);
+
+        expect(deleteCollection.mock.calls.map(([id]) => id)).toEqual(['vf_test_storage_42']);
+        expect(outcome).toMatchObject({ status: 'pass', message: 'Removed 1 leftover diagnostic collection(s): vf_test_storage_42 (qdrant)' });
+    });
+
+    it('snapshots the diagnostic collections present before the run', async () => {
+        host.collections = [
+            { id: 'vf_test_x', backend: 'qdrant', source: 'openrouter', models: [] },
+            { id: 'VectFox_diag', backend: 'vectra', source: 'transformers', models: [] },
+            { id: 'harbor', backend: 'qdrant', source: 'openrouter', models: [] },
+        ];
+
+        await expect(snapshotDiagnosticCollections()).resolves.toEqual(new Set(['vf_test_x', 'VectFox_diag']));
+    });
+
+    it('preserves every diagnostic collection when no pre-run snapshot was taken', async () => {
+        const outcome = await sweepLeftoverTestCollections(SETTINGS);
+
+        expect(deleteCollection).not.toHaveBeenCalled();
+        expect(outcome).toMatchObject({
+            status: 'pass',
+            message: 'Skipped sweep: no pre-run snapshot taken, so existing diagnostic collections are preserved',
+        });
     });
 });

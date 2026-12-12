@@ -293,8 +293,15 @@ describe('StandardBackend', () => {
             expect(result).toEqual([12345, 67890]);
         });
 
-        it('should return empty array on 500 status', async () => {
-            fetchMock.mockResolvedValueOnce(mockFetchError(500, 'Collection not found'));
+        it('should throw on 500 status (a transient outage is unreachable, not an empty collection)', async () => {
+            fetchMock.mockResolvedValueOnce(mockFetchError(500, 'Internal Server Error'));
+
+            await expect(backend.getSavedHashes('test-collection', defaultSettings))
+                .rejects.toThrow('Failed to get saved hashes: 500');
+        });
+
+        it('should return empty array on 404 status (collection absent)', async () => {
+            fetchMock.mockResolvedValueOnce(mockFetchError(404, 'Collection not found'));
 
             const result = await backend.getSavedHashes('test-collection', defaultSettings);
 
@@ -1066,7 +1073,9 @@ describe('QdrantBackend', () => {
             const controller = new AbortController();
             const points = await backend.hybridQueryCollections(books, 'Who keeps the lamp?', 400, inAccountCollection, [0.1, 0.2], { signal: controller.signal });
 
-            expect(points).toEqual([{ hash: 7, score: 0.5, metadata: { lorebookName: 'Harbor Atlas', entryUid: '3' } }]);
+            expect([...points]).toEqual([{ hash: 7, score: 0.5, metadata: { lorebookName: 'Harbor Atlas', entryUid: '3' } }]);
+            // Lot A W2: the cross-model counter rides the points array as a property.
+            expect(points.embeddingModelMismatches).toBe(0);
             expect(fetchMock).toHaveBeenCalledTimes(2);
             const [route, init] = fetchMock.mock.calls[1];
             expect(route).toBe('/api/plugins/similharity/chunks/hybrid-query');

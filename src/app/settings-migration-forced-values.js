@@ -36,6 +36,12 @@ export const FORCED_SETTING_VALUES = Object.freeze([
     // built-in prompt of the install's CJK Tokenizer Mode, the one that fills sub_tags and the story-language notice,
     // in place of a copy the user saved from an older built-in.
     Object.freeze({ id: 'eventbase-extraction-prompt-built-in', key: 'eventbase_custom_prompt', value: '' }),
+    // Native Qdrant rerank off, once, on installs that saved eventbase_native_rerank: true under the old default.
+    // The Phase 0 measurement (T1) showed the native ranking is not equivalent to the JS one at the displayed
+    // weights, so the default flipped to off — but the defaults merge keeps a saved true, so without this push the
+    // flip would never reach existing installs. One-time like every push: the "Re-rank in Qdrant" switch can turn
+    // it back on afterwards (opt-in stays available).
+    Object.freeze({ id: 'eventbase-native-rerank-off', key: 'eventbase_native_rerank', value: false }),
 ]);
 
 /** The IDs a new install records as applied: every push listed. */

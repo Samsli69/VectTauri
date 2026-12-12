@@ -15,13 +15,18 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
+import { describeTruncatedBulkExport, describeTruncatedExport, summarizeTruncatedExport } from '../src/features/database-browser/truncated-export-core.js';
 
-const host = vi.hoisted(() => ({ answer: true, close: null, fileData: null, target: null }));
+const host = vi.hoisted(() => ({ answer: true, close: null, fileData: null, target: null, collections: [], exportData: null }));
 
 vi.mock('../src/features/collections/index.js', async () => {
     const words = await import('../src/features/collections/collection-import-core.js');
     return {
-        loadAllCollections: vi.fn(async () => []),
+        loadAllCollections: vi.fn(async () => host.collections.map(collection => ({ ...collection }))),
+        exportCollection: vi.fn(async () => host.exportData),
+        embedDataInPNG: vi.fn(async () => new Uint8Array([137, 80, 78, 71])),
+        downloadPNG: vi.fn(),
+        convertToPNG: vi.fn(async () => null),
         getCollectionListing: () => [],
         cleanupOrphanedMeta: () => ({ removed: 0 }),
         sanitizeHandleId: name => String(name ?? '').toLowerCase(),
@@ -72,7 +77,7 @@ vi.mock('../src/features/database-browser/collection-dialogs.js', () => ({ editC
 
 const { initializeDatabaseBrowser, openDatabaseBrowser } = await import('../src/features/database-browser/database-browser.js');
 const { confirmPopup } = await import('../src/sillytavern/popup.js');
-const { importCollection, loadAllCollections, readImportTarget } = await import('../src/features/collections/index.js');
+const { importCollection, loadAllCollections, readImportTarget, downloadExport, downloadPNG } = await import('../src/features/collections/index.js');
 
 const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter', superadmin: true, story_arc_mode_enabled: true };
 const COLLECTION_ID = 'vf_eventbase_qdrant_heron_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -109,6 +114,8 @@ beforeEach(() => {
     vi.stubGlobal('$', $);
     vi.stubGlobal('toastr', { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() });
     host.answer = true;
+    host.collections = [];
+    host.exportData = null;
 });
 
 afterEach(async () => {
@@ -202,5 +209,139 @@ describe('Import a collection with a collection file', () => {
         await vi.waitFor(() => expect(loadAllCollections).toHaveBeenCalledTimes(2));
         expect(globalThis.toastr.info).toHaveBeenCalledWith('Import stopped', 'VectFox');
         expect(loadAllCollections).toHaveBeenLastCalledWith(SETTINGS, true);
+    });
+
+    it('warns in the import confirmation, before overwriting, when the file is a truncated export', async () => {
+        host.answer = false;
+        host.fileData = {
+            ...collectionFile({ storyEntityMerges: {}, storyEntityHiddenNames: [] }),
+            truncated: true,
+            chunks: Array.from({ length: 50000 }, () => ({ text: 'the gate opens' })),
+            stats: { chunkCount: 50000, chunksWithVectors: 50000, truncated: true },
+        };
+        host.target = targetHere({ chunkCount: 60000 }, host.fileData);
+
+        const sentences = await pressImport();
+
+        const warning = sentences.find(sentence => String(sentence).toLowerCase().includes('truncated'));
+        expect(warning).toBeTruthy();
+        expect(warning).toContain('50000');
+        expect(warning).toContain('may be missing');
+        // The warning sits in the confirmation itself, ahead of the overwrite's own lines.
+        expect(sentences.indexOf(warning)).toBeLessThan(sentences.indexOf('Import replaces them. Cancel leaves everything as it is.'));
+        expect(importCollection).not.toHaveBeenCalled();
+    });
+});
+
+describe('Truncated exports in the Database Browser', () => {
+    const ROAD = {
+        id: 'vf_character_qdrant_heron_mirasroad_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+        registryKey: 'qdrant:vf_character_qdrant_heron_mirasroad_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+        name: "Mira's road",
+        type: 'character',
+        backend: 'qdrant',
+        chunkCount: 50000,
+        enabled: true,
+        scope: 'character',
+    };
+    const exportDataOf = (truncated, chunkCount) => ({
+        truncated,
+        stats: { chunkCount, chunksWithVectors: chunkCount, truncated },
+        chunks: Array.from({ length: Math.min(chunkCount, 3) }, () => ({ text: 'the gate opens' })),
+    });
+    const warningText = () => globalThis.toastr.warning.mock.calls.map(([message]) => String(message)).join('\n');
+
+    async function openWithRoad() {
+        host.collections = [ROAD];
+        host.answer = true;
+        void openDatabaseBrowser();
+        await vi.waitFor(() => expect(document.querySelector('[data-collection-action="export-json"]')).not.toBeNull());
+    }
+
+    it('warns on a truncated JSON export instead of only saying it exported, carrying the chunk count', async () => {
+        host.exportData = exportDataOf(true, 50000);
+        await openWithRoad();
+
+        document.querySelector('[data-collection-action="export-json"]').click();
+
+        await vi.waitFor(() => expect(globalThis.toastr.warning).toHaveBeenCalled());
+        expect(downloadExport).toHaveBeenCalledWith(host.exportData, ROAD.name);
+        expect(warningText()).toContain('truncated at the export limit');
+        expect(warningText()).toContain('50000');
+        expect(warningText()).toContain('may be missing');
+        expect(globalThis.toastr.success.mock.calls.map(([message]) => String(message)).join('\n')).not.toContain('truncated');
+    });
+
+    it('still says Exported on an untruncated JSON export', async () => {
+        host.exportData = exportDataOf(false, 3);
+        await openWithRoad();
+
+        document.querySelector('[data-collection-action="export-json"]').click();
+
+        await vi.waitFor(() => expect(globalThis.toastr.success).toHaveBeenCalled());
+        expect(globalThis.toastr.success).toHaveBeenCalledWith('Exported 3 chunks (3 with vectors)', 'VectFox Export');
+        expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+    });
+
+    it('warns on a truncated PNG export, carrying the chunk count', async () => {
+        host.exportData = exportDataOf(true, 50000);
+        await openWithRoad();
+
+        document.querySelector('[data-collection-action="export-png"]').click();
+
+        await vi.waitFor(() => expect(globalThis.toastr.warning).toHaveBeenCalled());
+        expect(downloadPNG).toHaveBeenCalled();
+        expect(warningText()).toContain('truncated at the export limit');
+        expect(warningText()).toContain('50000');
+        expect(warningText()).toContain('may be missing');
+    });
+
+    it('warns on a bulk export when one of the ticked collections truncated, naming it and its count', async () => {
+        host.exportData = exportDataOf(true, 50000);
+        await openWithRoad();
+        const box = document.querySelector('[data-collection-select]');
+        $(box).prop('checked', true).trigger('change');
+
+        document.querySelector('[data-browser-action="bulk-export"]').click();
+
+        await vi.waitFor(() => expect(globalThis.toastr.warning).toHaveBeenCalled());
+        expect(warningText()).toContain('truncated at the export limit');
+        expect(warningText()).toContain('50000');
+        expect(warningText()).toContain(ROAD.name);
+        expect(warningText()).toContain('may be missing');
+    });
+});
+
+describe('truncated-export-core summaries and counter fallbacks', () => {
+    it('summarizes a truncated bulk export to name and carried count only, holding no reference to the full export', () => {
+        const exportData = { truncated: true, stats: { chunkCount: 50000, truncated: true }, chunks: [{ text: 'the gate opens' }] };
+
+        const summary = summarizeTruncatedExport("Mira's road", exportData);
+
+        expect(summary).toEqual({ name: "Mira's road", chunkCount: 50000 });
+        expect(Object.keys(summary).sort()).toEqual(['chunkCount', 'name']);
+        // The summary copied the count out: changing or dropping the full export cannot reach it.
+        exportData.stats.chunkCount = 1;
+        exportData.chunks.length = 0;
+        expect(summary.chunkCount).toBe(50000);
+        expect(describeTruncatedBulkExport([summary])).toContain("Mira's road");
+        expect(describeTruncatedBulkExport([summary])).toContain('50000');
+        expect(describeTruncatedBulkExport([summary])).toContain('may be missing');
+    });
+
+    it('summarizes nothing for an untruncated export, so the bulk loop retains nothing for it', () => {
+        expect(summarizeTruncatedExport("Mira's road", { truncated: false, stats: { chunkCount: 3 } })).toBeNull();
+        expect(describeTruncatedBulkExport([])).toBeNull();
+    });
+
+    it('falls back to chunks.length when stats carries no count, and omits the count when neither carries one', () => {
+        expect(describeTruncatedExport({ truncated: true, chunks: [{}, {}] })).toContain('2 chunks exported');
+        expect(describeTruncatedExport({ stats: { truncated: true } })).toBe(
+            'Warning: truncated at the export limit, and chunks beyond the limit may be missing.',
+        );
+        expect(describeTruncatedExport({ truncated: true })).toBe(
+            'Warning: truncated at the export limit, and chunks beyond the limit may be missing.',
+        );
+        expect(summarizeTruncatedExport('Road', { truncated: true })).toEqual({ name: 'Road', chunkCount: null });
     });
 });

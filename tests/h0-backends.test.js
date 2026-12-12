@@ -507,9 +507,9 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
             extension_settings.vecttauri = {
                 ...extension_settings.vecttauri,
                 embedding_electronhub_url: 'http://local-openai:8080/v1',
-                embedding_electronhub_api_key: 'sk-local',
                 embedding_electronhub_model: 'local-embed',
             };
+            await rememberBuiltinKey(KEY_SLOTS.electronhub, 'sk-local');
             const editResult = await backend.updateChunkText('std_col_1', 20, 'updated hero text', {
                 embedding_provider: 'electronhub',
                 embedding_electronhub_url: 'http://local-openai:8080/v1',
@@ -520,7 +520,10 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
             const updatedStored = await storeGetJson('chunkmeta::std_col_1', editResult.newHash);
             expect(updatedStored.text).toBe('updated hero text');
             expect(updatedStored.vector).toEqual([0.6, 0.8]);
-            expect(updatedStored.metadata).toEqual({ source_window_end: 25, role: 'hero' });
+            // Lot A W2 (T2): the text edit re-embeds under the request's source, so the
+            // record is stamped with that poinçon (embeddingSource only — this request
+            // names no embedding model, verified in the stored record).
+            expect(updatedStored.metadata).toEqual({ source_window_end: 25, role: 'hero', embeddingSource: 'electronhub' });
 
             // purgeAllVectorIndexes routes through /api/plugins/similharity/purge-all and clears chunkmeta + registry
             await backend.purgeAllVectorIndexes(settings);

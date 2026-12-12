@@ -266,6 +266,19 @@ describe('Agent Mode planner', () => {
         expect(postChatCompletionMock).not.toHaveBeenCalled();
         expect(notifySetupIncompleteMock).not.toHaveBeenCalled();
     });
+
+    it('does not pay for a planner call when no live collection can be queried', async () => {
+        // An archive-only turn: the pre-search still returns its archive candidates, but the
+        // planner's queries fan out only over live collections, so there is nowhere to run them.
+        planReturns({ queries: ['only query'] });
+        const result = await retrieveEventsForTurn({ ...baseParams, liveCollectionIds: [], additionalCandidates: [event('archived1')], settings: agentOn, run: searchRun() });
+        expect(result).toBe(preSearch);
+        expect(postChatCompletionMock).not.toHaveBeenCalled();
+        expect(connectionQueueRunMock).not.toHaveBeenCalled();
+        expect(queryCollectionMock).not.toHaveBeenCalled();
+        expect(notifySetupIncompleteMock).not.toHaveBeenCalled();
+        expect(result.debug.failedSearchCount).toBeUndefined();
+    });
 });
 
 // Every row of the connection plan's §5: the pre-search still runs, and the degrade is announced.

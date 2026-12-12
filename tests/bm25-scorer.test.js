@@ -10,6 +10,9 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // bm25-scorer.js imports src/sillytavern/log.js, which imports ../../../../extensions.js
 // (a SillyTavern host path that doesn't resolve under vitest). Mock it so the
@@ -23,6 +26,7 @@ import {
     BM25Scorer,
     createBM25Scorer,
     applyBM25Scoring,
+    ensureJiebaTokenizerLoaded,
     extractCJKTokens,
     porterStemmer,
     tokenize,
@@ -281,6 +285,50 @@ describe('BM25Scorer', () => {
             expect(emptyScorer.totalDocs).toBe(0);
             expect(emptyScorer.avgDocLength).toBe(0);
         });
+
+        it('should keep real term frequency: repeating a rare term raises the score, with saturating gains', () => {
+            // Identical documents except repetitions of the rare term (1x, 2x, 4x).
+            // Indexing must preserve term frequency (tokenize dedupe:false) so tf
+            // is not identically 1; the sublinear tf (log(1+tf)) plus the k1
+            // saturation/(lengthNorm) denominator must bound the gain:
+            // successive doublings add strictly less score each time.
+            const rare = 'quixotic';
+            const base = 'alpha bravo charlie delta echo';
+            const scorer = new BM25Scorer(); // defaults: k1=1.5, b=0.75, sublinearTf=true
+            scorer.indexDocuments([
+                { text: `${base} ${rare}` },
+                { text: `${base} ${rare} ${rare}` },
+                { text: `${base} ${rare} ${rare} ${rare} ${rare}` },
+                { text: 'golf hotel india juliet kilo' },
+                { text: 'lima mike november oscar papa' },
+            ]);
+
+            const queryTokens = tokenize(rare);
+            expect(queryTokens.length).toBe(1);
+            const [score1x, score2x, score4x] = [0, 1, 2].map(i => scorer.scoreDocument(queryTokens, i));
+
+            // Real TF is indexed, not deduped to 1.
+            expect(scorer.documentTermFreqs[0].get(queryTokens[0])).toBe(1);
+            expect(scorer.documentTermFreqs[1].get(queryTokens[0])).toBe(2);
+            expect(scorer.documentTermFreqs[2].get(queryTokens[0])).toBe(4);
+            // Document length follows the raw (non-deduped) content length.
+            expect(scorer.documentLengths[0]).toBe(6);
+            expect(scorer.documentLengths[1]).toBe(7);
+            expect(scorer.documentLengths[2]).toBe(9);
+
+            // Monotone in the repetition count...
+            expect(score2x).toBeGreaterThan(score1x);
+            expect(score4x).toBeGreaterThan(score2x);
+
+            // ...but bounded by saturation: with sublinear tf = log(1+rawTf),
+            // the per-term score ratio for 4x vs 1x can never reach the raw
+            // log ratio log(5)/log(2) (the denominator also grows with tf
+            // and with lengthNorm), and the second doubling gains less than
+            // the first.
+            const ratio4x1x = score4x / score1x;
+            expect(ratio4x1x).toBeLessThan(Math.log(5) / Math.log(2));
+            expect(score4x - score2x).toBeLessThan(score2x - score1x);
+        });
     });
 
     describe('scoreDocument', () => {
@@ -402,6 +450,107 @@ describe('BM25Scorer with Field Boosting', () => {
 
         // Doc with "fox" in tags should be boosted
         expect(results[0].index).toBe(0);
+    });
+});
+
+// =============================================================================
+// CORPUS-IDF FALLBACK FOR CORPUS-ABSENT TERMS (W9)
+// =============================================================================
+
+describe('BM25Scorer corpus-IDF fallback for corpus-absent terms', () => {
+    // Replicates the corpus-stats.js construction: the corpus map tokenizes
+    // item.text only (never entryName/title or keywords), deduped per chunk.
+    function corpusStatsFromTexts(docs) {
+        const documentFrequencies = new Map();
+        let totalLength = 0;
+        for (const doc of docs) {
+            const tokens = tokenize(doc.text, { dedupe: false });
+            totalLength += tokens.length;
+            for (const term of new Set(tokens)) {
+                documentFrequencies.set(term, (documentFrequencies.get(term) || 0) + 1);
+            }
+        }
+        return {
+            totalDocs: docs.length,
+            documentFrequencies,
+            avgDocLength: totalLength / docs.length,
+        };
+    }
+
+    // 100 candidates, all content length 5:
+    // - 'zephyrine': title-only of doc 0 (fieldBoosting injects it x4) => absent
+    //   from the text-only corpus map, df_local = 1.
+    // - 'ubiquititle': title of every candidate => absent from the corpus map,
+    //   df_local = 100 (locally ubiquitous).
+    // - 'common': in every candidate text => present in the corpus map, df = 100.
+    // - 'raretext': in doc 0 text only => present in the corpus map, df = 1.
+    function makeFixture() {
+        const docs = [];
+        for (let i = 0; i < 100; i++) {
+            docs.push({
+                title: i === 0 ? 'zephyrine ubiquititle' : 'ubiquititle',
+                text: i === 0
+                    ? 'common bravo charlie delta raretext'
+                    : 'common bravo charlie delta echo',
+            });
+        }
+        return docs;
+    }
+
+    const docs = makeFixture();
+    const corpusScorer = new BM25Scorer({ fieldBoosting: true });
+    corpusScorer.indexDocuments(docs, { corpusStats: corpusStatsFromTexts(docs) });
+    const localScorer = new BM25Scorer({ fieldBoosting: true });
+    localScorer.indexDocuments(docs);
+
+    it('scores a title-only term absent from the corpus map comparably to local mode (never 0)', () => {
+        const queryTokens = tokenize('zephyrine');
+        expect(queryTokens).toHaveLength(1);
+        expect(corpusStatsFromTexts(docs).documentFrequencies.has(queryTokens[0])).toBe(false);
+
+        const corpusScore = corpusScorer.scoreDocument(queryTokens, 0);
+        const localScore = localScorer.scoreDocument(queryTokens, 0);
+
+        // Hunt-43 probe (N=100, df=1, rawTf=4 from the title x4): corpus 0,0
+        // before the fix, local ~6.1-6.7 after the coverage bonus.
+        expect(localScore).toBeGreaterThan(6);
+        expect(corpusScore).toBeGreaterThan(0);
+        // Corpus N and local N are both 100 on this fixture, so the candidate-df
+        // fallback IDF equals the local IDF exactly.
+        expect(corpusScore).toBeCloseTo(localScore, 6);
+    });
+
+    it('discriminates corpus-absent terms by candidate df: locally ubiquitous title term stays at the floor', () => {
+        const rareTokens = tokenize('zephyrine');
+        const ubiquitousTokens = tokenize('ubiquititle');
+        expect(ubiquitousTokens).toHaveLength(1);
+
+        const rareScore = corpusScorer.scoreDocument(rareTokens, 0);
+        const ubiquitousScore = corpusScorer.scoreDocument(ubiquitousTokens, 0);
+
+        expect(ubiquitousScore).toBeGreaterThan(0);
+        // Same rawTf (title x4), same length: the score ratio is the IDF ratio.
+        // df_local 1/100 => IDF 4.6947; df_local 100/100 => IDF delta = 0.5.
+        // A blanket delta floor would give ratio 1; a corpus df=1 assumption
+        // would also give ratio 1. Both flatten this discrimination away.
+        expect(rareScore / ubiquitousScore).toBeGreaterThan(5);
+        expect(ubiquitousScore).toBeCloseTo(localScorer.scoreDocument(ubiquitousTokens, 0), 6);
+    });
+
+    it('leaves terms present in the corpus map unchanged (corpus score equals local score on this fixture)', () => {
+        for (const word of ['common', 'raretext']) {
+            const queryTokens = tokenize(word);
+            expect(queryTokens).toHaveLength(1);
+            expect(corpusStatsFromTexts(docs).documentFrequencies.has(queryTokens[0])).toBe(true);
+            expect(corpusScorer.scoreDocument(queryTokens, 0))
+                .toBeCloseTo(localScorer.scoreDocument(queryTokens, 0), 6);
+        }
+    });
+
+    it('still scores 0 for a term absent from the document entirely', () => {
+        const queryTokens = tokenize('nonexistentterm');
+        expect(queryTokens).toHaveLength(1);
+        expect(corpusScorer.scoreDocument(queryTokens, 0)).toBe(0);
     });
 });
 
@@ -541,6 +690,30 @@ describe('IDF Calculation', () => {
         const commonIdf = scorer.idf.get(porterStemmer('common'));
 
         expect(rareIdf).toBeGreaterThan(commonIdf);
+    });
+});
+
+describe('classic jieba vendoring (static, node)', () => {
+    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+    it('references no remote URL for the classic jieba module', () => {
+        const source = readFileSync(path.join(root, 'src/features/keyword-search/bm25-scorer.js'), 'utf8');
+        expect(source).not.toMatch(/https?:\/\//);
+        expect(source).not.toContain('cdn.jsdelivr');
+        expect(source).toContain("vendor/jieba-classic/jieba_rs_wasm.js");
+    });
+
+    it('ships the classic jieba wrapper and its WASM binary locally', () => {
+        for (const name of ['jieba_rs_wasm.js', 'jieba_rs_wasm_bg.wasm']) {
+            const file = path.join(root, 'src/vendor/jieba-classic', name);
+            expect(existsSync(file), name).toBe(true);
+            expect(statSync(file).size).toBeGreaterThan(0);
+        }
+    });
+
+    it('ensureJiebaTokenizerLoaded returns false without window (node)', async () => {
+        expect(typeof window === 'undefined' || globalThis.window === undefined).toBe(true);
+        await expect(ensureJiebaTokenizerLoaded()).resolves.toBe(false);
     });
 });
 

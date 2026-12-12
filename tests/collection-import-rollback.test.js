@@ -1,0 +1,370 @@
+/**
+ * An import in overwrite mode is restorable (collection-export.js, Task 5): before purging, the import captures a
+ * snapshot of the collection it replaces through the export read path, and on insert failure or user stop it purges
+ * the partial import and reinserts that snapshot, so the original content is what remains visible. An absent
+ * collection snapshots empty and the import proceeds; a real capture error aborts before anything is purged; a
+ * snapshot at the export limit (50 000) refuses the purge outright. An export that reaches the limit says so:
+ * `truncated: true` on the export data and a warning.
+ *
+ * Runs the real importCollection/exportCollection with only the backend registry and the plugin's chunks/list
+ * endpoint faked; the fake backend stores what an import writes so the visible content can be asserted.
+ *
+ * Lot A W3: the facade's purge reports failure as `false` (it never throws), so an overwrite import whose initial
+ * purge fails aborts before any insert — the original collection is no merge base. And a rollback that puts the
+ * original points back also puts back the EventBase pointer deleted before the purge (marker, window size,
+ * unfinished windows, tip), on insert failure and on user stop alike.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const COLLECTION_ID = 'vf_eventbase_qdrant_heron_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+
+vi.mock('../../../../extensions.js', () => ({
+    extension_settings: { vecttauri: {} },
+    getContext: vi.fn(() => ({ name1: 'Heron', name2: 'Tamsin', chat: [] })),
+}));
+vi.mock('../../../../../script.js', () => ({
+    characters: [],
+    saveSettingsDebounced: vi.fn(),
+    getRequestHeaders: vi.fn(() => ({})),
+    getCurrentChatId: vi.fn(() => 'chat.jsonl'),
+}));
+vi.mock('../../../../utils.js', () => ({
+    getStringHash: vi.fn(text => [...text].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000000007, 7)),
+}));
+vi.mock('../../../../openai.js', () => ({}));
+vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
+vi.mock('../../../../textgen-settings.js', () => ({}));
+vi.mock('../src/sillytavern/log.js', () => ({
+    log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), enabled: () => false },
+}));
+vi.mock('../src/shared/progress-tracker.js', () => ({
+    progressTracker: {
+        show: vi.fn(),
+        updateCurrentItem: vi.fn(),
+        updateChunks: vi.fn(),
+        updateProgress: vi.fn(),
+        updateEmbeddingProgress: vi.fn(),
+        setCancelHandler: vi.fn(),
+        clearCancelHandler: vi.fn(),
+        complete: vi.fn(),
+        addError: vi.fn(),
+    },
+}));
+vi.mock('../src/features/vector-backend/index.js', async () => ({
+    insertVectorItems: vi.fn(),
+    purgeVectorIndex: vi.fn(),
+    textWithKeywordSuffix: vi.fn(text => text),
+    encodeSparseVector: vi.fn(() => ({ indices: [], values: [] })),
+    getSavedHashes: vi.fn(),
+    getBackend: vi.fn(),
+    setInsertedCollectionRegistrar: vi.fn(),
+    qdrantTarget: (await import('../src/features/vector-backend/qdrant-target.js')).qdrantTarget,
+    copiedPointId: (await import('../src/features/vector-backend/qdrant-target.js')).copiedPointId,
+}));
+
+import { extension_settings } from '../../../../extensions.js';
+import { log } from '../src/sillytavern/log.js';
+import { progressTracker } from '../src/shared/progress-tracker.js';
+import { getBackend, purgeVectorIndex } from '../src/features/vector-backend/index.js';
+import { exportCollection, importCollection } from '../src/features/collections/collection-export.js';
+import { buildRegistryKey } from '../src/shared/collection-ids.js';
+
+const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter', embedding_openrouter_model: 'test-model' };
+const REGISTRY_KEY = buildRegistryKey(COLLECTION_ID, SETTINGS);
+
+const storedItem = (hash, text, index) => ({ hash, text, index, vector: [0.1, 0.2], metadata: { keywords: [] } });
+const originalItems = () => [storedItem(111, 'ORIGINAL one', 0), storedItem(222, 'ORIGINAL two', 1)];
+// The backend's sentinel/metadata point as a chunks/list read returns it: no text, no hash. It rides along
+// every read of a real collection without being content.
+const sentinelItem = () => ({ hash: undefined, text: '', index: null, vector: [0.1, 0.2], metadata: { sentinel: true } });
+
+let storedItems = [];
+let insertMode = 'ok'; // 'ok' | 'failSecond' | 'failAfterFirst' | 'stopAfterFirst'
+let insertCalls = 0;
+let onInsert = null; // optional hook run inside each fake insert (e.g. mutating a seeded pointer in place)
+let listStatus = 200; // the chunks/list answer for the snapshot/export read
+
+// The EventBase pointer an overwrite import deletes before purging: auto-sync marker, window size, the windows
+// read and those unfinished, and the vectorization tip.
+const originalProgress = () => ({
+    vectorizationTip: 42,
+    autoSyncStartMarker: 7,
+    windowSize: 6,
+    extractedWindows: ['11,22', '33,44'],
+    unfinishedWindows: ['55,66'],
+});
+const seedEventbaseProgress = () => {
+    const progress = originalProgress();
+    extension_settings.vecttauri.collections[REGISTRY_KEY] = { eventbaseProgress: progress };
+    return progress;
+};
+const storedProgress = () => extension_settings.vecttauri.collections[REGISTRY_KEY]?.eventbaseProgress;
+
+const fileWith = count => ({
+    version: '1.0.0',
+    embedding: { source: 'openrouter', model: 'test-model', backend: 'qdrant', dimension: 2, hasVectors: true },
+    collection: { id: COLLECTION_ID, name: 'Tamsin at sea', contentType: 'chat' },
+    settings: {},
+    chunks: Array.from({ length: count }, (_, i) => storedItem(1000 + i, `IMPORTED ${i}`, i)),
+});
+
+function fakeFetch(url, request) {
+    if (String(url).endsWith('/chunks/list')) {
+        if (listStatus !== 200) {
+            return Promise.resolve({
+                ok: false, status: listStatus, statusText: listStatus === 404 ? 'Not Found' : 'Server Error',
+                json: async () => ({}), text: async () => '',
+            });
+        }
+        // As the real endpoint does: the request's limit caps how many points the read returns, sentinel included.
+        const limit = Number(JSON.parse(request?.body || '{}')?.limit);
+        const items = Number.isFinite(limit) && limit > 0 ? storedItems.slice(0, limit) : storedItems;
+        return Promise.resolve({ ok: true, status: 200, statusText: 'OK', json: async () => ({ success: true, items }) });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+}
+
+describe('an import in overwrite mode keeps the original collection restorable', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        storedItems = originalItems();
+        insertMode = 'ok';
+        insertCalls = 0;
+        onInsert = null;
+        listStatus = 200;
+        vi.stubGlobal('fetch', fakeFetch);
+        purgeVectorIndex.mockImplementation(async () => {
+            storedItems = [];
+            return true;
+        });
+        getBackend.mockResolvedValue({
+            insertVectorItems: vi.fn(async (_collectionId, items) => {
+                insertCalls += 1;
+                onInsert?.(insertCalls);
+                if (insertMode === 'failSecond' && insertCalls === 2) throw new Error('backend boom on batch 2');
+                if (insertMode === 'failAfterFirst' && insertCalls >= 2) throw new Error('backend boom');
+                storedItems = [...storedItems, ...items.map(item => storedItem(item.hash, item.text, item.index))];
+                if (insertMode === 'stopAfterFirst' && insertCalls === 1) {
+                    // The user stops the import between the first and second batch.
+                    progressTracker.setCancelHandler.mock.calls.at(-1)?.[0]?.();
+                }
+            }),
+        });
+    });
+
+    it('restores the original content when the backend fails on the second batch', async () => {
+        insertMode = 'failSecond';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom on batch 2');
+
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+    });
+
+    it('restores the original content when the user stops the import mid-insert', async () => {
+        insertMode = 'stopAfterFirst';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/stopped by user/i);
+
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+    });
+
+    it('proceeds when the collection an overwrite replaces is absent (empty snapshot)', async () => {
+        storedItems = [];
+        listStatus = 404;
+
+        const result = await importCollection(fileWith(3), SETTINGS, { overwrite: true });
+
+        expect(result.success).toBe(true);
+        expect(purgeVectorIndex).toHaveBeenCalled();
+        expect(storedItems.map(item => item.text)).toEqual(['IMPORTED 0', 'IMPORTED 1', 'IMPORTED 2']);
+    });
+
+    it('aborts before purging when capturing the snapshot fails for real', async () => {
+        listStatus = 500;
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/snapshot/i);
+
+        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+    });
+
+    it('refuses to purge when the snapshot reaches the export limit and may be truncated', async () => {
+        storedItems = Array.from({ length: 50000 }, (_, i) => storedItem(i + 1, `ORIGINAL ${i}`, i));
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/truncat/i);
+
+        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(storedItems).toHaveLength(50000);
+    });
+
+    // The read is capped on raw points, sentinel included: a collection of 50 000 content points plus its
+    // sentinel reads back 49 999 content points under the cap, a truncated snapshot that must still refuse.
+    it('refuses to purge when the raw snapshot (sentinel included) reaches the export limit', async () => {
+        storedItems = [sentinelItem(), ...Array.from({ length: 50000 }, (_, i) => storedItem(i + 1, `ORIGINAL ${i}`, i))];
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/truncat/i);
+
+        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(storedItems).toHaveLength(50001);
+    });
+
+    it('proceeds under the limit with a sentinel in the snapshot, and does not restore it as a chunk', async () => {
+        storedItems = [sentinelItem(), ...originalItems()];
+        insertMode = 'failSecond';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom on batch 2');
+
+        // The content is restored; the sentinel (no text) is not reinserted as a chunk.
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+    });
+
+    it('warns when the rollback itself cannot restore the snapshot, and still reports the import failure', async () => {
+        insertMode = 'failAfterFirst';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom');
+
+        expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/rollback/i), expect.anything());
+    });
+
+    // Lot A W3a: purgeVectorIndex's facade reports failure as `false` without throwing (vector-api.js), so the
+    // initial purge's return value is the only signal. Ignoring it turned an overwrite into a silent merge over
+    // the tenant's old points, reported as success.
+    it('aborts before any insert when the initial purge reports failure, leaving the original collection and its pointer intact', async () => {
+        const progress = seedEventbaseProgress();
+        // The facade contract on failure: `false`, no throw, and nothing deleted (the backend stops before
+        // deleting — e.g. multitenancy with an outdated Similharity plugin, qdrant.js).
+        purgeVectorIndex.mockImplementation(async () => false);
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/purging .* failed/i);
+
+        expect(purgeVectorIndex).toHaveBeenCalledTimes(1);
+        expect(insertCalls).toBe(0);
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+        expect(storedProgress()).toEqual(progress);
+    });
+
+    it('aborts before any insert when the initial purge throws, leaving the original collection and its pointer intact', async () => {
+        const progress = seedEventbaseProgress();
+        purgeVectorIndex.mockRejectedValue(new Error('backend unreachable'));
+
+        await expect(importCollection(fileWith(3), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/purging .* failed/i);
+
+        expect(purgeVectorIndex).toHaveBeenCalledTimes(1);
+        expect(insertCalls).toBe(0);
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+        expect(storedProgress()).toEqual(progress);
+    });
+
+    // Lot A W3b: the pointer is deleted before the purge, so a rollback that only reinserts the points still
+    // loses the collection's EventBase progress (auto-sync marker, windowSize, unfinished windows, tip).
+    it('restores the EventBase pointer when the rollback restores the points after an insert failure', async () => {
+        const progress = seedEventbaseProgress();
+        // The window record is mutated in place elsewhere; the snapshot taken before the purge must not see it.
+        onInsert = () => { progress.extractedWindows.push('mutated-during-import'); };
+        insertMode = 'failSecond';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom on batch 2');
+
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+        expect(storedProgress()).toEqual(originalProgress());
+    });
+
+    it('restores the EventBase pointer when the rollback restores the points after the user stops the import', async () => {
+        seedEventbaseProgress();
+        insertMode = 'stopAfterFirst';
+
+        await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/stopped by user/i);
+
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+        expect(storedProgress()).toEqual(originalProgress());
+    });
+});
+
+describe('an export that reaches the chunk limit says it may be truncated', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        listStatus = 200;
+        vi.stubGlobal('fetch', fakeFetch);
+    });
+
+    it('marks an export at exactly 50 000 chunks truncated and warns', async () => {
+        storedItems = Array.from({ length: 50000 }, (_, i) => storedItem(i + 1, `chunk ${i}`, i));
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.truncated).toBe(true);
+        expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/truncat/i));
+    });
+
+    it('marks a small export not truncated', async () => {
+        storedItems = originalItems();
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.truncated).toBe(false);
+        expect(log.warn).not.toHaveBeenCalledWith(expect.stringMatching(/truncat/i));
+    });
+});
+
+// Lot A W2b: the export header must declare the model the carried vectors were made by
+// (read from the chunks' own poinçons), never the exporter's current settings model.
+describe('an export header names the carried vectors\' model, not the current settings (Lot A W2b)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        listStatus = 200;
+        vi.stubGlobal('fetch', fakeFetch);
+    });
+
+    const stamped = (hash, model) => ({
+        hash, text: `chunk ${hash}`, index: 0, vector: [0.1, 0.2],
+        metadata: { keywords: [], embeddingSource: 'ollama', embeddingModel: model },
+    });
+
+    it('declares the chunks\' model B although the current settings say test-model', async () => {
+        storedItems = [stamped(1, 'model-b'), stamped(2, 'model-b')];
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.embedding).toMatchObject({ source: 'ollama', model: 'model-b' });
+    });
+
+    it('declares no model at all for a mixed-model collection, so no importer reuses its vectors blindly', async () => {
+        storedItems = [stamped(1, 'model-a'), stamped(2, 'model-b')];
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.embedding.source).toBe('');
+        expect(file.embedding.model).toBe('');
+    });
+
+    it('declares no model when only part of the vector chunks carry a poinçon', async () => {
+        storedItems = [stamped(1, 'model-b'), originalItems()[0]];
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: 'model-b' });
+
+        expect(file.embedding.source).toBe('');
+        expect(file.embedding.model).toBe('');
+    });
+
+    it('keeps the discovered source (and no model) for legacy chunks carrying no poinçon', async () => {
+        storedItems = originalItems();
+
+        const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        expect(file.embedding).toMatchObject({ source: 'openrouter', model: '' });
+    });
+});

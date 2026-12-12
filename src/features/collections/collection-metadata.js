@@ -216,12 +216,34 @@ export function setCollectionAutoSync(collectionId, autoSync) {
 /**
  * Whether Auto-sync new chats made the collection (new-chat-auto-sync.js). It is registered before its first insert,
  * so no backend lists it until then: discovery and the orphan cleanup keep it. Deleting it in the Database Browser
- * still removes it.
+ * still removes it. Discovery clears the mark (clearMadeForNewChat) the first time a backend actually lists or
+ * probes the collection — and also when a probe on its own backend proves it absent (an explicit 404), so a
+ * collection whose first insert failed does not keep the exemption forever. The exemption cannot outlive the
+ * creation window it was meant for.
  * @param {string} collectionId Collection identifier (registry key)
  * @returns {boolean}
  */
 export function isMadeForNewChat(collectionId) {
     return extension_settings.vecttauri?.collections?.[collectionId]?.madeForNewChat === true;
+}
+
+/**
+ * Clears the made-for-new-chat mark, persisting the removal. Called by discovery once the collection has been
+ * seen on a backend (listed by the plugin scan, or probed with data by the fallback): from then on its absence
+ * means deleted, like any other collection. Also called when a probe on the collection's own backend proves
+ * it absent (an explicit 404, never a 5xx/timeout or an ambiguous empty list): a never-seen collection whose
+ * first insert failed then loses the exemption, and orphan cleanup can purge its metadata/locks. A collection
+ * discovery could not verify (unreachable probe, unscanned backend) keeps its mark.
+ * @param {string} collectionId Collection identifier (registry key)
+ * @returns {boolean} Whether a mark was cleared
+ */
+export function clearMadeForNewChat(collectionId) {
+    const meta = extension_settings.vecttauri?.collections?.[collectionId];
+    if (!meta || meta.madeForNewChat !== true) return false;
+    delete meta.madeForNewChat;
+    saveSettingsDebounced();
+    log.verbose(`VectFox: Cleared madeForNewChat for ${collectionId} (seen on its backend)`);
+    return true;
 }
 
 /**

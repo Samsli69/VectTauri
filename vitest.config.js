@@ -57,7 +57,19 @@ export default defineConfig({
             provider: 'v8',
             reporter: ['text', 'html', 'lcov'],
             include: ['src/**/*.js'],
-            exclude: ['**/node_modules/**', 'tests/**']
+            // src/vendor/** is vendored/generated code (jieba wasm glue, minified force-graph) that no
+            // unit test loads (0-2% covered); excluding it keeps the thresholds below measuring
+            // first-party code, the same exclusion the jscpd ignore in package.json already makes.
+            exclude: ['**/node_modules/**', 'tests/**', 'src/vendor/**'],
+            // Floors under the measured first-party coverage of 2026-12-12 (task 13):
+            // lines 82.78%, statements 82.52%, branches 77.92%, functions 89.06%
+            // hors-vendor. Anti-regression floors, not targets.
+            thresholds: {
+                lines: 78,
+                statements: 67,
+                branches: 60,
+                functions: 69,
+            }
         },
 
         // Reporter

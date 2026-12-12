@@ -108,6 +108,53 @@ describe('FORCED_SETTING_VALUES', () => {
         expect(settings.eventbase_custom_prompt).toBe('Written after the upgrade: {{text}}');
     });
 
+    // The pushes listed before the native-rerank one: an install that has applied those but not the new push isolates
+    // what the new push alone does (final-review Important 1: the default flip in src/index.js never reaches an
+    // install whose saved settings already hold eventbase_native_rerank: true).
+    const PRE_NATIVE_RERANK_IDS = [
+        'summarizer-injection-count-15', 'ghosting-keep-recent-1', 'injection-position-in-chat', 'injection-depth-2',
+        'eventbase-extraction-prompt-built-in',
+    ];
+
+    it('turns native rerank off on an inherited settings holding eventbase_native_rerank: true, once', () => {
+        const settings = { eventbase_native_rerank: true, forced_setting_values_applied: [...PRE_NATIVE_RERANK_IDS] };
+        const result = migration_apply_forced_setting_values(settings);
+        expect(settings.eventbase_native_rerank).toBe(false);
+        expect(result).toEqual({ migrated: 1, ids: ['eventbase-native-rerank-off'], keys: ['eventbase_native_rerank'] });
+        expect(settings.forced_setting_values_applied).toEqual([...PRE_NATIVE_RERANK_IDS, 'eventbase-native-rerank-off']);
+    });
+
+    it('never turns native rerank off again once the push is recorded, so a manual re-enable stays', () => {
+        const inherited = { eventbase_native_rerank: true, forced_setting_values_applied: [...PRE_NATIVE_RERANK_IDS] };
+        migration_apply_forced_setting_values(inherited);
+        inherited.eventbase_native_rerank = true;
+        const again = migration_apply_forced_setting_values(inherited);
+        expect(inherited.eventbase_native_rerank).toBe(true);
+        expect(again).toEqual({ migrated: 0, ids: [], keys: [] });
+
+        const recorded = {
+            eventbase_native_rerank: true,
+            forced_setting_values_applied: [...PRE_NATIVE_RERANK_IDS, 'eventbase-native-rerank-off'],
+        };
+        expect(migration_apply_forced_setting_values(recorded).migrated).toBe(0);
+        expect(recorded.eventbase_native_rerank).toBe(true);
+    });
+
+    it('changes nothing but eventbase_native_rerank and the applied record when only its push is outstanding', () => {
+        const settings = {
+            summarizer_injection_count: 15, eventbase_ghost_keep_recent: 1, position: 1, depth: 2,
+            eventbase_custom_prompt: '', eventbase_native_rerank: true, lore_budget: 3000, mode: 'high',
+            forced_setting_values_applied: [...PRE_NATIVE_RERANK_IDS],
+        };
+        const before = structuredClone(settings);
+        migration_apply_forced_setting_values(settings);
+        expect(settings).toEqual({
+            ...before,
+            eventbase_native_rerank: false,
+            forced_setting_values_applied: [...PRE_NATIVE_RERANK_IDS, 'eventbase-native-rerank-off'],
+        });
+    });
+
     it('turns on neither Summarizer Injection nor ghosting where the install saved no switch', () => {
         const settings = { summarizer_injection_count: 20 };
         migration_apply_forced_setting_values(settings);

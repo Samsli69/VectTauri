@@ -224,13 +224,15 @@ async function _buildStats(collectionId, settings, generation) {
         const item = items[i];
         const text = item?.text || item?.metadata?.text || '';
         if (text) {
-            const tokens = tokenize(text);
+            // Raw (non-deduped) tokens: avgDocLength must be over raw lengths
+            // so it stays commensurate with the client BM25 indexer's document
+            // lengths, which now keep real term frequency (dedupe:false there
+            // too). Document frequencies stay deduped — one count per term per
+            // chunk — via the Set below.
+            const tokens = tokenize(text, { dedupe: false });
             totalLength += tokens.length;
             totalTokens += tokens.length;
-            // tokenize() dedupes by default (options.dedupe), so `tokens` is
-            // already one entry per term. Iterating it directly avoids the
-            // second Set the old loop built per chunk.
-            for (const term of tokens) {
+            for (const term of new Set(tokens)) {
                 documentFrequencies.set(term, (documentFrequencies.get(term) || 0) + 1);
             }
             sliceChunks++;

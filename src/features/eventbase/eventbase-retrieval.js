@@ -281,23 +281,48 @@ export function setupFailureMessageOf(failedSearches) {
 }
 
 /**
+ * An event's normalized identity: `String(event_id)`, else `String(_hash)`.
+ * An empty or absent id/hash is NO identity (null), never a key shared by
+ * every id-less event; non-string/number values are not identities either.
+ *
+ * @param {object} event
+ * @returns {string|null}
+ */
+function _identityKeyOf(event) {
+    for (const value of [event.event_id, event._hash]) {
+        if (typeof value !== 'string' && typeof value !== 'number') continue;
+        const key = String(value);
+        if (key !== '') return key;
+    }
+    return null;
+}
+
+/**
  * Collapse events that are the SAME physical event (same event_id, or _hash
- * fallback) to a single copy, keeping the highest-scoring instance.
+ * fallback) to a single copy, keeping the copy with the best similarity.
  *
  * Several searches can surface the same stored event. Those duplicates must be merged
  * by identity BEFORE the similarity-dedup stage — otherwise its score-override escape
  * hatch (high-score candidates survive dedup) lets identical events straight through,
  * so the "final 10" can be just 2 unique events repeated.
  *
+ * Identity is normalized (`_identityKeyOf`): numeric and string forms of the
+ * same id/hash are one identity, while an empty/absent id falls through to
+ * the hash, then to the existing whole-event fallback — distinct id-less
+ * events never collapse onto a shared empty key. The keeper is chosen by
+ * `eventSimilarityOf` (vectorScore first), not the fused `.score`, which on
+ * blended paths (e.g. A1's combined BM25 score) need not track the cosine.
+ *
  * @param {object[]} events
- * @returns {object[]} one entry per identity, highest .score retained
+ * @returns {object[]} one entry per identity, best-similarity copy retained
  */
 export function dedupeEventsByIdentity(events) {
     const map = new Map();
     for (const event of events) {
-        const key = event.event_id ?? event._hash ?? JSON.stringify(event);
+        const identity = _identityKeyOf(event);
+        const key = identity === null ? `json:${JSON.stringify(event)}` : `id:${identity}`;
         const existing = map.get(key);
-        if (!existing || (event.score ?? -Infinity) > (existing.score ?? -Infinity)) {
+        if (!existing || eventSimilarityOf(event) > eventSimilarityOf(existing)) {
             map.set(key, event);
         }
     }
@@ -522,7 +547,7 @@ export function removeEventsVisibleInContext(events, { chatLength, settings, ski
  * so they can be returned in the debug object for offline analysis.
  */
 function _logRerankComparison(colId, queryText, native, js, nativeMs, jsMs, settings, comparisonLog) {
-    const keyOf = e => e.event_id ?? e._hash ?? null;
+    const keyOf = e => _identityKeyOf(e);
     const nativeTop = native.slice(0, 20).map(keyOf).filter(Boolean);
     const jsTop = js.slice(0, 20).map(keyOf).filter(Boolean);
     const nativeSet = new Set(nativeTop);
@@ -648,7 +673,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
     // Native rerank: push importance filter + dedup-depth filter + weighted-sum
     // scoring into Qdrant via a formula query, in the same /query call as the
     // existing dense+sparse RRF hybrid. Gated on Qdrant backend + native hybrid
-    // preference + the "Re-rank in Qdrant" switch (on by default). When on, the per-collection call
+    // preference + the "Re-rank in Qdrant" switch (off by default, opt-in). When on, the per-collection call
     // returns events with their formula score already in `score`, and the rest
     // of this pipeline (anchor boost, pairwise dedup, final trim) runs on top.
     // See InternalProject/Vectfox/plans/executed/qdrant-native-eventbase-rerank-formula.md.
@@ -695,6 +720,10 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
         minImportance,
         visibleThreshold: visibleThresholdForFilter,
         applyContextDedupFilter: !skipContextDedup,
+        // No rrfScoreScale is sent (T1 decomposition): backends apply their
+        // own default (builtin: 1). Scaling the RRF $score by 3.0 was
+        // measured NOT to make the native ranking equivalent to this JS
+        // path at the displayed weights — see builtin-qdrant.js.
     };
 
     if (log.enabled('verbose')) {
@@ -821,14 +850,11 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
 
     log.verbose(`[EventBase] After importance filter (>=${minImportance}): ${importanceFiltered.length} candidates`);
 
-    // 3. Build weights from settings
-    const rawWeights = {
-        cosine: settings.eventbase_rerank_w_cosine ?? DEFAULT_WEIGHTS.cosine,
-        importance: settings.eventbase_rerank_w_importance ?? DEFAULT_WEIGHTS.importance,
-        persist: settings.eventbase_rerank_w_persist ?? DEFAULT_WEIGHTS.persist,
-        recency: settings.eventbase_rerank_w_recency ?? DEFAULT_WEIGHTS.recency,
-    };
-    const weights = _normalizeWeights(rawWeights);
+    // 3. Weights: the coerced set already computed above (rerankWeights) — the
+    // same one the native rerank params and compare mode use. Rebuilding them
+    // here from settings would drop the Standard-without-plugin cosine
+    // coercion, so the JS scoring (and debug.weights below) must read this one.
+    const weights = rerankWeights;
 
     // 4. Re-rank
     // Pre-build anchor keyword lookup from the user's last message so that events

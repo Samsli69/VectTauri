@@ -17,6 +17,9 @@ export const KEY_SLOTS = Object.freeze({
     openrouter: 'api_key_openrouter',
     custom: 'api_key_custom',
     vllm: 'api_key_vllm',
+    // SillyTavern's own Electron Hub slot (SECRET_KEYS.ELECTRONHUB), which the legacy
+    // embedding_electronhub_api_key settings field is drained into (api-keys.js).
+    electronhub: 'api_key_electronhub',
     // The slot the Core page's Qdrant key box writes. The copy in VectTauri's own
     // store is what lets the in-WebView Qdrant transport authenticate to Cloud.
     qdrant: 'api_key_qdrant',

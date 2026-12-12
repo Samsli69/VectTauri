@@ -9,6 +9,16 @@ import { CONNECTION_PROFILE_PROVIDER } from '../../shared/constants.js';
 import { checkConnectionProfile } from './llm-provider-call.js';
 
 /**
+ * A setting as text: a string passes through, anything else is '' — a corrupt (non-string) setting then reads
+ * as unset and fails validation with its usual reason, instead of throwing on .trim() / .toLowerCase().
+ * @param {*} value - The setting's value
+ * @returns {string}
+ */
+function textOf(value) {
+    return typeof value === 'string' ? value : '';
+}
+
+/**
  * Validate that the LLM configuration (provider, model, credentials) is filled in.
  * The EventBase extractor uses these settings, so any vectorization that goes through
  * an LLM call requires them.
@@ -17,13 +27,13 @@ import { checkConnectionProfile } from './llm-provider-call.js';
  * @returns {{ok: true} | {ok: false, reason: string}}
  */
 export function validateLLMConfig(settings = {}) {
-    const provider = (settings?.chat_provider || 'openrouter').toLowerCase();
+    const provider = textOf(settings?.chat_provider || 'openrouter').toLowerCase();
     if (provider === CONNECTION_PROFILE_PROVIDER) {
         const check = checkConnectionProfile(settings?.chat_connection_profile_id, { feature: 'EventBase', page: 'Core' });
         return check.ok ? { ok: true } : { ok: false, reason: check.reason };
     }
 
-    const model = (settings?.chat_model || '').trim();
+    const model = textOf(settings?.chat_model).trim();
 
     if (!model) {
         return { ok: false, reason: 'Summarization / EventBase extraction model is not set.' };
@@ -35,7 +45,7 @@ export function validateLLMConfig(settings = {}) {
             return { ok: false, reason: 'OpenRouter API key is not set.' };
         }
     } else if (provider === 'vllm') {
-        const url = (settings?.chat_vllm_url || '').trim();
+        const url = textOf(settings?.chat_vllm_url).trim();
         if (!url) {
             return { ok: false, reason: 'vLLM Base URL is not set.' };
         }

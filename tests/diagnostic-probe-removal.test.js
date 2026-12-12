@@ -81,7 +81,10 @@ describe('the runner', () => {
         ].map(name => [name, recorded(name)])));
         vi.doMock('../src/features/diagnostics/production-tests.js', () => Object.fromEntries([
             'testEmbeddingGeneration', 'testVectorStorage', 'testPluginEmbeddingGeneration', 'testReciprocalRankFusion', 'testWeightedCombination', 'sweepLeftoverTestCollections',
-        ].map(name => [name, recorded(name)]).concat([['isDiagnosticCollection', () => false]])));
+        ].map(name => [name, recorded(name)]).concat([
+            ['isDiagnosticCollection', () => false],
+            ['snapshotDiagnosticCollections', vi.fn(async () => new Set())],
+        ])));
         vi.doMock('../src/features/diagnostics/visualizer-tests.js', () => ({ runVisualizerTests: vi.fn(async () => []) }));
         vi.doMock('../src/features/collections/index.js', () => ({ cleanupTestCollections: vi.fn(() => 0) }));
         vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));

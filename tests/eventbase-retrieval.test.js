@@ -102,6 +102,7 @@ vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
 vi.mock('../../../../textgen-settings.js', () => ({}));
 
 import {
+    dedupeEventsByIdentity,
     retrieveEvents as retrieveEventsInRun,
     searchArchiveEvents as searchArchiveEventsInRun,
 } from '../src/features/eventbase/eventbase-retrieval.js';
@@ -460,6 +461,41 @@ describe('retrieveEvents', () => {
     });
 });
 
+describe('retrieveEvents: coerced rerank weights (Standard without plugin)', () => {
+    it('applies the coerced weights it reports: cosine 0, share redistributed, anchor not overweighted', async () => {
+        // Standard without the plugin answers score 0 for every hit (standard.js:
+        // `score: m.score || 0` on the native path), so the cosine weight is coerced
+        // to 0 upstream and its share redistributed. The JS scoring must apply the
+        // SAME coerced weights it reports — before the fix it rebuilt the raw
+        // weights from settings, leaving the anchor boost (unscaled) to dominate
+        // the capped signal budget (0.45 instead of 1.0).
+        checkPluginAvailableMock.mockResolvedValue(false);
+        const anchored = makeEvent(1, { event_type: 'anchored', score: 0, importance: 1, should_persist: false, source_window_end: 0, keywords: ['bridge'] });
+        const stronger = makeEvent(2, { event_type: 'stronger', score: 0, importance: 9, should_persist: false, source_window_end: 0, keywords: ['harbor'] });
+        const metadata = [anchored, stronger];
+        queryCollectionMock.mockResolvedValue({ hashes: metadata.map(m => m.event_id), metadata });
+
+        const { events, debug } = await retrieveEvents({
+            searchText: 'what happened after the duel',
+            keywordQuery: 'the bridge duel',
+            chatLength: 100,
+            settings: baseSettings,
+            liveCollectionIds: ['standard:vf_eventbase_x'],
+            additionalCandidates: [],
+            skipLiveQuery: false,
+        });
+
+        expect(debug.weights.cosine).toBe(0);
+        expect(debug.weights.importance).toBeCloseTo(0.20 / 0.45);
+        expect(debug.weights.persist).toBeCloseTo(0.15 / 0.45);
+        expect(debug.weights.recency).toBeCloseTo(0.10 / 0.45);
+        // The anchored event (importance 1) must not outrank the stronger one
+        // (importance 9) on the anchor boost alone: with the redistributed
+        // weights its signal gap (0.4444 × 0.8 ≈ 0.356) exceeds the 0.20 boost.
+        expect(events.map(e => e.event_id)).toEqual(['evt_2', 'evt_1']);
+    });
+});
+
 describe('retrieveEvents: the similarity threshold', () => {
     const qdrantSettings = { ...baseSettings, vector_backend: 'qdrant', eventbase_native_rerank: true };
     const prefetchLimit = baseSettings.eventbase_retrieval_top_k * 2 * 4;
@@ -493,6 +529,25 @@ describe('retrieveEvents: the similarity threshold', () => {
         expect(events.map(event => event.event_id)).toEqual(['evt_1']);
         expect(backend.queryCollection.mock.calls.map(call => call[2])).toEqual([prefetchLimit, prefetchLimit]);
         expect(backend.hybridQueryWithRerank.mock.calls.map(call => call[5])).toEqual([{ prefetchLimit }, { prefetchLimit }]);
+    });
+
+    it('emits no rrfScoreScale in rerankParams and keeps re-ranked events without importance/source_window_end', async () => {
+        // T1 decomposition (fix round 1): the client sends NO RRF scale — the
+        // builtin default 1 applies (see builtin-qdrant.js). This test only
+        // pins the JS-side exemption: an event carrying neither importance
+        // nor source_window_end survives the pipeline (missing => pass);
+        // native-side tolerance is proven by the builtin form test + the
+        // real measurement in task-1-report.md.
+        const missing = makeEvent(9, { importance: undefined, source_window_end: undefined, should_persist: undefined, rerankApplied: true });
+        backend.hybridQueryWithRerank.mockResolvedValue({
+            hashes: [9, 1],
+            metadata: [missing, makeEvent(1, { rerankApplied: true })],
+        });
+        const { events } = await retrieve(qdrantSettings);
+        const params = backend.hybridQueryWithRerank.mock.calls.map(call => call[4]);
+        expect(params.length).toBeGreaterThan(0);
+        for (const p of params) expect(Object.hasOwn(p, 'rrfScoreScale')).toBe(false);
+        expect(events.map(event => event.event_id)).toContain('evt_9');
     });
 
     it('runs no plain search at threshold 0, where every re-ranked event stays', async () => {
@@ -725,5 +780,56 @@ describe('retrieveEvents event variety', () => {
     it('keeps the top scores at variety 0', async () => {
         const { events } = await search({ eventbase_event_variety: 0 });
         expect(events.map(e => e.event_id)).toEqual(['evt_1', 'evt_2', 'evt_3', 'evt_4']);
+    });
+});
+
+describe('dedupeEventsByIdentity: normalized identity and best-cosine keeper', () => {
+    it('(a) keeps two distinct events whose event_id is ""', () => {
+        const first = { event_id: '', text: 'first distinct event', score: 0.9 };
+        const second = { event_id: '', text: 'second distinct event', score: 0.8 };
+
+        const deduped = dedupeEventsByIdentity([first, second]);
+
+        expect(deduped).toHaveLength(2);
+        expect(deduped.map(e => e.text)).toEqual(['first distinct event', 'second distinct event']);
+    });
+
+    it('falls through an empty event_id to _hash: distinct hashes kept, same hash collapsed to the best cosine', () => {
+        const first = { event_id: '', _hash: 'h1', text: 'first', score: 0.9, vectorScore: 0.9 };
+        const second = { event_id: '', _hash: 'h2', text: 'second', score: 0.8, vectorScore: 0.8 };
+        expect(dedupeEventsByIdentity([first, second])).toHaveLength(2);
+
+        const weakCopy = { event_id: '', _hash: 'h1', text: 'first', score: 0.95, vectorScore: 0.3, copy: 'weak' };
+        const strongCopy = { event_id: '', _hash: 'h1', text: 'first', score: 0.5, vectorScore: 0.7, copy: 'strong' };
+        expect(dedupeEventsByIdentity([weakCopy, strongCopy])).toEqual([strongCopy]);
+    });
+
+    it('(b) keeps the best-cosine copy in the A1 blend, not the best blended score', () => {
+        // A1 blended score = 0.5*cos + 0.5*BM25norm: the low-cosine copy wins
+        // .score through its BM25 term, the high-cosine copy must be the keeper.
+        const lowCosine = { event_id: 'evt_a1', score: 0.5 * 0.6 + 0.5 * 1.0, vectorScore: 0.6, copy: 'low-cosine' };
+        const highCosine = { event_id: 'evt_a1', score: 0.5 * 0.9 + 0.5 * 0.0, vectorScore: 0.9, copy: 'high-cosine' };
+
+        expect(dedupeEventsByIdentity([lowCosine, highCosine])).toEqual([highCosine]);
+    });
+
+    it('(c) collapses _hash 123 (number) and "123" (string) to one copy', () => {
+        const numeric = { _hash: 123, score: 0.4, vectorScore: 0.4, copy: 'numeric' };
+        const stringy = { _hash: '123', score: 0.9, vectorScore: 0.9, copy: 'string' };
+
+        const deduped = dedupeEventsByIdentity([numeric, stringy]);
+
+        expect(deduped).toHaveLength(1);
+        expect(deduped[0]).toBe(stringy);
+    });
+
+    it('collapses event_id 7 (number) and "7" (string) to one copy', () => {
+        const numeric = { event_id: 7, score: 0.9, vectorScore: 0.9, copy: 'numeric' };
+        const stringy = { event_id: '7', score: 0.4, vectorScore: 0.4, copy: 'string' };
+
+        const deduped = dedupeEventsByIdentity([numeric, stringy]);
+
+        expect(deduped).toHaveLength(1);
+        expect(deduped[0]).toBe(numeric);
     });
 });

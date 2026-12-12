@@ -25,6 +25,7 @@ const host = vi.hoisted(() => ({
     toastInfo: vi.fn(),
     syncOpenChat: vi.fn(),
     vectorizeOpenChatStretch: vi.fn(),
+    confirmPopup: vi.fn(),
     chat: [],
 }));
 
@@ -45,6 +46,7 @@ vi.mock('../src/features/eventbase/index.js', async () => ({
 }));
 vi.mock('../src/shared/chat-messages.js', () => ({ chatMessages: () => host.chat }));
 vi.mock('../src/features/settings-panel/index.js', () => ({ setVectFoxEnabled: host.setVectFoxEnabled }));
+vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: host.confirmPopup }));
 
 const { registerSlashCommands } = await import('../src/features/slash-commands/index.js');
 
@@ -81,6 +83,7 @@ beforeEach(() => {
     host.toastInfo.mockReset();
     host.syncOpenChat.mockReset().mockResolvedValue('read');
     host.vectorizeOpenChatStretch.mockReset().mockResolvedValue('read');
+    host.confirmPopup.mockReset().mockResolvedValue(true);
     host.chat = Array.from({ length: 12 }, (_, id) => ({ mes: `Line ${id}.` }));
     vi.stubGlobal('toastr', { info: host.toastInfo });
     registerSlashCommands();
@@ -178,6 +181,31 @@ describe('/vf-enable', () => {
         await expect(run('maybe')).rejects.toThrow('/vf-enable takes on, off or toggle, not "maybe".');
         expect(host.setVectFoxEnabled).not.toHaveBeenCalled();
     });
+
+    it('(a) with the confirmation refused, /vf-enable off leaves the master switch unchanged', async () => {
+        host.settings.vecttauri = { enabled: true };
+        host.confirmPopup.mockResolvedValue(false);
+        expect(await run('off')).toBe('');
+        expect(host.settings.vecttauri.enabled).toBe(true);
+        expect(host.setVectFoxEnabled).not.toHaveBeenCalled();
+        expect(host.confirmPopup).toHaveBeenCalledTimes(1);
+        expect(host.toastInfo).toHaveBeenCalledWith(expect.stringContaining('stays on'), 'VectFox');
+    });
+
+    it('(a) with the confirmation refused, toggle also leaves the switch unchanged', async () => {
+        host.settings.vecttauri = { enabled: false };
+        host.confirmPopup.mockResolvedValue(false);
+        expect(await run('toggle')).toBe('');
+        expect(host.settings.vecttauri.enabled).toBe(false);
+        expect(host.setVectFoxEnabled).not.toHaveBeenCalled();
+    });
+
+    it('(c) with no argument it only asks, never prompting, and turning it to the state it is already in asks nothing either', async () => {
+        host.settings.vecttauri = { enabled: true };
+        expect(await run('', 'toast-text')).toBe('VectFox is on.');
+        expect(await run('on')).toBe('true');
+        expect(host.confirmPopup).not.toHaveBeenCalled();
+    });
 });
 
 describe('/vf-search', () => {
@@ -217,6 +245,21 @@ describe('/vf-search', () => {
             ['No chat is open, so /vf-search has nothing to search.', 'VectFox'],
             ['This chat has no EventBase collection to search, so /vf-search gives nothing.', 'VectFox'],
         ]);
+    });
+
+    it('(b) with the confirmation refused, /vf-search makes no model call at all', async () => {
+        host.confirmPopup.mockResolvedValue(false);
+        expect(await run('who holds the key')).toBe('');
+        expect(host.searchEventBaseAsReply).not.toHaveBeenCalled();
+        expect(host.confirmPopup).toHaveBeenCalledTimes(1);
+        expect(host.confirmPopup.mock.calls[0][1]).toMatchObject({ isCostly: true });
+        expect(host.toastInfo).toHaveBeenCalledWith(expect.stringContaining('cancelled'), 'VectFox');
+    });
+
+    it('asks first, as a costly search, then searches when confirmed', async () => {
+        expect(await run('who holds the key')).toBe(FOUND.injectionText);
+        expect(host.confirmPopup).toHaveBeenCalledTimes(1);
+        expect(host.searchEventBaseAsReply).toHaveBeenCalledTimes(1);
     });
 
     it('stops a script when a search fails, giving it nothing', async () => {

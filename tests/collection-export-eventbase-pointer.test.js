@@ -121,6 +121,8 @@ describe('importing a collection resets its pointer', () => {
         setDeletedOrImportedCollectionCleanup(clearCachesForDeletedOrImportedCollection);
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
+        // The rollback snapshot an overwrite import takes before purging reads the collection empty here.
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, items: [] }) })));
         seedOldPointer(IMPORTED_KEY);
     });
 
@@ -150,13 +152,16 @@ describe('importing a collection resets its pointer', () => {
         expect(pointerState(SAME_CHAT_OTHER_BACKEND_KEY)).toEqual(OLD_POINTER);
     });
 
-    it('forgets it when the import fails after the purge', async () => {
+    it('restores it when the import fails after the purge and the rollback puts the original content back', async () => {
         insertVectorItems.mockRejectedValue(new Error('insert refused'));
 
         await expect(importCollection(exportFile(), SETTINGS, { overwrite: true })).rejects.toThrow('insert refused');
 
-        expect(purgeVectorIndex).toHaveBeenCalledTimes(1);
-        expect(pointerState(IMPORTED_KEY)).toEqual(NO_POINTER);
+        // Once for the overwrite, once to purge the partial import for the rollback. The snapshot here reads
+        // empty, so the rollback restores no points — but the pointer it deleted before purging belongs with
+        // the original collection and is put back (Lot A W3; it used to be forgotten with the points).
+        expect(purgeVectorIndex).toHaveBeenCalledTimes(2);
+        expect(pointerState(IMPORTED_KEY)).toEqual(OLD_POINTER);
     });
 
     it('keeps it when the file holds nothing to import', async () => {
@@ -284,6 +289,7 @@ describe('importing a collection keeps its name', () => {
         extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, items: [] }) })));
     });
 
     // An export of a collection with no typed name carries its ID as the name; the import once kept that ID as a
@@ -310,6 +316,7 @@ describe("an import's point IDs", () => {
         extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
         purgeVectorIndex.mockResolvedValue(true);
         insertVectorItems.mockResolvedValue(undefined);
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, items: [] }) })));
     });
 
     it('gives each point embedded again an ID of the collection it goes into, in the shared collection only', async () => {

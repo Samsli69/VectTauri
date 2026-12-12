@@ -96,6 +96,40 @@ async function getProviderSpecificParams(settings, isQuery = false) {
     return { ...params, ...(await embeddingProfileRequestFields(settings)) };
 }
 
+/**
+ * The saved-hashes status contract, shared by the plugin and native list routes: a 404 means the
+ * collection is absent, so the caller lists it as empty; every other non-OK status — a 5xx included —
+ * throws instead. An empty list reads as "collection gone", and discovery prunes on absence, so a
+ * transient outage must never read as deletion: throwing is what keeps a live collection's registry
+ * entry, metadata and locks through it. [] is reserved for a collection the backend answered about.
+ * Callers invoke this only on a non-OK response.
+ * @param {Response} response - A non-OK saved-hashes list response
+ * @returns {Promise<boolean>} true when the collection is absent (404)
+ * @throws {Error} With `status` set, on any non-OK status other than 404
+ */
+async function absentSavedHashesList(response) {
+    if (response.status === 404) return true;
+    const errorBody = await readErrorBody(response, 'No response body');
+    throw Object.assign(
+        new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`),
+        { status: response.status },
+    );
+}
+
+/**
+ * The hash list for a collection the backend answered "no such collection" (404): an empty list,
+ * marked `collectionAbsent` so a probe can tell this PROVEN absence from an ambiguous empty answer
+ * (a real but empty collection, or a malformed 200 — both also list as []). The mark is
+ * non-enumerable: equality, spreading the elements and serializing the list all keep seeing a
+ * plain []. Same contract in qdrant.js's getSavedHashes.
+ * @returns {number[]} An empty list carrying the proven-absence mark
+ */
+function absentHashList() {
+    const hashes = [];
+    Object.defineProperty(hashes, 'collectionAbsent', { value: true });
+    return hashes;
+}
+
 // What a llama.cpp, KoboldCPP or Custom profile's user does when the Standard backend would send it to SillyTavern's
 // own routes: the backend decided at startup that no plugin was there, and only a reload looks again.
 const RELOAD_FOR_PLUGIN = 'The Standard backend started without finding Similharity, so reload the page to let it find the plugin.';
@@ -171,9 +205,16 @@ export class StandardBackend extends VectorBackend {
     /**
      * Get saved hashes for a collection
      * Uses native ST API
+     *
+     * Status contract (Task 14): a 404 means the collection is absent and returns [].
+     * A 5xx (or a network failure, which rejects the fetch) THROWS instead of returning []:
+     * an empty list reads as "collection gone", and callers that prune on absence (discovery's
+     * probeCollection) would unregister a live collection and purge its metadata/locks on a
+     * transient backend outage. [] is reserved for a collection the backend answered about.
      * @param {string} collectionId
      * @param {object} settings - VectFox settings
      * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the request
+     * @throws {Error} With `status` set, on any non-OK status other than 404
      */
     async getSavedHashes(collectionId, settings, { signal = null } = {}) {
         if (this.pluginAvailable) {
@@ -197,11 +238,10 @@ export class StandardBackend extends VectorBackend {
                 const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data?.results) ? data.results : []);
                 return items.map(item => item?.hash).filter(h => h !== undefined && h !== null);
             }
-            if (response.status === 500 || response.status === 404) {
-                return [];
+            // 404 = the plugin answered "no such collection": absent, and marked as proven absent.
+            if (await absentSavedHashesList(response)) {
+                return absentHashList();
             }
-            const errorBody = await readErrorBody(response, 'No response body');
-            throw new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`);
         }
 
         const providerParams = await getProviderSpecificParams(settings, false);
@@ -220,13 +260,12 @@ export class StandardBackend extends VectorBackend {
         });
 
         if (!response.ok) {
-            // Collection doesn't exist or error
-            if (response.status === 500) {
-                // Likely collection doesn't exist
-                return [];
+            // 404 = absent, marked as proven (a proxy/shim may answer it; ST's own route creates
+            // an empty index and answers 200 [] for a missing collection — that 200 [] stays
+            // unmarked: it also lists a real, empty collection).
+            if (await absentSavedHashesList(response)) {
+                return absentHashList();
             }
-            const errorBody = await readErrorBody(response, 'No response body');
-            throw new Error(`Failed to get saved hashes: ${response.status} ${response.statusText} - ${errorBody}`);
         }
 
         const data = await response.json();
@@ -316,12 +355,30 @@ export class StandardBackend extends VectorBackend {
                 backend: 'vectra',
                 collectionId: collectionId,
                 items: items.map(item => {
+                    // Stamp the poinçon of the model that made this item's vector (Lot A
+                    // W2): an item carrying both its vector and its poinçon (a fork/import
+                    // copy) keeps them; an item without a vector is embedded by the plugin
+                    // from this request's source/model, and one with a vector but no
+                    // poinçon was embedded upstream under those same settings — both take
+                    // the request's pair. The built-in shim applies the same rule, so the
+                    // poinçon survives whichever transport stores the chunk.
+                    const payload = chunkPayload(item);
+                    const carried = Array.isArray(item.vector) && item.vector.length > 0
+                        && typeof payload.embeddingModel === 'string' && payload.embeddingModel;
+                    const stampSource = settings.embedding_provider || 'transformers';
+                    const metadata = carried
+                        ? { ...payload, embeddingSource: payload.embeddingSource || stampSource }
+                        : {
+                            ...payload,
+                            ...(stampSource ? { embeddingSource: stampSource } : {}),
+                            ...(model ? { embeddingModel: model } : {}),
+                        };
                     const mappedItem = {
                         hash: item.hash,
                         text: item.text || '',
                         index: item.index ?? 0,
                         vector: item.vector,
-                        metadata: chunkPayload(item),
+                        metadata,
                     };
                     // Debug: Log first item's metadata
                     if (item === items[0] && item.keywords?.length > 0) {
@@ -380,7 +437,9 @@ export class StandardBackend extends VectorBackend {
                 `metadata field sizes:`, metadataFieldSizes
             );
             if (bodyJson.length > 500 * 1024) {
-                log.warn(`VectFox DEBUG: ⚠️ insert body exceeds 500 KB — dumping first 1000 chars: ${bodyJson.slice(0, 1000)}`);
+                // The fact stays at warn; the body itself is content, so the dump goes to gated trace.
+                log.warn(`VectFox DEBUG: ⚠️ insert body exceeds 500 KB (${sizeKB} KB)`);
+                log.trace(`VectFox DEBUG: insert body first 1000 chars: ${bodyJson.slice(0, 1000)}`);
             }
 
             const response = await fetch(endpoint, {
@@ -928,8 +987,17 @@ export class StandardBackend extends VectorBackend {
             }
         }
 
-        // Fallback: use native list (hashes only)
-        let hashes = await this.getSavedHashes(collectionId, settings, { signal });
+        // Fallback: use native list (hashes only). A failed listing degrades to an empty
+        // page (warned) rather than failing the browser — display only, nothing prunes on
+        // this. A cancelled listing still propagates.
+        let hashes;
+        try {
+            hashes = await this.getSavedHashes(collectionId, settings, { signal });
+        } catch (e) {
+            if (signal?.aborted) throw e;
+            log.warn(`VectFox: listChunks fallback could not list ${collectionId} (${e.message}) — showing an empty list.`);
+            hashes = [];
+        }
         if (Array.isArray(options.hashes)) {
             const want = new Set(options.hashes.map(String));
             hashes = hashes.filter(h => want.has(String(h)));
@@ -1058,8 +1126,14 @@ export class StandardBackend extends VectorBackend {
             }
         }
 
-        // Fallback: just return count from hash list
-        const hashes = await this.getSavedHashes(collectionId, settings);
+        // Fallback: just return count from hash list. An unreachable backend reports 0
+        // (warned) instead of failing the caller — a count is display data, nothing prunes on it.
+        let hashes = [];
+        try {
+            hashes = await this.getSavedHashes(collectionId, settings);
+        } catch (e) {
+            log.warn(`VectFox: getStats fallback could not count ${collectionId} (${e.message}) — reporting 0 chunks.`);
+        }
         return {
             count: hashes.length,
             source: 'native',

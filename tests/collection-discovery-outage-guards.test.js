@@ -53,7 +53,7 @@ import { getSavedHashes } from '../src/features/vector-backend/vector-api.js';
 import { log } from '../src/sillytavern/log.js';
 import { discoverExistingCollections, getCollectionFilterReason, getCollectionRegistry, registerCollection } from '../src/features/collections/collection-loader.js';
 import { resetPluginAvailableCache } from '../src/shared/similharity-plugin.js';
-import { cleanupOrphanedMeta } from '../src/features/collections/collection-metadata.js';
+import { cleanupOrphanedMeta, isMadeForNewChat } from '../src/features/collections/collection-metadata.js';
 
 const QDRANT_KEY = 'qdrant:vf_lorebook_qdrant_testpersona_worldlore_1750000000000';
 const VECTRA_KEY = 'standard:transformers:vf_lorebook_testpersona_oldbook_1740000000000';
@@ -341,5 +341,83 @@ describe("a new chat's collection before its first insert", () => {
 
         expect(result.removed).toBe(0);
         expect(extension_settings.vecttauri.collections[NEW_QDRANT]).toMatchObject({ autoSync: true, lockedToChatIds: ['chat-2'] });
+    });
+
+    // Phase 0 T9 (M6): the exemption lasts only until discovery has SEEN the collection on the backend.
+    // A flag never cleared keeps the entry (and its locks) exempt from every later cleanup forever.
+    it('clears the flag when the plugin scan lists the collection, so a later orphan cleanup can take it', async () => {
+        seedRegistry([NEW_QDRANT]);
+        extension_settings.vecttauri.collections = { [NEW_QDRANT]: { madeForNewChat: true, autoSync: true, lockedToChatIds: ['chat-2'] } };
+        mockPluginFetch({
+            success: true, qdrantScanned: true,
+            collections: [
+                VECTRA_LIVE,
+                { id: 'vf_eventbase_qdrant_testpersona_newchat_1x2y', backend: 'qdrant', source: 'custom', chunkCount: 5 },
+            ],
+        });
+
+        await discoverExistingCollections(SETTINGS);
+
+        expect(getCollectionRegistry()).toContain(NEW_QDRANT);
+        expect(isMadeForNewChat(NEW_QDRANT)).toBe(false);
+        expect(extension_settings.vecttauri.collections[NEW_QDRANT].madeForNewChat).not.toBe(true);
+        expect(extension_settings.vecttauri.collections[NEW_QDRANT]).toMatchObject({ autoSync: true, lockedToChatIds: ['chat-2'] });
+        expect(saveSettingsDebounced).toHaveBeenCalled();
+
+        // No longer exempt: once the backend stops listing it, orphan cleanup removes its metadata.
+        const liveKey = 'standard:vf_chat_testpersona_alpha_1760000000000';
+        const result = cleanupOrphanedMeta([liveKey]);
+        expect(result.orphanedIds).toContain(NEW_QDRANT);
+        expect(extension_settings.vecttauri.collections[NEW_QDRANT]).toBeUndefined();
+    });
+
+    it('clears the flag when the fallback probe finds the collection real', async () => {
+        global.fetch = vi.fn(async () => { throw new Error('plugin not installed'); });
+        const NEW_STD = 'standard:vf_eventbase_testpersona_newchat_1x2y';
+        seedRegistry([NEW_STD]);
+        extension_settings.vecttauri.collections = { [NEW_STD]: { madeForNewChat: true, autoSync: true, lockedToChatIds: ['chat-2'] } };
+        getSavedHashes.mockResolvedValue([11, 22]);
+
+        await discoverExistingCollections(SETTINGS);
+
+        expect(getCollectionRegistry()).toContain(NEW_STD);
+        expect(isMadeForNewChat(NEW_STD)).toBe(false);
+        expect(extension_settings.vecttauri.collections[NEW_STD]).toMatchObject({ autoSync: true, lockedToChatIds: ['chat-2'] });
+        expect(saveSettingsDebounced).toHaveBeenCalled();
+    });
+
+    it('clears the flag and unregisters when a plugin-scan absence is confirmed by an explicit 404 probe (W4)', async () => {
+        seedRegistry([NEW_QDRANT]);
+        extension_settings.vecttauri.collections = { [NEW_QDRANT]: { madeForNewChat: true, autoSync: true, lockedToChatIds: ['chat-2'] } };
+        mockPluginFetch({ success: true, qdrantScanned: true, collections: [VECTRA_LIVE] });
+        const absent = [];
+        Object.defineProperty(absent, 'collectionAbsent', { value: true });
+        getSavedHashes.mockResolvedValue(absent);
+
+        await discoverExistingCollections(SETTINGS);
+
+        // The never-listed entry is probed on its own backend (bare ID, qdrant settings).
+        expect(getSavedHashes).toHaveBeenCalledWith(
+            'vf_eventbase_qdrant_testpersona_newchat_1x2y',
+            expect.objectContaining({ vector_backend: 'qdrant' }),
+        );
+        expect(getCollectionRegistry()).not.toContain(NEW_QDRANT);
+        expect(isMadeForNewChat(NEW_QDRANT)).toBe(false);
+        // Metadata/lock survive discovery; with the flag gone the orphan cleanup can take them.
+        expect(extension_settings.vecttauri.collections[NEW_QDRANT]).toMatchObject({ autoSync: true, lockedToChatIds: ['chat-2'] });
+    });
+
+    it('does NOT clear the flag when the fallback probe is unreachable (T14: a 5xx proves nothing)', async () => {
+        global.fetch = vi.fn(async () => { throw new Error('plugin not installed'); });
+        const NEW_STD = 'standard:vf_eventbase_testpersona_newchat_1x2y';
+        seedRegistry([NEW_STD]);
+        extension_settings.vecttauri.collections = { [NEW_STD]: { madeForNewChat: true, autoSync: true, lockedToChatIds: ['chat-2'] } };
+        getSavedHashes.mockRejectedValue(new Error('500 boom'));
+
+        await discoverExistingCollections(SETTINGS);
+
+        expect(getCollectionRegistry()).toContain(NEW_STD);
+        expect(isMadeForNewChat(NEW_STD)).toBe(true);
+        expect(extension_settings.vecttauri.collections[NEW_STD]).toMatchObject({ madeForNewChat: true, lockedToChatIds: ['chat-2'] });
     });
 });

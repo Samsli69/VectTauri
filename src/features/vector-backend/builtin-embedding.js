@@ -4,8 +4,8 @@
  * Handles OpenAI-compatible (`/embeddings`), OpenRouter, llama.cpp/KoboldCPP/vLLM
  * (`/v1/embeddings` vs trailing `/embeddings`), and Ollama (`/api/embeddings`)
  * requests directly from the WebView, respecting `body.apiUrl` and `body.model`
- * while falling back to `extension_settings.vecttauri` for Custom / Electron Hub
- * credentials and the built-in credential store for OpenRouter.
+ * while resolving Custom / Electron Hub (and OpenRouter) credentials from the
+ * built-in credential store, their secret slots.
  */
 
 import { extension_settings } from '../../sillytavern/settings.js';
@@ -251,16 +251,20 @@ async function embedUncachedInWebView(texts, body = {}) {
 
     if (CLIENT_SIDE_SOURCES.includes(source)) {
         const baseSettings = extension_settings?.vecttauri ?? {};
-        const keyField = source === 'electronhub' ? 'embedding_electronhub_api_key' : 'embedding_custom_api_key';
         const urlField = source === 'electronhub' ? 'embedding_electronhub_url' : 'embedding_custom_url';
         const modelField = source === 'electronhub' ? 'embedding_electronhub_model' : 'embedding_custom_model';
-        const hasStoredKey = Boolean(String(baseSettings[keyField] || '').trim());
+        // The secret slot is the only source of the key: the legacy plaintext settings fields are drained
+        // into it by migrateLegacyApiKeys at startup and never read here. A stored key is its presence in
+        // the slot (local copy or host secret), resolved once and reused below.
+        const slotKey = source === 'electronhub'
+            ? await resolveBuiltinKey(KEY_SLOTS.electronhub, { secretId: body?.secret_id })
+            : await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: body?.secret_id });
+        const hasStoredKey = Boolean(slotKey);
 
         // Custom endpoint with body.apiUrl (e.g. local or OpenAI-compatible server on a profile such as NanoGPT).
         if (!hasStoredKey && source === 'custom' && rawApiUrl) {
             const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(rawApiUrl, source), rawApiUrl, label);
-            const key = await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: body?.secret_id });
-            return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, {}, signal);
+            return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, slotKey, {}, signal);
         }
 
         // Electron Hub has a fixed root that a saved URL may override; Custom has none.
@@ -276,8 +280,7 @@ async function embedUncachedInWebView(texts, body = {}) {
         if (!effectiveModel) {
             throw Object.assign(new Error(`${label} embedding: the embedding model is not set.`), { status: 400 });
         }
-        const key = String(baseSettings[keyField] || '').trim()
-            || (source === 'custom' ? await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: body?.secret_id }) : '');
+        const key = slotKey;
         if (!key) {
             throw Object.assign(new Error(`${label} embedding: the API key is not set.`), { status: 400 });
         }

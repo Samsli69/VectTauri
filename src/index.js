@@ -32,7 +32,7 @@ import {
 } from './features/eventbase/index.js';
 import { setLlmCallFinishedListener, setOwnRequestMarker } from './features/llm-provider/index.js';
 import { KEY_SLOTS, noticeQdrantFailure, rememberBuiltinKey, setInsertedCollectionRegistrar, setPurgedCollectionListener } from './features/vector-backend/index.js';
-import { migrateLegacyApiKeys } from './shared/api-keys.js';
+import { captureLegacyEmbeddingKeyCopies, migrateLegacyApiKeys } from './shared/api-keys.js';
 import { setFailedReplyListener } from './shared/server-error-text.js';
 import { migration_setting_name_for_connection } from './app/settings-migration-connection-setting-names.js';
 import { migration_embedding_source_key } from './app/settings-migration-embedding-provider-key.js';
@@ -404,10 +404,16 @@ const defaultSettings = {
     // Native rerank: push importance filter + dedup-depth filter + weighted-sum
     // scoring into Qdrant via a formula query, in the same /query call as the
     // dense+sparse RRF hybrid. A3 (Qdrant) only — Standard backend ignores this.
-    // On by default ("Re-rank in Qdrant" on the Core page). Requires Qdrant 1.13+;
-    // falls back to the JS re-rank pipeline when the route returns an error.
+    // OFF by default ("Re-rank in Qdrant" on the Core page is opt-in): real
+    // measurement showed the native ranking is not equivalent to the JS one
+    // at the displayed weights (median Spearman 0.719; same-pool 0.900 at
+    // scale 3 vs 0.909 at scale 1 — task-1-report.md). Re-enabling by default
+    // (or sending an RRF scale > 1) requires a pre-registered protocol on a
+    // real chat: common fixed pool, median Spearman > 0.95, min > 0.90,
+    // $score regime pinned by a saved probe. Requires Qdrant 1.13+; falls
+    // back to the JS re-rank pipeline when the route returns an error.
     // See InternalProject/Vectfox/plans/executed/qdrant-native-eventbase-rerank-formula.md.
-    eventbase_native_rerank: true,
+    eventbase_native_rerank: false,
     // Compare per event: with Compare re-rank on (its switch saves the `rerank` log domain), also print the
     // per-event score breakdowns of the events present in both top-K lists.
     eventbase_compare_rerank_verbose: false,
@@ -653,9 +659,12 @@ jQuery(async () => {
     // InternalProject/Vectfox/plans/executed/review-fix.md.
     // TauriTavern never gives a secret back to the page, so the Qdrant key the migration moves into the host's slot
     // would be out of the built-in transport's reach: it keeps its own copy too, as the Core page's key box does.
+    // The legacy Custom / Electron Hub embedding keys get the same local copy (captured before the migration
+    // deletes them, only for a slot that was empty), for the same reason; Electron Hub has no key box of its own.
     const legacyQdrantKey = typeof extension_settings.vecttauri?.qdrant_api_key === 'string'
         ? extension_settings.vecttauri.qdrant_api_key.trim()
         : '';
+    const legacyEmbeddingCopies = captureLegacyEmbeddingKeyCopies();
     try {
         await migrateLegacyApiKeys();
     } catch (err) {
@@ -663,6 +672,7 @@ jQuery(async () => {
         // Non-fatal: nothing reads a plaintext key, and the next start moves what this one did not.
     }
     if (legacyQdrantKey) await rememberBuiltinKey(KEY_SLOTS.qdrant, legacyQdrantKey);
+    for (const { slot, value } of legacyEmbeddingCopies) await rememberBuiltinKey(slot, value);
 
     // `settings` IS the store, never a copy of it. Collection locks, the collection registry and
     // other values are written straight to extension_settings.vecttauri, and every panel handler runs

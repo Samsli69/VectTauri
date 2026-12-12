@@ -43,6 +43,8 @@ describe('export and import with the shared Qdrant collection', () => {
             collectionId: 'vecttauri_main',
             filters: { content_type: 'vf_eventbase_qdrant_tester_source' },
         });
+        const listCall = fetch.mock.calls.find(([url]) => url === '/api/plugins/similharity/chunks/list');
+        expect(listCall[1].signal).toBeInstanceOf(AbortSignal);
     });
 
     it('stores an imported point under the collection it goes into, not the one it was exported from', async () => {

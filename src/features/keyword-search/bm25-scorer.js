@@ -33,7 +33,11 @@ const DEFAULT_DELTA = 0.5;
 
 // CJK_TOKENIZER_MODES and DEFAULT_CJK_TOKENIZER_MODE are imported from language-modes.js
 // and re-exported below for back-compat with existing importers.
-const JIEBA_WASM_MODULE_URL = 'https://cdn.jsdelivr.net/gh/cxumol/jieba-wasm-html@gh-pages/jieba_rs_wasm.js';
+// Classic Jieba assets — vendored under src/vendor/jieba-classic/ (wrapper +
+// WASM binary, same relative names as upstream cxumol/jieba-wasm-html@gh-pages,
+// whose init() resolves the .wasm next to the wrapper). Lazy-loaded like
+// jieba_tw below; nothing fetches until cjk_tokenizer_mode='jieba'.
+const JIEBA_WASM_MODULE_URL = new URL('../../vendor/jieba-classic/jieba_rs_wasm.js', import.meta.url).href;
 // Jieba TW (Traditional Chinese) assets — fully vendored under src/vendor/jieba/ so
 // the loader has zero network dependencies once the user picks `jieba_tw` mode.
 // These files are still lazy-loaded: nothing fetches until cjk_tokenizer_mode='jieba_tw'.
@@ -65,7 +69,7 @@ function setCjkTokenizerMode(mode) {
 }
 
 /**
- * Lazily load Jieba WASM tokenizer from CDN.
+ * Lazily load the vendored Jieba WASM tokenizer (src/vendor/jieba-classic/).
  * This is only called when mode is explicitly set to jieba.
  * @returns {Promise<boolean>}
  */
@@ -438,6 +442,31 @@ function _idfFromDocumentFrequencies(documentFrequency, totalDocs, delta = DEFAU
 }
 
 /**
+ * Fallback IDF for terms absent from the corpus map but present in candidate
+ * TFs. The corpus map tokenizes text only (vector-backend/corpus-stats.js),
+ * so a title/tag-only term (boosted x4 at index time under fieldBoosting) can
+ * be present in a document yet missing from the map; with no fallback its IDF
+ * is 0 and the match scores 0 (W9, hunt-43 finding 1).
+ *
+ * The fallback reuses candidate (local) df and N in the same BM25+ formula:
+ * a term rare among candidates keeps a high IDF, a locally ubiquitous one
+ * drops to the delta floor. This was chosen over a blanket delta floor
+ * (flattens rare and ubiquitous title terms alike) and over assuming corpus
+ * df=1 (inflates a ubiquitous title term to maximal IDF) — measurements in
+ * the task-9 report. Corpus stats construction is unchanged.
+ */
+function _absentTermIdfFromCandidates(documentTermFreqs, totalDocs, corpusIdf, delta = DEFAULT_DELTA) {
+    const localDf = new Map();
+    for (const tfMap of documentTermFreqs) {
+        for (const term of tfMap.keys()) {
+            if (corpusIdf.has(term)) continue;
+            localDf.set(term, (localDf.get(term) || 0) + 1);
+        }
+    }
+    return _idfFromDocumentFrequencies(localDf, totalDocs, delta);
+}
+
+/**
  * BM25+ Scorer class (Enhanced)
  * Maintains corpus statistics for efficient scoring
  *
@@ -471,6 +500,9 @@ export class BM25Scorer {
         this.documentLengths = [];
         this.avgDocLength = 0;
         this.idf = new Map();
+        // Corpus-mode only: IDF fallback for candidate terms absent from the
+        // corpus map (see _absentTermIdfFromCandidates). Empty in local mode.
+        this.absentIdf = new Map();
         this.totalDocs = 0;
     }
 
@@ -489,6 +521,7 @@ export class BM25Scorer {
         this.totalDocs = documents.length;
         this.documentTermFreqs = [];
         this.documentLengths = [];
+        this.absentIdf = new Map();
 
         // Tokenize and calculate TF for each document
         let totalLength = 0;
@@ -500,16 +533,18 @@ export class BM25Scorer {
             // Note: Boosted tokens count for TF but NOT for document length
             // This prevents length normalization from penalizing field-boosted docs
             if (this.fieldBoosting) {
-                // Title tokens (4x weight)
+                // Title tokens (4x weight). dedupe:false everywhere in indexing
+                // so term frequency is real (tf>1 on repeats); the query side
+                // keeps the deduped default (Phase 2 owns query tokenization).
                 if (doc.title) {
-                    const titleTokens = tokenize(doc.title);
+                    const titleTokens = tokenize(doc.title, { dedupe: false });
                     for (let i = 0; i < 4; i++) {
                         allTokens.push(...titleTokens);
                     }
                 }
                 // Tag tokens (4x weight) - high weight since tags are curated keywords
                 if (doc.tags && Array.isArray(doc.tags)) {
-                    const tagTokens = doc.tags.flatMap(tag => tokenize(tag));
+                    const tagTokens = doc.tags.flatMap(tag => tokenize(tag, { dedupe: false }));
                     for (let i = 0; i < 4; i++) {
                         allTokens.push(...tagTokens);
                     }
@@ -517,7 +552,7 @@ export class BM25Scorer {
             }
 
             // Content tokens (1x weight)
-            const contentTokens = tokenize(doc.text);
+            const contentTokens = tokenize(doc.text, { dedupe: false });
             allTokens.push(...contentTokens);
             contentLength = contentTokens.length;
 
@@ -538,7 +573,8 @@ export class BM25Scorer {
                 ? corpusStats.avgDocLength
                 : (this.totalDocs > 0 ? totalLength / this.totalDocs : 0);
             this.idf = _idfFromDocumentFrequencies(corpusStats.documentFrequencies, this.corpusN, this.delta);
-            log.verbose(`[BM25+] Indexed ${this.totalDocs} candidates with FULL-CORPUS IDF (corpusN=${this.corpusN}, terms=${corpusStats.documentFrequencies.size}, avgLen=${this.avgDocLength.toFixed(1)})`);
+            this.absentIdf = _absentTermIdfFromCandidates(this.documentTermFreqs, this.totalDocs, this.idf, this.delta);
+            log.verbose(`[BM25+] Indexed ${this.totalDocs} candidates with FULL-CORPUS IDF (corpusN=${this.corpusN}, terms=${corpusStats.documentFrequencies.size}, corpusAbsentTerms=${this.absentIdf.size}, avgLen=${this.avgDocLength.toFixed(1)})`);
         } else {
             this.corpusN = this.totalDocs;
             this.avgDocLength = this.totalDocs > 0 ? totalLength / this.totalDocs : 0;
@@ -580,7 +616,10 @@ export class BM25Scorer {
             // Sublinear TF: log(1 + tf) prevents frequent terms from dominating
             const tf = this.sublinearTf ? Math.log(1 + rawTf) : rawTf;
 
-            const idf = this.idf.get(token) || 0;
+            // Corpus map sees text only: a title/tag-only term present in this
+            // document can be absent from it (W9). Fall back to the candidate-df
+            // IDF, then to delta — never 0 for a term present in the document.
+            const idf = this.idf.get(token) ?? this.absentIdf.get(token) ?? this.delta;
 
             // Length normalization factor
             const lengthNorm = 1 - this.b + this.b * (docLength / this.avgDocLength);

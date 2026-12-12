@@ -44,7 +44,9 @@ describe('deleteVectorsFolder', () => {
     it('asks Similharity to delete the vectors folder, with SillyTavern\'s request headers', async () => {
         global.fetch = vi.fn(async () => ({ ok: true, text: async () => '{"success":true}' }));
         await deleteVectorsFolder();
-        expect(global.fetch).toHaveBeenCalledWith('/api/plugins/similharity/purge-all', { method: 'POST', headers: { 'X-CSRF-Token': 'test' } });
+        expect(global.fetch).toHaveBeenCalledWith('/api/plugins/similharity/purge-all', {
+            method: 'POST', headers: { 'X-CSRF-Token': 'test' }, signal: expect.any(AbortSignal),
+        });
     });
 
     it('throws with the plugin\'s status when it answers with anything but success', async () => {

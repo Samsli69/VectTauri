@@ -631,8 +631,9 @@ function _throwForReplyWithoutText({
     if (upstreamDetail && !data?.quota_error && isProviderServerFailure(upstreamDetail)) {
         log.warn(
             `[${contextLabel}] ${label} had a server error on model "${model}" (${fromSillyTavern}, `
-            + `upstream status text "${upstreamDetail}"). The request was not at fault. Raw body: ${bodyText.slice(0, 500)}`,
+            + `upstream status text "${upstreamDetail}"). The request was not at fault.`,
         );
+        log.trace(`[${contextLabel}] ${label} server error on model "${model}". Raw body: ${bodyText.slice(0, 500)}`);
         throw new LlmCallError(
             `${contextLabel}: ${label} had a server error on model "${model}" — ${upstreamDetail}`,
             { kind: 'upstream_error', status, provider },
@@ -657,8 +658,9 @@ function _throwForReplyWithoutText({
             + `upstream status text "${upstreamDetail}"). Request shape sent: ${shapeSent}. ST forwards only the status `
             + `text, so the provider's full error is in the SillyTavern server console. A model can reject any of these `
             + `values: try "Use max_completion_tokens", "Send temperature" and "Reasoning effort" `
-            + `in Core → EventBase model. Raw body: ${bodyText.slice(0, 500)}`,
+            + `in Core → EventBase model.`,
         );
+        log.trace(`[${contextLabel}] ${label} rejected model "${model}". Raw body: ${bodyText.slice(0, 500)}`);
         throw new LlmCallError(
             `${contextLabel}: ${label} rejected the request for model "${model}" — ${upstreamDetail}`,
             { kind: 'upstream_error', status, provider, rejectionCauses: describeUpstreamRejectionCauses(isQuotaError) },
@@ -666,7 +668,8 @@ function _throwForReplyWithoutText({
     }
 
     const held = describeNoTextAnswer(data);
-    log.warn(`[${contextLabel}] ${label} returned no text for model "${model}" (${fromSillyTavern}): ${held}. Raw body: ${bodyText.slice(0, 500)}`);
+    log.warn(`[${contextLabel}] ${label} returned no text for model "${model}" (${fromSillyTavern}): ${held}.`);
+    log.trace(`[${contextLabel}] ${label} returned no text for model "${model}". Raw body: ${bodyText.slice(0, 500)}`);
     throw new LlmCallError(
         `${contextLabel}: ${label} returned no text for model "${model}" — ${held}`,
         { kind: 'empty', status, provider },

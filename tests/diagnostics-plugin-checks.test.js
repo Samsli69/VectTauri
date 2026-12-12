@@ -112,7 +112,7 @@ describe('the runner', () => {
         vi.doMock('../src/features/diagnostics/configuration-checks.js', () => Object.fromEntries([
             'checkQueryDepth', 'checkCollectionRegistryStatus', 'checkPromptContextConfig', 'checkPNGExportCapability',
         ].map(name => [name, vi.fn(async () => ({ name, status: 'pass', message: '' }))])));
-        vi.doMock('../src/features/diagnostics/production-tests.js', () => ({ isDiagnosticCollection: () => false, sweepLeftoverTestCollections: vi.fn(async () => ({})) }));
+        vi.doMock('../src/features/diagnostics/production-tests.js', () => ({ isDiagnosticCollection: () => false, sweepLeftoverTestCollections: vi.fn(async () => ({})), snapshotDiagnosticCollections: vi.fn(async () => new Set()) }));
         vi.doMock('../src/features/diagnostics/visualizer-tests.js', () => ({ runVisualizerTests: vi.fn(async () => []) }));
         vi.doMock('../src/features/collections/index.js', () => ({ cleanupTestCollections: vi.fn(() => 0) }));
 
