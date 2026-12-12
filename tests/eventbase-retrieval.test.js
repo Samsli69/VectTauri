@@ -102,6 +102,7 @@ vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
 vi.mock('../../../../textgen-settings.js', () => ({}));
 
 import {
+    dedupeEventsByIdentity,
     retrieveEvents as retrieveEventsInRun,
     searchArchiveEvents as searchArchiveEventsInRun,
 } from '../src/features/eventbase/eventbase-retrieval.js';
@@ -779,5 +780,56 @@ describe('retrieveEvents event variety', () => {
     it('keeps the top scores at variety 0', async () => {
         const { events } = await search({ eventbase_event_variety: 0 });
         expect(events.map(e => e.event_id)).toEqual(['evt_1', 'evt_2', 'evt_3', 'evt_4']);
+    });
+});
+
+describe('dedupeEventsByIdentity: normalized identity and best-cosine keeper', () => {
+    it('(a) keeps two distinct events whose event_id is ""', () => {
+        const first = { event_id: '', text: 'first distinct event', score: 0.9 };
+        const second = { event_id: '', text: 'second distinct event', score: 0.8 };
+
+        const deduped = dedupeEventsByIdentity([first, second]);
+
+        expect(deduped).toHaveLength(2);
+        expect(deduped.map(e => e.text)).toEqual(['first distinct event', 'second distinct event']);
+    });
+
+    it('falls through an empty event_id to _hash: distinct hashes kept, same hash collapsed to the best cosine', () => {
+        const first = { event_id: '', _hash: 'h1', text: 'first', score: 0.9, vectorScore: 0.9 };
+        const second = { event_id: '', _hash: 'h2', text: 'second', score: 0.8, vectorScore: 0.8 };
+        expect(dedupeEventsByIdentity([first, second])).toHaveLength(2);
+
+        const weakCopy = { event_id: '', _hash: 'h1', text: 'first', score: 0.95, vectorScore: 0.3, copy: 'weak' };
+        const strongCopy = { event_id: '', _hash: 'h1', text: 'first', score: 0.5, vectorScore: 0.7, copy: 'strong' };
+        expect(dedupeEventsByIdentity([weakCopy, strongCopy])).toEqual([strongCopy]);
+    });
+
+    it('(b) keeps the best-cosine copy in the A1 blend, not the best blended score', () => {
+        // A1 blended score = 0.5*cos + 0.5*BM25norm: the low-cosine copy wins
+        // .score through its BM25 term, the high-cosine copy must be the keeper.
+        const lowCosine = { event_id: 'evt_a1', score: 0.5 * 0.6 + 0.5 * 1.0, vectorScore: 0.6, copy: 'low-cosine' };
+        const highCosine = { event_id: 'evt_a1', score: 0.5 * 0.9 + 0.5 * 0.0, vectorScore: 0.9, copy: 'high-cosine' };
+
+        expect(dedupeEventsByIdentity([lowCosine, highCosine])).toEqual([highCosine]);
+    });
+
+    it('(c) collapses _hash 123 (number) and "123" (string) to one copy', () => {
+        const numeric = { _hash: 123, score: 0.4, vectorScore: 0.4, copy: 'numeric' };
+        const stringy = { _hash: '123', score: 0.9, vectorScore: 0.9, copy: 'string' };
+
+        const deduped = dedupeEventsByIdentity([numeric, stringy]);
+
+        expect(deduped).toHaveLength(1);
+        expect(deduped[0]).toBe(stringy);
+    });
+
+    it('collapses event_id 7 (number) and "7" (string) to one copy', () => {
+        const numeric = { event_id: 7, score: 0.9, vectorScore: 0.9, copy: 'numeric' };
+        const stringy = { event_id: '7', score: 0.4, vectorScore: 0.4, copy: 'string' };
+
+        const deduped = dedupeEventsByIdentity([numeric, stringy]);
+
+        expect(deduped).toHaveLength(1);
+        expect(deduped[0]).toBe(numeric);
     });
 });

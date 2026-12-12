@@ -281,23 +281,48 @@ export function setupFailureMessageOf(failedSearches) {
 }
 
 /**
+ * An event's normalized identity: `String(event_id)`, else `String(_hash)`.
+ * An empty or absent id/hash is NO identity (null), never a key shared by
+ * every id-less event; non-string/number values are not identities either.
+ *
+ * @param {object} event
+ * @returns {string|null}
+ */
+function _identityKeyOf(event) {
+    for (const value of [event.event_id, event._hash]) {
+        if (typeof value !== 'string' && typeof value !== 'number') continue;
+        const key = String(value);
+        if (key !== '') return key;
+    }
+    return null;
+}
+
+/**
  * Collapse events that are the SAME physical event (same event_id, or _hash
- * fallback) to a single copy, keeping the highest-scoring instance.
+ * fallback) to a single copy, keeping the copy with the best similarity.
  *
  * Several searches can surface the same stored event. Those duplicates must be merged
  * by identity BEFORE the similarity-dedup stage — otherwise its score-override escape
  * hatch (high-score candidates survive dedup) lets identical events straight through,
  * so the "final 10" can be just 2 unique events repeated.
  *
+ * Identity is normalized (`_identityKeyOf`): numeric and string forms of the
+ * same id/hash are one identity, while an empty/absent id falls through to
+ * the hash, then to the existing whole-event fallback — distinct id-less
+ * events never collapse onto a shared empty key. The keeper is chosen by
+ * `eventSimilarityOf` (vectorScore first), not the fused `.score`, which on
+ * blended paths (e.g. A1's combined BM25 score) need not track the cosine.
+ *
  * @param {object[]} events
- * @returns {object[]} one entry per identity, highest .score retained
+ * @returns {object[]} one entry per identity, best-similarity copy retained
  */
 export function dedupeEventsByIdentity(events) {
     const map = new Map();
     for (const event of events) {
-        const key = event.event_id ?? event._hash ?? JSON.stringify(event);
+        const identity = _identityKeyOf(event);
+        const key = identity === null ? `json:${JSON.stringify(event)}` : `id:${identity}`;
         const existing = map.get(key);
-        if (!existing || (event.score ?? -Infinity) > (existing.score ?? -Infinity)) {
+        if (!existing || eventSimilarityOf(event) > eventSimilarityOf(existing)) {
             map.set(key, event);
         }
     }
@@ -522,7 +547,7 @@ export function removeEventsVisibleInContext(events, { chatLength, settings, ski
  * so they can be returned in the debug object for offline analysis.
  */
 function _logRerankComparison(colId, queryText, native, js, nativeMs, jsMs, settings, comparisonLog) {
-    const keyOf = e => e.event_id ?? e._hash ?? null;
+    const keyOf = e => _identityKeyOf(e);
     const nativeTop = native.slice(0, 20).map(keyOf).filter(Boolean);
     const jsTop = js.slice(0, 20).map(keyOf).filter(Boolean);
     const nativeSet = new Set(nativeTop);
