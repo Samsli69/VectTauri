@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const host = vi.hoisted(() => ({
     root: { vecttauri: { qdrant_host: '127.0.0.1', qdrant_port: 6333, qdrant_use_cloud: false, qdrant_url: '' } },
     instances: [],
+    failInitialization: false,
 }));
 
 vi.mock('../src/sillytavern/settings.js', () => ({
@@ -32,7 +33,10 @@ vi.mock('../src/features/vector-backend/standard.js', () => ({
 vi.mock('../src/features/vector-backend/qdrant.js', () => ({
     QdrantBackend: class FakeQdrantBackend {
         constructor() { host.instances.push(this); }
-        async initialize(settings) { this.initSettings = settings; }
+        async initialize(settings) {
+            this.initSettings = settings;
+            if (host.failInitialization) throw new Error('connect ECONNREFUSED 127.0.0.1:6343');
+        }
         async healthCheck() { return true; }
     },
     setInsertedCollectionRegistrar: vi.fn(),
@@ -53,10 +57,10 @@ const qdrantSettings = (overrides = {}) => ({
 beforeEach(() => {
     vi.clearAllMocks();
     host.instances.length = 0;
+    host.failInitialization = false;
     host.root.vecttauri = { qdrant_host: '127.0.0.1', qdrant_port: 6333, qdrant_use_cloud: false, qdrant_url: '' };
     resetBackendHealth();
-    clearCollectionMetadataCache?.();
-    invalidateCollectionMetadata(COLLECTION);
+    clearCollectionMetadataCache();
 });
 
 describe('reinitializeQdrantBackend (the reset sequence a host/port/URL change runs)', () => {
@@ -92,15 +96,18 @@ describe('reinitializeQdrantBackend (the reset sequence a host/port/URL change r
         expect(result).toEqual({ reinitialized: false });
     });
 
-    it('propagates a re-initialization failure after the reset, so the panel can warn', async () => {
-        const failure = new Error('no answer from Qdrant at http://127.0.0.1:6343');
+    it('treats a null return from initializeBackend as a failure the panel can surface', async () => {
+        // Real registry contract with throwOnFail=false: an init/health failure
+        // logs a warn and returns null — it never throws. The core must turn
+        // that null into a visible failure, not a reported success.
         const deps = {
             resetBackendHealth: vi.fn(),
             clearCollectionMetadataCache: vi.fn(),
-            initializeBackend: vi.fn(async () => { throw failure; }),
+            initializeBackend: vi.fn(async () => null),
         };
 
-        await expect(reinitializeQdrantBackend(qdrantSettings({ qdrant_port: 6343 }), deps)).rejects.toThrow(failure);
+        await expect(reinitializeQdrantBackend(qdrantSettings({ qdrant_port: 6343 }), deps))
+            .rejects.toThrow(/failed to initialize/i);
         expect(deps.resetBackendHealth).toHaveBeenCalledWith('qdrant');
     });
 
@@ -121,6 +128,26 @@ describe('reinitializeQdrantBackend (the reset sequence a host/port/URL change r
         expect(host.instances[1].initSettings.qdrant_port).toBe(6343);
         // The registry now serves the recreated instance, not the pre-change one.
         expect(await initializeBackend('qdrant', moved, false)).toBe(host.instances[1]);
+    });
+
+    it('surfaces a real registry failure instead of reporting success when the new server is unreachable', async () => {
+        const before = await initializeBackend('qdrant', qdrantSettings(), false);
+        expect(host.instances).toHaveLength(1);
+
+        host.failInitialization = true;
+        const moved = qdrantSettings({ qdrant_port: 6343 });
+        await expect(reinitializeQdrantBackend(moved, {
+            resetBackendHealth,
+            clearCollectionMetadataCache,
+            initializeBackend: (name, settings, throwOnFail) => initializeBackend(name, settings, throwOnFail),
+        })).rejects.toThrow(/failed to initialize/i);
+
+        // The failed re-init was attempted with the new settings, and the
+        // registry neither serves it nor resurrects the pre-change instance.
+        expect(host.instances).toHaveLength(2);
+        expect(host.instances[1]).not.toBe(before);
+        expect(host.instances[1].initSettings.qdrant_port).toBe(6343);
+        expect(await initializeBackend('qdrant', moved, false)).toBeNull();
     });
 });
 

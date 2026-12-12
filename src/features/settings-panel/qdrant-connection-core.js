@@ -27,6 +27,10 @@ export async function reinitializeQdrantBackend(settings, { resetBackendHealth, 
     resetBackendHealth('qdrant');
     clearCollectionMetadataCache();
     if (settings?.vector_backend !== 'qdrant') return { reinitialized: false };
-    await initializeBackend('qdrant', settings, false);
+    const backend = await initializeBackend('qdrant', settings, false);
+    // The registry never throws with throwOnFail=false: it warns and returns
+    // null on failure. Convert that null into a thrown error so the panel's
+    // catch surfaces it (error log + toast) instead of reporting success.
+    if (!backend) throw new Error('Qdrant failed to initialize with the new connection settings');
     return { reinitialized: true };
 }
