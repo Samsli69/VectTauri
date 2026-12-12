@@ -182,6 +182,32 @@ describe("a call on LoreBase's connection", () => {
         ]);
     });
 
+    // A key run's Stop must cancel the call in flight, not only its wait for a turn: with no asStep of its own, the
+    // call is sent with the run's signal, as a pick's step hands it its step signal.
+    it("cancels a keys call in flight when its run ends: the call is sent with the run's signal, not null", async () => {
+        postChatCompletionMock.mockImplementation(({ signal }) => new Promise((_, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }));
+        const run = new AbortController();
+        const asking = askOnLoreBase(CONNECTION, { signal: run.signal })([{ role: 'user', content: 'keys' }], KEYS_REQUEST);
+        await vi.waitFor(() => expect(postChatCompletionMock).toHaveBeenCalled());
+        expect(postChatCompletionMock.mock.calls[0][0].signal).toBe(run.signal);
+        run.abort();
+        await expect(asking).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it("cancels an Entity-Lore call in flight when its run ends: the call is sent with the run's signal", async () => {
+        postChatCompletionMock.mockImplementation(({ signal }) => new Promise((_, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }));
+        const run = new AbortController();
+        const asking = askTextOnLoreBase(CONNECTION, { timeoutMs: 1000, contextLabel: 'Entity-Lore', signal: run.signal })([{ role: 'user', content: 'entry' }], ENTRY_REQUEST);
+        await vi.waitFor(() => expect(postChatCompletionMock).toHaveBeenCalled());
+        expect(postChatCompletionMock.mock.calls[0][0].signal).toBe(run.signal);
+        run.abort();
+        await expect(asking).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
     it('sends no call once the run it belongs to has ended, refusing it with a StoppedWaitingError', async () => {
         const ended = new AbortController();
         ended.abort();

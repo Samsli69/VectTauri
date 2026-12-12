@@ -23,8 +23,9 @@
  *     stops the run; a chat opened during the run gets no book; a book that cannot be saved stops the run; the panel
  *     ends on the names left due, those a failed name check, another chat, LoreBase writing or the book left,
  *   - once Stop ends the run no call starts, the name check or an entry waiting its turn on LoreBase's connection and a
- *     long arc's next notes included: that entry stays due and counts no failure, an entry whose call was sent is
- *     written, LoreBase's keys and vectors wait for the next run, and the panel ends on "Stopped by you" and the names
+ *     long arc's next notes included, and a call in flight is cancelled by the run's signal: that entry stays due and
+ *     counts no failure, and an entry whose call answers as the run ends (by Stop or a chat change) is not saved
+ *     either, LoreBase's keys and vectors wait for the next run, and the panel ends on "Stopped by you" and the names
  *     still due,
  *   - a long arc is written from the notes on each slice, each event with one time, and the book is saved one entry at
  *     a time,
@@ -1474,7 +1475,7 @@ describe('failures (§7)', () => {
         expect(writeMissing).not.toHaveBeenCalled();
     });
 
-    it("writes into the run's book once another chat is open, but leaves its LoreBase keys, which lock to the open chat, to the next run", async () => {
+    it("writes nothing into the run's book once another chat is open while its call is answered, leaving the entry due", async () => {
         host.events = eventsNaming('Tamsin', 12);
         host.worldNames.push(BOOK);
         host.chatBooks.push(BOOK);
@@ -1487,10 +1488,12 @@ describe('failures (§7)', () => {
             return model(messages);
         });
         await runAfterEventBase();
-        expect(host.books[BOOK].entries[0].comment).toBe('Tamsin');
-        expect(selectedUidsOf(host.selections[BOOK])).toEqual(['0']);
+        expect(host.books[BOOK].entries).toEqual({});
+        expect(selectedUidsOf(host.selections[BOOK])).toEqual([]);
+        expect(record().entries.Tamsin).toBeUndefined();
         expect(addLoreBookToChat).not.toHaveBeenCalled();
         expect(writeMissing).not.toHaveBeenCalled();
+        expect(progressTracker.complete).toHaveBeenCalledWith(false, '0 entries written; 1 name still due');
     });
 
     it("leaves the book's LoreBase keys and vectors to the next run while LoreBase writes", async () => {
@@ -1527,7 +1530,7 @@ describe('Stop', () => {
     });
 
     // The live check on 4.1.19: calls waiting for the rate window still went out after Stop.
-    it("sends no entry whose call waits its turn on LoreBase's connection, leaving it due, writes the one sent, and leaves LoreBase's keys and vectors to the next run", async () => {
+    it("sends no entry whose call waits its turn on LoreBase's connection, and saves not even the one sent once Stop is pressed while it is answered, leaving both due and LoreBase's keys and vectors to the next run", async () => {
         // Generation rate limit at 2 calls a minute: the name check and Ash's entry start, Bryn's waits its turn.
         host.connectionQueue = new CallQueue({ limitsOf: () => ({ callsPerWindow: 2, windowSeconds: 60 }) });
         host.events = [...eventsNaming('Ash', 12), ...eventsNaming('Bryn', 11)];
@@ -1546,11 +1549,12 @@ describe('Stop', () => {
         await settle();
 
         expect(host.ask).toHaveBeenCalledTimes(2);
-        expect(createLorebookEntry.mock.calls.map(([, fields]) => fields.comment)).toEqual(['Ash']);
+        expect(createLorebookEntry).not.toHaveBeenCalled();
+        expect(record().entries.Ash?.state).not.toBe('written');
         expect(record().entries.Bryn?.state).not.toBe('written');
         expect(progressTracker.addError).not.toHaveBeenCalled();
         expect(writeMissing).not.toHaveBeenCalled();
-        expect(progressTracker.complete).toHaveBeenCalledWith(false, 'Stopped by you: 1 entry written; 1 name still due');
+        expect(progressTracker.complete).toHaveBeenCalledWith(false, 'Stopped by you: 0 entries written; 2 names still due');
     });
 
     it("sends no more notes and no entry once Stop is pressed during a long arc's first notes, leaving the entry due", async () => {
@@ -1569,5 +1573,48 @@ describe('Stop', () => {
         expect(progressTracker.addError).not.toHaveBeenCalled();
         expect(writeMissing).not.toHaveBeenCalled();
         expect(progressTracker.complete).toHaveBeenCalledWith(false, 'Stopped by you: 0 entries written; 1 name still due');
+    });
+
+    // Stop pressed while the entry's own call is in flight: its answer arrives (the stand-in ignores the run's signal
+    // the real call now carries), but nothing is saved and the entry stays due.
+    it("saves nothing of an entry whose call answers after Stop is pressed during it, leaving it due", async () => {
+        host.events = eventsNaming('Tamsin', 12);
+        const model = answering();
+        host.ask = vi.fn(async (messages) => {
+            if (entryNameOf(messages)) pressStop();
+            return model(messages);
+        });
+        await runAfterEventBase();
+
+        expect(createLorebook).not.toHaveBeenCalled();
+        expect(createLorebookEntry).not.toHaveBeenCalled();
+        expect(record()?.entries?.Tamsin).toBeUndefined();
+        expect(progressTracker.addError).not.toHaveBeenCalled();
+        expect(writeMissing).not.toHaveBeenCalled();
+        expect(progressTracker.complete).toHaveBeenCalledWith(false, 'Stopped by you: 0 entries written; 1 name still due');
+    });
+
+    it('saves nothing of a catch-up whose call answers after the chat changed during it, leaving it due', async () => {
+        host.events = eventsNaming('Tamsin', 40);
+        host.worldNames.push(BOOK);
+        host.chatBooks.push(BOOK);
+        host.books[BOOK] = { entries: { 3: { uid: 3, comment: 'Tamsin', key: ['Tamsin', 'the salt trader'], content: 'Tamsin trades salt.' } } };
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: {
+            Tamsin: { state: 'written', uid: '3', writtenAtEvents: 10, lastReadEventSortKey: host.events[9].timeline_sort_key, contentHash: entryContentHash('Tamsin trades salt.') },
+        } } };
+        const model = answering();
+        host.ask = vi.fn(async (messages) => {
+            if (entryNameOf(messages)) {
+                host.chatId = 'Another Chat - 2026-02-02';
+                for (const handler of host.chatChangeHandlers) handler();
+            }
+            return model(messages);
+        });
+        await runAfterEventBase();
+
+        expect(saveEntryWithVectors).not.toHaveBeenCalled();
+        expect(host.books[BOOK].entries[3].content).toBe('Tamsin trades salt.');
+        expect(record().entries.Tamsin).toMatchObject({ writtenAtEvents: 10, lastReadEventSortKey: host.events[9].timeline_sort_key });
+        expect(progressTracker.complete).toHaveBeenCalledWith(false, '0 entries written; 1 name still due');
     });
 });

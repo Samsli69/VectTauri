@@ -45,9 +45,11 @@
  * at a time, as each saves a loaded copy of the whole book. Each run is a timed run
  * with no time limit (src/shared/timed-run.js), which switching chats, Stop, an
  * invalid model or a failed save of the book ends: every call waits its turn on
- * LoreBase's connection with the run's signal, so none starts after it, an entry's
- * next notes call included, an entry whose last call was sent is written, and the
- * book's keys and vectors wait for the next run. The panel ends on what the run
+ * LoreBase's connection with the run's signal and is sent with it, so none starts
+ * after it, an entry's next notes call included, one in flight is cancelled, and an
+ * entry answered as the run ends is not saved either — before each save the run
+ * checks it is still current in its chat — so it stays due and the book's keys and
+ * vectors wait for the next run. The panel ends on what the run
  * did and the names it left due, after "Stopped by you" when Stop ended it.
  *
  * Run now, a row's Write now and Catch up answer once their run ends, with
@@ -867,8 +869,9 @@ async function checkNames(job, due) {
         }
         return true;
     } catch (error) {
-        // An ask the run's end kept from starting sent nothing, and every name stays due, as after a failed ask.
-        if (!(error instanceof StoppedWaitingError)) failCall(job, step, error);
+        // An ask the run's end kept from starting, or cancelled in flight, sends nothing more, and every name stays
+        // due, as after a failed ask; neither counts as a failure.
+        if (!(error instanceof StoppedWaitingError) && job.run.isCurrent()) failCall(job, step, error);
         return false;
     }
 }
@@ -944,11 +947,23 @@ async function keyWrittenEntry(job, title, name) {
 }
 
 /**
+ * Whether a run has been abandoned since its calls were sent: ended (Stop, another chat, an invalid model, a failed
+ * save) or no longer in the chat it started in. Checked before every save of an entry, so an answer arriving as the
+ * run ends is not written and its entry stays due.
+ * @param {object} job
+ * @returns {boolean}
+ */
+function isRunAbandoned(job) {
+    return !job.run.isCurrent() || getCurrentChatId() !== job.chatId;
+}
+
+/**
  * Write one entry, new, caught up or rewritten: its text from LoreBase's model, then its save. A catch-up with no event
  * since the entry's last write asks nothing and waits. What fails is logged and counted. A call the run's end kept from
  * starting is thrown (StoppedWaitingError), as it is no failure: the entry is left unwritten and still due.
  * @returns {Promise<boolean>} Whether the entry is still due after its calls were answered: its save waits for the next
- *   run (saveNewEntry, saveUpdatedEntry), or the book could not be saved, which ends the run
+ *   run (saveNewEntry, saveUpdatedEntry), the run ended as its call answered so nothing was saved, or the book could
+ *   not be saved, which ends the run
  */
 async function writeOneEntry(job, pick) {
     const otherNames = [...pick.otherNames, ...namesMatchedTo(job.record, pick.name)];
@@ -968,11 +983,17 @@ async function writeOneEntry(job, pick) {
         written = { content, lastReadEventSortKey: timelineValueOf(events.at(-1)) };
     } catch (error) {
         if (error instanceof StoppedWaitingError) throw error;
+        // A call the run's end cancelled in flight: no failure, and the entry stays due.
+        if (!job.run.isCurrent()) return true;
         failCall(job, pick.name, error);
         return false;
     }
-    return job.bookSaves.run(() => (isUpdate ? saveUpdatedEntry(job, pick, otherNames, written) : saveNewEntry(job, pick, otherNames, written)))
+    // The run ended as the call answered: nothing is saved, and the entry stays due.
+    if (isRunAbandoned(job)) return true;
+    return job.bookSaves.run(() => (isUpdate ? saveUpdatedEntry(job, pick, otherNames, written) : saveNewEntry(job, pick, otherNames, written)), { signal: job.run.signal })
         .catch((error) => {
+            // A save the run's end kept from starting sent nothing: the entry stays due, as one not reached.
+            if (error instanceof StoppedWaitingError) return true;
             job.outcome.bookProblem = `The lorebook could not be saved: ${String(error?.message ?? error).slice(0, 200)}`;
             log.error(`${LOG} ${pick.name}: the lorebook could not be saved, so the run stops:`, error);
             job.run.end();
@@ -1059,8 +1080,9 @@ async function bookEntryOf(job, uid) {
  * @returns {Promise<boolean>} Whether the entry stays due, as its book waits
  */
 async function saveNewEntry(job, pick, otherNames, { content, lastReadEventSortKey }) {
+    if (isRunAbandoned(job)) return true;
     const bookName = await chatBook(job);
-    if (!bookName) return true;
+    if (!bookName || isRunAbandoned(job)) return true;
     const uid = await createLorebookEntry(bookName, { comment: pick.name, keys: entryKeysOf({ name: pick.name, otherNames }), content });
     selectWrittenEntry(job, uid);
     job.record = withWrittenEntry(job.record, pick.name, { uid, writtenAtEvents: pick.eventCount, lastReadEventSortKey, content });
@@ -1116,6 +1138,7 @@ async function chatBook(job) {
  * @returns {Promise<boolean>} Whether the entry stays due, as LoreBase writes
  */
 async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventSortKey }) {
+    if (isRunAbandoned(job)) return true;
     const entry = await bookEntryOf(job, pick.uid);
     const written = recordOfName(job.record, pick.name);
     if (!entry || (!pick.isEditAccepted && entryContentHash(entry.content) !== written?.contentHash)) return false;
@@ -1125,6 +1148,7 @@ async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventS
         return true;
     }
     await chatBook(job);
+    if (isRunAbandoned(job)) return true;
     selectWrittenEntry(job, pick.uid);
     const keys = entryKeysOf({ name: pick.name, otherNames }, entry.key ?? []);
     const { failure } = await saveEntryWithVectors(job.record.bookName, pick.uid, { comment: entry.comment, content, keys }, job.settings);

@@ -7,8 +7,9 @@
  * write replaces whole, so every write here sends the description: the one the model or the user wrote, else the one
  * stored. A book's keys are written as many calls at once as the WorldInfo page's Entries at once (1 to 8), each
  * entry's state kept for this session and told to the key listeners. lorebase-storage.js runs them on the progress
- * panel in a run (src/shared/timed-run.js) whose Stop ends it: every ask waits its turn with the run's signal, so none
- * starts after it, a second ask included, and one already sent is written. It also stores a keys file's keys
+ * panel in a run (src/shared/timed-run.js) whose Stop ends it: every ask waits its turn with the run's signal and is
+ * sent with it, so none starts after it, a second ask included, one in flight is cancelled, and its write is sent
+ * with the signal too, so nothing is written once the run has ended. It also stores a keys file's keys
  * (writeImportedKeys), and deletes one book's keys or every book's (deleteBookKeys, deleteAllKeys). As SillyTavern
  * saves a book, the keys of the entries it no longer holds are deleted (pruneBookKeys), since SillyTavern gives a new
  * entry the first free uid, often a deleted entry's. The user can also edit one entry's keys and description, or have
@@ -191,19 +192,19 @@ async function askForKeys(entry, ask) {
     throw new Error(lastProblem);
 }
 
-async function writeOne({ bookName, entry, ask, failures, onEntryDone }) {
+async function writeOne({ bookName, entry, ask, failures, onEntryDone, signal = null }) {
     const uid = String(entry.uid);
     let failure = null;
     try {
         const { keys, description } = await askForKeys(entry, ask);
         // The model found nothing in the entry to key: kept as an empty list, so it is not asked again.
         if (!keys.length) log.verbose(`LoreBase: the model found nothing to key in "${entryTitle(entry)}" of lorebook "${bookName}"`);
-        await postKeysRoute('write', { book: bookName, entries: [keysRecord(uid, keys, entry, description)] });
+        await postKeysRoute('write', { book: bookName, entries: [keysRecord(uid, keys, entry, description)] }, { signal });
         keepStored(bookName, uid, keys, description);
         mapOf(writeStates, bookName).delete(uid);
     } catch (error) {
-        // Left to writeKeys, which counts the entry stopped.
-        if (error instanceof StoppedWaitingError) throw error;
+        // Left to writeKeys, which counts the entry stopped: a write its run's end cancelled counts stopped too.
+        if (error instanceof StoppedWaitingError || signal?.aborted) throw error instanceof StoppedWaitingError ? error : new StoppedWaitingError(signal);
         log.warn(`LoreBase: the keys of "${entryTitle(entry)}" in lorebook "${bookName}" could not be written:`, error);
         if (error?.kind === 'model_config') notifyInvalidModel(error.message);
         failure = { title: entryTitle(entry), detail: String(error?.message || error) };
@@ -232,9 +233,9 @@ function showKeyFailures(bookName, failures) {
 /**
  * Write the keys of a book's entries, Entries at once calls at a time: those with none, or every one given when `isRegenerating`.
  * A bulk run passes its `run` (src/shared/timed-run.js), and `onEntryDone`, called with null or the failure, and the
- * entry, as each entry is done. Every ask waits its turn with the run's signal, so once the run has ended no ask starts:
- * an entry waiting for its turn, or about to ask again, is back to having no keys and counted stopped; one whose ask was
- * sent is written.
+ * entry, as each entry is done. Every ask waits its turn with the run's signal and is sent with it, so once the run
+ * has ended no ask starts and one in flight is cancelled: an entry waiting for its turn, about to ask again or in
+ * flight is back to having no keys and counted stopped, and nothing is written for it.
  * Entries already being written are left to that writing. Never throws: a failed entry is marked failed, logged, and
  * named in one toast for the book once its writing is done.
  * @param {string} bookName
@@ -251,9 +252,10 @@ export async function writeKeys(bookName, entries, settings, { isRegenerating = 
         log.warn(`LoreBase: no keys written in lorebook "${bookName}": ${problem}`);
         return { written: 0, failed: 0, stopped: 0 };
     }
+    const signal = run?.signal ?? null;
     if (!isRegenerating && !storedKeys.has(bookName)) {
         try {
-            await readBookKeys([bookName]);
+            await readBookKeys([bookName], { signal });
         } catch (error) {
             log.warn(`LoreBase: the keys of lorebook "${bookName}" could not be read, so none were written:`, error);
             showKeyFailures(bookName, entries.map(entry => ({ title: entryTitle(entry), detail: String(error?.message || error) })));
@@ -266,7 +268,6 @@ export async function writeKeys(bookName, entries, settings, { isRegenerating = 
     if (!wanted.length) return { written: 0, failed: 0, stopped: 0 };
     for (const entry of wanted) states.set(String(entry.uid), { status: 'writing' });
     tellListeners(bookName);
-    const signal = run?.signal ?? null;
     const ask = askOnLoreBase(resolveLoreBaseLlmConfig(settings), { signal });
     const failures = [];
     const stopTally = { stopped: 0 };
@@ -276,7 +277,7 @@ export async function writeKeys(bookName, entries, settings, { isRegenerating = 
         stopTally.stopped += 1;
         tellListeners(bookName);
     };
-    await Promise.all(wanted.map(entry => keyCalls.run(() => writeOne({ bookName, entry, ask, failures, onEntryDone }), { signal })
+    await Promise.all(wanted.map(entry => keyCalls.run(() => writeOne({ bookName, entry, ask, failures, onEntryDone, signal }), { signal })
         .catch(error => leaveOnStop(entry, error))));
     showKeyFailures(bookName, failures);
     const written = wanted.length - failures.length - stopTally.stopped;
