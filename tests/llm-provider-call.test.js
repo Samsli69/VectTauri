@@ -1010,6 +1010,35 @@ describe('parseJsonArrayFromLlm', () => {
         try { parseJsonArrayFromLlm('', ident); } catch (e) { expect(e.kind).toBe('parse'); }
     });
 
+    it('recognises a record array when a later item carries an identKey, not only the first', () => {
+        const out = parseJsonArrayFromLlm('[{"foo":1},{"name":"A"}]', ident);
+        expect(out).toEqual([{ foo: 1 }, { name: 'A' }]);
+    });
+
+    it('recognises records after a leading non-object item', () => {
+        const out = parseJsonArrayFromLlm('["junk",{"name":"A"}]', ident);
+        expect(out).toEqual(['junk', { name: 'A' }]);
+    });
+
+    it('does not let a [] in prose turn an unrecognisable object array into an empty success', () => {
+        try {
+            parseJsonArrayFromLlm('Nothing here: []\n[{"foo":1}]', ident);
+            throw new Error('should have thrown');
+        } catch (e) {
+            expect(e).toBeInstanceOf(LlmCallError);
+            expect(e.kind).toBe('parse');
+        }
+    });
+
+    it('still reads a legit empty result when other candidates hold only scalars', () => {
+        expect(parseJsonArrayFromLlm('{"items":["sword"],"events":[]}', ident)).toEqual([]);
+    });
+
+    it('scans balanced slices string-aware, so brackets inside a string do not end the array', () => {
+        const raw = 'Here you go: [{"name":"A","summary":"the gate ]} opens"}] — done.';
+        expect(parseJsonArrayFromLlm(raw, ident)).toEqual([{ name: 'A', summary: 'the gate ]} opens' }]);
+    });
+
     it('throws LlmCallError{kind:parse} when no usable array is found', () => {
         try {
             parseJsonArrayFromLlm('the model refused to answer', ident);

@@ -820,10 +820,12 @@ function _throwForReplyWithoutText({
 /**
  * Parse a JSON array of records out of raw LLM output, tolerating the usual
  * mess: code fences, NDJSON object-per-line, prose around the array, and
- * top-level object streams. Prefers the first candidate array whose first item
- * carries one of `identKeys` (so property arrays like "items":[] aren't mistaken
- * for the top-level record array); falls back to an empty array for a legit
- * "nothing found" response.
+ * top-level object streams. Prefers the first candidate array with an item
+ * carrying one of `identKeys` (so property arrays like "items":[] aren't mistaken
+ * for the top-level record array, and a junk first item doesn't sink the records
+ * behind it); falls back to an empty array for a legit "nothing found" response
+ * — but never when an object-bearing candidate went unrecognised, which is a
+ * failed read, not an empty one.
  *
  * EventBase and LoreBase both read their records with it, each naming the
  * keys that mark a real record. Throws LlmCallError{kind:'parse'} on unrecoverable
@@ -881,21 +883,46 @@ export function parseJsonArrayFromLlm(raw, { label = 'LLM', index = -1, range = 
         }
     }
 
+    // Balanced [start, end] segments of one bracket pair, string-aware: a
+    // bracket inside a quoted string (a summary holding ] or }) neither opens
+    // nor closes a segment.
+    const balancedSegments = (region, openCh, closeCh) => {
+        /** @type {Array<[number, number]>} */
+        const segments = [];
+        let depth = 0;
+        let start = -1;
+        let inString = false;
+        let escaped = false;
+        for (let i = 0; i < region.length; i++) {
+            const ch = region[i];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch === '\\') escaped = true;
+                else if (ch === '"') inString = false;
+                continue;
+            }
+            if (ch === '"') { inString = true; continue; }
+            if (ch === openCh) {
+                if (depth === 0) start = i;
+                depth++;
+            } else if (ch === closeCh && depth > 0) {
+                depth--;
+                if (depth === 0 && start !== -1) {
+                    segments.push([start, i]);
+                    start = -1;
+                }
+            }
+        }
+        return segments;
+    };
+
     // 3) Every balanced [ ... ] slice.
     for (let i = 0; i < text.length; i++) {
         if (text[i] !== '[') continue;
-        let depth = 0;
-        let end = -1;
-        for (let j = i; j < text.length; j++) {
-            if (text[j] === '[') depth++;
-            else if (text[j] === ']') {
-                depth--;
-                if (depth === 0) { end = j; break; }
-            }
-        }
-        if (end === -1) continue;
+        const [segment] = balancedSegments(text.slice(i), '[', ']');
+        if (!segment) continue;
         try {
-            const parsed = JSON.parse(text.slice(i, end + 1));
+            const parsed = JSON.parse(text.slice(i, i + segment[1] + 1));
             if (Array.isArray(parsed)) candidates.push(parsed);
         } catch {
             // Keep scanning.
@@ -903,41 +930,44 @@ export function parseJsonArrayFromLlm(raw, { label = 'LLM', index = -1, range = 
     }
 
     // 4) Top-level object stream (first '{' … last '}').
+    /** @type {unknown[]|null} */
+    let streamCandidate = null;
     const firstBrace = text.indexOf('{');
     const lastBrace = text.lastIndexOf('}');
     if (firstBrace !== -1 && lastBrace > firstBrace) {
         const objectRegion = text.slice(firstBrace, lastBrace + 1);
         const stream = [];
-        let depth = 0;
-        let start = -1;
-        for (let i = 0; i < objectRegion.length; i++) {
-            if (objectRegion[i] === '{') {
-                if (depth === 0) start = i;
-                depth++;
-            } else if (objectRegion[i] === '}') {
-                depth--;
-                if (depth === 0 && start !== -1) {
-                    try {
-                        const obj = JSON.parse(objectRegion.slice(start, i + 1));
-                        if (obj && typeof obj === 'object' && !Array.isArray(obj)) stream.push(obj);
-                    } catch {
-                        // Skip malformed object parts.
-                    }
-                    start = -1;
-                }
+        for (const [start, end] of balancedSegments(objectRegion, '{', '}')) {
+            try {
+                const obj = JSON.parse(objectRegion.slice(start, end + 1));
+                if (obj && typeof obj === 'object' && !Array.isArray(obj)) stream.push(obj);
+            } catch {
+                // Skip malformed object parts.
             }
         }
-        if (stream.length > 0) candidates.push(stream);
+        if (stream.length > 0) {
+            streamCandidate = stream;
+            candidates.push(stream);
+        }
     }
 
-    const isRecordArray = arr => {
-        if (!Array.isArray(arr) || arr.length === 0) return false;
-        const first = arr[0];
-        if (!first || typeof first !== 'object' || Array.isArray(first)) return false;
-        return identKeys.some(k => Object.prototype.hasOwnProperty.call(first, k));
-    };
+    const isPlainObject = item => !!item && typeof item === 'object' && !Array.isArray(item);
+    // Any item may carry the identKey: a junk or placeholder first item must not
+    // sink the records behind it (the callers validate each item and skip the
+    // junk), nor push the read onto a later, lesser candidate.
+    const isRecordArray = arr => Array.isArray(arr) && arr.some(item => isPlainObject(item)
+        && identKeys.some(k => Object.prototype.hasOwnProperty.call(item, k)));
+    // An empty candidate is a legit "nothing found" only when nothing
+    // object-bearing went unrecognised; otherwise [] would turn a failed read
+    // (a [] in prose beside records we could not recognise) into a silent
+    // empty success and the window/entry would never be retried.
+    // The step-4 stream of a lone top-level object is that object re-wrapped, not
+    // a record array ({} itself is the legit empty result above), so it must not
+    // count here; a multi-object stream or any real array of objects does.
+    const hasUnrecognisedObjectArray = candidates.some(arr => Array.isArray(arr) && arr.length > 0 && arr.some(isPlainObject)
+        && !(arr === streamCandidate && arr.length === 1));
     const chosen = candidates.find(isRecordArray)
-        ?? candidates.find(arr => Array.isArray(arr) && arr.length === 0);
+        ?? (hasUnrecognisedObjectArray ? undefined : candidates.find(arr => Array.isArray(arr) && arr.length === 0));
 
     if (!chosen) {
         const sample = candidates[0];
@@ -949,7 +979,7 @@ export function parseJsonArrayFromLlm(raw, { label = 'LLM', index = -1, range = 
         );
     }
 
-    if (chosen.length > 0 && (typeof chosen[0] !== 'object' || Array.isArray(chosen[0]))) {
+    if (chosen.length > 0 && !chosen.some(isPlainObject)) {
         throw new LlmCallError(
             `Parsed array contains non-object items (first type: ${typeof chosen[0]}). `
             + `Raw: ${JSON.stringify(chosen).slice(0, 120)}`,

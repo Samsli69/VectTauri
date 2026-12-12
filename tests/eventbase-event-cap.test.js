@@ -66,4 +66,47 @@ describe('the per-window event cap', () => {
         const events = await extract({});
         expect(events.map(event => event.importance).sort((a, b) => b - a)).toEqual([9, 7, 5]);
     });
+
+    it('does not let an invalid high-importance event consume a cap slot', async () => {
+        sent.reply = JSON.stringify([
+            { event_type: 'combat', importance: 10, summary: '' },
+            eventOf(2), eventOf(4), eventOf(7),
+        ]);
+        const events = await extract({});
+        expect(events.map(event => event.importance).sort((a, b) => b - a)).toEqual([7, 4, 2]);
+    });
+
+    it('ranks a missing importance at its validated default of 5 when capping', async () => {
+        const withoutImportance = { event_type: 'discovery', summary: 'Rose finds a clue with no importance.' };
+        sent.reply = JSON.stringify([withoutImportance, eventOf(9), eventOf(3), eventOf(4)]);
+        const events = await extract({});
+        expect(events.map(event => event.summary)).toContain('Rose finds a clue with no importance.');
+        expect(events.map(event => event.importance).sort((a, b) => b - a)).toEqual([9, 5, 4]);
+    });
+
+    it('discards a null item instead of throwing the whole window', async () => {
+        sent.reply = JSON.stringify([eventOf(9), null, eventOf(7), eventOf(5), eventOf(3)]);
+        const events = await extract({});
+        expect(events.map(event => event.importance).sort((a, b) => b - a)).toEqual([9, 7, 5]);
+    });
+
+    it('orders the kept events by their source position, not by importance rank', async () => {
+        const replyEvent = (importance, summary) => ({ event_type: 'discovery', importance, summary });
+        sent.reply = JSON.stringify([
+            { event_type: 'combat', importance: 10, summary: '' },
+            replyEvent(5, 'C first in the chat, least important of the kept.'),
+            replyEvent(9, 'B second in the chat, most important.'),
+            replyEvent(8, 'D third in the chat.'),
+            replyEvent(1, 'A last in the chat, capped out.'),
+        ]);
+        const events = await extract({});
+        expect(events.map(event => event.summary)).toEqual([
+            'C first in the chat, least important of the kept.',
+            'B second in the chat, most important.',
+            'D third in the chat.',
+        ]);
+        expect(events.map(event => event.window_event_order)).toEqual([1, 2, 3]);
+        const sortKeys = events.map(event => event.timeline_sort_key);
+        expect(sortKeys).toEqual([...sortKeys].sort((a, b) => a - b));
+    });
 });

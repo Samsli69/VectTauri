@@ -50,6 +50,51 @@ describe('validateEvent, sub_tags', () => {
     });
 });
 
+describe('validateEvent, DateTime', () => {
+    const dateTimeOf = fields => validateEvent(replyEvent(fields));
+
+    it('keeps a real ISO-8601 date and datetime, normalized', () => {
+        const date = dateTimeOf({ DateTime: '1577-08-17' });
+        expect(date.event.DateTime).toBe('1577-08-17T00:00:00.000Z');
+        expect(date.errors).toEqual([]);
+        const dateTime = dateTimeOf({ DateTime: '2024-01-01T12:00:00Z' });
+        expect(dateTime.event.DateTime).toBe('2024-01-01T12:00:00.000Z');
+        expect(dateTime.errors).toEqual([]);
+        expect(dateTimeOf({ DateTime: '2024-02-29' }).event.DateTime).toBe('2024-02-29T00:00:00.000Z');
+        expect(dateTimeOf({ DateTime: '2024-03-15T10:30:00+05:30' }).event.DateTime).toBe('2024-03-15T05:00:00.000Z');
+    });
+
+    it('drops fictional-calendar prose instead of fabricating a date from it', () => {
+        for (const value of ['Day 3', 'Third Age 47', 'March 3, 2024']) {
+            const { event, errors } = dateTimeOf({ DateTime: value });
+            expect(event.DateTime).toBeNull();
+            expect(errors.some(error => error.includes('is not valid ISO-8601'))).toBe(true);
+        }
+    });
+
+    it('drops impossible calendar dates instead of rolling them into real ones', () => {
+        for (const value of ['2024-02-30', '2023-02-29', '2024-13-01', '2024-00-10', '2024-01-00', '2024-01-01T25:00:00Z', '2024-01-01T12:60:00Z']) {
+            const { event, errors } = dateTimeOf({ DateTime: value });
+            expect(event.DateTime).toBeNull();
+            expect(errors.some(error => error.includes('is not valid ISO-8601'))).toBe(true);
+        }
+    });
+
+    it('drops a numeric DateTime instead of parsing it as a year', () => {
+        const { event, errors } = dateTimeOf({ DateTime: 0 });
+        expect(event.DateTime).toBeNull();
+        expect(errors.some(error => error.includes('is not valid ISO-8601'))).toBe(true);
+    });
+
+    it('stores null without a note when DateTime is absent or empty', () => {
+        for (const fields of [{}, { DateTime: null }, { DateTime: '' }]) {
+            const { event, errors } = dateTimeOf(fields);
+            expect(event.DateTime).toBeNull();
+            expect(errors).toEqual([]);
+        }
+    });
+});
+
 describe('validateEvent, factions', () => {
     it('stores no factions list', () => {
         expect(validateEvent(replyEvent({ factions: ['the Iron Company'] })).event).not.toHaveProperty('factions');

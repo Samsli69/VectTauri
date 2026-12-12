@@ -101,6 +101,49 @@ describe.each(['openrouter', 'vllm'])('extractEvents through %s', (providerName)
         await expect(extract(providerName)).rejects.toThrow('the provider cut the reply for window 2 short, with finish reason content_filter (native: SAFETY), so its last events are missing');
     });
 
+    // Claude/Google replies reach VectFox through ST with their text alone, so no
+    // cutReason/finishReason ever arrives (completion-finish.js); the cut is then
+    // only visible in the JSON itself.
+    it('fails the window when the reply ends mid-array and the provider gave no cut reason', async () => {
+        provider.reply = { content: `[${usableEvent},{"event_type":"combat","summ`, finishReason: null };
+
+        await expect(extract(providerName)).rejects.toBeInstanceOf(EventBaseExtractionError);
+        await expect(extract(providerName)).rejects.toThrow(/truncated/);
+    });
+
+    it('fails the window when complete objects precede the cut but the array never closes', async () => {
+        provider.reply = { content: `[${usableEvent},${usableEvent}`, finishReason: null };
+
+        await expect(extract(providerName)).rejects.toBeInstanceOf(EventBaseExtractionError);
+    });
+
+    it('fails the window when an NDJSON reply ends mid-object and no cut reason was given', async () => {
+        provider.reply = { content: `${usableEvent}\n{"event_type":"combat","summ`, finishReason: null };
+
+        await expect(extract(providerName)).rejects.toBeInstanceOf(EventBaseExtractionError);
+    });
+
+    it('accepts a complete reply whose strings hold brackets and braces', async () => {
+        provider.reply = {
+            content: JSON.stringify([{ event_type: 'combat', importance: 5, summary: 'The gate ]} opens.' }]),
+            finishReason: 'stop',
+        };
+
+        const events = await extract(providerName);
+
+        expect(events).toHaveLength(1);
+        expect(events[0].summary).toBe('The gate ]} opens.');
+    });
+
+    it('keeps the valid event when the first item is not a recognisable event', async () => {
+        provider.reply = { content: `[{"foo":1},${usableEvent}]`, finishReason: 'stop' };
+
+        const events = await extract(providerName);
+
+        expect(events).toHaveLength(1);
+        expect(events[0].summary).toBe('A fight breaks out.');
+    });
+
     it('fails the window when no event in the reply is valid', async () => {
         provider.reply = { content: '[{"event_type":"combat","importance":5,"summary":""}]', finishReason: 'stop' };
 

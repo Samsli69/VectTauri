@@ -161,13 +161,57 @@ function ensureDateTime(raw, errors) {
         ?? (/** @type {any} */ (raw)).date_time
         ?? null;
 
-    if (v == null || v === '') return null;
-    const s = String(v).trim();
+    if (v == null) return null;
+    // Only a string can be ISO-8601. Coercing other types fabricated dates out of
+    // thin air (0 parsed as a year, "Day 3" as a February day), so they drop here;
+    // the verbatim scene_time still carries whatever the story actually said.
+    if (typeof v !== 'string') {
+        errors.push(`DateTime "${String(v)}" is not valid ISO-8601 — dropped`);
+        return null;
+    }
+    const s = v.trim();
+    if (!s) return null;
+    if (!_isRealIsoDateTime(s)) {
+        errors.push(`DateTime "${s}" is not valid ISO-8601 — dropped`);
+        return null;
+    }
     const ms = Date.parse(s);
-    if (!Number.isNaN(ms)) return new Date(ms).toISOString();
+    if (Number.isNaN(ms)) {
+        errors.push(`DateTime "${s}" is not valid ISO-8601 — dropped`);
+        return null;
+    }
+    return new Date(ms).toISOString();
+}
 
-    errors.push(`DateTime "${s}" is not valid ISO-8601 — dropped`);
-    return null;
+// YYYY-MM-DD with an optional [T ]HH:MM[:SS[.fff]] and optional Z/±HH:MM offset —
+// the shapes the extraction prompt asks for. Anything else ("Day 3", "March 3,
+// 2024") is prose the model was told to leave in scene_time, not to parse.
+const ISO_DATE_TIME_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:\s*(?:[Zz]|[+-]\d{2}:?\d{2}))?)?$/;
+
+/**
+ * Whether `s` is an ISO date(time) whose components name a real calendar
+ * date/time, checked by round-trip: the month/day must exist in that year
+ * (2024-02-30 and 2023-02-29 do not, however leniently Date.parse rolls them
+ * into the next month). Date.parse alone is far too lax to be the test.
+ * @param {string} s
+ * @returns {boolean}
+ */
+function _isRealIsoDateTime(s) {
+    const match = ISO_DATE_TIME_RE.exec(s);
+    if (!match) return false;
+    const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
+    const month = Number(monthText);
+    const day = Number(dayText);
+    if (month < 1 || month > 12 || day < 1) return false;
+    const year = Number(yearText);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (day > daysInMonth[month - 1]) return false;
+    if (hourText !== undefined) {
+        if (Number(hourText) > 23 || Number(minuteText) > 59) return false;
+        if (secondText !== undefined && Number(secondText) > 59) return false;
+    }
+    return true;
 }
 
 /**

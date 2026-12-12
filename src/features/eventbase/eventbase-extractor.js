@@ -120,6 +120,47 @@ function _throwIfReplyWasCut({ finishReason, cutReason }, maxTokens, windowIndex
     );
 }
 
+/**
+ * Whether a reply ends inside its JSON — an array (or, without one, an object
+ * stream) still open at the end of the text — so events after the cut are
+ * missing even though the parser can salvage the complete objects before it.
+ * `_throwIfReplyWasCut` covers providers that report their stop reason; some
+ * (Claude/Google through ST, whose replies ST rewraps with their text alone)
+ * never send one, and the unclosed JSON is then the only sign of the cut.
+ * Strings are tracked, so brackets inside a summary neither close the array
+ * early nor leave it looking open. Failing safe toward "truncated" replays
+ * the window instead of marking it extracted with its tail lost.
+ * @param {string} rawReply
+ * @returns {boolean}
+ */
+function _replyLooksTruncated(rawReply) {
+    const text = String(rawReply ?? '');
+    let inString = false;
+    let escaped = false;
+    let depth = 0;
+    let inside = false;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === '\\') escaped = true;
+            else if (ch === '"') inString = false;
+            continue;
+        }
+        if (ch === '"') { inString = true; continue; }
+        if (ch === '[' || ch === '{') {
+            if (depth === 0) inside = true;
+            depth++;
+        } else if (ch === ']' || ch === '}') {
+            if (depth > 0) depth--;
+            if (depth === 0) inside = false;
+        }
+    }
+    // Still inside brackets at the end (a cut inside a string lands here too:
+    // its brackets are open). A reply whose every bracket closed balanced out.
+    return inside;
+}
+
 // EventBase prompts require a top-level JSON array, so the shared call must NOT
 // force response_format=json_object (providers would coerce output to an object
 // and suppress valid array responses) — we simply omit responseFormat below.
@@ -465,6 +506,18 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
 
     log.domain('raw_llm', 'trace', `[EventBase] Raw LLM reply (window=${windowIndex} ${msgRange}):`, rawReply.slice(0, 500));
 
+    // No cut reason from this provider (see _replyLooksTruncated): a reply that
+    // ends inside its JSON lost its tail, and salvaging the objects before the
+    // cut must not mark the window extracted with those events missing.
+    if (_replyLooksTruncated(rawReply)) {
+        log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: reply looks truncated.`);
+        log.trace(`[EventBase] Window ${windowIndex} ${msgRange}: reply looks truncated. Full raw reply:\n${rawReply}`);
+        throw new EventBaseExtractionError(
+            `EventBase: the reply for window ${windowIndex} (${msgRange}) looks truncated — it ends inside the JSON, so its last events are missing and the window was not marked extracted.`,
+            windowIndex,
+        );
+    }
+
     // Parse JSON
     let rawArray;
     try {
@@ -499,17 +552,12 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
         log.trace(`[EventBase] First item (non-object): ${JSON.stringify(rawArray[0]).slice(0, 100)}`);
     }
 
-    // Enforce hard cap — sort by importance desc, then truncate
-    if (rawArray.length > maxCount) {
-        log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: LLM returned ${rawArray.length} events (> cap ${maxCount}), truncating by importance`);
-        rawArray = rawArray
-            .slice()
-            .sort((a, b) => (Number(b.importance) || 0) - (Number(a.importance) || 0))
-            .slice(0, maxCount);
-    }
-
-    // Validate + coerce each event
-    const validatedEvents = [];
+    // Validate + coerce each event BEFORE capping: an invalid event must not
+    // consume one of the cap's slots, and a missing importance ranks at the
+    // default validation gives it (5), not at 0. Non-object items (null, a
+    // stray string) validate to not-ok and are discarded here, so no sort
+    // comparator ever dereferences them.
+    const candidates = [];
     const now = Date.now();
     // Real-world send-time anchor stamped onto every event in this window — the
     // final date fallback when no in-story DateTime/scene_time is available.
@@ -542,35 +590,12 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
             }
         }
 
-        // Attach ingestion metadata (event_id, source info, timestamps)
-        const eventId = `eb_${Date.now()}_${windowStart}_${i}_${Math.random().toString(36).slice(2, 7)}`;
-        const sourceHashes = messages.map(hashSourceMessage);
-
-        validatedEvents.push({
-            ...event,
-            event_id: eventId,
-            source_message_ids: messages.map((_, idx) => windowStart + idx),
-            source_message_hashes: sourceHashes,
-            source_window_start: windowStart,
-            source_window_end: windowEnd,
-            // Intra-window event order (0-based, resets each window) plus the
-            // packed whole-timeline sort key. `i` is the event's position in the
-            // window's raw extraction array, so events keep chat-history order
-            // even when a big window holds several events and windows are
-            // processed out of order by the parallel concurrency pool.
-            window_event_order: i,
-            timeline_sort_key: packTimelineSortKey(windowStart, i),
-            created_at: now,
-            real_world_date: realWorldDate, // ISO send_date anchor; null if none
-            schema_version: EVENTBASE_SCHEMA_VERSION,
-        });
+        candidates.push({ event, sourceIndex: i });
     }
-
-    log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: extracted ${validatedEvents.length} valid events`);
 
     // The model answered with events and none of them could be used, which is not the
     // same as answering with an empty array: marked extracted, this window would be lost.
-    if (validatedEvents.length === 0) {
+    if (candidates.length === 0) {
         log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: no valid event in the reply.`);
         log.trace(`[EventBase] Window ${windowIndex} ${msgRange}: no valid event in the reply. Full raw reply:\n${rawReply}`);
         throw new EventBaseExtractionError(
@@ -578,6 +603,42 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
             windowIndex,
         );
     }
+
+    // Enforce the hard cap on the validated events, by importance; importance
+    // ties keep chat order, so the selection is stable.
+    let selected = candidates;
+    if (candidates.length > maxCount) {
+        log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: ${candidates.length} valid events (> cap ${maxCount}), keeping the most important`);
+        selected = candidates
+            .slice()
+            .sort((a, b) => b.event.importance - a.event.importance || a.sourceIndex - b.sourceIndex)
+            .slice(0, maxCount);
+    }
+
+    // Attach ingestion metadata (event_id, source info, timestamps). The kept
+    // events return in chat order — their source index in the window's reply —
+    // whatever the cap selected by, so window_event_order and the packed
+    // timeline_sort_key match the chat history even when windows are processed
+    // out of order by the parallel concurrency pool.
+    const sourceHashes = messages.map(hashSourceMessage);
+    const validatedEvents = selected
+        .slice()
+        .sort((a, b) => a.sourceIndex - b.sourceIndex)
+        .map(({ event, sourceIndex }) => ({
+            ...event,
+            event_id: `eb_${now}_${windowStart}_${sourceIndex}_${Math.random().toString(36).slice(2, 7)}`,
+            source_message_ids: messages.map((_, idx) => windowStart + idx),
+            source_message_hashes: sourceHashes,
+            source_window_start: windowStart,
+            source_window_end: windowEnd,
+            window_event_order: sourceIndex,
+            timeline_sort_key: packTimelineSortKey(windowStart, sourceIndex),
+            created_at: now,
+            real_world_date: realWorldDate, // ISO send_date anchor; null if none
+            schema_version: EVENTBASE_SCHEMA_VERSION,
+        }));
+
+    log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: extracted ${validatedEvents.length} valid events`);
 
     return validatedEvents;
 }
