@@ -1,0 +1,53 @@
+# Phase 0 CI: full suite + host gates against a real, pinned SillyTavern checkout,
+# then the coverage run that applies the thresholds in vitest.config.js.
+#
+# The runner sets CI=true, which makes tools/check-host-imports.mjs and
+# tools/check-profile-request-signal.mjs fail when no SillyTavern checkout is
+# found instead of skipping with exit 0; ST_ROOT below is what they find.
+# SillyTavern is pinned by commit SHA (82b64a45 = release 1.19.1, the checkout
+# the gates were verified against locally, 2026-12-12 task 13).
+
+name: phase0-ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  phase0:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ST_ROOT: ${{ github.workspace }}/SillyTavern
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+
+      - name: Check out SillyTavern (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: SillyTavern/SillyTavern
+          ref: 82b64a45c34facbc98ff4b9f33c067d3ccab6a17
+          path: SillyTavern
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # npm test = eslint, knip (x2), jscpd, import checks incl. both host gates
+      # (strict here: CI=true from the runner, ST_ROOT above), then vitest.
+      - name: Full test suite and host gates
+        run: npm test
+
+      # Thresholds only apply under --coverage; npm test alone never checks them.
+      - name: Coverage floors
+        run: npm run test:coverage

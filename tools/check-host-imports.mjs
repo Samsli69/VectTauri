@@ -24,7 +24,16 @@ const shown = (file) => relative(repoRoot, file).replaceAll('\\', '/');
 const SERVED_AT = ['scripts', 'extensions', 'third-party', 'VectFox'];
 const sillyTavernFolder = findSillyTavernFolder('host-imports', { optional: true });
 if (!sillyTavernFolder) {
-    console.log('[host-imports] SKIP: no SillyTavern checkout available');
+    // CI=true (GitHub Actions sets it) requires the checkout, so a missing SillyTavern fails the job
+    // instead of passing unseen; locally the skip stays a visible warning naming the remedy.
+    if (process.env.CI === 'true') {
+        console.error('[host-imports] FAIL: CI=true requires a SillyTavern checkout and none was found. '
+            + 'Check out SillyTavern pinned and point ST_ROOT at it (see .github/workflows/phase0-ci.yml); '
+            + 'without CI=true this check only warns and skips.');
+        process.exit(1);
+    }
+    console.warn('[host-imports] WARN: no SillyTavern checkout available, host-import check skipped. '
+        + 'Set ST_ROOT=<SillyTavern folder> to run it, or CI=true to require it.');
     process.exit(0);
 }
 const publicFolder = join(sillyTavernFolder, 'public');

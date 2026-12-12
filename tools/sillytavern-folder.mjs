@@ -3,6 +3,7 @@
 // read files only, so a source checkout works as well as an install.
 
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 // One folder per PC.
@@ -10,6 +11,7 @@ const SILLYTAVERN_FOLDERS = [
     'H:\\Apps\\SillyTavern-Launcher\\SillyTavern',   // main PC: the launcher install
     'C:\\Derek\\Github\\Dev\\misc\\SillyTavern',    // work PC: a source checkout
     '/Users/goten/Github/Dev/SillyTavern',          // Mac: a source checkout
+    join(homedir(), 'SillyTavern'),                 // Linux: a source checkout in the home folder
 ];
 
 /**
