@@ -48,7 +48,7 @@ Les cinq entrées les plus susceptibles de mordre, chacune épinglée par un tes
 | `src/features/vector-backend/builtin-similharity.js` | T6 | Comparaison du modèle stocké avant scoring Standard builtin |
 | `src/features/vector-backend/builtin-embedding.js` | T8 | Arrêt de la lecture prioritaire des champs legacy (−2 sites) |
 | `src/shared/api-keys.js` | T8 | Drain des deux champs legacy dans `migrateLegacyApiKeys` |
-| `src/features/collections/new-chat-auto-sync.js`, `collection-metadata.js`, `collection-loader.js` | T9 | Reset `madeForNewChat` au moment sûr |
+| `src/features/eventbase/new-chat-auto-sync.js`, `src/features/collections/collection-metadata.js`, `src/features/collections/collection-loader.js` | T9 | Reset `madeForNewChat` au moment sûr |
 | `src/features/vector-backend/builtin-store.js` | T9, T4(lecture) | `saveSettingsDebounced` sur `global*` ; probe TT ne gardant que les positifs |
 | `src/features/collections/png-export.js` | T10 | Borne de sortie de décompression + bornes `parseChunks` |
 | `src/features/vector-backend/standard.js`, `src/features/eventbase/eventbase-extractor.js`, `src/features/llm-provider/llm-provider-call.js` | T10 | Dumps `warn` → `trace` (3 sites) |
