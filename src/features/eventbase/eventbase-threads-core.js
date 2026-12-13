@@ -51,7 +51,7 @@ export class ThreadIndex {
         if (keys.size) this.byEvent.set(id, keys);
         for (const key of keys) {
             if (!this.byKey.has(key)) this.byKey.set(key, new Map());
-            this.byKey.get(key).set(id, { window, position, closed: resolved.has(key) && !opened.has(key), informed });
+            this.byKey.get(key).set(id, { window, position, closed: resolved.has(key) && !opened.has(key), informed, text: opened.get(key) ?? resolved.get(key) });
         }
     }
 
@@ -63,6 +63,24 @@ export class ThreadIndex {
             if (closed && position > from && position < until && current(window)) until = position;
         }
         return until;
+    }
+
+    /**
+     * The threads opened on the current branch with no recorded closure after their opening, in their own words.
+     * @param {(window: object) => boolean} current
+     * @returns {string[]}
+     */
+    openLabels(current = () => true) {
+        const open = [];
+        for (const [key, sources] of this.byKey) {
+            for (const { position, closed, window, text } of sources.values()) {
+                if (!closed && current(window) && this.closure(key, position, current) === Infinity) {
+                    open.push(text);
+                    break;
+                }
+            }
+        }
+        return open;
     }
 
     disclosures(text, from, current = () => true) {

@@ -26,6 +26,7 @@ import { subjectKeysOf } from './eventbase-subject-keys-core.js';
  * @typedef {{
  *   index: Map<string, Map<string, object>>,
  *   names: Map<string, string[]>,
+ *   places: Map<string, {locations: string[], position: number, window: object}>,
  *   threads: ThreadIndex,
  *   states: StateIndex
  * }} CollectionIndex
@@ -34,6 +35,8 @@ import { subjectKeysOf } from './eventbase-subject-keys-core.js';
 const _indexByCollection = new Map();
 // A new listing replaces the name map. In-place changes invalidate its cached cast.
 const _castByNames = new WeakMap();
+// The same for the places the events name.
+const _placesByMap = new WeakMap();
 /**
  * The changes made to a collection while at least one listing of it runs, in order, and how many run. Each change is
  * {events} added or {eventIds} forgotten, eventIds null when the whole collection was forgotten.
@@ -80,8 +83,9 @@ export function closeCollectionListing(listing) {
  * @param {CollectionIndex} collection
  * @param {object[]} events
  */
-function addTo({ index, names, threads, states }, events) {
+function addTo({ index, names, places, threads, states }, events) {
     _castByNames.delete(names);
+    _placesByMap.delete(places);
     for (const event of events ?? []) {
         if (!event) continue;
         const window = sourceWindow(event);
@@ -90,6 +94,10 @@ function addTo({ index, names, threads, states }, events) {
         states.add(event, keys, window);
         if (event?.event_id && Array.isArray(event.characters)) {
             names.set(String(event.event_id), event.characters.map(name => String(name ?? '').trim()).filter(Boolean));
+        }
+        if (event?.event_id && Array.isArray(event.locations) && Number.isSafeInteger(event.source_window_end) && event.source_window_end >= 0) {
+            const locations = event.locations.map(place => String(place ?? '').trim()).filter(Boolean);
+            places.set(String(event.event_id), { locations, position: event.source_window_end, window });
         }
         const position = event?.source_window_end;
         const eventId = event?.event_id;
@@ -106,11 +114,13 @@ function addTo({ index, names, threads, states }, events) {
  * @param {CollectionIndex} collection
  * @param {string[]} eventIds
  */
-function forgetFrom({ index, names, threads, states }, eventIds) {
+function forgetFrom({ index, names, places, threads, states }, eventIds) {
     _castByNames.delete(names);
+    _placesByMap.delete(places);
     const removed = new Set(eventIds.map(String));
     for (const eventId of removed) {
         names.delete(eventId);
+        places.delete(eventId);
         threads.forget(eventId);
         states.forget(eventId);
     }
@@ -130,7 +140,7 @@ function forgetFrom({ index, names, threads, states }, eventIds) {
  * @param {ReturnType<typeof startCollectionListing>} [listing]
  */
 export function indexCollectionEvents(collectionId, events, listing) {
-    const collection = { index: new Map(), names: new Map(), threads: new ThreadIndex(), states: new StateIndex() };
+    const collection = { index: new Map(), names: new Map(), places: new Map(), threads: new ThreadIndex(), states: new StateIndex() };
     addTo(collection, events);
     for (const change of listing?.journal.changes.slice(listing.from) ?? []) {
         if (change.eventIds === null) return;
@@ -226,4 +236,45 @@ export function threadDisclosures(collectionId, threadText, fromPosition, curren
 /** State evidence is local to the same collection as the indexed events. */
 export function withStateHints(events, collectionId, registryKey, current) {
     return _indexByCollection.get(collectionId)?.states.annotate(events, collectionId, registryKey, current) ?? events;
+}
+
+/**
+ * Every place the collection's indexed events name, once each, case ignored.
+ * @param {string} collectionId
+ * @returns {string[]} Empty when the collection is not indexed
+ */
+export function knownLocationNames(collectionId) {
+    const source = _indexByCollection.get(collectionId)?.places;
+    if (!source) return [];
+    const cached = _placesByMap.get(source);
+    if (cached) return cached.slice();
+    const byLowerCase = new Map();
+    for (const { locations } of source.values()) {
+        for (const place of locations) if (!byLowerCase.has(place.toLowerCase())) byLowerCase.set(place.toLowerCase(), place);
+    }
+    const known = [...byLowerCase.values()];
+    _placesByMap.set(source, known);
+    return known.slice();
+}
+
+/**
+ * The places of the newest event on the current branch that names any.
+ * @param {string} collectionId
+ * @param {(window: object) => boolean} current
+ * @returns {string[]}
+ */
+export function latestLocations(collectionId, current) {
+    const places = _indexByCollection.get(collectionId)?.places;
+    if (!places) return [];
+    return newestEvidence(places, current).flatMap(record => record.locations);
+}
+
+/**
+ * The collection's threads opened with no recorded closure, in their own words.
+ * @param {string} collectionId
+ * @param {(window: object) => boolean} current
+ * @returns {string[]}
+ */
+export function openThreadLabels(collectionId, current) {
+    return _indexByCollection.get(collectionId)?.threads.openLabels(current) ?? [];
 }

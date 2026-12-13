@@ -82,3 +82,35 @@ describe('known character names', () => {
         expect(knownCharacterNames('nothing')).toEqual([]);
     });
 });
+
+describe('known places and open threads', () => {
+    beforeEach(() => forgetIndexedEvents('chat', null));
+    const at = (event_id, end, extra) => ({ event_id, event_type: 'dialogue', characters: ['Elena'], source_window_end: end, ...extra });
+
+    it('lists every place the indexed events name, once each, case ignored', async () => {
+        const { knownLocationNames } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        indexCollectionEvents('chat', [at('a', 3, { locations: ['Vell', 'Harbor Inn'] }), at('b', 5, { locations: ['vell'] })]);
+        expect(knownLocationNames('chat')).toEqual(['Vell', 'Harbor Inn']);
+        forgetIndexedEvents('chat', null);
+        expect(knownLocationNames('chat')).toEqual([]);
+    });
+
+    it('gives the places of the newest event on the current branch', async () => {
+        const { latestLocations } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        indexCollectionEvents('chat', [at('a', 8, { locations: ['Vell'] }), at('b', 12, { locations: ['Harbor Inn'] })]);
+        expect(latestLocations('chat', () => true)).toEqual(['Harbor Inn']);
+        expect(latestLocations('chat', window => window.source_window_end !== 12)).toEqual(['Vell']);
+        expect(latestLocations('other', () => true)).toEqual([]);
+    });
+
+    it('lists the threads still open, in their own words', async () => {
+        const { openThreadLabels } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        indexCollectionEvents('chat', [
+            at('a', 5, { open_threads: ['The Debt to Marc'] }),
+            at('b', 9, { resolved_threads: ['the debt to marc'] }),
+            at('c', 7, { open_threads: ['Elena\'s Secret'] }),
+        ]);
+        expect(openThreadLabels('chat', () => true)).toEqual(['Elena\'s Secret']);
+        expect(openThreadLabels('chat', window => window.source_window_end !== 9)).toEqual(['The Debt to Marc', 'Elena\'s Secret']);
+    });
+});
