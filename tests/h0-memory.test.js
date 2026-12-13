@@ -408,6 +408,34 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
         // The pinned events it left out go with the result, for StoryArc's block and Agent Mode's seats to leave out too.
         expect(coreFacts.map(e => e.event_id)).toEqual(['e1']);
     });
+
+    it('keeps a pinned event its split scene budget leaves out of Core Facts among the results', async () => {
+        const regKey = 'standard:vf_eventbase_c1';
+        setEventsPinned(regKey, [1], true);
+        state.listChunks.mockResolvedValue({
+            items: [{ hash: 1, text: '[fact] pinned', metadata: ev('e1') }],
+        });
+        state.queryCollection.mockResolvedValue({
+            hashes: [1, 2],
+            metadata: [ev('e1', { score: 0.95 }), ev('e2', { score: 0.80 })],
+        });
+
+        const { events, coreFacts } = await retrieveEvents({
+            searchText: 'Nora',
+            keywordQuery: 'Nora',
+            chatLength: 50,
+            settings: {
+                vector_backend: 'standard', eventbase_retrieval_top_k: 4, eventbase_core_facts_max: 4,
+                _sceneBudget: { caps: { eventBase: 3000, recap: 3000, pins: 10, state: 3000, lore: 3000 } },
+            },
+            liveCollectionIds: [regKey],
+            additionalCandidates: [],
+            skipLiveQuery: false,
+        });
+
+        expect(events.map(e => e.event_id).sort()).toEqual(['e1', 'e2']);
+        expect(coreFacts).toEqual([]);
+    });
 });
 
 describe('P0-3: Story State exports, interceptor clear, cut warning & full ingestion hook', () => {

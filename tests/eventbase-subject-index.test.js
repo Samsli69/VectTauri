@@ -103,6 +103,12 @@ describe('known places and open threads', () => {
         expect(latestLocations('other', () => true)).toEqual([]);
     });
 
+    it('skips a newer event that names no place', async () => {
+        const { latestLocations } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        indexCollectionEvents('chat', [at('a', 8, { locations: ['Vell'] }), at('b', 12, { locations: [] })]);
+        expect(latestLocations('chat', () => true)).toEqual(['Vell']);
+    });
+
     it('lists the threads still open, in their own words', async () => {
         const { openThreadLabels } = await import('../src/features/eventbase/eventbase-subject-index.js');
         indexCollectionEvents('chat', [

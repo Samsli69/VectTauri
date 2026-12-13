@@ -97,7 +97,9 @@ function addTo({ index, names, places, threads, states }, events) {
         }
         if (event?.event_id && Array.isArray(event.locations) && Number.isSafeInteger(event.source_window_end) && event.source_window_end >= 0) {
             const locations = event.locations.map(place => String(place ?? '').trim()).filter(Boolean);
-            places.set(String(event.event_id), { locations, position: event.source_window_end, window });
+            // An event naming no place says nothing of where the story is.
+            if (locations.length) places.set(String(event.event_id), { locations, position: event.source_window_end, window });
+            else places.delete(String(event.event_id));
         }
         const position = event?.source_window_end;
         const eventId = event?.event_id;

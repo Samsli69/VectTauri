@@ -33,6 +33,7 @@ import { ON_STEP_FAILURE, STEP_KINDS } from '../../shared/timed-run.js';
 import { log } from '../../sillytavern/log.js';
 
 import { buildRetrievalTrace, isInspectorEnabled, recordRetrievalTrace } from '../../shared/retrieval-trace.js';
+import { formatCoreFactsBlock } from '../../shared/eventbase-injection-core.js';
 
 // ---------------------------------------------------------------------------
 // Default re-rank weights (tuned for long-form SillyTavern RP)
@@ -999,9 +1000,13 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
                 fallback: { events: [] },
             }, readCoreFacts)
             : await readCoreFacts(null);
-        coreFactsRead = coreFacts;
-        if (coreFacts.length > 0) {
-            dedupedAgainstCore = dedupeAgainstCoreFacts(contextDedupedEvents, coreFacts);
+        // A split scene budget can leave pins out of Core Facts, from the end; those stay among the results.
+        const pinsShare = settings._sceneBudget?.caps?.pins;
+        coreFactsRead = Number.isFinite(pinsShare)
+            ? coreFacts.slice(0, formatCoreFactsBlock(coreFacts, settings, pinsShare).includedCount)
+            : coreFacts;
+        if (coreFactsRead.length > 0) {
+            dedupedAgainstCore = dedupeAgainstCoreFacts(contextDedupedEvents, coreFactsRead);
         }
     }
     const finalTopK = settings.eventbase_retrieval_top_k || 8;

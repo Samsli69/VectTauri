@@ -11,7 +11,7 @@ import { log } from '../../sillytavern/log.js';
 import { extension_prompt_types } from '../../sillytavern/prompt-injection.js';
 import { collectionInUse } from './eventbase-chat-collections.js';
 import { branchCheck } from './eventbase-message-hash.js';
-import { narrativeDate } from './eventbase-scene-recall.js';
+import { mentionsThread, narrativeDate, words } from './eventbase-scene-recall.js';
 import { isCollectionIndexed, knownCharacterNames, knownLocationNames, latestLocations, openThreadLabels } from './eventbase-subject-index.js';
 import { threadKey } from './eventbase-threads-core.js';
 import { holdsName } from './story-arc-entity-core.js';
@@ -91,10 +91,10 @@ function hasRecall(story, collectionId, current) {
     const text = threadKey(String(player?.mes ?? ''));
     if (!text) return false;
     if (narrativeDate(text)) return true;
-    return openThreadLabels(collectionId, current).some(label => {
-        const key = threadKey(label);
-        return key.length > 0 && text.includes(key);
-    });
+    // Scene recall's rule: a distinctive label, not a cast name alone. The known names stand in for the cast.
+    const cast = { characters: knownCharacterNames(collectionId) };
+    const terms = new Set(words(text));
+    return openThreadLabels(collectionId, current).some(label => mentionsThread(cast, label, text, terms));
 }
 
 function returningNames(story, collectionId, personaNames, merges) {

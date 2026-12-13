@@ -51,6 +51,12 @@ describe('scene signals', () => {
         expect(read(messages).recall).toBe(false);
     });
 
+    it('hears no recall in a bare name or a word hidden inside another', () => {
+        const messages = [...chat(6), say('Ray', 'Mira keeps training toward the north.', true)];
+        indexCollectionEvents('chat', [recorded(messages, 'a', 0, 1, { characters: ['Mira'], open_threads: ['Mira', 'rain'] })]);
+        expect(read(messages).recall).toBe(false);
+    });
+
     it('sees a known character come back after twenty messages away', () => {
         const messages = [say('Narrator', 'Mira waves goodbye.'), ...chat(29), say('Narrator', 'The door opens: Mira is back.')];
         indexCollectionEvents('chat', [recorded(messages, 'a', 0, 1, { characters: ['Mira'] })]);

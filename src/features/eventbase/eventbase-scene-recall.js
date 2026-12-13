@@ -14,14 +14,14 @@ export function narrativeDate(query) {
     return Number.isFinite(date.getTime()) && date.toISOString().startsWith(day) ? day : null;
 }
 
-function words(text) {
+export function words(text) {
     return threadKey(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 }
 
 // An actor's name alone is too common. Require a second matching word and a
 // subject supported by the event's extracted keywords or items. A complete
 // distinctive label also works for stories without whitespace segmentation.
-function mentionsThread(event, label, query, terms) {
+export function mentionsThread(event, label, query, terms) {
     const key = threadKey(label);
     const parts = words(label);
     const cast = new Set((Array.isArray(event.characters) ? event.characters : []).flatMap(words));
