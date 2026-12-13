@@ -133,8 +133,43 @@ describe('one-on-one scene', () => {
         const messages = [...chat(4), say('Narrator', 'Mira smiles: “I will stay, with hope.”'), say('Ray', 'Then I will too.', true)];
         known(messages, ['Mira', 'Will', 'Hope']);
         expect(read(messages).pair?.names).toEqual(['Ray', 'Mira']);
-        messages[4] = say('Narrator', 'Will waves from the door, and Mira smiles.');
+        messages[4] = say('Narrator', 'Then Will waves from the door, and Mira smiles.');
         expect(read(messages).pair).toBeNull();
+    });
+
+    describe('a name the chat also writes as a common word, at the start of a sentence', () => {
+        // "will" is a common word in this chat: the player's last message writes it in lower case.
+        const scene = narration => {
+            const messages = [...chat(4), say('Narrator', narration), say('Ray', 'I will.', true)];
+            known(messages, ['Mira', 'Will', 'Hope']);
+            return read(messages).pair?.names ?? null;
+        };
+
+        it('reads no name in a verb that opens a sentence or a quote', () => {
+            expect(scene('Mira smiles. Will you stay? she asks.')).toEqual(['Ray', 'Mira']);
+            expect(scene('Mira looks up. “Will you stay?”')).toEqual(['Ray', 'Mira']);
+        });
+
+        it('reads a name called, followed by punctuation', () => {
+            expect(scene('Will, you come? Mira asks.')).toBeNull();
+            expect(scene('« Will, viens ! »')).toEqual(['Ray', 'Will']);
+            expect(scene('Will! Wait for me.')).toEqual(['Ray', 'Will']);
+            expect(scene('Will’s sword lies on the table.')).toEqual(['Ray', 'Will']);
+        });
+
+        it('reads a name with its capital inside a sentence', () => {
+            expect(scene('Is that you, Will?')).toEqual(['Ray', 'Will']);
+        });
+
+        it('keeps an ordinary name at the start of a sentence, and misses one only the sense tells', () => {
+            expect(scene('Mira smiles.')).toEqual(['Ray', 'Mira']);
+            // "hope" is not written in lower case here, so Hope is an ordinary name.
+            expect(scene('Hope is my daughter.')).toEqual(['Ray', 'Hope']);
+            // Once the chat writes "hope" in lower case, the sentence could be either: it is not read as a name.
+            const messages = [...chat(4), say('Narrator', 'Hope is my daughter.'), say('Ray', 'There is still hope.', true)];
+            known(messages, ['Hope']);
+            expect(read(messages).pair).toBeNull();
+        });
     });
 
     it('sees a one-on-one when only the player writes, naming a single known character', () => {

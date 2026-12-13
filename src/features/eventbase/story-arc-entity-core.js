@@ -48,7 +48,8 @@ const NAME_PART_SEPARATORS = /[·・．.\s]+/;
 
 /** A name in Latin script, accented letters such as ë and é included, with any digits, punctuation and spaces. */
 const isLatinName = (name) => /^[\p{Script=Latin}\p{M}\p{N}\p{P}\p{S}\p{Zs}]+$/u.test(name);
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A text made safe to put in a regular expression as itself. */
+export const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A Latin name matches only where no Latin letter, accent mark, digit or underscore touches it, so Zoë is not found in Zoëlla nor Zoe in Zoe2 or the_Zoe_x, but is in Zoë的劍. */
 const asPattern = (name) => {
     const escaped = escapeRegExp(name);
