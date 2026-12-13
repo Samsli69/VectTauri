@@ -7,16 +7,15 @@ import { defineConfig } from '@playwright/test';
 //
 // There is deliberately no default target: a coded-in address points at one
 // author's machine and silently tests the wrong (or a dead) server everywhere
-// else, so a missing SILLYTAVERN_URL fails fast here, at config load.
-const SILLYTAVERN_URL = process.env.SILLYTAVERN_URL?.trim();
-if (!SILLYTAVERN_URL) {
-    throw new Error(
-        'SILLYTAVERN_URL is not set: the VectFox e2e tests need a running SillyTavern instance serving VectFox. '
-        + 'Set it for this run, e.g. SILLYTAVERN_URL=http://localhost:8000 npx playwright test',
-    );
-}
+// else, so a missing SILLYTAVERN_URL fails fast — but at Playwright run time,
+// in globalSetup (tests/e2e-global-setup.js), NOT here: this config is also
+// loaded by knip/eslint outside e2e runs, where SILLYTAVERN_URL is legitimately
+// unset and loading must never throw. Until globalSetup runs, baseURL is a
+// dead placeholder port that no test can reach.
+const SILLYTAVERN_URL = process.env.SILLYTAVERN_URL?.trim() || 'http://127.0.0.1:9';
 
 export default defineConfig({
+    globalSetup: './tests/e2e-global-setup.js',
     testDir: './tests',
     testMatch: '**/*.spec.js',
     timeout: 90000,       // vector queries + LLM calls can take a while
