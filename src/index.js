@@ -146,9 +146,11 @@ const defaultSettings = {
     embedding_vllm_url_override: false,
     rate_limit_calls: 60,
     rate_limit_interval: 60, // seconds
-    // The model call rate limit, held on each model connection apart, independent of the embedding limit above.
-    // 0 = no limit. See src/features/llm-provider/model-call-queue.js.
-    generation_rate_limit_calls: 0,
+    // The model call rate limit, held on each model connection apart, independent of the embedding limit above:
+    // 60 calls per 60-second window by default, as the embedding limit above, so a fresh install never bursts a
+    // provider past a common per-minute quota unqueued. 0 = no limit. See
+    // src/features/llm-provider/model-call-queue.js.
+    generation_rate_limit_calls: 60,
     generation_rate_limit_interval: 60, // seconds
 
     // VEC-6: Batch insert optimization

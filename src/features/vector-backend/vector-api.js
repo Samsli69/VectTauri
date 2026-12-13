@@ -61,7 +61,7 @@ async function _invalidateCorpusStats(collectionId, reason) {
         log.warn(`[CorpusStats] Cache invalidation failed for ${collectionId}:`, err);
     }
 }
-import { retry } from '../../shared/retry.js';
+import { retry, retryAfterMsOf } from '../../shared/retry.js';
 import { CallQueue } from '../../shared/call-queue.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
@@ -358,6 +358,9 @@ const RETRY_CONFIG = {
     delay: RETRY_INITIAL_DELAY_MS,
     maxDelay: RETRY_MAX_DELAY_MS,
     backoffFactor: RETRY_BACKOFF_MULTIPLIER,
+    // A provider's Retry-After (when its error carries one) lengthens the wait past the
+    // backoff above, capped at 60s by retryAfterMsOf (src/shared/retry.js).
+    retryAfterMsOf,
     shouldRetry: (error) => {
         // Hedge-fatal errors carry an isHedgeFatal flag: the hedge race ran past its first
         // slot and every fresh-connection attempt failed or hung, so another round would
@@ -678,7 +681,9 @@ function embeddingIdentity(settings) {
  * provider outage cost up to four embedding calls per query before it gave up —
  * retries by accident, stacked on one another.
  *
- * Retries once on failure, after QUERY_EMBEDDING_RETRY_PAUSE_MS: a provider 500 or
+ * Retries once on failure, after QUERY_EMBEDDING_RETRY_PAUSE_MS — or after the provider's
+ * Retry-After when the failure carries one and asks for longer (capped at 60s by
+ * retryAfterMsOf, src/shared/retry.js): a provider 500 or
  * 429 ("The engine is currently overloaded") tends to clear within a second, and an
  * immediate retry usually meets the same failure. A second failure throws, because
  * every route needs the vector and no fallback could succeed without it. An
@@ -708,7 +713,8 @@ export async function getQueryVector(backend, searchText, settings, { signal = n
 export const QUERY_EMBEDDING_RETRY_PAUSE_MS = 1000;
 
 /**
- * A query embedding, tried again once after QUERY_EMBEDDING_RETRY_PAUSE_MS when it fails for any reason but a wrong
+ * A query embedding, tried again once after QUERY_EMBEDDING_RETRY_PAUSE_MS (or the failure's Retry-After,
+ * when it asks for longer) when it fails for any reason but a wrong
  * configuration, which no retry fixes. Once `signal` fires there is no retry, and the pause before one ends with it.
  * @template T
  * @param {() => Promise<T>} embed
@@ -720,8 +726,9 @@ async function embedWithOneRetry(embed, signal = null) {
         return await embed();
     } catch (error) {
         if (error?.code === 'invalid_model_config' || signal?.aborted) throw error;
-        log.warn(`VectFox: query embedding failed, retrying once in ${QUERY_EMBEDDING_RETRY_PAUSE_MS} ms — ${error?.message || error}`);
-        await waitUnlessAborted(QUERY_EMBEDDING_RETRY_PAUSE_MS, signal);
+        const pauseMs = Math.max(QUERY_EMBEDDING_RETRY_PAUSE_MS, retryAfterMsOf(error) ?? 0);
+        log.warn(`VectFox: query embedding failed, retrying once in ${pauseMs} ms — ${error?.message || error}`);
+        await waitUnlessAborted(pauseMs, signal);
         signal?.throwIfAborted();
         return await embed();
     }
