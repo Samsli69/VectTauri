@@ -896,7 +896,7 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
     if (log.enabled('verbose')) {
         const idfMode = settings.bm25_use_corpus_idf ? 'corpus-IDF' : 'local-IDF';
         finalResults.forEach((r, i) => {
-            log.verbose(`[VectFox] #${i + 1} final=${r.score?.toFixed(4)} vector=${r.vectorScore?.toFixed(4) ?? 'n/a'} bm25=${r.bm25Score?.toFixed(4) ?? 'n/a'} (A1 BM25 re-rank, ${idfMode})`);
+            log.verbose(`[VectFox] #${i + 1} final=${r.score?.toFixed(4)} vector=${r.vectorScore?.toFixed(4) ?? 'n/a'} bm25=${r.bm25Score?.toFixed(4) ?? 'n/a'} (A1 BM25 re-rank, requested ${idfMode}; effective mode logged by scoreResults)`);
         });
     }
 
@@ -951,6 +951,10 @@ async function scoreResults(resultsForBoost, searchText, topK, settings, collect
             corpusStats = null;
         }
     }
+    // Effective IDF mode actually used (hunt43#2): corpus only when stats were
+    // really built — the setting alone (bm25_use_corpus_idf) can promise
+    // corpus-IDF that the no-plugin fallback silently turned into local.
+    log.verbose(`[VectFox] Effective BM25 IDF mode for ${collectionId}: ${corpusStats ? 'corpus' : 'local'}${corpusStats?.tokenizerMode ? ` (tokenizer=${corpusStats.tokenizerMode})` : ''}`);
 
     const bm25Results = applyBM25Scoring(resultsForBoost, searchText, {
         k1: settings.bm25_k1 || 1.5,

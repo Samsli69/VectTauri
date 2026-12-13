@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 const state = vi.hoisted(() => ({ calls: 0, probe: false, firedAt: -1 }));
 
 vi.mock('../src/features/keyword-search/index.js', () => ({
+    getEffectiveCjkTokenizerMode: () => 'intl',
     tokenize: () => {
         state.calls++;
         if (state.probe && state.calls === 1) {

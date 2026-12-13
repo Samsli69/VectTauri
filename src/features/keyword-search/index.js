@@ -10,6 +10,7 @@ export {
     createBM25Scorer,
     ensureJiebaTokenizerLoaded,
     ensureJiebaTwLoaded,
+    getEffectiveCjkTokenizerMode,
     getOverfetchAmount,
     porterStemmer,
     setCjkTokenizerMode,

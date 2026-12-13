@@ -43,7 +43,7 @@ vi.mock('../src/features/vector-backend/qdrant-target.js', () => ({
 // the pass the real tokenizer directly and keep the module graph small.
 vi.mock('../src/features/keyword-search/index.js', async () => {
     const actual = await vi.importActual('../src/features/keyword-search/bm25-scorer.js');
-    return { tokenize: actual.tokenize };
+    return { tokenize: actual.tokenize, getEffectiveCjkTokenizerMode: actual.getEffectiveCjkTokenizerMode };
 });
 
 import { checkPluginAvailable } from '../src/shared/similharity-plugin.js';
@@ -223,6 +223,25 @@ describe('getCorpusStats', () => {
         clearCorpusStatsCache('col-clear');
         await getCorpusStats('col-clear', SETTINGS);
 
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    // RED (Lot B T7, hunt42#5/hunt43#1): the cache key was the collection alone, so a
+    // tokenizer-mode switch kept serving df built with the previous mode's tokens.
+    it('rebuilds when the tokenizer mode changes, and still caches within one mode', async () => {
+        fetchMock.mockResolvedValue(responseWith(makeCorpus(40)));
+        const intl = { ...SETTINGS, cjk_tokenizer_mode: 'intl' };
+        const tw = { ...SETTINGS, cjk_tokenizer_mode: 'jieba_tw' };
+
+        const first = await getCorpusStats('col-mode', intl);
+        expect(await getCorpusStats('col-mode', intl)).toBe(first);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        const switched = await getCorpusStats('col-mode', tw);
+        expect(switched).not.toBe(first);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        // Back to intl: its entry is still cached under its own mode.
+        expect(await getCorpusStats('col-mode', intl)).toBe(first);
         expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 

@@ -56,6 +56,70 @@ let jiebaTwLoadPromise = null;
 let tinySegmenterInstance = null;
 
 /**
+ * Bound for every loader stage (module import, WASM init, dict fetch), aligned
+ * on the 30s the TW dict fetch already carried. Hunt42#4: that dict fetch was
+ * the ONLY bounded stage on the whole loader perimeter — a hung local server
+ * stalled the classic loader (0/2 stages) and most TW stages forever, with
+ * the Intl fallback silently taking over.
+ */
+const LOADER_STAGE_TIMEOUT_MS = 30000;
+
+/**
+ * Race a loader stage against an AbortSignal.timeout bound. Dynamic import()
+ * and the WASM init() accept no signal, so this is the only way to bound
+ * them; a stage that loses the race keeps loading in the background but the
+ * caller (and the search waiting on it) is released with the timeout error.
+ */
+function _withLoaderTimeout(promise, stage) {
+    const signal = AbortSignal.timeout(LOADER_STAGE_TIMEOUT_MS);
+    return Promise.race([
+        promise,
+        new Promise((_, reject) => {
+            if (signal.aborted) reject(signal.reason);
+            else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }),
+    ]).catch(error => {
+        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+            throw new Error(`timed out after ${LOADER_STAGE_TIMEOUT_MS}ms during ${stage}`, { cause: error });
+        }
+        throw error;
+    });
+}
+
+/** Modes whose Intl fallback has already been warned about (once per mode switch). */
+const _fallbackWarnedModes = new Set();
+
+function _warnTokenizerFallbackOnce(mode) {
+    if (_fallbackWarnedModes.has(mode)) return;
+    _fallbackWarnedModes.add(mode);
+    log.warn(`[VectFox CJK] The ${mode} tokenizer is not loaded; falling back to Intl.Segmenter. The effective tokenizer mode is intl, not ${mode}.`);
+}
+
+/**
+ * The tokenizer mode actually in force right now (Lot B T7, hunt42#1). The
+ * setting may name jieba/jieba_tw while the loader failed or is still
+ * starting, in which case tokenize() cuts with Intl.Segmenter — stamping or
+ * locking on the setting's label then lies (a "jieba" collection of Intl
+ * tokens, matching nothing once jieba really loads). This reports the cutter
+ * in use: the selected mode when its cutter is loaded, else 'intl'. Asking
+ * also raises the fallback warning once per mode, so the degradation is
+ * visible instead of silent per span.
+ * @returns {string}
+ */
+function getEffectiveCjkTokenizerMode() {
+    const tokenizer = tokenizerForMode(cjkTokenizerMode);
+    if (tokenizer === 'jieba' && typeof jiebaCutFunction !== 'function') {
+        _warnTokenizerFallbackOnce('jieba');
+        return 'intl';
+    }
+    if (tokenizer === 'jieba_tw' && typeof jiebaTwCutFunction !== 'function') {
+        _warnTokenizerFallbackOnce('jieba_tw');
+        return 'intl';
+    }
+    return cjkTokenizerMode;
+}
+
+/**
  * Set tokenizer mode used by extractCJKTokens.
  * @param {string} mode
  */
@@ -63,9 +127,12 @@ function setCjkTokenizerMode(mode) {
     if (!Object.values(CJK_TOKENIZER_MODES).includes(mode)) {
         log.warn(`[VectFox CJK] Unknown tokenizer mode "${mode}", falling back to ${DEFAULT_CJK_TOKENIZER_MODE}`);
         cjkTokenizerMode = DEFAULT_CJK_TOKENIZER_MODE;
+        _fallbackWarnedModes.clear();
         return;
     }
     cjkTokenizerMode = mode;
+    // A fresh selection gets a fresh fallback warning if its cutter is missing.
+    _fallbackWarnedModes.clear();
 }
 
 /**
@@ -80,15 +147,16 @@ async function ensureJiebaTokenizerLoaded() {
 
     jiebaLoadPromise = (async () => {
         try {
-            const mod = await import(JIEBA_WASM_MODULE_URL);
+            const mod = await _withLoaderTimeout(import(JIEBA_WASM_MODULE_URL), `module import (${JIEBA_WASM_MODULE_URL})`);
             if (typeof mod.default === 'function') {
-                await mod.default();
+                await _withLoaderTimeout(mod.default(), `WASM init (${JIEBA_WASM_MODULE_URL})`);
             }
             if (typeof mod.cut !== 'function') {
                 log.warn('[VectFox CJK] Jieba module loaded but cut() is unavailable');
                 return false;
             }
             jiebaCutFunction = mod.cut;
+            _fallbackWarnedModes.delete('jieba');
             return true;
         } catch (error) {
             log.warn('[VectFox CJK] Failed to load Jieba WASM tokenizer:', error?.message || error);
@@ -126,7 +194,7 @@ async function ensureJiebaTwLoaded() {
             // Stage 1 — fetch the jieba-wasm JS module (small, ~10KB)
             stage = `WASM module import (${JIEBA_TW_WASM_MODULE_URL})`;
             const tModStart = _now();
-            const mod = await import(JIEBA_TW_WASM_MODULE_URL);
+            const mod = await _withLoaderTimeout(import(JIEBA_TW_WASM_MODULE_URL), stage);
             log.verbose(`[VectFox CJK] Jieba TW: WASM module imported in ${_ms(tModStart)}ms`);
 
             if (typeof mod.default !== 'function') {
@@ -137,7 +205,7 @@ async function ensureJiebaTwLoaded() {
             // Stage 2 — fetch + instantiate the WASM binary (large, ~2-3 MB)
             stage = `WASM binary init (${JIEBA_TW_WASM_BINARY_URL})`;
             const tWasmStart = _now();
-            await mod.default({ module_or_path: JIEBA_TW_WASM_BINARY_URL });
+            await _withLoaderTimeout(mod.default({ module_or_path: JIEBA_TW_WASM_BINARY_URL }), stage);
             log.verbose(`[VectFox CJK] Jieba TW: WASM binary initialized in ${_ms(tWasmStart)}ms`);
 
             if (typeof mod.with_dict !== 'function' || typeof mod.cut !== 'function') {
@@ -151,7 +219,7 @@ async function ensureJiebaTwLoaded() {
             stage = `dict fetch (${JIEBA_TW_DICT_URL})`;
             const tFetchStart = _now();
             log.verbose(`[VectFox CJK] Jieba TW: fetching TW dictionary from ${JIEBA_TW_DICT_URL} (30s timeout)…`);
-            const resp = await fetch(JIEBA_TW_DICT_URL, { signal: AbortSignal.timeout(30000) });
+            const resp = await fetch(JIEBA_TW_DICT_URL, { signal: AbortSignal.timeout(LOADER_STAGE_TIMEOUT_MS) });
             if (!resp.ok) throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
             log.verbose(`[VectFox CJK] Jieba TW: dict HTTP response in ${_ms(tFetchStart)}ms (status=${resp.status})`);
 
@@ -170,6 +238,7 @@ async function ensureJiebaTwLoaded() {
             log.verbose(`[VectFox CJK] Jieba TW: with_dict() applied in ${_ms(tApplyStart)}ms`);
 
             jiebaTwCutFunction = mod.cut;
+            _fallbackWarnedModes.delete('jieba_tw');
             log.lifecycle(`[VectFox CJK] Jieba TW tokenizer ready (total ${_ms(tStart)}ms)`);
             return true;
         } catch (error) {
@@ -867,7 +936,7 @@ function _bigramFallback(span) {
 }
 
 function _segmentWithJieba(span) {
-    if (typeof jiebaCutFunction !== 'function') return null;
+    if (typeof jiebaCutFunction !== 'function') { _warnTokenizerFallbackOnce('jieba'); return null; }
     try {
         const result = jiebaCutFunction(span, true);
         if (!Array.isArray(result) || result.length === 0) return null;
@@ -882,7 +951,7 @@ function _segmentWithJieba(span) {
 }
 
 function _segmentWithJiebaTw(span) {
-    if (typeof jiebaTwCutFunction !== 'function') return null;
+    if (typeof jiebaTwCutFunction !== 'function') { _warnTokenizerFallbackOnce('jieba_tw'); return null; }
     try {
         const result = jiebaTwCutFunction(span, true);
         if (!Array.isArray(result) || result.length === 0) return null;
@@ -978,6 +1047,7 @@ export {
     extractCJKTokens,
     CJK_TOKENIZER_MODES,
     setCjkTokenizerMode,
+    getEffectiveCjkTokenizerMode,
     ensureJiebaTokenizerLoaded,
     ensureJiebaTwLoaded,
 };

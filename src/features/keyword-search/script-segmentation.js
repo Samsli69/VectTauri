@@ -17,6 +17,8 @@
 // segmentation: CJK Han, Japanese Kana, Korean Hangul, Thai, Lao, Myanmar, Khmer.
 const _SEGMENTED_RANGES = '\\u3400-\\u9FFF\\uF900-\\uFAFF\\u3040-\\u309F\\u30A0-\\u30FF\\uAC00-\\uD7AF\\u0E00-\\u0E7F\\u0E80-\\u0EFF\\u1000-\\u109F\\u1780-\\u17FF';
 
+import { log } from '../../sillytavern/log.js';
+
 /** Matches runs of segmented-script characters. Global — use with .match()/.replace(). */
 export const CJK_SPAN_RE = new RegExp('[' + _SEGMENTED_RANGES + ']+', 'g');
 
@@ -67,18 +69,33 @@ export function localeForSpan(span) {
 }
 
 const _segmenterCache = new Map();
+/** Locales whose Segmenter construction has failed (warned once per locale). */
+const _segmenterFailureWarned = new Set();
 
 /**
  * Return a cached Intl.Segmenter for the span's detected locale, or null if
  * the API is unavailable (caller falls back to bigram tokenization).
+ *
+ * A failed construction is NOT cached: hunt42#4 found the old code cached
+ * null for the life of the session, so one transient constructor failure
+ * degraded a locale to bigrams forever. The next call retries; the failure
+ * is warned once per locale so a genuinely broken environment does not spam.
  * @param {string} span
  * @returns {Intl.Segmenter|null}
  */
 export function getSegmenter(span) {
     const locale = localeForSpan(span);
     if (!_segmenterCache.has(locale)) {
-        try { _segmenterCache.set(locale, new Intl.Segmenter(locale, { granularity: 'word' })); }
-        catch (_) { _segmenterCache.set(locale, null); }
+        try {
+            _segmenterCache.set(locale, new Intl.Segmenter(locale, { granularity: 'word' }));
+            _segmenterFailureWarned.delete(locale);
+        } catch (error) {
+            if (!_segmenterFailureWarned.has(locale)) {
+                _segmenterFailureWarned.add(locale);
+                log.warn(`[VectFox CJK] Intl.Segmenter unavailable for locale "${locale}" (${error?.message || error}); retrying on the next span, falling back to bigrams meanwhile.`);
+            }
+            return null;
+        }
     }
     return _segmenterCache.get(locale);
 }

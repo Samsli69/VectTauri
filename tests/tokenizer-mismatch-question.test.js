@@ -40,12 +40,13 @@ vi.mock('../src/features/keyword-search/index.js', () => ({
     setCjkTokenizerMode: vi.fn(),
     ensureJiebaTokenizerLoaded: vi.fn(async () => true),
     ensureJiebaTwLoaded: vi.fn(async () => true),
+    getEffectiveCjkTokenizerMode: vi.fn(() => 'intl'),
     tokenize: vi.fn(text => String(text).toLowerCase().split(/\s+/).filter(Boolean)),
     languageModeLabel: vi.fn(mode => mode),
 }));
 
 const { QdrantBackend } = await import('../src/features/vector-backend/qdrant.js');
-const { invalidateCollectionMetadata } = await import('../src/features/vector-backend/tokenizer-lock.js');
+const { fetchCollectionMetadata, invalidateCollectionMetadata } = await import('../src/features/vector-backend/tokenizer-lock.js');
 const { choicePopup } = await import('../src/sillytavern/popup.js');
 const { saveSettingsDebounced } = await import('../src/sillytavern/settings.js');
 const { stopGeneration } = await import('../src/sillytavern/generation.js');
@@ -126,5 +127,56 @@ describe('a reply whose searches meet a collection made with another CJK tokeniz
 
         expect(host.root.vecttauri).toEqual({ ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' });
         expect(saveSettingsDebounced).toHaveBeenCalled();
+    });
+
+    // RED (Lot B T7, hunt42#1/#4): Revert used to ignore ensure...Loaded()'s result, so a
+    // failed jieba load let the search go on encoding Intl tokens under a 'jieba_tw' label.
+    it('does not let the search go on when Revert cannot load the collection tokenizer', async () => {
+        ensureJiebaTwLoaded.mockResolvedValueOnce(false);
+        const first = search(searchCopy());
+        await vi.waitFor(() => expect(host.answers.length).toBe(1));
+        host.answers[0](REVERT);
+
+        expect(await first).toEqual({ hashes: [], metadata: [] });
+        expect(rerankRequests()).toBe(0);
+    });
+
+    // RED (Lot B T7, hunt42#1): even with no mismatch, a 'jieba_tw' lock is only satisfied
+    // once the cutter is actually loaded; an insert/search inside the startup window must
+    // not proceed under the jieba_tw label on Intl tokens.
+    it('does not proceed under a jieba_tw lock while its cutter cannot be loaded', async () => {
+        host.root.vecttauri = { ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' };
+        ensureJiebaTwLoaded.mockResolvedValueOnce(false);
+
+        const result = await search(searchCopy());
+        expect(result).toEqual({ hashes: [], metadata: [] });
+        expect(rerankRequests()).toBe(0);
+        expect(choicePopup).not.toHaveBeenCalled();
+    });
+
+    // RED (Lot B T7, hunt42#4): fetchCollectionMetadata had no timeout/signal, so a hung
+    // plugin endpoint hung every search before the lock. A hanging fetch that only
+    // settles on abort must come back bounded (null = no lock read).
+    it('bounds a hanging collection-metadata read with a timeout signal', async () => {
+        const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+            const controller = new AbortController();
+            setTimeout(() => controller.abort(new Error('timed out')), 30);
+            return controller.signal;
+        });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.stubGlobal('fetch', vi.fn((url, init) => new Promise((resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal.reason || new Error('aborted')), { once: true });
+            void url;
+        })));
+        try {
+            const bounded = Promise.race([
+                fetchCollectionMetadata('vf_col_hung'),
+                new Promise(resolve => setTimeout(() => resolve('HUNG'), 2000)),
+            ]);
+            await expect(bounded).resolves.toBeNull();
+        } finally {
+            timeoutSpy.mockRestore();
+            warn.mockRestore();
+        }
     });
 });
