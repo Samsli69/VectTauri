@@ -1,0 +1,103 @@
+/**
+ * Memory budget by scene: how much room VectTauri's memory blocks get on a reply, from the room the prompt's fixed
+ * part leaves and from what the scene needs of the past. Pure: no SillyTavern, no index. Token figures are estimates of
+ * three UTF-8 bytes per token, as context-report.js and eventbase-memory-block.js count them.
+ * Design: docs/superpowers/specs/2026-12-13-scene-memory-budget-design.md
+ */
+
+const SHARE_OF_CONTEXT = 0.15;
+const SHARE_OF_FREE = 0.40;
+const SIGNAL_STEP = 0.25;
+const CONTINUITY_FACTOR = 0.6;
+const FACTOR_MIN = 0.5;
+const FACTOR_MAX = 1.5;
+/** A top retrieved event at or above this final score earns the event share a relevance bonus (0 to 1 scale). */
+const STRONG_RELEVANCE = 0.75;
+const ADAPTIVE_MAX_TOKENS = 3500;
+const ADAPTIVE_SHARE = 0.08;
+const BYTES_PER_TOKEN = 3;
+
+/** Each block's share of the memory budget, by scene profile. */
+export const BLOCK_SHARES = Object.freeze({
+    recall: Object.freeze({ eventBase: 0.45, recap: 0.10, pins: 0.15, state: 0.10, lore: 0.20 }),
+    continuity: Object.freeze({ eventBase: 0.20, recap: 0.35, pins: 0.15, state: 0.15, lore: 0.15 }),
+    place: Object.freeze({ eventBase: 0.30, recap: 0.15, pins: 0.10, state: 0.10, lore: 0.35 }),
+});
+
+/**
+ * @typedef {{contextSize: number, fixed: number|null, baseTokens: number, factor: number, profile: string,
+ *   reasons: string[], totalBytes: number, allocate: boolean, caps: object|null}} SceneBudget
+ */
+
+const count = n => Number.isSafeInteger(n) && n >= 0;
+
+/**
+ * The prompt's fixed part (preset, card, persona, World Info) on the last reply: its total less its chat history and,
+ * unless the history already counts them, VectTauri's memory blocks.
+ * @param {object|null} report - contextReport()
+ * @param {{blocksInHistory: boolean}} options
+ * @returns {number|null} null when the host gave no total or history
+ */
+export function fixedTokens(report, { blocksInHistory }) {
+    if (!count(report?.total) || !count(report?.history)) return null;
+    const blocks = blocksInHistory ? 0 : Object.values(report.blocks ?? {}).reduce((sum, n) => sum + (count(n) ? n : 0), 0);
+    return Math.max(0, report.total - report.history - blocks);
+}
+
+/**
+ * The memory budget before the scene: 15% of the window, or 40% of the room the fixed part leaves when that is less.
+ * @param {number} contextSize - The interceptor's input allowance
+ * @param {number|null} fixed
+ * @returns {number} tokens
+ */
+export function baseBudgetTokens(contextSize, fixed) {
+    const ofContext = SHARE_OF_CONTEXT * contextSize;
+    if (fixed === null) return Math.floor(ofContext);
+    return Math.max(0, Math.floor(Math.min(ofContext, SHARE_OF_FREE * (contextSize - fixed))));
+}
+
+/**
+ * The scene's profile and factor from its signals.
+ * @param {{recall: boolean, returning: string[], newPlace: string|null}} signals
+ * @returns {{profile: 'recall'|'place'|'continuity', factor: number, reasons: string[]}}
+ */
+export function sceneProfile({ recall, returning, newPlace }) {
+    const reasons = [];
+    if (recall) reasons.push('Recall: the player names a past thread or date');
+    if (returning?.length) reasons.push(`Returning: ${returning.join(', ')}`);
+    if (newPlace) reasons.push(`New place: ${newPlace}`);
+    if (!reasons.length) return { profile: 'continuity', factor: CONTINUITY_FACTOR, reasons: ['Continuity: no signal'] };
+    const factor = Math.min(FACTOR_MAX, Math.max(FACTOR_MIN, 1 + SIGNAL_STEP * reasons.length));
+    const profile = recall || returning?.length ? 'recall' : 'place';
+    return { profile, factor, reasons };
+}
+
+/**
+ * Each block's cap for this reply, in bytes.
+ * @param {number} totalBytes
+ * @param {string} profile
+ * @returns {{eventBase: number, recap: number, pins: number, state: number, lore: number}}
+ */
+export function planCaps(totalBytes, profile) {
+    const shares = BLOCK_SHARES[profile] ?? BLOCK_SHARES.continuity;
+    return Object.fromEntries(Object.entries(shares).map(([block, share]) => [block, Math.floor(totalBytes * share)]));
+}
+
+/**
+ * The byte limits formatRetrievedMemories applies under a scene budget: the memory budget the shared trim spends, and
+ * the adaptive trim's own limit (null when blocks are allocated, as finalize gives events the remainder). A strong top
+ * match adds one signal step to the event share, never past the factor's ceiling.
+ * @param {SceneBudget} budget
+ * @param {number|null} topScore - The top retrieved event's final score, 0 to 1
+ * @returns {{sharedBytes: number|null, localBytes: number|null}}
+ */
+export function retrievalLimits(budget, topScore) {
+    const bonus = Number.isFinite(topScore) && topScore >= STRONG_RELEVANCE && budget.factor < FACTOR_MAX;
+    const sharedBytes = budget.totalBytes + (bonus ? Math.floor(budget.baseTokens * BYTES_PER_TOKEN * SIGNAL_STEP) : 0);
+    if (budget.allocate) return { sharedBytes, localBytes: null };
+    const free = budget.fixed === null ? Infinity : SHARE_OF_FREE * (budget.contextSize - budget.fixed);
+    const adaptive = Math.max(0, Math.min(ADAPTIVE_MAX_TOKENS, ADAPTIVE_SHARE * budget.contextSize, free));
+    const localTokens = Math.floor(adaptive * budget.factor) * BYTES_PER_TOKEN;
+    const localBytes = bonus ? Math.floor(localTokens * (budget.factor + SIGNAL_STEP) / budget.factor) : localTokens;
+    return { sharedBytes, localBytes };
+}

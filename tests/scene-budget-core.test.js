@@ -1,0 +1,51 @@
+import { describe, it, expect } from 'vitest';
+import { baseBudgetTokens, fixedTokens, sceneProfile, planCaps, retrievalLimits } from '../src/shared/scene-budget-core.js';
+
+describe('scene budget core', () => {
+    it('keeps 15% of a 64k window when the fixed part leaves room', () => {
+        expect(baseBudgetTokens(65536, 30000)).toBe(9830);
+    });
+    it('shrinks to 40% of the free room under a large preset', () => {
+        expect(baseBudgetTokens(65536, 50000)).toBe(6214);
+    });
+    it('falls back to 15% without a measured fixed part', () => {
+        expect(baseBudgetTokens(65536, null)).toBe(9830);
+    });
+    it('never goes negative when the fixed part exceeds the window', () => {
+        expect(baseBudgetTokens(8192, 20000)).toBe(0);
+    });
+    it('measures the fixed part from the host totals', () => {
+        const report = { total: 40000, history: 12000, blocks: { eventBase: 2000, recap: 1000, pins: null, state: 0, lore: 500 } };
+        expect(fixedTokens(report, { blocksInHistory: false })).toBe(24500);
+        expect(fixedTokens(report, { blocksInHistory: true })).toBe(28000);
+        expect(fixedTokens({ total: null, history: 1, blocks: {} }, { blocksInHistory: false })).toBeNull();
+        expect(fixedTokens(null, { blocksInHistory: false })).toBeNull();
+    });
+    it('scores the scene', () => {
+        expect(sceneProfile({ recall: false, returning: [], newPlace: null })).toMatchObject({ profile: 'continuity', factor: 0.6 });
+        expect(sceneProfile({ recall: true, returning: ['Mira'], newPlace: null })).toMatchObject({ profile: 'recall', factor: 1.5 });
+        expect(sceneProfile({ recall: false, returning: [], newPlace: 'Vell' })).toMatchObject({ profile: 'place', factor: 1.25 });
+        expect(sceneProfile({ recall: true, returning: ['Mira'], newPlace: 'Vell' }).factor).toBe(1.5);
+    });
+    it('gives a reason for each signal', () => {
+        expect(sceneProfile({ recall: true, returning: ['Mira'], newPlace: 'Vell' }).reasons)
+            .toEqual(['Recall: the player names a past thread or date', 'Returning: Mira', 'New place: Vell']);
+        expect(sceneProfile({ recall: false, returning: [], newPlace: null }).reasons).toEqual(['Continuity: no signal']);
+    });
+    it('splits the budget by profile', () => {
+        expect(planCaps(10000, 'recall')).toEqual({ eventBase: 4500, recap: 1000, pins: 1500, state: 1000, lore: 2000 });
+    });
+    it('limits retrieval to the scene budget', () => {
+        const budget = { allocate: false, contextSize: 65536, fixed: null, baseTokens: 9830, factor: 1, totalBytes: 29490 };
+        expect(retrievalLimits(budget, 0.5)).toEqual({ sharedBytes: 29490, localBytes: 10500 });
+        expect(retrievalLimits(budget, 0.9)).toEqual({ sharedBytes: 36862, localBytes: 13125 });
+    });
+    it('adds no relevance bonus past the factor ceiling', () => {
+        const budget = { allocate: false, contextSize: 65536, fixed: null, baseTokens: 9830, factor: 1.5, totalBytes: 44235 };
+        expect(retrievalLimits(budget, 0.9)).toEqual(retrievalLimits(budget, 0.1));
+    });
+    it('leaves the remainder to finalize when blocks are allocated', () => {
+        const budget = { allocate: true, contextSize: 65536, fixed: null, baseTokens: 9830, factor: 1, totalBytes: 29490 };
+        expect(retrievalLimits(budget, 0.1)).toEqual({ sharedBytes: 29490, localBytes: null });
+    });
+});
