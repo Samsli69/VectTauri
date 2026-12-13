@@ -34,6 +34,7 @@ vi.mock('../src/sillytavern/settings.js', () => ({
         if (boot.saveSettingsRejects) throw new Error('settings save exploded');
     }),
 }));
+vi.mock('../src/sillytavern/itemized-prompts.js', () => ({ itemizedPrompts: [] }));
 vi.mock('../src/sillytavern/log.js', () => ({
     log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));

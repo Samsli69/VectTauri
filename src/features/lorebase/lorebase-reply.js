@@ -340,11 +340,9 @@ async function pickForTurn(settings, turn, { type, isReply, run }) {
     const startedAt = performance.now();
     const lore = await askForReplyLore(settings, turn, run);
     if (!lore || !run.isCurrent()) return null;
-    tellTurnLore(settings, lore, turn, { type, isReply, seconds: (performance.now() - startedAt) / 1000 });
-    if (isReply && settings.eventbase_shared_budget === true) {
-        return { ...lore, preparedBytes: preparedLoreBytes(turn.books, lore.sentPicks) };
-    }
-    return lore;
+    const prepared = isReply ? { ...lore, preparedBytes: preparedLoreBytes(turn.books, lore.sentPicks) } : lore;
+    tellTurnLore(settings, prepared, turn, { type, isReply, seconds: (performance.now() - startedAt) / 1000 });
+    return prepared;
 }
 
 /**
@@ -461,7 +459,7 @@ export async function tryLoreBasePick(settings) {
  * @param {() => Promise<unknown>} retrieve - Starts the interceptor's retrieval
  * @param {{chat: Array<{name: string, mes: string}>, maxContext: number}} replyScan - The interceptor's chat and
  *   context size
- * @returns {Promise<number>} UTF-8 bytes for the shared budget, zero if disabled or no picks
+ * @returns {Promise<number>} UTF-8 bytes for the context report and shared budget, zero without picks
  */
 export async function prepareLoreBesideRetrieval(type, settings, retrieve, replyScan) {
     holdLoreForNextScan(null);

@@ -44,6 +44,14 @@ try {
     if (rows.length >= events.length || bytes > 1734 || !block.text.includes('Plâtre') || !block.text.includes('Rendre la clé')) {
         throw new Error('Memory selection or budget mismatch');
     }
+    const reports = await import('../src/shared/context-report.js');
+    const { EVENTBASE_PROMPT_TAG } = await import('../src/shared/constants.js');
+    reports.recordMemoryBlocks(reports.startContextReport([]), { [EVENTBASE_PROMPT_TAG]: { value: block.text } }, 8192, 1950);
+    reports.finishContextReport(3, [{ mesId: 2, oaiTotalTokens: 7000 }]);
+    const report = reports.contextReport();
+    if (reports.contextPlan(report, 65536, 4096).remaining !== 54440 || report.blocks.eventBase !== Math.ceil(bytes / 3)) {
+        throw new Error('Context estimates or reserve mismatch');
+    }
     document.title = 'PASS ' + rows.length + ' records, ' + bytes + ' bytes';
 } catch (error) {
     document.title = 'FAIL ' + error.message;

@@ -1,5 +1,5 @@
 /**
- * Diagnostics' dialog markup on GUI-DNA (diagnostics-dialog.js wires it): a top bar of three pages. Checks runs the
+ * Diagnostics' dialog markup on GUI-DNA (diagnostics-dialog.js wires it): a top bar of four pages. Checks runs the
  * diagnostics and lists the results by category; Backend health shows the backend's live numbers; Query Tester shows
  * what each retrieval would inject for a test message.
  *
@@ -14,6 +14,7 @@ import {
     fieldLabel,
     grid,
     iconButton,
+    input,
     notice,
     resultList,
     select,
@@ -24,6 +25,7 @@ import {
 } from '../../shared/gui-dna/gui-dna-core.js';
 import { cardHeader, navBrand, navItem, pageHeader, switchRow } from '../../shared/gui-dna/panel-page-genes.js';
 import { CHECK_CATEGORIES, CHECK_FILTERS, checksShown, statusCounts, storyArcNote } from './diagnostics-dialog-core.js';
+import { contextPlan } from '../../shared/context-report.js';
 import { HEALTH_LEVELS } from './backend-health.js';
 import { escapeHtml } from '../../shared/html-escape.js';
 
@@ -33,6 +35,7 @@ export const DIAGNOSTICS_ROOT_ID = 'vectfox_diagnostics';
 export const DIAGNOSTICS_PAGES = Object.freeze([
     { name: 'checks', icon: 'fa-stethoscope', title: 'Checks', subtitle: 'Checks every part of the setup and lists what passes, warns or fails.' },
     { name: 'health', icon: 'fa-heart-pulse', title: 'Backend health', subtitle: 'Vector backend health and model usage in this session.' },
+    { name: 'context', icon: 'fa-chart-pie', title: 'Context', subtitle: 'Last reply in this chat and a simulator for your next context window.' },
     { name: 'query', icon: 'fa-magnifying-glass', title: 'Query Tester', subtitle: 'What EventBase would inject for a message. Nothing is sent.' },
 ]);
 
@@ -273,6 +276,67 @@ export function diagnosticsMarkup(pageName) {
     const items = DIAGNOSTICS_PAGES.map(page => navItem({ id: diagnosticsTabId(page.name), icon: page.icon, title: page.title, isActive: page.name === pageName }));
     return `<div id="${DIAGNOSTICS_ROOT_ID}" class="vfx-ui vfx-shell is-topbar">`
         + `<nav class="vfx-nav"><div class="vfx-nav-inner">${navBrand('Diagnostics')}${items.join('')}</div></nav>`
-        + `<main class="vfx-main">${checksPage()}${healthPage()}${queryPage()}</main>`
+        + `<main class="vfx-main">${checksPage()}${healthPage()}${contextPage()}${queryPage()}</main>`
         + '</div>';
+}
+
+function contextPage() {
+    const profile = 'vectfox_context_profile';
+    const reserve = 'vectfox_context_reserve';
+    const controls = card({
+        icon: 'fa-sliders', title: 'Context simulator',
+        description: 'Try a window size without changing your model or generation settings.',
+        body: grid([
+            field([fieldLabel({ text: 'Context window', forId: profile }), select({
+                id: profile, options: [selectOption({ value: 0, text: 'Auto (host input limit)' }),
+                    ...[8, 16, 32, 64, 128].map(k => selectOption({ value: k * 1024, name: `${k}k · ${k * 1024}` }))],
+            })]),
+            field([fieldLabel({ text: 'Reserve for reply (tokens)', forId: reserve }),
+                input({ id: reserve, type: 'number', min: 0, step: 1, value: 4096, isDisabled: true })]),
+        ], { isPair: true }),
+    });
+    return diagnosticsPage('context', controls + `<div ${part('context-report')}></div>`);
+}
+
+export function contextMarkup(report, profile, reserve) {
+    const plan = contextPlan(report, profile, reserve);
+    const number = n => n == null ? '—' : n.toLocaleString('en-US');
+    const line = (text, n, approx = false, share = false) => {
+        const percent = share && plan.limit && n != null ? ` · ${(100 * n / plan.limit).toFixed(1)}%` : '';
+        return { text, name: (approx && n != null ? '≈ ' : '') + number(n) + percent };
+    };
+    const block = (text, n) => line(text, n, true, true);
+    const panel = (title, lines) => field([resultList({ heading: { text: title }, lines })]);
+    const used = report?.total;
+    const percent = plan.limit && used ? Math.round(100 * used / plan.limit) : null;
+    const summary = card({
+        icon: 'fa-chart-pie', title: 'Input capacity',
+        description: 'Tokens. Auto uses the input allowance directly. A dash means unavailable.',
+        actions: percent == null ? '' : statusPill({ name: `${percent}% used`, status: plan.remaining < 0 ? 'danger' : 'neutral' }),
+        body: (percent == null ? '' : `<progress aria-label="Input capacity used" max="${plan.limit}" value="${Math.min(used, plan.limit)}"></progress>`) + grid([
+            panel('Last prompt against this limit', [
+                line('Input limit', plan.limit), line('Prompt', used, report?.estimated),
+                line(plan.remaining < 0 ? 'Over limit' : 'Remaining', plan.remaining == null ? null : Math.abs(plan.remaining), report?.estimated),
+            ]),
+            panel('Optional targets', [line('Shared memory · 15%', plan.shared), line('Adaptive search · 8%, max 3,500', plan.adaptive)]),
+        ], { isPair: true }),
+    });
+    if (!report) return summary + emptyState({ icon: 'fa-comment', text: 'Generate a reply in this chat to see its breakdown.' });
+    const b = report.blocks;
+    return summary + card({
+        icon: 'fa-layer-group', title: 'Last reply',
+        description: 'Sections can overlap. Do not add these figures to the prompt total.',
+        body: grid([
+            panel('Host breakdown', [
+                line('Main prompt', report.main), line('Conversation', report.history), line('Examples', report.examples),
+                line('Character description', report.character, true), line('Persona', report.persona, true),
+                line('World Info', report.world, true),
+            ]),
+            panel('VectTauri before World Info scan', [
+                block('EventBase / StoryArc', b.eventBase), block('Recent memory', b.recap),
+                block('Core Facts', b.pins), block('Story State', b.state), block('LoreBase picks', b.lore),
+                block(plan.partial ? 'Known subtotal' : 'Memory subtotal', plan.subtotal),
+            ]),
+        ], { isPair: true }) + notice({ text: '≈ uses three UTF-8 bytes per token. The host can trim or replace prepared blocks.' }),
+    });
 }

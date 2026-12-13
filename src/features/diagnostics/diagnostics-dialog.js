@@ -11,6 +11,7 @@
  * ============================================================================
  */
 
+import { contextReport } from '../../shared/context-report.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { openPanelPopup } from '../../sillytavern/popup.js';
 import { log } from '../../sillytavern/log.js';
@@ -30,6 +31,7 @@ import {
     healthMarkup,
     healthPillsMarkup,
     usageMarkup,
+    contextMarkup,
     queryResultsMarkup,
     versionPillsMarkup,
 } from './diagnostics-dialog-markup.js';
@@ -50,7 +52,7 @@ function setText(name, text) {
 /**
  * Open Diagnostics on a page; while it is open, show that page.
  *
- * @param {'checks'|'health'|'query'} [pageName]
+ * @param {'checks'|'health'|'context'|'query'} [pageName]
  * @returns {Promise<void>} Resolves when the dialog closes
  */
 export async function openDiagnostics(pageName = 'checks') {
@@ -86,12 +88,23 @@ function showPage(name) {
     }
     if (dialog.page !== name) scrollPageToTop(root.querySelector(`#${diagnosticsPageId(name)}`));
     dialog.page = name;
+    if (name === 'context') renderContext();
     // The probe runs only while its numbers show.
     if (name === 'health') startHealthRefresh();
     else stopHealthRefresh();
 }
 
+function renderContext() {
+    const profile = Number(dialog.root.querySelector('#vectfox_context_profile').value);
+    const reserve = dialog.root.querySelector('#vectfox_context_reserve');
+    reserve.disabled = !profile;
+    const value = Math.max(0, Math.min(profile, Math.floor(Number(reserve.value) || 0)));
+    partOf('context-report').innerHTML = contextMarkup(contextReport(), profile, value);
+}
+
 function bindDialog(root) {
+    root.querySelector('#vectfox_context_profile').addEventListener('change', renderContext);
+    root.querySelector('#vectfox_context_reserve').addEventListener('input', renderContext);
     for (const page of DIAGNOSTICS_PAGES) {
         root.querySelector(`#${diagnosticsTabId(page.name)}`).addEventListener('click', () => showPage(page.name));
     }

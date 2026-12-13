@@ -813,7 +813,7 @@ describe('the World Info scan that follows the reply (§5.7)', () => {
         content: `<VectLorebook>\n<Tidewardens>\n${TIDEWARDENS.content}\n</Tidewardens>\n</VectLorebook>`,
     }];
 
-    it('returns the prepared block size only for shared budgeting and holds the original picks', async () => {
+    it('returns the prepared block size for context reporting and holds the original picks', async () => {
         postChatCompletion.mockResolvedValueOnce(pickOf(2));
         const shared = { ...settings, eventbase_shared_budget: true };
         const bytes = await prepareLoreBesideRetrieval('normal', shared, noRetrieval);
@@ -834,7 +834,7 @@ describe('the World Info scan that follows the reply (§5.7)', () => {
 
     it('sends the pick whole, and keeps every selected entry from firing by its keys', async () => {
         postChatCompletion.mockResolvedValueOnce(pickOf(2));
-        expect(await prepareLoreBesideRetrieval('normal', settings, noRetrieval)).toBe(0);
+        expect(await prepareLoreBesideRetrieval('normal', settings, noRetrieval)).toBe(new TextEncoder().encode(tidewardensSent[0].content).length);
         const loaded = await scan();
 
         expect(loaded.globalLore.map(entry => entry.key)).toEqual([[], []]);

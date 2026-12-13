@@ -10,7 +10,11 @@
  */
 
 import { eventSource, event_types } from './sillytavern/events.js';
-import { extension_prompt_types } from './sillytavern/prompt-injection.js';
+import { itemizedPrompts } from './sillytavern/itemized-prompts.js';
+import { clearContextReport, finishContextReport, recordMemoryBlocks, startContextReport } from './shared/context-report.js';
+import { isQuietPrompt } from './shared/last-generation-core.js';
+import { lastGenerationPastCommands } from './shared/last-generation.js';
+import { extension_prompts, extension_prompt_types } from './sillytavern/prompt-injection.js';
 import { debounce, debounce_timeout } from './sillytavern/extension-runtime.js';
 import { extension_settings } from './sillytavern/settings.js';
 import { accountPersonaNames } from './sillytavern/user.js';
@@ -512,11 +516,14 @@ const onChatEvent = debounce(() => runAutoSync(settings, _lastChatTriggerEvent),
  * tester keeps.
  */
 async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
+    const ticket = isVectFoxEnabled(settings) && !isQuietPrompt(type, lastGenerationPastCommands())
+        ? startContextReport(itemizedPrompts) : null;
     let prepared;
     const loreBytes = await prepareLoreBesideRetrieval(type, settings, async () => {
         prepared = await runEventBaseReplyStep(chat, settings, type, contextSize);
     }, { chat, maxContext: contextSize });
     prepared?.finalize?.(prepared, loreBytes);
+    recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes);
 }
 
 // Export to window for ST to call
@@ -846,6 +853,8 @@ jQuery(async () => {
                 _lastChatTriggerEvent = name;
                 onChatEvent();
             };
+            eventSource.on(event_types.GENERATION_ENDED, length => finishContextReport(length, itemizedPrompts));
+            eventSource.on(event_types.CHAT_CHANGED, clearContextReport);
             eventSource.on(event_types.MESSAGE_DELETED, trigger('MESSAGE_DELETED'));
             // Before the debounce, so a new chat's first message is known however the run is named (eventbase-chat-sync.js).
             eventSource.on(event_types.MESSAGE_SENT, noteUserMessageSent);

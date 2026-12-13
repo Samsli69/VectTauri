@@ -388,6 +388,17 @@ Les deux rappels partagent une place et demandent au moins deux résultats. Ils 
 
 Dans **Action → Backend health → Model usage**, consulte les appels, les tokens et les coûts que le fournisseur a communiqués pendant la session. Une fraction comme `2/5` signifie que seuls deux appels sur cinq ont fourni le chiffre. Un coût absent reste inconnu.
 
+### Gestionnaire de contexte
+
+Après une réponse, ouvre **Action → Diagnostics → Context**. Le rapport reste en mémoire pour la conversation active. Il disparaît au changement de chat ou au rechargement. Aucun appel de modèle supplémentaire.
+
+- **Auto** utilise directement la limite d’entrée transmise par TauriTavern, sans retirer une deuxième fois la réserve de sortie.
+- **8k, 16k, 32k, 64k, 128k** simulent une fenêtre. À 64k, avec 4 096 tokens réservés à la réponse, il reste 61 440 tokens pour l’entrée. Pour un prompt de 50 000 tokens, la marge simulée est de 11 440 tokens. La simulation ne modifie ni le modèle ni ses réglages.
+- **Host breakdown** reprend les données disponibles pour la dernière génération. Un tiret indique une valeur indisponible. Les valeurs précédées de ≈ sont estimées à trois octets UTF-8 par token. Cette approximation dépend de la langue et du tokenizer.
+- **VectTauri before World Info scan** détaille les blocs préparés avant le traitement final par l’hôte. LoreBase peut déjà figurer dans World Info et les souvenirs dans l’historique. N’ajoute pas ces chiffres au total du prompt.
+
+Si le prompt dépasse la limite, compare d’abord le poids du lore et des souvenirs. Pour alléger le lore, ajuste **WorldInfo → Lore budget**. Pour réduire les souvenirs, ouvre **ChatHistory → Advanced** et essaie **Shared memory budget** ou **Adaptive memory budget**. Les cibles affichées restent indicatives, même lorsque ces options sont désactivées.
+
 ### EventBase re-rank weights
 
 Quatre poids, enregistrés pour totaliser 1 : **Cosine** (similarité, 0,55), **Importance** (0,20), **Persist** (bonus pour ce qui comptera plus tard, 0,15), **Recency** (fraîcheur, 0,10). **Reset to defaults** les rétablit.

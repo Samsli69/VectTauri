@@ -289,3 +289,24 @@ describe('the report and the results', () => {
         expect(report).not.toContain('CONFIGURATION');
     });
 });
+
+it('simulates context windows without changing the generation settings', async () => {
+    const { startContextReport, recordMemoryBlocks, finishContextReport, clearContextReport } = await import('../src/shared/context-report.js');
+    const before = JSON.stringify(host.root);
+    recordMemoryBlocks(startContextReport([]), {}, 60000, 3000);
+    finishContextReport(2, [{ mesId: 1, oaiTotalTokens: 50000 }]);
+    void openDiagnostics('context');
+    expect(shownPage()).toEqual(['context']);
+    const profile = document.getElementById('vectfox_context_profile');
+    const reserve = document.getElementById('vectfox_context_reserve');
+    expect(reserve.disabled).toBe(true);
+    expect(part('context-report').textContent).toContain('10,000');
+    profile.value = '65536';
+    profile.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(part('context-report').textContent).toContain('11,440');
+    reserve.value = '20000';
+    reserve.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(part('context-report').textContent).toContain('Over limit');
+    expect(JSON.stringify(host.root)).toBe(before);
+    clearContextReport();
+});

@@ -1,0 +1,63 @@
+import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from './constants.js';
+
+const encoder = new TextEncoder();
+const size = value => typeof value === 'string' ? encoder.encode(value).length : null;
+const valid = n => Number.isSafeInteger(n) && n >= 0;
+const tokens = bytes => valid(bytes) ? Math.ceil(bytes / 3) : null;
+let pending;
+let latest;
+
+export function clearContextReport() {
+    pending = latest = null;
+}
+
+export function startContextReport(prompts) {
+    // A swipe can reuse a message number. Only accept a fresh itemization.
+    pending = { previous: new WeakSet((prompts ?? []).filter(p => p && typeof p === 'object')) };
+    return pending;
+}
+
+export function recordMemoryBlocks(ticket, slots, context, loreBytes) {
+    if (!ticket || ticket !== pending) return;
+    const slot = tag => tokens(size(slots?.[tag]?.value ?? ''));
+    ticket.context = valid(context) && context > 0 ? context : null;
+    ticket.blocks = {
+        eventBase: slot(EVENTBASE_PROMPT_TAG), recap: slot(SUMMARIZER_PROMPT_TAG),
+        pins: slot(CORE_FACTS_PROMPT_TAG), state: slot(STORY_STATE_PROMPT_TAG), lore: tokens(loreBytes),
+    };
+}
+
+export function finishContextReport(chatLength, prompts) {
+    const ticket = pending;
+    pending = null;
+    if (!ticket?.blocks) return;
+    const index = Number(chatLength) - 1;
+    const prompt = prompts?.find(p => p?.mesId === index && !ticket.previous.has(p));
+    const host = key => valid(prompt?.[key]) ? prompt[key] : null;
+    const estimate = key => tokens(size(prompt?.[key]));
+    const text = typeof prompt?.rawPrompt === 'string' ? prompt.rawPrompt : prompt?.finalPrompt;
+    latest = {
+        context: ticket.context, blocks: ticket.blocks, index: prompt ? index : null,
+        total: host('oaiTotalTokens') || tokens(size(text)) || null,
+        estimated: !host('oaiTotalTokens'),
+        history: host('oaiConversationTokens'), main: host('oaiMainTokens'),
+        character: estimate('charDescription'), persona: estimate('userPersona'),
+        world: estimate('worldInfoString'), examples: host('oaiExamplesTokens'),
+    };
+}
+
+export function contextReport() {
+    return latest;
+}
+
+// The interceptor receives an input allowance. A simulated model window
+// includes the output reserve, which must be subtracted only in manual mode.
+export function contextPlan(report, profile, reserve) {
+    const limit = profile ? Math.max(0, profile - reserve) : report?.context ?? null;
+    const remaining = limit === null || report?.total == null ? null : limit - report.total;
+    const blocks = Object.values(report?.blocks ?? {});
+    const subtotal = blocks.reduce((sum, n) => sum + (n ?? 0), 0);
+    return { limit, remaining, subtotal, partial: blocks.some(n => n === null),
+        shared: limit === null ? null : Math.floor(limit * 0.15),
+        adaptive: limit === null ? null : Math.min(3500, Math.floor(limit * 0.08)) };
+}
