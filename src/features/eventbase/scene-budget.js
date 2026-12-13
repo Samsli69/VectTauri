@@ -88,7 +88,7 @@ export function readSceneSignals({ messages, collectionId, personaNames, merges 
     const recallOf = recalled(story, collectionId, current);
     const cast = knownCast(collectionId, personaNames, merges);
     const { returning, away } = returningNames(story, cast);
-    return { recall: recallOf !== null, recallOf, returning, away, newPlace: newPlace(story, collectionId, current), pair: onePair(story, cast, merges) };
+    return { recall: recallOf !== null, recallOf, returning, away, newPlace: newPlace(story, collectionId, current), pair: onePair(story, cast, { merges, personaNames }) };
 }
 
 /**
@@ -114,15 +114,26 @@ function knownCast(collectionId, personaNames, merges) {
     return { characters: [...spellings].filter(([kept]) => !personas.has(kept.toLowerCase())), keptOf };
 }
 
+/** A one-word name with a capital: Will, Hope, Mark, which the text also writes as common words. */
+const CAPITALIZED_WORD = /^\p{Lu}[\p{L}\p{M}'’-]*$/u;
+/** Words that start in lower case, blanked out. */
+const LOWER_CASE_WORD = /(?<![\p{L}\p{M}\p{N}])\p{Ll}[\p{L}\p{M}\p{N}'’-]*/gu;
+
+/** Whether a text names a character: a one-word name with a capital only where the text writes it with one. */
+function names(text, name) {
+    return CAPITALIZED_WORD.test(name.trim()) ? holdsName(text.replace(LOWER_CASE_WORD, ' '), name) : holdsName(text, name);
+}
+
 /** Whether a message comes from, or names, a character by any of their spellings. */
 const seen = (message, spelled) => [...spelled].some(name =>
-    String(message.name ?? '').trim().toLowerCase() === name.toLowerCase() || holdsName(String(message.mes ?? ''), name));
+    String(message.name ?? '').trim().toLowerCase() === name.toLowerCase() || names(String(message.mes ?? ''), name));
 
 /**
- * A one-on-one: in the last messages, the player speaks and one known character, no other, speaks or is named.
+ * A one-on-one: in the last messages, the player speaks and one known character, no other, speaks or is named. The
+ * player goes by every persona of the account too, as events recorded before a switch name the persona of that time.
  * @returns {import('../../shared/scene-budget-core.js').ScenePair|null}
  */
-function onePair(story, { characters, keptOf }, merges) {
+function onePair(story, { characters, keptOf }, { merges, personaNames }) {
     const scene = story.slice(-DIALOGUE_MESSAGES);
     const player = String(scene.findLast(message => message.is_user)?.name ?? '').trim();
     if (!player) return null;
@@ -131,7 +142,7 @@ function onePair(story, { characters, keptOf }, merges) {
     if (present.length !== 1) return null;
     const [[other, otherSpellings]] = present;
     const playerKept = keptOf.get(player.toLowerCase()) ?? player;
-    const playerSpellings = new Set([playerKept, ...(merges?.[playerKept] ?? []).map(String), player]);
+    const playerSpellings = new Set([playerKept, ...(merges?.[playerKept] ?? []).map(String), player, ...(personaNames ?? []).map(String)]);
     return { names: [playerKept, other], spellings: [[...playerSpellings], [...otherSpellings]] };
 }
 

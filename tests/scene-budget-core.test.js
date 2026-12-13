@@ -59,6 +59,7 @@ describe('scene budget core', () => {
         expect(capLoreTokens(6000, null)).toBe(6000);
         expect(capLoreTokens(6000, { caps: null })).toBe(6000);
     });
+});
 
 describe('the one-on-one profile', () => {
     const pair = { names: ['Ray', 'Mira'], spellings: [['Ray'], ['Mira', 'Mira Vell']] };
@@ -84,5 +85,4 @@ describe('the one-on-one profile', () => {
         expect(pairBoost({ characters: ['Ray', 'Mira'], event_type: 'betrayal' }, null)).toBe(0);
         expect(pairBoost({ event_type: 'betrayal' }, pair)).toBe(0);
     });
-});
 });

@@ -129,6 +129,30 @@ describe('one-on-one scene', () => {
         expect(read(noted).pair?.names).toEqual(['Ray', 'Mira']);
     });
 
+    it('reads a one-word name only where it is written with its capital, not as a common word', () => {
+        const messages = [...chat(4), say('Narrator', 'Mira smiles: “I will stay, with hope.”'), say('Ray', 'Then I will too.', true)];
+        known(messages, ['Mira', 'Will', 'Hope']);
+        expect(read(messages).pair?.names).toEqual(['Ray', 'Mira']);
+        messages[4] = say('Narrator', 'Will waves from the door, and Mira smiles.');
+        expect(read(messages).pair).toBeNull();
+    });
+
+    it('sees a one-on-one when only the player writes, naming a single known character', () => {
+        const messages = [...chat(4), say('Ray', 'Mira, wait for me!', true), say('Ray', 'I run after her.', true)];
+        known(messages, ['Mira', 'Bo']);
+        expect(read(messages).pair?.names).toEqual(['Ray', 'Mira']);
+        messages[4] = say('Ray', 'Nobody answers.', true);
+        expect(read(messages).pair).toBeNull();
+    });
+
+    it('knows the player by every persona of the account, so events under an earlier one still count', () => {
+        const messages = [...chat(4), say('Narrator', 'Mira pours the tea.'), say('Ray', 'Thank you.', true)];
+        known(messages, ['Mira']);
+        const { pair } = read(messages, { personaNames: ['Ray', 'Raymond'] });
+        expect(pair.names).toEqual(['Ray', 'Mira']);
+        expect(pair.spellings[0]).toEqual(expect.arrayContaining(['Ray', 'Raymond']));
+    });
+
     it('knows a merged character by any of their names', () => {
         const messages = [...chat(4), say('Narrator', 'Mira Vell pours the tea.'), say('Ray', 'Thank you.', true)];
         known(messages, ['Mira Vell']);

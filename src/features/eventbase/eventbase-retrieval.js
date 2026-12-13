@@ -159,6 +159,9 @@ function _resolveAnchorBoostAmount(settings) {
  * inline check at the bottom of `retrieveEvents`. Kept in a helper so the
  * compare-mode JS pipeline can use it without duplicating the substring logic.
  */
+/** A one-on-one's pair bonus among a trace's score parts, where it added any. */
+const pairPart = event => (event._pairBoost > 0 ? { pair: event._pairBoost } : {});
+
 function _anchorBoostFor(meta, anchorText, anchorAmount) {
     if (!(anchorAmount > 0) || !anchorText) return 0;
     return (meta.keywords || []).some(k => k.length >= 2 && anchorText.includes(k.toLowerCase()))
@@ -1047,6 +1050,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
                 ? {
                     formula: event._formulaScore ?? event.score ?? null,
                     anchor: event._anchorBoost ?? null,
+                    ...pairPart(event),
                 }
                 : {
                     cosine: event.vectorScore ?? event.score ?? null,
@@ -1054,6 +1058,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
                     persist: event.should_persist === true ? 1 : 0,
                     recency: event._recency ?? null,
                     anchor: event._anchorBoost ?? null,
+                    ...pairPart(event),
                 }])),
         }));
     }

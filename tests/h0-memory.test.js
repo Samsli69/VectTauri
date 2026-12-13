@@ -304,6 +304,26 @@ describe('P0-1: Last Retrieval key alignment, HTML escape & score components', (
             expect(state.popupEl.innerHTML).toContain('summary_e1');
         }
     });
+
+    it('shows a one-on-one\'s pair bonus among the score\'s parts, on both paths', async () => {
+        state.chatUUID = '';
+        state.chatId = 'pair-chat';
+        state.queryCollection.mockResolvedValue({ hashes: [1], metadata: [ev('e1', { score: 0.85, characters: ['Ray', 'Nora'] })] });
+        await retrieveEvents({
+            searchText: 'by the fire', keywordQuery: '', chatLength: 100,
+            settings: { vector_backend: 'standard', eventbase_retrieval_top_k: 4, _sceneBudget: { pair: { names: ['Ray', 'Nora'], spellings: [['Ray'], ['Nora']] } } },
+            liveCollectionIds: ['standard:vf_eventbase_c1'],
+            additionalCandidates: [ev('e2', { _rerankApplied: true, score: 0.72, characters: ['Ray', 'Nora'], event_type: 'betrayal' }), ev('e3', { _rerankApplied: true, score: 0.5 })],
+            skipLiveQuery: false,
+        });
+        const byKey = Object.fromEntries(getLastRetrievalTrace('pair-chat').candidates.map(c => [c.key, c]));
+        expect(byKey.e1.components.pair).toBe(0.1);
+        expect(byKey.e2.components).toEqual({ formula: 0.72, anchor: 0, pair: 0.2 });
+        expect(byKey.e3.components).toEqual({ formula: 0.5, anchor: 0 });
+        const rowsHtml = renderTraceRows(getLastRetrievalTrace('pair-chat'));
+        expect(rowsHtml).toContain('formula 0.720 + pair 0.200');
+        expect(rowsHtml).toContain('pair 0.100');
+    });
 });
 
 describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin & dedup', () => {

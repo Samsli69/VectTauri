@@ -24,12 +24,13 @@ const fmt = (value, digits = 3) => (typeof value === 'number' ? value.toFixed(di
 
 function componentsText(components) {
     if (!components) return '—';
+    const pair = components.pair ? ` + pair ${fmt(components.pair)}` : '';
     if (components.formula != null) {
-        return `formula ${fmt(components.formula)}${components.anchor ? ` + anchor ${fmt(components.anchor)}` : ''}`;
+        return `formula ${fmt(components.formula)}${components.anchor ? ` + anchor ${fmt(components.anchor)}` : ''}${pair}`;
     }
     return [['cos', components.cosine], ['imp', components.importance], ['pst', components.persist], ['rec', components.recency], ['anc', components.anchor]]
         .map(([key, value]) => `${key} ${fmt(value)}`)
-        .join(' · ');
+        .join(' · ') + pair;
 }
 
 /** @returns {string} table rows for the candidates that pass the filter */
