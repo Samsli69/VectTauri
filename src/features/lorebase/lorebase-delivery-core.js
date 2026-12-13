@@ -8,6 +8,7 @@
  * chat through LoreBase a scan still lacks, with their entries as SillyTavern's chat lore holds them (L1 of
  * InternalProject/Vectfox/plans/entity-lore.md). Pure: no SillyTavern, no network.
  */
+import { utf8ByteLength } from '../../shared/byte-size.js';
 import { withoutDecoratorLines } from './lorebase-decorators-core.js';
 import { isDecidedEntry } from './lorebase-reply-core.js';
 
@@ -168,4 +169,34 @@ export function armScan(loaded, { takingPartUidsOf, deliveries }) {
         })),
     }));
     return { forced, sentCount: sent.size, blocks: carried };
+}
+
+/**
+ * Estimate just the blocks LoreBase prepares for World Info. Use the same scan rules on private copies
+ * of the budgeted entries, so duplicate keys, placement and framing match delivery without mutating books.
+ * The host may still drop or transform entries during its later scan.
+ * @param {Array<{bookName: string, entries: object[]}>} books - This turn's ready entries
+ * @param {object[]} sentPicks - The picks that fit LoreBase's own budget
+ * @returns {number} UTF-8 bytes
+ */
+export function preparedLoreBytes(books, sentPicks) {
+    if (!sentPicks.length) return 0;
+    const selected = new Map();
+    for (const { bookName, uid } of sentPicks) {
+        if (!selected.has(bookName)) selected.set(bookName, new Set());
+        selected.get(bookName).add(String(uid));
+    }
+    const chatLore = [];
+    for (const { bookName, entries } of books) {
+        const uids = selected.get(bookName);
+        if (!uids) continue;
+        for (const entry of entries) {
+            if (uids.has(String(entry.uid))) chatLore.push({ ...entry, world: bookName });
+        }
+    }
+    const { forced } = armScan({ chatLore }, {
+        takingPartUidsOf: bookName => selected.get(bookName),
+        deliveries: scanDeliveries(sentPicks),
+    });
+    return forced.reduce((bytes, entry) => bytes + utf8ByteLength(entry.content), 0);
 }

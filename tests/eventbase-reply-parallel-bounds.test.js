@@ -194,3 +194,42 @@ describe("the reply step's independent reads", () => {
         expect(mocks.applyGhosting).toHaveBeenCalledWith(CHAT, settings, IN_USE, mocks.isMessageRead);
     });
 });
+
+describe('identity handoff after the independent reads', () => {
+    const active = { ...COLLECTION, collectionId: 'vf_eventbase_c1' };
+    const settings = { ...CORE_FACTS, eventbase_shared_budget: true, summarizer_injection_enabled: true, eventbase_ghost_enabled: true };
+    const pin = (event_id, _sortFrame) => ({ event_id, _sortFrame, summary: 'A pinned fact', source_window_end: 6 });
+
+    it('passes the finalizer and only actually injected active-chat IDs after ghosting', async () => {
+        mocks.collectionInUse.mockReturnValue({ ...IN_USE, collection: active, collections: [active] });
+        const finalize = vi.fn();
+        mocks.runEventBaseRetrieval.mockResolvedValueOnce({ finalize });
+        mocks.runSummarizerInjection.mockResolvedValueOnce({ injected: 2, eventIds: ['recent'] });
+        mocks.fetchCoreFacts.mockResolvedValueOnce({
+            events: [pin('own', active.collectionId), pin('foreign', 'other'), pin('unknown'), pin('', active.registryKey)],
+            skipped: [pin('capped', active.collectionId)],
+        });
+        expect(await runEventBaseReplyStep(CHAT, settings, 'normal')).toEqual({
+            collectionId: active.collectionId, registryKey: active.registryKey, finalize, recapIds: ['recent'], pinnedIds: ['own'],
+        });
+        expect(mocks.applyGhosting).toHaveBeenCalledOnce();
+        expect(finalize).not.toHaveBeenCalled();
+    });
+
+    it('rejects ambiguous bare frames shared by two backends', async () => {
+        const other = { ...active, registryKey: 'standard:vf_eventbase_c1' };
+        mocks.collectionInUse.mockReturnValue({ ...IN_USE, collection: active, collections: [active, other] });
+        mocks.fetchCoreFacts.mockResolvedValueOnce({ events: [pin('ambiguous', active.collectionId), pin('own', active.registryKey)] });
+        const result = await runEventBaseReplyStep(CHAT, settings, 'normal');
+        expect(result.pinnedIds).toEqual(['own']);
+    });
+
+    it('keeps retrieval eligible when recap and pin reads fail', async () => {
+        mocks.runSummarizerInjection.mockRejectedValueOnce(new Error('recap'));
+        mocks.fetchCoreFacts.mockRejectedValueOnce(new Error('pins'));
+        const finalize = vi.fn();
+        mocks.runEventBaseRetrieval.mockResolvedValueOnce({ finalize });
+        expect(await runEventBaseReplyStep(CHAT, settings, 'normal')).toMatchObject({ finalize, recapIds: [], pinnedIds: [] });
+        expect(mocks.applyGhosting).toHaveBeenCalledOnce();
+    });
+});

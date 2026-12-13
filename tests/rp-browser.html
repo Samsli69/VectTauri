@@ -11,7 +11,7 @@ try {
     const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
     document.querySelector('main').innerHTML = chatHistoryPageMarkup();
     const settings = { eventbase_injection_format: 'compactjson' };
-    for (const option of ['adaptive_budget', 'date_recall', 'thread_recall', 'state_hints']) {
+    for (const option of ['shared_budget', 'adaptive_budget', 'date_recall', 'thread_recall', 'state_hints']) {
         const key = 'eventbase_' + option;
         const input = document.getElementById('VectFox_' + key);
         input.click();
@@ -38,10 +38,10 @@ try {
         if (hit?.reason !== reason) throw new Error(reason);
     }
     events.push({ ...debt, _recallReason: 'thread' });
-    const block = formatRetrievedMemories({ events, contextSize: 8192, settings, ownCollection, sourceChat });
+    const block = formatRetrievedMemories({ events, contextSize: 8192, settings, ownCollection, sourceChat, shared: { ...ownCollection, usedBytes: 1950, recapIds: [], pinnedIds: [] } });
     const rows = JSON.parse(block.text.slice(block.text.indexOf('\n') + 1));
     const bytes = new TextEncoder().encode(block.text).length;
-    if (rows.length >= events.length || bytes > 1965 || !block.text.includes('Plâtre') || !block.text.includes('Rendre la clé')) {
+    if (rows.length >= events.length || bytes > 1734 || !block.text.includes('Plâtre') || !block.text.includes('Rendre la clé')) {
         throw new Error('Memory selection or budget mismatch');
     }
     document.title = 'PASS ' + rows.length + ' records, ' + bytes + ' bytes';

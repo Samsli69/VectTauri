@@ -47,21 +47,21 @@ import { log } from '../../sillytavern/log.js';
  * @param {import('../../shared/timed-run.js').TimedRun} run - The reply step's run for the read (runWithinTimeLimit):
  *   its listing is a step of it, and a build that settles once the run has ended leaves the slot as the reply step
  *   emptied it, as the reply went without it
- * @returns {Promise<{ injected: number, error?: string }>}
+ * @returns {Promise<{ injected: number, eventIds?: string[], error?: string }>}
  */
 export async function runSummarizerInjection(settings, inUse, run) {
     const clear = () => setExtensionPrompt(SUMMARIZER_PROMPT_TAG, '', settings.position, settings.depth, false);
 
     if (!settings?.summarizer_injection_enabled) { clear(); return { injected: 0 }; }
 
-    const { text, count } = await buildSummarizerInjection(settings, inUse, run);
+    const { text, count, eventIds } = await buildSummarizerInjection(settings, inUse, run);
     if (!run.isCurrent()) {
         log.lifecycle(`[Summarizer] The read's run ended (${run.endReason().kind}) with ${count} event(s) built: the reply went without them, so nothing is injected`);
         return { injected: 0 };
     }
     setExtensionPrompt(SUMMARIZER_PROMPT_TAG, text, settings.position, settings.depth, false);
     if (count > 0) log.domain('injection', 'trace', `[Summarizer] Injected ${count} event(s) under ${SUMMARIZER_PROMPT_TAG}`);
-    return { injected: count };
+    return { injected: count, ...(eventIds ? { eventIds } : {}) };
 }
 
 // Deepest per-entry WI `scanDepth` across the active world books. Entries can override the
@@ -503,7 +503,7 @@ async function fetchSummarizerItems(active, settings, count, backendInstance, si
  * @param {object|null} [inUse] - The chat's collection in use (collectionInUse), as the reply step resolved it
  * @param {import('../../shared/timed-run.js').TimedRun|null} [run] - A reply's run for the read: its listing is a step
  *   of it, whose failure ends the run, which then says why. The Action page's preview has none
- * @returns {Promise<{ text: string, count: number, reason?: string, problem?: string, collectionId?: string, requested?: number, error?: string }>}
+ * @returns {Promise<{ text: string, count: number, eventIds?: string[], reason?: string, problem?: string, collectionId?: string, requested?: number, error?: string }>}
  *   `reason` is set on a 0-count outcome (disabled handled by the caller): `no-chat`, a reason collectionInUse gives
  *   (`no-collection`, `none-in-use`, `several-in-use`, `other-backend`, the last three with `problem` saying why),
  *   `paused`, or a read that failed.
@@ -566,7 +566,14 @@ export async function buildSummarizerInjection(settings, inUse = null, run = nul
     if (count < events.length) {
         log.domain('injection', 'trace', `[Summarizer] Char budget (${maxChars}) trimmed ${events.length - count} oldest of ${events.length} events`);
     }
-    return { text, count, collectionId: active.collectionId, requested: n };
+    // Formatting consumes a newest-first prefix. Only its rendered rows count
+    // towards the shared budget, never the older rows cut by the character cap.
+    const result = { text, count, collectionId: active.collectionId, requested: n };
+    if (settings.eventbase_shared_budget === true) {
+        result.eventIds = [...new Set(events.slice(0, count).map(event => event.metadata.event_id)
+            .filter(id => typeof id === 'string' && id.trim()))];
+    }
+    return result;
 }
 
 /**

@@ -19,7 +19,7 @@ import { collectionNameOf, isCollectionEnabled } from '../collections/index.js';
 import { getSavedHashes } from '../vector-backend/index.js';
 import { cleanText } from '../text-cleaning/index.js';
 import { searchArchiveEvents } from './eventbase-retrieval.js';
-import { EVENTBASE_PROMPT_TAG } from '../../shared/constants.js';
+import { EVENTBASE_PROMPT_TAG, CORE_FACTS_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { EventBaseFatalError, EventBaseExtractionError } from './eventbase-schema.js';
 import { extractEvents, extractionCallQueue, extractionConnectionLabel } from './eventbase-extractor.js';
 import { vectorDatabaseOf } from './eventbase-search.js';
@@ -1489,10 +1489,11 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             merges: readEntityMerges([ownCollection.registryKey]),
         };
     }
-    const injectionResult = formatRetrievedMemories({
+    const memoryInput = {
         events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, sourceChat,
-        contextSize: settings.eventbase_adaptive_budget === true ? contextSize ?? getContext()?.maxContext : undefined,
-    });
+        contextSize: contextSize ?? (settings.eventbase_adaptive_budget === true ? getContext()?.maxContext : undefined),
+    };
+    const injectionResult = formatRetrievedMemories(memoryInput);
     let injectionText = injectionResult.text;
     const injectedCount = injectionResult.includedCount;
     if (!injectionText) {
@@ -1505,20 +1506,17 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     // A preview injects nothing, and its tester shows what it found.
     const isInjectedToastShown = Boolean(settings.retrieval_popup_on_result) && !dryRun;
     log.verbose(`[EventBase Popup] success gate: retrieval_popup_on_result=${settings.retrieval_popup_on_result}, dryRun=${dryRun}, injectedCount=${injectedCount} → fire=${isInjectedToastShown}`);
-    if (isInjectedToastShown) {
+    const finalizeBudget = settings.eventbase_shared_budget === true && !storyArcShape && !dryRun;
+    if (isInjectedToastShown && !finalizeBudget) {
         toastr.success(`EventBase: ${injectedCount} event(s) injected`, 'VectFox Retrieval');
     }
 
     // The RAG page's context prompt goes before the events, and its XML tag wraps them.
     const globalContext = settings.rag_context ? substituteParams(settings.rag_context) : '';
-    if (globalContext) {
-        injectionText = `${globalContext}\n\n${injectionText}`;
-    }
-
     const xmlTag = settings.rag_xml_tag || '';
-    if (xmlTag) {
-        injectionText = `<${xmlTag}>\n${injectionText}\n</${xmlTag}>`;
-    }
+    const prefix = (xmlTag ? `<${xmlTag}>\n` : '') + (globalContext ? globalContext + '\n\n' : '');
+    const suffix = xmlTag ? `\n</${xmlTag}>` : '';
+    injectionText = prefix + injectionText + suffix;
 
     // Dry-run: return text without touching the extension prompt slot
     if (dryRun) {
@@ -1530,6 +1528,23 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
 
     // Inject using the same slot mechanism as legacy chunks
     setExtensionPrompt(EVENTBASE_PROMPT_TAG, injectionText, settings.position, settings.depth, false);
+
+    if (finalizeBudget) {
+        const slot = extension_prompts[EVENTBASE_PROMPT_TAG];
+        return { finalize(prepared, loreBytes = 0) {
+            // A newer reply or a chat switch may have taken over while lore was being prepared.
+            if (!slot || extension_prompts[EVENTBASE_PROMPT_TAG] !== slot || slot.value !== injectionText || getChatUUID() !== uuid) return;
+            const encoder = new TextEncoder();
+            const other = [CORE_FACTS_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG];
+            const usedBytes = loreBytes + encoder.encode(prefix + suffix).length +
+                other.reduce((sum, tag) => sum + encoder.encode(extension_prompts[tag]?.value || '').length, 0);
+            const result = formatRetrievedMemories({ ...memoryInput, shared: { ...prepared, usedBytes } });
+            const finalText = result.text ? prefix + result.text + suffix : '';
+            if (finalText !== injectionText) setExtensionPrompt(EVENTBASE_PROMPT_TAG, finalText, settings.position, settings.depth, false);
+            if (isInjectedToastShown) toastr.success(`EventBase: ${result.includedCount} event(s) injected`, 'VectFox Retrieval');
+            log.domain('injection', 'trace', `[EventBase] Shared budget: ${usedBytes} bytes reserved, ${result.includedCount}/${events.length} retrieved events included`);
+        } };
+    }
 
     if (log.domainEnabled('injection')) {
         log.domain('injection', 'trace', `[EventBase] Injected ${injectedCount} event(s) (requested ${events.length}), text length: ${injectionText.length}`);

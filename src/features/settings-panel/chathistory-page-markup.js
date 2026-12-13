@@ -85,6 +85,7 @@ function retrievalCard() {
                 select({ id: 'VectFox_eventbase_injection_format', options: formats }),
                 hint({ text: 'Compact JSON skips empty fields. Summary only keeps the least detail.' }),
             ])}
+            ${switchRow({ id: 'VectFox_eventbase_shared_budget', title: 'Shared memory budget', description: 'Aim for 15% across memory blocks. Trim search results and skip repeated events.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_adaptive_budget', title: 'Adaptive memory budget', description: 'Aim for 8% of context for retrieved events. Always keep the top match.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_thread_recall', title: 'Recall open threads', description: 'Give a relevant pending thread a place in regular search results.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_date_recall', title: 'Recall by date', description: 'Favor an event from the exact story date you type (YYYY-MM-DD).', isSpan: true, isAdvanced: true })}

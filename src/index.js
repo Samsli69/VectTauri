@@ -348,6 +348,7 @@ const defaultSettings = {
     eventbase_max_search_pieces: 4,               // Most pieces one search text is cut into; over it the first and last pieces keep, the middle drop. Whole number, at least 1
     eventbase_score_threshold: 0,                 // Similarity floor for every event search (ChatHistory page → EventBase retrieval); 0 keeps every match
     eventbase_injection_format: 'densetext',      // Injection format: densetext, jsonarray, compactjson or summaryonly
+    eventbase_shared_budget: false,
     eventbase_adaptive_budget: false,
     eventbase_thread_recall: false,
     eventbase_date_recall: false,
@@ -511,7 +512,11 @@ const onChatEvent = debounce(() => runAutoSync(settings, _lastChatTriggerEvent),
  * tester keeps.
  */
 async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
-    await prepareLoreBesideRetrieval(type, settings, () => runEventBaseReplyStep(chat, settings, type, contextSize), { chat, maxContext: contextSize });
+    let prepared;
+    const loreBytes = await prepareLoreBesideRetrieval(type, settings, async () => {
+        prepared = await runEventBaseReplyStep(chat, settings, type, contextSize);
+    }, { chat, maxContext: contextSize });
+    prepared?.finalize?.(prepared, loreBytes);
 }
 
 // Export to window for ST to call

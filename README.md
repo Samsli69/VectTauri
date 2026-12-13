@@ -374,10 +374,11 @@ Le prompt intégré demande ces informations pendant l’extraction habituelle. 
 
 ### Options de continuité dans TauriTavern
 
-Dans **ChatHistory → Advanced**, quatre options sont désactivées par défaut. Elles utilisent les résultats de la recherche et les événements de la conversation active sans ajouter d’appel au modèle.
+Dans **ChatHistory → Advanced**, cinq options sont désactivées par défaut. Elles utilisent les résultats de la recherche et les événements de la conversation active sans ajouter d’appel au modèle.
 
 | Option | Effet |
 |---|---|
+| **Shared memory budget** | Vise 15 % du contexte pour la mémoire. Réserve la place du lore préparé, du récapitulatif, des faits épinglés et de Story State avant d’ajuster les résultats EventBase. [Mesures et limites](docs/benchmark-rp-phase3.md). |
 | **Adaptive memory budget** | Vise 8 % du contexte pour le bloc de souvenirs retrouvés, avec une cible maximale de 3 500 tokens estimés. Le premier souvenir reste entier même s’il dépasse la cible. Les faits épinglés, les récapitulatifs et les chaînes StoryArc restent séparés. |
 | **Recall open threads** | Une question sur une dette ou une promesse peut réserver une place à un fil encore ouvert parmi les souvenirs déjà retrouvés. |
 | **Recall by date** | Une date unique comme `1620-06-15` donne la priorité à un événement de cette date dans le récit. Elle passe avant un fil ouvert. |

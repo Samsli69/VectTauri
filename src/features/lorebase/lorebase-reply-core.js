@@ -238,6 +238,7 @@ const secondsSince = startedAt => (performance.now() - startedAt) / 1000;
 
 /**
  * @typedef {object} ReplyLore
+ * @property {number} [preparedBytes] - UTF-8 bytes of the prepared blocks when sharing the memory budget
  * @property {number} contentCount - Entries in the table of contents the pick read
  * @property {object[]} picks - Most needed first: on High Accuracy Luna's, from readPicks, those the lore budget left
  *   out among them; on Fast and Cheap [Jev] Jev's, from jevPicks, all within the budget

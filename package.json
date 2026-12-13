@@ -14,6 +14,7 @@
     "capture-endpoint": "node tools/capture-endpoint.mjs",
     "test:rp:webkit": "python3 tests/rp-webkit.py",
     "test:rp:chromium": "node tests/rp-browser.mjs",
+    "test:rp:long": "vitest run tests/rp-long.test.js",
     "test:rp": "vitest run tests/rp-replay.test.js tests/eventbase-state.test.js tests/eventbase-retrieval.test.js tests/diagnostics-dialog.test.js tests/llm-provider-call.test.js tests/summarizer-recent-window.test.js tests/eventbase-threads.test.js tests/summarizer-injection.test.js",
     "bench:bm25": "vitest bench --run tests/bm25.bench.js",
     "test:watch": "vitest",

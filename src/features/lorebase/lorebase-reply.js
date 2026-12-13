@@ -34,6 +34,7 @@ import { askOnLoreBase } from './lorebase-connection.js';
 import { askJev } from './lorebase-jev.js';
 import { INPUT_FILTER_REFUSAL, JEV_PICK_CUT, loreForReplyByJev } from './lorebase-jev-core.js';
 import { pickLimitOf, tableOfContents } from './lorebase-pick-core.js';
+import { preparedLoreBytes } from './lorebase-delivery-core.js';
 import { holdLoreForNextScan, initializeLoreBaseDelivery } from './lorebase-delivery.js';
 import { readBookKeys, storedDescriptionsOf } from './lorebase-keys.js';
 import {
@@ -340,6 +341,9 @@ async function pickForTurn(settings, turn, { type, isReply, run }) {
     const lore = await askForReplyLore(settings, turn, run);
     if (!lore || !run.isCurrent()) return null;
     tellTurnLore(settings, lore, turn, { type, isReply, seconds: (performance.now() - startedAt) / 1000 });
+    if (isReply && settings.eventbase_shared_budget === true) {
+        return { ...lore, preparedBytes: preparedLoreBytes(turn.books, lore.sentPicks) };
+    }
     return lore;
 }
 
@@ -457,16 +461,18 @@ export async function tryLoreBasePick(settings) {
  * @param {() => Promise<unknown>} retrieve - Starts the interceptor's retrieval
  * @param {{chat: Array<{name: string, mes: string}>, maxContext: number}} replyScan - The interceptor's chat and
  *   context size
- * @returns {Promise<void>}
+ * @returns {Promise<number>} UTF-8 bytes for the shared budget, zero if disabled or no picks
  */
 export async function prepareLoreBesideRetrieval(type, settings, retrieve, replyScan) {
     holdLoreForNextScan(null);
     const lore = prepareLoreForReply(type, settings);
+    let replyLore;
     try {
         await retrieve();
     } finally {
-        const replyLore = await lore;
+        replyLore = await lore;
         holdLoreForNextScan(replyLore);
         keepReplyScan(replyLore, { ...replyScan, type });
     }
+    return replyLore?.preparedBytes ?? 0;
 }

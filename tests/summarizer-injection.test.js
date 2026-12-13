@@ -751,3 +751,19 @@ describe('runSummarizerInjection in its timed run', () => {
         expect(globalThis.toastr.error.mock.calls[0][0]).toContain('Summarizer read stopped, as listing the chat\'s events on Qdrant failed: Qdrant answered 500.');
     });
 });
+
+describe('shared budget recap IDs', () => {
+    it('counts only rendered IDs and preserves the exact spelling even through truncation', async () => {
+        mocks.listChunks.mockResolvedValue({ items: [
+            ev(6, '   ', { event_id: 'empty' }),
+            ev(5, 'A', { event_id: 'A' }),
+            ev(4, 'B', { event_id: 'a' }),
+            ev(3, 'C'),
+            ev(2, 'D'.repeat(100), { event_id: 'trimmed' }),
+        ] });
+        const result = await runSummarizer(SETTINGS({ eventbase_shared_budget: true, summarizer_injection_max_chars: 90 }));
+        expect(result).toEqual({ injected: 3, eventIds: ['A', 'a'] });
+        expect(lastInjected()[1]).toContain('(recorded at msg 3) C');
+        expect(lastInjected()[1]).not.toContain('DDD');
+    });
+});

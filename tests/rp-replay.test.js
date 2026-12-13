@@ -210,3 +210,17 @@ describe('branch changes before auto-sync completes', () => {
         expect(result.text).toContain(debt.text);
     });
 });
+
+it('shares space only with confirmed copies and keeps annotated memories and foreign frames', () => {
+    const records = [secret, debt, { ...noise, characters: ['Cy'] }].map(e => ({ ...e, _sortFrame: ownCollection.registryKey }));
+    const events = [...records, { ...records[2], _sortFrame: 'standard:foreign' }];
+    indexCollectionEvents('rp', records);
+    const shared = { ...ownCollection, usedBytes: 100, pinnedIds: ['weather'], recapIds: ['debt', 'secret'] };
+    const input = { settings: { eventbase_shared_budget: true }, events, ownCollection, scene, shared };
+    const result = formatRetrievedMemories(input);
+    expect(result.selectedEvents).toEqual([events[0], events[1], events[3]]);
+    expect(result.text).toContain('not_present: Cy');
+    expect(formatRetrievedMemories({ ...input, storyArcShape: 'chain' }).includedCount).toBe(4);
+    expect(formatRetrievedMemories({ ...input, events: [records[2]] }).text).toBe('');
+    expect(formatRetrievedMemories({ ...input, shared: { ...shared, registryKey: 'standard:rp' } }).includedCount).toBe(4);
+});

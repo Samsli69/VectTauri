@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
     turn: null,
     archive: null,
     // The open chat, which story order reads (src/shared/chat-messages.js).
-    chat: [],
+    chat: [], slots: {},
 }));
 
 /** A promise and the function that settles it, so the test decides when a search answers. */
@@ -33,8 +33,8 @@ function held() {
 }
 
 vi.mock('../../../../../script.js', () => ({
-    setExtensionPrompt: vi.fn((key, value) => { state.prompts[key] = value; }),
-    extension_prompts: {}, getCurrentChatId: () => 'late-memory-chat', substituteParams: (s) => s,
+    setExtensionPrompt: vi.fn((key, value) => { state.prompts[key] = value; state.slots[key] = { value }; }),
+    extension_prompts: state.slots, getCurrentChatId: () => 'late-memory-chat', substituteParams: (s) => s,
     saveSettingsDebounced: vi.fn(), getRequestHeaders: () => ({}),
 }));
 vi.mock('../../../../extensions.js', () => ({ extension_settings: state.extensionSettings, getContext: () => ({ chat: state.chat, chatMetadata: {} }) }));
@@ -512,4 +512,21 @@ describe('presence hints on a reply', () => {
         await runWithinTimeLimit(run => runEventBaseRetrieval({ chat, searchText: 'who won', settings: { ...SETTINGS, eventbase_presence_hints: false }, run }), { name: 'EventBase search', timeLimitMs: TIME_LIMIT_MS });
         expect(formatEventsForInjectionDetailed.mock.calls.at(-1)[2].notPresent).toBeUndefined();
     });
+});
+
+it('finalizes the shared budget once after lore and protects a replacement prompt', async () => {
+    const { formatEventsForInjectionDetailed } = await import('../src/features/eventbase/eventbase-injection.js');
+    const registryKey = 'qdrant:vf_eventbase_late';
+    state.turn = Promise.resolve({ ...FOUND, events: ['a', 'b', 'c'].map(event_id => ({ event_id, _sortFrame: registryKey })) });
+    formatEventsForInjectionDetailed.mockImplementation(events => ({ text: events.map(e => e.event_id).join(''), includedCount: events.length }));
+    const settings = { ...SETTINGS, eventbase_shared_budget: true, rag_xml_tag: 'memory' };
+    const result = await runWithinTimeLimit(run => runEventBaseRetrieval({
+        chat: CHAT, searchText: 'duel', settings, contextSize: 4096, run,
+    }), { name: 'EventBase search', timeLimitMs: TIME_LIMIT_MS });
+    const data = { collectionId: 'vf_eventbase_late', registryKey, recapIds: ['a'], pinnedIds: [] };
+    expect(state.prompts[EVENTBASE_BLOCK]).toBe('<memory>\nabc\n</memory>');
+    result.finalize(data, 2000);
+    expect(state.prompts[EVENTBASE_BLOCK]).toBe('<memory>\nb\n</memory>');
+    result.finalize(data, 0);
+    expect(state.prompts[EVENTBASE_BLOCK]).toBe('<memory>\nb\n</memory>');
 });

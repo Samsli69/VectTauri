@@ -813,9 +813,28 @@ describe('the World Info scan that follows the reply (§5.7)', () => {
         content: `<VectLorebook>\n<Tidewardens>\n${TIDEWARDENS.content}\n</Tidewardens>\n</VectLorebook>`,
     }];
 
+    it('returns the prepared block size only for shared budgeting and holds the original picks', async () => {
+        postChatCompletion.mockResolvedValueOnce(pickOf(2));
+        const shared = { ...settings, eventbase_shared_budget: true };
+        const bytes = await prepareLoreBesideRetrieval('normal', shared, noRetrieval);
+        expect(bytes).toBe(new TextEncoder().encode(tidewardensSent[0].content).length);
+        await scan();
+        expect(forcedActivations()).toEqual([tidewardensSent]);
+        expect(await prepareLoreBesideRetrieval('normal', { ...shared, lorebase_enabled: false }, noRetrieval)).toBe(0);
+        expect(postChatCompletion).toHaveBeenCalledTimes(1);
+    });
+
+    it('measures the same Jev block the scan activates without requesting another rating', async () => {
+        const shared = { ...settings, eventbase_shared_budget: true, lorebase_accuracy: 'fast' };
+        const bytes = await prepareLoreBesideRetrieval('normal', shared, noRetrieval);
+        await scan();
+        expect(bytes).toBe(new TextEncoder().encode(forcedActivations()[0][0].content).length);
+        expect(askJev).toHaveBeenCalledTimes(1);
+    });
+
     it('sends the pick whole, and keeps every selected entry from firing by its keys', async () => {
         postChatCompletion.mockResolvedValueOnce(pickOf(2));
-        await prepareLoreBesideRetrieval('normal', settings, noRetrieval);
+        expect(await prepareLoreBesideRetrieval('normal', settings, noRetrieval)).toBe(0);
         const loaded = await scan();
 
         expect(loaded.globalLore.map(entry => entry.key)).toEqual([[], []]);

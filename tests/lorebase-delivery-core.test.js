@@ -6,7 +6,7 @@
  * block for each place in the prompt they take, each pick in a tag of its own.
  */
 import { describe, expect, it } from 'vitest';
-import { addedBooksToLoad, armScan, chatLoreEntriesOf, scanDeliveries, scanKey } from '../src/features/lorebase/lorebase-delivery-core.js';
+import { addedBooksToLoad, armScan, chatLoreEntriesOf, preparedLoreBytes, scanDeliveries, scanKey } from '../src/features/lorebase/lorebase-delivery-core.js';
 
 const sentPick = (uid, extra = {}) => ({ bookName: 'Harbor Atlas', uid, title: `entry ${uid}`, hasFrame: false, ...extra });
 
@@ -52,6 +52,31 @@ describe('scanKey', () => {
     it("names an entry as SillyTavern's scan does: its book, a dot, its uid", () => {
         expect(scanKey('Harbor Atlas', 3)).toBe('Harbor Atlas.3');
         expect(scanKey('Harbor Atlas', '3')).toBe('Harbor Atlas.3');
+    });
+});
+
+describe('preparedLoreBytes', () => {
+    it('measures the unique budgeted blocks in UTF-8, preserving placement, wrappers and the original books', () => {
+        const books = [
+            { bookName: 'Harbor Atlas', entries: [
+                { uid: 0, content: '港🏮', key: ['port'] },
+                { uid: 1, content: 'Not picked' },
+                { uid: 2, content: '@@if lit\nÉclair', position: 4, depth: 2 },
+            ] },
+            { bookName: 'Notes', entries: [{ uid: 0, content: '<Lamp>Oil</Lamp>' }] },
+        ];
+        const original = structuredClone(books);
+        const picks = [sentPick(0), sentPick(0), sentPick(0, { bookName: 'Notes', hasFrame: true }), sentPick(2)];
+        const together = '<VectLorebook>\n<entry_0>\n港🏮\n</entry_0>\n<Lamp>Oil</Lamp>\n</VectLorebook>';
+        const deeper = '<VectLorebook>\n<entry_2>\nÉclair\n</entry_2>\n</VectLorebook>';
+        expect(preparedLoreBytes(books, picks)).toBe(new TextEncoder().encode(together + deeper).length);
+        expect(books).toEqual(original);
+    });
+
+    it('reserves nothing for absent, disabled or excluded entries', () => {
+        const books = [{ bookName: 'Harbor Atlas', entries: [{ uid: 0, content: 'Hidden', disable: true }] }];
+        expect(preparedLoreBytes(books, [sentPick(0), sentPick(1)])).toBe(0);
+        expect(preparedLoreBytes(books, [])).toBe(0);
     });
 });
 

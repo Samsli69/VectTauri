@@ -10,7 +10,7 @@ import { notPresentLabels } from './eventbase-presence-core.js';
  * @param {object} params
  * @returns {{text: string, includedCount: number, requestedCount: number, selectedEvents: object[]}}
  */
-export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat }) {
+export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared }) {
     const current = branchCheck(sourceChat);
     const ownFrames = ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [];
     const changedSince = settings.eventbase_version_labels === false ? undefined : changedSinceLabels(
@@ -34,14 +34,34 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
     if (storyArcShape) {
         return { ...formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, marks), selectedEvents: events };
     }
+    // Only deduplicate confirmed copies in this reply. Never strip knowledge
+    // warnings or reconstructed state which the other block cannot provide.
+    if (shared && ownCollection && shared.collectionId === ownCollection.collectionId && shared.registryKey === ownCollection.registryKey) {
+        const sent = new Set([...shared.recapIds, ...shared.pinnedIds]);
+        const keep = [];
+        block.forEach((event, i) => {
+            if (!ownFrames.includes(event._sortFrame) || !sent.has(event.event_id) ||
+                event.thread_status?.length || event.state_hints?.length || event.informed_characters?.length ||
+                changedSince?.[i] != null || notPresent?.[i]?.length) keep.push(i);
+        });
+        if (keep.length !== events.length) {
+            const subset = rows => rows && keep.map(i => rows[i]);
+            events = subset(events);
+            block = subset(block);
+            marks.changedSince = subset(changedSince);
+            marks.notPresent = subset(notPresent);
+        }
+    }
     const full = formatEventsForInjectionDetailed(block, settings, marks);
-    if (settings.eventbase_adaptive_budget !== true || !Number.isFinite(contextSize) || contextSize <= 0 || block.length < 2) {
+    if ((!shared && settings.eventbase_adaptive_budget !== true) || !Number.isFinite(contextSize) || contextSize <= 0 || block.length < 2) {
         return { ...full, selectedEvents: events };
     }
 
     // Local soft target, roughly three UTF-8 bytes per token. This also accounts
     // for JSON punctuation and unspaced CJK without asking the host to tokenize.
-    const bytes = Math.min(3500, Math.floor(contextSize * 0.08)) * 3;
+    const localLimit = Math.min(3500, Math.floor(contextSize * 0.08)) * 3;
+    const available = shared ? Math.max(0, Math.floor(contextSize * 0.15) * 3 - shared.usedBytes) : Infinity;
+    const bytes = Math.min(available, settings.eventbase_adaptive_budget === true ? localLimit : Infinity);
     const encoder = new TextEncoder();
     if (encoder.encode(full.text).length <= bytes) return { ...full, selectedEvents: events };
 
@@ -54,7 +74,7 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
         if (count > 1 && reserved >= count) indexes[count - 1] = reserved;
         const pick = rows => rows && indexes.map(i => rows[i]);
         const formatted = formatEventsForInjectionDetailed(pick(block), settings, {
-            changedSince: pick(changedSince), notPresent: pick(notPresent),
+            changedSince: pick(marks.changedSince), notPresent: pick(marks.notPresent),
         });
         return { ...formatted, selectedEvents: pick(events), requestedCount: events.length };
     };

@@ -122,7 +122,7 @@ export function clearInterceptorPrompts(settings) {
  * @param {object} settings - VectFox settings
  * @param {ReturnType<typeof collectionInUse>} inUse - The chat's collection in use
  * @param {import('../../shared/timed-run.js').TimedRun} run
- * @returns {Promise<void>}
+ * @returns {Promise<string[]|undefined>} IDs of injected pins in the active collection for the shared budget
  */
 async function injectCoreFactsAndStoryState(settings, inUse, run) {
     const vecttauri = await import('../vecttauri/index.js');
@@ -136,7 +136,17 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
         fallback: null,
     }, signal => vecttauri.fetchCoreFacts(inUse.collections, settings, { signal }));
     if (!core || !run.isCurrent()) return;
-    setExtensionPrompt(CORE_FACTS_PROMPT_TAG, formatCoreFactsBlock(core.events, settings).text, settings.position, settings.depth, false);
+    const block = formatCoreFactsBlock(core.events, settings);
+    setExtensionPrompt(CORE_FACTS_PROMPT_TAG, block.text, settings.position, settings.depth, false);
+    if (settings.eventbase_shared_budget !== true || !block.text || block.includedCount !== core.events.length) return;
+    const active = inUse.collection;
+    if (!active?.collectionId) return;
+    // Pins use the bare ID as their frame. Two backends can have a collection
+    // of the same name, in which case only an explicit registry key is safe.
+    const ambiguous = inUse.collections.some(col => col.collectionId === active.collectionId && col.registryKey !== active.registryKey);
+    return [...new Set(core.events.filter(event => event._sortFrame && (
+        event._sortFrame === active.registryKey || (!ambiguous && event._sortFrame === active.collectionId)
+    )).map(event => event.event_id).filter(id => typeof id === 'string' && id.trim()))];
 }
 
 /**
@@ -149,7 +159,8 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
  * @param {object} settings - VectFox settings
  * @param {string} type - SillyTavern's generation type
  * @param {number} [contextSize] - Context available to the generation interceptor
- * @returns {Promise<void>}
+ * @returns {Promise<void|{recapIds: string[], pinnedIds: string[], collectionId: string|null, registryKey: string|null, finalize?: Function}>}
+ *   When sharing the budget, the caller can finalize the search once all other prompt slots have settled.
  */
 export async function runEventBaseReplyStep(chat, settings, type, contextSize) {
     try {
@@ -191,11 +202,12 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize) {
         // prompt's recap and ghosting can take the turn out.
         const retrievalTimeoutMs = resolveRetrievalTimeoutMs(settings);
         const autoSyncBeforeReply = isGhostingOn(settings) ? runAutoSyncBeforeReply(settings, retrievalTimeoutMs) : null;
+        let retrieval;
         if (queryText) {
             // The one path that can route through Agent Mode or StoryArc, whose model calls and searches run inside
             // this run with their own user-set timeouts; the time limit that adds them keeps the run from overruling
             // them.
-            await runWithinTimeLimit(
+            retrieval = await runWithinTimeLimit(
                 run => runEventBaseRetrieval({ chat, searchText: queryText, settings, chatUUID: getChatUUID(), inUse, run, contextSize }),
                 {
                     name: EVENTBASE_SEARCH_RUN_NAME,
@@ -236,13 +248,22 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize) {
             })
             : Promise.resolve();
 
-        const [isMessageRead] = await Promise.all([isMessageReadToBe, summarizerInjection, coreFactsInjection]);
+        const [isMessageRead, recap, pinnedIds] = await Promise.all([isMessageReadToBe, summarizerInjection, coreFactsInjection]);
 
         // Takes the oldest messages EventBase had read out of this prompt only, after the search text was read.
         try {
             applyGhosting(chat, settings, inUse, isMessageRead);
         } catch (error) {
             log.error('VectFox Ghost: taking messages out of the prompt failed (non-fatal):', error);
+        }
+        if (settings.eventbase_shared_budget === true) {
+            return {
+                recapIds: inUse.collection?.collectionId ? recap?.eventIds ?? [] : [],
+                pinnedIds: pinnedIds ?? [],
+                collectionId: inUse.collection?.collectionId ?? null,
+                registryKey: inUse.collection?.registryKey ?? null,
+                finalize: retrieval?.finalize,
+            };
         }
     } catch (error) {
         toastr.error(`Generation interceptor aborted: ${error.message}`, 'VectFox');
