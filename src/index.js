@@ -31,8 +31,8 @@ import {
 } from './features/collections/index.js';
 import {
     clearCachesForDeletedOrImportedCollection, followCollectionInUse, noteUserMessageSent, noticeBranchWithoutCollection,
-    refreshWorldInfoEntryDepthCache, runAutoSync, runEventBaseReplyStep, setEventBaseListeners, setMemoryCutWarning,
-    windowsReadForExport,
+    planSceneBudget, refreshWorldInfoEntryDepthCache, runAutoSync, runEventBaseReplyStep, setEventBaseListeners,
+    setMemoryCutWarning, windowsReadForExport, withSceneBudget,
 } from './features/eventbase/index.js';
 import { setLlmCallFinishedListener, setOwnRequestMarker } from './features/llm-provider/index.js';
 import { KEY_SLOTS, noticeQdrantFailure, rememberBuiltinKey, setInsertedCollectionRegistrar, setPurgedCollectionListener } from './features/vector-backend/index.js';
@@ -354,6 +354,8 @@ const defaultSettings = {
     eventbase_injection_format: 'densetext',      // Injection format: densetext, jsonarray, compactjson or summaryonly
     eventbase_shared_budget: false,
     eventbase_adaptive_budget: false,
+    eventbase_scene_budget: false,                // Size memory by the room the prompt leaves and by the scene (scene-budget-core.js)
+    eventbase_block_allocation: false,            // Share the scene budget between the memory blocks; needs eventbase_scene_budget
     eventbase_thread_recall: false,
     eventbase_date_recall: false,
     eventbase_state_hints: false,
@@ -516,11 +518,13 @@ const onChatEvent = debounce(() => runAutoSync(settings, _lastChatTriggerEvent),
  * tester keeps.
  */
 async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
-    const ticket = isVectFoxEnabled(settings) && !isQuietPrompt(type, lastGenerationPastCommands())
-        ? startContextReport(itemizedPrompts) : null;
+    const isReply = isVectFoxEnabled(settings) && !isQuietPrompt(type, lastGenerationPastCommands());
+    const ticket = isReply ? startContextReport(itemizedPrompts) : null;
+    // Planned before LoreBase and the search start, from the last reply's report of this chat.
+    const replySettings = withSceneBudget(settings, isReply ? planSceneBudget(settings, contextSize) : null);
     let prepared;
-    const loreBytes = await prepareLoreBesideRetrieval(type, settings, async () => {
-        prepared = await runEventBaseReplyStep(chat, settings, type, contextSize);
+    const loreBytes = await prepareLoreBesideRetrieval(type, replySettings, async () => {
+        prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize);
     }, { chat, maxContext: contextSize });
     prepared?.finalize?.(prepared, loreBytes);
     recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes);

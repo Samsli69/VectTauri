@@ -1,8 +1,15 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+const host = vi.hoisted(() => ({ report: null, messages: [], inUse: { collection: null } }));
+vi.mock('../src/shared/context-report.js', () => ({ contextReport: () => host.report }));
+vi.mock('../src/shared/chat-messages.js', () => ({ storyMessages: () => host.messages }));
+vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({ collectionInUse: () => host.inUse }));
+vi.mock('../src/sillytavern/personas.js', () => ({ accountPersonaNames: () => ['Ray'] }));
+vi.mock('../src/features/eventbase/story-arc-entities.js', () => ({ readEntityMerges: () => ({}) }));
+vi.mock('../src/sillytavern/prompt-injection.js', () => ({ extension_prompt_types: { IN_PROMPT: 0, IN_CHAT: 1 } }));
 import { indexCollectionEvents, forgetIndexedEvents } from '../src/features/eventbase/eventbase-subject-index.js';
 import { hashSourceMessage } from '../src/features/eventbase/eventbase-message-hash.js';
-import { readSceneSignals } from '../src/features/eventbase/scene-budget.js';
+import { planSceneBudget, readSceneSignals, withSceneBudget } from '../src/features/eventbase/scene-budget.js';
 
 const say = (name, mes, is_user = false) => ({ name, mes, is_user, is_system: false });
 
@@ -77,5 +84,57 @@ describe('scene signals', () => {
         const messages = chat(4);
         expect(read(messages, { collectionId: null })).toEqual({ recall: false, returning: [], newPlace: null });
         expect(read(messages, { collectionId: 'missing' })).toEqual({ recall: false, returning: [], newPlace: null });
+    });
+});
+
+describe('scene budget plan', () => {
+    const on = { eventbase_scene_budget: true, position: 0 };
+    const report = { total: 40000, history: 12000, blocks: { eventBase: 2000, recap: 1000, pins: null, state: 0, lore: 500 } };
+    beforeEach(() => {
+        forgetIndexedEvents('chat', null);
+        host.report = null;
+        host.messages = chat(4);
+        host.inUse = { collection: { collectionId: 'chat', registryKey: 'qdrant:chat' } };
+        indexCollectionEvents('chat', [recorded(host.messages, 'a', 0, 1)]);
+    });
+
+    it('plans nothing while the switch is off or without a window', () => {
+        expect(planSceneBudget({ eventbase_scene_budget: false }, 65536)).toBeNull();
+        expect(planSceneBudget(on, 0)).toBeNull();
+    });
+
+    it('falls back to 15% of the window without a report of this chat', () => {
+        expect(planSceneBudget(on, 65536)).toMatchObject({ fixed: null, baseTokens: 9830, profile: 'continuity', factor: 0.6, totalBytes: 5898 * 3, allocate: false, caps: null });
+    });
+
+    it('measures the fixed part from the last reply, its blocks outside the chat', () => {
+        host.report = report;
+        expect(planSceneBudget(on, 65536).fixed).toBe(24500);
+        expect(planSceneBudget({ ...on, position: 1 }, 65536).fixed).toBe(28000);
+    });
+
+    it('splits the budget between blocks once allocation is on', () => {
+        const budget = planSceneBudget({ ...on, eventbase_block_allocation: true }, 65536);
+        expect(budget.caps).toEqual({ eventBase: 3538, recap: 6192, pins: 2654, state: 2654, lore: 2654 });
+    });
+
+    it('plans with no signal when the chat has no collection in use', () => {
+        host.inUse = { collection: null };
+        expect(planSceneBudget(on, 65536)).toMatchObject({ profile: 'continuity' });
+    });
+
+    it('lends a copy of the settings, never the settings themselves', () => {
+        const settings = { ...on };
+        const budget = planSceneBudget(settings, 65536);
+        const copy = withSceneBudget(settings, budget);
+        expect(copy._sceneBudget).toBe(budget);
+        expect(settings._sceneBudget).toBeUndefined();
+        expect(withSceneBudget(settings, null)).toBe(settings);
+    });
+
+    it('trims retrieved events by the scene even with both budgets off', () => {
+        const budget = planSceneBudget(on, 65536);
+        expect(withSceneBudget({ ...on }, budget).eventbase_adaptive_budget).toBe(true);
+        expect(withSceneBudget({ ...on, eventbase_shared_budget: true }, budget).eventbase_adaptive_budget).toBeUndefined();
     });
 });

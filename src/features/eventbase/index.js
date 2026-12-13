@@ -35,6 +35,7 @@ export { testEventBaseConnection } from './eventbase-extractor.js';
 export { readEventFeed } from './eventbase-feed.js';
 export { findEventBaseForkSource, forkEventBaseFromSource } from './eventbase-fork.js';
 export { clearInterceptorPrompts, runEventBaseReplyStep, searchEventBaseAsReply } from './eventbase-reply.js';
+export { planSceneBudget, withSceneBudget } from './scene-budget.js';
 export { packTimelineSortKey } from './eventbase-schema.js';
 export {
     FAR_BEHIND_WINDOW_COUNT,

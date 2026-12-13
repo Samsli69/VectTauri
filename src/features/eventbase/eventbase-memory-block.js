@@ -3,14 +3,16 @@ import { branchCheck } from './eventbase-message-hash.js';
 import { changedSinceLabels } from './eventbase-subject-keys-core.js';
 import { knownCharacterNames, newestPositionOf, threadDisclosures, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
 import { notPresentLabels } from './eventbase-presence-core.js';
+import { retrievalLimits } from '../../shared/scene-budget-core.js';
 
 /**
  * Make the same memory block for previews, replies and offline replay. The search
  * cache holds unannotated events so each swipe can use its own scene and index.
- * @param {object} params
+ * @param {object} params - `settings._sceneBudget` (scene-budget-core.js) replaces the fixed 15% and 8% targets;
+ *   `topSimilarity` is the strongest raw match among the events, for its relevance bonus
  * @returns {{text: string, includedCount: number, requestedCount: number, selectedEvents: object[]}}
  */
-export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared }) {
+export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared, topSimilarity = null }) {
     const current = branchCheck(sourceChat);
     const ownFrames = ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [];
     const changedSince = settings.eventbase_version_labels === false ? undefined : changedSinceLabels(
@@ -59,8 +61,11 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
 
     // Local soft target, roughly three UTF-8 bytes per token. This also accounts
     // for JSON punctuation and unspaced CJK without asking the host to tokenize.
-    const localLimit = Math.min(3500, Math.floor(contextSize * 0.08)) * 3;
-    const available = shared ? Math.max(0, Math.floor(contextSize * 0.15) * 3 - shared.usedBytes) : Infinity;
+    // A scene budget sizes both targets from the free room and the scene instead.
+    const sceneLimits = settings._sceneBudget ? retrievalLimits(settings._sceneBudget, topSimilarity) : null;
+    const localLimit = sceneLimits ? sceneLimits.localBytes ?? Infinity : Math.min(3500, Math.floor(contextSize * 0.08)) * 3;
+    const sharedLimit = sceneLimits ? sceneLimits.sharedBytes : Math.floor(contextSize * 0.15) * 3;
+    const available = shared ? Math.max(0, sharedLimit - shared.usedBytes) : Infinity;
     const bytes = Math.min(available, settings.eventbase_adaptive_budget === true ? localLimit : Infinity);
     const encoder = new TextEncoder();
     if (encoder.encode(full.text).length <= bytes) return { ...full, selectedEvents: events };

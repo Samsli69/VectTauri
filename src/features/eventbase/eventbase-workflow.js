@@ -22,7 +22,7 @@ import { searchArchiveEvents } from './eventbase-retrieval.js';
 import { EVENTBASE_PROMPT_TAG, CORE_FACTS_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { EventBaseFatalError, EventBaseExtractionError } from './eventbase-schema.js';
 import { extractEvents, extractionCallQueue, extractionConnectionLabel } from './eventbase-extractor.js';
-import { vectorDatabaseOf } from './eventbase-search.js';
+import { eventSimilarityOf, vectorDatabaseOf } from './eventbase-search.js';
 import { readStoryLanguage } from './story-language.js';
 import { hashSourceMessage, sourceMessageHashes } from './eventbase-message-hash.js';
 import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js';
@@ -1491,6 +1491,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     }
     const memoryInput = {
         events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, sourceChat,
+        topSimilarity: settings._sceneBudget ? Math.max(...events.map(eventSimilarityOf)) : null,
         contextSize: contextSize ?? (settings.eventbase_adaptive_budget === true ? getContext()?.maxContext : undefined),
     };
     const injectionResult = formatRetrievedMemories(memoryInput);
