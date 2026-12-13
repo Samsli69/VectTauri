@@ -11,6 +11,8 @@
  * ============================================================================
  */
 
+import { bindReview } from './rp-review.js';
+import { bindEditor } from './rp-editor.js';
 import { contextReport } from '../../shared/context-report.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { openPanelPopup } from '../../sillytavern/popup.js';
@@ -67,10 +69,13 @@ export async function openDiagnostics(pageName = 'checks') {
     dialog = { root, page: null, results: null, filter: 'all', healthTimer: null, isRunning: false, isQuerying: false };
     bindGeneBehaviours(root);
     bindDialog(root);
+    const stopReview = bindReview(root, extension_settings.vecttauri);
+    bindEditor(root, extension_settings.vecttauri);
     showPage(page);
     try {
         await openPanelPopup(root);
     } finally {
+        stopReview();
         stopHealthRefresh();
         dialog = null;
     }

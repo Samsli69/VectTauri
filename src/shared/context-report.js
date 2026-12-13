@@ -11,9 +11,33 @@ const valid = n => Number.isSafeInteger(n) && n >= 0;
 const tokens = bytes => valid(bytes) ? Math.ceil(bytes / 3) : null;
 let pending;
 let latest;
+let sample;
+const usage = [];
+const observers = new Set();
+
+// Reply content stays separate from the exportable, numeric context report.
+export function reviewSample() {
+    return sample;
+}
+
+export function observeReview(listener) {
+    observers.add(listener);
+    return () => observers.delete(listener);
+}
+
+function changeSample(next) {
+    sample = next;
+    for (const listener of observers) listener();
+}
+
+export function contextUsage() {
+    return usage.slice();
+}
 
 export function clearContextReport() {
     pending = latest = null;
+    usage.length = 0;
+    changeSample(null);
 }
 
 export function startContextReport(prompts) {
@@ -24,14 +48,16 @@ export function startContextReport(prompts) {
 
 export function recordMemoryBlocks(ticket, slots, context, loreBytes, selectedEvents, compress = false) {
     if (!ticket || ticket !== pending) return;
-    const slot = tag => tokens(size(slots?.[tag]?.value ?? ''));
+    const slot = tag => slots?.[tag]?.value ?? '';
     ticket.summaries = selectedEvents?.slice(0, 100).map(event => eventSummaryFromText(event.text));
     if (compress && loreBytes > 0) ticket.block = slots?.[EVENTBASE_PROMPT_TAG]?.value;
     ticket.context = valid(context) && context > 0 ? context : null;
-    ticket.blocks = {
+    ticket.texts = {
         eventBase: slot(EVENTBASE_PROMPT_TAG), recap: slot(SUMMARIZER_PROMPT_TAG),
-        pins: slot(CORE_FACTS_PROMPT_TAG), state: slot(STORY_STATE_PROMPT_TAG), lore: tokens(loreBytes),
+        pins: slot(CORE_FACTS_PROMPT_TAG), state: slot(STORY_STATE_PROMPT_TAG),
     };
+    ticket.blocks = Object.fromEntries(Object.entries(ticket.texts).map(([key, text]) => [key, tokens(size(text))]));
+    ticket.blocks.lore = tokens(loreBytes);
 }
 
 /**
@@ -55,6 +81,7 @@ export function compressPendingLore(data, tag) {
     if (!result) return;
     data.prompt = result.messages;
     pending.compressed = { count: result.count, saved: tokens(size(pending.block) - size(result.shorter)) };
+    pending.texts.eventBase = result.shorter;
     pending.block = null;
 }
 
@@ -84,6 +111,13 @@ export function finishContextReport(chatLength, prompts) {
         // A reply that sent no memory (it stopped early, or found nothing) shows no budget.
         scene: Object.values(ticket.blocks).some(n => n > 0) ? ticket.scene ?? null : null,
     };
+    const summaries = ticket.summaries ?? [];
+    const previous = new Set(sample?.summaries ?? []);
+    const repeatedCount = summaries.filter(value => value && previous.has(value)).length;
+    usage.push({ index, total: latest.total, estimated: latest.estimated, limit: latest.context,
+        saved: latest.compressed?.saved ?? 0, repeatedCount, events: summaries.length });
+    if (usage.length > 20) usage.shift();
+    changeSample({ summaries, world: typeof prompt?.worldInfoString === 'string' ? prompt.worldInfoString : '', texts: ticket.texts });
 }
 
 export function contextReport() {

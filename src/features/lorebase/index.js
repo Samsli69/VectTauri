@@ -85,3 +85,4 @@ export { entryTitle, estimatedTokens } from './lorebase-splitter.js';
 export { isLoreBaseBackend, isLoreBaseSwitchedOn, loreBaseInactiveReason, onLoreBaseSwitchChange, turnLoreBaseOff } from './lorebase-switch.js';
 export { loreBaseReports, measureLoreBaseReport, onLoreBaseReportsChange } from './lorebase-tester.js';
 export { turnLoreBaseOn } from './lorebase-vector-storage.js';
+export { loreHealth } from './lorebase-health.js';

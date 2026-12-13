@@ -79,3 +79,5 @@ export {
     buildSummarizerInjection,
     refreshWorldInfoEntryDepthCache,
 } from './summarizer-injection.js';
+export { listStoryEvents } from './story-arc-retrieval.js';
+export { branchCheck } from './eventbase-message-hash.js';

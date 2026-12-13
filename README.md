@@ -408,6 +408,26 @@ Active **ChatHistory → Advanced → Automatic context profile**. Une limite d�
 
 Ces cibles en tokens estimés remplacent le calcul standard des budgets partagé et adaptatif pour cette réponse. Les réglages enregistrés restent intacts. Un plafond existant plus bas, par exemple celui de LoreBase, reste applicable. Avec le budget par scène, le total suit aussi la limite de la scène. Si le partage par scène est actif, chaque bloc garde la plus petite des deux cibles. Le premier souvenir et les chaînes StoryArc restent protégés.
 
+### Suivi du RP et des relations
+
+Ouvre **Action → Diagnostics → Context**. Sous le rapport de contexte, **Roleplay review** propose cinq outils. Le champ de recherche filtre le résultat par nom, numéro de message, date ou mot du résumé.
+
+| Commande | Utilisation |
+|---|---|
+| **Review story** | Lit la collection active et vérifie les empreintes des messages de la branche courante. Sur les 100 derniers événements vérifiés, affiche les changements de relation, les témoins, les connaissances, la chronologie, les fils à reprendre et les conséquences possibles. |
+| **Check lorebooks** | Compte les entrées des livres liés au chat, les sélections inactives ou manquantes, les textes longs, les copies exactes et les suggestions. Les livres impossibles à lire sont exclus et comptés. |
+| **Count block tokens** | Demande au tokenizer de l’hôte de compter séparément les blocs de la dernière génération et le texte World Info disponible. Les blocs peuvent se chevaucher ou subir un dernier ajustement. |
+| **Token history** | Affiche les 20 dernières générations du chat, la proportion du budget utilisée, les résumés identiques à ceux du tour précédent et le gain estimé des copies raccourcies. Une répétition peut être utile. |
+| **Compare by meaning** | Sur demande, compare jusqu’à 8 résumés et 16 passages World Info avec le fournisseur d’embeddings configuré. Le résultat donne les positions et la similarité cosinus à partir de 0,88. Deux affirmations opposées peuvent être très proches. Aucun texte n’est supprimé. |
+
+**Confidentialité.** Compare by meaning peut envoyer des extraits de RP au fournisseur configuré et entraîner des frais. La comparaison ne démarre que si tu appuies sur le bouton. VectTauri garde en mémoire les textes nécessaires au dernier rapport et un historique de consommation sans extraits. Changer de chat ou recharger efface ces données du diagnostic.
+
+**Relationship note** permet de saisir un personnage et la personne concernée. Clique sur **Load pair**, indique ce que le premier personnage ressent, puis utilise **Save relationship**. Le sens inverse reste indépendant. **Remove relationship** retire la ligne correspondante. Ces écritures modifient Story State. Lorsque Story State est désactivé, la note reste enregistrée et n’entre pas dans le prompt. Un changement de chat, une modification concurrente ou un dépassement de capacité bloque la sauvegarde.
+
+Dans **ChatHistory → Advanced**, **Character state hints** peut indiquer au modèle le sens d’une relation et les personnes explicitement informées au moment d’un événement. Ces indices supplémentaires exigent une observation vérifiée sur la branche courante. Les formulations reconnues sont limitées au français et à l’anglais. Une présence ou une mention ne suffit pas pour conclure qu’un personnage connaît un secret.
+
+Voir le [bilan des tests RP et des limites dans TauriTavern](docs/audit-rp-phases9-15.md).
+
 ### Gestionnaire de contexte
 
 Après une réponse, ouvre **Action → Diagnostics → Context**. Chaque barre indique la part de la limite d’entrée. Le profil appliqué figure dans le détail du budget lorsqu’un bloc mémoire a été envoyé. Le rapport reste en mémoire pour la conversation active. Il disparaît au changement de chat ou au rechargement. Aucun appel de modèle supplémentaire.

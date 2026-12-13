@@ -44,3 +44,25 @@ describe('memory block under a scene budget', () => {
         expect(render({ settings, topSimilarity: 0.9 })).toEqual(before);
     });
 });
+
+it('limits social cues to observed memories from the active branch and keeps cached events clean', async () => {
+    const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+    const message = { name: 'Ana', mes: 'I trust you.' };
+    const sourceChat = [message];
+    const event = {
+        event_id: 'pair', _sortFrame: 'mine', characters: ['Ana', 'Bo'], event_type: 'relationship_change',
+        source_window_start: 0, source_window_end: 0, source_message_ids: [0],
+        source_message_hashes: [String(hashSourceMessage(message))], state_basis: 'observed', text: 'Ana trusts Bo.',
+    };
+    const draw = (changes, enabled = true) => formatRetrievedMemories({
+        events: [{ ...event, ...changes }], ownCollection: { collectionId: 'mine', registryKey: 'qdrant:mine' },
+        sourceChat, settings: { eventbase_state_hints: enabled },
+    }).text;
+    expect(draw({})).toContain('Ana → Bo: Trust then');
+    expect(draw({ informed_characters: ['Bo'] })).toContain('Informed then: Bo.');
+    expect(draw({ state_basis: 'report' })).not.toContain('Reciprocity');
+    expect(draw({ _sortFrame: 'other' })).not.toContain('Reciprocity');
+    expect(draw({}, false)).not.toContain('Reciprocity');
+    sourceChat[0] = { ...message, mes: 'I doubt it.' };
+    expect(draw({})).not.toContain('Reciprocity');
+});

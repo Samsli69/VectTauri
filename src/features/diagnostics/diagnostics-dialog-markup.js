@@ -25,6 +25,8 @@ import {
 } from '../../shared/gui-dna/gui-dna-core.js';
 import { cardHeader, navBrand, navItem, pageHeader, switchRow } from '../../shared/gui-dna/panel-page-genes.js';
 import { CHECK_CATEGORIES, CHECK_FILTERS, checksShown, statusCounts, storyArcNote } from './diagnostics-dialog-core.js';
+import { reviewMarkup } from './rp-review.js';
+import { editorMarkup } from './rp-editor.js';
 import { contextPlan } from '../../shared/context-report.js';
 import { HEALTH_LEVELS } from './backend-health.js';
 import { escapeHtml } from '../../shared/html-escape.js';
@@ -295,7 +297,12 @@ function contextPage() {
                 input({ id: reserve, type: 'number', min: 0, step: 1, value: 4096, isDisabled: true })]),
         ], { isPair: true }),
     });
-    return diagnosticsPage('context', controls + `<div ${part('context-report')}></div>`);
+    const review = card({
+        icon: 'fa-book-open', title: 'Roleplay review',
+        description: 'Review up to 100 verified events in this chat or inspect the last generation.',
+        body: reviewMarkup(), isCollapsible: true,
+    });
+    return diagnosticsPage('context', controls + `<div ${part('context-report')}></div>` + review + editorMarkup());
 }
 
 export function contextMarkup(report, profile, reserve) {

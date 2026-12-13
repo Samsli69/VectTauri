@@ -52,7 +52,76 @@ try {
     if (reports.contextPlan(report, 65536, 4096).remaining !== 54440 || report.blocks.eventBase !== Math.ceil(bytes / 3)) {
         throw new Error('Context estimates or reserve mismatch');
     }
-    document.title = 'PASS ' + rows.length + ' records, ' + bytes + ' bytes';
+    // Synthetic replay in a 64k window. The host token counts and the embedding provider are fixtures.
+    const { applyContextProfile, sceneProfile, planCaps } = await import('../src/shared/scene-budget-core.js');
+    const { timelineReport } = await import('../src/shared/rp-timeline.js');
+    const { socialReport } = await import('../src/shared/rp-social.js');
+    const { semanticReport } = await import('../src/shared/rp-semantic.js');
+    const input = 65536 - 4096;
+    const profile = applyContextProfile(input);
+    if (profile.contextProfile !== 64 || profile.caps.eventBase !== 3500 * 3 || profile.caps.lore !== 6000 * 3) {
+        throw new Error('64k profile mismatch');
+    }
+    const group = sceneProfile({ group: ['Zoé', 'Mira'] });
+    const reunion = sceneProfile({ group: ['Zoé', 'Mira'], returning: ['Zoé'], away: { 'Zoé': 40 } });
+    if (group.profile !== 'group' || reunion.profile !== 'reunion'
+        || planCaps(10000, group.profile).state <= planCaps(10000, reunion.profile).state) {
+        throw new Error('Group and reunion profile mismatch');
+    }
+    const chat = Array.from({ length: 640 }, (_, i) => ({
+        name: i % 2 ? 'Zoé' : 'Ana', is_user: i % 2 === 0, mes: i + ' · ' + 'La pluie tombe sur le port de Vell. '.repeat(6),
+    }));
+    const history = chat.flatMap((message, i) => i % 4 ? [] : [{
+        event_id: 'memory-' + i, event_type: 'other', text: message.mes, state_basis: 'observed',
+        source_window_end: i, source_window_start: i, source_message_ids: [i],
+        source_message_hashes: [hashSourceMessage(message)], _sortFrame: 'standard:long',
+    }]);
+    const revise = (n, fields) => Object.assign(history.at(-n), fields);
+    const characters = ['Ana', 'Zoé'];
+    revise(7, { event_type: 'relationship_change', characters, text: 'Ana fait confiance à Zoé.' });
+    revise(6, { event_type: 'revelation', characters, informed_characters: ['Zoé'], text: 'Le secret du phare.' });
+    revise(5, { event_type: 'item_acquired', characters: ['Ana'], items: ['Saphir'], DateTime: '1620-06-01' });
+    revise(4, { event_type: 'item_lost', characters: ['Ana'], items: ['Saphir'], DateTime: '1620-06-02' });
+    revise(3, { event_type: 'promise_or_oath', characters, open_threads: ['Rendre le saphir'] });
+    revise(2, { event_type: 'relationship_change', characters, text: 'Ana se méfie de Zoé.' });
+    revise(1, { event_type: 'travel', characters: ['Zoé'], locations: ['Vell'], text: 'Zoé rejoint le port de Vell.' });
+    const world = 'Zoé est à Solis.\nZoé retourne aux docks de Vell.';
+    const social = socialReport(history);
+    if (!social.some(line => line.text.includes('Ana → Zoé') && line.name.includes('Trust') && line.name.includes('Distrust'))
+        || !social.some(line => line.name.includes('Informed') && line.name.includes('Zoé') && !line.name.includes('Ana'))) {
+        throw new Error('Trust or disclosure mismatch');
+    }
+    const { timeline, threads } = timelineReport(history, world);
+    if (!timeline.some(line => line.name.includes('lost Saphir') && line.name.includes('msg 620'))
+        || !timeline.some(line => line.name.includes('Vell') && line.name.includes('Solis'))
+        || !threads.some(line => line.name === 'Rendre le saphir')) throw new Error('Timeline or thread mismatch');
+    const longCollection = { collectionId: 'long', registryKey: 'standard:long' };
+    indexCollectionEvents('long', history);
+    const memory = formatRetrievedMemories({
+        events: [...history].reverse(), settings: { ...settings, _sceneBudget: profile },
+        sourceChat: chat, ownCollection: longCollection, contextSize: input,
+        shared: { ...longCollection, usedBytes: 12000, recapIds: [], pinnedIds: [] },
+    });
+    const memoryBytes = new TextEncoder().encode(memory.text).length;
+    if (memoryBytes > profile.caps.eventBase || memory.selectedEvents.length >= history.length
+        || memory.selectedEvents[0]?.event_id !== 'memory-636') throw new Error('64k retrieval cap mismatch');
+    const ticket = reports.startContextReport([]);
+    reports.recordSceneBudget(ticket, profile);
+    reports.recordMemoryBlocks(ticket, { [EVENTBASE_PROMPT_TAG]: { value: memory.text } }, input, 1800, memory.selectedEvents);
+    reports.finishContextReport(chat.length, [{ mesId: 639, oaiTotalTokens: 58000, worldInfoString: world }]);
+    const replay = reports.contextReport();
+    if (reports.contextPlan(replay, 0, 4096).remaining !== 3440 || replay.scene.caps.eventBase !== 3500) {
+        throw new Error('Output reserve applied twice or wrong memory cap');
+    }
+    let batches = 0;
+    const comparison = await semanticReport([memory.selectedEvents[0].text], world, settings, async texts => {
+        batches++;
+        return texts.map(text => text.includes('Vell') ? [1, 0] : [0, 1]);
+    });
+    if (batches !== 1 || comparison[0]?.text !== 'Event #1 · World Info line 2'
+        || !comparison[0].name.includes('1.000')) throw new Error('Semantic match mismatch');
+    document.title = 'PASS ' + rows.length + ' records, ' + bytes + ' bytes · 64k, ' + chat.length
+        + ' messages, ' + memory.selectedEvents.length + '/' + history.length + ' events, ' + memoryBytes + ' bytes';
 } catch (error) {
     document.title = 'FAIL ' + error.message;
 }
