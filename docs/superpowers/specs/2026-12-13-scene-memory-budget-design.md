@@ -145,5 +145,6 @@ Nouvelle carte « Budget de la dernière réponse » : profil, signaux détecté
 ## Laissé au constructeur
 
 - Comptage exact des blocs mémoire dans l’historique selon leur position d’injection.
+- Échelle réelle de `_finalScore` après rerank : le seuil « pertinence forte » de 0,75 suppose un score entre 0 et 1 ; le recaler (ou utiliser le score de similarité brut) si l’échelle diffère.
 - Forme du plan transmis (copie de réglages ou paramètre) selon ce que le code permet sans écriture dans `settings`.
 - Tests : module pur couvert par des cas chiffrés (64k / preset 30k / 50k, chaque profil, bornes), un test d’intégration par bloc plafonné, et la non-régression interrupteurs éteints.
