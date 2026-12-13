@@ -27,6 +27,10 @@ const mocks = vi.hoisted(() => {
         setExtensionPrompt: vi.fn(),
         saveSettingsDebounced: vi.fn(),
         postChatCompletion: vi.fn(),
+        queueCalls: [],
+        modelCallQueueOf: (connection) => ({
+            run: (call, options = {}) => { mocks.queueCalls.push({ connection, options }); return call(); },
+        }),
         notifyInvalidModel: vi.fn(),
         chatUUID: { value: 'uuid-1' },
         log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), domain: vi.fn(), enabled: () => false, domainEnabled: () => false },
@@ -46,9 +50,10 @@ vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: () => mocks.cha
 vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: vi.fn(() => 'key') }));
 vi.mock('../src/features/llm-provider/index.js', () => ({
     postChatCompletion: mocks.postChatCompletion,
+    modelCallQueueOf: mocks.modelCallQueueOf,
     resolveModelParameterStyle: vi.fn(() => ({})),
     LlmCallError: mocks.LlmCallError,
-    LLM_CALL_FEATURES: { eventBase: 'eventbase' },
+    LLM_CALL_FEATURES: { eventBase: 'eventbase', storyState: 'storystate' },
 }));
 vi.mock('../src/shared/model-config-notifier.js', () => ({
     isInvalidModelConfigError: (e) => e?.code === 'invalid_model_config',
@@ -63,6 +68,7 @@ import {
     rebuildStoryState, takeBackfillChunk, estimateRebuildCalls, onFullIngestionRun,
 } from '../src/features/vecttauri/story-state.js';
 import { STORY_STATE_PROMPT_TAG } from '../src/shared/constants.js';
+import { LLM_CALL_FEATURES as REAL_LLM_CALL_FEATURES, isLlmCallFeature as realIsLlmCallFeature } from '../src/features/llm-provider/llm-call-report.js';
 
 const NOTE_A = 'SITUATION\n- Night, the tavern; Mara is present.\nPLAYER CHARACTER\n- Arrived on Earth about a week ago.';
 const NOTE_B = 'SITUATION\n- Morning, the road; Mara and Jon travel.\nPLAYER CHARACTER\n- Arrived on Earth about a week ago.\nGOALS AND OPEN THREADS\n- Find the key.';
@@ -85,6 +91,7 @@ beforeEach(() => {
     mocks.chatUUID.value = 'uuid-1';
     vi.clearAllMocks();
     mocks.postChatCompletion.mockReset();
+    mocks.queueCalls.length = 0;
 });
 
 describe('resolveStoryStateConfig', () => {
@@ -235,8 +242,11 @@ describe('updateStoryState', () => {
         }) });
         expect(res.status).toBe('updated');
         const call = mocks.postChatCompletion.mock.calls[0][0];
-        expect(call).toMatchObject({ provider: 'connection_profile', connectionProfileId: 'prof-1', connectionProfilePage: 'Core', feature: 'eventbase' });
+        expect(call).toMatchObject({ provider: 'connection_profile', connectionProfileId: 'prof-1', connectionProfilePage: 'Core', feature: 'storystate' });
         expect(call).not.toHaveProperty('apiKey');
+        // Through the connection's rate-limit queue, with the chosen route, not a direct bypass.
+        expect(mocks.queueCalls).toHaveLength(1);
+        expect(mocks.queueCalls[0].connection).toMatchObject({ provider: 'connection_profile', connectionProfileId: 'prof-1' });
     });
 
     it.each([
@@ -322,15 +332,23 @@ describe('updateStoryState', () => {
         let release;
         mocks.postChatCompletion.mockImplementationOnce(() => new Promise((r) => { release = () => r({ content: NOTE_A }); }));
         const first = updateStoryState({ uuid: 'uuid-1', messages: msgs(4), settings: BASE_SETTINGS() });
-        const dup = await updateStoryState({ uuid: 'uuid-1', messages: msgs(4), settings: BASE_SETTINGS() });
-        expect(dup).toMatchObject({ status: 'skipped', reason: 'busy' });
-        reply(NOTE_B);
+        // Busy same-chat callers now coalesce into one queued run (last boundary wins)
+        // whose promise chains to that run, instead of being dropped as skipped/busy.
+        const dup = updateStoryState({ uuid: 'uuid-1', messages: msgs(10), boundary: 10, settings: BASE_SETTINGS() });
+        reply(NOTE_B); // uuid-2 (other chat runs in parallel)
         const other = await updateStoryState({ uuid: 'uuid-2', messages: msgs(4), settings: BASE_SETTINGS() });
         expect(other.status).toBe('updated');
+        reply(NOTE_B); // the coalesced run for uuid-1
         release();
         expect((await first).status).toBe('updated');
-        expect(getStoryStateText('uuid-1')).toBe(NOTE_A);
+        expect((await dup).status).toBe('updated');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(3);
+        // The coalesced run used the latest boundary: it read message 9, not the first snapshot's end.
+        const coalescedPrompt = mocks.postChatCompletion.mock.calls[2][0].messages[0].content;
+        expect(coalescedPrompt).toContain('message 9');
+        expect(getStoryStateText('uuid-1')).toBe(NOTE_B);
         expect(getStoryStateText('uuid-2')).toBe(NOTE_B);
+        expect(getStoryStateRecord('uuid-1').coveredIdx).toBe(10);
     });
 });
 
@@ -387,12 +405,75 @@ describe('onExtractionRun (auto-update hook)', () => {
         expect((await run(1, {}, BASE_SETTINGS({ story_state_update_every: 1 }))).status).toBe('updated');
     });
 
-    it('retries on the next run after a failed update', async () => {
+    it('retries after a failed update, but not by paying again on the very next batch (backoff)', async () => {
         mocks.postChatCompletion.mockRejectedValueOnce(new mocks.LlmCallError('x', { kind: 'http' }));
+        const t0 = Date.now();
         expect((await run(3)).status).toBe('failed');
-        expect(getStoryStateRecord('uuid-1').pendingWindows).toBe(3);
+        const failedRec = getStoryStateRecord('uuid-1');
+        expect(failedRec.pendingWindows).toBe(3);
+        expect(failedRec.attempts).toBe(1);
+        expect(failedRec.nextRetryAt).toBeGreaterThan(t0);
+        expect(failedRec.nextRetryAt).toBeLessThanOrEqual(Date.now() + 60_000);
+        // Next batch inside the backoff window: counted, but no paid retry.
+        expect((await run(1))).toMatchObject({ status: 'skipped', reason: 'backoff' });
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(1);
+        expect(getStoryStateRecord('uuid-1').pendingWindows).toBe(4);
+        // Once the backoff has elapsed (simulated by clearing nextRetryAt), the retry runs.
+        mocks.extensionSettings.vecttauri.story_state_by_chat['uuid-1'].nextRetryAt = 0;
         reply(NOTE_A);
         expect((await run(1)).status).toBe('updated');
+        const rec = getStoryStateRecord('uuid-1');
+        expect(rec.pendingWindows).toBe(0);
+        expect(rec.attempts).toBe(0);
+        expect(rec.nextRetryAt).toBe(0);
+    });
+
+    it('grows the backoff on consecutive failures and lets a manual update bypass it', async () => {
+        mocks.postChatCompletion.mockRejectedValueOnce(new mocks.LlmCallError('x', { kind: 'http' }));
+        await run(3);
+        mocks.extensionSettings.vecttauri.story_state_by_chat['uuid-1'].nextRetryAt = 0;
+        mocks.postChatCompletion.mockRejectedValueOnce(new mocks.LlmCallError('x', { kind: 'http' }));
+        const t1 = Date.now();
+        expect((await run(1)).status).toBe('failed');
+        const rec = getStoryStateRecord('uuid-1');
+        expect(rec.attempts).toBe(2);
+        expect(rec.nextRetryAt).toBeGreaterThan(t1 + 60_000);
+        expect(rec.nextRetryAt).toBeLessThanOrEqual(Date.now() + 120_000);
+        // A manual "Update now" bypasses the auto backoff and resets it on success.
+        reply(NOTE_A);
+        const manual = await updateStoryState({ uuid: 'uuid-1', messages: msgs(10), boundary: 10, settings: BASE_SETTINGS() });
+        expect(manual.status).toBe('updated');
+        expect(getStoryStateRecord('uuid-1').attempts).toBe(0);
+    });
+
+    it('settles pending by the successful snapshot delta and coalesces busy extraction runs (last boundary wins)', async () => {
+        const held = [];
+        mocks.postChatCompletion.mockImplementationOnce(() => new Promise((r) => { held[0] = () => r({ content: NOTE_A }); }));
+        mocks.postChatCompletion.mockImplementationOnce(() => new Promise((r) => { held[1] = () => r({ content: NOTE_B }); }));
+        const runAt = (boundary, windowsProcessed) => onExtractionRun({
+            uuid: 'uuid-1', messages: msgs(10), boundary, windowsProcessed, settings: BASE_SETTINGS(),
+        });
+        const pA = runAt(6, 3);          // due (3), LLM in flight, snapshot pending = 3
+        const pB = runAt(8, 1);          // busy: queued behind A, pending pre-saved = 4
+        const pC = runAt(10, 1);         // busy: replaces B in the queue, pending pre-saved = 5
+        expect(getStoryStateRecord('uuid-1').pendingWindows).toBe(5);
+        held[0]();
+        expect((await pA).status).toBe('updated');
+        await new Promise((r) => setTimeout(r, 0));
+        // A settled ONLY its 3 snapshot windows: B+C's 2 remain, coveredIdx is A's end (6).
+        const mid = getStoryStateRecord('uuid-1');
+        expect(mid.pendingWindows).toBe(2);
+        expect(mid.coveredIdx).toBe(6);
+        held[1]();
+        expect((await pB).status).toBe('updated'); // chained to the coalesced run
+        expect((await pC).status).toBe('updated');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(2); // B never ran separately
+        const prompts = mocks.postChatCompletion.mock.calls.map(c => c[0].messages[0].content);
+        expect(prompts[1]).toContain('message 9'); // C's boundary (10) won over B's (8)
+        const rec = getStoryStateRecord('uuid-1');
+        expect(rec.coveredIdx).toBe(10);
+        expect(rec.pendingWindows).toBe(0);
+        expect(rec.text).toBe(NOTE_B);
     });
 
     it('never auto-updates a locked note', async () => {
@@ -561,15 +642,18 @@ describe('rebuildStoryState (whole-chat backfill)', () => {
         expect(mocks.postChatCompletion).not.toHaveBeenCalled();
     });
 
-    it('does not run twice at once for one chat', async () => {
+    it('coalesces a second rebuild behind the running one instead of dropping it as busy', async () => {
         let release;
         mocks.postChatCompletion.mockImplementationOnce(() => new Promise((r) => { release = () => r({ content: NOTE_A }); }));
         const first = rebuildStoryState({ uuid: 'uuid-1', messages: msgs(10), settings: settings() });
-        const second = await rebuildStoryState({ uuid: 'uuid-1', messages: msgs(10), settings: settings() });
-        expect(second).toMatchObject({ status: 'skipped', reason: 'busy' });
+        const second = rebuildStoryState({ uuid: 'uuid-1', messages: msgs(10), settings: settings() });
+        reply(NOTE_B); // the coalesced rebuild, once the first finishes
         await new Promise(r => setTimeout(r, 0));
         release();
         expect((await first).status).toBe('updated');
+        expect((await second).status).toBe('updated');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(2);
+        expect(getStoryStateText('uuid-1')).toBe(NOTE_B);
     });
 
     it('later incremental updates continue from the end of the rebuilt chat', async () => {
@@ -620,5 +704,181 @@ describe('onFullIngestionRun (after a manual / backfill ingestion)', () => {
         const res = await onFullIngestionRun({ uuid: 'uuid-1', messages: [], settings: BASE_SETTINGS() });
         expect(res.status).toBe('skipped');
         expect(mocks.postChatCompletion).not.toHaveBeenCalled();
+    });
+});
+
+describe('gap handling: coveredIdx only ever covers messages actually read', () => {
+    it('walks a >30-message update gap forward in chunks, so the middle is never silently skipped', async () => {
+        reply(NOTE_A); reply(NOTE_B); reply(NOTE_B);
+        const res = await updateStoryState({ uuid: 'uuid-1', messages: msgs(70), boundary: 70, settings: BASE_SETTINGS() });
+        expect(res.status).toBe('updated');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(3);
+        const prompts = mocks.postChatCompletion.mock.calls.map(c => c[0].messages[0].content);
+        expect(prompts[0]).toContain('message 0');
+        expect(prompts[0]).toContain('message 15');
+        expect(prompts[0]).not.toContain('message 30');
+        expect(prompts[1]).toContain('message 45'); // the middle the newest-30 feed used to drop
+        expect(prompts[2]).toContain('message 69');
+        expect(getStoryStateRecord('uuid-1').coveredIdx).toBe(70);
+    });
+
+    it('bounds one update run: an oversized gap ends partial with a persisted draft, text and cursor untouched', async () => {
+        // 300 messages = 10 chunks of 30; one run walks at most 8, then reports partial.
+        for (let i = 0; i < 8; i++) reply(NOTE_A);
+        const res = await updateStoryState({ uuid: 'uuid-1', messages: msgs(300), boundary: 300, settings: BASE_SETTINGS() });
+        expect(res).toMatchObject({ status: 'skipped', reason: 'partial' });
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(8);
+        const mid = getStoryStateRecord('uuid-1');
+        expect(mid.text).toBe('');
+        expect(mid.coveredIdx).toBe(null);
+        expect(mid.rebuildDraft).toMatchObject({ kind: 'update', coveredIdx: 240 });
+        // The next run resumes the draft instead of re-paying the walked chunks.
+        reply(NOTE_B); reply(NOTE_B);
+        const res2 = await updateStoryState({ uuid: 'uuid-1', messages: msgs(300), boundary: 300, settings: BASE_SETTINGS() });
+        expect(res2.status).toBe('updated');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(10);
+        const resumedPrompt = mocks.postChatCompletion.mock.calls[8][0].messages[0].content;
+        expect(resumedPrompt).toContain('message 240');
+        expect(resumedPrompt).not.toContain('message 0');
+        const rec = getStoryStateRecord('uuid-1');
+        expect(rec.coveredIdx).toBe(300);
+        expect(rec.rebuildDraft).toBe(null);
+    });
+
+    it('a gap past the 14000-char cap is chunked too, not truncated from the start', async () => {
+        const big = (n) => Array.from({ length: n }, (_, i) => ({ name: 'A', mes: `m${i} ` + 'x'.repeat(1100) }));
+        reply(NOTE_A); reply(NOTE_B);
+        const res = await updateStoryState({ uuid: 'uuid-1', messages: big(20), boundary: 20, settings: BASE_SETTINGS() });
+        expect(res.status).toBe('updated');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(2);
+        const prompts = mocks.postChatCompletion.mock.calls.map(c => c[0].messages[0].content);
+        expect(prompts[0]).toContain('m0 ');
+        expect(prompts[1]).toContain('m19 ');
+        expect(getStoryStateRecord('uuid-1').coveredIdx).toBe(20);
+    });
+});
+
+describe('rebuild checkpointing, between-step guards and AbortSignal', () => {
+    it('persists a per-step draft and resumes a failed rebuild without re-paying successful steps', async () => {
+        setStoryStateText('uuid-1', NOTE_A);
+        reply(NOTE_B); // step 1 ok
+        mocks.postChatCompletion.mockRejectedValueOnce(new mocks.LlmCallError('boom', { kind: 'http' }));
+        const res1 = await rebuildStoryState({ uuid: 'uuid-1', messages: msgs(70), settings: BASE_SETTINGS() });
+        expect(res1.status).toBe('failed');
+        expect(getStoryStateText('uuid-1')).toBe(NOTE_A); // draft is never injected
+        expect(getStoryStateRecord('uuid-1').rebuildDraft).toMatchObject({ kind: 'rebuild', text: NOTE_B, coveredIdx: 30 });
+        // Resume: only steps 2 and 3 are paid.
+        reply(NOTE_A); reply(NOTE_B);
+        const res2 = await rebuildStoryState({ uuid: 'uuid-1', messages: msgs(70), settings: BASE_SETTINGS() });
+        expect(res2.status).toBe('updated');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(4);
+        const resumePrompts = mocks.postChatCompletion.mock.calls.slice(2).map(c => c[0].messages[0].content);
+        expect(resumePrompts[0]).toContain(NOTE_B); // step 2 starts from the draft note
+        expect(resumePrompts[0]).toContain('message 30');
+        expect(resumePrompts[0]).not.toContain('message 0');
+        const rec = getStoryStateRecord('uuid-1');
+        expect(rec.text).toBe(NOTE_B);
+        expect(rec.rebuildDraft).toBe(null);
+        expect(rec.coveredIdx).toBe(70);
+    });
+
+    it('detects a hand edit between rebuild steps and stops before paying for the next step', async () => {
+        setStoryStateText('uuid-1', NOTE_A);
+        mocks.postChatCompletion.mockImplementationOnce(async () => {
+            setStoryStateText('uuid-1', 'SITUATION\n- hand edit');
+            return { content: NOTE_B };
+        });
+        const res = await rebuildStoryState({ uuid: 'uuid-1', messages: msgs(70), settings: BASE_SETTINGS() });
+        expect(res).toMatchObject({ status: 'skipped', reason: 'edited_during_update' });
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(1); // steps 2-3 never paid
+        expect(getStoryStateText('uuid-1')).toBe('SITUATION\n- hand edit');
+        expect(getStoryStateRecord('uuid-1').rebuildDraft).toBe(null);
+    });
+
+    it('detects a lock between rebuild steps, keeps the draft, and resumes after unlock', async () => {
+        mocks.postChatCompletion.mockImplementationOnce(async () => {
+            mocks.extensionSettings.vecttauri.story_state_locked = true;
+            return { content: NOTE_A };
+        });
+        const res = await rebuildStoryState({ uuid: 'uuid-1', messages: msgs(70), settings: BASE_SETTINGS() });
+        expect(res).toMatchObject({ status: 'skipped', reason: 'locked' });
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(1);
+        expect(getStoryStateRecord('uuid-1').rebuildDraft).toMatchObject({ kind: 'rebuild', coveredIdx: 30 });
+        mocks.extensionSettings.vecttauri.story_state_locked = false;
+        reply(NOTE_B); reply(NOTE_B);
+        const res2 = await rebuildStoryState({ uuid: 'uuid-1', messages: msgs(70), settings: BASE_SETTINGS() });
+        expect(res2.status).toBe('updated');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(3); // resumed at step 2
+    });
+
+    it('a pre-aborted signal cancels before any paid call', async () => {
+        const controller = new AbortController();
+        controller.abort();
+        const res = await updateStoryState({ uuid: 'uuid-1', messages: msgs(4), settings: BASE_SETTINGS(), signal: controller.signal });
+        expect(res).toMatchObject({ status: 'skipped', reason: 'aborted' });
+        expect(mocks.postChatCompletion).not.toHaveBeenCalled();
+        expect(mocks.queueCalls).toHaveLength(0);
+    });
+
+    it('aborting during a call cancels the update without backoff or overwriting the note', async () => {
+        const controller = new AbortController();
+        setStoryStateText('uuid-1', NOTE_A);
+        mocks.postChatCompletion.mockImplementationOnce((arg) => new Promise((_, reject) => {
+            arg.signal.addEventListener('abort', () => reject(arg.signal.reason), { once: true });
+        }));
+        const pending = updateStoryState({ uuid: 'uuid-1', messages: msgs(4), settings: BASE_SETTINGS(), signal: controller.signal });
+        await new Promise((r) => setTimeout(r, 0));
+        controller.abort();
+        const res = await pending;
+        expect(res).toMatchObject({ status: 'skipped', reason: 'aborted' });
+        expect(getStoryStateText('uuid-1')).toBe(NOTE_A);
+        expect(getStoryStateRecord('uuid-1').attempts).toBe(0);
+        // The run's signal went to both the queue wait and the call itself.
+        expect(mocks.queueCalls[0].options.signal).toBe(controller.signal);
+        expect(mocks.postChatCompletion.mock.calls[0][0].signal).toBe(controller.signal);
+    });
+
+    it('aborting between rebuild steps keeps the draft for a later resume', async () => {
+        const controller = new AbortController();
+        mocks.postChatCompletion.mockImplementationOnce(async () => {
+            controller.abort();
+            return { content: NOTE_A };
+        });
+        const res = await rebuildStoryState({ uuid: 'uuid-1', messages: msgs(70), settings: BASE_SETTINGS(), signal: controller.signal });
+        expect(res).toMatchObject({ status: 'skipped', reason: 'aborted' });
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(1);
+        expect(getStoryStateRecord('uuid-1').rebuildDraft).toMatchObject({ kind: 'rebuild', coveredIdx: 30 });
+        reply(NOTE_B); reply(NOTE_B);
+        const res2 = await rebuildStoryState({ uuid: 'uuid-1', messages: msgs(70), settings: BASE_SETTINGS() });
+        expect(res2.status).toBe('updated');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe('record back-compatibility and the dedicated storyState call feature', () => {
+    it('legacy records without attempts/nextRetryAt/draft read as 0/0/null', () => {
+        mocks.extensionSettings.vecttauri.story_state_by_chat = {
+            'uuid-1': { text: NOTE_A, prev: null, updatedAt: 5, coveredIdx: 4, pendingWindows: 3 },
+        };
+        const rec = getStoryStateRecord('uuid-1');
+        expect(rec.text).toBe(NOTE_A);
+        expect(rec.pendingWindows).toBe(3);
+        expect(rec.attempts).toBe(0);
+        expect(rec.nextRetryAt).toBe(0);
+        expect(rec.rebuildDraft).toBe(null);
+    });
+
+    it('the real llm-call-report enum carries the dedicated storyState feature', () => {
+        expect(REAL_LLM_CALL_FEATURES.storyState).toBe('storystate');
+        expect(realIsLlmCallFeature('storystate')).toBe(true);
+    });
+
+    it('every Story State call is labelled storystate and queued on its route', async () => {
+        reply(NOTE_A);
+        await updateStoryState({ uuid: 'uuid-1', messages: msgs(4), settings: BASE_SETTINGS() });
+        const call = mocks.postChatCompletion.mock.calls[0][0];
+        expect(call.feature).toBe('storystate');
+        expect(mocks.queueCalls).toHaveLength(1);
+        expect(mocks.queueCalls[0].connection).toMatchObject({ provider: 'openrouter', model: 'm/model' });
     });
 });

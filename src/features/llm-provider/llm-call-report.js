@@ -15,6 +15,7 @@ export const LLM_CALL_FEATURES = Object.freeze({
     eventBase: 'eventbase',
     loreBase: 'lorebase',
     storyArc: 'storyarc',
+    storyState: 'storystate',
     agentMode: 'agent',
 });
 

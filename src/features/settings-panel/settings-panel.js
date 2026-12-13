@@ -1768,9 +1768,19 @@ function bindSettingsEvents(settings, callbacks) {
         return { story: await import('../vecttauri/index.js'), uuid: getChatUUID() };
     };
     // The note box shows the open chat's note; every action that changes the note shows it again, and re-injects it.
+    // A background auto-update dispatches `vecttauri:story-state-updated`: refresh
+    // the box from it only while the user has no unsaved typing in it (dirty =
+    // box content differs from the last text we put there).
+    let storyStateShownText = null;
+    let storyStateTextDirty = false;
     const showStoryStateNote = async () => {
         const { story, uuid } = await storyStateOfThisChat();
-        $('#VectFox_story_state_text').val(uuid ? story.getStoryStateText(uuid) : '');
+        const text = uuid ? story.getStoryStateText(uuid) : '';
+        const $box = $('#VectFox_story_state_text');
+        if (!$box.length) return;
+        $box.val(text);
+        storyStateShownText = text;
+        storyStateTextDirty = false;
     };
     const afterStoryStateChange = async (story) => {
         story.runStoryStateInjection(settings);
@@ -1813,6 +1823,18 @@ function bindSettingsEvents(settings, callbacks) {
         story.clearStoryState(uuid);
         await afterStoryStateChange(story);
         toastr.success('Story State note cleared.', 'VectTauri Story State');
+    });
+    $('#VectFox_story_state_text').on('input', function() {
+        storyStateTextDirty = String($(this).val() ?? '') !== storyStateShownText;
+    });
+    document.addEventListener('vecttauri:story-state-updated', (event) => {
+        if (storyStateTextDirty) return;
+        void (async () => {
+            const { uuid } = await storyStateOfThisChat();
+            const changedUuid = event?.detail?.uuid;
+            if (changedUuid && uuid && changedUuid !== uuid) return;
+            await showStoryStateNote();
+        })();
     });
     void showStoryStateNote();
     eventSource.on(event_types.CHAT_CHANGED, () => void showStoryStateNote());

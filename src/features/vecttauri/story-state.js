@@ -32,7 +32,7 @@ import { getChatUUID } from '../../shared/collection-ids.js';
 import { CONNECTION_PROFILE_PROVIDER, STORY_STATE_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { getOpenRouterApiKey } from '../../shared/api-keys.js';
-import { LLM_CALL_FEATURES, LlmCallError, postChatCompletion, resolveModelParameterStyle } from '../llm-provider/index.js';
+import { LLM_CALL_FEATURES, LlmCallError, modelCallQueueOf, postChatCompletion, resolveModelParameterStyle } from '../llm-provider/index.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
 import { buildStoryStateUpdatePrompt, STORY_STATE_SECTIONS } from './story-state-prompts.js';
 import { stripReasoningBlocks, cleanText } from '../text-cleaning/index.js';
@@ -58,6 +58,17 @@ const SUSPECT_MIN_RATIO = 0.3;
 const FEED_MAX_MESSAGES = 30;
 const FEED_MESSAGE_CHAR_CAP = 1200;
 const FEED_TOTAL_CHAR_CAP = 14000;
+
+// One incremental update walks forward in backfill chunks (never newest-first, so
+// a gap can never silently skip its middle) but at most this many per run: a
+// bigger gap stops PARTIAL with the walked chunks checkpointed as a draft.
+const MAX_UPDATE_CHUNKS_PER_RUN = 8;
+
+// Auto-update failure backoff: the first failed retry waits 60s, doubling to a
+// 15-minute cap. `attempts`/`nextRetryAt` on the record carry it (legacy records
+// without them read as 0/0). Manual updates ignore it.
+const BACKOFF_BASE_MS = 60_000;
+const BACKOFF_MAX_MS = 15 * 60_000;
 
 const _clamp = (value, min, max, fallback) => {
     const n = Number(value);
@@ -166,15 +177,27 @@ export function buildStoryStateBlock(text) {
 // ---------------------------------------------------------------------------
 
 /**
+ * @typedef {object} StoryStateDraft
+ * @property {'update'|'rebuild'} kind
+ * @property {string} text            working note folded so far (never injected)
+ * @property {number} coveredIdx      messages already folded into `text`
+ * @property {number} [done]          steps completed (rebuild resume / progress)
+ *
  * @typedef {object} StoryStateRecord
  * @property {string} text            current note ('' = none)
  * @property {string|null} prev       previous version, for undo
  * @property {number} updatedAt       ms epoch of the last change (0 = never)
  * @property {number|null} coveredIdx messages (filtered chat) already folded into the note
  * @property {number} pendingWindows  extraction windows since the last update
+ * @property {number} attempts        consecutive failed auto-updates (backoff, 0 = healthy)
+ * @property {number} nextRetryAt     ms epoch before which auto-updates wait (0 = now)
+ * @property {StoryStateDraft|null} rebuildDraft checkpointed partial walk, not yet committed
  */
 
-const _emptyRecord = () => ({ text: '', prev: null, updatedAt: 0, coveredIdx: null, pendingWindows: 0 });
+const _emptyRecord = () => ({
+    text: '', prev: null, updatedAt: 0, coveredIdx: null, pendingWindows: 0,
+    attempts: 0, nextRetryAt: 0, rebuildDraft: null,
+});
 
 function _map(create) {
     const store = extension_settings?.vecttauri;
@@ -199,6 +222,10 @@ export function getStoryStateRecord(uuid) {
         updatedAt: Number(raw.updatedAt) || 0,
         coveredIdx: Number.isFinite(raw.coveredIdx) ? raw.coveredIdx : null,
         pendingWindows: Number(raw.pendingWindows) || 0,
+        // Legacy records predate these fields; they read as healthy / no draft.
+        attempts: Number(raw.attempts) || 0,
+        nextRetryAt: Number(raw.nextRetryAt) || 0,
+        rebuildDraft: (raw.rebuildDraft && typeof raw.rebuildDraft === 'object') ? { ...raw.rebuildDraft } : null,
     };
 }
 
@@ -228,7 +255,8 @@ export function setStoryStateText(uuid, text, maxChars = DEFAULT_MAX_CHARS) {
     const rec = getStoryStateRecord(uuid);
     const next = truncateAtLine(String(text ?? '').replace(/\r\n?/g, '\n'), maxChars);
     if (next === rec.text) return next;
-    _saveRecord(uuid, { ...rec, prev: rec.text || rec.prev, text: next, updatedAt: Date.now() });
+    // A hand edit invalidates any checkpointed draft built on the old note.
+    _saveRecord(uuid, { ...rec, prev: rec.text || rec.prev, text: next, updatedAt: Date.now(), rebuildDraft: null });
     return next;
 }
 
@@ -236,7 +264,7 @@ export function setStoryStateText(uuid, text, maxChars = DEFAULT_MAX_CHARS) {
 export function clearStoryState(uuid) {
     if (!uuid) return;
     const rec = getStoryStateRecord(uuid);
-    _saveRecord(uuid, { ...rec, text: '', prev: null, updatedAt: Date.now(), pendingWindows: 0 });
+    _saveRecord(uuid, { ...rec, text: '', prev: null, updatedAt: Date.now(), pendingWindows: 0, rebuildDraft: null });
 }
 
 /**
@@ -247,7 +275,7 @@ export function clearStoryState(uuid) {
 export function undoStoryState(uuid) {
     const rec = getStoryStateRecord(uuid);
     if (rec.prev === null) return false;
-    _saveRecord(uuid, { ...rec, text: rec.prev, prev: null, updatedAt: Date.now() });
+    _saveRecord(uuid, { ...rec, text: rec.prev, prev: null, updatedAt: Date.now(), rebuildDraft: null });
     return true;
 }
 
@@ -290,18 +318,137 @@ function _routeOfChosenProvider(settings) {
     return { provider: 'vllm', model, vllmUrl };
 }
 
-async function _callLlm(prompt, settings, maxTokens) {
-    const { content } = await postChatCompletion({
-        feature: LLM_CALL_FEATURES.eventBase,
+async function _callLlm(prompt, settings, maxTokens, signal) {
+    // A pre-aborted signal never queues (and never pays): the queue would refuse
+    // it too, but the route check below must not run ahead of the cancellation.
+    signal?.throwIfAborted();
+    const route = _routeOfChosenProvider(settings);
+    // Through the connection's model-call queue like every other feature, under
+    // its own `storystate` label (not EventBase's): the wait for a rate-limit
+    // place is ended by the caller's signal, and the signal rides on the call.
+    const { content } = await modelCallQueueOf(route).run(() => postChatCompletion({
+        feature: LLM_CALL_FEATURES.storyState,
         messages: [{ role: 'user', content: prompt }],
-        ..._routeOfChosenProvider(settings),
+        ...route,
         maxTokens,
         temperature: settings.eventbase_temperature ?? DEFAULT_TEMPERATURE,
         timeoutMs: settings.eventbase_timeout_ms || DEFAULT_TIMEOUT_MS,
         contextLabel: 'Story State',
+        signal: signal ?? null,
         ...resolveModelParameterStyle(settings),
-    });
+    }), { signal: signal ?? null });
     return content;
+}
+
+// ---------------------------------------------------------------------------
+// Shared run helpers: abort, backoff, draft checkpoints, between-step guards
+// ---------------------------------------------------------------------------
+
+const _isAbortError = (err, signal) => Boolean(signal?.aborted) || err?.name === 'AbortError';
+
+const _abortedResult = (what) => ({
+    status: 'skipped', reason: 'aborted',
+    message: what === 'rebuild' ? 'Story State rebuild was cancelled before it finished.' : 'Story State update was cancelled before it finished.',
+});
+
+/** True when the stored note changed since `before` (text or version stamp). */
+function _editedSince(now, before) {
+    return now.text !== before.text || now.updatedAt !== before.updatedAt;
+}
+
+/** Checkpoint a partial walk on the record. The draft is NEVER injected. */
+function _saveDraft(uuid, draft) {
+    const now = getStoryStateRecord(uuid);
+    _saveRecord(uuid, { ...now, rebuildDraft: draft });
+}
+
+function _clearDraft(uuid) {
+    const now = getStoryStateRecord(uuid);
+    if (now.rebuildDraft !== null) _saveRecord(uuid, { ...now, rebuildDraft: null });
+}
+
+/**
+ * Guards checked between paid steps (and before committing). Returns a result
+ * to stop with, or null to continue. Side effects by outcome: an edit clears
+ * the draft (the walk is built on the old note), lock/abort keep the draft
+ * checkpointed for a later resume, and the all-clear path checkpoints the
+ * just-finished step before the next one is paid for.
+ */
+function _guardAfterStep({ uuid, before, rawSettings, signal, draft, what }) {
+    const now = getStoryStateRecord(uuid);
+    if (_editedSince(now, before)) {
+        _clearDraft(uuid);
+        return { status: 'skipped', reason: 'edited_during_update', message: `The note was edited during the ${what} — result discarded.` };
+    }
+    if (resolveStoryStateConfig(extension_settings?.vecttauri ?? rawSettings).locked) {
+        _saveDraft(uuid, draft);
+        return { status: 'skipped', reason: 'locked', message: `Story State was locked during the ${what} — result discarded.` };
+    }
+    if (signal?.aborted) {
+        _saveDraft(uuid, draft);
+        return _abortedResult(what);
+    }
+    _saveDraft(uuid, draft);
+    return null;
+}
+
+/** Record one failed auto-update attempt and arm its exponential backoff. */
+function _recordUpdateFailure(uuid) {
+    const now = getStoryStateRecord(uuid);
+    const attempts = (now.attempts || 0) + 1;
+    const delay = Math.min(BACKOFF_BASE_MS * 2 ** (attempts - 1), BACKOFF_MAX_MS);
+    _saveRecord(uuid, { ...now, attempts, nextRetryAt: Date.now() + delay });
+}
+
+/** Pending windows left after settling a run's own snapshot delta. */
+const _settledPending = (currentPending, snapshotPending) =>
+    Math.max(0, (Number(currentPending) || 0) - (Number(snapshotPending) || 0));
+
+function _notifyUpdated(uuid) {
+    // Tell the UI (EventBase tab textarea) the note changed; cheap, listeners just re-read.
+    if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+        document.dispatchEvent(new CustomEvent('vecttauri:story-state-updated', { detail: { uuid } }));
+    }
+}
+
+/**
+ * One paid step of a walk: prompt (previous note + this chunk), queued call,
+ * parse and suspect-shrink guard. Callers map the outcome onto their own
+ * result wording (and, for updates, the failure backoff).
+ * @returns {Promise<{kind:'ok', text:string}|{kind:'aborted'}|{kind:'failed', described:object}
+ *   |{kind:'unusable', reason:string, reply:unknown}|{kind:'suspect', text:string}>}
+ */
+async function _callAndParseStep({ previous, formatted, settings, cfg, signal }) {
+    const prompt = buildStoryStateUpdatePrompt({
+        previous,
+        messages: formatted,
+        maxChars: cfg.maxChars,
+        mode: settings?.cjk_tokenizer_mode || 'intl',
+    });
+    let reply;
+    try {
+        reply = await _callLlm(prompt, settings, cfg.maxTokens, signal);
+    } catch (err) {
+        if (_isAbortError(err, signal)) return { kind: 'aborted' };
+        return { kind: 'failed', described: _describeCallFailure(err) };
+    }
+    const parsed = parseStoryStateReply(reply, { maxChars: cfg.maxChars });
+    if (!parsed.ok) return { kind: 'unusable', reason: parsed.reason, reply };
+    if (isSuspectShrink(previous, parsed.text)) return { kind: 'suspect', text: parsed.text };
+    return { kind: 'ok', text: parsed.text };
+}
+
+/** Steps a forward walk from 0 to `cursor` took (to resume progress counts). */
+function _countStepsBefore(list, cursor) {
+    let steps = 0;
+    let i = 0;
+    while (i < cursor) {
+        const { text, next } = takeBackfillChunk(list, i, list.length);
+        if (next <= i) break;
+        if (text) steps++;
+        i = next;
+    }
+    return steps;
 }
 
 // ---------------------------------------------------------------------------
@@ -343,7 +490,60 @@ export function formatMessagesForStoryState(messages) {
     return picked.reverse().join('\n\n');
 }
 
-const _inFlight = new Map(); // uuid → Promise (one update per chat at a time)
+// One run per chat at a time, with ONE coalesced follow-up queued behind it:
+// a caller arriving while busy replaces the queued run's params (last boundary
+// wins) and chains its promise to that queued run, instead of being dropped
+// as busy and losing its boundary. uuid → { queued: {kind, params, waiters} }
+const _inFlight = new Map();
+
+/**
+ * Start a run now, or coalesce it behind the chat's running one. Every caller
+ * folded into a batch resolves with that batch's one result.
+ * @param {'update'|'rebuild'} kind
+ * @param {object} params
+ * @returns {Promise<StoryStateResult>}
+ */
+function _enqueueRun(kind, params) {
+    const uuid = params?.uuid;
+    if (!uuid) return Promise.resolve({ status: 'skipped', reason: 'no_chat', message: 'No chat is open.' });
+    const entry = _inFlight.get(uuid);
+    if (entry) {
+        let waiter;
+        const promise = new Promise((resolve) => { waiter = resolve; });
+        if (entry.queued) {
+            // Last boundary wins: replace the queued params, keep every waiter.
+            entry.queued.kind = kind;
+            entry.queued.params = params;
+            entry.queued.waiters.push(waiter);
+        } else {
+            entry.queued = { kind, params, waiters: [waiter] };
+        }
+        return promise;
+    }
+    const fresh = { queued: null };
+    _inFlight.set(uuid, fresh);
+    let firstWaiter;
+    const firstPromise = new Promise((resolve) => { firstWaiter = resolve; });
+    // The driver: run batches sequentially until no coalesced follow-up remains.
+    (async () => {
+        let current = { kind, params, waiters: [firstWaiter] };
+        while (current) {
+            let result;
+            try {
+                result = current.kind === 'rebuild' ? await _runRebuild(current.params) : await _runUpdate(current.params);
+            } catch (err) {
+                const label = current.kind === 'rebuild' ? 'rebuild' : 'update';
+                log.warn(`[StoryState] ${label} crashed (state untouched):`, err);
+                result = { status: 'failed', reason: 'error', message: `Story State ${label} failed: ${err?.message || err}` };
+            }
+            for (const resolve of current.waiters) resolve(result);
+            current = fresh.queued;
+            fresh.queued = null;
+        }
+        if (_inFlight.get(uuid) === fresh) _inFlight.delete(uuid);
+    })();
+    return firstPromise;
+}
 
 /**
  * @typedef {object} StoryStateResult
@@ -364,92 +564,138 @@ const _inFlight = new Map(); // uuid → Promise (one update per chat at a time)
  * @returns {Promise<StoryStateResult>}
  */
 export function updateStoryState(params) {
-    const uuid = params?.uuid;
-    if (!uuid) return Promise.resolve({ status: 'skipped', reason: 'no_chat', message: 'No chat is open.' });
-    if (_inFlight.has(uuid)) return Promise.resolve({ status: 'skipped', reason: 'busy', message: 'An update is already running.' });
-    const run = _runUpdate(params)
-        .catch((err) => {
-            log.warn('[StoryState] update crashed (state untouched):', err);
-            return { status: 'failed', reason: 'error', message: `Story State update failed: ${err?.message || err}` };
-        })
-        .finally(() => _inFlight.delete(uuid));
-    _inFlight.set(uuid, run);
-    return run;
+    return _enqueueRun('update', params);
 }
 
-async function _runUpdate({ uuid, messages, boundary, settings: rawSettings }) {
+async function _runUpdate({ uuid, messages, boundary, settings: rawSettings, signal, _auto }) {
     const settings = rawSettings;
     const cfg = resolveStoryStateConfig(rawSettings);
     const list = Array.isArray(messages) ? messages : [];
     const end = Math.max(0, Math.min(list.length, Number.isFinite(boundary) ? boundary : list.length));
 
+    if (signal?.aborted) return _abortedResult('update');
     const before = getStoryStateRecord(uuid);
     if (cfg.locked) return { status: 'skipped', reason: 'locked', message: 'Story State is locked — unlock it to allow updates.' };
+    // Auto-updates honour the failure backoff; a manual "Update now" bypasses it.
+    if (_auto && before.nextRetryAt > Date.now()) {
+        return { status: 'skipped', reason: 'backoff', message: '' };
+    }
+    // Windows counted up to this run's start: success settles exactly this
+    // snapshot (by delta), so windows counted by a concurrent run survive.
+    const pendingSnapshot = before.pendingWindows;
 
-    // Cursor: where the last update stopped. A shrunken chat (deleted messages) or a
-    // first run starts from the newest FEED_MAX_MESSAGES instead.
-    const start = (before.coveredIdx !== null && before.coveredIdx <= end)
-        ? before.coveredIdx
-        : Math.max(0, end - FEED_MAX_MESSAGES);
-    const fresh = list.slice(start, end);
-    const formatted = formatMessagesForStoryState(fresh);
-    if (!formatted) return { status: 'skipped', reason: 'no_new_messages', message: 'No new messages since the last update.' };
+    // Cursor: where the last update stopped — or where a checkpointed partial
+    // walk stopped, whose working note resumes as the prompt's previous note.
+    // A first run or a shrunken chat (stale positional cursor) walks from 0:
+    // `coveredIdx` only ever advances over messages this run actually read.
+    const draft = (before.rebuildDraft?.kind === 'update' && Number.isFinite(before.rebuildDraft.coveredIdx))
+        ? before.rebuildDraft : null;
+    let cursor;
+    let working;
+    if (draft && draft.coveredIdx >= 0 && draft.coveredIdx <= end) {
+        cursor = draft.coveredIdx;
+        working = (typeof draft.text === 'string' && draft.text) ? draft.text : before.text;
+    } else if (before.coveredIdx !== null && before.coveredIdx <= end) {
+        cursor = before.coveredIdx;
+        working = before.text;
+    } else {
+        cursor = 0;
+        working = before.text;
+    }
+    const start = cursor;
 
-    const prompt = buildStoryStateUpdatePrompt({
-        previous: before.text,
-        messages: formatted,
-        maxChars: cfg.maxChars,
-        mode: settings.cjk_tokenizer_mode || 'intl',
-    });
+    const commitWorking = (finalText) => {
+        const now = getStoryStateRecord(uuid);
+        _saveRecord(uuid, {
+            ...now,
+            text: finalText,
+            prev: before.text || null,
+            updatedAt: Date.now(),
+            coveredIdx: end,
+            pendingWindows: _settledPending(now.pendingWindows, pendingSnapshot),
+            attempts: 0,
+            nextRetryAt: 0,
+            rebuildDraft: null,
+        });
+        log.lifecycle(`[StoryState] updated (${before.text.length} → ${finalText.length} chars, covered ${start}-${end})`);
+        _notifyUpdated(uuid);
+        return { status: 'updated', reason: 'ok', message: `Story State updated (${finalText.length} characters).` };
+    };
 
-    let reply;
-    try {
-        reply = await _callLlm(prompt, settings, cfg.maxTokens);
-    } catch (err) {
-        return _describeCallFailure(err);
+    if (cursor >= end) {
+        // A checkpoint that reached the end but stopped on lock/abort after its
+        // last chunk commits now, with no further paid call.
+        if (draft && cursor === end && typeof draft.text === 'string' && draft.text) {
+            const guard = _guardAfterStep({
+                uuid, before, rawSettings, signal, what: 'update',
+                draft: { kind: 'update', text: draft.text, coveredIdx: end },
+            });
+            if (guard) return guard;
+            return commitWorking(draft.text);
+        }
+        // Nothing new: settle a snapshot whose messages a just-finished run
+        // already covered (a coalesced duplicate), so pending cannot strand.
+        if (!draft && before.coveredIdx === end && pendingSnapshot > 0) {
+            _saveRecord(uuid, { ...before, pendingWindows: _settledPending(before.pendingWindows, pendingSnapshot) });
+        }
+        return { status: 'skipped', reason: 'no_new_messages', message: 'No new messages since the last update.' };
     }
 
-    const parsed = parseStoryStateReply(reply, { maxChars: cfg.maxChars });
-    if (!parsed.ok) {
-        log.warn(`[StoryState] reply rejected (${parsed.reason}) — keeping the previous state. Reply start: ${String(reply ?? '').slice(0, 200)}`);
-        return { status: 'failed', reason: parsed.reason, message: `The model's reply was unusable (${parsed.reason}) — the previous state was kept.` };
-    }
-    if (isSuspectShrink(before.text, parsed.text)) {
-        log.warn(`[StoryState] reply rejected (suspect shrink ${parsed.text.length} vs ${before.text.length} chars) — keeping the previous state`);
-        return { status: 'failed', reason: 'suspect', message: 'The new state was much shorter than the old one — treated as unreliable, the previous state was kept.' };
+    let resultText = working;
+    let chunks = 0;
+    while (cursor < end) {
+        if (signal?.aborted) {
+            if (chunks > 0) _saveDraft(uuid, { kind: 'update', text: resultText, coveredIdx: cursor });
+            return _abortedResult('update');
+        }
+        const { text: formatted, next } = takeBackfillChunk(list, cursor, end);
+        if (next <= cursor) break;
+        if (!formatted) { cursor = next; continue; }
+        if (chunks >= MAX_UPDATE_CHUNKS_PER_RUN) {
+            _saveDraft(uuid, { kind: 'update', text: resultText, coveredIdx: cursor });
+            return { status: 'skipped', reason: 'partial', message: 'Story State update is partway through a large gap — it will resume on the next update.' };
+        }
+
+        const step = await _callAndParseStep({ previous: resultText, formatted, settings, cfg, signal });
+        if (step.kind === 'aborted') return _abortedResult('update');
+        if (step.kind === 'failed') {
+            _recordUpdateFailure(uuid);
+            return step.described;
+        }
+        if (step.kind === 'unusable') {
+            log.warn(`[StoryState] reply rejected (${step.reason}) — keeping the previous state. Reply start: ${String(step.reply ?? '').slice(0, 200)}`);
+            _recordUpdateFailure(uuid);
+            return { status: 'failed', reason: step.reason, message: `The model's reply was unusable (${step.reason}) — the previous state was kept.` };
+        }
+        if (step.kind === 'suspect') {
+            log.warn(`[StoryState] reply rejected (suspect shrink ${step.text.length} vs ${resultText.length} chars) — keeping the previous state`);
+            _recordUpdateFailure(uuid);
+            return { status: 'failed', reason: 'suspect', message: 'The new state was much shorter than the old one — treated as unreliable, the previous state was kept.' };
+        }
+
+        resultText = step.text;
+        cursor = next;
+        chunks++;
+        // Between chunks: honour a lock, hand edit or cancellation made during
+        // the call BEFORE paying for the next chunk; checkpoint this chunk.
+        const guard = _guardAfterStep({
+            uuid, before, rawSettings, signal, what: 'update',
+            draft: { kind: 'update', text: resultText, coveredIdx: cursor },
+        });
+        if (guard) return guard;
     }
 
-    // The LLM call can take many seconds; honour a lock or hand edit made meanwhile.
-    const now = getStoryStateRecord(uuid);
-    if (resolveStoryStateConfig(extension_settings?.vecttauri ?? rawSettings).locked) {
-        return { status: 'skipped', reason: 'locked', message: 'Story State was locked during the update — result discarded.' };
-    }
-    if (now.text !== before.text) {
-        return { status: 'skipped', reason: 'edited_during_update', message: 'The note was edited during the update — result discarded.' };
-    }
-
-    _saveRecord(uuid, {
-        text: parsed.text,
-        prev: before.text || null,
-        updatedAt: Date.now(),
-        coveredIdx: end,
-        pendingWindows: 0,
-    });
-    log.lifecycle(`[StoryState] updated (${before.text.length} → ${parsed.text.length} chars, covered ${start}-${end})`);
-    // Tell the UI (EventBase tab textarea) the note changed; cheap, listeners just re-read.
-    if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
-        document.dispatchEvent(new CustomEvent('vecttauri:story-state-updated', { detail: { uuid } }));
-    }
-    return { status: 'updated', reason: 'ok', message: `Story State updated (${parsed.text.length} characters).` };
+    if (chunks === 0) return { status: 'skipped', reason: 'no_new_messages', message: 'No new messages since the last update.' };
+    return commitWorking(resultText);
 }
 
 // ---------------------------------------------------------------------------
 // Rebuild from the whole chat
 // ---------------------------------------------------------------------------
-// An incremental update only reads the newest FEED_MAX_MESSAGES, so a note started
-// in a chat that is already 100+ messages long would never see the premise from
-// the beginning. Rebuild walks the whole chat oldest → newest in chunks, feeding
-// the working note back in each time, and commits only if EVERY step succeeded.
+// Rebuild walks the whole chat oldest → newest in chunks, feeding the working
+// note back in each time. Every step is checkpointed as a draft (never
+// injected), so a failed or cancelled rebuild resumes instead of re-paying;
+// the stored note itself is committed only once EVERY step succeeded.
 
 /**
  * Take the next chunk of a chat for a rebuild, walking FORWARD from `start`
@@ -505,22 +751,13 @@ export function estimateRebuildCalls(messages) {
  * @returns {Promise<StoryStateResult>}
  */
 export function rebuildStoryState(params) {
-    const uuid = params?.uuid;
-    if (!uuid) return Promise.resolve({ status: 'skipped', reason: 'no_chat', message: 'No chat is open.' });
-    if (_inFlight.has(uuid)) return Promise.resolve({ status: 'skipped', reason: 'busy', message: 'An update is already running.' });
-    const run = _runRebuild(params)
-        .catch((err) => {
-            log.warn('[StoryState] rebuild crashed (state untouched):', err);
-            return { status: 'failed', reason: 'error', message: `Story State rebuild failed: ${err?.message || err}` };
-        })
-        .finally(() => _inFlight.delete(uuid));
-    _inFlight.set(uuid, run);
-    return run;
+    return _enqueueRun('rebuild', params);
 }
 
-async function _runRebuild({ uuid, messages, settings: rawSettings, onProgress }) {
+async function _runRebuild({ uuid, messages, settings: rawSettings, onProgress, signal }) {
     const settings = rawSettings;
     const cfg = resolveStoryStateConfig(rawSettings);
+    if (signal?.aborted) return _abortedResult('rebuild');
     if (cfg.locked) return { status: 'skipped', reason: 'locked', message: 'Story State is locked — unlock it to allow a rebuild.' };
 
     const list = Array.isArray(messages) ? messages : [];
@@ -528,60 +765,70 @@ async function _runRebuild({ uuid, messages, settings: rawSettings, onProgress }
     if (total === 0) return { status: 'skipped', reason: 'no_new_messages', message: 'The chat has no readable messages to build a note from.' };
 
     const before = getStoryStateRecord(uuid);
-    let working = '';
-    let done = 0;
-    let i = 0;
-    while (i < list.length) {
-        const { text: formatted, next } = takeBackfillChunk(list, i, list.length);
-        if (next <= i) break;
-        i = next;
-        if (!formatted) continue;
+    const pendingSnapshot = before.pendingWindows;
+    // Resume a checkpointed rebuild from its draft (never injected); a stale
+    // draft past the end of this list is ignored and the walk restarts.
+    const draft = (before.rebuildDraft?.kind === 'rebuild' && Number.isFinite(before.rebuildDraft.coveredIdx)
+        && before.rebuildDraft.coveredIdx >= 0 && before.rebuildDraft.coveredIdx <= list.length)
+        ? before.rebuildDraft : null;
+    let working = draft ? (typeof draft.text === 'string' ? draft.text : '') : '';
+    let cursor = draft ? draft.coveredIdx : 0;
+    let done = draft ? (Number.isFinite(draft.done) ? draft.done : _countStepsBefore(list, cursor)) : 0;
 
-        const prompt = buildStoryStateUpdatePrompt({
-            previous: working,
-            messages: formatted,
-            maxChars: cfg.maxChars,
-            mode: settings.cjk_tokenizer_mode || 'intl',
-        });
-        let reply;
-        try {
-            reply = await _callLlm(prompt, settings, cfg.maxTokens);
-        } catch (err) {
-            const r = _describeCallFailure(err);
+    while (cursor < list.length) {
+        if (signal?.aborted) return _abortedResult('rebuild');
+        const { text: formatted, next } = takeBackfillChunk(list, cursor, list.length);
+        if (next <= cursor) break;
+        if (!formatted) { cursor = next; continue; }
+
+        const step = await _callAndParseStep({ previous: working, formatted, settings, cfg, signal });
+        if (step.kind === 'aborted') return _abortedResult('rebuild');
+        if (step.kind === 'failed') {
+            const r = step.described;
             return { ...r, message: `Rebuild stopped at step ${done + 1}/${total}: ${r.message} The existing note was not changed.` };
         }
-        const parsed = parseStoryStateReply(reply, { maxChars: cfg.maxChars });
-        if (!parsed.ok) {
-            log.warn(`[StoryState] rebuild step ${done + 1}/${total} rejected (${parsed.reason}). Reply start: ${String(reply ?? '').slice(0, 200)}`);
-            return { status: 'failed', reason: parsed.reason, message: `Rebuild stopped at step ${done + 1}/${total}: the model's reply was unusable (${parsed.reason}). The existing note was not changed.` };
+        if (step.kind === 'unusable') {
+            log.warn(`[StoryState] rebuild step ${done + 1}/${total} rejected (${step.reason}). Reply start: ${String(step.reply ?? '').slice(0, 200)}`);
+            return { status: 'failed', reason: step.reason, message: `Rebuild stopped at step ${done + 1}/${total}: the model's reply was unusable (${step.reason}). The existing note was not changed.` };
         }
-        if (isSuspectShrink(working, parsed.text)) {
+        if (step.kind === 'suspect') {
             return { status: 'failed', reason: 'suspect', message: `Rebuild stopped at step ${done + 1}/${total}: the note shrank sharply, so it was treated as unreliable. The existing note was not changed.` };
         }
-        working = parsed.text;
+        working = step.text;
+        cursor = next;
         done++;
         try { onProgress?.(done, total); } catch { /* progress is cosmetic */ }
+        // Between steps: honour a lock, hand edit or cancellation BEFORE paying
+        // for the next step, and checkpoint this step for a resume.
+        const guard = _guardAfterStep({
+            uuid, before, rawSettings, signal, what: 'rebuild',
+            draft: { kind: 'rebuild', text: working, coveredIdx: cursor, done },
+        });
+        if (guard) return guard;
     }
 
-    // A rebuild can take minutes; honour a lock or hand edit made meanwhile.
-    if (resolveStoryStateConfig(extension_settings?.vecttauri ?? rawSettings).locked) {
-        return { status: 'skipped', reason: 'locked', message: 'Story State was locked during the rebuild — result discarded.' };
-    }
-    if (getStoryStateRecord(uuid).text !== before.text) {
-        return { status: 'skipped', reason: 'edited_during_update', message: 'The note was edited during the rebuild — result discarded.' };
-    }
+    // A resumed draft already at the end still passes the final guards (an edit
+    // between runs clears the draft, see setStoryStateText) before committing.
+    const finalGuard = _guardAfterStep({
+        uuid, before, rawSettings, signal, what: 'rebuild',
+        draft: { kind: 'rebuild', text: working, coveredIdx: cursor, done },
+    });
+    if (finalGuard) return finalGuard;
 
+    const now = getStoryStateRecord(uuid);
     _saveRecord(uuid, {
+        ...now,
         text: working,
         prev: before.text || null,
         updatedAt: Date.now(),
         coveredIdx: list.length,
-        pendingWindows: 0,
+        pendingWindows: _settledPending(now.pendingWindows, pendingSnapshot),
+        attempts: 0,
+        nextRetryAt: 0,
+        rebuildDraft: null,
     });
     log.lifecycle(`[StoryState] rebuilt from ${list.length} message(s) in ${done} step(s) (${before.text.length} → ${working.length} chars)`);
-    if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
-        document.dispatchEvent(new CustomEvent('vecttauri:story-state-updated', { detail: { uuid } }));
-    }
+    _notifyUpdated(uuid);
     return { status: 'updated', reason: 'ok', message: `Story State rebuilt from the whole chat (${done} step(s), ${working.length} characters).` };
 }
 
@@ -634,12 +881,16 @@ export async function onExtractionRun({ uuid, messages, boundary, windowsProcess
 
         const rec = getStoryStateRecord(uuid);
         const pending = rec.pendingWindows + windowsProcessed;
+        // Counted first, always: even a backed-off batch stays counted, it just
+        // does not pay for a retry until the backoff window has passed.
+        _saveRecord(uuid, { ...rec, pendingWindows: pending });
         if (pending < cfg.updateEvery) {
-            _saveRecord(uuid, { ...rec, pendingWindows: pending });
             return { status: 'skipped', reason: 'not_due', message: '' };
         }
-        _saveRecord(uuid, { ...rec, pendingWindows: pending });
-        return await updateStoryState({ uuid, messages, boundary, settings });
+        if (rec.nextRetryAt > Date.now()) {
+            return { status: 'skipped', reason: 'backoff', message: '' };
+        }
+        return await updateStoryState({ uuid, messages, boundary, settings, _auto: true });
     } catch (err) {
         log.warn('[StoryState] auto-update hook failed (non-fatal):', err);
         return { status: 'failed', reason: 'error', message: String(err?.message || err) };
@@ -660,7 +911,7 @@ export async function onExtractionRun({ uuid, messages, boundary, windowsProcess
  * @param {(done: number, total: number) => void} [params.onProgress]
  * @returns {Promise<StoryStateResult>}
  */
-export async function onFullIngestionRun({ uuid, messages, settings, onProgress }) {
+export async function onFullIngestionRun({ uuid, messages, settings, onProgress, signal }) {
     try {
         const cfg = resolveStoryStateConfig(settings);
         if (!cfg.enabled || !isVectFoxEnabled(settings) || !uuid) {
@@ -671,7 +922,7 @@ export async function onFullIngestionRun({ uuid, messages, settings, onProgress 
             return { status: 'skipped', reason: 'has_note', message: '' };
         }
         const readable = (Array.isArray(messages) ? messages : []).filter(m => m?.mes && String(m.mes).trim());
-        return await rebuildStoryState({ uuid, messages: readable, settings, onProgress });
+        return await rebuildStoryState({ uuid, messages: readable, settings, onProgress, signal });
     } catch (err) {
         log.warn('[StoryState] post-ingestion rebuild failed (non-fatal):', err);
         return { status: 'failed', reason: 'error', message: String(err?.message || err) };
