@@ -52,7 +52,8 @@ export const EVENT_TYPES = Object.freeze([
 // compared or ordered, so a float is safe, and no stored event is re-extracted
 // for a newer version.
 // 1.5 adds optional informed_characters and resolved_threads.
-export const EVENTBASE_SCHEMA_VERSION = 1.5;
+// 1.6 adds an optional state_basis for distinguishing beliefs from observed changes.
+export const EVENTBASE_SCHEMA_VERSION = 1.6;
 
 /**
  * The marks an event's `sub_tags` can put on a name, each with the tag that holds the names it marks. The extraction
@@ -330,6 +331,7 @@ export function validateEvent(raw) {
 
     const event = {
         event_type,
+        ...(['observed', 'belief', 'report'].includes(raw.state_basis) ? { state_basis: raw.state_basis } : {}),
         importance,
         summary,
         DateTime: ensureDateTime(raw, errors),
@@ -446,12 +448,13 @@ export function parseEmbedText(text) {
  *                          tiny_segmenter / korean / others). Ignored when
  *                          customPrompt is provided.
  * @param {string} [storyLanguageNotice] - STORY_LANGUAGE_NOTICE.afterExcerpt when the window gets it, else empty
+ * @param {boolean} [stateHints] - Ask the built-in prompt for the basis of state changes.
  * @returns {string}
  */
-export function buildExtractionPrompt(text, maxCount, customPrompt = '', mode = 'intl', storyLanguageNotice = '') {
+export function buildExtractionPrompt(text, maxCount, customPrompt = '', mode = 'intl', storyLanguageNotice = '', stateHints = false) {
     const template = (customPrompt && customPrompt.trim())
         ? customPrompt
-        : getEventBaseExtractionPrompt(mode);
+        : getEventBaseExtractionPrompt(mode, stateHints);
     return template
         .replace(/\{\{maxCount\}\}/g, String(maxCount))
         .replace(/\{\{storyLanguageNotice\}\}/g, storyLanguageNotice ? `${storyLanguageNotice} ` : '')

@@ -372,6 +372,21 @@ Les fils narratifs sont suivis dans les événements de la conversation. Dans le
 
 Le prompt intégré demande ces informations pendant l’extraction habituelle. Les anciens événements restent lisibles. Un prompt personnalisé doit demander les champs facultatifs `informed_characters` et `resolved_threads` pour profiter de ces précisions. [Détails sur EventBase](Doc/features/eventbase.md) · [Audit et résultats des tests RP](docs/audit-rp-2026-12-13.md)
 
+### Options de continuité dans TauriTavern
+
+Dans **ChatHistory → Advanced**, quatre options sont désactivées par défaut. Elles utilisent les résultats de la recherche et les événements de la conversation active sans ajouter d’appel au modèle.
+
+| Option | Effet |
+|---|---|
+| **Adaptive memory budget** | Vise 8 % du contexte pour le bloc de souvenirs retrouvés, avec une cible maximale de 3 500 tokens estimés. Le premier souvenir reste entier même s’il dépasse la cible. Les faits épinglés, les récapitulatifs et les chaînes StoryArc restent séparés. |
+| **Recall open threads** | Une question sur une dette ou une promesse peut réserver une place à un fil encore ouvert parmi les souvenirs déjà retrouvés. |
+| **Recall by date** | Une date unique comme `1620-06-15` donne la priorité à un événement de cette date dans le récit. Elle passe avant un fil ouvert. |
+| **Character state hints** | Ajoute de courtes indications sur les évolutions d’état, les possessions et les relations. Le prompt intégré distingue aussi les croyances et les propos rapportés lors des prochaines extractions. |
+
+Les deux rappels partagent une place et demandent au moins deux résultats. Ils ne s’appliquent pas à une recherche croisant plusieurs conversations. Les anciens enregistrements sans empreintes vérifiables ne sont pas promus. Les indications sur l’état reposent sur les événements indexés, et non sur une fiche psychologique permanente.
+
+Dans **Action → Backend health → Model usage**, consulte les appels, les tokens et les coûts que le fournisseur a communiqués pendant la session. Une fraction comme `2/5` signifie que seuls deux appels sur cinq ont fourni le chiffre. Un coût absent reste inconnu.
+
 ### EventBase re-rank weights
 
 Quatre poids, enregistrés pour totaliser 1 : **Cosine** (similarité, 0,55), **Importance** (0,20), **Persist** (bonus pour ce qui comptera plus tard, 0,15), **Recency** (fraîcheur, 0,10). **Reset to defaults** les rétablit.

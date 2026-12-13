@@ -119,3 +119,94 @@ describe('RP replay', () => {
         expect(pin.text).toContain('"open_threads":["Repay Ana"]');
     });
 });
+
+describe('adaptive EventBase memory budget', () => {
+    const settings = { eventbase_injection_format: 'compactjson', eventbase_adaptive_budget: true };
+    const pool = [secret, ...Array.from({ length: 5 }, (_, i) => event('f' + i, 20 + i, 'other', '記憶'.repeat(250))), { ...debt, _recallReason: 'thread' }];
+
+    it('keeps the best match and reserved seat with their original marks', () => {
+        indexCollectionEvents('rp', pool);
+        const block = formatRetrievedMemories({ events: pool, ownCollection, settings, scene, contextSize: 8192 });
+        expect(block.selectedEvents.map(e => e.event_id)).toEqual(['secret', 'debt']);
+        expect(block.includedCount).toBe(2);
+        expect(block.requestedCount).toBe(pool.length);
+        const rows = JSON.parse(block.text.slice(block.text.indexOf('\n') + 1));
+        expect(rows.find(row => row.message_order === 8).not_present).toContain('Cy');
+        expect(rows.find(row => row.message_order === 2).thread_status[0]).toContain('Repay Ana');
+        expect(new TextEncoder().encode(block.text).length).toBeLessThanOrEqual(1965);
+    });
+
+    it('keeps a single whole event even when its size exceeds the target', () => {
+        const input = { events: pool, settings };
+        const tiny = formatRetrievedMemories({ ...input, contextSize: 128 });
+        expect(tiny.selectedEvents).toEqual([secret]);
+        expect(tiny.text).toContain(secret.text);
+        expect(formatRetrievedMemories(input).selectedEvents).toEqual(pool);
+        expect(formatRetrievedMemories({ ...input, contextSize: 128, storyArcShape: 'chain' }).includedCount).toBe(pool.length);
+        expect(formatRetrievedMemories({ ...input, contextSize: 128, settings: {} }).includedCount).toBe(pool.length);
+    });
+
+    it('does not inject stale evidence before a changed branch has finished syncing', () => {
+        const original = event('ill', 0, 'character_state_change', 'Ana falls ill.', {
+            characters: ['Ana'], source_window_start: 0, source_message_ids: [0], source_message_hashes: [42],
+        });
+        const later = { ...original, event_id: 'well', result: 'Recovered.', source_window_start: 1,
+            source_window_end: 1, source_message_ids: [1], source_message_hashes: [43] };
+        indexCollectionEvents('rp', [original, later]);
+        const render = hash => formatRetrievedMemories({
+            events: [original], ownCollection, settings: { eventbase_state_hints: true }, sourceChat: [{ hash: 42 }, { hash }],
+        }).text;
+        expect(render(43)).toContain('Recovered.');
+        expect(render(44)).not.toContain('Recovered.');
+    });
+
+    it.each(['densetext', 'summaryonly', 'jsonarray', 'compactjson', 'storyarc'])('retains the evidence warning in %s', format => {
+        const belief = event('rumor', 12, 'character_state_change', 'Ana may be ill.', { characters: ['Ana'], state_basis: 'belief' });
+        indexCollectionEvents('rp', [belief]);
+        const input = { events: [belief], ownCollection, storyArcShape: format === 'storyarc' ? 'chain' : null };
+        const render = enabled => formatRetrievedMemories({ ...input, settings: { eventbase_injection_format: format, eventbase_state_hints: enabled } });
+        expect(render(true).text).toContain('Character belief');
+        expect(render(false).text).not.toContain('Character belief');
+    });
+});
+
+describe('branch changes before auto-sync completes', () => {
+    const at = (record, i) => ({ ...record, source_window_start: i, source_window_end: i,
+        source_message_ids: [i], source_message_hashes: [i + 1] });
+    const first = at(secret, 0);
+    const later = at({ ...secret, event_id: 'later', informed_characters: ['Cy'],
+        resolved_threads: secret.open_threads, open_threads: [] }, 1);
+    function show(events, hashes, extra = {}) {
+        return formatRetrievedMemories({ events, scene, settings: { eventbase_state_hints: true },
+            ownCollection, sourceChat: hashes.map(hash => ({ hash })), ...extra }).text;
+    }
+
+    it('does not transfer knowledge from a rejected swipe', () => {
+        indexCollectionEvents('rp', [first, later]);
+        expect(show([first], [1, 99])).toContain('not_present: Cy');
+        expect(show([first], [1, 2])).not.toContain('not_present: Cy');
+    });
+
+    it('ignores a deleted resolution and finds the next valid one', () => {
+        indexCollectionEvents('rp', [first, later, at({ ...later, event_id: 'next' }, 2)]);
+        expect(show([first], [1])).toContain('Pending at msg 0');
+        expect(show([first], [1, 99, 3])).toContain('Resolved at msg 2');
+    });
+
+    it('uses the latest verified change for both state and version labels', () => {
+        const a = at(event('a', 0, 'character_state_change', 'Cut', { characters: ['Ana'] }), 0);
+        const b = at({ ...a, event_id: 'b', result: 'Bandaged' }, 1);
+        const c = at({ ...a, event_id: 'c', result: 'Healed' }, 2);
+        indexCollectionEvents('rp', [a, b, c]);
+        expect(show([a], [1, 2, 99])).toContain('changed_since: msg 1');
+        expect(show([a], [1, 2, 99])).toContain('Bandaged');
+        expect(show([a], [1, 99])).not.toContain('changed_since:');
+    });
+
+    it('releases a reserved seat too large to fit beside the strongest match', () => {
+        const events = [first, debt, { ...noise, text: 'a'.repeat(8000), _recallReason: 'thread' }];
+        const result = formatRetrievedMemories({ events, settings: { eventbase_adaptive_budget: true }, contextSize: 8192 });
+        expect(result.selectedEvents.map(e => e.event_id)).toEqual(['secret', 'debt']);
+        expect(result.text).toContain(debt.text);
+    });
+});

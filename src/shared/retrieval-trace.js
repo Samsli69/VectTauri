@@ -33,12 +33,14 @@ export const TRACE_STATUS = Object.freeze({
     ALREADY_CORE_FACT: 'already_core_fact',
     // Within top-K, but Event variety gave its seat to an event of another type.
     CEDED_TO_VARIETY: 'ceded_to_variety',
+    CEDED_TO_RECALL: 'ceded_to_recall',
 });
 
 /** Hover text for the statuses whose reason the label alone does not tell. */
 const STATUS_NOTES = Object.freeze({
     [TRACE_STATUS.FILTERED_OTHER]: 'already visible in recent context (dedup depth)',
     [TRACE_STATUS.ALREADY_CORE_FACT]: 'pinned, so the Core Facts block already shows it',
+    [TRACE_STATUS.CEDED_TO_RECALL]: 'the last seat went to a matching pending thread or story date',
     [TRACE_STATUS.CEDED_TO_VARIETY]: 'scored within top-K, but Event variety gave its seat to an event of another type',
 });
 
@@ -78,6 +80,7 @@ function _keyOf(e) {
  * @param {object[]} input.contextDeduped   - survivors of dedup-depth filter
  * @param {object[]} [input.coreDeduped]    - survivors of the Core Facts dedup (omitted: none left out)
  * @param {object[]} [input.ceded]          - top-K events that gave their seat to Event variety
+ * @param {object|null} [input.displaced] - last event replaced by scene recall
  * @param {object[]} input.final            - top-K slice (injected)
  * @param {Map<object, object>|WeakMap<object, object>} [input.components] - per-scored-object score components
  * @returns {object|null} trace, or null on malformed input
@@ -103,6 +106,7 @@ export function buildRetrievalTrace(input) {
             else if (!dedupedSet.has(e)) status = TRACE_STATUS.DEDUPED;
             else if (!contextSet.has(e)) status = TRACE_STATUS.FILTERED_OTHER;
             else if (coreSet && !coreSet.has(e)) status = TRACE_STATUS.ALREADY_CORE_FACT;
+            else if (e === input.displaced) status = TRACE_STATUS.CEDED_TO_RECALL;
             else if (cededSet.has(e)) status = TRACE_STATUS.CEDED_TO_VARIETY;
             else status = TRACE_STATUS.BELOW_TOP_K;
 
@@ -119,7 +123,8 @@ export function buildRetrievalTrace(input) {
                 finalScore: scoredEntry ? _num(e._finalScore) : null,
                 native: !!e._rerankApplied,
                 components: comps,
-                note: STATUS_NOTES[status] ?? null,
+                note: STATUS_NOTES[status] ?? (e._recallReason === 'thread' ? 'Matched a pending thread'
+                    : e._recallReason === 'date' ? 'Matched an explicit story date' : null),
             });
         };
 

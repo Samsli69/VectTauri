@@ -85,6 +85,10 @@ function retrievalCard() {
                 select({ id: 'VectFox_eventbase_injection_format', options: formats }),
                 hint({ text: 'Compact JSON skips empty fields. Summary only keeps the least detail.' }),
             ])}
+            ${switchRow({ id: 'VectFox_eventbase_adaptive_budget', title: 'Adaptive memory budget', description: 'Aim for 8% of context for retrieved events. Always keep the top match.', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_thread_recall', title: 'Recall open threads', description: 'Give a relevant pending thread a place in regular search results.', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_date_recall', title: 'Recall by date', description: 'Favor an event from the exact story date you type (YYYY-MM-DD).', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_state_hints', title: 'Character state hints', description: 'Flag later evidence about a recalled state, possession or relationship.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_version_labels', title: 'Mark outdated events', description: 'Notes on an event when a later one about the same people or item exists.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_presence_hints', title: 'Presence hints', description: 'Flags characters who may not know a memory, using recorded disclosures when available.', isSpan: true, isAdvanced: true })}
             ${field([

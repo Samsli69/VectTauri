@@ -814,10 +814,13 @@ const _EXTRACTION_PROMPTS = {
  * An unknown mode gets the one that writes in the excerpt's own language.
  *
  * @param {string} [mode] - Value from CJK_TOKENIZER_MODES (e.g. 'jieba_tw')
+ * @param {boolean} [stateHints] - Include state evidence in this extraction
  * @returns {string}
  */
-export function getEventBaseExtractionPrompt(mode) {
-    return _EXTRACTION_PROMPTS[mode] ?? _EXTRACTION_PROMPT_IN_EXCERPT_LANGUAGE;
+export function getEventBaseExtractionPrompt(mode, stateHints = false) {
+    const prompt = _EXTRACTION_PROMPTS[mode] ?? _EXTRACTION_PROMPT_IN_EXCERPT_LANGUAGE;
+    if (!stateHints) return prompt;
+    return prompt.replace('- result: outcome', '- state_basis: optional code for changes of condition, possessions, location, allegiance or relationships. Use "observed" only for changes shown directly in the scene, "belief" for assumptions, "report" for hearsay. Omit when unsure.\n- result: outcome');
 }
 
 

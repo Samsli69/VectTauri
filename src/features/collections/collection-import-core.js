@@ -194,7 +194,7 @@ const isWholeNumberOfFile = value => Number.isSafeInteger(value) && value >= 0;
 // fork's chat_uuid (eventbase-fork-core.js). A field not listed here is not copied, and neither are a point's text
 // and hash, which a point carries beside its metadata and the insert stamps from the chunk itself.
 const METADATA_STRING_FIELDS = [
-    'event_type', 'scene_time', 'cause', 'result', 'summary', 'content_type', 'type', 'sourceId',
+    'event_type', 'state_basis', 'scene_time', 'cause', 'result', 'summary', 'content_type', 'type', 'sourceId',
     'characterName', 'chatId', 'embeddingSource', 'embeddingModel', 'lorebookName', 'chat_uuid',
 ];
 const METADATA_STRING_OR_NULL_FIELDS = ['DateTime', 'real_world_date'];

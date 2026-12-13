@@ -16,6 +16,7 @@ import { openPanelPopup } from '../../sillytavern/popup.js';
 import { log } from '../../sillytavern/log.js';
 import { bindGeneBehaviours, scrollPageToTop, setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { getModelField, getModelFromSettings, getProviderConfig, resolveEmbeddingProfile, resolveProviderApiUrl } from '../embedding/index.js';
+import { llmUsageSnapshot, resetLlmUsage } from '../llm-provider/index.js';
 import { backendHealthView, probeCurrentBackend } from './backend-health.js';
 import { runQueryTest } from './query-tester.js';
 import { dialogResults, diagnosticsReportText, queryOutcome, storedUrl, storedValue } from './diagnostics-dialog-core.js';
@@ -28,6 +29,7 @@ import {
     diagnosticsTabId,
     healthMarkup,
     healthPillsMarkup,
+    usageMarkup,
     queryResultsMarkup,
     versionPillsMarkup,
 } from './diagnostics-dialog-markup.js';
@@ -99,6 +101,9 @@ function bindDialog(root) {
         switch (button.dataset.diagAction) {
             case 'run': return void runChecks();
             case 'copy': return void copyReport();
+            case 'reset-usage':
+                resetLlmUsage();
+                return renderUsage();
             case 'refresh-health': return void refreshHealth();
             case 'query': return void runQuery();
             default: return undefined;
@@ -228,7 +233,12 @@ async function copyReport() {
 
 // ── Backend health ──────────────────────────────────────────────────────────────────────────────────
 
+function renderUsage() {
+    partOf('usage').innerHTML = usageMarkup(llmUsageSnapshot());
+}
+
 async function refreshHealth() {
+    renderUsage();
     try {
         await probeCurrentBackend();
     } catch (error) {

@@ -12,7 +12,7 @@
  */
 
 import { setExtensionPrompt, extension_prompts } from '../../sillytavern/prompt-injection.js';
-import { getCurrentChatId, substituteParams } from '../../sillytavern/chat.js';
+import { getContext, getCurrentChatId, substituteParams } from '../../sillytavern/chat.js';
 import { storyMessages } from '../../shared/chat-messages.js';
 import { getChatUUID, COLLECTION_PREFIXES, buildRegistryKey } from '../../shared/collection-ids.js';
 import { collectionNameOf, isCollectionEnabled } from '../collections/index.js';
@@ -1319,6 +1319,7 @@ function previewAnswer({ lockedLiveCollections, archiveCollections }, found) {
  *   embedding, database read and model call, is a step of it, so none starts once it has ended. Then the reply has
  *   gone without this search, so it publishes nothing, no block and no toast of what it found; the reply step says
  *   why, and a preview answers with why
+ * @param {number} [params.contextSize] - Reply context in tokens for the optional budget
  * @param {boolean} [params.dryRun] - A preview: it injects nothing and answers what it would inject
  * @param {string|null} [params.testMessage] - A preview's text, searched with and read for keywords in place of the
  *   chat's
@@ -1330,7 +1331,7 @@ function previewAnswer({ lockedLiveCollections, archiveCollections }, found) {
  *   a search failed, '' when none did; and how many collections it searched. Nothing once the run has ended, as its
  *   caller then says why: the reply step's runWithinTimeLimit, or previewEventBaseRetrieval
  */
-export async function runEventBaseRetrieval({ chat, searchText, settings, chatUUID, dryRun = false, testMessage = null, isQuiet = false, inUse = null, run }) {
+export async function runEventBaseRetrieval({ chat, searchText, settings, chatUUID, dryRun = false, testMessage = null, isQuiet = false, inUse = null, run, contextSize }) {
     const searched = searchedCollectionsOf(settings, { chatUUID, inUse });
     const { uuid, ownCollection, otherChatsCollections, lockedLiveCollections, archiveCollections } = searched;
     const queryEventbase = lockedLiveCollections.length > 0;
@@ -1375,7 +1376,8 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     // reply it redoes; a write while the search runs keeps it from being kept. A preview reads a kept search on its
     // exact key too — the same chat, search text and keywords, collections and settings — but never keeps one, so
     // what a preview finds never stands in for a reply's search.
-    const chatLength = storyMessages().length;
+    const sourceChat = storyMessages();
+    const chatLength = sourceChat.length;
     const reuseKey = settings.eventbase_reuse_search_on_swipe !== false
         ? searchReuseKey({
             chatUUID: uuid,
@@ -1410,6 +1412,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             keywordQuery,
             // The story's length, in the message numbers the events' windows hold, for recency and "already in context".
             chatLength,
+            sourceChat,
             settings,
             // Canonical routing (Doc/technical/collection_helper.md): the registry-key form
             // ("backend:id") searches each locked collection on the backend it was
@@ -1486,7 +1489,10 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             merges: readEntityMerges([ownCollection.registryKey]),
         };
     }
-    const injectionResult = formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene });
+    const injectionResult = formatRetrievedMemories({
+        events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, sourceChat,
+        contextSize: settings.eventbase_adaptive_budget === true ? contextSize ?? getContext()?.maxContext : undefined,
+    });
     let injectionText = injectionResult.text;
     const injectedCount = injectionResult.includedCount;
     if (!injectionText) {
@@ -1516,7 +1522,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
 
     // Dry-run: return text without touching the extension prompt slot
     if (dryRun) {
-        return previewOf({ injectionText, eventCount: injectedCount, events, failureMessage, storyArc: debug?.storyArc ?? null });
+        return previewOf({ injectionText, eventCount: injectedCount, events: injectionResult.selectedEvents, failureMessage, storyArc: debug?.storyArc ?? null });
     }
 
     // Clear any previous EventBase injection

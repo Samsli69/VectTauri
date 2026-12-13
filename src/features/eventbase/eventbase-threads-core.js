@@ -35,7 +35,7 @@ export class ThreadIndex {
         this.byEvent.delete(id);
     }
 
-    add(event) {
+    add(event, window) {
         if (!event?.event_id) return;
         const id = String(event.event_id);
         this.forget(id);
@@ -51,42 +51,42 @@ export class ThreadIndex {
         if (keys.size) this.byEvent.set(id, keys);
         for (const key of keys) {
             if (!this.byKey.has(key)) this.byKey.set(key, new Map());
-            this.byKey.get(key).set(id, { position, closed: resolved.has(key) && !opened.has(key), informed });
+            this.byKey.get(key).set(id, { window, position, closed: resolved.has(key) && !opened.has(key), informed });
         }
     }
 
     // Stop at the first explicit later closure. Reusing the label after that
     // starts a new episode. Events within one window are unordered.
-    closure(key, from) {
+    closure(key, from, current) {
         let until = Infinity;
-        for (const { position, closed } of this.byKey.get(key)?.values() ?? []) {
-            if (closed && position > from && position < until) until = position;
+        for (const { position, closed, window } of this.byKey.get(key)?.values() ?? []) {
+            if (closed && position > from && position < until && current(window)) until = position;
         }
         return until;
     }
 
-    disclosures(text, from) {
+    disclosures(text, from, current = () => true) {
         if (!Number.isSafeInteger(from) || from < 0) return [];
         const key = threadKey(text);
-        const until = this.closure(key, from);
+        const until = this.closure(key, from, current);
         const names = new Set();
-        for (const { position, informed } of this.byKey.get(key)?.values() ?? []) {
-            if (position > from && position <= until) for (const name of informed) names.add(name);
+        for (const { position, informed, window } of this.byKey.get(key)?.values() ?? []) {
+            if (position > from && position <= until && current(window)) for (const name of informed) names.add(name);
         }
         return [...names];
     }
 
-    annotate(event) {
+    annotate(event, current = () => true) {
         const from = event.source_window_end;
         const id = String(event.event_id);
-        if (!this.byEvent.has(id)) return event;
+        if (!this.byEvent.has(id) || !current(event)) return event;
         const opened = labels(event.open_threads);
         const statuses = [];
         const pending = [];
         for (const [key, text] of opened) {
             const source = this.byKey.get(key)?.get(id);
             if (!source || source.position !== from || source.closed) return event;
-            const until = this.closure(key, from);
+            const until = this.closure(key, from, current);
             if (until === Infinity) {
                 pending.push(text);
                 statuses.push(`Pending at msg ${from}, no recorded closure: ${text}`);

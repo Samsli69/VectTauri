@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="UTF-8">
+<title>loading</title>
+<main id="VectFox_settings"></main>
+<script type="module">
+try {
+    const { chatHistoryPageMarkup } = await import('../src/features/settings-panel/chathistory-page-markup.js');
+    const { formatRetrievedMemories } = await import('../src/features/eventbase/eventbase-memory-block.js');
+    const { indexCollectionEvents } = await import('../src/features/eventbase/eventbase-subject-index.js');
+    const { sceneRecall } = await import('../src/features/eventbase/eventbase-scene-recall.js');
+    const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+    document.querySelector('main').innerHTML = chatHistoryPageMarkup();
+    const settings = { eventbase_injection_format: 'compactjson' };
+    for (const option of ['adaptive_budget', 'date_recall', 'thread_recall', 'state_hints']) {
+        const key = 'eventbase_' + option;
+        const input = document.getElementById('VectFox_' + key);
+        input.click();
+        if (!input.checked) throw new Error(key);
+        settings[key] = input.checked;
+    }
+    const ownCollection = { collectionId: 'rp', registryKey: 'standard:rp' };
+    const sourceChat = [{ mes: 'La dette de Zoé', name: 'Ana', is_user: true }];
+    const debt = {
+        event_id: 'loan', text: 'Dette', open_threads: ['Rendre la clé'], DateTime: '2022-10-12',
+        source_window_end: 0, source_window_start: 0, source_message_ids: [0],
+        source_message_hashes: [hashSourceMessage(sourceChat[0])], _sortFrame: ownCollection.registryKey,
+    };
+    sourceChat.push({ name: 'Ana', mes: 'Poignet blessé.' }, { name: 'Ana', mes: 'Plâtre.' });
+    const windowAt = i => ({ source_window_start: i, source_window_end: i, source_message_ids: [i],
+        source_message_hashes: [hashSourceMessage(sourceChat[i])] });
+    const cut = { event_id: 'cut', text: 'Blessure', ...windowAt(1), event_type: 'character_state_change',
+        characters: ['Ana'], result: 'Poignet blessé.', state_basis: 'observed' };
+    indexCollectionEvents('rp', [debt, cut, { ...cut, event_id: 'cast', ...windowAt(2), result: 'Plâtre.' }]);
+    const events = [cut, ...Array.from({ length: 8 }, (_, i) => ({ event_id: String(i), text: 'Mémoire 秘密 '.repeat(24) }))];
+    for (const [query, reason] of [['Rendre la clé', 'thread'], ['Le 2022-10-12 ?', 'date']]) {
+        const hit = sceneRecall({ candidates: [debt], selected: events, query, settings, sourceChat,
+            collectionId: 'rp', ownCollectionKey: ownCollection.registryKey });
+        if (hit?.reason !== reason) throw new Error(reason);
+    }
+    events.push({ ...debt, _recallReason: 'thread' });
+    const block = formatRetrievedMemories({ events, contextSize: 8192, settings, ownCollection, sourceChat });
+    const rows = JSON.parse(block.text.slice(block.text.indexOf('\n') + 1));
+    const bytes = new TextEncoder().encode(block.text).length;
+    if (rows.length >= events.length || bytes > 1965 || !block.text.includes('Plâtre') || !block.text.includes('Rendre la clé')) {
+        throw new Error('Memory selection or budget mismatch');
+    }
+    document.title = 'PASS ' + rows.length + ' records, ' + bytes + ' bytes';
+} catch (error) {
+    document.title = 'FAIL ' + error.message;
+}
+</script>

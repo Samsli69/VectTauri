@@ -148,9 +148,10 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
  * @param {object[]} chat - The chat SillyTavern is about to send
  * @param {object} settings - VectFox settings
  * @param {string} type - SillyTavern's generation type
+ * @param {number} [contextSize] - Context available to the generation interceptor
  * @returns {Promise<void>}
  */
-export async function runEventBaseReplyStep(chat, settings, type) {
+export async function runEventBaseReplyStep(chat, settings, type, contextSize) {
     try {
         clearInterceptorPrompts(settings);
         if (isQuietPrompt(type, lastGenerationPastCommands())) {
@@ -195,7 +196,7 @@ export async function runEventBaseReplyStep(chat, settings, type) {
             // this run with their own user-set timeouts; the time limit that adds them keeps the run from overruling
             // them.
             await runWithinTimeLimit(
-                run => runEventBaseRetrieval({ chat, searchText: queryText, settings, chatUUID: getChatUUID(), inUse, run }),
+                run => runEventBaseRetrieval({ chat, searchText: queryText, settings, chatUUID: getChatUUID(), inUse, run, contextSize }),
                 {
                     name: EVENTBASE_SEARCH_RUN_NAME,
                     contextLabel: 'EventBase',

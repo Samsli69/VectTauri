@@ -109,6 +109,7 @@ import {
     retrieveEvents as retrieveEventsInRun,
     searchArchiveEvents as searchArchiveEventsInRun,
 } from '../src/features/eventbase/eventbase-retrieval.js';
+import { addIndexedEvents, forgetIndexedEvents, indexCollectionEvents } from '../src/features/eventbase/eventbase-subject-index.js';
 import { searchTokens, splitSearchText } from '../src/features/embedding/search-pieces-core.js';
 import { getBackend } from '../src/features/vector-backend/backend-registry.js';
 import { RunEndedError, startTimedRun } from '../src/shared/timed-run.js';
@@ -901,5 +902,73 @@ describe('dedupeEventsByIdentity: normalized identity and best-cosine keeper', (
 
         expect(deduped).toHaveLength(1);
         expect(deduped[0]).toBe(numeric);
+    });
+});
+
+describe('optional scene recall among eligible live candidates', () => {
+    const own = 'standard:vf_eventbase_x';
+    const sourceChat = Array.from({ length: 111 }, (_, i) => ({ hash: String(1000 + i) }));
+    const first = makeEvent(40, { score: 0.99 });
+    const second = makeEvent(41, { score: 0.96 });
+    const pending = makeEvent(2, {
+        score: 0.5, open_threads: ['Rendre la boussole à Ana'], keywords: ['boussole'], characters: ['Ana'],
+        source_window_start: 1, source_message_hashes: [1001, 1002], source_message_ids: [1, 2],
+        DateTime: '1620-06-15T10:00:00Z', real_world_date: '2026-01-03T22:00:00Z',
+    });
+    const query = 'Ana attend toujours sa boussole ?';
+    const search = async ({ candidate = pending, text = query, settings = {}, ...params } = {}) => {
+        queryCollectionMock.mockResolvedValue({ hashes: [40, 41, 2], metadata: [first, second, candidate] });
+        return retrieveEvents({
+            searchText: text, keywordQuery: text, chatLength: sourceChat.length, sourceChat,
+            liveCollectionIds: [own], ownCollectionKey: own,
+            settings: { ...baseSettings, eventbase_retrieval_top_k: 2, eventbase_thread_recall: true, ...settings },
+            ...params,
+        });
+    };
+    beforeEach(() => indexCollectionEvents(own, [first, second, pending]));
+    afterEach(() => forgetIndexedEvents(own, null));
+
+    it('can promote one old debt without touching the strongest hit or requesting another search', async () => {
+        const { events, debug } = await search();
+        expect(events.map(e => e.event_id)).toEqual([first.event_id, pending.event_id]);
+        expect(events[1]._recallReason).toBe('thread');
+        expect(debug.sceneRecall).toEqual({ reason: 'thread', promoted: true });
+        expect(queryCollectionMock).toHaveBeenCalledTimes(1);
+        expect(pending._recallReason).toBeUndefined();
+    });
+
+    it('ties promotion to a pending indexed label, including across a deleted resolution', async () => {
+        addIndexedEvents(own, [{ event_id: 'paid', source_window_start: 76, source_window_end: 76, source_message_ids: [76], source_message_hashes: [1076], resolved_threads: pending.open_threads }]);
+        expect((await search()).events[1].event_id).toBe(second.event_id);
+        forgetIndexedEvents(own, ['paid']);
+        expect((await search()).events[1]._recallReason).toBe('thread');
+        forgetIndexedEvents(own, [pending.event_id]);
+        expect((await search()).events[1].event_id).toBe(second.event_id);
+    });
+
+    it.each([
+        { text: 'Ana entre dans la cour.' },
+        { settings: { eventbase_thread_recall: false } },
+        { sourceChat: [{}, { hash: 9999 }, { hash: 1002 }] },
+        { sourceChat: null },
+        { candidate: { ...pending, informed_characters: ['Ana'] } },
+        { candidate: { ...pending, source_message_hashes: [1001] } },
+        { candidate: { ...pending, importance: 1 }, settings: { eventbase_retrieval_min_importance: 4 } },
+        { skipContextDedup: true },
+        { ownCollectionKey: 'standard:other' },
+    ])('leaves the ranking alone when eligibility or relevance is missing (case %#)', async params => {
+        const { events, debug } = await search(params);
+        expect(debug.sceneRecall).toBeUndefined();
+        expect(events.map(e => e.event_id)).toEqual([first.event_id, second.event_id]);
+    });
+
+    it('only accepts an unambiguous in-story date and preserves the original timezone date', async () => {
+        const settings = { eventbase_thread_recall: false, eventbase_date_recall: true };
+        const candidate = { ...pending, DateTime: '1620-06-15T23:15:00-03:00' };
+        const { events } = await search({ candidate, text: 'Et le 1620-06-15 ?', settings });
+        expect(events[1]._recallReason).toBe('date');
+        for (const text of ['2026-01-03', '1620-06-15 ou 1620-06-16', 'Hier', '1620-06-16']) {
+            expect((await search({ candidate, text, settings })).debug.sceneRecall).toBeUndefined();
+        }
     });
 });

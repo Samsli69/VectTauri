@@ -113,6 +113,14 @@ The **RAG** page sets the text around them. **Context prompt** goes before the e
 
 For example, enter `THREADS: Bo repays Ana ten coins` on the promise in the database browser. On the payment, add `RESOLVED: Bo repays Ana ten coins`. Match the wording across windows. Case and whitespace differences are fine. Paraphrases do not match automatically. Use a comma followed by a space only between separate labels. In a private exchange, add `INFORMED: Ana, Bo` to identify who learned the information. Both names must also appear in `CHARS`.
 
+**Adaptive memory budget** aims for 8% of the context size reported by the host, up to 3,500 estimated tokens. It estimates three UTF-8 bytes per token and retains whole events, starting with the strongest hit and then any reserved recall. The first hit can exceed the target. Without a known context size it leaves the block intact. StoryArc chains, pinned facts, recap, lore, and the RAG wrapper are outside this target. Query previews use the host context value, which can differ from the space reported during generation.
+
+**Recall open threads** and **Recall by date** can share one seat in a regular search with at least two results. A single explicit YYYY-MM-DD story date takes precedence. Otherwise a matching pending thread can occupy the last seat. The search keeps its strongest result. This works only with already eligible candidates from the active conversation, with matching source messages and no recorded private audience. Cross-chat searches skip this step. The three options above are off by default.
+
+**Character state hints** is off by default. Enable it on ChatHistory to compare a recalled event with later records in the same chat. For example, a recalled wrist injury may carry a short note that Ana still wore a cast at message 80. The note describes that scene. It makes no prediction about her recovery. Up to four subjects receive details per block. The check uses exact names for individuals, pairs in relationships, and items. It skips records with a private audience or ambiguous ownership. Conflicting possession records from one window trigger a warning because their order is unknown.
+
+With this option on, the built-in extraction prompt asks for an optional `state_basis` during the usual call. It distinguishes events shown directly from beliefs and secondhand reports. An extracted label can be wrong. Existing events stay as they are, and later details without a label appear as unverified. Custom prompts stay unchanged. These comparisons depend on the active collection's metadata index. During a reply, later state details require matching source windows for both events. An old event without verifiable message hashes can therefore lack a hint.
+
 **Presence hints** is on by default. A note such as “not_present: Aria (may not know this)” asks the model to keep knowledge separate when one narrator voices several characters. Candidates are known characters speaking or mentioned in the last four messages, including aliases merged in StoryArc. Your personas are excluded. For private exchanges, the default extractor can record who actually learned the information in `informed_characters`. With a single named thread, a later explicit disclosure in the indexed chat can lift that warning. Events without an explicit audience use the original cast as a fallback. These are tentative hints. The narrator still receives the event.
 
 To see exactly what a message would bring back, press **Test a query** on the **Action** page. It runs the search for any text you type, and shows the block without sending anything.
@@ -147,6 +155,7 @@ The **EventBase retrieval** card, all but **Injection format** in the **Advanced
 - **Similarity threshold**: events less similar to the search than this are dropped. 0 keeps them all.
 - **Injection format**, above.
 - **Mark outdated events**, above.
+- **Character state hints**, above.
 - **Presence hints**, above.
 
 The **EventBase re-rank weights** card, in the **Advanced** view, sets how each event scores. The 4 weights add up to 1:

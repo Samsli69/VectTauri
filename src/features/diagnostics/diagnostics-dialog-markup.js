@@ -32,7 +32,7 @@ export const DIAGNOSTICS_ROOT_ID = 'vectfox_diagnostics';
 /** The dialog's pages, in the top bar's order. */
 export const DIAGNOSTICS_PAGES = Object.freeze([
     { name: 'checks', icon: 'fa-stethoscope', title: 'Checks', subtitle: 'Checks every part of the setup and lists what passes, warns or fails.' },
-    { name: 'health', icon: 'fa-heart-pulse', title: 'Backend health', subtitle: 'The vector backend\'s live counts, latency and errors since VectFox loaded.' },
+    { name: 'health', icon: 'fa-heart-pulse', title: 'Backend health', subtitle: 'Vector backend health and model usage in this session.' },
     { name: 'query', icon: 'fa-magnifying-glass', title: 'Query Tester', subtitle: 'What EventBase would inject for a message. Nothing is sent.' },
 ]);
 
@@ -134,7 +134,38 @@ export function checkResultsMarkup(results, filter) {
 
 function healthPage() {
     const status = `<span ${part('health-level')}></span><span ${part('uptime')}></span>`;
-    return diagnosticsPage('health', `<div ${part('health')}></div>`, status);
+    return diagnosticsPage('health', `<div ${part('health')}></div><div ${part('usage')}></div>`, status);
+}
+
+const FEATURE_NAMES = { eventbase: 'EventBase', lorebase: 'LoreBase', storyarc: 'StoryArc', storystate: 'Story State', agent: 'Agent Mode' };
+
+function usageField(title, row) {
+    const number = value => String(value ?? '—');
+    const coverage = count => `(${count}/${row.calls})`;
+    const cost = row.costUsd === null ? '—' : row.costUsd > 0 && row.costUsd < 0.000001 ? '<$0.000001' : `$${row.costUsd.toFixed(6)}`;
+    return field([resultList({ heading: { text: title }, lines: [
+        { text: 'Calls', name: number(row.calls) },
+        { text: 'Failed, timed out or cancelled', name: number(row.unsuccessful) },
+        { text: 'No token data', name: number(row.missing) },
+        { text: 'Partial token data', name: number(row.partial) },
+        { text: 'Input / output', name: `${number(row.prompt)} / ${number(row.completion)}` },
+        { text: 'Cached / reasoning', name: `${number(row.cached)} / ${number(row.reasoning)}` },
+        { text: 'Total tokens', name: `${number(row.totalTokens)} ${coverage(row.withTotal)}` },
+        { text: 'Reported cost', name: `${cost} ${coverage(row.priced)}` },
+    ] })]);
+}
+
+export function usageMarkup({ total, features }) {
+    return card({
+        icon: 'fa-chart-simple',
+        title: 'Model usage',
+        description: 'Calls since load or reset. Fractions count reporting calls. A dash means no data.',
+        actions: button({ text: 'Reset counters', icon: 'fa-rotate-left', data: action('reset-usage'), isDisabled: !total.calls }),
+        body: total.calls ? grid([
+            usageField('All features', total),
+            ...Object.entries(features).map(([feature, row]) => usageField(FEATURE_NAMES[feature], row)),
+        ]) : emptyState({ icon: 'fa-chart-simple', text: 'No model calls have finished yet.' }),
+    });
 }
 
 const milliseconds = value => (value === null || value === undefined ? '—' : `${value} ms`);

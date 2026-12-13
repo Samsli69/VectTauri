@@ -93,6 +93,16 @@ describe('buildRetrievalTrace', () => {
         expect(by.e4.status).toBe(TRACE_STATUS.BELOW_TOP_K);
     });
 
+    it('distinguishes a thread recall from a diversity replacement', () => {
+        const first = ev(1), displaced = ev(2), recalled = ev(3, { _recallReason: 'thread' });
+        const scored = [first, displaced, recalled];
+        const trace = buildRetrievalTrace({
+            rejected: [], scored, deduped: scored, contextDeduped: scored, displaced, final: [first, recalled],
+        });
+        expect(trace.candidates[1].status).toBe(TRACE_STATUS.CEDED_TO_RECALL);
+        expect(trace.candidates[2]).toMatchObject({ status: TRACE_STATUS.INJECTED, note: 'Matched a pending thread' });
+    });
+
     it('marks an event left out because it is already a Core Fact', () => {
         const kept = ev(1), pinned = ev(2), low = ev(3);
         const trace = buildRetrievalTrace({

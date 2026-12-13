@@ -164,7 +164,7 @@ describe("the report of Jev's calls", () => {
         const [report] = reports;
         expect(report).toEqual({
             feature: 'lorebase', connection: 'profile', profileName: 'Jev on OpenRouter', provider: 'openrouter', model: 'typesafe/jev-1.14',
-            durationMs: expect.any(Number), outcome: 'ok',
+            durationMs: expect.any(Number), outcome: 'ok', costUsd: 0.000014,
             usage: { prompt_tokens: 40, completion_tokens: null, total_tokens: null, cached_tokens: null },
         });
         expect(JSON.stringify(report)).not.toContain('or-jev');

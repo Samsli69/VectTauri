@@ -82,6 +82,7 @@ function _cleanEventForInjection(event, timeAgo = '') {
         concepts: event.concepts || [],
         keywords: event.keywords || [],
         ...(event.thread_status?.length ? { thread_status: event.thread_status } : { open_threads: event.open_threads || [] }),
+        ...(event.state_hints?.length ? { state_hints: event.state_hints } : {}),
         should_persist: event.should_persist === true,
         ...(typeof event._changedSince === 'number' ? { changed_since: `msg ${event._changedSince} (may be outdated)` } : {}),
         ...(_isNotPresentMarked(event) ? { not_present: `${event._notPresent.join(', ')} (may not know this)` } : {}),
@@ -169,6 +170,7 @@ function _formatAsDenseText(events, labels = []) {
             `items: ${_stringifyList(event.items)}`,
             `concepts: ${_stringifyList(event.concepts)}`,
             `keywords: ${_stringifyList(event.keywords)}`,
+            ...(event.state_hints ? [`state_hints: ${event.state_hints.join(' ')}`] : []),
             event.thread_status ? `thread_status: ${event.thread_status.join('; ')}` : `open_threads: ${_stringifyList(event.open_threads)}`,
             `should_persist: ${event.should_persist ? 'true' : 'false'}`,
         ].join('\n');
@@ -228,6 +230,7 @@ function _formatAsSummaryOnly(events, labels = []) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
         const lines = _formatEventHeaderLines(event, idx, labels?.[idx], false, rawEvent._changedSince, rawEvent._notPresent);
+        if (event.state_hints) lines.push(`state_hints: ${event.state_hints.join(' ')}`);
         if (event.thread_status) lines.push(`thread_status: ${event.thread_status.join('; ')}`);
         return lines.join('\n');
     }).join('\n\n');
@@ -384,6 +387,7 @@ export function formatStoryArcForInjection(events, shape, entityNames = [], { ch
     const ordered = _orderEventsForPresentation(_withMarks(events, { changedSince, notPresent }));
     const lines = (shape === 'current' ? ordered.reverse() : ordered)
         .map(event => formatStoryLine(event)
+            + (event.state_hints?.length ? ` (${event.state_hints.join(' ')})` : '')
             + (event.thread_status?.length ? ` (${event.thread_status.join('; ')})` : '')
             + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : '')
             + (_isNotPresentMarked(event) ? _notPresentMention(event._notPresent) : ''));

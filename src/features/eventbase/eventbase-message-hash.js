@@ -82,3 +82,52 @@ function djb2(str) {
     }
     return h;
 }
+
+/** Verify an entire recorded event window against this branch in story order. */
+function inCurrentBranch(event, messages, hashes) {
+    const { source_window_start: start, source_window_end: end, source_message_hashes: stored, source_message_ids: ids } = event;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end >= messages.length) return false;
+    if (!Array.isArray(ids) || !Array.isArray(stored) || ids.length !== end - start + 1 || stored.length !== ids.length) return false;
+    for (let i = 0; i < ids.length; i++) {
+        const index = start + i;
+        if (ids[i] !== index || !messages[index]) return false;
+        if (!hashes.has(index)) hashes.set(index, sourceMessageHashes(messages[index]));
+        if (!hashes.get(index).includes(String(stored[i]))) return false;
+    }
+    return true;
+}
+
+/** Share only the source coordinates across the indexes, never the full event. */
+export function sourceWindow(event) {
+    const { source_window_start, source_window_end, source_message_hashes, source_message_ids } = event;
+    return { source_window_start, source_window_end, source_message_hashes, source_message_ids };
+}
+
+/** A read-local memo. A later swipe must never inherit earlier hash checks. */
+export function branchCheck(messages) {
+    if (!messages) return () => true;
+    const hashes = new Map();
+    return window => inCurrentBranch(window, messages, hashes);
+}
+
+/** Find the newest verified evidence, preserving same-window ties. Most reads
+ * only need hashes for the newest window. Sort older candidates only on a mismatch. */
+export function newestEvidence(records, current) {
+    let newest = null;
+    for (const record of records.values()) {
+        if (!newest || record.position > newest.position) newest = record;
+    }
+    if (!newest) return [];
+    const matches = [];
+    if (current(newest.window)) {
+        for (const record of records.values()) {
+            if (record.position === newest.position && current(record.window)) matches.push(record);
+        }
+    } else {
+        for (const record of [...records.values()].sort((a, b) => b.position - a.position)) {
+            if (matches.length && record.position < matches[0].position) break;
+            if (current(record.window)) matches.push(record);
+        }
+    }
+    return matches;
+}

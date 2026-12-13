@@ -70,6 +70,14 @@ describe('writeEventText', () => {
         }
     });
 
+    it('downgrades observed evidence on either form of manual edit', async () => {
+        backend.getChunk.mockResolvedValue(storedEvent({ state_basis: 'observed' }));
+        const saved = await writeEventText(HARBOR, { hash: EVENT_HASH }, { text: 'He left.', payload: {} }, SETTINGS);
+        expect(saved.metadata.state_basis).toBe('edited');
+        await writeEventFields(HARBOR, 'evt-key', { result: 'He returned.' }, SETTINGS);
+        expect(backend.insertVectorItems.mock.calls[1][1][0].metadata.state_basis).toBe('edited');
+    });
+
     it('updates private knowledge with the visualizer text and rejects an unknown witness', async () => {
         backend.getChunk.mockResolvedValue(storedEvent());
         const text = '[other] A confidence.\nCHARS: Ana, Bo, Cy\nINFORMED: Ana, Bo';

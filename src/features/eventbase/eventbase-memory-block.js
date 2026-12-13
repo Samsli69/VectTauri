@@ -1,30 +1,75 @@
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
+import { branchCheck } from './eventbase-message-hash.js';
 import { changedSinceLabels } from './eventbase-subject-keys-core.js';
-import { knownCharacterNames, newestPositionOf, threadDisclosures, withThreadStatus } from './eventbase-subject-index.js';
+import { knownCharacterNames, newestPositionOf, threadDisclosures, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
 import { notPresentLabels } from './eventbase-presence-core.js';
 
 /**
  * Make the same memory block for previews, replies and offline replay. The search
  * cache holds unannotated events so each swipe can use its own scene and index.
  * @param {object} params
- * @returns {{text: string, includedCount: number, requestedCount: number}}
+ * @returns {{text: string, includedCount: number, requestedCount: number, selectedEvents: object[]}}
  */
-export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene }) {
+export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat }) {
+    const current = branchCheck(sourceChat);
     const ownFrames = ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [];
     const changedSince = settings.eventbase_version_labels === false ? undefined : changedSinceLabels(
         events,
-        key => (ownCollection ? newestPositionOf(ownCollection.collectionId, key) : null),
-        ownFrames,
+        key => (ownCollection ? newestPositionOf(ownCollection.collectionId, key, current) : null),
+        ownFrames, current,
     );
     const notPresent = scene && ownCollection && settings.eventbase_presence_hints !== false ? notPresentLabels({
         ...scene,
         blockEvents: events,
         ownFrames,
-        disclosures: (text, from) => threadDisclosures(ownCollection.collectionId, text, from),
+        disclosures: (text, from) => threadDisclosures(ownCollection.collectionId, text, from, current),
         knownNames: knownCharacterNames(ownCollection.collectionId),
     }) : undefined;
-    const block = ownCollection ? withThreadStatus(events, ownCollection.collectionId, ownCollection.registryKey) : events;
-    return storyArcShape
-        ? formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, { changedSince, notPresent })
-        : formatEventsForInjectionDetailed(block, settings, { changedSince, notPresent });
+    let block = ownCollection ? withThreadStatus(events, ownCollection.collectionId, ownCollection.registryKey, current) : events;
+    if (ownCollection && settings.eventbase_state_hints === true) {
+        block = withStateHints(block, ownCollection.collectionId, ownCollection.registryKey, current);
+    }
+    const marks = { changedSince, notPresent };
+    // StoryArc chains are selected as a unit. Dropping the middle can reverse the meaning.
+    if (storyArcShape) {
+        return { ...formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, marks), selectedEvents: events };
+    }
+    const full = formatEventsForInjectionDetailed(block, settings, marks);
+    if (settings.eventbase_adaptive_budget !== true || !Number.isFinite(contextSize) || contextSize <= 0 || block.length < 2) {
+        return { ...full, selectedEvents: events };
+    }
+
+    // Local soft target, roughly three UTF-8 bytes per token. This also accounts
+    // for JSON punctuation and unspaced CJK without asking the host to tokenize.
+    const bytes = Math.min(3500, Math.floor(contextSize * 0.08)) * 3;
+    const encoder = new TextEncoder();
+    if (encoder.encode(full.text).length <= bytes) return { ...full, selectedEvents: events };
+
+    // Find a fitting prefix with logarithmically many renders. Protect the top
+    // match first, then the reserved recall seat. Keep display ranks consistent
+    // with the original order, and align each mark with its original event.
+    let reserved = events.findIndex(event => event._recallReason);
+    const render = count => {
+        const indexes = Array.from({ length: count }, (_, i) => i);
+        if (count > 1 && reserved >= count) indexes[count - 1] = reserved;
+        const pick = rows => rows && indexes.map(i => rows[i]);
+        const formatted = formatEventsForInjectionDetailed(pick(block), settings, {
+            changedSince: pick(changedSince), notPresent: pick(notPresent),
+        });
+        return { ...formatted, selectedEvents: pick(events), requestedCount: events.length };
+    };
+    // If even the smallest reserved pair overflows, try the ordinary prefix.
+    if (reserved > 1 && encoder.encode(render(2).text).length > bytes) reserved = -1;
+    let best = render(1);
+    let low = 2;
+    let high = events.length - 1;
+    while (low <= high) {
+        const count = Math.floor((low + high) / 2);
+        const trial = render(count);
+        if (encoder.encode(trial.text).length <= bytes) {
+            best = trial;
+            low = count + 1;
+        } else high = count - 1;
+    }
+    return best;
 }

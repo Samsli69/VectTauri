@@ -15,9 +15,11 @@ export {
     LLM_CALL_CONNECTIONS,
     LLM_CALL_FEATURES,
     LLM_CALL_OUTCOMES,
+    llmUsageSnapshot,
     outcomeOfFailedCall,
     ownRequestSignal,
     reportLlmCallFinished,
+    resetLlmUsage,
     setLlmCallFinishedListener,
     setOwnRequestMarker,
 } from './llm-call-report.js';

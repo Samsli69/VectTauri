@@ -276,6 +276,7 @@ describe('sanitizedChunkMetadata', () => {
         eventbase: true,
         event_id: 'eb_1_10_0_abc',
         event_type: 'dialogue_significant',
+        state_basis: 'belief',
         importance: 7,
         DateTime: '2026-01-01T00:00:00.000Z',
         scene_time: 'the third bell',

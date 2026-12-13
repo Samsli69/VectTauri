@@ -22,6 +22,7 @@ import { embeddingProviderLabel, searchPieces } from '../embedding/index.js';
 import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { getChatUUID, parseRegistryKey } from '../../shared/collection-ids.js';
 import { dedupeAgainstCoreFacts } from '../collections/index.js';
+import { sceneRecall } from './eventbase-scene-recall.js';
 import { parseEmbedText } from './eventbase-schema.js';
 import { readEntityMerges } from './story-arc-entities.js';
 import { eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection, databaseSearchStepOf } from './eventbase-search.js';
@@ -707,6 +708,7 @@ function _tagFrame(events, frame) {
  * @param {number} params.chatLength
  * @param {object} params.settings - VectFox settings
  * @param {string[]} params.liveCollectionIds - The live collections' registry keys
+ * @param {object[]} [params.sourceChat] - Original story order, for verifying recalled candidates against their source window
  * @param {string|null} [params.ownCollectionKey] - The chat's own collection in use among them, whose search needs
  *   both texts; the rest are other chats' collections locked here
  * @param {object[]} [params.additionalCandidates] - The archive search's events
@@ -717,7 +719,7 @@ function _tagFrame(events, frame) {
  *   collection's search is a step of it
  * @returns {Promise<{events: object[], poolEvents: object[], debug: object}>}
  */
-export async function retrieveEvents({ searchText, keywordQuery, chatLength, settings, liveCollectionIds, ownCollectionKey = null, additionalCandidates, skipLiveQuery, skipContextDedup = false, entityMerges = null, run }) {
+export async function retrieveEvents({ searchText, keywordQuery, chatLength, sourceChat, settings, liveCollectionIds, ownCollectionKey = null, additionalCandidates, skipLiveQuery, skipContextDedup = false, entityMerges = null, run }) {
     const topK = (settings.eventbase_retrieval_top_k || 8) * 2; // overfetch for re-rank
     const minImportance = settings.eventbase_retrieval_min_importance || 1;
 
@@ -1004,7 +1006,17 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
     }
     const finalTopK = settings.eventbase_retrieval_top_k || 8;
     // 8. Seat the top-K, letting repeats of one event type cede seats to other types (event-variety-core.js).
-    const finalEvents = pickVariedEvents(dedupedAgainstCore, finalTopK, eventVarietyStrength(settings));
+    const varied = pickVariedEvents(dedupedAgainstCore, finalTopK, eventVarietyStrength(settings));
+    const recall = !skipLiveQuery && !skipContextDedup && ownCollectionKey && liveCollectionIds?.includes(ownCollectionKey)
+        && (settings.eventbase_thread_recall === true || settings.eventbase_date_recall === true)
+        ? sceneRecall({
+            candidates: dedupedAgainstCore, selected: varied, query: keywordQuery, settings,
+            ownCollectionKey, collectionId: parseRegistryKey(ownCollectionKey).collectionId, sourceChat,
+        }) : null;
+    const displaced = recall && !varied.includes(recall.event) ? varied.at(-1) : null;
+    const finalEvents = displaced ? [...varied.slice(0, -1), recall.event] : varied;
+    // Scored entries are fresh per-search copies. Keep raw candidates and stored metadata untouched.
+    if (recall) recall.event._recallReason = recall.reason;
 
     log.lifecycle(`[EventBase] Final events after dedup + trim: ${finalEvents.length}`);
 
@@ -1019,7 +1031,8 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
             contextDeduped: contextDedupedEvents,
             coreDeduped: dedupedAgainstCore,
             final: finalEvents,
-            ceded: eventsCededToVariety(dedupedAgainstCore, finalTopK, finalEvents),
+            ceded: eventsCededToVariety(dedupedAgainstCore, finalTopK, varied),
+            displaced,
             components: new Map(scored.map(event => [event, event._rerankApplied
                 ? {
                     formula: event._formulaScore ?? event.score ?? null,
@@ -1062,6 +1075,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, set
             afterDedup: dedupedEvents.length,
             afterContextDedup: contextDedupedEvents.length,
             finalCount: finalEvents.length,
+            ...(recall ? { sceneRecall: { reason: recall.reason, promoted: Boolean(displaced) } } : {}),
             weights,
         },
     };

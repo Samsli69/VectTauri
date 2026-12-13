@@ -43,6 +43,8 @@ function normalisedNames(names) {
  * @returns {string[]}
  */
 export function subjectKeysOf(event) {
+    // A report, belief or rewritten assertion does not supersede a prior fact.
+    if (['belief', 'report', 'edited'].includes(event?.state_basis)) return [];
     const family = FAMILY_OF_TYPE[event?.event_type];
     if (!family) return [];
     if (family === 'item') return normalisedNames(event.items).map(item => `item:${item}`);
@@ -66,7 +68,7 @@ function castKeys(event, family) {
  *   event with no frame counts as the chat's own.
  * @returns {Array<number|null>} One entry per block event, in the block's order
  */
-export function changedSinceLabels(blockEvents, newestByKey, ownFrames = []) {
+export function changedSinceLabels(blockEvents, newestByKey, ownFrames = [], current = () => true) {
     const own = new Set(ownFrames);
     const frameOf = event => (event._sortFrame == null || own.has(event._sortFrame) ? '' : String(event._sortFrame));
     const keysOfEvent = blockEvents.map(subjectKeysOf);
@@ -74,6 +76,7 @@ export function changedSinceLabels(blockEvents, newestByKey, ownFrames = []) {
     blockEvents.forEach((event, index) => {
         const position = event.source_window_end;
         if (!Number.isSafeInteger(position) || position < 0) return;
+        if (keysOfEvent[index].length && !frameOf(event) && !current(event)) return;
         for (const key of keysOfEvent[index]) {
             const frameKey = `${frameOf(event)}\u0000${key}`;
             if (!(newestInFrame.get(frameKey) >= position)) newestInFrame.set(frameKey, position);

@@ -135,6 +135,8 @@ export async function writeEventText(collectionId, event, { text, payload }, set
         // Change only lines that were actually edited. The metadata may contain
         // richer labels than older comma-separated text can reconstruct.
         const changes = { ...payload };
+        // A manual rewrite is no longer evidence that an outcome was directly shown.
+        if (stored.metadata.state_basis) changes.state_basis = 'edited';
         for (const field of ['open_threads', 'resolved_threads', 'characters', 'informed_characters']) {
             if (JSON.stringify(before[field]) !== JSON.stringify(after[field])) changes[field] = after[field] ?? [];
         }
@@ -228,6 +230,7 @@ export async function writeEventFields(collectionId, eventId, fields, settings) 
     const saved = await writeStoredText(collectionId, { hash: eventPointHash(eventId) }, (stored) => {
         if (stored.metadata?.event_id !== eventId) return null;
         const current = storedEventOf(stored);
+        if (current.state_basis) payload.state_basis = 'edited';
         const audience = fields.informed_characters ?? current.informed_characters;
         if (Array.isArray(audience) && (fields.characters || fields.informed_characters)) {
             const names = new Set(audience.map(name => name.toLowerCase()));

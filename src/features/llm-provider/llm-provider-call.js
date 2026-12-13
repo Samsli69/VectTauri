@@ -446,6 +446,7 @@ function _reportSentCall(feature, sending, outcome) {
         durationMs: Math.round(performance.now() - sending.sentAt),
         outcome,
         usage: sending.usage,
+        ...(sending.costUsd != null ? { costUsd: sending.costUsd } : {}),
         ...(reasoningTokens != null ? { reasoningTokens } : {}),
         ...(sending.finishReason ? { finishReason: sending.finishReason } : {}),
         ...(sending.cutReason ? { cutReason: sending.cutReason } : {}),
@@ -538,9 +539,7 @@ async function _postOnManualConnection({
     }
 
     const data = await response.json();
-    sending.usage = _usageOf(data);
-    sending.finishReason = completionFinishReason(data) || null;
-    sending.cutReason = completionCutReason(data) || null;
+    _recordReply(sending, data);
     const content = data?.choices?.[0]?.message?.content?.trim() || null;
 
     if (!content) {
@@ -649,9 +648,7 @@ async function _postOnConnectionProfile({
         });
     }
 
-    sending.usage = _usageOf(data);
-    sending.finishReason = completionFinishReason(data) || null;
-    sending.cutReason = completionCutReason(data) || null;
+    _recordReply(sending, data);
     const content = connectionProfileReplyText(profile, data).trim() || null;
     if (!content) {
         _throwForReplyWithoutText({
@@ -680,6 +677,15 @@ function _completionResult(content, data, { contextLabel, label, model }) {
         usage: _usageOf(data),
         data,
     };
+}
+
+// Preserve reported usage even when a provider returns a billed reply without usable text.
+function _recordReply(sending, data) {
+    sending.usage = _usageOf(data);
+    sending.finishReason = completionFinishReason(data) || null;
+    sending.cutReason = completionCutReason(data) || null;
+    const cost = data?.usage?.cost;
+    if (sending.route.provider === 'openrouter' && Number.isFinite(cost) && cost >= 0) sending.costUsd = cost;
 }
 
 /**

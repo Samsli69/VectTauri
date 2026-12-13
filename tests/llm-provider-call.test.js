@@ -35,7 +35,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
 }));
 
 import { postChatCompletion, parseJsonArrayFromLlm, resolveModelParameterStyle, resetLlmCallCircuitBreakers, LlmCallError } from '../src/features/llm-provider/llm-provider-call.js';
-import { setLlmCallFinishedListener, setOwnRequestMarker } from '../src/features/llm-provider/llm-call-report.js';
+import { llmUsageSnapshot, reportLlmCallFinished, resetLlmUsage, setLlmCallFinishedListener, setOwnRequestMarker } from '../src/features/llm-provider/llm-call-report.js';
 import { markOwnRequest } from '../src/features/public-api/public-api-core.js';
 
 // ---------------------------------------------------------------------------
@@ -243,6 +243,50 @@ describe('postChatCompletion — request body', () => {
 // ---------------------------------------------------------------------------
 // resolveModelParameterStyle — settings → request shape
 // ---------------------------------------------------------------------------
+
+describe('session usage diagnostics', () => {
+    beforeEach(() => resetLlmUsage());
+
+    it('counts completed requests without a public listener, including providers with missing usage', async () => {
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(okResponse({ usage: {
+                cost: 0.000123, prompt_tokens: 80, completion_tokens: 20,
+                prompt_tokens_details: { cached_tokens: 45 }, completion_tokens_details: { reasoning_tokens: 5 },
+            } }))
+            .mockResolvedValueOnce(okResponse({ usage: { total_tokens: 4, cost: 99 } }))
+            .mockResolvedValueOnce(okResponse());
+        vi.stubGlobal('fetch', fetchMock);
+        await postChatCompletion(baseArgs());
+        await postChatCompletion(baseArgs({ provider: 'vllm', vllmUrl: 'http://localhost:8000' }));
+        await postChatCompletion(baseArgs({ feature: 'agent' }));
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        const snapshot = llmUsageSnapshot();
+        expect(snapshot.total).toMatchObject({
+            calls: 3, missing: 1, partial: 1, totalTokens: 104, prompt: 80, completion: 20,
+            cached: 45, reasoning: 5, costUsd: 0.000123, priced: 1,
+        });
+        expect(snapshot.features.eventbase.calls).toBe(2);
+        expect(snapshot.features.agent).toMatchObject({ calls: 1, missing: 1, totalTokens: null, costUsd: null });
+        expect(JSON.stringify(snapshot)).not.toContain('test/model');
+        resetLlmUsage();
+        expect(llmUsageSnapshot().total.calls).toBe(0);
+    });
+
+    it('keeps reported zeroes and partial usage distinct from missing tokens on cancelled and failed calls', () => {
+        reportLlmCallFinished({ feature: 'lorebase', outcome: 'failed', usage: { prompt_tokens: 20 }, costUsd: 0 });
+        reportLlmCallFinished({ feature: 'eventbase', outcome: 'cancelled', usage: null });
+        reportLlmCallFinished({ feature: 'eventbase', outcome: 'timed-out', usage: { total_tokens: -1 }, costUsd: NaN });
+        reportLlmCallFinished({ feature: 'storyarc', outcome: 'ok', usage: { prompt_tokens: 0, completion_tokens: 0 } });
+        const snapshot = llmUsageSnapshot();
+        expect(snapshot.total).toMatchObject({
+            calls: 4, missing: 2, partial: 1, unsuccessful: 3, prompt: 20, completion: 0, totalTokens: 0, costUsd: 0, priced: 1,
+        });
+        expect(snapshot.features.lorebase.totalTokens).toBeNull();
+        expect(snapshot.features.eventbase.costUsd).toBeNull();
+        snapshot.features.eventbase.calls = 200;
+        expect(llmUsageSnapshot().features.eventbase.calls).toBe(2);
+    });
+});
 
 describe('postChatCompletion — the report of a finished call', () => {
     const reports = [];

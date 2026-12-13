@@ -48,6 +48,7 @@ export const LLM_CALL_OUTCOMES = Object.freeze({
  * @property {{prompt_tokens: number|null, completion_tokens: number|null, total_tokens: number|null,
  *   cached_tokens: number|null, reasoning_tokens: number|null}|null} usage - The tokens the reply reported, null
  *   when it reported none; reasoning_tokens is the completion's tokens spent on reasoning, where reported
+ * @property {number} [costUsd] - Only an explicit dollar amount supplied for this request
  * @property {number} [reasoningTokens] - The reply's reasoning tokens, present only when it reported any: the same
  *   count as usage.reasoning_tokens, named for a tracker that reads the report's top level
  * @property {string} [finishReason] - Why the reply stopped, in OpenAI's words, present only when it carried one
@@ -119,11 +120,66 @@ export function outcomeOfFailedCall(error, callerSignal = null) {
     return error?.name === 'TimeoutError' ? LLM_CALL_OUTCOMES.timedOut : LLM_CALL_OUTCOMES.failed;
 }
 
+// Keep only counters for the five known features. No prompts, model IDs or individual calls survive here.
+function emptyUsage() {
+    return {
+        calls: 0, unsuccessful: 0, missing: 0, partial: 0, withTotal: 0, priced: 0,
+        prompt: null, completion: null, cached: null, reasoning: null, totalTokens: null, costUsd: null,
+    };
+}
+
+let sessionTotal = emptyUsage();
+const usageByFeature = new Map();
+
+export function resetLlmUsage() {
+    usageByFeature.clear();
+    sessionTotal = emptyUsage();
+}
+
+export function llmUsageSnapshot() {
+    return {
+        total: { ...sessionTotal },
+        features: Object.fromEntries(Array.from(usageByFeature, ([key, value]) => [key, { ...value }])),
+    };
+}
+
+const tokenCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+
+function countCall({ feature, usage, outcome, costUsd }) {
+    if (!isLlmCallFeature(feature)) return;
+    if (!usageByFeature.has(feature)) usageByFeature.set(feature, emptyUsage());
+    const prompt = tokenCount(usage?.prompt_tokens);
+    const completion = tokenCount(usage?.completion_tokens);
+    const cached = tokenCount(usage?.cached_tokens);
+    const reasoning = tokenCount(usage?.reasoning_tokens);
+    // Cache reads and reasoning are included in input and output respectively. Never add them to the total.
+    const total = tokenCount(usage?.total_tokens) ?? (prompt !== null && completion !== null ? prompt + completion : null);
+    for (const row of [sessionTotal, usageByFeature.get(feature)]) {
+        row.calls++;
+        if (outcome !== LLM_CALL_OUTCOMES.ok) row.unsuccessful++;
+        if ([prompt, completion, cached, reasoning, total].every(value => value === null)) row.missing++;
+        else if (prompt === null || completion === null) row.partial++;
+        if (prompt !== null) row.prompt = (row.prompt ?? 0) + prompt;
+        if (completion !== null) row.completion = (row.completion ?? 0) + completion;
+        if (cached !== null) row.cached = (row.cached ?? 0) + cached;
+        if (reasoning !== null) row.reasoning = (row.reasoning ?? 0) + reasoning;
+        if (total !== null) {
+            row.totalTokens = (row.totalTokens ?? 0) + total;
+            row.withTotal++;
+        }
+        if (Number.isFinite(costUsd) && costUsd >= 0) {
+            row.costUsd = (row.costUsd ?? 0) + costUsd;
+            row.priced++;
+        }
+    }
+}
+
 /**
  * Tells the listener a call finished. A listener that throws is logged and never fails the call.
  * @param {LlmCallFinished} call
  */
 export function reportLlmCallFinished(call) {
+    countCall(call);
     if (!llmCallFinishedListener) return;
     try {
         llmCallFinishedListener(call);

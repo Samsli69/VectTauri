@@ -17,18 +17,23 @@
  * the characters a chat knows, so a name in the scene's messages can be told from any other word.
  * ============================================================================
  */
+import { newestEvidence, sourceWindow } from './eventbase-message-hash.js';
+import { StateIndex } from './eventbase-state-core.js';
 import { ThreadIndex } from './eventbase-threads-core.js';
 import { subjectKeysOf } from './eventbase-subject-keys-core.js';
 
-/** @type {Map<string, Map<string, Map<string, number>>>} collection ID → key → event_id → position */
+/**
+ * @typedef {{
+ *   index: Map<string, Map<string, object>>,
+ *   names: Map<string, string[]>,
+ *   threads: ThreadIndex,
+ *   states: StateIndex
+ * }} CollectionIndex
+ */
+/** @type {Map<string, CollectionIndex>} */
 const _indexByCollection = new Map();
-/** @type {Map<string, Map<string, string[]>>} collection ID → event_id → the names its `characters` holds */
-const _namesByCollection = new Map();
-// Repeated replies and previews can reuse the same cast. A new listing replaces
-// the source map, and in-place changes invalidate it before updating the index.
+// A new listing replaces the name map. In-place changes invalidate its cached cast.
 const _castByNames = new WeakMap();
-/** @type {Map<string, ThreadIndex>} Only the collection's own thread sources. */
-const _threadsByCollection = new Map();
 /**
  * The changes made to a collection while at least one listing of it runs, in order, and how many run. Each change is
  * {events} added or {eventIds} forgotten, eventIds null when the whole collection was forgotten.
@@ -72,41 +77,42 @@ export function closeCollectionListing(listing) {
 
 /**
  * Adds events to a collection's index and to its names.
- * @param {Map<string, Map<string, number>>} index
- * @param {Map<string, string[]>} names
- * @param {ThreadIndex} threads
+ * @param {CollectionIndex} collection
  * @param {object[]} events
  */
-function addTo(index, names, threads, events) {
+function addTo({ index, names, threads, states }, events) {
     _castByNames.delete(names);
     for (const event of events ?? []) {
-        threads.add(event);
+        if (!event) continue;
+        const window = sourceWindow(event);
+        threads.add(event, window);
+        const keys = subjectKeysOf(event);
+        states.add(event, keys, window);
         if (event?.event_id && Array.isArray(event.characters)) {
             names.set(String(event.event_id), event.characters.map(name => String(name ?? '').trim()).filter(Boolean));
         }
         const position = event?.source_window_end;
         const eventId = event?.event_id;
-        if (typeof position !== 'number' || !eventId) continue;
-        for (const key of subjectKeysOf(event)) {
+        if (!Number.isSafeInteger(position) || position < 0 || !eventId) continue;
+        for (const key of keys) {
             if (!index.has(key)) index.set(key, new Map());
-            index.get(key).set(String(eventId), position);
+            index.get(key).set(String(eventId), { position, window });
         }
     }
 }
 
 /**
  * Removes events from a collection's index and from its names.
- * @param {Map<string, Map<string, number>>} index
- * @param {Map<string, string[]>|undefined} names
- * @param {ThreadIndex} threads
+ * @param {CollectionIndex} collection
  * @param {string[]} eventIds
  */
-function forgetFrom(index, names, threads, eventIds) {
+function forgetFrom({ index, names, threads, states }, eventIds) {
     _castByNames.delete(names);
     const removed = new Set(eventIds.map(String));
     for (const eventId of removed) {
-        names?.delete(eventId);
+        names.delete(eventId);
         threads.forget(eventId);
+        states.forget(eventId);
     }
     for (const [key, positions] of index) {
         for (const eventId of removed) positions.delete(eventId);
@@ -124,20 +130,14 @@ function forgetFrom(index, names, threads, eventIds) {
  * @param {ReturnType<typeof startCollectionListing>} [listing]
  */
 export function indexCollectionEvents(collectionId, events, listing) {
-    let index = new Map();
-    let names = new Map();
-    const threads = new ThreadIndex();
-    addTo(index, names, threads, events);
+    const collection = { index: new Map(), names: new Map(), threads: new ThreadIndex(), states: new StateIndex() };
+    addTo(collection, events);
     for (const change of listing?.journal.changes.slice(listing.from) ?? []) {
-        if (change.eventIds === null) index = names = null;
-        else if (!index) continue;
-        else if (change.events) addTo(index, names, threads, change.events);
-        else if (Array.isArray(change.eventIds)) forgetFrom(index, names, threads, change.eventIds);
+        if (change.eventIds === null) return;
+        if (change.events) addTo(collection, change.events);
+        else if (Array.isArray(change.eventIds)) forgetFrom(collection, change.eventIds);
     }
-    if (!index) return;
-    _indexByCollection.set(collectionId, index);
-    _namesByCollection.set(collectionId, names);
-    _threadsByCollection.set(collectionId, threads);
+    _indexByCollection.set(collectionId, collection);
 }
 
 /**
@@ -149,7 +149,7 @@ export function indexCollectionEvents(collectionId, events, listing) {
 export function addIndexedEvents(collectionId, events) {
     noteChange(collectionId, { events });
     const index = _indexByCollection.get(collectionId);
-    if (index) addTo(index, _namesByCollection.get(collectionId), _threadsByCollection.get(collectionId), events);
+    if (index) addTo(index, events);
 }
 
 /**
@@ -161,13 +161,11 @@ export function forgetIndexedEvents(collectionId, eventIds) {
     noteChange(collectionId, { eventIds });
     if (eventIds === null) {
         _indexByCollection.delete(collectionId);
-        _namesByCollection.delete(collectionId);
-        _threadsByCollection.delete(collectionId);
         return;
     }
     const index = _indexByCollection.get(collectionId);
     if (!index || !Array.isArray(eventIds)) return;
-    forgetFrom(index, _namesByCollection.get(collectionId), _threadsByCollection.get(collectionId), eventIds);
+    forgetFrom(index, eventIds);
 }
 
 /**
@@ -176,12 +174,10 @@ export function forgetIndexedEvents(collectionId, eventIds) {
  * @param {string} key
  * @returns {number|null} null when the collection is not indexed or no event has the key
  */
-export function newestPositionOf(collectionId, key) {
-    const positions = _indexByCollection.get(collectionId)?.get(key);
+export function newestPositionOf(collectionId, key, current = () => true) {
+    const positions = _indexByCollection.get(collectionId)?.index.get(key);
     if (!positions) return null;
-    let newest = null;
-    for (const position of positions.values()) if (newest === null || position > newest) newest = position;
-    return newest;
+    return newestEvidence(positions, current)[0]?.position ?? null;
 }
 
 /**
@@ -190,7 +186,7 @@ export function newestPositionOf(collectionId, key) {
  * @returns {string[]} Empty when the collection is not indexed
  */
 export function knownCharacterNames(collectionId) {
-    const source = _namesByCollection.get(collectionId);
+    const source = _indexByCollection.get(collectionId)?.names;
     if (!source) return [];
     const cached = _castByNames.get(source);
     if (cached) return cached.slice();
@@ -213,16 +209,21 @@ export function isCollectionIndexed(collectionId) {
 }
 
 /** Annotate only retrieved events belonging to the chat, without mutating swipe caches. */
-export function withThreadStatus(events, collectionId, registryKey) {
-    const threads = _threadsByCollection.get(collectionId);
+export function withThreadStatus(events, collectionId, registryKey, current) {
+    const threads = _indexByCollection.get(collectionId)?.threads;
     if (!threads) return events;
     return events.map(event => {
         if (event._sortFrame && event._sortFrame !== collectionId && event._sortFrame !== registryKey) return event;
-        return threads.annotate(event);
+        return threads.annotate(event, current);
     });
 }
 
 /** Later explicit disclosures of the same single thread through its first recorded resolution. */
-export function threadDisclosures(collectionId, threadText, fromPosition) {
-    return _threadsByCollection.get(collectionId)?.disclosures(threadText, fromPosition) ?? [];
+export function threadDisclosures(collectionId, threadText, fromPosition, current) {
+    return _indexByCollection.get(collectionId)?.threads?.disclosures(threadText, fromPosition, current) ?? [];
+}
+
+/** State evidence is local to the same collection as the indexed events. */
+export function withStateHints(events, collectionId, registryKey, current) {
+    return _indexByCollection.get(collectionId)?.states.annotate(events, collectionId, registryKey, current) ?? events;
 }

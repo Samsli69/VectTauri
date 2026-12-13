@@ -1746,12 +1746,12 @@ function bindSettingsEvents(settings, callbacks) {
     bindNumberSetting(settings, { id: 'VectFox_eventbase_max_search_pieces', key: 'eventbase_max_search_pieces', initial: settings.eventbase_max_search_pieces ?? 4, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_core_facts_max', key: 'eventbase_core_facts_max', initial: settings.eventbase_core_facts_max ?? 0, isInteger: true });
 
-    // --- VectTauri Story State (ChatHistory page) ---
-    for (const [id, key] of [
-        ['VectFox_story_state_enabled', 'story_state_enabled'],
-        ['VectFox_story_state_locked', 'story_state_locked'],
+    // Opt-in switches on the ChatHistory page.
+    for (const key of [
+        'story_state_enabled', 'story_state_locked',
+        'eventbase_adaptive_budget', 'eventbase_thread_recall', 'eventbase_date_recall', 'eventbase_state_hints',
     ]) {
-        $(`#${id}`)
+        $(`#VectFox_${key}`)
             .prop('checked', settings[key] === true)
             .on('change', function() {
                 settings[key] = $(this).prop('checked');

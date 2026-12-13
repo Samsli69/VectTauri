@@ -63,7 +63,7 @@ export function resolveJevConnection(settings) {
  */
 export async function askJev(jev, state, questions, { signal = null } = {}) {
     const sentAt = performance.now();
-    const report = (outcome, usage) => reportLlmCallFinished({
+    const report = (outcome, usage, usd) => reportLlmCallFinished({
         feature: LLM_CALL_FEATURES.loreBase,
         connection: LLM_CALL_CONNECTIONS.profile,
         profileName: jev.profileName,
@@ -72,6 +72,7 @@ export async function askJev(jev, state, questions, { signal = null } = {}) {
         durationMs: Math.round(performance.now() - sentAt),
         outcome,
         usage,
+        ...(Number.isFinite(usd) && usd >= 0 ? { costUsd: usd } : {}),
     });
     let answer;
     try {
@@ -95,7 +96,7 @@ export async function askJev(jev, state, questions, { signal = null } = {}) {
     const usage = Number.isFinite(answer?.inputTokens)
         ? { prompt_tokens: answer.inputTokens, completion_tokens: null, total_tokens: null, cached_tokens: null }
         : null;
-    report(LLM_CALL_OUTCOMES.ok, usage);
+    report(LLM_CALL_OUTCOMES.ok, usage, answer?.usd);
     return answer;
 }
 

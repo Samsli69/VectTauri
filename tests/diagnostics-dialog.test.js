@@ -30,6 +30,7 @@ vi.mock('../src/sillytavern/popup.js', () => ({
         return new Promise((resolve) => { host.dialogs.push({ root, resolve }); });
     }),
 }));
+vi.mock('../src/features/llm-provider/index.js', async () => import('../src/features/llm-provider/llm-call-report.js'));
 vi.mock('../src/features/embedding/index.js', () => ({
     getModelField: provider => (['openrouter', 'ollama'].includes(provider) ? `${provider}_model` : null),
     getProviderConfig: provider => ({ ollama: { requiresModel: true }, llamacpp: { requiresModel: false }, custom: { requiresModel: true } })[provider] ?? null,
@@ -202,6 +203,23 @@ describe('the Diagnostics dialog', () => {
         expect(custom).toMatch(/Embedding profile:\s+Lantern Custom\n/);
         expect(custom).toMatch(/Model:\s+lantern-embed\n/);
         expect(custom).toMatch(/Provider URL:\s+https:\/\/embed\.example\.test\/v1\n/);
+    });
+
+    it('shows usage coverage and resets local counters without probing the backend again', async () => {
+        const { reportLlmCallFinished } = await import('../src/features/llm-provider/llm-call-report.js');
+        reportLlmCallFinished({ feature: 'eventbase', outcome: 'ok', usage: { prompt_tokens: 50, completion_tokens: 10 }, costUsd: 0.000123 });
+        reportLlmCallFinished({ feature: 'agent', outcome: 'failed', usage: null });
+        void openDiagnostics('health');
+        await vi.waitFor(() => expect(part('usage').textContent).toContain('EventBase'));
+        const text = part('usage').textContent;
+        expect(text).toContain('Agent Mode');
+        expect(text).toContain('No token data: 1');
+        expect(text).toContain('$0.000123 (1/2)');
+        expect(text).toContain('Total tokens: 60 (1/2)');
+        const probes = probeBackendHealth.mock.calls.length;
+        click('reset-usage');
+        expect(part('usage').textContent).toContain('No model calls');
+        expect(probeBackendHealth.mock.calls).toHaveLength(probes);
     });
 
     it('probes the backend every 5 seconds while Backend health shows, and stops when it hides', async () => {

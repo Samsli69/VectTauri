@@ -15,6 +15,15 @@ Your chat history, through EventBase. That's the live chat, and chat files you v
 
 Your lorebooks only through LoreBase, and only the entries you gave it. On **Fast and Cheap [Jev]**, a reply searches their vectors when the books locked to the chat or its character hold more than 100 ready entries. LoreBase picks the entries a reply needs, and TauriTavern's own World Info sends them.
 
+### How much did the memory features use?
+
+Open **Action → Backend health → Model usage**. Each row covers calls that finished since the extension loaded or you last clicked **Reset counters**. To compare two settings, reset before each run and replay the same scene. Wait for background extraction to finish before reading the counters.
+
+- Counts include sent retries, connection tests and failed or cancelled calls. They exclude embeddings and the chat model's own story replies.
+- A dash means the provider supplied no value. **Partial token data** means a call returned some counts but omitted input or output. A total comes from the provider or from adding both counts. Cached input and reasoning output appear separately and are never added again.
+- **Reported cost** sums only dollar amounts supplied by OpenRouter or Jev. Each fraction shows how many calls contributed to that sum. For example, $0.004000 (2/5) leaves the cost of three calls unknown. The panel makes no price requests.
+- Counters stay in memory and cover all chats in this session. They store no prompts, replies, profile names or model names.
+
 ### Can I change the CJK tokenizer in the middle of a chat?
 
 No, don't. The tokenizer is locked into each Qdrant collection when its first events are stored. Switch it after that, and the next search shows a "Tokenizer mismatch" warning. Your only real choices then are:

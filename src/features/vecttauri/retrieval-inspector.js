@@ -15,6 +15,7 @@ const STATUS_LABELS = {
     deduped: 'Deduped',
     filtered_other: 'Filtered (in context)',
     already_core_fact: 'Already a Core Fact',
+    ceded_to_recall: 'Gave its seat to a matching thread or story date',
     ceded_to_variety: 'Gave its seat to another event type (Event variety)',
 };
 

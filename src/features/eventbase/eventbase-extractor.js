@@ -471,6 +471,7 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
         settings.eventbase_custom_prompt || '',
         storyLanguage.promptMode,
         shouldGiveNotice ? STORY_LANGUAGE_NOTICE.afterExcerpt : '',
+        settings.eventbase_state_hints === true,
     );
     if (languageHint) {
         basePrompt = `DETECTED EXCERPT LANGUAGE: ${languageHint}. You MUST write ALL string fields in that language — no exceptions.\n\n${basePrompt}`;
