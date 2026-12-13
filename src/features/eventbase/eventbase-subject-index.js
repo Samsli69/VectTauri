@@ -210,7 +210,7 @@ export function knownCharacterNames(collectionId) {
 }
 
 /**
- * @internal Read by tests only.
+ * The scene memory budget reads it before trusting the index for signals (scene-budget.js).
  * @param {string} collectionId
  * @returns {boolean} Whether the collection was listed into the index this page load
  */
