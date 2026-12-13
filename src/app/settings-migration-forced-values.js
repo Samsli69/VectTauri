@@ -50,7 +50,9 @@ export function forcedSettingValueIds(pushes = FORCED_SETTING_VALUES) {
 }
 
 /**
- * Applies each push whose ID the settings have not recorded, then records it.
+ * Applies each push whose ID the settings have not recorded, then records it. A record that is present
+ * but not an array counts as every push already applied (rebuilt, none replayed); only a truly absent
+ * record means a pre-feature install that still owes every push one application.
  * @param {object} settings - extension_settings.vectfox
  * @param {ReadonlyArray<{id: string, key: string, value: unknown}>} [pushes] - FORCED_SETTING_VALUES by default
  * @returns {{ migrated: number, ids: string[], keys: string[] }} the pushes applied now, and the keys among them
@@ -58,6 +60,16 @@ export function forcedSettingValueIds(pushes = FORCED_SETTING_VALUES) {
  */
 export function migration_apply_forced_setting_values(settings, pushes = FORCED_SETTING_VALUES) {
     if (!settings || typeof settings !== 'object') return { migrated: 0, ids: [], keys: [] };
+
+    // A record that is present but unreadable is not an absent record: treating it as [] would replay
+    // every push, destructive ones included (the extraction-prompt wipe), over values the user saved
+    // after those pushes first applied. Rebuild the record as "every push applied" and apply none.
+    if (Object.prototype.hasOwnProperty.call(settings, 'forced_setting_values_applied')
+        && settings.forced_setting_values_applied !== undefined
+        && !Array.isArray(settings.forced_setting_values_applied)) {
+        settings.forced_setting_values_applied = pushes.map(push => push.id);
+        return { migrated: 0, ids: [], keys: [] };
+    }
 
     const recorded = Array.isArray(settings.forced_setting_values_applied) ? settings.forced_setting_values_applied : [];
     const done = new Set(recorded);

@@ -20,12 +20,19 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { panel } = vi.hoisted(() => ({ panel: { settings: null, noticeSettings: null } }));
+const { panel, boot } = vi.hoisted(() => ({
+    panel: { settings: null, noticeSettings: null, callbacks: null },
+    // Faults the boot harness can switch on per loadPage: the flags live here, outside the mocked
+    // modules, so vi.resetModules() cannot lose them between setting one and running start-up.
+    boot: { mountSettingsPanelThrows: false, saveSettingsRejects: false },
+}));
 
 vi.mock('../src/sillytavern/settings.js', () => ({
     extension_settings: {},
     saveSettingsDebounced: vi.fn(),
-    saveSettings: vi.fn(),
+    saveSettings: vi.fn(async () => {
+        if (boot.saveSettingsRejects) throw new Error('settings save exploded');
+    }),
 }));
 vi.mock('../src/sillytavern/log.js', () => ({
     log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -71,6 +78,13 @@ vi.mock('../src/features/eventbase/index.js', () => ({
     windowsReadForExport: vi.fn(),
 }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    // The real slots (src/features/vector-backend/builtin-credentials.js), so a fixture carrying a
+    // legacy key proves the boot path remembered it into the slot the built-in transport reads.
+    KEY_SLOTS: Object.freeze({
+        openrouter: 'api_key_openrouter', custom: 'api_key_custom', vllm: 'api_key_vllm',
+        electronhub: 'api_key_electronhub', qdrant: 'api_key_qdrant', jev: 'vecttauri_jev_key',
+    }),
+    rememberBuiltinKey: vi.fn(async () => {}),
     clearCollectionMetadataCache: vi.fn(),
     noticeQdrantFailure: vi.fn(),
     setInsertedCollectionRegistrar: vi.fn(),
@@ -89,7 +103,10 @@ vi.mock('../src/app/network-startup.js', () => ({
     runNetworkStartup: vi.fn(),
 }));
 vi.mock('../src/features/settings-panel/index.js', () => ({
-    mountSettingsPanel: (_containerId, settings, callbacks) => { panel.settings = settings; panel.callbacks = callbacks; },
+    mountSettingsPanel: vi.fn((_containerId, settings, callbacks) => {
+        panel.settings = settings; panel.callbacks = callbacks;
+        if (boot.mountSettingsPanelThrows) throw new Error('settings panel exploded');
+    }),
     mountWandMenu: vi.fn(),
     refreshAutoSyncCheckbox: vi.fn(),
     scheduleManualConnectionNotice: (settings) => { panel.noticeSettings = settings; },
@@ -152,11 +169,15 @@ const ORPHAN_COLLECTION = 'qdrant:vf_lorebook_qdrant_persona_story_1';
 const THIS_CHAT = 'Story - this chat';
 const EARLIER_CHAT = 'Story - earlier chat';
 
-/** Loads the page: the store as it came from settings.json, then VectFox's real start-up. */
-async function loadPage(storedSettings) {
+/** Loads the page: the store as it came from settings.json, then VectFox's real start-up.
+ * `faults` switches on a boot fault the mocked subsystem honours (see `boot` above); unset flags stay off. */
+async function loadPage(storedSettings, faults = {}) {
     vi.resetModules();
     panel.settings = null;
     panel.noticeSettings = null;
+    panel.callbacks = null;
+    boot.mountSettingsPanelThrows = faults.mountSettingsPanelThrows ?? false;
+    boot.saveSettingsRejects = faults.saveSettingsRejects ?? false;
 
     let runStartUp = null;
     vi.stubGlobal('window', {});
@@ -421,5 +442,88 @@ describe('the slash commands at start-up', () => {
         registerSlashCommands.mockClear();
         await loadPage({});
         expect(registerSlashCommands).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('start-up fault isolation', () => {
+    beforeEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('still announces ready and runs later steps when mounting the settings panel throws', async () => {
+        const { announcePublicApiReady } = await import('../src/features/public-api/index.js');
+        announcePublicApiReady.mockClear();
+        await loadPage({}, { mountSettingsPanelThrows: true });
+
+        expect(announcePublicApiReady).toHaveBeenCalledTimes(1);
+        // The notice step sits after the panel mount in start-up: it ran despite the throw.
+        expect(panel.noticeSettings).not.toBeNull();
+        const { log } = await import('../src/sillytavern/log.js');
+        expect(log.error).toHaveBeenCalledWith(expect.stringContaining('mount-settings-panel'), expect.anything());
+    });
+
+    it('survives a migration saveSettings() rejection: the migration is in memory and ready is announced', async () => {
+        // `source` triggers the embedding-provider rename, whose save is the rejecting one.
+        const { announcePublicApiReady } = await import('../src/features/public-api/index.js');
+        announcePublicApiReady.mockClear();
+        const { extension_settings } = await loadPage({ source: 'cohere' }, { saveSettingsRejects: true });
+
+        expect(extension_settings.vecttauri.embedding_provider).toBe('cohere');
+        expect(panel.settings).not.toBeNull();
+        expect(announcePublicApiReady).toHaveBeenCalledTimes(1);
+    });
+
+    it('remembers a legacy plaintext Qdrant key into the built-in slot after the key migration', async () => {
+        await loadPage({ qdrant_api_key: '  legacy-qdrant-key  ' });
+
+        const { KEY_SLOTS, rememberBuiltinKey } = await import('../src/features/vector-backend/index.js');
+        expect(KEY_SLOTS.qdrant).toBe('api_key_qdrant');
+        expect(rememberBuiltinKey).toHaveBeenCalledWith(KEY_SLOTS.qdrant, 'legacy-qdrant-key');
+    });
+});
+
+describe('corrupted stored-settings shapes at start-up', () => {
+    beforeEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('replaces a primitive settings root with an empty object and still boots on the defaults', async () => {
+        const { extension_settings } = await loadPage('corrupted-root');
+
+        expect(Array.isArray(extension_settings.vecttauri)).toBe(false);
+        expect(typeof extension_settings.vecttauri).toBe('object');
+        expect(panel.settings.enabled).toBe(true);
+        expect(panel.settings.query).toBe(2);
+        const { log } = await import('../src/sillytavern/log.js');
+        expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('not a plain object'));
+    });
+
+    it('replaces an Array settings root with an empty object instead of losing named properties on save', async () => {
+        const { extension_settings } = await loadPage(['stray']);
+
+        expect(Array.isArray(extension_settings.vecttauri)).toBe(false);
+        expect(extension_settings.vecttauri).not.toHaveProperty('0');
+        expect(panel.settings.query).toBe(2);
+    });
+
+    it('resets a non-object collections map to an empty object', async () => {
+        const { extension_settings } = await loadPage({ collections: 'corrupted-collections' });
+
+        expect(extension_settings.vecttauri.collections).toEqual({});
+        expect(panel.settings.collections).toEqual({});
+    });
+
+    it('treats a present-but-unreadable forced-values record as applied: no destructive push replays over the user prompt', async () => {
+        const { extension_settings } = await loadPage({
+            eventbase_custom_prompt: 'My own extraction prompt',
+            summarizer_injection_count: 99,
+            forced_setting_values_applied: 'corrupted-record',
+        });
+
+        expect(extension_settings.vecttauri.eventbase_custom_prompt).toBe('My own extraction prompt');
+        expect(extension_settings.vecttauri.summarizer_injection_count).toBe(99);
+        expect(Array.isArray(extension_settings.vecttauri.forced_setting_values_applied)).toBe(true);
+        const { log } = await import('../src/sillytavern/log.js');
+        expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('forced_setting_values_applied'));
     });
 });

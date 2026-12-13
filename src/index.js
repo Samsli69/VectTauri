@@ -522,280 +522,382 @@ publishPublicApi();
 jQuery(async () => {
     log.lifecycle('VectFox: Initializing...');
 
-    // Load saved settings
-    if (!extension_settings.vecttauri) {
-        extension_settings.vecttauri = defaultSettings;
-    }
-
-    // Migrate old scattered enabled keys to new collections structure
-    const migrationResult = migrateOldEnabledKeys();
-    if (migrationResult.migrated > 0) {
-        log.lifecycle(`VectFox: Migrated ${migrationResult.migrated} old collection enabled keys`);
-    }
-
-    // Migrate legacy EventBase LLM overrides → unified Core chat settings.
-    // Copy any non-empty legacy value into the corresponding chat_* field
-    // (only if chat_* is still empty — never clobber), then DELETE the
-    // legacy field unconditionally. Previous version copied but left the
-    // legacy keys behind as stale empty strings in settings.json.
-    // (Targets are the post-rename `chat_*` names — see the connection-key
-    // rename migration just below; this maps eventbase_* straight to chat_*.)
-    const _ebs = extension_settings.vecttauri;
-    const _ebLegacyMap = [
-        ['eventbase_model', 'chat_model'],
-        ['eventbase_provider', 'chat_provider'],
-        ['eventbase_openrouter_api_key', 'summarize_openrouter_api_key'],
-        ['eventbase_vllm_url', 'chat_vllm_url'],
-        ['eventbase_vllm_api_key', 'summarize_vllm_api_key'],
-    ];
-    let _ebMutated = false;
-    for (const [legacy, canonical] of _ebLegacyMap) {
-        if (!Object.prototype.hasOwnProperty.call(_ebs, legacy)) continue;
-        const v = _ebs[legacy];
-        if (!_ebs[canonical] && typeof v === 'string' && v.trim().length > 0) {
-            _ebs[canonical] = v;
-        }
-        delete _ebs[legacy];
-        _ebMutated = true;
-    }
-    if (_ebMutated) {
-        // Persist deletions synchronously, not debounced: migrations run once at
-        // init, and a reload before a debounced save flushes would leave the
-        // deleted legacy fields in settings.json although extension_settings.vecttauri
-        // is clean in memory.
+    // One dynamic import, cached after the first: the migration steps below persist through it.
+    const saveSettingsNow = async () => {
         const { saveSettings } = await import('./sillytavern/settings.js');
         await saveSettings();
-    }
-
-    // Rename the connection keys that predate the `<consumer>_<provider>_<field>` scheme (embedding_* /
-    // chat_* / agent_*): summarize_*, agentic_retrieval_*, *_alt_endpoint_url and *_model. Runs after the
-    // eventbase → chat copy above, so the keys that copy leaves are renamed too. Idempotent, in-memory
-    // only. See src/app/settings-migration-connection-setting-names.js and
-    // InternalProject/Vectfox/plans/executed/settings-naming-convention-migration.md. The `source` →
-    // `embedding_provider` rename is its own migration, below.
-    const _connRename = migration_setting_name_for_connection(extension_settings.vecttauri);
-    if (_connRename.migrated > 0) {
-        log.lifecycle(`VectFox: Renamed ${_connRename.migrated} connection setting key(s): ${_connRename.keys.join(', ')}`);
-        // Persist immediately (not debounced) — same reload-safety reason as the
-        // eventbase block above (R5 in the plan's crash-safety checklist).
-        const { saveSettings } = await import('./sillytavern/settings.js');
-        await saveSettings();
-    }
-
-    // Rename the embedding key `source` → `embedding_provider`. Idempotent, in-memory only.
-    // See src/app/settings-migration-embedding-provider-key.js.
-    const _srcRename = migration_embedding_source_key(extension_settings.vecttauri);
-    if (_srcRename.migrated > 0) {
-        log.lifecycle('VectFox: Renamed embedding `source` → `embedding_provider`');
-        const { saveSettings } = await import('./sillytavern/settings.js');
-        await saveSettings();
-    }
-
-    // Delete the settings of the vectorized lorebook search LoreBase replaced. Idempotent.
-    // See src/app/settings-migration-semantic-world-info-settings.js.
-    const _semanticWorldInfoRemoval = migration_remove_semantic_world_info_settings(extension_settings.vecttauri);
-    if (_semanticWorldInfoRemoval.migrated > 0) {
-        log.lifecycle(`VectFox: Removed ${_semanticWorldInfoRemoval.migrated} semantic World Info setting(s): ${_semanticWorldInfoRemoval.keys.join(', ')}`);
-        const { saveSettings } = await import('./sillytavern/settings.js');
-        await saveSettings();
-    }
-
-    // Delete the settings nothing reads any more, each named in its list with what replaced it. Idempotent.
-    // See src/app/settings-migration-retired-settings.js.
-    const _retiredSettingRemoval = migration_remove_retired_settings(extension_settings.vecttauri);
-    if (_retiredSettingRemoval.migrated > 0) {
-        log.lifecycle(`VectFox: Removed ${_retiredSettingRemoval.migrated} retired setting(s): ${_retiredSettingRemoval.keys.join(', ')}`);
-        const { saveSettings } = await import('./sillytavern/settings.js');
-        await saveSettings();
-    }
-
-    // Delete the settings only ChunkBase read, with every per-chunk metadata key, and the fields of each collection's
-    // metadata that retired with it and with triggers and conditions. Idempotent. See
-    // src/app/settings-migration-chunkbase-settings.js and src/app/settings-migration-collection-retired-fields.js.
-    const _chunkBaseRemoval = migration_remove_chunkbase_settings(extension_settings.vecttauri);
-    const _collectionFieldRemoval = migration_remove_retired_collection_fields(extension_settings.vecttauri);
-    if (_chunkBaseRemoval.migrated > 0 || _collectionFieldRemoval.migrated > 0) {
-        log.lifecycle(`VectFox: Removed ${_chunkBaseRemoval.keys.length} ChunkBase setting(s) (${_chunkBaseRemoval.keys.join(', ')}), ${_chunkBaseRemoval.chunkMetadataCount} per-chunk metadata key(s), and ${_collectionFieldRemoval.migrated} retired field(s) from ${_collectionFieldRemoval.collectionCount} collection(s)`);
-        const { saveSettings } = await import('./sillytavern/settings.js');
-        await saveSettings();
-    }
-
-    // Copy how far EventBase has read each chat, stored per chat until now, into the record of each of the chat's
-    // collections of this account, before anything reads it; an empty registry waits for the next start. Then delete
-    // the records an older copy left on other accounts' collections. Both wait for a start that knows the account's
-    // personas, which say whose a collection is. Idempotent. See src/app/settings-migration-eventbase-progress.js and
-    // src/app/settings-migration-eventbase-records-of-other-accounts.js.
-    const _personaNames = accountPersonaNames();
-    if (_personaNames.length === 0) {
-        log.warn('VectFox: EventBase\'s record migrations wait for the next start: no persona name is known yet, which says whose a collection is');
-    } else {
-        const _accountHandles = accountHandlesOf(_personaNames);
-        const isAccountCollection = registryKey => isCollectionOfAccount(extension_settings.vecttauri, registryKey, _accountHandles);
-        const _eventBaseProgressCopy = migration_eventbase_progress_into_collections(extension_settings.vecttauri, isAccountCollection);
-        const _otherAccountsRecords = migration_drop_eventbase_records_of_other_accounts(extension_settings.vecttauri, isAccountCollection);
-        if (_eventBaseProgressCopy.storeCount > 0) {
-            log.lifecycle(`VectFox: Copied EventBase's pointer of ${_eventBaseProgressCopy.chatCount} chat(s) onto ${_eventBaseProgressCopy.migrated} collection(s), dropped ${_eventBaseProgressCopy.droppedChatCount} chat(s) no collection of this account holds, and deleted ${_eventBaseProgressCopy.storeCount} per-chat store(s)`);
-        }
-        if (_otherAccountsRecords.migrated > 0) {
-            log.lifecycle(`VectFox: Deleted EventBase's record from ${_otherAccountsRecords.migrated} collection(s) of other accounts`);
-        }
-        if (_eventBaseProgressCopy.storeCount > 0 || _otherAccountsRecords.migrated > 0) {
-            const { saveSettings } = await import('./sillytavern/settings.js');
-            await saveSettings();
-        }
-    }
-
-    // Apply each forced setting value this install has not applied yet, over any value the user saved, once per push.
-    // Last of the settings migrations, so a push names a key in its newest shape; before the defaults merge, so an
-    // existing install with no record applies every push. See src/app/settings-migration-forced-values.js.
-    const _forcedValues = migration_apply_forced_setting_values(extension_settings.vecttauri);
-    if (_forcedValues.migrated > 0) {
-        log.lifecycle(`VectFox: Applied ${_forcedValues.migrated} forced setting value(s) (${_forcedValues.ids.join(', ')}), changing ${_forcedValues.keys.length ? _forcedValues.keys.join(', ') : 'no saved value'}`);
-        const { saveSettings } = await import('./sillytavern/settings.js');
-        await saveSettings();
-    }
-
-    // Move plaintext *_api_key values from settings.json into SillyTavern's secret_state. Runs after the
-    // eventbase → summarize copy above, so a key set only as eventbase_* is moved too. Idempotent: an
-    // empty field is a no-op. Design: src/shared/api-keys.js and §H-1 of
-    // InternalProject/Vectfox/plans/executed/review-fix.md.
-    // TauriTavern never gives a secret back to the page, so the Qdrant key the migration moves into the host's slot
-    // would be out of the built-in transport's reach: it keeps its own copy too, as the Core page's key box does.
-    // The legacy Custom / Electron Hub embedding keys get the same local copy (captured before the migration
-    // deletes them, only for a slot that was empty), for the same reason; Electron Hub has no key box of its own.
-    const legacyQdrantKey = typeof extension_settings.vecttauri?.qdrant_api_key === 'string'
-        ? extension_settings.vecttauri.qdrant_api_key.trim()
-        : '';
-    const legacyEmbeddingCopies = captureLegacyEmbeddingKeyCopies();
-    try {
-        await migrateLegacyApiKeys();
-    } catch (err) {
-        log.warn('[VectFox] migrateLegacyApiKeys failed:', err?.message || err);
-        // Non-fatal: nothing reads a plaintext key, and the next start moves what this one did not.
-    }
-    if (legacyQdrantKey) await rememberBuiltinKey(KEY_SLOTS.qdrant, legacyQdrantKey);
-    for (const { slot, value } of legacyEmbeddingCopies) await rememberBuiltinKey(slot, value);
-
-    // `settings` IS the store, never a copy of it. Collection locks, the collection registry and
-    // other values are written straight to extension_settings.vecttauri, and every panel handler runs
-    // Object.assign(extension_settings.vecttauri, settings), so a copy would undo them with its
-    // page-load values. The defaults go in only now because the migrations above decide by which
-    // keys are missing.
-    settings = Object.assign(extension_settings.vecttauri, { ...defaultSettings, ...extension_settings.vecttauri });
-
-    // Initialize CJK tokenizer mode before any extraction happens.
-    setCjkTokenizerMode(settings.cjk_tokenizer_mode || CJK_TOKENIZER_MODES.intl);
-    if (settings.cjk_tokenizer_mode === CJK_TOKENIZER_MODES.jieba) {
-        ensureJiebaTokenizerLoaded().then((ok) => {
-            if (ok) {
-                log.lifecycle('VectFox CJK: Jieba tokenizer initialized');
-            } else {
-                log.warn('VectFox CJK: Jieba tokenizer unavailable, using Intl.Segmenter fallback');
-            }
-        });
-    }
-    if (settings.cjk_tokenizer_mode === CJK_TOKENIZER_MODES.jieba_tw) {
-        ensureJiebaTwLoaded().then((ok) => {
-            if (ok) {
-                log.lifecycle('VectFox CJK: Jieba TW tokenizer initialized');
-            } else {
-                log.warn('VectFox CJK: Jieba TW tokenizer unavailable, using Intl.Segmenter fallback');
-            }
-        });
-    }
-
-    // The settings panel, in SillyTavern's Extensions drawer, its PublicAPI page handed the public API's answers to
-    // other extensions' writes and its reader of Suppress all warnings, as no feature imports the public API.
-    mountSettingsPanel('extensions_settings2', settings, {
-        runNetworkStartup,
-        publicApiWrites: { listWriteAnswers, denyWriteGroup, askWriteGroupQuestion, onWriteAnswersChange, areWriteQuestionsSuppressed },
-    });
-
-    // VectFox's row in SillyTavern's wand menu: Menu opens the panel, Last reply's lore the latest reply's entries
-    mountWandMenu();
-
-    // Once SillyTavern has loaded: the one-time notice that manual OpenRouter and vLLM retire
-    scheduleManualConnectionNotice(settings);
-
-    // Initialize auto-sync checkbox state for current chat (if any)
-    refreshAutoSyncCheckbox(settings);
-
-    // Initialize database browser
-    initializeDatabaseBrowser(settings);
-
-    // The last generation past its slash commands, so LoreBase's pick and EventBase's reply step know a quiet-to-loud one
-    followGenerations();
-
-    // The collection the open chat uses, so the public API says when it changes
-    followCollectionInUse(settings);
-
-    // LoreBase settles Vector Storage's World Info search before a reply, and arms each World Info scan
-    initializeLoreBase();
-
-    // The latest reply's lorebook entries, for the wand menu's Last reply's lore
-    initializeReplyLore();
-
-    // VectFox's slash commands (/vf-*), for a Quick Reply or an STscript
-    registerSlashCommands();
-
-    // Off-box startup work (discovery, EventBase index backfill, plugin version check).
-    // Master switch OFF → skip it entirely; the switch re-runs this when turned back ON,
-    // so no page reload is needed. Fire-and-forget, as it was when inlined here.
-    if (isVectFoxEnabled(settings)) {
-        runNetworkStartup(settings);
-    } else {
-        log.lifecycle('VectFox: master switch OFF — skipping backend/network startup');
-    }
-
-    // Register event handlers. Each wrapper stamps _lastChatTriggerEvent so that
-    // when the debounce fires, auto-sync knows which event coalesced last —
-    // currently only used to suppress the auto-sync popup on MESSAGE_SENT.
-    // Master switch OFF → nothing is scheduled. Auto-sync checks the switch
-    // again when the debounce fires, covering a switch-off inside that window.
-    const trigger = (name) => () => {
-        if (!isVectFoxEnabled(settings)) return;
-        _lastChatTriggerEvent = name;
-        onChatEvent();
     };
-    eventSource.on(event_types.MESSAGE_DELETED, trigger('MESSAGE_DELETED'));
-    // Before the debounce, so a new chat's first message is known however the run is named (eventbase-chat-sync.js).
-    eventSource.on(event_types.MESSAGE_SENT, noteUserMessageSent);
-    eventSource.on(event_types.MESSAGE_SENT, trigger('MESSAGE_SENT'));
-    eventSource.on(event_types.MESSAGE_RECEIVED, trigger('MESSAGE_RECEIVED'));
-    eventSource.on(event_types.MESSAGE_SWIPED, trigger('MESSAGE_SWIPED'));
 
-    // When chat changes, refresh UI state to match settings. Also runs while the master
-    // switch is OFF so the panel shows the current chat; refreshAutoSyncCheckbox then
-    // reads cached state only and never calls the backend.
-    eventSource.on(event_types.CHAT_CHANGED, () => {
-        if (isVectFoxEnabled(settings)) log.lifecycle('VectFox: Chat changed, refreshing UI state');
-        refreshAutoSyncCheckbox(settings);
-        // A branch opened with no collection of its own, while its parent uses auto-sync: a yellow toast says so.
-        if (isVectFoxEnabled(settings)) noticeBranchWithoutCollection(settings);
-    });
-    // A renamed chat keeps its collections' locks (§2.2 of vectfox-multi-collection-per-chat.md).
-    eventSource.on(event_types.CHAT_RENAMED, followChatRenameOfCollections);
-    // A yellow toast with the Context Size to set when SillyTavern leaves the memory or Summarizer Injection block out of a
-    // prompt it builds.
-    setMemoryCutWarning();
+    const isPlainSettingsObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-    // Keep the ghosting WI-scan floor accurate: refresh the cached deepest per-entry World
-    // Info scanDepth whenever the active books or WI settings change (off the hot path, so
-    // applyGhosting never takes out a message a deep-scanning WI entry still needs to read).
-    // Debounced — WORLDINFO_UPDATED can fire in bursts while editing, and each refresh loads
-    // lore. Initial call is direct so the floor is correct before the first generation.
-    // The refresh does nothing while the master switch is OFF; switching ON re-runs it.
-    const refreshWiDepth = () => refreshWorldInfoEntryDepthCache(settings);
-    refreshWiDepth();
-    const refreshWiDepthDebounced = debounce(refreshWiDepth, debounce_timeout.relaxed);
-    eventSource.on(event_types.CHAT_CHANGED, refreshWiDepthDebounced);
-    eventSource.on(event_types.WORLDINFO_UPDATED, refreshWiDepthDebounced);
-    eventSource.on(event_types.WORLDINFO_SETTINGS_UPDATED, refreshWiDepthDebounced);
+    // Repair the stored shapes the migrations assign into, before the first one runs. A hand-edited or
+    // sync-mangled settings.json can hold a primitive root, a non-object collections map, a non-array
+    // registry or a non-array forced-values record; assigning into a primitive throws in strict mode,
+    // and named properties on an array root vanish at JSON save. An absent root is a new install and
+    // keeps the defaults object; a present-but-corrupt forced record is NOT absent — it is treated as
+    // already applied (every push recorded) so no destructive push replays over the user's values.
+    const sanitizeStoredSettings = () => {
+        const stored = extension_settings.vecttauri;
+        if (stored === undefined) {
+            extension_settings.vecttauri = defaultSettings;
+            return;
+        }
+        if (!isPlainSettingsObject(stored)) {
+            log.warn('VectFox: stored settings root is not a plain object (primitive, null or array); replacing it with {} before migrations');
+            extension_settings.vecttauri = {};
+            return;
+        }
+        if (stored.collections !== undefined && !isPlainSettingsObject(stored.collections)) {
+            log.warn('VectFox: stored settings.collections is not a plain object; resetting it to {} before migrations');
+            stored.collections = {};
+        }
+        if (stored.vecttauri_collection_registry !== undefined && !Array.isArray(stored.vecttauri_collection_registry)) {
+            log.warn('VectFox: stored settings.vecttauri_collection_registry is not an array; resetting it to [] before migrations');
+            stored.vecttauri_collection_registry = [];
+        }
+        if (Object.prototype.hasOwnProperty.call(stored, 'forced_setting_values_applied')
+            && stored.forced_setting_values_applied !== undefined
+            && !Array.isArray(stored.forced_setting_values_applied)) {
+            log.warn('VectFox: stored settings.forced_setting_values_applied is present but not an array; treating every forced push as already applied instead of replaying them');
+            stored.forced_setting_values_applied = forcedSettingValueIds();
+        }
+    };
 
-    // Last: VectFox.isReady() turns true, the public calls answer from the settings, and vectfox_ready goes out once
-    announcePublicApiReady(settings);
+    // Legacy key material captured before migrateLegacyApiKeys drains the plaintext fields (below).
+    let legacyQdrantKey = '';
+    let legacyEmbeddingCopies = [];
 
-    log.lifecycle('VectFox: ✅ Initialized successfully');
+    // Start-up as named steps, in the order they were written inline. Each step is best-effort: a throw
+    // or a rejected save is logged by name and the next step still runs, so one broken subsystem (or one
+    // failed settings POST) can no longer leave the panel unmounted, the listeners unregistered and
+    // announcePublicApiReady unreached for the whole session. The migrations are idempotent, so a step
+    // that failed mid-way replays on the next start. The one fatal step is the defaults merge: without
+    // it `settings` would stay an incomplete shallow copy and every later read would see no defaults.
+    // Order is load-bearing: the legacy key copies are captured before the keys migrate, the merge runs
+    // after every migration (they decide by which keys are missing), and the tokenizer reads the merged
+    // settings. Migration saves stay sequential and awaited per step, NOT coalesced into one final
+    // save: persisting each migration immediately is the reload-safety the eventbase block documents
+    // (a reload before a debounced/final flush would resurrect deleted legacy fields); a rejected save
+    // now only fails its own step instead of aborting init.
+    const initSteps = [
+        ['sanitize-stored-settings', () => sanitizeStoredSettings()],
+
+        // Migrate old scattered enabled keys to new collections structure
+        ['migrate-old-enabled-keys', () => {
+            const migrationResult = migrateOldEnabledKeys();
+            if (migrationResult.migrated > 0) {
+                log.lifecycle(`VectFox: Migrated ${migrationResult.migrated} old collection enabled keys`);
+            }
+        }],
+
+        // Migrate legacy EventBase LLM overrides → unified Core chat settings.
+        // Copy any non-empty legacy value into the corresponding chat_* field
+        // (only if chat_* is still empty — never clobber), then DELETE the
+        // legacy field unconditionally. Previous version copied but left the
+        // legacy keys behind as stale empty strings in settings.json.
+        // (Targets are the post-rename `chat_*` names — see the connection-key
+        // rename migration just below; this maps eventbase_* straight to chat_*.)
+        ['copy-eventbase-legacy-settings', async () => {
+            const _ebs = extension_settings.vecttauri;
+            const _ebLegacyMap = [
+                ['eventbase_model', 'chat_model'],
+                ['eventbase_provider', 'chat_provider'],
+                ['eventbase_openrouter_api_key', 'summarize_openrouter_api_key'],
+                ['eventbase_vllm_url', 'chat_vllm_url'],
+                ['eventbase_vllm_api_key', 'summarize_vllm_api_key'],
+            ];
+            let _ebMutated = false;
+            for (const [legacy, canonical] of _ebLegacyMap) {
+                if (!Object.prototype.hasOwnProperty.call(_ebs, legacy)) continue;
+                const v = _ebs[legacy];
+                if (!_ebs[canonical] && typeof v === 'string' && v.trim().length > 0) {
+                    _ebs[canonical] = v;
+                }
+                delete _ebs[legacy];
+                _ebMutated = true;
+            }
+            if (_ebMutated) {
+                // Persist deletions synchronously, not debounced: migrations run once at
+                // init, and a reload before a debounced save flushes would leave the
+                // deleted legacy fields in settings.json although extension_settings.vecttauri
+                // is clean in memory.
+                await saveSettingsNow();
+            }
+        }],
+
+        // Rename the connection keys that predate the `<consumer>_<provider>_<field>` scheme (embedding_* /
+        // chat_* / agent_*): summarize_*, agentic_retrieval_*, *_alt_endpoint_url and *_model. Runs after the
+        // eventbase → chat copy above, so the keys that copy leaves are renamed too. Idempotent, in-memory
+        // only. See src/app/settings-migration-connection-setting-names.js and
+        // InternalProject/Vectfox/plans/executed/settings-naming-convention-migration.md. The `source` →
+        // `embedding_provider` rename is its own migration, below.
+        ['rename-connection-settings', async () => {
+            const _connRename = migration_setting_name_for_connection(extension_settings.vecttauri);
+            if (_connRename.migrated > 0) {
+                log.lifecycle(`VectFox: Renamed ${_connRename.migrated} connection setting key(s): ${_connRename.keys.join(', ')}`);
+                // Persist immediately (not debounced) — same reload-safety reason as the
+                // eventbase block above (R5 in the plan's crash-safety checklist).
+                await saveSettingsNow();
+            }
+        }],
+
+        // Rename the embedding key `source` → `embedding_provider`. Idempotent, in-memory only.
+        // See src/app/settings-migration-embedding-provider-key.js.
+        ['rename-embedding-provider-key', async () => {
+            const _srcRename = migration_embedding_source_key(extension_settings.vecttauri);
+            if (_srcRename.migrated > 0) {
+                log.lifecycle('VectFox: Renamed embedding `source` → `embedding_provider`');
+                await saveSettingsNow();
+            }
+        }],
+
+        // Delete the settings of the vectorized lorebook search LoreBase replaced. Idempotent.
+        // See src/app/settings-migration-semantic-world-info-settings.js.
+        ['remove-semantic-world-info-settings', async () => {
+            const _semanticWorldInfoRemoval = migration_remove_semantic_world_info_settings(extension_settings.vecttauri);
+            if (_semanticWorldInfoRemoval.migrated > 0) {
+                log.lifecycle(`VectFox: Removed ${_semanticWorldInfoRemoval.migrated} semantic World Info setting(s): ${_semanticWorldInfoRemoval.keys.join(', ')}`);
+                await saveSettingsNow();
+            }
+        }],
+
+        // Delete the settings nothing reads any more, each named in its list with what replaced it. Idempotent.
+        // See src/app/settings-migration-retired-settings.js.
+        ['remove-retired-settings', async () => {
+            const _retiredSettingRemoval = migration_remove_retired_settings(extension_settings.vecttauri);
+            if (_retiredSettingRemoval.migrated > 0) {
+                log.lifecycle(`VectFox: Removed ${_retiredSettingRemoval.migrated} retired setting(s): ${_retiredSettingRemoval.keys.join(', ')}`);
+                await saveSettingsNow();
+            }
+        }],
+
+        // Delete the settings only ChunkBase read, with every per-chunk metadata key, and the fields of each collection's
+        // metadata that retired with it and with triggers and conditions. Idempotent. See
+        // src/app/settings-migration-chunkbase-settings.js and src/app/settings-migration-collection-retired-fields.js.
+        ['remove-chunkbase-and-retired-collection-fields', async () => {
+            const _chunkBaseRemoval = migration_remove_chunkbase_settings(extension_settings.vecttauri);
+            const _collectionFieldRemoval = migration_remove_retired_collection_fields(extension_settings.vecttauri);
+            if (_chunkBaseRemoval.migrated > 0 || _collectionFieldRemoval.migrated > 0) {
+                log.lifecycle(`VectFox: Removed ${_chunkBaseRemoval.keys.length} ChunkBase setting(s) (${_chunkBaseRemoval.keys.join(', ')}), ${_chunkBaseRemoval.chunkMetadataCount} per-chunk metadata key(s), and ${_collectionFieldRemoval.migrated} retired field(s) from ${_collectionFieldRemoval.collectionCount} collection(s)`);
+                await saveSettingsNow();
+            }
+        }],
+
+        // Copy how far EventBase has read each chat, stored per chat until now, into the record of each of the chat's
+        // collections of this account, before anything reads it; an empty registry waits for the next start. Then delete
+        // the records an older copy left on other accounts' collections. Both wait for a start that knows the account's
+        // personas, which say whose a collection is. Idempotent. See src/app/settings-migration-eventbase-progress.js and
+        // src/app/settings-migration-eventbase-records-of-other-accounts.js.
+        ['copy-eventbase-progress', async () => {
+            const _personaNames = accountPersonaNames();
+            if (_personaNames.length === 0) {
+                log.warn('VectFox: EventBase\'s record migrations wait for the next start: no persona name is known yet, which says whose a collection is');
+            } else {
+                const _accountHandles = accountHandlesOf(_personaNames);
+                const isAccountCollection = registryKey => isCollectionOfAccount(extension_settings.vecttauri, registryKey, _accountHandles);
+                const _eventBaseProgressCopy = migration_eventbase_progress_into_collections(extension_settings.vecttauri, isAccountCollection);
+                const _otherAccountsRecords = migration_drop_eventbase_records_of_other_accounts(extension_settings.vecttauri, isAccountCollection);
+                if (_eventBaseProgressCopy.storeCount > 0) {
+                    log.lifecycle(`VectFox: Copied EventBase's pointer of ${_eventBaseProgressCopy.chatCount} chat(s) onto ${_eventBaseProgressCopy.migrated} collection(s), dropped ${_eventBaseProgressCopy.droppedChatCount} chat(s) no collection of this account holds, and deleted ${_eventBaseProgressCopy.storeCount} per-chat store(s)`);
+                }
+                if (_otherAccountsRecords.migrated > 0) {
+                    log.lifecycle(`VectFox: Deleted EventBase's record from ${_otherAccountsRecords.migrated} collection(s) of other accounts`);
+                }
+                if (_eventBaseProgressCopy.storeCount > 0 || _otherAccountsRecords.migrated > 0) {
+                    await saveSettingsNow();
+                }
+            }
+        }],
+
+        // Apply each forced setting value this install has not applied yet, over any value the user saved, once per push.
+        // Last of the settings migrations, so a push names a key in its newest shape; before the defaults merge, so an
+        // existing install with no record applies every push. See src/app/settings-migration-forced-values.js.
+        ['apply-forced-setting-values', async () => {
+            const _forcedValues = migration_apply_forced_setting_values(extension_settings.vecttauri);
+            if (_forcedValues.migrated > 0) {
+                log.lifecycle(`VectFox: Applied ${_forcedValues.migrated} forced setting value(s) (${_forcedValues.ids.join(', ')}), changing ${_forcedValues.keys.length ? _forcedValues.keys.join(', ') : 'no saved value'}`);
+                await saveSettingsNow();
+            }
+        }],
+
+        // Capture the plaintext key copies before the migration below deletes the fields: the Qdrant
+        // key (trimmed, as it was read inline) and the legacy Custom / Electron Hub embedding keys.
+        // TauriTavern never gives a secret back to the page, so the built-in transport keeps its own
+        // copy of each (captured only for a slot that was empty), as the Core page's key boxes do.
+        ['capture-legacy-api-key-copies', () => {
+            legacyQdrantKey = typeof extension_settings.vecttauri?.qdrant_api_key === 'string'
+                ? extension_settings.vecttauri.qdrant_api_key.trim()
+                : '';
+            legacyEmbeddingCopies = captureLegacyEmbeddingKeyCopies();
+        }],
+
+        // Move plaintext *_api_key values from settings.json into SillyTavern's secret_state. Runs after the
+        // eventbase → summarize copy above, so a key set only as eventbase_* is moved too. Idempotent: an
+        // empty field is a no-op. Design: src/shared/api-keys.js and §H-1 of
+        // InternalProject/Vectfox/plans/executed/review-fix.md.
+        ['migrate-legacy-api-keys', async () => {
+            try {
+                await migrateLegacyApiKeys();
+            } catch (err) {
+                log.warn('[VectFox] migrateLegacyApiKeys failed:', err?.message || err);
+                // Non-fatal: nothing reads a plaintext key, and the next start moves what this one did not.
+            }
+            if (legacyQdrantKey) await rememberBuiltinKey(KEY_SLOTS.qdrant, legacyQdrantKey);
+            for (const { slot, value } of legacyEmbeddingCopies) await rememberBuiltinKey(slot, value);
+        }],
+
+        // `settings` IS the store, never a copy of it. Collection locks, the collection registry and
+        // other values are written straight to extension_settings.vecttauri, and every panel handler runs
+        // Object.assign(extension_settings.vecttauri, settings), so a copy would undo them with its
+        // page-load values. The defaults go in only now because the migrations above decide by which
+        // keys are missing. FATAL (see initSteps): if this throws, start-up stops instead of running
+        // mounts and ready on settings that are missing their defaults.
+        ['merge-default-settings', () => {
+            settings = Object.assign(extension_settings.vecttauri, { ...defaultSettings, ...extension_settings.vecttauri });
+        }],
+
+        // Initialize CJK tokenizer mode before any extraction happens.
+        ['initialize-tokenizer', () => {
+            setCjkTokenizerMode(settings.cjk_tokenizer_mode || CJK_TOKENIZER_MODES.intl);
+            if (settings.cjk_tokenizer_mode === CJK_TOKENIZER_MODES.jieba) {
+                ensureJiebaTokenizerLoaded().then((ok) => {
+                    if (ok) {
+                        log.lifecycle('VectFox CJK: Jieba tokenizer initialized');
+                    } else {
+                        log.warn('VectFox CJK: Jieba tokenizer unavailable, using Intl.Segmenter fallback');
+                    }
+                }, () => log.warn('VectFox CJK: Jieba tokenizer unavailable, using Intl.Segmenter fallback'));
+            }
+            if (settings.cjk_tokenizer_mode === CJK_TOKENIZER_MODES.jieba_tw) {
+                ensureJiebaTwLoaded().then((ok) => {
+                    if (ok) {
+                        log.lifecycle('VectFox CJK: Jieba TW tokenizer initialized');
+                    } else {
+                        log.warn('VectFox CJK: Jieba TW tokenizer unavailable, using Intl.Segmenter fallback');
+                    }
+                }, () => log.warn('VectFox CJK: Jieba TW tokenizer unavailable, using Intl.Segmenter fallback'));
+            }
+        }],
+
+        // The settings panel, in SillyTavern's Extensions drawer, its PublicAPI page handed the public API's answers to
+        // other extensions' writes and its reader of Suppress all warnings, as no feature imports the public API.
+        ['mount-settings-panel', () => {
+            mountSettingsPanel('extensions_settings2', settings, {
+                runNetworkStartup,
+                publicApiWrites: { listWriteAnswers, denyWriteGroup, askWriteGroupQuestion, onWriteAnswersChange, areWriteQuestionsSuppressed },
+            });
+        }],
+
+        // VectFox's row in SillyTavern's wand menu: Menu opens the panel, Last reply's lore the latest reply's entries
+        ['mount-wand-menu', () => mountWandMenu()],
+
+        // Once SillyTavern has loaded: the one-time notice that manual OpenRouter and vLLM retire
+        ['schedule-manual-connection-notice', () => scheduleManualConnectionNotice(settings)],
+
+        // Initialize auto-sync checkbox state for current chat (if any)
+        ['refresh-autosync-checkbox', () => refreshAutoSyncCheckbox(settings)],
+
+        // Initialize database browser
+        ['initialize-database-browser', () => initializeDatabaseBrowser(settings)],
+
+        // The last generation past its slash commands, so LoreBase's pick and EventBase's reply step know a quiet-to-loud one
+        ['follow-generations', () => followGenerations()],
+
+        // The collection the open chat uses, so the public API says when it changes
+        ['follow-collection-in-use', () => followCollectionInUse(settings)],
+
+        // LoreBase settles Vector Storage's World Info search before a reply, and arms each World Info scan
+        ['initialize-lorebase', () => initializeLoreBase()],
+
+        // The latest reply's lorebook entries, for the wand menu's Last reply's lore
+        ['initialize-reply-lore', () => initializeReplyLore()],
+
+        // VectFox's slash commands (/vf-*), for a Quick Reply or an STscript
+        ['register-slash-commands', () => registerSlashCommands()],
+
+        // Off-box startup work (discovery, EventBase index backfill, plugin version check).
+        // Master switch OFF → skip it entirely; the switch re-runs this when turned back ON,
+        // so no page reload is needed. Fire-and-forget, as it was when inlined here.
+        ['run-network-startup', () => {
+            if (isVectFoxEnabled(settings)) {
+                runNetworkStartup(settings);
+            } else {
+                log.lifecycle('VectFox: master switch OFF — skipping backend/network startup');
+            }
+        }],
+
+        // Register event handlers. Each wrapper stamps _lastChatTriggerEvent so that
+        // when the debounce fires, auto-sync knows which event coalesced last —
+        // currently only used to suppress the auto-sync popup on MESSAGE_SENT.
+        // Master switch OFF → nothing is scheduled. Auto-sync checks the switch
+        // again when the debounce fires, covering a switch-off inside that window.
+        ['register-event-listeners', () => {
+            const trigger = (name) => () => {
+                if (!isVectFoxEnabled(settings)) return;
+                _lastChatTriggerEvent = name;
+                onChatEvent();
+            };
+            eventSource.on(event_types.MESSAGE_DELETED, trigger('MESSAGE_DELETED'));
+            // Before the debounce, so a new chat's first message is known however the run is named (eventbase-chat-sync.js).
+            eventSource.on(event_types.MESSAGE_SENT, noteUserMessageSent);
+            eventSource.on(event_types.MESSAGE_SENT, trigger('MESSAGE_SENT'));
+            eventSource.on(event_types.MESSAGE_RECEIVED, trigger('MESSAGE_RECEIVED'));
+            eventSource.on(event_types.MESSAGE_SWIPED, trigger('MESSAGE_SWIPED'));
+
+            // When chat changes, refresh UI state to match settings. Also runs while the master
+            // switch is OFF so the panel shows the current chat; refreshAutoSyncCheckbox then
+            // reads cached state only and never calls the backend.
+            eventSource.on(event_types.CHAT_CHANGED, () => {
+                if (isVectFoxEnabled(settings)) log.lifecycle('VectFox: Chat changed, refreshing UI state');
+                refreshAutoSyncCheckbox(settings);
+                // A branch opened with no collection of its own, while its parent uses auto-sync: a yellow toast says so.
+                if (isVectFoxEnabled(settings)) noticeBranchWithoutCollection(settings);
+            });
+            // A renamed chat keeps its collections' locks (§2.2 of vectfox-multi-collection-per-chat.md).
+            eventSource.on(event_types.CHAT_RENAMED, followChatRenameOfCollections);
+            // A yellow toast with the Context Size to set when SillyTavern leaves the memory or Summarizer Injection block out of a
+            // prompt it builds.
+            setMemoryCutWarning();
+
+            // Keep the ghosting WI-scan floor accurate: refresh the cached deepest per-entry World
+            // Info scanDepth whenever the active books or WI settings change (off the hot path, so
+            // applyGhosting never takes out a message a deep-scanning WI entry still needs to read).
+            // Debounced — WORLDINFO_UPDATED can fire in bursts while editing, and each refresh loads
+            // lore. Initial call is direct so the floor is correct before the first generation.
+            // The refresh does nothing while the master switch is OFF; switching ON re-runs it.
+            const refreshWiDepth = () => refreshWorldInfoEntryDepthCache(settings);
+            refreshWiDepth();
+            const refreshWiDepthDebounced = debounce(refreshWiDepth, debounce_timeout.relaxed);
+            eventSource.on(event_types.CHAT_CHANGED, refreshWiDepthDebounced);
+            eventSource.on(event_types.WORLDINFO_UPDATED, refreshWiDepthDebounced);
+            eventSource.on(event_types.WORLDINFO_SETTINGS_UPDATED, refreshWiDepthDebounced);
+        }],
+
+        // Last: VectFox.isReady() turns true, the public calls answer from the settings, and vectfox_ready goes out once.
+        // Awaited, so the success line below is logged only after readiness has resolved.
+        ['announce-public-api-ready', async () => {
+            await announcePublicApiReady(settings);
+        }],
+    ];
+
+    const failedSteps = [];
+    for (const [name, step] of initSteps) {
+        try {
+            await step();
+        } catch (err) {
+            // Fatal only for the defaults merge (see initSteps): rethrow so start-up stops on
+            // settings that are missing their defaults rather than announcing ready on them.
+            if (name === 'merge-default-settings') throw err;
+            failedSteps.push(name);
+            log.error(`VectFox: init step "${name}" failed; continuing start-up (idempotent steps retry on the next start):`, err?.message || err);
+        }
+    }
+
+    if (failedSteps.length === 0) {
+        log.lifecycle('VectFox: ✅ Initialized successfully');
+    } else {
+        log.warn(`VectFox: initialized with ${failedSteps.length} failed init step(s) (${failedSteps.join(', ')}); see the errors above`);
+    }
 });
 
 /**
