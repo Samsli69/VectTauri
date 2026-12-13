@@ -25,6 +25,7 @@ import {
     postChatCompletion,
     resolveLlmConnection,
     resolveModelParameterStyle,
+    scanOutsideStrings,
 } from '../llm-provider/index.js';
 import {
     EventBaseExtractionError,
@@ -135,19 +136,9 @@ function _throwIfReplyWasCut({ finishReason, cutReason }, maxTokens, windowIndex
  */
 function _replyLooksTruncated(rawReply) {
     const text = String(rawReply ?? '');
-    let inString = false;
-    let escaped = false;
     let depth = 0;
     let inside = false;
-    for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-        if (inString) {
-            if (escaped) escaped = false;
-            else if (ch === '\\') escaped = true;
-            else if (ch === '"') inString = false;
-            continue;
-        }
-        if (ch === '"') { inString = true; continue; }
+    scanOutsideStrings(text, 0, ch => {
         if (ch === '[' || ch === '{') {
             if (depth === 0) inside = true;
             depth++;
@@ -155,7 +146,7 @@ function _replyLooksTruncated(rawReply) {
             if (depth > 0) depth--;
             if (depth === 0) inside = false;
         }
-    }
+    });
     // Still inside brackets at the end (a cut inside a string lands here too:
     // its brackets are open). A reply whose every bracket closed balanced out.
     return inside;

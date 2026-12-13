@@ -45,6 +45,7 @@ import {
     resolveInheritedConnection,
     resolveLlmConnection,
     resolveModelParameterStyle,
+    scanOutsideStrings,
     sendConnectionTest,
     shownVllmUrl,
     LlmCallError,
@@ -825,29 +826,25 @@ function _extractFirstBalancedJson(text) {
         if (open !== '{' && open !== '[') continue;
         const close = open === '{' ? '}' : ']';
         let depth = 0;
-        let inString = false;
-        let escaped = false;
-        for (let i = start; i < text.length; i++) {
-            const ch = text[i];
-            if (inString) {
-                if (escaped) escaped = false;
-                else if (ch === '\\') escaped = true;
-                else if (ch === '"') inString = false;
-            } else if (ch === '"') {
-                inString = true;
-            } else if (ch === open) {
+        let parsed = null;
+        let found = false;
+        scanOutsideStrings(text, start, (ch, i) => {
+            if (ch === open) {
                 depth++;
             } else if (ch === close) {
                 depth--;
                 if (depth === 0) {
                     try {
-                        return JSON.parse(text.slice(start, i + 1));
+                        parsed = JSON.parse(text.slice(start, i + 1));
+                        found = true;
                     } catch {
-                        break;
+                        // Not this candidate: stop scanning it, as the break did.
                     }
+                    return false;
                 }
             }
-        }
+        });
+        if (found) return parsed;
     }
     return null;
 }

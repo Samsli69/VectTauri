@@ -33,4 +33,5 @@ export {
     postChatCompletion,
     resetLlmCallCircuitBreakers,
     resolveModelParameterStyle,
+    scanOutsideStrings,
 } from './llm-provider-call.js';

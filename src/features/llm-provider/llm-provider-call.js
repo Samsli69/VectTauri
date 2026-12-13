@@ -823,6 +823,36 @@ function _throwForReplyWithoutText({
 // ---------------------------------------------------------------------------
 
 /**
+ * Visit, in order, each character of `text` from `startIndex` that lies outside a
+ * string literal — the one string state machine the JSON scans share (this
+ * module's balanced segments, EventBase's truncated-reply check, Agent Mode's
+ * first-balanced-JSON extraction): a `"` outside a string opens one, inside a
+ * string a backslash escapes the next character and an unescaped `"` closes it.
+ * Characters inside strings, and the opening/closing quotes themselves, never
+ * reach `visitChar`, so a bracket inside a summary cannot open or close anything
+ * in the caller's own bracket accounting. Returning false from `visitChar`
+ * stops the scan early.
+ * @param {string} text
+ * @param {number} startIndex
+ * @param {(ch: string, index: number) => boolean|void} visitChar
+ */
+export function scanOutsideStrings(text, startIndex, visitChar) {
+    let inString = false;
+    let escaped = false;
+    for (let i = startIndex; i < text.length; i++) {
+        const ch = text[i];
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === '\\') escaped = true;
+            else if (ch === '"') inString = false;
+            continue;
+        }
+        if (ch === '"') { inString = true; continue; }
+        if (visitChar(ch, i) === false) break;
+    }
+}
+
+/**
  * Parse a JSON array of records out of raw LLM output, tolerating the usual
  * mess: code fences, NDJSON object-per-line, prose around the array, and
  * top-level object streams. Prefers the first candidate array with an item
@@ -896,17 +926,7 @@ export function parseJsonArrayFromLlm(raw, { label = 'LLM', index = -1, range = 
         const segments = [];
         let depth = 0;
         let start = -1;
-        let inString = false;
-        let escaped = false;
-        for (let i = 0; i < region.length; i++) {
-            const ch = region[i];
-            if (inString) {
-                if (escaped) escaped = false;
-                else if (ch === '\\') escaped = true;
-                else if (ch === '"') inString = false;
-                continue;
-            }
-            if (ch === '"') { inString = true; continue; }
+        scanOutsideStrings(region, 0, (ch, i) => {
             if (ch === openCh) {
                 if (depth === 0) start = i;
                 depth++;
@@ -917,7 +937,7 @@ export function parseJsonArrayFromLlm(raw, { label = 'LLM', index = -1, range = 
                     start = -1;
                 }
             }
-        }
+        });
         return segments;
     };
 

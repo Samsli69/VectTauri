@@ -115,6 +115,43 @@ function _sparseVectorForWire(sparseVector) {
 }
 
 /**
+ * The prologue both hybrid queries share: resolve the collection target, settle
+ * the tokenizer-mode lock, and encode the sparse query. Indexed sparse vectors
+ * carry the CJK tokenizer mode that was active at upsert; a mode change between
+ * upsert and query silently breaks BM25 matching, so settleTokenizerMismatch
+ * reads the collection's sentinel and asks the user to revert when they differ,
+ * one question for every search meeting it.
+ *
+ * Returns null when the lock stops the search (the caller returns its empty
+ * result). On success returns the target, its collection ID and the wire-shaped
+ * sparse vector. A settle/encode failure goes to `onSparseSetupFailure`: it
+ * either throws (hybridQuery wraps it) or returns a fallback result
+ * (hybridQueryWithRerank falls back to a vector-only query), which this helper
+ * hands back as `{fallbackResult}` for the caller to return unchanged. Target
+ * resolution stays outside the try, as at both call sites before, so a
+ * qdrantTarget throw is never routed to `onSparseSetupFailure`.
+ *
+ * @param {string} collectionId
+ * @param {string} searchText
+ * @param {object} settings
+ * @param {(error: unknown) => unknown} onSparseSetupFailure
+ * @returns {Promise<{target: object, actualCollectionId: string, sparseQueryVector: object}|{fallbackResult: unknown}|null>}
+ */
+async function _hybridSparseQuerySetup(collectionId, searchText, settings, onSparseSetupFailure) {
+    const target = qdrantTarget(collectionId, settings);
+    const actualCollectionId = target.collectionId;
+    let sparseQueryVector;
+    try {
+        if (!(await settleTokenizerMismatch(settings, actualCollectionId))) return null;
+        const { encodeSparseQuery } = await import('./sparse-vector-encoder.js');
+        sparseQueryVector = _sparseVectorForWire(encodeSparseQuery(searchText));
+    } catch (error) {
+        return { fallbackResult: await onSparseSetupFailure(error) };
+    }
+    return { target, actualCollectionId, sparseQueryVector };
+}
+
+/**
  * The message for an insert into a collection made with another CJK tokenizer than VectFox is set to, which
  * Similharity refuses, read from its error text, such as 'was built with "intl" but insert is using "jieba_tw"'.
  *
@@ -1068,9 +1105,6 @@ export class QdrantBackend extends VectorBackend {
             rrfK = 60
         } = hybridOptions;
 
-        const target = qdrantTarget(collectionId, settings);
-        const actualCollectionId = target.collectionId;
-
         // Native sparse vectors + Qdrant-server-side RRF. Single path for Qdrant.
         // (See InternalProject/Vectfox/plans/executed/qdrant-native-sparse-hybrid-rrf.md — winner of the A/B/C, others removed.)
         //
@@ -1078,18 +1112,15 @@ export class QdrantBackend extends VectorBackend {
         // active at upsert. A mode change between upsert and query silently breaks BM25
         // matching, so settleTokenizerMismatch reads the collection's sentinel and asks the
         // user to revert when they differ, one question for every search meeting it.
-        let sparseQueryVector;
-        try {
-            if (!(await settleTokenizerMismatch(settings, actualCollectionId))) return { hashes: [], metadata: [] };
-            const { encodeSparseQuery } = await import('./sparse-vector-encoder.js');
-            sparseQueryVector = _sparseVectorForWire(encodeSparseQuery(searchText));
-        } catch (error) {
+        const setup = await _hybridSparseQuerySetup(collectionId, searchText, settings, error => {
             // Throw rather than falling back here. Fallback for the whole hybrid
             // path is owned by src/features/vector-backend/hybrid-search.js — see the "single fallback
             // owner" note on the catch at the end of this method.
             log.warn('[Qdrant] sparse query setup failed:', error?.message);
             throw new Error(`[Qdrant] Sparse query setup failed for ${collectionId}: ${error?.message || error}`, { cause: error });
-        }
+        });
+        if (!setup) return { hashes: [], metadata: [] };
+        const { target, actualCollectionId, sparseQueryVector } = setup;
 
         // One vector serves both requests below. Retrieval callers pass the vector
         // src/features/vector-backend/vector-api.js getQueryVector embedded once for the whole query;
@@ -1230,21 +1261,16 @@ export class QdrantBackend extends VectorBackend {
      * @returns {Promise<{hashes:number[], metadata:object[]}>}
      */
     async hybridQueryWithRerank(collectionId, searchText, topK, settings, rerankParams, hybridOptions = {}, queryVector = null, { signal = null } = {}) {
-        const target = qdrantTarget(collectionId, settings);
-        const actualCollectionId = target.collectionId;
-
         // Same sparse-query encoding path as hybridQuery() — including the
         // tokenizer-mode lock. If sparse setup fails, fall back to vector-only
         // (matches the legacy behavior).
-        let sparseQueryVector;
-        try {
-            if (!(await settleTokenizerMismatch(settings, actualCollectionId))) return { hashes: [], metadata: [] };
-            const { encodeSparseQuery } = await import('./sparse-vector-encoder.js');
-            sparseQueryVector = _sparseVectorForWire(encodeSparseQuery(searchText));
-        } catch (error) {
+        const setup = await _hybridSparseQuerySetup(collectionId, searchText, settings, error => {
             log.warn('[Qdrant] sparse query setup failed (rerank path):', error?.message);
             return this.queryCollection(collectionId, searchText, topK, settings, queryVector, { signal });
-        }
+        });
+        if (!setup) return { hashes: [], metadata: [] };
+        if ('fallbackResult' in setup) return setup.fallbackResult;
+        const { target, actualCollectionId, sparseQueryVector } = setup;
 
         const body = {
             backend: BACKEND_TYPE,

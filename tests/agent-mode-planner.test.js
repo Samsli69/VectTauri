@@ -61,6 +61,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
         shownVllmUrl: connection.shownVllmUrl,
         describeConnectionProblem: connection.describeConnectionProblem,
         sendConnectionTest: (...args) => sendConnectionTestMock(...args),
+        scanOutsideStrings: (await vi.importActual('../src/features/llm-provider/llm-provider-call.js')).scanOutsideStrings,
         llmConnectionLabel: connection => `${connection.provider} (${connection.model})`,
         LlmCallError: class LlmCallError extends Error {},
         modelCallQueueOf: connection => ({ run: (call, options = {}) => connectionQueueRunMock(call, options, connection) }),
