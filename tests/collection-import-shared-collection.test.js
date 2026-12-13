@@ -13,6 +13,17 @@ vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({}), getCurren
 vi.mock('../src/sillytavern/secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {} }));
 vi.mock('../src/sillytavern/connection-settings.js', () => ({}));
 vi.mock('../src/features/vector-backend/sparse-vector-encoder.js', () => ({ encodeSparseVector: () => ({ indices: [1], values: [1] }) }));
+// The insert path ensures the configured jieba_tw cutter before encoding
+// (Lot B T7 fix round); the real loader reports unavailable under node, so
+// stub the ensure pair to loaded and keep the real barrel otherwise.
+vi.mock('../src/features/keyword-search/index.js', async () => {
+    const actual = await vi.importActual('../src/features/keyword-search/index.js');
+    return {
+        ...actual,
+        ensureJiebaTokenizerLoaded: vi.fn(async () => true),
+        ensureJiebaTwLoaded: vi.fn(async () => true),
+    };
+});
 vi.mock('../../../../utils.js', () => ({}));
 vi.mock('../../../../popup.js', () => ({}));
 vi.mock('../../../../world-info.js', () => ({}));

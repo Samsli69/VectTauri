@@ -136,6 +136,17 @@ function setCjkTokenizerMode(mode) {
 }
 
 /**
+ * The configured CJK tokenizer mode (the setting's label), whether or not
+ * its cutter is loaded — contrast getEffectiveCjkTokenizerMode. Exported for
+ * the insert gates (tokenizer-lock/backends) that must ensure the configured
+ * mode before encoding and then stamp the effective one.
+ * @returns {string}
+ */
+function getCjkTokenizerMode() {
+    return cjkTokenizerMode;
+}
+
+/**
  * Lazily load the vendored Jieba WASM tokenizer (src/vendor/jieba-classic/).
  * This is only called when mode is explicitly set to jieba.
  * @returns {Promise<boolean>}
@@ -1047,6 +1058,7 @@ export {
     extractCJKTokens,
     CJK_TOKENIZER_MODES,
     setCjkTokenizerMode,
+    getCjkTokenizerMode,
     getEffectiveCjkTokenizerMode,
     ensureJiebaTokenizerLoaded,
     ensureJiebaTwLoaded,

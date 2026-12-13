@@ -62,6 +62,16 @@ function success(body = {}) {
     return result(200, { success: true, ...body });
 }
 
+/**
+ * The wire shape of an encoded sparse vector (Lot B T7 fix round): the
+ * encoder's `tokenizerMode` is an internal stamp for this module's sentinel,
+ * never part of the Qdrant REST payload — exactly {indices, values} goes out.
+ */
+function _sparseVectorForWire(sparseVector) {
+    if (!sparseVector) return sparseVector;
+    return { indices: sparseVector.indices, values: sparseVector.values };
+}
+
 function failure(status, message) {
     return result(status, { success: false, error: String(message || 'Unknown Qdrant error') });
 }
@@ -671,15 +681,23 @@ async function insertVectorsInTurn(collectionId, items, pointIds, body, options 
     if (items.some(item => item.metadata?.[TENANT_FIELD])) {
         await ensureTenantIndex(resolved, options);
     }
-    if (body.nativeSparse && body.cjkTokenizerMode) {
+    // Sentinel mode (Lot B T7 fix round): the mode that actually cut these
+    // points — the encoder's effective mode carried on an item when present —
+    // never a caller's settings label alone. The qdrant.js insert path already
+    // ensures the configured cutter and stamps this same effective mode in
+    // body.cjkTokenizerMode; deriving it here too is the second barrier for
+    // direct in-process callers.
+    const effectiveTokenizerMode = items.find(item => item.sparseVector?.tokenizerMode)?.sparseVector.tokenizerMode
+        ?? body.cjkTokenizerMode;
+    if (body.nativeSparse && effectiveTokenizerMode) {
         const existing = await getCollectionMetadata(resolved, options);
         if (!existing?.cjk_tokenizer_mode) {
             await setCollectionMetadata(resolved, {
-                cjk_tokenizer_mode: body.cjkTokenizerMode,
+                cjk_tokenizer_mode: effectiveTokenizerMode,
             }, vectorSize, options);
-        } else if (existing.cjk_tokenizer_mode !== body.cjkTokenizerMode) {
+        } else if (existing.cjk_tokenizer_mode !== effectiveTokenizerMode) {
             throw new QdrantRequestError(
-                `Tokenizer mode mismatch: collection "${resolved}" uses "${existing.cjk_tokenizer_mode}", not "${body.cjkTokenizerMode}". Delete and re-vectorize to change it.`,
+                `Tokenizer mode mismatch: collection "${resolved}" uses "${existing.cjk_tokenizer_mode}", not "${effectiveTokenizerMode}". Delete and re-vectorize to change it.`,
                 400,
             );
         }
@@ -696,7 +714,7 @@ async function insertVectorsInTurn(collectionId, items, pointIds, body, options 
         return {
             id: pointIds[index],
             vector: body.nativeSparse && item.sparseVector
-                ? { '': item.vector, text_sparse: item.sparseVector }
+                ? { '': item.vector, text_sparse: _sparseVectorForWire(item.sparseVector) }
                 : item.vector,
             payload: {
                 ...(item.metadata || {}),
@@ -1076,7 +1094,35 @@ async function updateText(collectionId, hash, body, options = {}) {
         let sparseVector = body.sparseVector;
         if (named && !sparseVector) {
             const { encodeSparseVector } = await import('./sparse-vector-encoder.js');
+            // Fail-closed before encoding (Lot B T7 fix round): the updated
+            // text must be cut by the collection's locked cutter (or, with no
+            // lock yet, the configured one). Ensuring the locked mode here —
+            // and refusing an effective-mode mismatch below — keeps an update
+            // in the startup window from injecting Intl tokens into a jieba
+            // collection whose sentinel rightly stays untouched (cjkTokenizerMode
+            // null at the insertVectorsInTurn call below).
+            const { ensureTokenizerModeLoaded } = await import('./tokenizer-lock.js');
+            const lockMode = (await getCollectionMetadata(resolved, options))?.cjk_tokenizer_mode || null;
+            let modeToEnsure = lockMode;
+            if (!modeToEnsure) {
+                const keywordSearch = await import('../keyword-search/index.js');
+                modeToEnsure = typeof keywordSearch.getCjkTokenizerMode === 'function'
+                    ? keywordSearch.getCjkTokenizerMode()
+                    : null;
+            }
+            if (!(await ensureTokenizerModeLoaded(modeToEnsure))) {
+                throw new QdrantRequestError(
+                    `The "${modeToEnsure}" CJK tokenizer could not be loaded, so the update of chunk ${oldHash} in "${resolved}" was not applied. Reload the page and try again.`,
+                    400,
+                );
+            }
             sparseVector = encodeSparseVector(body.text);
+            if (lockMode && sparseVector?.tokenizerMode && sparseVector.tokenizerMode !== lockMode) {
+                throw new QdrantRequestError(
+                    `Tokenizer mode mismatch: collection "${resolved}" uses "${lockMode}", but the updated text was tokenized with "${sparseVector.tokenizerMode}". Revert the CJK tokenizer setting, reload, and try again.`,
+                    400,
+                );
+            }
         }
         const metadata = { ...(existing.metadata || {}), hash: newHash, text: body.text };
         // The new text's vector is embedded from this request (or carried in body.vector
@@ -1142,7 +1188,7 @@ async function hybridQuery(collectionId, body, options = {}) {
     const filter = buildFilter(body, resolved, [], { allowTenantsAny: true });
     const prefetchLimit = hybridOptions.prefetchLimit || (Number(body.topK) || 10) * 4;
     const dense = { query: vector, limit: prefetchLimit, filter };
-    const sparse = { query: body.sparseQueryVector, using: 'text_sparse', limit: prefetchLimit, filter };
+    const sparse = { query: _sparseVectorForWire(body.sparseQueryVector), using: 'text_sparse', limit: prefetchLimit, filter };
     const started = performance.now();
     const response = await request('POST', collectionPath(resolved, '/points/query'), {
         prefetch: [dense, sparse],
@@ -1188,7 +1234,7 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     const prefetchLimit = hybridOptions.prefetchLimit || topK * 4;
     const tenantFilter = buildFilter(body, resolved, [], { allowTenantsAny: true });
     const dense = { query: vector, limit: prefetchLimit, filter: tenantFilter };
-    const sparse = { query: body.sparseQueryVector, using: 'text_sparse', limit: prefetchLimit, filter: tenantFilter };
+    const sparse = { query: _sparseVectorForWire(body.sparseQueryVector), using: 'text_sparse', limit: prefetchLimit, filter: tenantFilter };
     const outerMust = [...(tenantFilter.must || [])];
     // Missing-field tolerance (01-10): the JS path keeps a point whose
     // importance/source_window_end is absent (eventbase-retrieval.js:818

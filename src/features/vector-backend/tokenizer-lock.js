@@ -260,10 +260,14 @@ async function applyTokenizerRevert(savedMode) {
  * reports failure) does not satisfy the lock: the search must not proceed
  * under that label on Intl tokens (Lot B T7, hunt42#1).
  *
- * @param {string} mode - The collection's locked tokenizer mode
+ * Exported since the fix round: the insert/update gates in qdrant.js and
+ * builtin-qdrant.js run the same check before encoding, fail-closed, so no
+ * point is ever stored cut by Intl under a jieba label.
+ *
+ * @param {string} mode - The collection's locked (or configured) tokenizer mode
  * @returns {Promise<boolean>}
  */
-async function ensureTokenizerModeLoaded(mode) {
+export async function ensureTokenizerModeLoaded(mode) {
     const { CJK_TOKENIZER_MODES, ensureJiebaTokenizerLoaded, ensureJiebaTwLoaded } =
         await import('../keyword-search/index.js');
     if (mode === CJK_TOKENIZER_MODES?.jieba) {

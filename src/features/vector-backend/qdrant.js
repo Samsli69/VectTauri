@@ -40,7 +40,7 @@ import {
 import { notifyInvalidModel } from '../../shared/model-config-notifier.js';
 import { VECTOR_LIST_LIMIT } from '../../shared/constants.js';
 import { log } from '../../sillytavern/log.js';
-import { invalidateCollectionMetadata, settleTokenizerMismatch } from './tokenizer-lock.js';
+import { ensureTokenizerModeLoaded, invalidateCollectionMetadata, settleTokenizerMismatch } from './tokenizer-lock.js';
 import { buildRegistryKey } from '../../shared/collection-ids.js';
 import { chunkPayload, textWithKeywordSuffix } from './stored-chunk.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
@@ -102,6 +102,16 @@ function _vectorSizeMismatchMessage({ collection, storedSize, modelSize }, outco
 
 function _isTokenizerMismatch(errorBody) {
     return typeof errorBody === 'string' && errorBody.includes('Tokenizer mode mismatch');
+}
+
+/**
+ * The wire shape of an encoded sparse vector (Lot B T7 fix round): the
+ * encoder's `tokenizerMode` is an internal stamp for the sentinel, never
+ * part of the payload — Qdrant/plugin receive exactly {indices, values}.
+ */
+function _sparseVectorForWire(sparseVector) {
+    if (!sparseVector) return sparseVector;
+    return { indices: sparseVector.indices, values: sparseVector.values };
 }
 
 /**
@@ -461,6 +471,20 @@ export class QdrantBackend extends VectorBackend {
         // ship it as opaque payload to the plugin. Single path for Qdrant.
         const { encodeSparseVector } = await import('./sparse-vector-encoder.js');
 
+        // Fail-closed before any encoding (Lot B T7 fix round, hunt42#1): the
+        // configured jieba/jieba_tw cutter must really be loaded first. The
+        // startup load is fire-and-forget, so without this gate an insert in
+        // that window (or after a failed load) cut every point with Intl and
+        // stamped it "jieba" on the sentinel — a mixed collection no later
+        // search lock can detect. Nothing is stored when the loader fails.
+        const configuredMode = settings.cjk_tokenizer_mode;
+        if (!(await ensureTokenizerModeLoaded(configuredMode))) {
+            const err = new Error(`[Qdrant] The "${configuredMode}" CJK tokenizer could not be loaded, so nothing was stored in ${actualCollectionId}. `
+                + 'Reload the page and try again; if it keeps failing, the tokenizer files may be missing from the VectFox installation.');
+            err.code = 'invalid_model_config';
+            throw err;
+        }
+
         // Batch items to avoid exceeding Qdrant's 32MB payload limit
         // Qdrant's default limit is 33554432 bytes (32MB)
         const BATCH_SIZE = 100; // Conservative batch size to stay well under limit
@@ -476,6 +500,39 @@ export class QdrantBackend extends VectorBackend {
             const batch = batches[batchIndex];
             const batchNum = batchIndex + 1;
 
+            // Encode the batch first so the sentinel mode below is the one the
+            // encoder actually cut with (second barrier behind the ensure gate:
+            // a residual fallback still stamps its real mode, never the label).
+            // `tokenizerMode` itself stays local — only {indices, values} is sent.
+            const prepared = batch.map(item => {
+                const metadata = chunkPayload(item);
+                // The stored text carries the keywords, so the sparse (BM25) vector built from it,
+                // and a vector the plugin embeds from it, match them.
+                const textWithKeywords = textWithKeywordSuffix(item.text || '', metadata.keywords);
+
+                // The tenant field, so each point of vectfox_main says which collection it belongs to
+                if (settings.qdrant_multitenancy) {
+                    metadata[TENANT_FIELD] = strippedCollectionId;
+                }
+
+                const encoded = encodeSparseVector(textWithKeywords);
+                return {
+                    // The point ID, when the caller chose one (LoreBase's, a UUID per book and part); Similharity
+                    // stores the point under its hash otherwise.
+                    wireItem: {
+                        id: item.id,
+                        hash: item.hash,
+                        text: textWithKeywords,
+                        index: item.index,
+                        vector: item.vector,
+                        metadata,
+                        sparseVector: _sparseVectorForWire(encoded),
+                    },
+                    effectiveMode: encoded?.tokenizerMode,
+                };
+            });
+            const effectiveMode = prepared.find(entry => entry.effectiveMode)?.effectiveMode ?? configuredMode;
+
             const response = await fetch('/api/plugins/similharity/chunks/insert', {
                 method: 'POST',
                 headers: getRequestHeaders(),
@@ -485,33 +542,11 @@ export class QdrantBackend extends VectorBackend {
                 body: JSON.stringify({
                     backend: BACKEND_TYPE,
                     collectionId: actualCollectionId,
-                    items: batch.map(item => {
-                        const metadata = chunkPayload(item);
-                        // The stored text carries the keywords, so the sparse (BM25) vector built from it,
-                        // and a vector the plugin embeds from it, match them.
-                        const textWithKeywords = textWithKeywordSuffix(item.text || '', metadata.keywords);
-
-                        // The tenant field, so each point of vectfox_main says which collection it belongs to
-                        if (settings.qdrant_multitenancy) {
-                            metadata[TENANT_FIELD] = strippedCollectionId;
-                        }
-
-                        return {
-                            // The point ID, when the caller chose one (LoreBase's, a UUID per book and part); Similharity
-                            // stores the point under its hash otherwise.
-                            id: item.id,
-                            hash: item.hash,
-                            text: textWithKeywords,
-                            index: item.index,
-                            vector: item.vector,
-                            metadata,
-                            sparseVector: encodeSparseVector(textWithKeywords),
-                        };
-                    }),
+                    items: prepared.map(entry => entry.wireItem),
                     source: settings.embedding_provider || 'transformers',
                     model: getModelFromSettings(settings),
                     nativeSparse: true,
-                    cjkTokenizerMode: settings.cjk_tokenizer_mode,
+                    cjkTokenizerMode: effectiveMode,
                     ...(await getPluginProviderParams(settings)),
                 }),
             });
@@ -981,7 +1016,7 @@ export class QdrantBackend extends VectorBackend {
                 model: getModelFromSettings(settings),
                 hybrid: true,
                 hybridOptions: { fusionMethod: 'rrf', prefetchLimit: topK * 4 },
-                sparseQueryVector: encodeSparseQuery(searchText),
+                sparseQueryVector: _sparseVectorForWire(encodeSparseQuery(searchText)),
                 filters: { [TENANTS_ANY_FILTER]: collectionIds },
             }),
             signal,
@@ -1047,7 +1082,7 @@ export class QdrantBackend extends VectorBackend {
         try {
             if (!(await settleTokenizerMismatch(settings, actualCollectionId))) return { hashes: [], metadata: [] };
             const { encodeSparseQuery } = await import('./sparse-vector-encoder.js');
-            sparseQueryVector = encodeSparseQuery(searchText);
+            sparseQueryVector = _sparseVectorForWire(encodeSparseQuery(searchText));
         } catch (error) {
             // Throw rather than falling back here. Fallback for the whole hybrid
             // path is owned by src/features/vector-backend/hybrid-search.js — see the "single fallback
@@ -1205,7 +1240,7 @@ export class QdrantBackend extends VectorBackend {
         try {
             if (!(await settleTokenizerMismatch(settings, actualCollectionId))) return { hashes: [], metadata: [] };
             const { encodeSparseQuery } = await import('./sparse-vector-encoder.js');
-            sparseQueryVector = encodeSparseQuery(searchText);
+            sparseQueryVector = _sparseVectorForWire(encodeSparseQuery(searchText));
         } catch (error) {
             log.warn('[Qdrant] sparse query setup failed (rerank path):', error?.message);
             return this.queryCollection(collectionId, searchText, topK, settings, queryVector, { signal });

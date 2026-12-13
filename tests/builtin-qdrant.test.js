@@ -17,8 +17,15 @@ vi.mock('../src/sillytavern/user.js', () => ({
 vi.mock('../../../../utils.js', () => ({
     getStringHash: (str) => String(str).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000003, 7),
 }));
+// The update path's ensure gate (tokenizer-lock) sits at this unit boundary;
+// tests flip it to simulate a loader that fails or a slow one that loaded.
+const ensureHost = vi.hoisted(() => ({ ensureTokenizerModeLoaded: vi.fn(async () => true) }));
+vi.mock('../src/features/vector-backend/tokenizer-lock.js', () => ({
+    ensureTokenizerModeLoaded: ensureHost.ensureTokenizerModeLoaded,
+}));
 
 import { builtinFetch, isBuiltinRoute } from '../src/features/vector-backend/builtin-similharity.js';
+import { ensureTokenizerModeLoaded } from '../src/features/vector-backend/tokenizer-lock.js';
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
 
 const H = '/api/plugins/similharity';
@@ -216,6 +223,108 @@ describe('builtin Qdrant REST transport', () => {
         const listData = await listed.json();
         expect(listData.total).toBe(1);
         expect(listData.items[0]).toMatchObject({ hash: 7, text: 'memory', index: 3, vector: [1, 0] });
+    });
+
+    // Fix round 1 (Lot B T7 review Critical): the sentinel must carry the mode
+    // that actually cut the tokens (the encoder's effective mode on the item),
+    // never the request body's settings label, and tokenizerMode stays internal.
+    it('stamps the sentinel with the effective mode carried by the encoded sparse vector', async () => {
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections/c' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 }, sparse_vectors: { text_sparse: {} } } } } });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const inserted = await post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'c', source: 'custom', model: 'm',
+            nativeSparse: true, cjkTokenizerMode: 'jieba',
+            items: [{
+                hash: 7, text: 'memory', index: 3, vector: [1, 0],
+                sparseVector: { indices: [42], values: [1], tokenizerMode: 'intl' }, metadata: { importance: 8 },
+            }],
+        });
+        expect(inserted.ok).toBe(true);
+
+        const sentinel = calls.filter(call => call.method === 'PUT' && call.path === '/collections/c/points')
+            .map(call => call.body.points[0])
+            .find(point => point.payload?.type === '_vecttauri_meta');
+        expect(sentinel.payload.cjk_tokenizer_mode).toBe('intl');
+
+        const dataUpsert = calls.filter(call => call.method === 'PUT' && call.path === '/collections/c/points')
+            .map(call => call.body.points[0])
+            .find(point => point.payload?.hash === 7);
+        expect(Object.keys(dataUpsert.vector.text_sparse).sort()).toEqual(['indices', 'values']);
+    });
+
+    it('refuses a text update when the locked tokenizer cannot be loaded, storing nothing', async () => {
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections/c' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 }, sparse_vectors: { text_sparse: {} } } } } });
+            }
+            if (call.path === '/collections/c/points' && call.method === 'POST' && call.body?.ids) {
+                return json({ result: [{ payload: { cjk_tokenizer_mode: 'jieba_tw' } }] });
+            }
+            if (call.path === '/collections/c/points/scroll') {
+                return json({
+                    result: {
+                        points: [{
+                            id: '11111111-2222-4333-8444-555555555555',
+                            payload: { hash: 1, text: 'old text', type: 'chat', sourceId: 's1' },
+                            vector: { '': [1, 0], text_sparse: { indices: [1], values: [1] } },
+                        }],
+                    },
+                });
+            }
+            return null;
+        });
+        await initializeLocal();
+        ensureTokenizerModeLoaded.mockResolvedValueOnce(false);
+
+        const updated = await builtinFetch(`${H}/chunks/1/text`, {
+            method: 'PATCH',
+            body: JSON.stringify({ backend: 'qdrant', collectionId: 'c', text: 'changed text', vector: [1, 0] }),
+        });
+
+        expect(updated.status).toBe(400);
+        expect((await updated.json()).error).toMatch(/could not be loaded/);
+        expect(calls.filter(call => call.method === 'PUT' && call.path === '/collections/c/points')).toHaveLength(0);
+    });
+
+    it('applies a text update under a coherent lock, with a clean sparse wire shape', async () => {
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections/c' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 }, sparse_vectors: { text_sparse: {} } } } } });
+            }
+            if (call.path === '/collections/c/points' && call.method === 'POST' && call.body?.ids) {
+                return json({ result: [{ payload: { cjk_tokenizer_mode: 'intl' } }] });
+            }
+            if (call.path === '/collections/c/points/scroll') {
+                return json({
+                    result: {
+                        points: [{
+                            id: '11111111-2222-4333-8444-555555555555',
+                            payload: { hash: 1, text: 'old text', type: 'chat', sourceId: 's1' },
+                            vector: { '': [1, 0], text_sparse: { indices: [1], values: [1] } },
+                        }],
+                    },
+                });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const updated = await builtinFetch(`${H}/chunks/1/text`, {
+            method: 'PATCH',
+            body: JSON.stringify({ backend: 'qdrant', collectionId: 'c', text: 'brand new text', vector: [1, 0] }),
+        });
+
+        expect(updated.ok).toBe(true);
+        const upsert = calls.filter(call => call.method === 'PUT' && call.path === '/collections/c/points').at(-1);
+        const sparse = upsert.body.points[0].vector.text_sparse;
+        expect(Object.keys(sparse).sort()).toEqual(['indices', 'values']);
+        expect(sparse.indices.length).toBeGreaterThan(0);
     });
 
     it('embeds an insert\'s items outside the query cache, so ingestion neither fills it nor joins a request in flight', async () => {

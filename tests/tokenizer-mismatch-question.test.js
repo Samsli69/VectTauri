@@ -50,7 +50,7 @@ const { fetchCollectionMetadata, invalidateCollectionMetadata } = await import('
 const { choicePopup } = await import('../src/sillytavern/popup.js');
 const { saveSettingsDebounced } = await import('../src/sillytavern/settings.js');
 const { stopGeneration } = await import('../src/sillytavern/generation.js');
-const { setCjkTokenizerMode, ensureJiebaTwLoaded } = await import('../src/features/keyword-search/index.js');
+const { setCjkTokenizerMode, ensureJiebaTwLoaded, getEffectiveCjkTokenizerMode } = await import('../src/features/keyword-search/index.js');
 
 const COLLECTION_ID = 'vf_eventbase_qdrant_heron_harbor_67d28099-167f-4c07-a7cb-1b62e44f43d0';
 const REVERT = 'revert';
@@ -62,6 +62,8 @@ const searchCopy = () => ({ ...host.root.vecttauri, keyword_scoring_method: 'bm2
 const backend = new QdrantBackend();
 const search = settings => backend.hybridQueryWithRerank(COLLECTION_ID, 'where is the gate', 5, settings, {}, {}, [0.1, 0.2]);
 const rerankRequests = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('/chunks/hybrid-query-rerank')).length;
+const insertRequests = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('/chunks/insert'));
+const insertBody = () => JSON.parse(insertRequests().at(-1)[1].body);
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
 beforeEach(() => {
@@ -72,6 +74,7 @@ beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url) => {
         if (String(url).endsWith('/chunks/collection-metadata')) return { ok: true, json: async () => ({ payload: { cjk_tokenizer_mode: 'jieba_tw' } }) };
         if (String(url).endsWith('/chunks/hybrid-query-rerank')) return { ok: true, json: async () => ({ results: [{ hash: 7, text: 'The gate stood open.', score: 0.5 }] }) };
+        if (String(url).endsWith('/chunks/insert')) return { ok: true, json: async () => ({}) };
         throw new Error(`unexpected request ${url}`);
     }));
 });
@@ -178,5 +181,51 @@ describe('a reply whose searches meet a collection made with another CJK tokeniz
             timeoutSpy.mockRestore();
             warn.mockRestore();
         }
+    });
+
+    // ── Fix round 1 (review Critical): the insert path must not stamp the settings
+    // label on tokens cut by another cutter. Ensure-before-insert is fail-closed,
+    // and the sentinel mode sent with the insert is the encoder's effective mode.
+
+    const insertSettings = () => ({ ...host.root.vecttauri, cjk_tokenizer_mode: 'jieba_tw' });
+    const insertItems = [{ hash: 1, text: 'the gate stood open', index: 0, vector: [0.1, 0.2] }];
+
+    it('stores nothing when the configured jieba_tw cutter cannot be loaded', async () => {
+        ensureJiebaTwLoaded.mockResolvedValueOnce(false);
+
+        await expect(backend.insertVectorItems(COLLECTION_ID, insertItems, insertSettings()))
+            .rejects.toThrow(/could not be loaded/);
+        expect(insertRequests()).toHaveLength(0);
+    });
+
+    it('stamps the effective jieba_tw mode once the slow loader has loaded', async () => {
+        getEffectiveCjkTokenizerMode.mockReturnValueOnce('jieba_tw');
+
+        await backend.insertVectorItems(COLLECTION_ID, insertItems, insertSettings());
+
+        expect(insertBody().cjkTokenizerMode).toBe('jieba_tw');
+        // The internal tokenizerMode never reaches the wire payload.
+        expect(Object.keys(insertBody().items[0].sparseVector).sort()).toEqual(['indices', 'values']);
+    });
+
+    it('stamps the residual intl fallback, never the jieba_tw label tokenized by Intl', async () => {
+        // Ensure passed, but tokenize still fell back (residual cut failure):
+        // the sentinel must carry the mode that actually cut the tokens.
+        getEffectiveCjkTokenizerMode.mockReturnValueOnce('intl');
+
+        await backend.insertVectorItems(COLLECTION_ID, insertItems, insertSettings());
+
+        expect(insertBody().cjkTokenizerMode).toBe('intl');
+    });
+
+    it('keeps tokenizerMode off the sparse query wire shape too', async () => {
+        host.root.vecttauri = { ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' };
+
+        await search(searchCopy());
+
+        const rerank = fetch.mock.calls.map(([, init]) => init?.body).filter(Boolean)
+            .map(body => { try { return JSON.parse(body); } catch { return null; } })
+            .find(body => body?.sparseQueryVector);
+        expect(Object.keys(rerank.sparseQueryVector).sort()).toEqual(['indices', 'values']);
     });
 });
