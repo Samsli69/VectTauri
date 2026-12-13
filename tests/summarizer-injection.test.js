@@ -267,6 +267,26 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
         expect(out.text).not.toContain('older');
     });
 
+    it('keeps the recap within its share of a split scene budget, in UTF-8 bytes, the newest event always', async () => {
+        const fifteen = { items: Array.from({ length: 15 }, (_, i) => ev(i, `${i}`.padEnd(40, 'é'))) };
+        mocks.listChunks.mockResolvedValue(fifteen);
+        const roomy = await buildSummarizerInjection(SETTINGS({ summarizer_injection_count: 15, summarizer_injection_max_chars: 10000 }));
+        mocks.listChunks.mockResolvedValue(fifteen);
+        const capped = await buildSummarizerInjection(SETTINGS({
+            summarizer_injection_count: 15, summarizer_injection_max_chars: 10000, _sceneBudget: { caps: { recap: 300 } },
+        }));
+        expect(capped.count).toBeLessThan(roomy.count);
+        expect(capped.text).toContain('(recorded at msg 14) 14');
+        const body = capped.text.split('\n').slice(1, -1).join('\n');
+        expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(300);
+    });
+
+    it('sends no recap when the scene leaves it no share', async () => {
+        mocks.listChunks.mockResolvedValue({ items: [ev(10, 'latest'), ev(9, 'older')] });
+        const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_count: 2, _sceneBudget: { caps: { recap: 0 } } }));
+        expect(out).toMatchObject({ text: '', count: 0 });
+    });
+
     it('max_chars = 0 disables the cap', async () => {
         mocks.listChunks.mockResolvedValue({ items: Array.from({ length: 40 }, (_, i) => ev(i, 'e'.repeat(100))) });
         const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_count: 40, summarizer_injection_max_chars: 0 }));

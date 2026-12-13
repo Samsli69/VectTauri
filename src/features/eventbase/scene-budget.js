@@ -60,6 +60,8 @@ export function planSceneBudget(settings, contextSize) {
  */
 export function withSceneBudget(settings, budget) {
     if (!budget) return settings;
+    // Allocated blocks leave retrieved events the remainder, which the shared budget's finalize gives them.
+    if (budget.allocate) return { ...settings, _sceneBudget: budget, eventbase_shared_budget: true };
     // With neither budget on, the scene budget trims retrieved events as the adaptive budget does.
     const trims = settings.eventbase_shared_budget === true || settings.eventbase_adaptive_budget === true;
     return { ...settings, _sceneBudget: budget, ...(trims ? {} : { eventbase_adaptive_budget: true }) };

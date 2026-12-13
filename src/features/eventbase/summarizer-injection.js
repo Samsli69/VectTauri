@@ -562,7 +562,12 @@ export async function buildSummarizerInjection(settings, inUse = null, run = nul
 
     const fullDetail = settings.summarizer_injection_full_detail !== false; // default on
     const maxChars = Number.isFinite(settings.summarizer_injection_max_chars) ? settings.summarizer_injection_max_chars : 10000;
-    const { text, count } = _format(events, fullDetail, maxChars);
+    // A split scene budget caps the recap at its share, in UTF-8 bytes; a share of nothing sends no recap.
+    const maxBytes = Number.isSafeInteger(settings._sceneBudget?.caps?.recap) ? settings._sceneBudget.caps.recap : 0;
+    if (settings._sceneBudget?.caps && maxBytes <= 0) {
+        return { text: '', count: 0, reason: 'no-scene-share', collectionId: active.collectionId, requested: n };
+    }
+    const { text, count } = _format(events, fullDetail, maxChars, maxBytes);
     if (count < events.length) {
         log.domain('injection', 'trace', `[Summarizer] Char budget (${maxChars}) trimmed ${events.length - count} oldest of ${events.length} events`);
     }
@@ -576,20 +581,24 @@ export async function buildSummarizerInjection(settings, inUse = null, run = nul
     return result;
 }
 
+const _encoder = new TextEncoder();
+
 /**
  * Show the last source message of each recorded window. Quiet stretches and flashbacks mean
  * that neither elapsed turns nor elapsed story time can be inferred from the rank of an event.
  * @param {Array<{summary:string, position:number|null, metadata:object}>} events - newest first
  * @param {boolean} [fullDetail=false]
  * @param {number} [maxChars=0]
+ * @param {number} [maxBytes=0] - A cap in UTF-8 bytes on the same rows, 0 for none
  * @returns {{text: string, count: number}}
  */
-function _format(events, fullDetail = false, maxChars = 0) {
+function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
     // Build per-event blocks newest-first so the character budget keeps the MOST
     // recent events and drops the oldest overflow. The latest event is always
     // included (even if it alone exceeds the cap) so the block is never empty.
     const blocksNewestFirst = [];
     let used = 0;
+    let usedBytes = 0;
     for (const evt of events) { // newest-first
         const label = evt.position === null ? 'message unknown' : `recorded at msg ${evt.position}`;
         const blockLines = [`(${label}) ${evt.summary}`];
@@ -600,9 +609,12 @@ function _format(events, fullDetail = false, maxChars = 0) {
             for (const d of _detailLines(evt.metadata || {})) blockLines.push(`  ${d}`);
         }
         const block = blockLines.join('\n');
-        if (maxChars > 0 && blocksNewestFirst.length > 0 && used + 1 + block.length > maxChars) break;
+        const bytes = _encoder.encode(block).length;
+        if (blocksNewestFirst.length > 0 && ((maxChars > 0 && used + 1 + block.length > maxChars)
+            || (maxBytes > 0 && usedBytes + 1 + bytes > maxBytes))) break;
         blocksNewestFirst.push(block);
         used += block.length + 1;
+        usedBytes += bytes + 1;
     }
 
     const body = blocksNewestFirst.slice().reverse().join('\n'); // render oldest→newest

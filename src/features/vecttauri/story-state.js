@@ -100,15 +100,16 @@ export function resolveStoryStateConfig(settings) {
  * Returns '' when not even the first line fits.
  * @param {string} text
  * @param {number} maxChars
+ * @param {(text: string) => number} [measure] - A text's size, its length in characters by default
  * @returns {string}
  */
-export function truncateAtLine(text, maxChars) {
+export function truncateAtLine(text, maxChars, measure = part => part.length) {
     const s = String(text ?? '').trim();
-    if (s.length <= maxChars) return s;
+    if (measure(s) <= maxChars) return s;
     const kept = [];
     let used = 0;
     for (const line of s.split('\n')) {
-        const cost = line.length + (kept.length ? 1 : 0);
+        const cost = measure(line) + (kept.length ? 1 : 0);
         if (used + cost > maxChars) break;
         kept.push(line);
         used += cost;
@@ -914,6 +915,9 @@ export async function onFullIngestionRun({ uuid, messages, settings, onProgress,
 // Injection
 // ---------------------------------------------------------------------------
 
+const _encoder = new TextEncoder();
+const utf8Bytes = text => _encoder.encode(text).length;
+
 /**
  * Inject (or clear) the story-state block. Synchronous and self-clearing: empty
  * note, feature off, master switch off or no chat all leave the slot empty.
@@ -926,7 +930,11 @@ export function runStoryStateInjection(settings) {
     try {
         const cfg = resolveStoryStateConfig(settings);
         const uuid = (cfg.enabled && isVectFoxEnabled(settings)) ? getChatUUID() : null;
-        const block = uuid ? buildStoryStateBlock(truncateAtLine(getStoryStateText(uuid), cfg.maxChars)) : '';
+        let note = uuid ? truncateAtLine(getStoryStateText(uuid), cfg.maxChars) : '';
+        // A split scene budget cuts it further to its share, in UTF-8 bytes, with no floor.
+        const share = settings._sceneBudget?.caps?.state;
+        if (note && Number.isSafeInteger(share)) note = truncateAtLine(note, share, utf8Bytes);
+        const block = note ? buildStoryStateBlock(note) : '';
         setExtensionPrompt(STORY_STATE_PROMPT_TAG, block, settings.position, settings.depth, false);
         if (block) log.domain('injection', 'trace', `[StoryState] Injected ${block.length} chars under ${STORY_STATE_PROMPT_TAG}`);
         return { injected: !!block, chars: block.length };

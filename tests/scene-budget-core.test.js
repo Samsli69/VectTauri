@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { baseBudgetTokens, fixedTokens, sceneProfile, planCaps, retrievalLimits } from '../src/shared/scene-budget-core.js';
+import { baseBudgetTokens, capLoreTokens, fixedTokens, sceneProfile, planCaps, retrievalLimits } from '../src/shared/scene-budget-core.js';
 
 describe('scene budget core', () => {
     it('keeps 15% of a 64k window when the fixed part leaves room', () => {
@@ -47,5 +47,11 @@ describe('scene budget core', () => {
     it('leaves the remainder to finalize when blocks are allocated', () => {
         const budget = { allocate: true, contextSize: 65536, fixed: null, baseTokens: 9830, factor: 1, totalBytes: 29490 };
         expect(retrievalLimits(budget, 0.1)).toEqual({ sharedBytes: 29490, localBytes: null });
+    });
+    it('caps the lore budget by its share, never above the setting', () => {
+        expect(capLoreTokens(6000, { caps: { lore: 1200 } })).toBe(400);
+        expect(capLoreTokens(300, { caps: { lore: 1200 } })).toBe(300);
+        expect(capLoreTokens(6000, null)).toBe(6000);
+        expect(capLoreTokens(6000, { caps: null })).toBe(6000);
     });
 });

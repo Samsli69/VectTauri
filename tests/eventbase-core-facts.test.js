@@ -283,6 +283,16 @@ describe('Core facts injection block', () => {
         expect(text).not.toMatch(/earlier|time_ago|same day/);
     });
 
+    it('drops pins from the end of the list until the block fits its share, whole pins only', () => {
+        const pins = ['a', 'b', 'c', 'd', 'e'].map(id => ev(id));
+        const three = formatCoreFactsBlock(pins.slice(0, 3), settings);
+        const fits = new TextEncoder().encode(three.text).length;
+        expect(formatCoreFactsBlock(pins, settings, fits)).toEqual(three);
+        expect(formatCoreFactsBlock(pins, settings, fits).includedCount).toBe(3);
+        expect(formatCoreFactsBlock(pins, settings, 10)).toEqual({ text: '', includedCount: 0 });
+        expect(formatCoreFactsBlock(pins, settings)).toEqual(formatCoreFactsBlock(pins, settings, Infinity));
+    });
+
     it('follows the jsonarray format setting', () => {
         const { text } = formatCoreFactsBlock([ev('a')], { eventbase_injection_format: 'jsonarray' });
         expect(text).toContain('"summary": "summary_a"');

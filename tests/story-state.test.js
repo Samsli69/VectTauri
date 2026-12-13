@@ -513,6 +513,18 @@ describe('runStoryStateInjection', () => {
         expect(lastCall()[1]).toContain('Current story state — treat as true');
     });
 
+    it('cuts the note at a line end within its share of a split scene budget, in UTF-8 bytes', () => {
+        const note = Array.from({ length: 50 }, (_, i) => `Line ${String(i).padStart(2, '0')}: Ana keeps the key.`).join('\n');
+        setStoryStateText('uuid-1', note, 8000);
+        runStoryStateInjection(BASE_SETTINGS({ story_state_max_chars: 2000, _sceneBudget: { caps: { state: 120 } } }));
+        const value = lastCall()[1];
+        const kept = truncateAtLine(note, 120);
+        expect(value).toBe(buildStoryStateBlock(kept));
+        expect(kept.endsWith('Ana keeps the key.')).toBe(true);
+        expect(new TextEncoder().encode(kept).length).toBeLessThanOrEqual(120);
+        expect(truncateAtLine('é'.repeat(30) + '\nb', 40, line => new TextEncoder().encode(line).length)).toBe('');
+    });
+
     it('clears the slot for an empty note', () => {
         expect(runStoryStateInjection(BASE_SETTINGS()).injected).toBe(false);
         expect(lastCall()[1]).toBe('');

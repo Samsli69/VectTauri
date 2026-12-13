@@ -1749,7 +1749,7 @@ function bindSettingsEvents(settings, callbacks) {
     // Opt-in switches on the ChatHistory page.
     for (const key of [
         'story_state_enabled', 'story_state_locked',
-        'eventbase_shared_budget', 'eventbase_adaptive_budget', 'eventbase_scene_budget', 'eventbase_thread_recall', 'eventbase_date_recall', 'eventbase_state_hints',
+        'eventbase_shared_budget', 'eventbase_adaptive_budget', 'eventbase_scene_budget', 'eventbase_block_allocation', 'eventbase_thread_recall', 'eventbase_date_recall', 'eventbase_state_hints',
     ]) {
         $(`#VectFox_${key}`)
             .prop('checked', settings[key] === true)
@@ -1759,6 +1759,10 @@ function bindSettingsEvents(settings, callbacks) {
                 saveSettingsDebounced();
             });
     }
+    // The block split shares the scene budget, so it waits for that switch.
+    const followSceneBudget = () => $('#VectFox_eventbase_block_allocation').prop('disabled', settings.eventbase_scene_budget !== true);
+    followSceneBudget();
+    $('#VectFox_eventbase_scene_budget').on('change', followSceneBudget);
     bindNumberSetting(settings, { id: 'VectFox_story_state_update_every', key: 'story_state_update_every', initial: settings.story_state_update_every ?? 3, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_story_state_max_chars', key: 'story_state_max_chars', initial: settings.story_state_max_chars ?? 2000, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_story_state_max_tokens', key: 'story_state_max_tokens', initial: settings.story_state_max_tokens ?? 1000, isInteger: true });

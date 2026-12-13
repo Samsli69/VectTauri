@@ -474,10 +474,19 @@ const CORE_FACTS_HEADER =
  *
  * @param {object[]} events   - pinned EventRecord objects
  * @param {object}   settings - VectTauri settings (eventbase_injection_format)
+ * @param {number}   [maxBytes] - The block's share of a split scene budget in UTF-8 bytes: pins leave from the end of
+ *   `events` until the block fits, and none that fits gives an empty block
  * @returns {{ text: string, includedCount: number }}
  */
-export function formatCoreFactsBlock(events, settings) {
+export function formatCoreFactsBlock(events, settings, maxBytes = Infinity) {
     if (!events?.length) return { text: '', includedCount: 0 };
+    if (maxBytes !== Infinity) {
+        for (let count = events.length; count > 0; count--) {
+            const block = formatCoreFactsBlock(events.slice(0, count), settings);
+            if (new TextEncoder().encode(block.text).length <= maxBytes) return block;
+        }
+        return { text: '', includedCount: 0 };
+    }
 
     const ordered = _orderEventsForPresentation(events);
     const format = String(settings?.eventbase_injection_format || 'densetext').toLowerCase();

@@ -132,6 +132,13 @@ describe('scene budget plan', () => {
         expect(withSceneBudget(settings, null)).toBe(settings);
     });
 
+    it('lends finalize the shared budget once blocks are allocated', () => {
+        const budget = planSceneBudget({ ...on, eventbase_block_allocation: true }, 65536);
+        const copy = withSceneBudget({ ...on, eventbase_block_allocation: true }, budget);
+        expect(copy.eventbase_shared_budget).toBe(true);
+        expect(copy.eventbase_adaptive_budget).toBeUndefined();
+    });
+
     it('trims retrieved events by the scene even with both budgets off', () => {
         const budget = planSceneBudget(on, 65536);
         expect(withSceneBudget({ ...on }, budget).eventbase_adaptive_budget).toBe(true);

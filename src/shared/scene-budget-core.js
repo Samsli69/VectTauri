@@ -101,3 +101,14 @@ export function retrievalLimits(budget, topScore) {
     const localBytes = bonus ? Math.floor(localTokens * (budget.factor + SIGNAL_STEP) / budget.factor) : localTokens;
     return { sharedBytes, localBytes };
 }
+
+/**
+ * The lore budget for this reply: the saved one, or the lore's share of a split scene budget when that is less. No
+ * floor: a scene that leaves the lore little room sends at least the first pick, as the pick always does.
+ * @param {number} tokens - loreBudgetOf(the saved budget)
+ * @param {SceneBudget|null|undefined} budget
+ * @returns {number} tokens
+ */
+export function capLoreTokens(tokens, budget) {
+    return budget?.caps ? Math.min(tokens, Math.floor(budget.caps.lore / BYTES_PER_TOKEN)) : tokens;
+}

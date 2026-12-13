@@ -636,6 +636,16 @@ describe("the calls on LoreBase's connection", () => {
         expect(log.verbose).toHaveBeenCalledWith(expect.stringMatching(/^LoreBase: sends 1 pick whole, about [0-9]+ tokens; the lore budget leaves out 1 more$/u));
     });
 
+    it('keeps the lore within its share of a split scene budget, below the saved budget', async () => {
+        const words = count => Array.from({ length: count }, (_, index) => `word${index}`).join(' ');
+        host.books['Harbor Atlas'] = { entries: { 0: { ...LIGHTHOUSE, content: words(600) }, 1: { ...TIDEWARDENS, content: words(500) } } };
+        postChatCompletion.mockResolvedValue(pickOf(1, 2));
+        const shared = await prepareLoreForReply('normal', { ...settings, _sceneBudget: { caps: { lore: 3000 } } });
+        expect(shared.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+        const roomy = await prepareLoreForReply('normal', { ...settings, _sceneBudget: { caps: null } });
+        expect(roomy.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell', 'Tidewardens']);
+    });
+
     it("asks the pick for at most the saved Pick limit, the trials' 6 while none is saved, and keeps no more", async () => {
         postChatCompletion.mockResolvedValueOnce(pickOf()).mockResolvedValueOnce(pickOf(2, 1));
         await prepareLoreForReply('normal', settings);

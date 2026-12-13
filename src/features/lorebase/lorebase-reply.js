@@ -51,6 +51,7 @@ import { followVectorSizeMismatches } from './lorebase-vector-size.js';
 import { settleVectorStorageConflict } from './lorebase-vector-storage.js';
 import { booksWithUnreadVectors, followEditedBooks, readBookVectors, searchReplyPool } from './lorebase-vectors.js';
 import { isEntryReady } from './lorebase-readiness.js';
+import { capLoreTokens } from '../../shared/scene-budget-core.js';
 
 const LOREBASE = 'LoreBase';
 // A try's report type: the pick for the next reply, with no reply sent.
@@ -271,7 +272,7 @@ async function askForReplyLore(settings, { books, scene, messages }, run) {
         notifySetupIncomplete(LOREBASE, model.problem);
         return null;
     }
-    const loreBudget = loreBudgetOf(settings.lorebase_lore_budget_tokens);
+    const loreBudget = capLoreTokens(loreBudgetOf(settings.lorebase_lore_budget_tokens), settings._sceneBudget);
     if (model.isJev) {
         const { connection } = model.jev;
         const jevCall = { label: "Jev's rating", detail: llmConnectionLabel({ ...connection, model: model.jev.fields.model }), advice: JEV_CALL_ADVICE };

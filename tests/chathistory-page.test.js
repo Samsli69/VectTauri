@@ -41,10 +41,15 @@ describe('ChatHistory page markup', () => {
             'VectFox_eventbase_min_importance_store', 'VectFox_eventbase_max_events_per_window', 'VectFox_eventbase_temperature',
             'VectFox_eventbase_max_tokens', 'VectFox_eventbase_timeout_ms', 'VectFox_eventbase_retrieval_top_k',
             'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold', 'VectFox_eventbase_shared_budget', 'VectFox_eventbase_adaptive_budget',
-            'VectFox_eventbase_scene_budget', 'VectFox_eventbase_thread_recall', 'VectFox_eventbase_date_recall', 'VectFox_eventbase_state_hints',
+            'VectFox_eventbase_scene_budget', 'VectFox_eventbase_block_allocation', 'VectFox_eventbase_thread_recall', 'VectFox_eventbase_date_recall', 'VectFox_eventbase_state_hints',
             'VectFox_eventbase_version_labels', 'VectFox_eventbase_presence_hints',
             'EventBase re-rank weights',
         ]);
+    });
+
+    it('starts the block split switch greyed out, for the wiring to free it once the scene budget is on', () => {
+        expect(document.getElementById('VectFox_eventbase_block_allocation').disabled).toBe(true);
+        expect(document.getElementById('VectFox_eventbase_scene_budget').disabled).toBe(false);
     });
 
     it('starts the cosine warning hidden, for the wiring to show on Standard without the plugin', () => {

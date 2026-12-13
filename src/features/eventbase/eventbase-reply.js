@@ -136,15 +136,17 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
         fallback: null,
     }, signal => vecttauri.fetchCoreFacts(inUse.collections, settings, { signal }));
     if (!core || !run.isCurrent()) return;
-    const block = formatCoreFactsBlock(core.events, settings);
+    const block = formatCoreFactsBlock(core.events, settings, settings._sceneBudget?.caps?.pins ?? Infinity);
     setExtensionPrompt(CORE_FACTS_PROMPT_TAG, block.text, settings.position, settings.depth, false);
-    if (settings.eventbase_shared_budget !== true || !block.text || block.includedCount !== core.events.length) return;
+    if (settings.eventbase_shared_budget !== true || !block.text) return;
+    // A split scene budget can leave pins out from the end; only those sent count as delivered.
+    const sent = core.events.slice(0, block.includedCount);
     const active = inUse.collection;
     if (!active?.collectionId) return;
     // Pins use the bare ID as their frame. Two backends can have a collection
     // of the same name, in which case only an explicit registry key is safe.
     const ambiguous = inUse.collections.some(col => col.collectionId === active.collectionId && col.registryKey !== active.registryKey);
-    return [...new Set(core.events.filter(event => event._sortFrame && (
+    return [...new Set(sent.filter(event => event._sortFrame && (
         event._sortFrame === active.registryKey || (!ambiguous && event._sortFrame === active.collectionId)
     )).map(event => event.event_id).filter(id => typeof id === 'string' && id.trim()))];
 }
