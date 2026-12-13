@@ -57,7 +57,7 @@ import {
 } from '../src/features/eventbase/eventbase-store.js';
 import { announceEventsRemoved } from '../src/features/eventbase/eventbase-announcements.js';
 import {
-    addIndexedEvents, forgetIndexedEvents, knownCharacterNames, newestPositionOf,
+    addIndexedEvents, forgetIndexedEvents, knownCharacterNames, newestPositionOf, threadDisclosures,
 } from '../src/features/eventbase/eventbase-subject-index.js';
 
 const CHAT_UUID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -316,8 +316,18 @@ describe('removed events', () => {
 
 describe("the subject index a listing fills", () => {
     const KEY = 'link:elena|marc';
-    /** A stored oath between Elena and Marc, or between the cast given, ending at this message. */
-    const oath = (eventId, end, characters = ['Elena', 'Marc']) => ({ eventbase: true, event_id: eventId, event_type: 'promise_or_oath', characters, source_window_end: end, source_message_hashes: [end] });
+    /** A stored relationship change between Elena and Marc, or between the cast given, ending at this message. */
+    const bond = (eventId, end, characters = ['Elena', 'Marc']) => ({ eventbase: true, event_id: eventId, event_type: 'relationship_change', characters, source_window_end: end, source_message_hashes: [end] });
+
+    it('recovers the explicit audience from stored metadata and forgets a reverted disclosure', async () => {
+        const { collectionId, registryKey } = freshCollection();
+        const metadata = { ...bond('disclosure', 22), open_threads: ['Crown'], informed_characters: ['Elena'] };
+        listingHolds([{ hash: 1, text: 'a confidence', metadata }]);
+        await loadEventWindows(registryKey, SETTINGS);
+        expect(threadDisclosures(collectionId, 'Crown', 10)).toEqual(['Elena']);
+        announceEventsRemoved(collectionId, ['disclosure']);
+        expect(threadDisclosures(collectionId, 'Crown', 10)).toEqual([]);
+    });
 
     it('keeps an insert, a removal and an edit made while the listing ran', async () => {
         const { collectionId, registryKey } = freshCollection();
@@ -326,12 +336,12 @@ describe("the subject index a listing fills", () => {
         const load = loadEventWindows(registryKey, SETTINGS);
         await vi.waitFor(() => expect(landListing).toBeTypeOf('function'));
 
-        addIndexedEvents(collectionId, [oath('inserted', 90)]);
+        addIndexedEvents(collectionId, [bond('inserted', 90)]);
         announceEventsRemoved(collectionId, ['removed']);
         forgetIndexedEvents(collectionId, ['edited']);
-        addIndexedEvents(collectionId, [oath('edited', 30, ['Elena', 'Bram'])]);
+        addIndexedEvents(collectionId, [bond('edited', 30, ['Elena', 'Bram'])]);
         // The listing read the collection before those writes: the removed event and the edit's old cast are in it.
-        const points = [oath('kept', 10), oath('removed', 95), oath('edited', 30)].map((metadata, hash) => ({ hash, text: 'an event', metadata }));
+        const points = [bond('kept', 10), bond('removed', 95), bond('edited', 30)].map((metadata, hash) => ({ hash, text: 'an event', metadata }));
         landListing({ items: points, total: points.length, hasMore: false });
         expect(await load).toEqual({ isRead: true });
 
@@ -350,7 +360,7 @@ describe("the subject index a listing fills", () => {
         await vi.waitFor(() => expect(landListing).toBeTypeOf('function'));
 
         announceEventsRemoved(collectionId, null);
-        landListing({ items: [{ hash: 1, text: 'an event', metadata: oath('gone', 50) }], total: 1, hasMore: false });
+        landListing({ items: [{ hash: 1, text: 'an event', metadata: bond('gone', 50) }], total: 1, hasMore: false });
         await load;
 
         expect(newestPositionOf(collectionId, KEY)).toBeNull();

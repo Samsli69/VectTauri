@@ -12,6 +12,7 @@
  * {{storyLanguageNotice}}.
  * ============================================================================
  */
+import { threadKey } from './eventbase-threads-core.js';
 import { getEventBaseExtractionPrompt } from './prompts-i18n.js';
 import { normalizeStringList } from '../../shared/string-list.js';
 
@@ -50,7 +51,8 @@ export const EVENT_TYPES = Object.freeze([
 // nothing reads. The value is only stamped onto events and stored, never
 // compared or ordered, so a float is safe, and no stored event is re-extracted
 // for a newer version.
-export const EVENTBASE_SCHEMA_VERSION = 1.4;
+// 1.5 adds optional informed_characters and resolved_threads.
+export const EVENTBASE_SCHEMA_VERSION = 1.5;
 
 /**
  * The marks an event's `sub_tags` can put on a name, each with the tag that holds the names it marks. The extraction
@@ -299,6 +301,11 @@ export function validateEvent(raw) {
     const locations = normalizeStringList((/** @type {any} */ (raw)).locations);
     const items = normalizeStringList((/** @type {any} */ (raw)).items);
     const concepts = normalizeStringList((/** @type {any} */ (raw)).concepts);
+    // A private exchange can mention a person who never heard it. Only accept named
+    // participants as evidence of knowledge. Old events and ordinary scenes omit this.
+    const witnesses = Array.isArray(raw.informed_characters) ? raw.informed_characters.filter(name => typeof name === 'string') : [];
+    const audience = new Set(witnesses.map(name => name.trim().toLowerCase()));
+    const informed = characters.filter(name => audience.has(name.toLowerCase()));
     const rawKeywords = normalizeStringList((/** @type {any} */ (raw)).keywords);
 
     // Concepts join the keywords (case-insensitive dedup): no other line of the embed
@@ -315,6 +322,12 @@ export function validateEvent(raw) {
         }
     }
 
+    const opened = normalizeStringList(raw.open_threads);
+    const openKeys = new Set(opened.map(threadKey));
+    // Keep an ambiguous statement open. Do not turn malformed model output into a closing label.
+    const resolved = normalizeStringList(Array.isArray(raw.resolved_threads)
+        ? raw.resolved_threads.filter(value => typeof value === 'string' && !openKeys.has(threadKey(value))) : []);
+
     const event = {
         event_type,
         importance,
@@ -329,12 +342,14 @@ export function validateEvent(raw) {
         cause: typeof (/** @type {any} */ (raw)).cause === 'string' ? (/** @type {any} */ (raw)).cause.trim() : '',
         result: typeof (/** @type {any} */ (raw)).result === 'string' ? (/** @type {any} */ (raw)).result.trim() : '',
         characters,
+        ...(informed.length ? { informed_characters: informed } : {}),
         locations,
         items,
         concepts,
         sub_tags: normalizeSubTags((/** @type {any} */ (raw)).sub_tags, { characters, locations, items, concepts }, errors),
         keywords: mergedKeywords,
-        open_threads: normalizeStringList((/** @type {any} */ (raw)).open_threads),
+        open_threads: opened,
+        ...(resolved.length ? { resolved_threads: resolved } : {}),
         should_persist: (/** @type {any} */ (raw)).should_persist === true,
     };
 
@@ -358,15 +373,17 @@ export function buildEmbedText(event) {
     if (event.cause) parts.push(`CAUSE: ${event.cause}`);
     if (event.result) parts.push(`RESULT: ${event.result}`);
     if (event.characters?.length) parts.push(`CHARS: ${event.characters.join(', ')}`);
+    if (event.informed_characters?.length) parts.push(`INFORMED: ${event.informed_characters.join(', ')}`);
     if (event.locations?.length) parts.push(`LOCS: ${event.locations.join(', ')}`);
     if (event.items?.length) parts.push(`ITEMS: ${event.items.join(', ')}`);
     if (event.keywords?.length) parts.push(`KEYS: ${event.keywords.join(', ')}`);
     if (event.open_threads?.length) parts.push(`THREADS: ${event.open_threads.join(', ')}`);
+    if (event.resolved_threads?.length) parts.push(`RESOLVED: ${event.resolved_threads.join(', ')}`);
     return parts.join('\n');
 }
 
-const _ARRAY_KEYS = new Set(['CHARS', 'LOCS', 'ITEMS', 'KEYS', 'THREADS']);
-const _KEY_MAP = { TIME: 'DateTime', SCENE_TIME: 'scene_time', CAUSE: 'cause', RESULT: 'result', CHARS: 'characters', LOCS: 'locations', ITEMS: 'items', KEYS: 'keywords', THREADS: 'open_threads' };
+const _ARRAY_KEYS = new Set(['CHARS', 'INFORMED', 'LOCS', 'ITEMS', 'KEYS', 'THREADS', 'RESOLVED']);
+const _KEY_MAP = { TIME: 'DateTime', SCENE_TIME: 'scene_time', CAUSE: 'cause', RESULT: 'result', CHARS: 'characters', INFORMED: 'informed_characters', LOCS: 'locations', ITEMS: 'items', KEYS: 'keywords', THREADS: 'open_threads', RESOLVED: 'resolved_threads' };
 
 /**
  * Reverses buildEmbedText — parses a stored embed text string back into
@@ -374,7 +391,7 @@ const _KEY_MAP = { TIME: 'DateTime', SCENE_TIME: 'scene_time', CAUSE: 'cause', R
  * only stores {hash, text, index} and structured metadata is unavailable.
  *
  * Recovers: event_type, summary, DateTime, scene_time, cause, result,
- *           characters, locations, items, keywords, open_threads.
+ *           characters, informed_characters, locations, items, keywords, open_threads, resolved_threads.
  * Does NOT recover: importance, message_order, event_id, should_persist
  *                   (those were never written into the embed text).
  * @param {string} text

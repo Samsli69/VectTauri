@@ -205,7 +205,7 @@ const METADATA_WHOLE_NUMBER_FIELDS = [
     'source_window_start', 'source_window_end', 'window_event_order', 'timeline_sort_key', 'change_number',
 ];
 const METADATA_BOOLEAN_FIELDS = ['should_persist', 'isSummaryChunk'];
-const METADATA_STRING_LIST_FIELDS = ['characters', 'locations', 'items', 'concepts', 'open_threads', 'factions'];
+const METADATA_STRING_LIST_FIELDS = ['characters', 'informed_characters', 'locations', 'items', 'concepts', 'open_threads', 'resolved_threads', 'factions'];
 
 /**
  * A chunk's metadata as a file carries it, read once: the metadata to store — only the fields above, each of the

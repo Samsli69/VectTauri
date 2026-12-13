@@ -183,7 +183,7 @@ function _detectScript(text) {
  * named things (characters, locations, items, concepts, and the names sub_tags marks) are left out: they hold names,
  * which keep the script the chat writes them in.
  */
-const STORY_LANGUAGE_FIELDS = ['summary', 'cause', 'result', 'open_threads'];
+const STORY_LANGUAGE_FIELDS = ['summary', 'cause', 'result', 'open_threads', 'resolved_threads'];
 
 /**
  * The CJK language an excerpt is written in, for the LLM hint, even for a mixed-script excerpt; null when it is not

@@ -128,10 +128,33 @@ export async function writeEditedFields(collectionId, hash, fields, settings) {
  * @throws {Error} When it cannot be read as stored now, and then nothing is written; or as writeStoredText throws
  */
 export async function writeEventText(collectionId, event, { text, payload }, settings) {
-    const saved = await writeStoredText(collectionId, event, () => ({ text, payload }), settings);
+    const saved = await writeStoredText(collectionId, event, stored => {
+        if (!stored.metadata?.event_id) return { text, payload };
+        const before = parseEmbedText(textWithoutKeywordSuffix(stored.text ?? stored.metadata.text));
+        const after = parseEmbedText(textWithoutKeywordSuffix(text));
+        // Change only lines that were actually edited. The metadata may contain
+        // richer labels than older comma-separated text can reconstruct.
+        const changes = { ...payload };
+        for (const field of ['open_threads', 'resolved_threads', 'characters', 'informed_characters']) {
+            if (JSON.stringify(before[field]) !== JSON.stringify(after[field])) changes[field] = after[field] ?? [];
+        }
+        if (changes.characters || changes.informed_characters) {
+            const cast = changes.characters ?? stored.metadata.characters ?? before.characters ?? [];
+            const audience = changes.informed_characters ?? stored.metadata.informed_characters ?? before.informed_characters ?? [];
+            const names = new Set(cast.map(name => String(name).trim().toLowerCase()));
+            if (audience.some(name => !names.has(String(name).trim().toLowerCase()))) {
+                throw new Error('Each name on the INFORMED line must also be on the CHARS line.');
+            }
+        }
+        return { text, payload: changes };
+    }, settings);
     if (!saved) throw new Error('it could not be read from the collection as stored now (another edit or a delete may have replaced it), so nothing was written');
     invalidateCoreFactsCache(collectionId);
     invalidateStoryEventsCache(collectionId);
+    if (saved.metadata.event_id) {
+        forgetIndexedEvents(collectionId, [saved.metadata.event_id]);
+        addIndexedEvents(collectionId, [saved.metadata]);
+    }
     return saved;
 }
 
@@ -186,7 +209,7 @@ export function readEventsById(collectionId, eventIds, settings) {
  * @param {string} collectionId
  * @param {string} eventId
  * @param {object} fields - The changed fields by their stored names: any of summary, cause, result, characters,
- *   locations, importance, DateTime and scene_time
+ *   locations, importance, DateTime, scene_time, open_threads, resolved_threads and informed_characters
  * @param {object} settings - VectFox settings
  * @returns {Promise<boolean>} false when the collection holds no event of this ID, and then nothing is written
  * @throws {Error} When the write does not get through, as writeStoredText and writeStoredFields throw
@@ -204,8 +227,14 @@ export async function writeEventFields(collectionId, eventId, fields, settings) 
     let editedEvent = null;
     const saved = await writeStoredText(collectionId, { hash: eventPointHash(eventId) }, (stored) => {
         if (stored.metadata?.event_id !== eventId) return null;
+        const current = storedEventOf(stored);
+        const audience = fields.informed_characters ?? current.informed_characters;
+        if (Array.isArray(audience) && (fields.characters || fields.informed_characters)) {
+            const names = new Set(audience.map(name => name.toLowerCase()));
+            payload.informed_characters = (fields.characters ?? current.characters ?? []).filter(name => names.has(name.toLowerCase()));
+        }
         editedEvent = { ...stored.metadata, ...payload };
-        return { text: buildEmbedText({ ...storedEventOf(stored), ...fields }), payload };
+        return { text: buildEmbedText({ ...current, ...fields, ...payload }), payload };
     }, settings);
     if (saved !== null) {
         invalidateCoreFactsCache(collectionId);

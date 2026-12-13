@@ -360,9 +360,17 @@ Découpage des mots pour BM25 : défaut (Intl.Segmenter, adapté au chinois, au 
 | **Events per reply** | 10 | Événements injectés par réponse, après re-rank. |
 | **Min importance to retrieve** | 1 | Les événements notés en dessous ne reviennent jamais. |
 | **Similarity threshold** | 0 | Écarte les événements trop peu similaires. S’applique à toutes les recherches (Agent Mode et StoryArc compris). |
-| **Injection format** | DenseText | **DenseText** (lignes compactes), **JSONArray** (tous les champs) ou **Summary only** (le minimum). |
+| **Injection format** | DenseText | **DenseText** (lignes compactes), **Compact JSON** (sans les champs vides ni l’indentation), **JSONArray** (tous les champs) ou **Summary only** (le minimum). |
 | **Core facts to inject** *(VectTauri)* | 0 | Nombre d’événements épinglés injectés (0 à 30). `0` désactive Core Facts. |
 | **Last retrieval** *(VectTauri)* | — | Bouton qui ouvre l’inspecteur de la dernière récupération. |
+
+### Continuité du jeu de rôle
+
+**Presence hints** indique quels personnages de la scène pourraient ignorer un fait privé. Le narrateur reçoit toujours ce souvenir. Le modèle peut donc encore révéler un secret. **Mark outdated events** signale les faits qui ont pu changer, par exemple le propriétaire d’un objet.
+
+Les fils narratifs sont suivis dans les événements de la conversation. Dans le navigateur de base de données, écris `THREADS: Bo rembourse Ana` sur la promesse, puis `RESOLVED: Bo rembourse Ana` sur le remboursement. Quand le souvenir revient, il indique la résolution enregistrée. Un intitulé reformulé ne sera pas associé automatiquement. Pour une confidence, `INFORMED: Ana, Bo` précise qui a appris le fait parmi les noms de `CHARS`.
+
+Le prompt intégré demande ces informations pendant l’extraction habituelle. Les anciens événements restent lisibles. Un prompt personnalisé doit demander les champs facultatifs `informed_characters` et `resolved_threads` pour profiter de ces précisions. [Détails sur EventBase](Doc/features/eventbase.md) · [Audit et résultats des tests RP](docs/audit-rp-2026-12-13.md)
 
 ### EventBase re-rank weights
 
@@ -398,7 +406,7 @@ La ligne d’état indique : pas de chat ouvert, pas encore vectorisé, en pause
 
 ### Summarizer Injection
 
-**But :** garantir que l’IA sait toujours ce qui vient de se passer, indépendamment de la pertinence. Les N derniers événements sont injectés à chaque prompt, dans l’ordre du récit, chacun marqué de son ancienneté (« latest turn », « 3 turns ago »).
+Chaque prompt reçoit les N derniers événements exploitables, indépendamment de leur score de recherche. Ils suivent l’ordre du chat. L’étiquette « recorded at msg 42 » indique le dernier message de la fenêtre enregistrée, en comptant à partir de zéro. Plusieurs événements peuvent partager cette position, y compris lors d’un retour en arrière dans le récit.
 
 | Réglage | Défaut | Usage |
 |---|---|---|

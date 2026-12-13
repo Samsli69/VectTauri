@@ -7,7 +7,7 @@ const noIndex = () => null;
 describe('subjectKeysOf', () => {
     it('gives one key per family and the sorted, normalised cast', () => {
         expect(subjectKeysOf(ev('relationship_change', 1, { characters: [' Elena', 'marc', 'Elena'] }))).toEqual(['link:elena|marc']);
-        expect(subjectKeysOf(ev('promise_or_oath', 1, { characters: ['Marc', 'Elena'] }))).toEqual(['link:elena|marc']);
+        expect(subjectKeysOf(ev('promise_or_oath', 1, { characters: ['Marc', 'Elena'] }))).toEqual([]);
         expect(subjectKeysOf(ev('death', 1, { characters: ['Marc'] }))).toEqual(['state:marc']);
     });
 
@@ -24,6 +24,18 @@ describe('subjectKeysOf', () => {
 
 describe('changedSinceLabels', () => {
     const oath = ev('promise_or_oath', 10, { characters: ['Elena', 'Marc'] });
+
+    it('never treats a new commitment as an amendment to another one with the same cast', () => {
+        const loan = { ...oath, open_threads: ['Repay the loan'] };
+        const meeting = { ...oath, open_threads: ['Meet at dawn'], source_window_end: 15 };
+        const laterOath = { ...oath, source_window_end: 22 };
+        expect(changedSinceLabels([loan, meeting, oath, laterOath], noIndex)).toEqual([null, null, null, null]);
+        expect(changedSinceLabels([loan, meeting], () => 50)).toEqual([null, null]);
+    });
+
+    it('ignores malformed positions in the index or block', () => {
+        expect(changedSinceLabels([oath, { ...oath, source_window_end: -1 }], () => Infinity)).toEqual([null, null]);
+    });
 
     it('labels an event whose key has a newer position in the index', () => {
         expect(changedSinceLabels([oath], key => (key === 'link:elena|marc' ? 40 : null))).toEqual([40]);

@@ -12,13 +12,13 @@ That shouldn't have to win a search to get in. It should just always be there. S
 
 ## Summarizer Injection
 
-Every turn, Summarizer Injection takes the newest events from EventBase, 15 by default, and puts them into the prompt in story order. Each one says how far back it is:
+Every turn, Summarizer Injection selects the newest events with usable summaries from EventBase, 15 by default. It lists them in chat order. The number marks the final message in each recorded window, counting from zero. Several events can share a window. A flashback can appear late in the chat even if it takes place early in the story.
 
 ```
 <VectFoxSummarizer>
-(3 turns ago) Kai agreed to walk Yuki to the harbor before dawn.
-(2 turns ago) They were ambushed in the alley, and Yuki took a knife wound to the arm.
-(latest turn) Kai carried her into the apothecary and demanded a healer.
+(recorded at msg 12) Kai agreed to walk Yuki to the harbor before dawn.
+(recorded at msg 18) They were ambushed in the alley, and Yuki took a knife wound to the arm.
+(recorded at msg 18) Kai carried her into the apothecary and demanded a healer.
 </VectFoxSummarizer>
 ```
 
@@ -28,10 +28,14 @@ With **Full event detail** on, the default, each line also carries the event's f
 
 Basically, it's the 1 useful thing a rolling summary does, always reminding the AI what just happened, but built on events, so nothing gets squeezed away.
 
+Each label gives the last source message of the recorded window, counting from zero. A missing position reads “message unknown”. A window may cover a flashback. The number says nothing about elapsed story time.
+
+“Informed then” lists the recorded audience of a private exchange even with full detail off. With full detail on, “Open then” and “Resolved then” describe the state at that moment. A later event can change it.
+
 A few things to know:
 
 - **It turns auto-sync on, and holds its window at 1 turn.** "The newest events" only means something when the database is current. Auto-sync reads a turn once you've sent the message after it, so a swipe you throw away is never read. That read runs while the reply is written, and those messages are still in the prompt word for word, so nothing is missed. With Ghosting on, the reply waits for the read, as below.
-- **A size cap keeps it in check.** **Max size**, in the **Advanced** view, 10,000 characters by default, caps the block. When the events run over, the oldest are left out and the newest stay. 0 means no cap.
+- **A size cap keeps it in check.** **Max size**, in the **Advanced** view, 10,000 characters by default, caps the block. The oldest events are dropped first. The most recent summary stays even if it alone exceeds the limit. Set it to 0 to disable the cap.
 - **Nothing to install for it.** Summarizer Injection reads each event's details through the Similharity transport, which is built into VectTauri, on Standard and Qdrant alike.
 - **[Summarizer preview](action-page-tools.md#summarizer-preview)**, on the **Action** page, shows the exact block it would put in, without putting it in.
 

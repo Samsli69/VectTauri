@@ -51,7 +51,7 @@ describe('what a chunk holds', () => {
 
     it('shows an EventBase event\'s own fields', () => {
         expect(eventFields({ metadata: { event_type: 'decision', importance: 7, concepts: ['trust'], open_threads: ['the map'], real_world_date: '2026-11-05T09:30:12.345Z' } }))
-            .toEqual({ type: 'decision', importance: 7, concepts: ['trust'], items: [], openThreads: ['the map'], sentAt: '2026-11-05 09:30 UTC' });
+            .toEqual({ type: 'decision', importance: 7, concepts: ['trust'], items: [], openThreads: ['the map'], resolvedThreads: [], sentAt: '2026-11-05 09:30 UTC' });
         expect(eventFields({ metadata: {} }).importance).toBeNull();
     });
 

@@ -651,6 +651,9 @@ function publicEvent(event) {
         result: event.result,
         characters: event.characters,
         locations: event.locations,
+        openThreads: event.open_threads,
+        resolvedThreads: event.resolved_threads,
+        informedCharacters: event.informed_characters,
         importance: event.importance,
         storyTime: event.DateTime,
         sceneTime: event.scene_time,
@@ -991,7 +994,8 @@ describe('the eventBase group: an event\'s edit (§4.3 of the writes plan)', () 
         host.storedEvents = { 'eb-pier': storedEvent(1, 'Mara finds a brass key under the pier') };
 
         const first = await api.eventBase.updateEvent(pierEdit({
-            changes: { summary: ' Mara finds a silver key under the pier ', storyTime: '1802-04-12T06:00:00Z', characters: [' Mara ', 'Tobin', 'Mara', ''] },
+            changes: { summary: ' Mara finds a silver key under the pier ', storyTime: '1802-04-12T06:00:00Z', characters: [' Mara ', 'Tobin', 'Mara', ''],
+                openThreads: [' Map '], resolvedThreads: ['Key'], informedCharacters: ['Mara'] },
         }));
         const second = await api.eventBase.updateEvent(pierEdit({ changes: { importance: 8, sceneTime: 'dawn after the storm', cause: '', result: 'Tobin keeps the key', locations: ['Saltmarsh harbor'] } }));
 
@@ -1004,7 +1008,8 @@ describe('the eventBase group: an event\'s edit (§4.3 of the writes plan)', () 
         ]]);
         expect(host.questions[0].options).toEqual({ okButton: 'Allow', cancelButton: 'Deny', isDestructive: true });
         expect(host.fieldWrites).toEqual([
-            { collectionId: HARBOR_EVENTS, eventId: 'eb-pier', fields: { summary: 'Mara finds a silver key under the pier', DateTime: '1802-04-12T06:00:00.000Z', characters: ['Mara', 'Tobin'] } },
+            { collectionId: HARBOR_EVENTS, eventId: 'eb-pier', fields: { summary: 'Mara finds a silver key under the pier', DateTime: '1802-04-12T06:00:00.000Z', characters: ['Mara', 'Tobin'],
+                open_threads: ['Map'], resolved_threads: ['Key'], informed_characters: ['Mara'] } },
             { collectionId: HARBOR_EVENTS, eventId: 'eb-pier', fields: { importance: 8, scene_time: 'dawn after the storm', cause: '', result: 'Tobin keeps the key', locations: ['Saltmarsh harbor'] } },
         ]);
         expect(log.lifecycle).toHaveBeenCalledWith(`VectFox public API: Lore Organizer changed importance, sceneTime, cause, result, locations of event eb-pier in ${HARBOR_EVENTS}`);

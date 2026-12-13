@@ -24,12 +24,12 @@ describe('presence hints in the memory block', () => {
 
     it('adds the mention to summary-only and StoryArc lines, after an outdated mark', () => {
         const summary = formatEventsForInjectionDetailed(events(), { eventbase_injection_format: 'summaryonly' }, { notPresent: marks(), changedSince: [null, 40] }).text;
-        expect(summary).toContain('summary: Marc tells Elena the plan (changed since msg 40, may be outdated) (Aria, Bram not named in it, may not know)\n');
+        expect(summary).toContain('summary: Marc tells Elena the plan (changed since msg 40, may be outdated) (Aria, Bram may not know this)\n');
         expect(summary).toContain('summary: Wolves attack the camp\n');
 
         const arc = formatStoryArcForInjection(events(), 'chain', [], { notPresent: marks() }).text;
-        expect(arc.split('\n').find(line => line.includes('Marc tells')).endsWith(' (Aria, Bram not named in it, may not know)')).toBe(true);
-        expect(arc.split('\n').find(line => line.includes('Wolves'))).not.toContain('not named');
+        expect(arc.split('\n').find(line => line.includes('Marc tells')).endsWith(' (Aria, Bram may not know this)')).toBe(true);
+        expect(arc.split('\n').find(line => line.includes('Wolves'))).not.toContain('may not know');
         expect(arc.split('\n')[0]).toContain(NOTE);
     });
 

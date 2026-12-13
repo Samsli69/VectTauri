@@ -87,7 +87,7 @@ function minuteText(value) {
  * An EventBase event's own fields, which the form shows and never edits.
  *
  * @param {{metadata?: object}} chunk
- * @returns {{type: string, importance: number|null, concepts: string[], items: string[], openThreads: string[], sentAt: string}}
+ * @returns {{type: string, importance: number|null, concepts: string[], items: string[], openThreads: string[], resolvedThreads: string[], sentAt: string}}
  */
 export function eventFields(chunk) {
     const payload = chunk.metadata || {};
@@ -98,6 +98,7 @@ export function eventFields(chunk) {
         concepts: asList(payload.concepts),
         items: asList(payload.items),
         openThreads: asList(payload.open_threads),
+        resolvedThreads: asList(payload.resolved_threads),
         sentAt: payload.real_world_date ? minuteText(payload.real_world_date) : '',
     };
 }

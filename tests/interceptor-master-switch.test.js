@@ -329,7 +329,7 @@ describe('searchEventBaseAsReply', () => {
             injectionText: '<VectFoxMemory>\nMara finds a brass key\n</VectFoxMemory>',
             events: [{
                 event_id: 'eb-pier', summary: 'Mara finds a brass key under the pier', cause: 'A storm broke the pier lamps', result: '', characters: ['Mara'],
-                locations: [], importance: 6, DateTime: null, scene_time: '', source_window_start: 4, source_window_end: 5, change_number: 7,
+                locations: [], open_threads: [], resolved_threads: [], informed_characters: [], importance: 6, DateTime: null, scene_time: '', source_window_start: 4, source_window_end: 5, change_number: 7,
             }],
             searchedCollectionCount: 2,
             failureMessage: '',

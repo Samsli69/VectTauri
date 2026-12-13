@@ -15,7 +15,7 @@ import { normalizeStringList } from '../../shared/string-list.js';
  * The API's version, semver. A minor version only adds a method, event, field or reason; a removed, renamed or changed
  * name raises the major version at once, and no code keeps the old name working. A reader compares the major only.
  */
-export const PUBLIC_API_VERSION = '2.0.0';
+export const PUBLIC_API_VERSION = '2.1.0';
 
 /** The events VectFox emits on SillyTavern's eventSource, by name. */
 export const PUBLIC_EVENTS = Object.freeze({
@@ -79,7 +79,7 @@ export const MAX_MESSAGE_SOURCES = 32;
  * its windows and its cursor are VectFox's, and StoryArc's links are not among them.
  */
 export const PUBLIC_EDITABLE_EVENT_FIELDS = Object.freeze([
-    'summary', 'cause', 'result', 'characters', 'locations', 'importance', 'storyTime', 'sceneTime',
+    'summary', 'cause', 'result', 'characters', 'locations', 'openThreads', 'resolvedThreads', 'informedCharacters', 'importance', 'storyTime', 'sceneTime',
 ]);
 
 /**
@@ -600,7 +600,7 @@ function storedEventValueOf(name, value) {
         if (!Number.isInteger(value) || value < 1 || value > 10) throw new TypeError(`${call}: importance must be a whole number from 1 to 10`);
         return value;
     }
-    if (name === 'characters' || name === 'locations') {
+    if (['characters', 'locations', 'openThreads', 'resolvedThreads', 'informedCharacters'].includes(name)) {
         if (!Array.isArray(value) || value.some(member => typeof member !== 'string' || /[\r\n]/.test(member))) {
             throw new TypeError(`${call}: ${name} must be a list of names, each a string on one line`);
         }

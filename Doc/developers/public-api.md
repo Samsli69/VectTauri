@@ -70,7 +70,7 @@ Once you have the object, `await VectFox.whenReady()` does the same wait as a pr
 
 | Name | What it gives you |
 |---|---|
-| `apiVersion` | The API's version, like `'2.0.0'`. See Versions below |
+| `apiVersion` | The API's version, like `'2.1.0'`. See Versions below |
 | `extensionVersion` | VectTauri's own version from its manifest, like `'3.6.249'`, once VectTauri is ready. `null` before that, or when VectTauri could not read its manifest (the console says why) |
 | `isReady()` | `true` once VectTauri has finished starting up |
 | `whenReady()` | A promise that resolves when VectTauri has finished starting up. It's the same promise every time you ask |
@@ -339,6 +339,9 @@ One answer holds up to 100 changes, which is what `hasMore` is for. A full read,
 | `result` | What came out of it, `''` when none |
 | `characters` | Who was in it |
 | `locations` | Where it happened |
+| `openThreads` | Labels for promises, debts, secrets and questions still open at this event |
+| `resolvedThreads` | Labels explicitly settled at this event |
+| `informedCharacters` | Members of the cast explicitly shown to know private information. An empty list means no recorded audience. |
 | `importance` | How much it matters to the story, from 1 to 10 |
 | `storyTime` | When it happened in the story, as an ISO date and time, `null` when the story gave no date |
 | `sceneTime` | The same moment in the story's own words, like `'the third night of the harvest festival'`, `''` when none |
@@ -646,7 +649,7 @@ While it's on, every write goes through with no question. A Deny the user alread
 
 ### Editing an event
 
-`eventBase.updateEvent({ owner, collectionId, eventId, changes })` changes some of an event's fields. `changes` takes any of `summary`, `cause`, `result`, `characters`, `locations`, `importance`, `storyTime` and `sceneTime`, by the names `listEvents` gives them, and nothing else.
+`eventBase.updateEvent({ owner, collectionId, eventId, changes })` changes some of an event's fields. `changes` takes any of `summary`, `cause`, `result`, `characters`, `locations`, `openThreads`, `resolvedThreads`, `informedCharacters`, `importance`, `storyTime` and `sceneTime`, by the names `listEvents` gives them, and nothing else.
 
 ```js
 const answer = await VectFox.eventBase.updateEvent({
@@ -657,6 +660,8 @@ const answer = await VectFox.eventBase.updateEvent({
 });
 if (!answer.ok) console.log(`Not changed: ${answer.reason}`);
 ```
+
+API 2.1 adds three lists of single-line strings. Set `openThreads: ['Mira returns the brass compass to Oren']` on the promise. On a later event that explicitly settles it, set `resolvedThreads` to that same label. Keep the original event intact. Matching ignores case, repeated spaces and equivalent Unicode spellings. The index compares later windows of the same chat and updates when an event is removed. Paraphrases and same-window changes stay unlinked. Set `informedCharacters` to the names of people in `characters` who know a private fact. An empty array clears a field. These are stored observations, so the opening event still lists the promise after its resolution.
 
 It answers `{ ok: true }` once the change is stored. Every field but `importance` is part of the event's text, the text EventBase searches by. So a change to one of them builds that text again and embeds it, 1 call to the user's embedding model, and the event keeps its `eventId`. A change to `importance` alone is just stored, with no embedding call.
 

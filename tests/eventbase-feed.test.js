@@ -71,6 +71,9 @@ function feedFieldsOf(event, changeNumber) {
         result: event.result,
         characters: event.characters,
         locations: event.locations,
+        open_threads: event.open_threads ?? [],
+        resolved_threads: event.resolved_threads ?? [],
+        informed_characters: event.informed_characters ?? [],
         importance: event.importance,
         DateTime: event.DateTime,
         scene_time: event.scene_time,
@@ -133,6 +136,7 @@ describe('a full read', () => {
 
         expect(events[0]).toEqual({
             event_id: 'eb-one-line', summary: 'Tobin rows to the lighthouse', cause: '', result: '', characters: [], locations: [],
+            open_threads: [], resolved_threads: [], informed_characters: [],
             importance: 3, DateTime: null, scene_time: '', source_window_start: null, source_window_end: null, change_number: 0,
         });
         expect(events[1]).toEqual(feedFieldsOf(older, 0));

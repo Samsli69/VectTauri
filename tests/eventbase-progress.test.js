@@ -305,8 +305,8 @@ describe("Start over's emptying (§2.6)", () => {
         const registryKey = freshCollectionKey();
         const collectionId = registryKey.slice('qdrant:'.length);
         indexCollectionEvents(collectionId, [
-            { event_id: 'first-page', event_type: 'promise_or_oath', characters: ['Elena', 'Marc'], source_window_end: 40 },
-            { event_id: 'second-page', event_type: 'promise_or_oath', characters: ['Elena', 'Marc'], source_window_end: 10 },
+            { event_id: 'first-page', event_type: 'relationship_change', characters: ['Elena', 'Marc'], source_window_end: 40 },
+            { event_id: 'second-page', event_type: 'relationship_change', characters: ['Elena', 'Marc'], source_window_end: 10 },
         ]);
         getSavedHashes.mockResolvedValueOnce([11]).mockResolvedValueOnce([12]);
         deleteVectorItems.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Qdrant refused the delete'));

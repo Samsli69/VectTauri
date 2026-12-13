@@ -287,6 +287,7 @@ describe('sanitizedChunkMetadata', () => {
         concepts: ['the tide'],
         keywords: ['gate', { text: 'harbor' }],
         open_threads: ['who holds the key'],
+        resolved_threads: ['who found the lock'],
         sub_tags: { Rose: ['title'] },
         should_persist: true,
         source_message_ids: [10, 11],

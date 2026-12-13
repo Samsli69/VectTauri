@@ -81,7 +81,7 @@ function _cleanEventForInjection(event, timeAgo = '') {
         items: event.items || [],
         concepts: event.concepts || [],
         keywords: event.keywords || [],
-        open_threads: event.open_threads || [],
+        ...(event.thread_status?.length ? { thread_status: event.thread_status } : { open_threads: event.open_threads || [] }),
         should_persist: event.should_persist === true,
         ...(typeof event._changedSince === 'number' ? { changed_since: `msg ${event._changedSince} (may be outdated)` } : {}),
         ...(_isNotPresentMarked(event) ? { not_present: `${event._notPresent.join(', ')} (may not know this)` } : {}),
@@ -89,13 +89,18 @@ function _cleanEventForInjection(event, timeAgo = '') {
 }
 
 /**
- * Format events as a JSON array string (canonical format).
+ * Format events as a JSON array string.
  * @param {object[]} events
  * @param {string[]} [labels]
+ * @param {boolean} [compact] - Omit empty fields and pretty printing
  * @returns {string}
  */
-function _formatAsJson(events, labels = []) {
-    return JSON.stringify(events.map((e, i) => _cleanEventForInjection(e, labels?.[i])), null, 2);
+function _formatAsJson(events, labels = [], compact = false) {
+    const rows = events.map((e, i) => _cleanEventForInjection(e, labels?.[i]));
+    if (!compact) return JSON.stringify(rows, null, 2);
+    // Drop only missing fields. In particular keep message 0 and explicit false.
+    return JSON.stringify(rows.map(row => Object.fromEntries(Object.entries(row)
+        .filter(([, value]) => value != null && value !== '' && !(Array.isArray(value) && !value.length)))));
 }
 
 // ---------------------------------------------------------------------------
@@ -119,7 +124,7 @@ function _stringifyList(value) {
  * @param {boolean} includeEventTypeAndImportance - Dense text; summary-only otherwise, which marks a possibly
  *   outdated event at the end of its summary line instead of on a line of its own
  * @param {number} [changedSince] - Where a later event that may have outdated it is
- * @param {string[]} [notPresent] - The characters present now it does not name
+ * @param {string[]} [notPresent] - Recent characters who may lack this knowledge
  * @returns {string[]}
  */
 function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportance, changedSince, notPresent) {
@@ -164,7 +169,7 @@ function _formatAsDenseText(events, labels = []) {
             `items: ${_stringifyList(event.items)}`,
             `concepts: ${_stringifyList(event.concepts)}`,
             `keywords: ${_stringifyList(event.keywords)}`,
-            `open_threads: ${_stringifyList(event.open_threads)}`,
+            event.thread_status ? `thread_status: ${event.thread_status.join('; ')}` : `open_threads: ${_stringifyList(event.open_threads)}`,
             `should_persist: ${event.should_persist ? 'true' : 'false'}`,
         ].join('\n');
     }).join('\n\n');
@@ -222,7 +227,9 @@ function _whenAndWhere(event) {
 function _formatAsSummaryOnly(events, labels = []) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
-        return _formatEventHeaderLines(event, idx, labels?.[idx], false, rawEvent._changedSince, rawEvent._notPresent).join('\n');
+        const lines = _formatEventHeaderLines(event, idx, labels?.[idx], false, rawEvent._changedSince, rawEvent._notPresent);
+        if (event.thread_status) lines.push(`thread_status: ${event.thread_status.join('; ')}`);
+        return lines.join('\n');
     }).join('\n\n');
 }
 
@@ -251,13 +258,12 @@ const CHANGED_SINCE_NOTE =
     'changed_since / "(changed since msg N …)" marks an event that may be outdated: '
     + 'a later event about the same people or item exists at msg N.';
 
-/** Appended to the header only when at least one event names not every character present now. */
+/** Appended only when a character may lack knowledge of an event. */
 const NOT_PRESENT_NOTE =
-    'not_present / "(… not named in it …)" lists characters in the scene now whom the event does not name: '
-    + 'they may not know of it, unless the story shows they learned it.';
+    'not_present marks uncertain knowledge. Let those characters act on this only if the story shows they learned it. A mention alone proves nothing.';
 
 /**
- * Whether an event carries characters present now that it does not name.
+ * Whether an event carries characters who may lack this knowledge.
  * @param {object} event
  * @returns {boolean}
  */
@@ -266,12 +272,12 @@ function _isNotPresentMarked(event) {
 }
 
 /**
- * The end-of-line mention of the characters present now an event does not name.
+ * The end-of-line mention of the characters who may lack this knowledge.
  * @param {string[]} names
  * @returns {string}
  */
 function _notPresentMention(names) {
-    return ` (${names.join(', ')} not named in it, may not know)`;
+    return ` (${names.join(', ')} may not know this)`;
 }
 
 /**
@@ -285,7 +291,7 @@ function _changedSinceMention(position) {
 
 /**
  * Copies of the events, each carrying its marks, so they survive the presentation re-sort: the position of the later
- * event that may have outdated it, and the characters present now it does not name.
+ * event that may have outdated it, and the characters who may lack this knowledge.
  * @param {object[]} events
  * @param {{changedSince?: Array<number|null>, notPresent?: Array<string[]|null>}} marks - One entry per event, in the
  *   events' order
@@ -378,6 +384,7 @@ export function formatStoryArcForInjection(events, shape, entityNames = [], { ch
     const ordered = _orderEventsForPresentation(_withMarks(events, { changedSince, notPresent }));
     const lines = (shape === 'current' ? ordered.reverse() : ordered)
         .map(event => formatStoryLine(event)
+            + (event.thread_status?.length ? ` (${event.thread_status.join('; ')})` : '')
             + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : '')
             + (_isNotPresentMarked(event) ? _notPresentMention(event._notPresent) : ''));
     const header = [
@@ -430,7 +437,7 @@ export function formatEventsForInjectionDetailed(events, _settings, { changedSin
         ? _formatAsDenseText(ordered, labels)
         : format === 'summaryonly'
             ? _formatAsSummaryOnly(ordered, labels)
-            : _formatAsJson(ordered, labels);
+            : _formatAsJson(ordered, labels, format === 'compactjson');
     const isAnyChanged = ordered.some(e => typeof e._changedSince === 'number');
     const header = [INJECTION_HEADER, labels.some(Boolean) && RELATIVE_TIME_NOTE, isAnyChanged && CHANGED_SINCE_NOTE, ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE]
         .filter(Boolean).join(' ');
@@ -474,7 +481,7 @@ export function formatCoreFactsBlock(events, settings) {
         ? _formatAsDenseText(ordered)
         : format === 'summaryonly'
             ? _formatAsSummaryOnly(ordered)
-            : _formatAsJson(ordered);
+            : _formatAsJson(ordered, [], format === 'compactjson');
 
     return { text: `${CORE_FACTS_HEADER}\n${body}`, includedCount: ordered.length };
 }

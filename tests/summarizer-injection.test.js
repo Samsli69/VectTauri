@@ -167,22 +167,22 @@ describe('runSummarizerInjection', () => {
         const [tag, text] = lastInjected();
         expect(tag).toBe('3_vectfox_summarizer');
         // top-3 by swe desc = D(8), C(6), B(4); rendered chronological with recency tags
-        expect(text).toBe('<VectFoxSummarizer>\n(3 turns ago) B\n(2 turns ago) C\n(latest turn) D\n</VectFoxSummarizer>');
+        expect(text).toBe('<VectFoxSummarizer>\n(recorded at msg 4) B\n(recorded at msg 6) C\n(recorded at msg 8) D\n</VectFoxSummarizer>');
     });
 
     it('events sharing a source_window_end (multiple per turn) share one recency label', async () => {
-        // Two events at 2119 (same turn) + one at 2113. Both 2119s must read "latest turn".
+        // Two events at 2119 (same turn) + one at 2113. Both 2119s must retain the same source position.
         mocks.listChunks.mockResolvedValue({ items: [ev(2119, 'A'), ev(2113, 'C'), ev(2119, 'B')] });
         const r = await runSummarizer(SETTINGS({ summarizer_injection_count: 10 }));
         expect(r.injected).toBe(3);
-        expect(lastInjected()[1]).toBe('<VectFoxSummarizer>\n(2 turns ago) C\n(latest turn) B\n(latest turn) A\n</VectFoxSummarizer>');
+        expect(lastInjected()[1]).toBe('<VectFoxSummarizer>\n(recorded at msg 2113) C\n(recorded at msg 2119) B\n(recorded at msg 2119) A\n</VectFoxSummarizer>');
     });
 
     it('injects all when fewer events than N exist (no padding)', async () => {
         mocks.listChunks.mockResolvedValue({ items: [ev(2, 'X'), ev(4, 'Y')] });
         const r = await runSummarizer(SETTINGS({ summarizer_injection_count: 10 }));
         expect(r.injected).toBe(2);
-        expect(lastInjected()[1]).toBe('<VectFoxSummarizer>\n(2 turns ago) X\n(latest turn) Y\n</VectFoxSummarizer>');
+        expect(lastInjected()[1]).toBe('<VectFoxSummarizer>\n(recorded at msg 2) X\n(recorded at msg 4) Y\n</VectFoxSummarizer>');
     });
 
     it('clamps count to 50', async () => {
@@ -197,7 +197,7 @@ describe('runSummarizerInjection', () => {
         mocks.listChunks.mockResolvedValue({ items: [{ text: 'hash-only', metadata: {} }, ev(2, 'real')] });
         const r = await runSummarizer(SETTINGS());
         expect(r.injected).toBe(1);
-        expect(lastInjected()[1]).toBe('<VectFoxSummarizer>\n(latest turn) real\n</VectFoxSummarizer>');
+        expect(lastInjected()[1]).toBe('<VectFoxSummarizer>\n(recorded at msg 2) real\n</VectFoxSummarizer>');
     });
 });
 
@@ -215,9 +215,34 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
         mocks.listChunks.mockResolvedValue({ items: [ev(4, 'Y'), ev(2, 'X')] });
         const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_enabled: false, summarizer_injection_count: 5 }));
         expect(out.count).toBe(2);
-        expect(out.text).toBe('<VectFoxSummarizer>\n(2 turns ago) X\n(latest turn) Y\n</VectFoxSummarizer>');
+        expect(out.text).toBe('<VectFoxSummarizer>\n(recorded at msg 2) X\n(recorded at msg 4) Y\n</VectFoxSummarizer>');
         // Preview must NOT touch the prompt slot.
         expect(mocks.setExtensionPrompt).not.toHaveBeenCalled();
+    });
+
+    it('skips blank or prefix-only headlines before selecting N, and recovers a stored summary', async () => {
+        mocks.listChunks.mockResolvedValue({ items: [
+            ev(18, '   '), ev(17, ' [TALK]  \nextra'), ev(10, '[TALK] ', { summary: '  Retold  ' }), ev(9, 'Original'),
+        ] });
+        const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_count: 2 }));
+        expect(out.count).toBe(2);
+        expect(out.text).toBe('<VectFoxSummarizer>\n(recorded at msg 9) Original\n(recorded at msg 10) Retold\n</VectFoxSummarizer>');
+    });
+
+    it('leaves the recap empty when every headline is blank', async () => {
+        mocks.listChunks.mockResolvedValue({ items: [ev(2, '  '), ev(1, '[TALK]')] });
+        expect(await buildSummarizerInjection(SETTINGS())).toMatchObject({ count: 0, text: '', reason: 'no-events' });
+    });
+
+    it('distinguishes message zero, unknown positions and in-story flashbacks', async () => {
+        mocks.listChunks.mockResolvedValue({ items: [
+            ev(undefined, 'Undated'), ev(0, 'Start'), ev(90, 'Flashback', { scene_time: 'Thirteen years earlier' }),
+        ] });
+        const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_full_detail: true }));
+        expect(out.text).toContain('(message unknown) Undated');
+        expect(out.text).toContain('(recorded at msg 0) Start');
+        expect(out.text).toContain('(recorded at msg 90) Flashback\n  Scene time: Thirteen years earlier');
+        expect(out.text).not.toContain('turn');
     });
 
     it('char budget keeps the most-recent events and drops the oldest overflow', async () => {
@@ -230,7 +255,7 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
         const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_count: 6, summarizer_injection_max_chars: 80 }));
         expect(out.count).toBeLessThan(6);          // trimmed
         expect(out.count).toBeGreaterThanOrEqual(1);
-        expect(out.text).toContain('(latest turn) AAAAAAAAAAAAAAAAAAAA'); // newest always kept
+        expect(out.text).toContain('(recorded at msg 10) AAAAAAAAAAAAAAAAAAAA'); // newest always kept
         expect(out.text).not.toContain('FFFFFFFFFFFFFFFFFFFF');           // oldest dropped
     });
 
@@ -272,7 +297,15 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
         const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_full_detail: false, summarizer_injection_count: 3 }));
         expect(out.count).toBe(3);
         // top-3 by swe = 2119, 2113, 2111; rendered chronological
-        expect(out.text).toBe('<VectFoxSummarizer>\n(3 turns ago) third\n(2 turns ago) second\n(latest turn) newest\n</VectFoxSummarizer>');
+        expect(out.text).toBe('<VectFoxSummarizer>\n(recorded at msg 2111) third\n(recorded at msg 2113) second\n(recorded at msg 2119) newest\n</VectFoxSummarizer>');
+    });
+
+    it.each([false, true])('preserves the recorded audience even when full detail is %s', async fullDetail => {
+        mocks.listChunks.mockResolvedValue({ items: [ev(8, '[TALK] Heron asks about Cy', {
+            characters: ['Heron', 'Engni', 'Cy'], informed_characters: ['Heron', 'Engni'],
+        })] });
+        const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_full_detail: fullDetail }));
+        expect(out.text.split('\n')).toContain('  Informed then: Heron, Engni');
     });
 
     it('full-detail mode lists structured fields (content-only) under each summary', async () => {
@@ -282,14 +315,14 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
                 characters: ['Heron', 'Engni'], locations: ['Hollow Aqueduct'],
                 items: ['tideglass', 'lantern'], DateTime: '2026-01-02T03:04:00.000Z',
                 concepts: ['accord'], keywords: ['pact', 'accord'],
-                open_threads: ['who funds it?'],
+                open_threads: ['who funds it?'], resolved_threads: ['seal the pact'],
             }),
         ] });
         const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_full_detail: true, summarizer_injection_count: 1 }));
         expect(out.count).toBe(1);
         expect(out.text).toBe([
             '<VectFoxSummarizer>',
-            '(latest turn) Pact sealed',
+            '(recorded at msg 8) Pact sealed',
             '  Cause: tension rose',
             '  Result: alliance formed',
             '  Characters: Heron, Engni',
@@ -298,8 +331,8 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
             '  When: 2026-01-02T03:04:00.000Z',
             '  Concepts: accord',
             '  Keywords: pact, accord',
-            '  Open threads: who funds it?',
-            '  Message index: 8',
+            '  Open then: who funds it?',
+            '  Resolved then: seal the pact',
             '</VectFoxSummarizer>',
         ].join('\n'));
     });
@@ -311,9 +344,8 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
         const out = await buildSummarizerInjection(SETTINGS({ summarizer_injection_full_detail: true }));
         expect(out.text).toBe([
             '<VectFoxSummarizer>',
-            '(latest turn) just a summary',
+            '(recorded at msg 4) just a summary',
             '  Keywords: k1',
-            '  Message index: 4',
             '</VectFoxSummarizer>',
         ].join('\n'));
     });

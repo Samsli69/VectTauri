@@ -100,3 +100,13 @@ describe('validateEvent, factions', () => {
         expect(validateEvent(replyEvent({ factions: ['the Iron Company'] })).event).not.toHaveProperty('factions');
     });
 });
+
+describe('private exchange audience', () => {
+    it('keeps only names from the cast and preserves them in native text storage', async () => {
+        const { buildEmbedText, parseEmbedText } = await import('../src/features/eventbase/eventbase-schema.js');
+        const { event } = validateEvent(replyEvent({ characters: ['Ana', 'Bo', 'Cy'], informed_characters: ['ana', ' BO ', 'Stranger'] }));
+        expect(event.informed_characters).toEqual(['Ana', 'Bo']);
+        expect(parseEmbedText(buildEmbedText(event)).informed_characters).toEqual(['Ana', 'Bo']);
+        expect(validateEvent(replyEvent({ characters: ['Ana'], informed_characters: ['Stranger'] })).event).not.toHaveProperty('informed_characters');
+    });
+});

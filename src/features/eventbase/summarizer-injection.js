@@ -361,10 +361,7 @@ export function applyGhosting(chat, settings, inUse = null, isMessageRead = null
     return { takenOutCount, charsRemoved };
 }
 
-/**
- * How many event points the fallback listing asks for. A ceiling that never truncates a realistic per-chat
- * EventBase collection; the backend stops scrolling once it has them.
- */
+/** How many event points to request per fallback page. */
 const SUMMARIZER_LIST_LIMIT = 50000;
 
 /** The fewest messages a recent-window read covers, before it widens for a sparse collection. */
@@ -381,21 +378,34 @@ function recentWindowSpan(count) {
     return Math.max(RECENT_WINDOW_MIN_SPAN, count * 20);
 }
 
-const isEventItem = item => item?.metadata?.eventbase === true;
+// Only usable headlines count towards N. Normalize before checking whether a wider read is needed.
+function appendRecapEvents(events, items, range = null) {
+    for (const item of items) {
+        const metadata = item?.metadata;
+        if (metadata?.eventbase !== true) continue;
+        const raw = metadata.source_window_end;
+        const number = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+        const position = Number.isSafeInteger(number) && number >= 0 ? number : null;
+        // An older transport may ignore the upper bound. Never count the same window twice.
+        if (range && (position === null || position < range.gte || position >= (range.lt ?? Infinity))) continue;
+        const summary = _stripEventTypePrefix(item.text) || _stripEventTypePrefix(metadata.summary);
+        if (summary) events.push({ metadata, position, summary });
+    }
+}
+
+const newestFirst = (a, b) => (b.position ?? -1) - (a.position ?? -1);
 
 /**
- * The event points of one collection whose window ends at or after `windowStart`, through the Similharity
- * `/chunks/list` route. The scroll is in point-id order, so a plain `limit` would return an arbitrary
- * sample; the payload filter makes it read only the recent windows. Supports both Qdrant and Standard (Vectra).
+ * Fetch a disjoint interval of message positions. Scrolling returns point-id order, so we need all its pages.
  *
  * @param {string} collectionId
  * @param {object} settings
- * @param {number} windowStart
+ * @param {{gte: number, lt?: number}} range
  * @param {'qdrant'|'standard'} [backendName='qdrant']
  * @param {AbortSignal|null} [signal] - Cancels the request
  * @returns {Promise<{ items: object[], hasMore: boolean }>}
  */
-async function fetchRecentWindowItems(collectionId, settings, windowStart, backendName = 'qdrant', signal = null) {
+async function fetchRecentWindowItems(collectionId, settings, range, backendName = 'qdrant', signal = null) {
     const isQdrant = backendName === 'qdrant';
     const target = isQdrant ? qdrantTarget(collectionId, settings) : { collectionId, filters: {} };
     const response = await fetch('/api/plugins/similharity/chunks/list', {
@@ -405,7 +415,7 @@ async function fetchRecentWindowItems(collectionId, settings, windowStart, backe
             backend: isQdrant ? 'qdrant' : 'vectra',
             collectionId: target.collectionId,
             filters: target.filters,
-            filter: { must: [{ key: 'source_window_end', range: { gte: windowStart } }] },
+            filter: { must: [{ key: 'source_window_end', range }] },
             source: settings?.embedding_provider || 'transformers',
             model: getModelFromSettings(settings),
             includeVectors: false,
@@ -425,10 +435,8 @@ async function fetchRecentWindowItems(collectionId, settings, windowStart, backe
 }
 
 /**
- * The points the recap is built from: the recent windows when the collection's tip says where they start, and the
- * whole collection when that would miss events (an unknown tip, a truncated page at windowStart === 0, or a failed
- * window-filter read). When `windowStart === 0` already returned everything (`!hasMore`), skip the fallback
- * `listChunks(..., { limit: 50000 })`.
+ * Read progressively older windows. If the transport truncates a window or the tip is unavailable, the
+ * fallback walks the whole collection in pages, retaining at most the best N events between pages.
  *
  * @param {object} active - The collection in use
  * @param {object} settings
@@ -443,17 +451,18 @@ async function fetchSummarizerItems(active, settings, count, backendInstance, si
     if ((backendName === 'qdrant' || backendName === 'standard') && active?.registryKey) {
         try {
             const tip = await ensureVectorizationTip(active.registryKey, settings, null, { signal });
-            if (typeof tip === 'number' && tip > 0) {
-                let span = recentWindowSpan(count);
-                for (;;) {
-                    const windowStart = Math.max(0, tip - span);
-                    const { items, hasMore } = await fetchRecentWindowItems(active.collectionId, settings, windowStart, backendName, signal);
-                    if (items.filter(isEventItem).length >= count) return items;
-                    if (windowStart === 0) {
-                        if (!hasMore) return items;
-                        break;
-                    }
-                    span *= 2;
+            if (Number.isSafeInteger(tip) && tip > 0) {
+                const events = [];
+                let end;
+                for (let span = recentWindowSpan(count); ; span *= 2) {
+                    signal?.throwIfAborted();
+                    const range = { gte: Math.max(0, tip - span), lt: end };
+                    const { items, hasMore } = await fetchRecentWindowItems(active.collectionId, settings, range, backendName, signal);
+                    signal?.throwIfAborted();
+                    if (hasMore) break;
+                    appendRecapEvents(events, items, range);
+                    if (events.length >= count || range.gte === 0) return events;
+                    end = range.gte;
                 }
             }
         } catch (err) {
@@ -462,8 +471,26 @@ async function fetchSummarizerItems(active, settings, count, backendInstance, si
             log.warn('[Summarizer] Recent-window read failed, reading the collection instead:', err?.message || err);
         }
     }
-    const result = await backendInstance.listChunks(active.collectionId, settings, { limit: SUMMARIZER_LIST_LIMIT, signal });
-    return Array.isArray(result?.items) ? result.items : [];
+    const events = [];
+    let offset = 0;
+    const pageStarts = new Set();
+    for (;;) {
+        signal?.throwIfAborted();
+        const result = await backendInstance.listChunks(active.collectionId, settings, { limit: SUMMARIZER_LIST_LIMIT, offset, signal });
+        signal?.throwIfAborted();
+        const items = Array.isArray(result?.items) ? result.items : [];
+        const firstId = items[0]?.id ?? items[0]?.hash;
+        if (pageStarts.has(firstId)) throw new Error('Recap listing repeated a page');
+        appendRecapEvents(events, items);
+        if (result?.hasMore !== true) return events;
+        offset += items.length;
+        const hasTotal = Number.isSafeInteger(result.total);
+        if (!items.length || (hasTotal ? offset >= result.total : firstId == null)) {
+            throw new Error('Recap listing cannot advance to the next page');
+        }
+        if (firstId != null) pageStarts.add(firstId);
+        if (events.length > count) events.sort(newestFirst).splice(count);
+    }
 }
 
 /**
@@ -529,10 +556,7 @@ export async function buildSummarizerInjection(settings, inUse = null, run = nul
         return { text: '', count: 0, reason: 'listchunks-error', error: err?.message, collectionId: active.collectionId, requested: n };
     }
 
-    const events = items
-        .filter(it => it?.metadata?.eventbase === true)
-        .sort((a, b) => (b.metadata.source_window_end ?? 0) - (a.metadata.source_window_end ?? 0))
-        .slice(0, n);
+    const events = items.sort(newestFirst).slice(0, n);
 
     if (!events.length) return { text: '', count: 0, reason: 'no-events', collectionId: active.collectionId, requested: n };
 
@@ -546,40 +570,25 @@ export async function buildSummarizerInjection(settings, inUse = null, run = nul
 }
 
 /**
- * Render events oldest→newest inside <VectFoxSummarizer> tags, one summary per
- * line, each tagged with its recency so the model knows how far back it is:
- * the most recent extracted turn is "(latest turn)", older ones "(N turns ago)".
- * When `fullDetail` is on, each event's structured fields are listed (indented)
- * beneath its summary — only the fields that actually have content.
- * @param {Array<{text?: string, metadata?: object}>} events - newest-first (sorted desc)
+ * Show the last source message of each recorded window. Quiet stretches and flashbacks mean
+ * that neither elapsed turns nor elapsed story time can be inferred from the rank of an event.
+ * @param {Array<{summary:string, position:number|null, metadata:object}>} events - newest first
  * @param {boolean} [fullDetail=false]
- * @returns {string}
+ * @param {number} [maxChars=0]
+ * @returns {{text: string, count: number}}
  */
 function _format(events, fullDetail = false, maxChars = 0) {
-    // Recency rank by DISTINCT source_window_end (events is newest-first). A turn /
-    // window can yield multiple events (Max Events per Window), all sharing one
-    // source_window_end — they must share one label ("latest turn"), not be split
-    // into "latest", "2 turns ago", … by array position.
-    const rankByEvent = new Map();
-    let rank = 0;
-    let prevSwe;
-    for (const evt of events) { // newest-first
-        const swe = evt.metadata?.source_window_end;
-        if (rank === 0 || swe !== prevSwe) { rank++; prevSwe = swe; }
-        rankByEvent.set(evt, rank);
-    }
-
     // Build per-event blocks newest-first so the character budget keeps the MOST
     // recent events and drops the oldest overflow. The latest event is always
     // included (even if it alone exceeds the cap) so the block is never empty.
     const blocksNewestFirst = [];
     let used = 0;
     for (const evt of events) { // newest-first
-        const summary = _stripEventTypePrefix(evt.text || evt.metadata?.summary || '');
-        if (!summary) continue;
-        const r = rankByEvent.get(evt);
-        const label = r === 1 ? 'latest turn' : `${r} turns ago`;
-        const blockLines = [`(${label}) ${summary}`];
+        const label = evt.position === null ? 'message unknown' : `recorded at msg ${evt.position}`;
+        const blockLines = [`(${label}) ${evt.summary}`];
+        // Mentioning a character does not establish that they heard a secret.
+        const informed = evt.metadata?.informed_characters;
+        if (Array.isArray(informed) && informed.length) blockLines.push(`  Informed then: ${informed.join(', ')}`);
         if (fullDetail) {
             for (const d of _detailLines(evt.metadata || {})) blockLines.push(`  ${d}`);
         }
@@ -620,14 +629,14 @@ function _detailLines(meta) {
     }
     if (arr(meta.concepts).length) out.push(`Concepts: ${arr(meta.concepts).join(', ')}`);
     if (arr(meta.keywords).length) out.push(`Keywords: ${arr(meta.keywords).join(', ')}`);
-    if (arr(meta.open_threads).length) out.push(`Open threads: ${arr(meta.open_threads).join(', ')}`);
-    if (meta.source_window_end != null) out.push(`Message index: ${meta.source_window_end}`);
+    if (arr(meta.open_threads).length) out.push(`Open then: ${arr(meta.open_threads).join(', ')}`);
+    if (arr(meta.resolved_threads).length) out.push(`Resolved then: ${arr(meta.resolved_threads).join(', ')}`);
     return out;
 }
 
 /** Strip a leading "[EVENT_TYPE] " prefix from the first line of an event's text. */
 function _stripEventTypePrefix(text) {
-    const first = String(text).split('\n')[0];
+    const first = typeof text === 'string' ? text.split('\n', 1)[0].trim() : '';
     const m = first.match(/^\[[^\]]+\]\s*(.*)$/);
     return m ? m[1] : first;
 }

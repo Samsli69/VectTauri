@@ -29,10 +29,7 @@ import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js
 import { insertEvents, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
-import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
-import { changedSinceLabels } from './eventbase-subject-keys-core.js';
-import { knownCharacterNames, newestPositionOf } from './eventbase-subject-index.js';
-import { notPresentLabels } from './eventbase-presence-core.js';
+import { formatRetrievedMemories } from './eventbase-memory-block.js';
 import { readEntityMerges } from './story-arc-entities.js';
 import { accountPersonaNames } from '../../sillytavern/personas.js';
 import { keepSearch, reusableSearch, reuseEpoch, searchReuseKey } from '../../shared/eventbase-search-reuse.js';
@@ -1472,29 +1469,24 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         return;
     }
 
-    // Marks an event a later one about the same people or item may have outdated, from the block itself and the chat's
-    // own collection's subject index, which holds no read at reply time.
-    const changedSince = settings.eventbase_version_labels === false ? undefined : changedSinceLabels(
-        events,
-        key => (ownCollection ? newestPositionOf(ownCollection.collectionId, key) : null),
-        ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [],
-    );
-    // Marks the characters present in the scene now, named in its last messages, that an event does not name, so may
-    // not know of (eventbase-presence-core.js): with a narrator card, nothing else tells the model who was there.
-    const notPresent = settings.eventbase_presence_hints === false || !ownCollection ? undefined : notPresentLabels({
-        blockEvents: events,
-        knownNames: knownCharacterNames(ownCollection.collectionId),
-        recentTexts: [
-            ...(chat || []).filter(message => !message.is_system).slice(-PRESENCE_MESSAGE_COUNT)
-                .map(message => cleanText(substituteParams(String(message.mes ?? '')))),
-            ...(testMessage ? [testMessage] : []),
-        ],
-        personaNames: accountPersonaNames(),
-        merges: readEntityMerges([ownCollection.registryKey]),
-    });
-    const injectionResult = storyArcShape
-        ? formatStoryArcForInjection(events, storyArcShape, storyArcEntityNames, { changedSince, notPresent })
-        : formatEventsForInjectionDetailed(events, settings, { changedSince, notPresent });
+    let scene;
+    if (settings.eventbase_presence_hints !== false && ownCollection) {
+        // Walk only the end of long chats. A speaker may never say their own name.
+        const recent = [];
+        for (let i = (chat?.length ?? 0) - 1; i >= 0 && recent.length < PRESENCE_MESSAGE_COUNT; i--) {
+            if (!chat[i].is_system) recent.unshift(chat[i]);
+        }
+        scene = {
+            speakerNames: recent.filter(message => !message.is_user).map(message => message.name),
+            recentTexts: [
+                ...recent.map(message => cleanText(substituteParams(String(message.mes ?? '')))),
+                ...(testMessage ? [testMessage] : []),
+            ],
+            personaNames: accountPersonaNames(),
+            merges: readEntityMerges([ownCollection.registryKey]),
+        };
+    }
+    const injectionResult = formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene });
     let injectionText = injectionResult.text;
     const injectedCount = injectionResult.includedCount;
     if (!injectionText) {

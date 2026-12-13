@@ -58,6 +58,7 @@ function retrievalCard() {
     const formats = [
         selectOption({ value: 'jsonarray', text: 'JSONArray' }),
         selectOption({ value: 'densetext', text: 'DenseText' }),
+        selectOption({ value: 'compactjson', text: 'Compact JSON' }),
         selectOption({ value: 'summaryonly', text: 'Summary only' }),
     ];
     return `<section class="vfx-card">
@@ -82,10 +83,10 @@ function retrievalCard() {
             ${field([
                 fieldLabel({ text: 'Injection format', forId: 'VectFox_eventbase_injection_format' }),
                 select({ id: 'VectFox_eventbase_injection_format', options: formats }),
-                hint({ text: 'DenseText writes compact lines, JSONArray every field, Summary only the least.' }),
+                hint({ text: 'Compact JSON skips empty fields. Summary only keeps the least detail.' }),
             ])}
             ${switchRow({ id: 'VectFox_eventbase_version_labels', title: 'Mark outdated events', description: 'Notes on an event when a later one about the same people or item exists.', isSpan: true, isAdvanced: true })}
-            ${switchRow({ id: 'VectFox_eventbase_presence_hints', title: 'Presence hints', description: 'Notes which characters in the scene now an event does not name.', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_presence_hints', title: 'Presence hints', description: 'Flags characters who may not know a memory, using recorded disclosures when available.', isSpan: true, isAdvanced: true })}
             ${field([
                 fieldLabel({ text: 'Core facts to inject', forId: 'VectFox_eventbase_core_facts_max' }),
                 sliderNumber({ id: 'VectFox_eventbase_core_facts_max', min: 0, max: 30, step: 1, title: 'Pinned events' }),

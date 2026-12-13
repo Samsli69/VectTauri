@@ -557,7 +557,7 @@ ABSOLUTE RULES (DO NOT BREAK)
 // ── Per-language LANGUAGE rule (Rule 1) ──────────────────────────────────────
 const _EXTRACTION_LANG_JIEBA =
 `1. LANGUAGE — MANDATORY:
-   - All string fields (summary, cause, result, characters, locations, items, concepts, keywords, open_threads) MUST be in Simplified Chinese (简体中文).
+   - All string fields (summary, cause, result, characters, locations, items, concepts, keywords, open_threads, resolved_threads) MUST be in Simplified Chinese (简体中文).
    - DO NOT convert to Traditional Chinese.
    - Proper nouns: preserve exact form from the excerpt — DO NOT translate, romanize, or transliterate names.
    - CONCEPTS 范例（完整规则见下方 OUTPUT SCHEMA）：
@@ -571,7 +571,7 @@ const _EXTRACTION_LANG_JIEBA =
 
 const _EXTRACTION_LANG_JIEBA_TW =
 `1. LANGUAGE — MANDATORY:
-   - All string fields (summary, cause, result, characters, locations, items, concepts, keywords, open_threads) MUST be in Traditional Chinese (繁體中文).
+   - All string fields (summary, cause, result, characters, locations, items, concepts, keywords, open_threads, resolved_threads) MUST be in Traditional Chinese (繁體中文).
    - DO NOT convert to Simplified Chinese.
    - Proper nouns: preserve exact form from the excerpt — DO NOT translate, romanize, or transliterate names.
    - CONCEPTS 範例（完整規則見下方 OUTPUT SCHEMA）：
@@ -585,7 +585,7 @@ const _EXTRACTION_LANG_JIEBA_TW =
 
 const _EXTRACTION_LANG_TINY_SEGMENTER =
 `1. LANGUAGE — MANDATORY:
-   - All string fields (summary, cause, result, characters, locations, items, concepts, keywords, open_threads) MUST be in Japanese (日本語).
+   - All string fields (summary, cause, result, characters, locations, items, concepts, keywords, open_threads, resolved_threads) MUST be in Japanese (日本語).
    - Proper nouns: preserve exact form from the excerpt — DO NOT translate, romanize, or transliterate names.
    - CONCEPTS 例（詳しいルールは下の OUTPUT SCHEMA を参照）：
        良い概念（世界の固有の事物）：「鉄衛団」(組織)、「潮の民」(種族)、「灰燼竜」(魔物の種類)、「双月流」(流派)、
@@ -598,7 +598,7 @@ const _EXTRACTION_LANG_TINY_SEGMENTER =
 
 const _EXTRACTION_LANG_KOREAN =
 `1. LANGUAGE — MANDATORY:
-   - All string fields (summary, cause, result, characters, locations, items, concepts, keywords, open_threads) MUST be in Korean (한국어).
+   - All string fields (summary, cause, result, characters, locations, items, concepts, keywords, open_threads, resolved_threads) MUST be in Korean (한국어).
    - Proper nouns: preserve exact form from the excerpt — DO NOT translate, romanize, or transliterate names.
    - CONCEPTS 예시 (전체 규칙은 아래 OUTPUT SCHEMA 참조):
        좋은 개념 (세계의 고유한 것): "철위단" (조직), "조류족" (종족), "잿빛 비룡" (마물 종류), "쌍월류" (유파),
@@ -674,7 +674,7 @@ const _EXTRACTION_RULES_BODY =
    - NEVER extract an event from a reasoning block. NEVER treat an intended/planned
      action inside it as something that occurred.
    - NEVER copy reasoning text into summary, cause, result, characters,
-     items, concepts, keywords, or open_threads.
+     items, concepts, keywords, open_threads, or resolved_threads.
    - If a fact appears ONLY in a reasoning block and nowhere in the narrative, it did
      NOT happen — ignore it (except date/time/location, which you may borrow as above).
 
@@ -723,6 +723,7 @@ Each event object MUST have these fields:
 - cause: short explanation of why it happened, SAME LANGUAGE AS EXCERPT (may be "")
 - result: outcome / state change, SAME LANGUAGE AS EXCERPT (may be "")
 - characters: the people in the event, each by a name the story gives them, EXACT ORIGINAL SCRIPT. A title of rank belongs to its person. When the story names the person (Commander Voss, or Leon, the Ember Prince), list the name, with its title only where the story writes them together, unmarked: the title is not listed apart and is not a concept. When the story knows the person only by a title (the Tide Queen, the Demon King), list that title, and sub_tags marks it "title". Someone the story never names, known only by a role, a job or a description (a guard, the innkeeper, an old fisherman), is not listed: say who they are in summary. The player's character is listed by the name their messages are sent under, also where the story calls them "you" or "I".
+- informed_characters: optional array for private information or its disclosure. Copy from characters only those the narrative explicitly shows knowing or learning the information, including the speaker. Omit bystanders and people merely discussed. Omit this field when uncertain.
 - locations: array of strings, EXACT ORIGINAL SCRIPT, taken from the narrative OR a reasoning block (see Rule 4). Each location is one place, by the one name you would find it under on a map, written alone (Vell, Harbor Inn). List the most specific named places where the event happens: a city, a village, a mountain, an island, or a building the story names (an inn, a castle, a temple). A line that names several places at once, like a status line's position (Vell.Harbor Inn.Room 3), is not one place: take only its most specific named place (Harbor Inn). A room or a spot inside a named place is that place. A place the story never names (a forest, the road, the weapon shop on the main street) is not listed: say where in summary. A nation (a kingdom, an empire, a republic) is a place like any other. A place the event only talks about, a nation included, is not where it happens: it goes in keywords.
 - DateTime: ISO 8601 string (e.g., "2024-01-01T12:00:00Z") for when the event occurred in the story timeline, derived from the narrative OR a reasoning block (see Rule 4), if it can be determined; otherwise null. In-world calendar dates are fine (a year like 1577 is valid). If the date CANNOT be expressed as a real calendar date (e.g. "Day 3", "Third Age 47", a fictional calendar), leave DateTime null and put the original form in scene_time instead.
 - scene_time: the scene's date and/or time EXACTLY as written in the source — verbatim, any calendar or format, any language. Examples: "1577年8月17日 22:30", "早晨 8:00", "Day 3, dusk". Do NOT normalize, translate, or convert it (that is what DateTime is for). Take it from the narrative if stated there, otherwise from a reasoning block (see Rule 4). Use "" if no date/time is stated anywhere. Keep it to a single short line.
@@ -730,7 +731,8 @@ Each event object MUST have these fields:
 - concepts: array of strings, EXACT ORIGINAL SCRIPT. A person or a person's title, a place or a nation, and a thing you can hold are never concepts, even when the event only talks about them: the characters, locations and items rules say where they go. Every other thing the story's world gives a name is a concept: an organization (an army, a guild, a church, a secret society), a race or a kind of being, a kind of monster, a kind or rank of magic, a fighting style, a technology, a war or an era of its history, an illness, a curse, a law or a custom, or a term the world uses. Each by the name the story uses. A theme or a feeling (trust, sacrifice), and a description the scene makes up (a lethal toxin, a wound in her mana), is not a concept: it goes in keywords. Use [] when the event names none. Examples for the excerpt's language are in Rule 1.
 - sub_tags: object, keyed by a name from characters, each with the list of its marks: "title" for a person known only by a title of rank. {} when the event marks none.
 - keywords: array of 8-15 strings, SAME LANGUAGE AS EXCERPT. Search aids used by a keyword retrieval engine — be GENEROUS and INCLUSIVE. Include every distinctive term that a future query about this event might use: key actions/verbs, distinctive objects/items, emotional or thematic tags, unique concepts, and any rare/specific noun that isn't generic filler. DO NOT pad with generic words. Quality matters but err on the side of MORE rather than fewer — sparse keywords cause retrieval misses. CRITICAL: keywords MUST be in the same language as the excerpt (see Rule 1). NEVER output a different language in this field.
-- open_threads: array of strings, SAME LANGUAGE AS EXCERPT (unresolved questions/promises)
+- open_threads: array of strings, SAME LANGUAGE AS EXCERPT. Give each unresolved promise, debt, secret or plot question a short, distinctive label including the people and subject. Reuse its exact label when it advances.
+- resolved_threads: optional array in the same language. Repeat a thread's exact label only when the excerpt explicitly settles it. A private disclosure does not itself settle a secret. Omit when unsure.
 - should_persist: boolean (false for ephemeral moments unlikely to matter later)
 
 =========================

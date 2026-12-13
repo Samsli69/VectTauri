@@ -242,10 +242,13 @@ function eventFieldsMarkup(event) {
                 event.importance !== null ? { text: 'Importance', name: `${event.importance} of 10`, icon: 'fa-star' } : null,
                 event.concepts.length ? { text: 'Concepts', name: event.concepts.join(', '), icon: 'fa-lightbulb' } : null,
                 event.items.length ? { text: 'Items', name: event.items.join(', '), icon: 'fa-box' } : null,
+                ...event.resolvedThreads.map(thread => ({ text: 'Resolved thread', name: thread, icon: 'fa-circle-check' })),
                 ...event.openThreads.map(thread => ({ text: 'Open thread', name: thread, icon: 'fa-circle-dot' })),
             ].filter(Boolean),
         }),
-        hint({ text: 'Written by EventBase when it read the chat.' }),
+        hint({ text: event.type
+            ? 'Use THREADS: for open questions and RESOLVED: with the same label on a later event. INFORMED: lists people from CHARS: who learned a private fact. Separate entries with a comma and space.'
+            : 'Written by EventBase when it read the chat.' }),
     ];
 }
 

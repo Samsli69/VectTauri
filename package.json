@@ -12,6 +12,8 @@
     "check:host-imports": "node tools/check-host-imports.mjs",
     "check:profile-request-signal": "node tools/check-profile-request-signal.mjs",
     "capture-endpoint": "node tools/capture-endpoint.mjs",
+    "test:rp": "vitest run tests/rp-replay.test.js tests/summarizer-recent-window.test.js tests/eventbase-threads.test.js tests/summarizer-injection.test.js",
+    "bench:bm25": "vitest bench --run tests/bm25.bench.js",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:ui": "vitest --ui",

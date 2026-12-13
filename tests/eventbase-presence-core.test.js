@@ -47,3 +47,27 @@ describe('notPresentLabels', () => {
         expect(labels({ recentTexts: [] })).toEqual([null, null]);
     });
 });
+
+describe('private disclosures', () => {
+    const secret = {
+        event_id: 's', characters: ['Marc', 'Elena', 'Aria'], informed_characters: ['Marc', 'Elena'],
+        source_window_end: 5, open_threads: ['The secret of the crown'],
+    };
+
+    it('warns for a character mentioned in a confidence, including a speaker never named in dialogue', () => {
+        expect(labels({ blockEvents: [secret], recentTexts: ['I see.'], speakerNames: ['The Queen', 'You'], merges: { Aria: ['the queen'] } }))
+            .toEqual([['Aria']]);
+    });
+
+    it('accepts a later explicit disclosure of that single thread in the same frame', () => {
+        const disclosures = (text, from) => text === 'The secret of the crown' && from === 5 ? ['Queen'] : [];
+        const blockEvents = [secret, { ...secret, _sortFrame: 'local' }, { ...secret, _sortFrame: 'other' },
+            { ...secret, open_threads: ['The secret of the crown', 'An unpaid debt'] }, { ...secret, source_window_end: undefined }];
+        expect(labels({ blockEvents, ownFrames: ['local'], disclosures, merges: { Aria: ['Queen'] } }))
+            .toEqual([null, null, ['Aria'], ['Aria'], ['Aria']]);
+    });
+
+    it('keeps the cast fallback for events without explicit private information', () => {
+        expect(labels({ blockEvents: [{ ...secret, informed_characters: [] }, duel] })).toEqual([null, null]);
+    });
+});

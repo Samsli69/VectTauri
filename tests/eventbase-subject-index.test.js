@@ -6,7 +6,7 @@ import {
 import { announceEventsRemoved } from '../src/features/eventbase/eventbase-announcements.js';
 
 const KEY = 'link:elena|marc';
-const oath = (event_id, end) => ({ event_id, event_type: 'promise_or_oath', characters: ['Elena', 'Marc'], source_window_end: end });
+const bond = (event_id, end) => ({ event_id, event_type: 'relationship_change', characters: ['Elena', 'Marc'], source_window_end: end });
 
 describe('EventBase subject index', () => {
     beforeEach(() => {
@@ -15,7 +15,7 @@ describe('EventBase subject index', () => {
     });
 
     it('gives the newest position of a key across indexed events', () => {
-        indexCollectionEvents('chat', [oath('a', 10), oath('b', 40), oath('c', 25)]);
+        indexCollectionEvents('chat', [bond('a', 10), bond('b', 40), bond('c', 25)]);
         expect(isCollectionIndexed('chat')).toBe(true);
         expect(newestPositionOf('chat', KEY)).toBe(40);
         expect(newestPositionOf('chat', 'link:nobody')).toBeNull();
@@ -23,22 +23,22 @@ describe('EventBase subject index', () => {
     });
 
     it('replaces a collection\'s index on a new listing', () => {
-        indexCollectionEvents('chat', [oath('a', 40)]);
-        indexCollectionEvents('chat', [oath('b', 12)]);
+        indexCollectionEvents('chat', [bond('a', 40)]);
+        indexCollectionEvents('chat', [bond('b', 12)]);
         expect(newestPositionOf('chat', KEY)).toBe(12);
     });
 
     it('adds inserted events to an indexed collection and ignores a collection not indexed', () => {
-        indexCollectionEvents('chat', [oath('a', 10)]);
-        addIndexedEvents('chat', [oath('b', 60)]);
+        indexCollectionEvents('chat', [bond('a', 10)]);
+        addIndexedEvents('chat', [bond('b', 60)]);
         expect(newestPositionOf('chat', KEY)).toBe(60);
-        addIndexedEvents('other', [oath('c', 60)]);
+        addIndexedEvents('other', [bond('c', 60)]);
         expect(isCollectionIndexed('other')).toBe(false);
         expect(newestPositionOf('other', KEY)).toBeNull();
     });
 
     it('forgets removed events and falls back to the next newest', () => {
-        indexCollectionEvents('chat', [oath('a', 10), oath('b', 40)]);
+        indexCollectionEvents('chat', [bond('a', 10), bond('b', 40)]);
         forgetIndexedEvents('chat', ['b']);
         expect(newestPositionOf('chat', KEY)).toBe(10);
         forgetIndexedEvents('chat', ['a']);
@@ -47,14 +47,14 @@ describe('EventBase subject index', () => {
     });
 
     it('drops a collection emptied as a whole', () => {
-        indexCollectionEvents('chat', [oath('a', 10)]);
+        indexCollectionEvents('chat', [bond('a', 10)]);
         forgetIndexedEvents('chat', null);
         expect(isCollectionIndexed('chat')).toBe(false);
         expect(newestPositionOf('chat', KEY)).toBeNull();
     });
 
     it('is fed by announceEventsRemoved', () => {
-        indexCollectionEvents('chat', [oath('a', 10), oath('b', 40)]);
+        indexCollectionEvents('chat', [bond('a', 10), bond('b', 40)]);
         announceEventsRemoved('chat', ['b']);
         expect(newestPositionOf('chat', KEY)).toBe(10);
         announceEventsRemoved('chat', null);
@@ -72,6 +72,9 @@ describe('known character names', () => {
             { event_id: 'b', event_type: 'travel', characters: ['marc', 'Aria'], source_window_end: 5 },
         ]);
         expect(knownCharacterNames('chat').sort()).toEqual(['Aria', 'Elena', 'Marc']);
+        expect(knownCharacterNames('chat')).toEqual(['Marc', 'Elena', 'Aria']);
+        knownCharacterNames('chat').pop();
+        expect(knownCharacterNames('chat')).toHaveLength(3);
         forgetIndexedEvents('chat', ['b']);
         expect(knownCharacterNames('chat').sort()).toEqual(['Elena', 'Marc']);
         addIndexedEvents('chat', [{ event_id: 'c', event_type: 'other', characters: ['Bram'], source_window_end: 9 }]);

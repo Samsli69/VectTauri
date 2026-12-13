@@ -368,6 +368,13 @@ describe('BM25Scorer', () => {
     });
 
     describe('search', () => {
+        it('scores a single match and gives an unrelated query zero with custom parameters', () => {
+            const single = new BM25Scorer({ k1: 2, b: 0.5 });
+            single.indexDocuments([{ id: 99, text: 'The lonely document' }]);
+            expect(single.search('lonely', 1)[0].score).toBeGreaterThan(0);
+            expect(single.search('quantum physics', 1)[0].score).toBe(0);
+        });
+
         it('should return ranked results', () => {
             const results = scorer.search('quick brown fox', 3);
             expect(results.length).toBeLessThanOrEqual(3);

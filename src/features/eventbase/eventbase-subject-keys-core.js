@@ -15,7 +15,6 @@
 /** The family of each event type that tells a state that changes. */
 const FAMILY_OF_TYPE = Object.freeze({
     relationship_change: 'link',
-    promise_or_oath: 'link',
     betrayal: 'link',
     location_change: 'place',
     travel: 'place',
@@ -47,6 +46,10 @@ export function subjectKeysOf(event) {
     const family = FAMILY_OF_TYPE[event?.event_type];
     if (!family) return [];
     if (family === 'item') return normalisedNames(event.items).map(item => `item:${item}`);
+    return castKeys(event, family);
+}
+
+function castKeys(event, family) {
     const cast = normalisedNames(event.characters).sort();
     return cast.length ? [`${family}:${cast.join('|')}`] : [];
 }
@@ -70,7 +73,7 @@ export function changedSinceLabels(blockEvents, newestByKey, ownFrames = []) {
     const newestInFrame = new Map();
     blockEvents.forEach((event, index) => {
         const position = event.source_window_end;
-        if (typeof position !== 'number') return;
+        if (!Number.isSafeInteger(position) || position < 0) return;
         for (const key of keysOfEvent[index]) {
             const frameKey = `${frameOf(event)}\u0000${key}`;
             if (!(newestInFrame.get(frameKey) >= position)) newestInFrame.set(frameKey, position);
@@ -78,14 +81,20 @@ export function changedSinceLabels(blockEvents, newestByKey, ownFrames = []) {
     });
     return blockEvents.map((event, index) => {
         const position = event.source_window_end;
-        if (typeof position !== 'number') return null;
+        if (!Number.isSafeInteger(position) || position < 0) return null;
+        // A new promise never overwrites an earlier one just because the cast matches.
+        // Named commitments rely on their explicit closure in ThreadIndex. Without
+        // an index, leave them uncertain. Legacy oaths can still be challenged by
+        // a relationship change or betrayal, but never by a second oath.
+        const keys = event.event_type === 'promise_or_oath' && !normalisedNames(event.open_threads).length
+            ? castKeys(event, 'link') : keysOfEvent[index];
         const frame = frameOf(event);
         let newest = null;
-        for (const key of keysOfEvent[index]) {
+        for (const key of keys) {
             const candidates = [newestInFrame.get(`${frame}\u0000${key}`)];
             if (frame === '') candidates.push(newestByKey(key));
             for (const candidate of candidates) {
-                if (typeof candidate === 'number' && candidate > position && (newest === null || candidate > newest)) newest = candidate;
+                if (Number.isSafeInteger(candidate) && candidate > position && (newest === null || candidate > newest)) newest = candidate;
             }
         }
         return newest;

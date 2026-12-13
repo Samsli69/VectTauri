@@ -18,7 +18,7 @@ import { fileURLToPath } from 'url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const CONTRACT = Object.freeze({
-    apiVersion: '2.0.0',
+    apiVersion: '2.1.0',
     // Each member of globalThis.VectFox and what it is.
     members: {
         apiVersion: 'string',
@@ -128,7 +128,7 @@ const CONTRACT = Object.freeze({
     },
     writeRequestOptions: { newSelection: ['fromSelectionId'], setLock: ['characterAvatar'] },
     entryNameFields: ['uid', 'title'],
-    eventChanges: ['summary', 'cause', 'result', 'characters', 'locations', 'importance', 'storyTime', 'sceneTime'],
+    eventChanges: ['summary', 'cause', 'result', 'characters', 'locations', 'openThreads', 'resolvedThreads', 'informedCharacters', 'importance', 'storyTime', 'sceneTime'],
     // The settings getSettingsSnapshot() gives, by their public names.
     settings: [
         'enabled', 'ghostingEnabled', 'ghostingKeepRecent', 'ghostingBatchSize', 'summarizerInjectionEnabled',
@@ -137,7 +137,7 @@ const CONTRACT = Object.freeze({
     ],
     // The fields of each EventBase event listEvents() and search() give.
     eventFields: [
-        'eventId', 'summary', 'cause', 'result', 'characters', 'locations', 'importance', 'storyTime', 'sceneTime',
+        'eventId', 'summary', 'cause', 'result', 'characters', 'locations', 'openThreads', 'resolvedThreads', 'informedCharacters', 'importance', 'storyTime', 'sceneTime',
         'windowStart', 'windowEnd', 'cursor',
     ],
     // Each event and the fields of its payload.

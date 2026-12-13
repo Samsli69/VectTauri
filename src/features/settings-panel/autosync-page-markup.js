@@ -50,7 +50,7 @@ function summarizerCard() {
             ${field([
                 fieldLabel({ text: 'Events to inject', forId: 'VectFox_summarizer_injection_count' }),
                 sliderNumber({ id: 'VectFox_summarizer_injection_count', min: 1, max: 50, step: 1, title: 'Events' }),
-                hint({ text: 'The newest events, in story order, each marked with how many turns ago.' }),
+                hint({ text: 'The newest events in chat order, labeled by the last message of each recorded window.' }),
             ])}
             ${field([
                 fieldLabel({ text: 'Max size (chars)', forId: 'VectFox_summarizer_injection_max_chars', hasHelp: true }),

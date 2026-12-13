@@ -49,6 +49,45 @@ beforeEach(() => {
 });
 
 describe('writeEventText', () => {
+    it('saves a resolution from the visualizer and updates an earlier promise without changing its original text', async () => {
+        const { indexCollectionEvents, forgetIndexedEvents, withThreadStatus } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        const promise = { event_id: 'p', open_threads: ['Return the key'], source_window_end: 5 };
+        const event = storedEvent({ source_window_end: 9 });
+        backend.getChunk.mockResolvedValue(event);
+        indexCollectionEvents(HARBOR, [promise, event.metadata]);
+        try {
+            const saved = await writeEventText(HARBOR, { hash: EVENT_HASH }, {
+                text: '[other] Orrin returned the key.\nRESOLVED: Return the key', payload: {},
+            }, SETTINGS);
+            expect(saved.metadata.resolved_threads).toEqual(['Return the key']);
+            expect(withThreadStatus([promise], HARBOR)[0].open_threads).toEqual([]);
+            expect(promise.open_threads).toEqual(['Return the key']);
+            backend.getChunk.mockResolvedValue({ ...saved, text: '[other] Orrin returned the key.\nRESOLVED: Return the key' });
+            await writeEventText(HARBOR, { hash: EVENT_HASH }, { text: '[other] Orrin kept it.', payload: {} }, SETTINGS);
+            expect(withThreadStatus([promise], HARBOR)[0].open_threads).toEqual(promise.open_threads);
+        } finally {
+            forgetIndexedEvents(HARBOR, null);
+        }
+    });
+
+    it('updates private knowledge with the visualizer text and rejects an unknown witness', async () => {
+        backend.getChunk.mockResolvedValue(storedEvent());
+        const text = '[other] A confidence.\nCHARS: Ana, Bo, Cy\nINFORMED: Ana, Bo';
+        const point = { hash: EVENT_HASH };
+        const saved = await writeEventText(HARBOR, point, { text, payload: {} }, SETTINGS);
+        expect(saved.metadata).toMatchObject({ characters: ['Ana', 'Bo', 'Cy'], informed_characters: ['Ana', 'Bo'] });
+        await expect(writeEventText(HARBOR, point, { text: text + ', Eli', payload: {} }, SETTINGS)).rejects.toThrow('CHARS');
+    });
+
+    it('updates the stored audience and thread lines through the API edit path', async () => {
+        backend.getChunk.mockResolvedValue(storedEvent({ characters: ['Ana', 'Bo'], informed_characters: ['Ana', 'Bo'] }));
+        await writeEventFields(HARBOR, 'evt-key', { characters: ['Bo'], open_threads: ['Find the lock'] }, SETTINGS);
+        const item = backend.insertVectorItems.mock.calls[0][1][0];
+        expect(item.metadata).toMatchObject({ informed_characters: ['Bo'], open_threads: ['Find the lock'] });
+        expect(item.text).toContain('INFORMED: Bo');
+        expect(item.text).toContain('THREADS: Find the lock');
+    });
+
     it("writes the new text from the event as stored now, keeping a link StoryArc wrote after the caller's read, in place", async () => {
         backend.getChunk.mockResolvedValue(storedEvent({ story_links: LINKS }));
         const saved = await writeEventText(HARBOR, { hash: EVENT_HASH, index: 4 }, { text: 'Orrin hid the brass key.', payload: { name: 'Brass key' } }, SETTINGS);

@@ -61,6 +61,8 @@ And because the fields are there, a question like "armor for the dungeon" finds 
 | `sub_tags` | Marks on a name. `title` marks someone the story only knows by a title, like the Tide Queen. StoryArc's [Entity](story-arc.md#entity) tab and [Entity-Lore](entity-lore.md#who-gets-an-entry) leave them out of the people |
 | `keywords` | The words to find it by |
 | `open_threads` | What it leaves unresolved, for later |
+| `resolved_threads` | Questions or obligations explicitly settled in this window |
+| `informed_characters` | Members of the cast explicitly shown to know private information |
 | `should_persist` | Whether the model thinks it matters for a long time, which gives it a small bonus in the ranking |
 
 </details>
@@ -101,12 +103,17 @@ The **RAG** page sets the text around them. **Context prompt** goes before the e
 **Injection format**, on the **ChatHistory** page, sets how each event is written there:
 
 - **DenseText** writes compact lines, the default.
+- **Compact JSON** omits empty fields and extra whitespace. It keeps explicit false values, dates, source positions and memory warnings. The same choice applies to pinned Core Facts.
 - **JSONArray** writes every field.
 - **Summary only** writes the least.
 
-**Mark outdated events**, on by default, notes on an event that a later one about the same people or the same item exists, like "changed since msg 40 (may be outdated)". An oath followed by a betrayal of the same pair, a place left since, an item lost since: the model then reads the older event as possibly past. Only relationships, oaths, betrayals, places, a character's state, allegiances and items are compared, and the later event counts even when it is not in the block. The event itself stays in the block. Two spellings of one name count as two people.
+**Mark outdated events** is on by default. A later change involving the same cast or item adds a tentative hint such as “changed since msg 40 (may be outdated)”. The event stays in the block. The check covers relationships, places, character states, allegiances and items. A second promise between the same people never cancels the first. For promises with named threads, only an explicit resolution in the indexed conversation establishes closure. Without that index, their status stays uncertain. A promise without a named thread can still receive a warning after a betrayal or relationship change.
 
-**Presence hints**, on by default, notes on an event which characters in the scene now it does not name, like "not_present: Aria (may not know this)". It helps most with a narrator card, where one card voices everyone: the model is told Aria was not part of the talk it brings back. A character counts as in the scene when the chat's stored events name them and their name, or a name merged into it on the StoryArc page, appears in the last 4 messages. Your persona names never count. An event lists those involved, not every witness, and a name mentioned is not always someone present, so the note only says "may not know" and the event stays in the block.
+**Thread status** follows named promises, debts, secrets and questions in the active conversation. When a matching event is recalled, the block shows the first later resolution or says that none was recorded. Removing the later event restores the earlier status. A pending thread alone does not force an event into the prompt.
+
+For example, enter `THREADS: Bo repays Ana ten coins` on the promise in the database browser. On the payment, add `RESOLVED: Bo repays Ana ten coins`. Match the wording across windows. Case and whitespace differences are fine. Paraphrases do not match automatically. Use a comma followed by a space only between separate labels. In a private exchange, add `INFORMED: Ana, Bo` to identify who learned the information. Both names must also appear in `CHARS`.
+
+**Presence hints** is on by default. A note such as “not_present: Aria (may not know this)” asks the model to keep knowledge separate when one narrator voices several characters. Candidates are known characters speaking or mentioned in the last four messages, including aliases merged in StoryArc. Your personas are excluded. For private exchanges, the default extractor can record who actually learned the information in `informed_characters`. With a single named thread, a later explicit disclosure in the indexed chat can lift that warning. Events without an explicit audience use the original cast as a fallback. These are tentative hints. The narrator still receives the event.
 
 To see exactly what a message would bring back, press **Test a query** on the **Action** page. It runs the search for any text you type, and shows the block without sending anything.
 

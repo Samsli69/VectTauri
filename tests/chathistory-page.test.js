@@ -73,7 +73,7 @@ describe('ChatHistory page markup', () => {
     });
 
     it('offers the three injection formats, and puts each reset button in its card\'s header', () => {
-        expect([...document.querySelectorAll('#VectFox_eventbase_injection_format option')].map(option => option.value)).toEqual(['jsonarray', 'densetext', 'summaryonly']);
+        expect([...document.querySelectorAll('#VectFox_eventbase_injection_format option')].map(option => option.value)).toEqual(['jsonarray', 'densetext', 'compactjson', 'summaryonly']);
         for (const id of ['VectFox_eventbase_reset_weights', 'VectFox_eventbase_prompt_reset']) {
             expect(document.getElementById(id).closest('.vfx-card-header'), id).not.toBeNull();
         }
