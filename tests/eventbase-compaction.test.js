@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const backend = vi.hoisted(() => ({ updateChunkMetadata: vi.fn(), deleteVectorItems: vi.fn(), queryCollection: vi.fn(), listChunks: vi.fn() }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
     ...backend,
+    clearCollectionMetadataCache: vi.fn(),
     getBackendForCollection: async () => ({ listChunks: backend.listChunks }),
     getBackend: async () => ({ listChunks: backend.listChunks }),
 }));

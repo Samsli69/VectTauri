@@ -22,7 +22,7 @@ vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({ '
 vi.mock('../src/sillytavern/world-info.js', () => ({ loadWorldInfo: async bookName => host.books[bookName] ?? null }));
 vi.mock('../src/shared/model-config-notifier.js', () => ({ notifyInvalidModel: vi.fn() }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: { vector_backend: 'qdrant' } }, saveSettingsDebounced: vi.fn() }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ getBackend: (...args) => host.getBackend(...args) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), getBackend: (...args) => host.getBackend(...args) }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ similharityStanding: () => host.standing, PLUGIN_UPDATE_INSTRUCTIONS: 'Update Similharity.' }));
 vi.mock('../src/features/lorebase/lorebase-connection.js', () => ({
     askOnLoreBase: () => (...args) => host.ask(...args),

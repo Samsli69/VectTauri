@@ -26,6 +26,7 @@ vi.mock('../src/features/collections/index.js', () => ({
 const queryCollectionMock = vi.fn();
 const updateChunkMetadataMock = vi.fn();
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     queryCollection: (...args) => queryCollectionMock(...args),
     updateChunkMetadata: (...args) => updateChunkMetadataMock(...args),
 }));

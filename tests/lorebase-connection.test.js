@@ -18,7 +18,7 @@ const connectionQueue = vi.hoisted(() => ({ queue: null, waits: [] }));
 
 // The real connection check reads the profile and the saved keys through these mocks.
 vi.mock('../src/features/llm-provider/llm-provider-call.js', () => ({ checkConnectionProfile: (...args) => checkConnectionProfileMock(...args) }));
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => keys.openRouter, getCustomApiKey: () => keys.custom }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: () => keys.openRouter, getCustomApiKey: () => keys.custom }));
 vi.mock('../src/features/llm-provider/index.js', async () => {
     const connection = await import('../src/features/llm-provider/llm-connection.js');
     return {

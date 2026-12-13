@@ -36,7 +36,7 @@ vi.mock('../src/shared/model-config-notifier.js', () => ({
     notifyInvalidModel: mocks.notifyInvalidModel,
 }));
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: { complete: vi.fn() } }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ isBackendAvailable: vi.fn(async () => true) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), isBackendAvailable: vi.fn(async () => true) }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: vi.fn(() => mocks.inUse),
     branchParentChatId: vi.fn(() => mocks.branchParent),

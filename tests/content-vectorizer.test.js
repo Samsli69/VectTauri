@@ -118,7 +118,7 @@ vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     resolveEventBaseRunTarget: (settings, chatUUID) => ({ collectionId: `vf_eventbase_${chatUUID}`, registryKey: `qdrant:vf_eventbase_${chatUUID}` }),
     startNewChatCollection: vi.fn(() => ({ registryKey: 'qdrant:vf_eventbase_chat-uuid_mh3k2x1a', collectionId: 'vf_eventbase_chat-uuid_mh3k2x1a', name: 'Harbor Keeper 2' })),
 }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ getSavedHashes: vi.fn(async () => host.savedHashes) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), getSavedHashes: vi.fn(async () => host.savedHashes) }));
 vi.mock('../src/features/eventbase/story-arc-entities.js', () => ({ readHiddenEntityNames: () => host.hiddenNames }));
 vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
     EVENT_WINDOWS_UNREAD: 'event_windows_unread',
@@ -133,7 +133,7 @@ vi.mock('../src/features/eventbase/eventbase-read-again.js', () => ({
     describeReadingAgain: vi.fn(async () => host.readAgainPlan),
     finishReadingAgain: vi.fn(async () => host.readAgainVerdict),
 }));
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => '' }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: () => '' }));
 vi.mock('../src/shared/collection-ids.js', () => ({
     getChatUUID: () => 'chat-uuid',
     buildArchiveEventCollectionId: ({ filenameCharName, archiveUUID }) => `vf_archiveevent_${filenameCharName}_${archiveUUID}`,

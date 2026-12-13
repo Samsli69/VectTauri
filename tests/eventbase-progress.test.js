@@ -29,6 +29,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
     log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), enabled: () => false },
 }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     insertVectorItems: vi.fn(),
     deleteVectorItems: vi.fn(),
     purgeVectorIndex: vi.fn(),

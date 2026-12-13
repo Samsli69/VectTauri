@@ -28,6 +28,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
 }));
 const backend = vi.hoisted(() => ({ listChunks: vi.fn() }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     insertVectorItems: vi.fn(),
     deleteVectorItems: vi.fn(),
     purgeVectorIndex: vi.fn(),

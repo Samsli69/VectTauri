@@ -72,7 +72,7 @@ vi.mock('../src/features/lorebase/index.js', async () => {
     };
 });
 vi.mock('../src/features/eventbase/index.js', () => ({ STORY_LINKS_FILE_TYPE: 'vectfox-story-links' }));
-vi.mock('../src/features/vector-backend/index.js', () => ({}));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn() }));
 vi.mock('../src/features/embedding/index.js', () => ({ searchPieces: text => [text], getModelFromSettings: () => 'baai/bge-m3' }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: async () => true }));
 vi.mock('../src/shared/pick-files.js', () => ({ pickFiles: vi.fn(async () => [{ name: 'harbor-lorebase-keys.vectfox.json', size: 100, type: 'application/json' }]) }));

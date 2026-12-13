@@ -27,7 +27,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
     };
 });
 vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => 'key', getCustomApiKey: () => 'key' }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: () => 'key', getCustomApiKey: () => 'key' }));
 vi.mock('../src/shared/model-http-errors.js', () => ({ getModelConfigErrorMessage: () => null }));
 vi.mock('../src/shared/model-config-notifier.js', () => ({
     isConnectionError: () => false, notifyConnectionError: vi.fn(), notifyUpstreamRejection: vi.fn(),

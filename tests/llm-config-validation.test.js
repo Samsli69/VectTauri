@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const profileCheck = vi.hoisted(() => ({ result: { ok: true } }));
 
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => 'test-key' }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: () => 'test-key' }));
 vi.mock('../src/features/llm-provider/llm-provider-call.js', () => ({
     checkConnectionProfile: () => profileCheck.result,
 }));

@@ -16,6 +16,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const queryCollectionMock = vi.fn();
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     queryCollection: (...args) => queryCollectionMock(...args),
 }));
 

@@ -53,6 +53,7 @@ vi.mock('../src/features/embedding/index.js', () => ({
 vi.mock('../src/features/vector-backend/index.js', async () => {
     const { buildRegistryKey } = await vi.importActual('../src/shared/collection-ids.js');
     return {
+        clearCollectionMetadataCache: vi.fn(),
         getBackend: vi.fn(async () => {
             host.runStep('connection');
             return {

@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const updateChunkMetadata = vi.fn(async () => ({}));
-vi.mock('../src/features/vector-backend/index.js', () => ({ updateChunkMetadata: (...args) => updateChunkMetadata(...args) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), updateChunkMetadata: (...args) => updateChunkMetadata(...args) }));
 
 const { inFieldWriteTurn, inTextEditTurn, writeStoredFields } = await import('../src/features/eventbase/eventbase-write-turns.js');
 

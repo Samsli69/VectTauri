@@ -75,6 +75,7 @@ vi.mock('../src/shared/similharity-plugin.js', () => ({
 }));
 vi.mock('../src/shared/pick-files.js', () => ({ pickFiles: vi.fn() }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     KEY_SLOTS: { jev: 'vecttauri_jev_key' },
     canKeepBuiltinKeys: () => host.canKeepBuiltinKeys,
     hasBuiltinKey: vi.fn(async (slot) => host.builtinKeys.has(slot)),

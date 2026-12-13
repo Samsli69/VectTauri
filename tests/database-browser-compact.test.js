@@ -31,7 +31,7 @@ vi.mock('../src/features/lorebase/index.js', () => ({
     KEYS: 'keys', VECTORS: 'vectors', LOREBASE_KEYS_FILE_TYPE: 'vectfox-lorebase-keys', LOREBASE_VECTORS_FILE_TYPE: 'vectfox-lorebase-vectors',
     LOREBASE_LOREBOOK_FILE_TYPE: 'vectfox-lorebase-lorebook', loreBaseStorageRows: async () => [],
 }));
-vi.mock('../src/features/vector-backend/index.js', () => ({}));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn() }));
 vi.mock('../src/features/embedding/index.js', () => ({ searchPieces: text => (String(text ?? '').trim() ? [text] : []) }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: async () => true }));
 vi.mock('../src/sillytavern/popup.js', () => ({

@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const postChatCompletionMock = vi.hoisted(() => vi.fn());
 
 // No key saved in any slot.
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => '', getCustomApiKey: () => '' }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: () => '', getCustomApiKey: () => '' }));
 vi.mock('../src/features/llm-provider/llm-provider-call.js', () => ({ checkConnectionProfile: vi.fn() }));
 vi.mock('../src/features/llm-provider/index.js', async () => ({
     LLM_CALL_FEATURES: (await vi.importActual('../src/features/llm-provider/llm-call-report.js')).LLM_CALL_FEATURES,

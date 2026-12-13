@@ -6,6 +6,12 @@
 # found instead of skipping with exit 0; ST_ROOT below is what they find.
 # SillyTavern is pinned by commit SHA (82b64a45 = release 1.19.1, the checkout
 # the gates were verified against locally, 2026-12-12 task 13).
+# mvu-helper is likewise pinned (39f9240c, its HEAD per `git ls-remote` on
+# 2026-12-13, task 15) and ends up as the sibling tools/sync-gui-dna.mjs
+# expects (../mvu-helper), so tests/gui-dna-sync.test.js runs instead of
+# skipping when npm test executes below. actions/checkout refuses a path
+# outside $GITHUB_WORKSPACE, so it first checks out inside the workspace and
+# the next step moves that checkout beside the repository.
 
 name: phase0-ci
 
@@ -33,6 +39,20 @@ jobs:
           ref: 82b64a45c34facbc98ff4b9f33c067d3ccab6a17
           path: SillyTavern
           persist-credentials: false
+
+      - name: Check out mvu-helper (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: KritBlade/mvu-helper
+          ref: 39f9240c176ceb5cdaece4264d7370dbb89c0bed
+          path: .mvu-helper-checkout
+          persist-credentials: false
+
+      # tools/sync-gui-dna.mjs reads ../mvu-helper; move the checkout there,
+      # out of the workspace, before any test step (and so eslint/knip/jscpd
+      # in npm test never traverse mvu-helper's own sources).
+      - name: Move mvu-helper beside this repository
+        run: mv "$GITHUB_WORKSPACE/.mvu-helper-checkout" "$GITHUB_WORKSPACE/../mvu-helper"
 
       - name: Set up Node
         uses: actions/setup-node@v4

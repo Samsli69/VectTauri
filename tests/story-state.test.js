@@ -47,7 +47,7 @@ vi.mock('../src/sillytavern/prompt-injection.js', () => ({ setExtensionPrompt: m
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: mocks.extensionSettings, saveSettingsDebounced: mocks.saveSettingsDebounced }));
 vi.mock('../../../../utils.js', () => ({ uuidv4: vi.fn(() => 'x') }));
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: () => mocks.chatUUID.value }));
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: vi.fn(() => 'key') }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: vi.fn(() => 'key') }));
 vi.mock('../src/features/llm-provider/index.js', () => ({
     postChatCompletion: mocks.postChatCompletion,
     modelCallQueueOf: mocks.modelCallQueueOf,

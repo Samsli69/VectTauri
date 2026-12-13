@@ -14,6 +14,7 @@ const backend = vi.hoisted(() => ({ answer: null, error: null, asked: [] }));
 vi.mock('../src/features/vector-backend/index.js', async () => {
     const { textWithoutKeywordSuffix } = await import('../src/features/vector-backend/stored-chunk.js');
     return {
+        clearCollectionMetadataCache: vi.fn(),
         textWithoutKeywordSuffix,
         readCollectionChanges: async (collectionId, settings, page) => {
             backend.asked.push({ collectionId, settings, page });

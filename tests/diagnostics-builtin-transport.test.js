@@ -46,12 +46,13 @@ vi.mock('../src/features/embedding/index.js', () => ({
     slowEmbeddingWarnMs: () => 1000,
 }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     getBackend: async () => ({ embedQuery: async () => host.embedding }),
     insertVectorItems: async () => {},
     getSavedHashes: async () => [],
     deleteVectorItems: async () => {},
 }));
-vi.mock('../src/features/diagnostics/production-tests.js', () => ({ cleanupTestCollection: async () => {} }));
+vi.mock('../src/features/diagnostics/production-tests.js', () => ({ snapshotDiagnosticCollections: vi.fn(async () => new Set()), sweepLeftoverTestCollections: vi.fn(async () => ({})), cleanupTestCollection: async () => {} }));
 
 const { checkServerPlugin, checkPluginEndpoints } = await import('../src/features/diagnostics/infrastructure-checks.js');
 const { checkBackendResponsiveness } = await import('../src/features/diagnostics/visualizer-tests.js');

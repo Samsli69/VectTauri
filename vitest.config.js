@@ -61,14 +61,16 @@ export default defineConfig({
             // unit test loads (0-2% covered); excluding it keeps the thresholds below measuring
             // first-party code, the same exclusion the jscpd ignore in package.json already makes.
             exclude: ['**/node_modules/**', 'tests/**', 'src/vendor/**'],
-            // Floors under the measured first-party coverage of 2026-12-12 (task 13):
-            // lines 82.78%, statements 82.52%, branches 77.92%, functions 89.06%
-            // hors-vendor. Anti-regression floors, not targets.
+            // Floors under the measured first-party coverage of 2026-12-13 (task 15,
+            // fresh `npx vitest run --coverage` on HEAD 2c1be1cb): lines 83.62%,
+            // statements 83.22%, branches 78.65%, functions 89.46% hors-vendor.
+            // Margins: lines 5.62pts (unchanged floor), statements 4.22pts,
+            // branches 4.65pts, functions 4.46pts. Anti-regression floors, not targets.
             thresholds: {
                 lines: 78,
-                statements: 67,
-                branches: 60,
-                functions: 69,
+                statements: 79,
+                branches: 74,
+                functions: 85,
             }
         },
 

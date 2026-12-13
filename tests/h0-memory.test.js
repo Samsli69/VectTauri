@@ -123,6 +123,7 @@ vi.mock('../src/features/collections/collection-metadata.js', () => ({
 }));
 vi.mock('../src/features/vector-backend/index.js', async () => {
     return {
+        clearCollectionMetadataCache: vi.fn(),
         DynamicRateLimiter: class { execute(fn) { return fn(); } },
         getBackend: (...a) => state.getBackend(...a),
         getBackendForCollection: (...a) => state.getBackendForCollection(...a),

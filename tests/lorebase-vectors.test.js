@@ -64,6 +64,7 @@ vi.mock('../src/features/vector-backend/index.js', async () => {
         return host.qdrant.get(key);
     };
     return {
+        clearCollectionMetadataCache: vi.fn(),
         MULTITENANCY_COLLECTION,
         insertVectorItems: vi.fn(async (collectionId, items, settings) => {
             const target = qdrantTarget(collectionId, settings);

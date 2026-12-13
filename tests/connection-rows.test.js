@@ -59,6 +59,7 @@ vi.mock('../src/features/lorebase/index.js', async () => {
     };
 });
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     getBackend: vi.fn(async () => host.backend),
     isBackendAvailable: vi.fn(async () => true),
     KEY_SLOTS: { jev: 'vecttauri_jev_key' },
