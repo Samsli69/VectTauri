@@ -338,5 +338,36 @@ export function contextMarkup(report, profile, reserve) {
                 block(plan.partial ? 'Known subtotal' : 'Memory subtotal', plan.subtotal),
             ]),
         ], { isPair: true }) + notice({ text: '≈ uses three UTF-8 bytes per token. The host can trim or replace prepared blocks.' }),
+    }) + (report.scene ? sceneBudgetMarkup(report.scene, b) : '');
+}
+
+const SCENE_BLOCKS = [['eventBase', 'Retrieved events'], ['recap', 'Recent memory'], ['pins', 'Core Facts'], ['state', 'Story State'], ['lore', 'LoreBase picks']];
+
+/**
+ * The last reply's scene memory budget: why it took its size, and each block's share beside what the block used.
+ * @param {{profile: string, reasons: string[], factor: number, fixed: number|null, baseTokens: number, totalTokens: number,
+ *   caps: Record<string, number>|null}} scene - contextReport().scene
+ * @param {Record<string, number|null>} [used] - contextReport().blocks
+ * @returns {string}
+ */
+export function sceneBudgetMarkup(scene, used = {}) {
+    const number = n => n == null ? '—' : n.toLocaleString('en-US');
+    const panel = (title, lines) => field([resultList({ heading: { text: title }, lines })]);
+    const shares = scene.caps
+        ? SCENE_BLOCKS.map(([key, text]) => ({ text, name: `${number(scene.caps[key])} · used ≈ ${number(used?.[key])}` }))
+        : [{ text: 'Blocks', name: 'not split (Split memory between blocks is off)' }];
+    return card({
+        icon: 'fa-scale-balanced', title: 'Scene memory budget',
+        description: 'Tokens, last reply. Follows the room the prompt leaves and what the scene needs.',
+        actions: statusPill({ name: `${scene.profile} ×${scene.factor}`, status: 'neutral' }),
+        body: grid([
+            panel('Why this size', [
+                ...scene.reasons.map(reason => ({ text: reason })),
+                { text: 'Factor', name: `×${scene.factor}` },
+                { text: 'Fixed part', name: scene.fixed == null ? 'unknown' : number(scene.fixed) },
+                { text: 'Base budget', name: number(scene.baseTokens) }, { text: 'Memory budget', name: number(scene.totalTokens) },
+            ]),
+            panel('Share per block', shares),
+        ], { isPair: true }),
     });
 }

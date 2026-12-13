@@ -11,7 +11,7 @@
 
 import { eventSource, event_types } from './sillytavern/events.js';
 import { itemizedPrompts } from './sillytavern/itemized-prompts.js';
-import { clearContextReport, finishContextReport, recordMemoryBlocks, startContextReport } from './shared/context-report.js';
+import { clearContextReport, finishContextReport, recordMemoryBlocks, recordSceneBudget, startContextReport } from './shared/context-report.js';
 import { isQuietPrompt } from './shared/last-generation-core.js';
 import { lastGenerationPastCommands } from './shared/last-generation.js';
 import { extension_prompts, extension_prompt_types } from './sillytavern/prompt-injection.js';
@@ -521,7 +521,9 @@ async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
     const isReply = isVectFoxEnabled(settings) && !isQuietPrompt(type, lastGenerationPastCommands());
     const ticket = isReply ? startContextReport(itemizedPrompts) : null;
     // Planned before LoreBase and the search start, from the last reply's report of this chat.
-    const replySettings = withSceneBudget(settings, isReply ? planSceneBudget(settings, contextSize) : null);
+    const sceneBudget = isReply ? planSceneBudget(settings, contextSize) : null;
+    recordSceneBudget(ticket, sceneBudget);
+    const replySettings = withSceneBudget(settings, sceneBudget);
     let prepared;
     const loreBytes = await prepareLoreBesideRetrieval(type, replySettings, async () => {
         prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize);

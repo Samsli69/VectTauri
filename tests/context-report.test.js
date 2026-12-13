@@ -1,5 +1,5 @@
 import { beforeEach, it, expect } from 'vitest';
-import { clearContextReport, contextPlan, contextReport, finishContextReport, recordMemoryBlocks, startContextReport } from '../src/shared/context-report.js';
+import { clearContextReport, contextPlan, contextReport, finishContextReport, recordMemoryBlocks, recordSceneBudget, startContextReport } from '../src/shared/context-report.js';
 import { EVENTBASE_PROMPT_TAG } from '../src/shared/constants.js';
 
 beforeEach(clearContextReport);
@@ -34,4 +34,30 @@ it('drops superseded snapshots and clears them on chat changes', () => {
     expect(contextReport()).toMatchObject({ context: 4000, total: 2, estimated: true });
     clearContextReport();
     expect(contextReport()).toBeNull();
+});
+
+const budget = {
+    contextSize: 65536, fixed: 24500, baseTokens: 9830, factor: 1.5, profile: 'recall', reasons: ['Returning: Mira'],
+    totalBytes: 44235, allocate: true, caps: { eventBase: 19905, recap: 4423, pins: 6635, state: 4423, lore: 8847 },
+};
+
+it("keeps the reply's scene budget, its shares in tokens, with the report", () => {
+    const ticket = startContextReport([]);
+    recordSceneBudget(ticket, budget);
+    recordMemoryBlocks(ticket, slots, 65536, 300);
+    finishContextReport(1, []);
+    expect(contextReport().scene).toEqual({
+        profile: 'recall', reasons: ['Returning: Mira'], factor: 1.5, fixed: 24500, baseTokens: 9830, totalTokens: 14745,
+        caps: { eventBase: 6635, recap: 1474, pins: 2211, state: 1474, lore: 2949 },
+    });
+});
+
+it('writes no scene budget from a stale ticket, and none without one', () => {
+    const old = startContextReport([]);
+    const current = startContextReport([]);
+    recordSceneBudget(old, budget);
+    recordSceneBudget(current, null);
+    recordMemoryBlocks(current, slots, 4000, 0);
+    finishContextReport(1, []);
+    expect(contextReport().scene).toBeNull();
 });

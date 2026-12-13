@@ -310,3 +310,39 @@ it('simulates context windows without changing the generation settings', async (
     expect(JSON.stringify(host.root)).toBe(before);
     clearContextReport();
 });
+
+describe("the last reply's scene budget", () => {
+    const report = {
+        context: 65536, total: 40000, estimated: false, history: 12000, main: 900, examples: null, character: 700, persona: 80, world: 1200,
+        blocks: { eventBase: 2000, recap: 1000, pins: 300, state: 200, lore: 500 }, index: 3, scene: null,
+    };
+    const scene = {
+        profile: 'place', reasons: ['New place: Vell'], factor: 1.25, fixed: null, baseTokens: 9830, totalTokens: 12287,
+        caps: { eventBase: 3686, recap: 1843, pins: 1228, state: 1228, lore: 4300 },
+    };
+
+    it('shows the profile, reasons, factor, fixed part and each block share beside what it used', async () => {
+        const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
+        document.body.innerHTML = contextMarkup({ ...report, scene: { ...scene, reasons: ['Returning: Mira', 'New place: Vell'] } }, 0, 4096);
+        const text = document.body.textContent;
+        expect(text).toContain('Scene memory budget');
+        expect(text).toContain('Returning: Mira');
+        expect(text).toContain('×1.25');
+        expect(text).toContain('Fixed part');
+        expect(text).toContain('unknown');
+        expect(text).toContain('12,287');
+        expect(text).toContain('4,300');
+    });
+
+    it('shows no budget card for a reply without one', async () => {
+        const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
+        document.body.innerHTML = contextMarkup(report, 0, 4096);
+        expect(document.body.textContent).not.toContain('Scene memory budget');
+    });
+
+    it('escapes the reasons, which carry names from the story', async () => {
+        const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
+        document.body.innerHTML = contextMarkup({ ...report, scene: { ...scene, reasons: ['Returning: <img src=x onerror=alert(1)>'] } }, 0, 4096);
+        expect(document.querySelector('img')).toBeNull();
+    });
+});

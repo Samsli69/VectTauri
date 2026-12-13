@@ -27,6 +27,21 @@ export function recordMemoryBlocks(ticket, slots, context, loreBytes) {
     };
 }
 
+/**
+ * Keeps this reply's scene memory budget (scene-budget-core.js) with its report, its figures in tokens.
+ * @param {object|null} ticket - startContextReport's
+ * @param {object|null} budget - planSceneBudget's
+ */
+export function recordSceneBudget(ticket, budget) {
+    if (!ticket || ticket !== pending || !budget) return;
+    const inTokens = bytes => Math.floor(bytes / 3);
+    ticket.scene = {
+        profile: budget.profile, reasons: [...budget.reasons], factor: budget.factor, fixed: budget.fixed,
+        baseTokens: budget.baseTokens, totalTokens: inTokens(budget.totalBytes),
+        caps: budget.caps ? Object.fromEntries(Object.entries(budget.caps).map(([block, bytes]) => [block, inTokens(bytes)])) : null,
+    };
+}
+
 export function finishContextReport(chatLength, prompts) {
     const ticket = pending;
     pending = null;
@@ -43,6 +58,7 @@ export function finishContextReport(chatLength, prompts) {
         history: host('oaiConversationTokens'), main: host('oaiMainTokens'),
         character: estimate('charDescription'), persona: estimate('userPersona'),
         world: estimate('worldInfoString'), examples: host('oaiExamplesTokens'),
+        scene: ticket.scene ?? null,
     };
 }
 
