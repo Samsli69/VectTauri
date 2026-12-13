@@ -24,9 +24,9 @@ import {
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
 
 /** A TauriTavern window whose extension store is the given Map. */
-function stubTauriStore(memory) {
+function stubTauriStore(memory, running = true) {
     vi.stubGlobal('window', {
-        __TAURI_RUNNING__: true,
+        __TAURI_RUNNING__: running,
         __TAURITAVERN__: {
             api: {
                 extension: {
@@ -102,30 +102,18 @@ describe('builtin-credentials', () => {
 
         await forgetBuiltinKey(KEY_SLOTS.openrouter);
         expect(await resolveBuiltinKey(KEY_SLOTS.openrouter)).toBe('');
+        // Under TauriTavern the miss must not fall through to the host lookup either.
+        expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
-    it('prefers host /api/secrets/find when secretId is supplied and falls back to local copy on 403/masked', async () => {
+    it('prefers host /api/secrets/find when secretId is supplied and falls back to local copy on 403/masked (outside TauriTavern)', async () => {
+        // The host lookup is only reached outside TauriTavern now (under it the host is never
+        // asked — see the TauriTavern tests below), so seed the local copy under Tauri, then
+        // resolve as a non-Tauri window over the same store.
         const memory = new Map();
-        vi.stubGlobal('window', {
-            __TAURI_RUNNING__: true,
-            __TAURITAVERN__: {
-                api: {
-                    extension: {
-                        store: {
-                            setJson: vi.fn(async ({ namespace, key, value }) => { memory.set(`${namespace}:${key}`, value); }),
-                            tryGetJson: vi.fn(async ({ namespace, key }) => (
-                                memory.has(`${namespace}:${key}`)
-                                    ? { found: true, value: memory.get(`${namespace}:${key}`) }
-                                    : { found: false }
-                            )),
-                            getJson: vi.fn(),
-                            deleteJson: vi.fn(),
-                        },
-                    },
-                },
-            },
-        });
+        stubTauriStore(memory);
         await rememberBuiltinKey(KEY_SLOTS.openrouter, 'sk-or-local-copy');
+        stubTauriStore(memory, false);
 
         // Plaintext host reply wins when secretId is given
         globalThis.fetch = vi.fn(async () => ({
@@ -153,6 +141,10 @@ describe('builtin-credentials', () => {
         // 403 host reply is ignored and falls back to local copy
         globalThis.fetch = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({}) }));
         expect(await resolveBuiltinKey(KEY_SLOTS.openrouter, { secretId: 'id-1' })).toBe('sk-or-local-copy');
+
+        // The 403 latches: further lookups are not even attempted.
+        expect(await resolveBuiltinKey(KEY_SLOTS.openrouter, { secretId: 'id-1' })).toBe('sk-or-local-copy');
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     });
 
     it('returns empty string when neither local copy nor host secret exists', async () => {
@@ -166,6 +158,54 @@ describe('builtin-credentials', () => {
         expect(await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: 'profile-secret' })).toBe('');
         expect(await resolveBuiltinKey(KEY_SLOTS.openrouter)).toBe('');
         expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('never asks the host for a secret under TauriTavern when there is no local copy, and warns once per session', async () => {
+        stubTauriStore(new Map());
+        // If the host were asked, it would answer a plaintext key — the shim must not take it.
+        globalThis.fetch = vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({ value: 'sk-host-plain' }),
+        }));
+        const logWarn = vi.spyOn((await import('../src/sillytavern/log.js')).log, 'warn').mockImplementation(() => {});
+
+        expect(await resolveBuiltinKey(KEY_SLOTS.custom)).toBe('');
+        expect(await resolveBuiltinKey(KEY_SLOTS.vllm, { secretId: 'profile-secret' })).toBe('');
+        expect(await resolveBuiltinKey(KEY_SLOTS.openrouter)).toBe('');
+
+        expect(globalThis.fetch).not.toHaveBeenCalled();
+        const pasteWarnings = logWarn.mock.calls.filter(([message]) => String(message).includes('paste the key in a VectTauri key box'));
+        expect(pasteWarnings).toHaveLength(1);
+        logWarn.mockRestore();
+    });
+
+    it('returns the local copy under TauriTavern without asking the host, even with a secretId', async () => {
+        stubTauriStore(new Map());
+        await rememberBuiltinKey(KEY_SLOTS.custom, 'sk-local-copy');
+        globalThis.fetch = vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({ value: 'sk-host-plain' }),
+        }));
+
+        expect(await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: 'profile-secret' })).toBe('sk-local-copy');
+        expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
+    it('still falls back to /api/secrets/find outside TauriTavern', async () => {
+        vi.stubGlobal('window', { __TAURI_RUNNING__: false });
+        globalThis.fetch = vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({ value: 'sk-host-plain' }),
+        }));
+
+        expect(await resolveBuiltinKey(KEY_SLOTS.custom)).toBe('sk-host-plain');
+        expect(await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: 'profile-secret' })).toBe('sk-host-plain');
+        expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+        expect(globalThis.fetch.mock.calls[0][0]).toBe('/api/secrets/find');
+        expect(JSON.parse(globalThis.fetch.mock.calls[1][1].body)).toEqual({ key: KEY_SLOTS.custom, id: 'profile-secret' });
     });
 
     describe('resolveQdrantApiKey', () => {
@@ -183,7 +223,9 @@ describe('builtin-credentials', () => {
             expect(globalThis.fetch).not.toHaveBeenCalled();
         });
 
-        it('falls back to the host secret when VectTauri has no copy', async () => {
+        it('does not ask the host for the key when VectTauri has no copy under TauriTavern', async () => {
+            // resolveQdrantApiKey only ever runs under TauriTavern (it answers '' outside), and
+            // there the host is never asked for exposed secrets: the key-box copy is the source.
             stubTauriStore(new Map());
             globalThis.fetch = vi.fn(async () => ({
                 ok: true,
@@ -191,11 +233,8 @@ describe('builtin-credentials', () => {
                 json: async () => ({ value: QDRANT_KEY }),
             }));
 
-            expect(await resolveQdrantApiKey()).toBe(QDRANT_KEY);
-            expect(globalThis.fetch).toHaveBeenCalledWith(
-                '/api/secrets/find',
-                expect.objectContaining({ method: 'POST', body: JSON.stringify({ key: KEY_SLOTS.qdrant }) }),
-            );
+            expect(await resolveQdrantApiKey()).toBe('');
+            expect(globalThis.fetch).not.toHaveBeenCalled();
         });
 
         it('returns an empty key when there is none, and never leaks what it reads', async () => {
@@ -204,6 +243,7 @@ describe('builtin-credentials', () => {
             globalThis.fetch = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({}) }));
 
             expect(await resolveQdrantApiKey()).toBe('');
+            expect(globalThis.fetch).not.toHaveBeenCalled();
             expect(JSON.stringify(logWarn.mock.calls)).not.toContain(QDRANT_KEY);
         });
 

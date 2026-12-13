@@ -92,9 +92,12 @@ async function readLocalCopy(slot) {
     }
 }
 
-// TauriTavern refuses /api/secrets/find with 403 unless key exposure is allowed, and shows a
-// "Backend error" toast for each refusal. Once refused, stop asking for the rest of the session.
+// Under TauriTavern, never ask at all: the host refuses /api/secrets/find with 403 unless key
+// exposure is allowed and shows a "Backend error" toast for each refusal, so the shim can only
+// use a copy pasted in a VectTauri key box. Outside TauriTavern, once refused, stop asking for
+// the rest of the session. The flag doubles as the warn-once latch for both paths.
 let hostSecretsForbidden = false;
+const HOST_SECRET_REFUSED_WARN = 'VectTauri: the host refuses to expose saved keys; paste the key in a VectTauri key box so the built-in shim can use it.';
 
 /**
  * Test hook: forget a host refusal of /api/secrets/find.
@@ -105,7 +108,15 @@ export function resetHostSecretProbe() {
 }
 
 async function lookupHostSecret(slot, secretId) {
-    if (!slot || hostSecretsForbidden) return '';
+    if (!slot) return '';
+    if (isTauriTavern()) {
+        if (!hostSecretsForbidden) {
+            hostSecretsForbidden = true;
+            log.warn(HOST_SECRET_REFUSED_WARN);
+        }
+        return '';
+    }
+    if (hostSecretsForbidden) return '';
     try {
         const response = await fetch('/api/secrets/find', {
             method: 'POST',
@@ -114,7 +125,7 @@ async function lookupHostSecret(slot, secretId) {
         });
         if (response.status === 403) {
             hostSecretsForbidden = true;
-            log.warn('VectTauri: the host refuses to expose saved keys; paste the key in a VectTauri key box so the built-in shim can use it.');
+            log.warn(HOST_SECRET_REFUSED_WARN);
             return '';
         }
         if (!response.ok) return '';
@@ -149,8 +160,8 @@ export async function resolveBuiltinKey(slot, { secretId, preferLocal = false } 
 
 /**
  * The Qdrant Cloud key for the in-WebView transport: VectTauri's own copy of the
- * key pasted in the Core page's Qdrant key box, or the host's secret as a
- * fallback. Outside TauriTavern there is no VectTauri copy and no built-in
+ * key pasted in the Core page's Qdrant key box — the host is never asked for
+ * it. Outside TauriTavern there is no VectTauri copy and no built-in
  * transport to use it: a real Similharity plugin resolves the key on the server,
  * so this answers `''` without asking the host.
  *
