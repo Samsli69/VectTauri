@@ -18,17 +18,29 @@ const ADAPTIVE_SHARE = 0.08;
 const BYTES_PER_TOKEN = 3;
 /** The share of the memory blocks' estimates taken off the prompt total for its fixed part. */
 const SUBTRACTED_SHARE = 0.75;
+/** Added to the final score of a retrieved event that names both characters of a one-on-one scene. */
+const PAIR_BOOST = 0.10;
+/** The same, for such an event about what binds them. */
+const RELATION_BOOST = 0.20;
+const RELATION_TYPES = new Set(['relationship_change', 'promise_or_oath', 'betrayal', 'revelation', 'dialogue_significant']);
 
 /** Each block's share of the memory budget, by scene profile. */
 export const BLOCK_SHARES = Object.freeze({
     recall: Object.freeze({ eventBase: 0.45, recap: 0.10, pins: 0.15, state: 0.10, lore: 0.20 }),
     continuity: Object.freeze({ eventBase: 0.20, recap: 0.35, pins: 0.15, state: 0.15, lore: 0.15 }),
     place: Object.freeze({ eventBase: 0.30, recap: 0.15, pins: 0.10, state: 0.10, lore: 0.35 }),
+    dialogue: Object.freeze({ eventBase: 0.40, recap: 0.20, pins: 0.15, state: 0.15, lore: 0.10 }),
 });
 
 /**
+ * The two characters of a one-on-one scene: the player's name and the other speaker's, as kept after StoryArc merges,
+ * and every spelling each goes by.
+ * @typedef {{names: [string, string], spellings: [string[], string[]]}} ScenePair
+ */
+
+/**
  * @typedef {{contextSize: number, fixed: number|null, baseTokens: number, factor: number, profile: string,
- *   reasons: string[], totalBytes: number, allocate: boolean, caps: object|null}} SceneBudget
+ *   reasons: string[], totalBytes: number, allocate: boolean, caps: object|null, pair: ScenePair|null}} SceneBudget
  */
 
 const count = n => Number.isSafeInteger(n) && n >= 0;
@@ -63,20 +75,22 @@ export function baseBudgetTokens(contextSize, fixed) {
 }
 
 /**
- * The scene's profile and factor from its signals.
+ * The scene's profile and factor from its signals. A recall or a return outranks a new place, which outranks a
+ * one-on-one; each signal adds its step to the factor.
  * @param {{recall: boolean, recallOf?: string|null, returning: string[], away?: Record<string, number>,
- *   newPlace: string|null}} signals - readSceneSignals'
- * @returns {{profile: 'recall'|'place'|'continuity', factor: number, reasons: string[]}}
+ *   newPlace: string|null, pair?: ScenePair|null}} signals - readSceneSignals'
+ * @returns {{profile: 'recall'|'place'|'dialogue'|'continuity', factor: number, reasons: string[]}}
  */
-export function sceneProfile({ recall, recallOf = null, returning, away = {}, newPlace }) {
+export function sceneProfile({ recall, recallOf = null, returning, away = {}, newPlace, pair = null }) {
     const reasons = [];
     if (recall) reasons.push(`Recall: ${recallOf ?? 'the player names a past thread or date'}`);
     const gone = name => (Number.isSafeInteger(away?.[name]) ? `${name} (away ${away[name]} messages)` : name);
     if (returning?.length) reasons.push(`Returning: ${returning.map(gone).join(', ')}`);
     if (newPlace) reasons.push(`New place: ${newPlace}`);
+    if (pair) reasons.push(`One-on-one: ${pair.names[0]} and ${pair.names[1]}`);
     if (!reasons.length) return { profile: 'continuity', factor: CONTINUITY_FACTOR, reasons: ['Continuity: no signal'] };
     const factor = Math.min(FACTOR_MAX, Math.max(FACTOR_MIN, 1 + SIGNAL_STEP * reasons.length));
-    const profile = recall || returning?.length ? 'recall' : 'place';
+    const profile = recall || returning?.length ? 'recall' : newPlace ? 'place' : 'dialogue';
     return { profile, factor, reasons };
 }
 
@@ -119,4 +133,19 @@ export function retrievalLimits(budget, topScore) {
  */
 export function capLoreTokens(tokens, budget) {
     return budget?.caps ? Math.min(tokens, Math.floor(budget.caps.lore / BYTES_PER_TOKEN)) : tokens;
+}
+
+/**
+ * What a one-on-one adds to a retrieved event's final score: nothing unless its characters name both of the pair,
+ * case aside; more when it is about what binds them.
+ * @param {{characters?: string[], event_type?: string}} event
+ * @param {ScenePair|null} pair
+ * @returns {number}
+ */
+export function pairBoost(event, pair) {
+    if (!pair || !Array.isArray(event?.characters)) return 0;
+    const named = new Set(event.characters.map(name => String(name).trim().toLowerCase()));
+    const both = pair.spellings.every(spellings => spellings.some(name => named.has(name.trim().toLowerCase())));
+    if (!both) return 0;
+    return RELATION_TYPES.has(event.event_type) ? RELATION_BOOST : PAIR_BOOST;
 }

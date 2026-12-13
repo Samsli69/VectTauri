@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { baseBudgetTokens, capLoreTokens, fixedTokens, sceneProfile, planCaps, retrievalLimits } from '../src/shared/scene-budget-core.js';
+import { baseBudgetTokens, capLoreTokens, fixedTokens, sceneProfile, planCaps, retrievalLimits, pairBoost } from '../src/shared/scene-budget-core.js';
 
 describe('scene budget core', () => {
     it('keeps 15% of a 64k window when the fixed part leaves room', () => {
@@ -59,4 +59,30 @@ describe('scene budget core', () => {
         expect(capLoreTokens(6000, null)).toBe(6000);
         expect(capLoreTokens(6000, { caps: null })).toBe(6000);
     });
+
+describe('the one-on-one profile', () => {
+    const pair = { names: ['Ray', 'Mira'], spellings: [['Ray'], ['Mira', 'Mira Vell']] };
+    const quiet = { recall: false, returning: [], newPlace: null };
+    it('takes the dialogue profile when the pair is the only signal', () => {
+        expect(sceneProfile({ ...quiet, pair })).toEqual({ profile: 'dialogue', factor: 1.25, reasons: ['One-on-one: Ray and Mira'] });
+    });
+    it('leaves a new place or a recall their profile, the pair adding its signal', () => {
+        expect(sceneProfile({ ...quiet, newPlace: 'Vell', pair })).toEqual({
+            profile: 'place', factor: 1.5, reasons: ['New place: Vell', 'One-on-one: Ray and Mira'],
+        });
+        expect(sceneProfile({ ...quiet, recall: true, pair }).profile).toBe('recall');
+    });
+    it('splits a dialogue budget towards the memories', () => {
+        expect(planCaps(10000, 'dialogue')).toEqual({ eventBase: 4000, recap: 2000, pins: 1500, state: 1500, lore: 1000 });
+    });
+    it('favors an event that names both, the more for a relationship one', () => {
+        expect(pairBoost({ characters: ['Ray', 'mira vell'], event_type: 'travel' }, pair)).toBe(0.10);
+        expect(pairBoost({ characters: ['Ray', 'mira vell'], event_type: 'promise_or_oath' }, pair)).toBe(0.20);
+    });
+    it('gives no bonus to an event that names only one of them, or without a pair', () => {
+        expect(pairBoost({ characters: ['Mira'], event_type: 'relationship_change' }, pair)).toBe(0);
+        expect(pairBoost({ characters: ['Ray', 'Mira'], event_type: 'betrayal' }, null)).toBe(0);
+        expect(pairBoost({ event_type: 'betrayal' }, pair)).toBe(0);
+    });
+});
 });
