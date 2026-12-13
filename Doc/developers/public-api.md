@@ -906,7 +906,7 @@ VectTauri makes its own LLM calls: EventBase reading the chat, Agent Mode planni
 
 | Field | What it is |
 |---|---|
-| `feature` | Who made the call: `'eventbase'`, `'lorebase'`, `'storyarc'` or `'agent'`. Entity-Lore runs on LoreBase's model, so its calls are `'lorebase'` too, your `writeNow`, `catchUp` and `runNow` included |
+| `feature` | Who made the call: `'eventbase'`, `'lorebase'`, `'storyarc'`, `'storystate'` or `'agent'`. Entity-Lore runs on LoreBase's model, so its calls are `'lorebase'` too, your `writeNow`, `catchUp` and `runNow` included |
 | `connection` | `'profile'`, a TauriTavern connection profile, or `'manual'`, a provider set in VectTauri itself |
 | `profileName` | The profile's name, `null` on a manual connection |
 | `provider` | The provider, like `'openrouter'` or `'custom'` |

@@ -153,7 +153,7 @@ const CONTRACT = Object.freeze({
     llmCallUsage: ['promptTokens', 'completionTokens', 'totalTokens', 'cachedTokens'],
     // The values an LLM call's report gives its fields.
     llmCallValues: {
-        feature: ['eventbase', 'lorebase', 'storyarc', 'agent'],
+        feature: ['eventbase', 'lorebase', 'storyarc', 'storystate', 'agent'],
         connection: ['profile', 'manual'],
         outcome: ['ok', 'timed-out', 'cancelled', 'failed'],
     },

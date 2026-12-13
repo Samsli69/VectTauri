@@ -64,7 +64,7 @@ vi.mock('../src/sillytavern/log.js', () => ({ log: mocks.log }));
 import {
     resolveStoryStateConfig, truncateAtLine, parseStoryStateReply, isSuspectShrink, buildStoryStateBlock,
     getStoryStateRecord, getStoryStateText, setStoryStateText, clearStoryState, undoStoryState,
-    updateStoryState, onExtractionRun, runStoryStateInjection, formatMessagesForStoryState,
+    updateStoryState, onExtractionRun, runStoryStateInjection,
     rebuildStoryState, takeBackfillChunk, estimateRebuildCalls, onFullIngestionRun,
 } from '../src/features/vecttauri/story-state.js';
 import { STORY_STATE_PROMPT_TAG } from '../src/shared/constants.js';
@@ -491,18 +491,6 @@ describe('onExtractionRun (auto-update hook)', () => {
         expect(prompt).toContain('message 7');
         expect(prompt).not.toContain('message 8');
         expect(getStoryStateRecord('uuid-1').coveredIdx).toBe(8);
-    });
-});
-
-describe('formatMessagesForStoryState', () => {
-    it('strips reasoning, caps long messages and keeps chronological order', () => {
-        const out = formatMessagesForStoryState([
-            { name: 'A', mes: '<think>secret</think>first' },
-            { name: 'B', mes: 'x'.repeat(5000) },
-        ]);
-        expect(out).not.toContain('secret');
-        expect(out.indexOf('A: first')).toBeLessThan(out.indexOf('B: x'));
-        expect(out.length).toBeLessThan(1500);
     });
 });
 

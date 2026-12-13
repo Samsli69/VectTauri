@@ -174,7 +174,7 @@ export function entityLoreChangedPayload({ chatId }) {
  * The payload of `vectfox_llm_call_finished`: one of VectFox's LLM calls ended. `usage` is there only when the reply
  * reported its tokens. No key or key ID: only the fields below are taken.
  * @param {object} call - As llm-provider reports it
- * @param {string} call.feature - 'eventbase', 'lorebase', 'storyarc' or 'agent'
+ * @param {string} call.feature - 'eventbase', 'lorebase', 'storyarc', 'storystate' or 'agent'
  * @param {string} call.connection - 'profile' or 'manual'
  * @param {string|null} call.profileName
  * @param {string|null} call.provider

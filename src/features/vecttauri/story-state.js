@@ -471,25 +471,6 @@ function _formatFeedLine(m) {
     return `${speaker}: ${_truncateCodePoints(text, FEED_MESSAGE_CHAR_CAP)}`;
 }
 
-/**
- * Format the not-yet-covered messages for the prompt: newest-first budget,
- * chronological output, reasoning stripped, each message capped.
- * @param {object[]} messages
- * @returns {string}
- */
-export function formatMessagesForStoryState(messages) {
-    const picked = [];
-    let total = 0;
-    for (let i = messages.length - 1; i >= 0 && picked.length < FEED_MAX_MESSAGES; i--) {
-        const line = _formatFeedLine(messages[i]);
-        if (!line) continue;
-        if (picked.length && total + line.length > FEED_TOTAL_CHAR_CAP) break;
-        picked.push(line);
-        total += line.length;
-    }
-    return picked.reverse().join('\n\n');
-}
-
 // One run per chat at a time, with ONE coalesced follow-up queued behind it:
 // a caller arriving while busy replaces the queued run's params (last boundary
 // wins) and chains its promise to that queued run, instead of being dropped
