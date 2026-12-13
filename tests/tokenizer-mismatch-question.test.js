@@ -40,16 +40,17 @@ vi.mock('../src/features/keyword-search/index.js', () => ({
     setCjkTokenizerMode: vi.fn(),
     ensureJiebaTokenizerLoaded: vi.fn(async () => true),
     ensureJiebaTwLoaded: vi.fn(async () => true),
+    getEffectiveCjkTokenizerMode: vi.fn(() => 'intl'),
     tokenize: vi.fn(text => String(text).toLowerCase().split(/\s+/).filter(Boolean)),
     languageModeLabel: vi.fn(mode => mode),
 }));
 
 const { QdrantBackend } = await import('../src/features/vector-backend/qdrant.js');
-const { invalidateCollectionMetadata } = await import('../src/features/vector-backend/tokenizer-lock.js');
+const { fetchCollectionMetadata, invalidateCollectionMetadata } = await import('../src/features/vector-backend/tokenizer-lock.js');
 const { choicePopup } = await import('../src/sillytavern/popup.js');
 const { saveSettingsDebounced } = await import('../src/sillytavern/settings.js');
 const { stopGeneration } = await import('../src/sillytavern/generation.js');
-const { setCjkTokenizerMode, ensureJiebaTwLoaded } = await import('../src/features/keyword-search/index.js');
+const { setCjkTokenizerMode, ensureJiebaTwLoaded, getEffectiveCjkTokenizerMode } = await import('../src/features/keyword-search/index.js');
 
 const COLLECTION_ID = 'vf_eventbase_qdrant_heron_harbor_67d28099-167f-4c07-a7cb-1b62e44f43d0';
 const REVERT = 'revert';
@@ -61,6 +62,8 @@ const searchCopy = () => ({ ...host.root.vecttauri, keyword_scoring_method: 'bm2
 const backend = new QdrantBackend();
 const search = settings => backend.hybridQueryWithRerank(COLLECTION_ID, 'where is the gate', 5, settings, {}, {}, [0.1, 0.2]);
 const rerankRequests = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('/chunks/hybrid-query-rerank')).length;
+const insertRequests = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('/chunks/insert'));
+const insertBody = () => JSON.parse(insertRequests().at(-1)[1].body);
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
 beforeEach(() => {
@@ -71,6 +74,7 @@ beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url) => {
         if (String(url).endsWith('/chunks/collection-metadata')) return { ok: true, json: async () => ({ payload: { cjk_tokenizer_mode: 'jieba_tw' } }) };
         if (String(url).endsWith('/chunks/hybrid-query-rerank')) return { ok: true, json: async () => ({ results: [{ hash: 7, text: 'The gate stood open.', score: 0.5 }] }) };
+        if (String(url).endsWith('/chunks/insert')) return { ok: true, json: async () => ({}) };
         throw new Error(`unexpected request ${url}`);
     }));
 });
@@ -126,5 +130,102 @@ describe('a reply whose searches meet a collection made with another CJK tokeniz
 
         expect(host.root.vecttauri).toEqual({ ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' });
         expect(saveSettingsDebounced).toHaveBeenCalled();
+    });
+
+    // RED (Lot B T7, hunt42#1/#4): Revert used to ignore ensure...Loaded()'s result, so a
+    // failed jieba load let the search go on encoding Intl tokens under a 'jieba_tw' label.
+    it('does not let the search go on when Revert cannot load the collection tokenizer', async () => {
+        ensureJiebaTwLoaded.mockResolvedValueOnce(false);
+        const first = search(searchCopy());
+        await vi.waitFor(() => expect(host.answers.length).toBe(1));
+        host.answers[0](REVERT);
+
+        expect(await first).toEqual({ hashes: [], metadata: [] });
+        expect(rerankRequests()).toBe(0);
+    });
+
+    // RED (Lot B T7, hunt42#1): even with no mismatch, a 'jieba_tw' lock is only satisfied
+    // once the cutter is actually loaded; an insert/search inside the startup window must
+    // not proceed under the jieba_tw label on Intl tokens.
+    it('does not proceed under a jieba_tw lock while its cutter cannot be loaded', async () => {
+        host.root.vecttauri = { ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' };
+        ensureJiebaTwLoaded.mockResolvedValueOnce(false);
+
+        const result = await search(searchCopy());
+        expect(result).toEqual({ hashes: [], metadata: [] });
+        expect(rerankRequests()).toBe(0);
+        expect(choicePopup).not.toHaveBeenCalled();
+    });
+
+    // RED (Lot B T7, hunt42#4): fetchCollectionMetadata had no timeout/signal, so a hung
+    // plugin endpoint hung every search before the lock. A hanging fetch that only
+    // settles on abort must come back bounded (null = no lock read).
+    it('bounds a hanging collection-metadata read with a timeout signal', async () => {
+        const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+            const controller = new AbortController();
+            setTimeout(() => controller.abort(new Error('timed out')), 30);
+            return controller.signal;
+        });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.stubGlobal('fetch', vi.fn((url, init) => new Promise((resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal.reason || new Error('aborted')), { once: true });
+            void url;
+        })));
+        try {
+            const bounded = Promise.race([
+                fetchCollectionMetadata('vf_col_hung'),
+                new Promise(resolve => setTimeout(() => resolve('HUNG'), 2000)),
+            ]);
+            await expect(bounded).resolves.toBeNull();
+        } finally {
+            timeoutSpy.mockRestore();
+            warn.mockRestore();
+        }
+    });
+
+    // ── Fix round 1 (review Critical): the insert path must not stamp the settings
+    // label on tokens cut by another cutter. Ensure-before-insert is fail-closed,
+    // and the sentinel mode sent with the insert is the encoder's effective mode.
+
+    const insertSettings = () => ({ ...host.root.vecttauri, cjk_tokenizer_mode: 'jieba_tw' });
+    const insertItems = [{ hash: 1, text: 'the gate stood open', index: 0, vector: [0.1, 0.2] }];
+
+    it('stores nothing when the configured jieba_tw cutter cannot be loaded', async () => {
+        ensureJiebaTwLoaded.mockResolvedValueOnce(false);
+
+        await expect(backend.insertVectorItems(COLLECTION_ID, insertItems, insertSettings()))
+            .rejects.toThrow(/could not be loaded/);
+        expect(insertRequests()).toHaveLength(0);
+    });
+
+    it('stamps the effective jieba_tw mode once the slow loader has loaded', async () => {
+        getEffectiveCjkTokenizerMode.mockReturnValueOnce('jieba_tw');
+
+        await backend.insertVectorItems(COLLECTION_ID, insertItems, insertSettings());
+
+        expect(insertBody().cjkTokenizerMode).toBe('jieba_tw');
+        // The internal tokenizerMode never reaches the wire payload.
+        expect(Object.keys(insertBody().items[0].sparseVector).sort()).toEqual(['indices', 'values']);
+    });
+
+    it('stamps the residual intl fallback, never the jieba_tw label tokenized by Intl', async () => {
+        // Ensure passed, but tokenize still fell back (residual cut failure):
+        // the sentinel must carry the mode that actually cut the tokens.
+        getEffectiveCjkTokenizerMode.mockReturnValueOnce('intl');
+
+        await backend.insertVectorItems(COLLECTION_ID, insertItems, insertSettings());
+
+        expect(insertBody().cjkTokenizerMode).toBe('intl');
+    });
+
+    it('keeps tokenizerMode off the sparse query wire shape too', async () => {
+        host.root.vecttauri = { ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' };
+
+        await search(searchCopy());
+
+        const rerank = fetch.mock.calls.map(([, init]) => init?.body).filter(Boolean)
+            .map(body => { try { return JSON.parse(body); } catch { return null; } })
+            .find(body => body?.sparseQueryVector);
+        expect(Object.keys(rerank.sparseQueryVector).sort()).toEqual(['indices', 'values']);
     });
 });

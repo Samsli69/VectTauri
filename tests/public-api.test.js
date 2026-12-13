@@ -861,6 +861,8 @@ describe('the eventBase group: the open chat\'s collections (§3.3 of the writes
 
 describe('the eventBase group: the search a reply runs (§3.1 of slash-commands.md)', () => {
     const found = parts => ({ injectionText: '<VectFoxMemory>\nMara finds a brass key\n</VectFoxMemory>', events: [], searchedCollectionCount: 1, failureMessage: '', ...parts });
+    /** The extension a search names as its own, as every search since the owner requirement gives. */
+    const SEARCH_OWNER = 'Harbor Key Checker';
 
     it('gives the text a reply would inject for the text given, and its events by their public names, frozen', async () => {
         const { api, store } = await readyPublicApi();
@@ -869,7 +871,7 @@ describe('the eventBase group: the search a reply runs (§3.1 of slash-commands.
         const pier = feedEvent('eb-pier', 7);
         host.found = found({ events: [pier] });
 
-        const answer = await api.eventBase.search({ text: 'who holds the key', chatId: HARBOR_UUID });
+        const answer = await api.eventBase.search({ owner: SEARCH_OWNER, text: 'who holds the key', chatId: HARBOR_UUID });
 
         expect(answer).toEqual({ ok: true, chatId: HARBOR_UUID, injectionText: host.found.injectionText, events: [publicEvent(pier)] });
         expect([answer, answer.events, ...answer.events, answer.events[0].characters].every(Object.isFrozen)).toBe(true);
@@ -882,10 +884,10 @@ describe('the eventBase group: the search a reply runs (§3.1 of slash-commands.
         host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
         host.found = found({ injectionText: '' });
 
-        expect(await api.eventBase.search()).toEqual({ ok: true, chatId: HARBOR_UUID, injectionText: '', events: [] });
-        expect(await api.eventBase.search({ text: null })).toEqual({ ok: true, chatId: HARBOR_UUID, injectionText: '', events: [] });
+        expect(await api.eventBase.search({ owner: SEARCH_OWNER })).toEqual({ ok: true, chatId: HARBOR_UUID, injectionText: '', events: [] });
+        expect(await api.eventBase.search({ owner: SEARCH_OWNER, text: null })).toEqual({ ok: true, chatId: HARBOR_UUID, injectionText: '', events: [] });
         host.found = found({ injectionText: '', searchedCollectionCount: null });
-        expect((await api.eventBase.search()).ok).toBe(true);
+        expect((await api.eventBase.search({ owner: SEARCH_OWNER })).ok).toBe(true);
         expect(host.searches.map(({ request }) => request)).toEqual([{ text: '' }, { text: '' }, { text: '' }]);
     });
 
@@ -895,21 +897,21 @@ describe('the eventBase group: the search a reply runs (§3.1 of slash-commands.
         const store = settingsStore();
         host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
         host.found = found();
-        const answers = [await globalThis.VectFox.eventBase.search()];
+        const answers = [await globalThis.VectFox.eventBase.search({ owner: SEARCH_OWNER })];
         await announcePublicApiReady(store);
-        answers.push(await globalThis.VectFox.eventBase.search());
+        answers.push(await globalThis.VectFox.eventBase.search({ owner: SEARCH_OWNER }));
         store.vector_backend = 'qdrant';
-        answers.push(await globalThis.VectFox.eventBase.search({ chatId: ARCHIVE_UUID }));
+        answers.push(await globalThis.VectFox.eventBase.search({ owner: SEARCH_OWNER, chatId: ARCHIVE_UUID }));
         host.inUse = { chatId: null, collectionId: null };
-        answers.push(await globalThis.VectFox.eventBase.search());
+        answers.push(await globalThis.VectFox.eventBase.search({ owner: SEARCH_OWNER }));
         expect(host.searches).toEqual([]);
         host.inUse = { chatId: HARBOR_UUID, collectionId: null };
         host.found = found({ searchedCollectionCount: 0, injectionText: '' });
-        answers.push(await globalThis.VectFox.eventBase.search());
+        answers.push(await globalThis.VectFox.eventBase.search({ owner: SEARCH_OWNER }));
         host.found = found({ failureMessage: "Query embedding via 'openrouter' failed: 500" });
-        answers.push(await globalThis.VectFox.eventBase.search());
+        answers.push(await globalThis.VectFox.eventBase.search({ owner: SEARCH_OWNER }));
         host.searchError = new Error('Qdrant is down');
-        answers.push(await globalThis.VectFox.eventBase.search());
+        answers.push(await globalThis.VectFox.eventBase.search({ owner: SEARCH_OWNER }));
 
         expect(answers.map(answer => answer.reason)).toEqual(['not-ready', 'backend-unsupported', 'no-chat', 'no-chat', 'no-collection', 'read-failed', 'read-failed']);
         expect(answers.every(answer => answer.ok === false && Object.isFrozen(answer))).toBe(true);
@@ -920,10 +922,48 @@ describe('the eventBase group: the search a reply runs (§3.1 of slash-commands.
         store.vector_backend = 'qdrant';
         host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
         host.found = found();
-        for (const request of ['harbor', null, [], { text: 7 }, { text: ['key'] }, { chatId: '' }, { chatId: 7 }]) {
+        for (const request of ['harbor', null, [], { owner: SEARCH_OWNER, text: 7 }, { owner: SEARCH_OWNER, text: ['key'] },
+            { owner: SEARCH_OWNER, chatId: '' }, { owner: SEARCH_OWNER, chatId: 7 }]) {
             await expect(api.eventBase.search(request), JSON.stringify(request)).rejects.toThrow(TypeError);
         }
         expect(host.searches).toEqual([]);
+    });
+
+    it('requires an owner naming the extension, and searches nothing without one', async () => {
+        const { api, store } = await readyPublicApi();
+        store.vector_backend = 'qdrant';
+        host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
+        host.found = found();
+        await expect(api.eventBase.search(), 'no request at all').rejects.toThrow(TypeError);
+        for (const request of [{}, { text: 'who holds the key' }, { owner: '', text: 'who holds the key' },
+            { owner: '   ', text: 'who holds the key' }, { owner: 7, text: 'who holds the key' }]) {
+            await expect(api.eventBase.search(request), JSON.stringify(request)).rejects.toThrow(TypeError);
+        }
+        expect(host.searches).toEqual([]);
+    });
+
+    it('says in the lifecycle log, under the owner, each search that went through', async () => {
+        const { api, store, log } = await readyPublicApi();
+        store.vector_backend = 'qdrant';
+        host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
+        host.found = found({ events: [feedEvent('eb-pier', 7)] });
+
+        expect((await api.eventBase.search({ owner: SEARCH_OWNER, text: 'who holds the key' })).ok).toBe(true);
+        expect(log.lifecycle.mock.calls.map(([text]) => text).filter(text => text.includes(SEARCH_OWNER))).toHaveLength(1);
+        expect(log.lifecycle.mock.calls.map(([text]) => text).find(text => text.includes(SEARCH_OWNER))).toContain('search');
+    });
+
+    it('rejects a text past the cap, and searches with one at the cap', async () => {
+        const { api, store } = await readyPublicApi();
+        const { MAX_SEARCH_TEXT_LENGTH } = await import('../src/features/public-api/public-api-core.js');
+        store.vector_backend = 'qdrant';
+        host.inUse = { chatId: HARBOR_UUID, collectionId: HARBOR_EVENTS };
+        host.found = found();
+
+        await expect(api.eventBase.search({ owner: SEARCH_OWNER, text: 'x'.repeat(MAX_SEARCH_TEXT_LENGTH + 1) })).rejects.toThrow(TypeError);
+        expect(host.searches).toEqual([]);
+        expect((await api.eventBase.search({ owner: SEARCH_OWNER, text: 'x'.repeat(MAX_SEARCH_TEXT_LENGTH) })).ok).toBe(true);
+        expect(host.searches.map(({ request }) => request.text.length)).toEqual([MAX_SEARCH_TEXT_LENGTH]);
     });
 });
 

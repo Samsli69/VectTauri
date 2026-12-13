@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const backend = vi.hoisted(() => ({ getChunk: vi.fn(), insertVectorItems: vi.fn(), deleteVectorItems: vi.fn(), updateChunkMetadata: vi.fn() }));
 vi.mock('../src/features/vector-backend/index.js', async () => ({
     ...backend,
+    clearCollectionMetadataCache: vi.fn(),
     describeEmbeddingFailure: (await import('../src/features/vector-backend/embedding-failure.js')).describeEmbeddingFailure,
     textWithoutKeywordSuffix: (await import('../src/features/vector-backend/stored-chunk.js')).textWithoutKeywordSuffix,
 }));
@@ -56,6 +57,58 @@ describe('writeEventText', () => {
         expect(backend.insertVectorItems).toHaveBeenCalledWith(HARBOR, [{ hash: EVENT_HASH, text: 'Orrin hid the brass key.', index: 4, metadata }], SETTINGS);
         expect(backend.deleteVectorItems).not.toHaveBeenCalled();
         expect(saved).toEqual({ hash: EVENT_HASH, metadata });
+    });
+
+    it('edits a forked event stored under a UUID point ID in place, leaving exactly one point', async () => {
+        // A fork/import copy in the shared collection lives under tenantPointId(cible, hash):
+        // a UUID, while a live write goes under the numeric hash. Editing it must replace
+        // that very point (its insert carries the stored point's ID), not add a numeric twin
+        // beside it while the equal-hash delete is skipped.
+        const FORK_UUID = '1a4878ce-5c53-801a-b07f-7458423215cc';
+        const points = new Map([[FORK_UUID, { id: FORK_UUID, hash: EVENT_HASH, text: 'Orrin hid the key.', metadata: { event_id: 'evt-key', importance: 6 } }]]);
+        backend.getChunk.mockImplementation(async () => {
+            const point = [...points.values()].find(candidate => candidate.hash === EVENT_HASH);
+            return point ? { ...point, metadata: { ...point.metadata } } : null;
+        });
+        backend.insertVectorItems.mockImplementation(async (collectionId, items) => {
+            for (const item of items) {
+                points.set(String(item.id ?? item.hash), { id: item.id ?? item.hash, hash: item.hash, text: item.text, metadata: item.metadata });
+            }
+        });
+        backend.deleteVectorItems.mockImplementation(async (collectionId, hashes) => {
+            for (const [key, point] of [...points]) {
+                if (hashes.some(hash => String(hash) === String(point.hash))) points.delete(key);
+            }
+        });
+        const saved = await writeEventText(HARBOR, { hash: EVENT_HASH, index: 4 }, { text: 'Orrin hid the brass key.', payload: {} }, SETTINGS);
+        expect(backend.insertVectorItems.mock.calls[0][1][0].id).toBe(FORK_UUID);
+        expect(points.size).toBe(1);
+        expect([...points.values()][0].id).toBe(FORK_UUID);
+        expect([...points.values()][0].text).toBe('Orrin hid the brass key.');
+        expect(saved.hash).toBe(EVENT_HASH);
+    });
+
+    it('edits a forked point whose hash changes, deleting the UUID predecessor by its old hash', async () => {
+        const FORK_UUID = '1a4878ce-5c53-801a-b07f-7458423215cc';
+        const points = new Map([[FORK_UUID, { id: FORK_UUID, hash: 5555, text: 'Orrin hid the key.', metadata: { event_id: 'evt-key', importance: 6 } }]]);
+        backend.getChunk.mockImplementation(async () => {
+            const point = [...points.values()].find(candidate => candidate.hash === 5555);
+            return point ? { ...point, metadata: { ...point.metadata } } : null;
+        });
+        backend.insertVectorItems.mockImplementation(async (collectionId, items) => {
+            for (const item of items) {
+                points.set(String(item.id ?? item.hash), { id: item.id ?? item.hash, hash: item.hash, text: item.text, metadata: item.metadata });
+            }
+        });
+        backend.deleteVectorItems.mockImplementation(async (collectionId, hashes) => {
+            for (const [key, point] of [...points]) {
+                if (hashes.some(hash => String(hash) === String(point.hash))) points.delete(key);
+            }
+        });
+        await writeEventText(HARBOR, { hash: 5555, index: 4 }, { text: 'Orrin hid the brass key.', payload: {} }, SETTINGS);
+        expect(points.size).toBe(1);
+        expect([...points.values()][0].hash).toBe(EVENT_HASH);
+        expect([...points.values()][0].text).toBe('Orrin hid the brass key.');
     });
 
     it('moves an event stored under a text ID to its own ID, then deletes that copy', async () => {

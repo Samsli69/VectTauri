@@ -33,7 +33,7 @@ vi.mock('../src/features/collections/index.js', () => ({
     fetchPortableChunks: async collectionId => host.chunks[collectionId] ?? [],
     insertChunksWithVectors: vi.fn(),
 }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ purgeVectorIndex: vi.fn() }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), purgeVectorIndex: vi.fn() }));
 vi.mock('../src/features/embedding/index.js', () => ({ getModelFromSettings: vi.fn() }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
     markWindowExtracted: vi.fn(),

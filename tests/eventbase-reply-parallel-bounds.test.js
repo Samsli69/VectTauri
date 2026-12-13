@@ -53,6 +53,7 @@ vi.mock('../src/shared/retrieval-budget.js', () => ({
 }));
 vi.mock('../src/shared/last-generation.js', () => ({ lastGenerationPastCommands: () => mocks.lastGeneration }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     readCollectionChanges: vi.fn(), textWithoutKeywordSuffix: text => String(text ?? ''),
 }));
 vi.mock('../src/shared/model-config-notifier.js', () => ({

@@ -30,6 +30,7 @@ import {
     eventsNamingEntity,
     filterEntities,
     hasEntityMerges,
+    holdsName,
     isHiddenEntityName,
     listEntities,
     mergeEntityNames,
@@ -124,9 +125,54 @@ describe('buildEntityNameWriter', () => {
         expect(writeName('하늘님께 하늘색')).toBe('Heaven님께 하늘색');
     });
 
+    it('does not take a Latin name touching a digit or underscore', () => {
+        const writeName = buildEntityNameWriter({ Rose: ['Zoe', 'Area'] });
+        expect(writeName('Zoe2 the_Zoe_x Area51 Zoe Area')).toBe('Zoe2 the_Zoe_x Area51 Rose Rose');
+    });
+
+    it('does not rewrite a short name at the start of a longer name the boundary blocks', () => {
+        const writeName = buildEntityNameWriter({ Rose: ['Ann', 'Ann Marie'] });
+        expect(writeName('Ann MarieX and Ann Marie and Ann')).toBe('Ann MarieX and Rose and Rose');
+    });
+
     it('still reads a one-syllable Korean name inside a word that looks like it with a particle', () => {
         // I too, a country, age: 나이 reads as 나 with the particle 이
         expect(buildEntityNameWriter({ Self: ['나'] })('나도 나라 나이')).toBe('Self도 나라 Self이');
+    });
+});
+
+describe('holdsName', () => {
+    it('finds a Latin name only where no letter, digit or underscore touches it', () => {
+        expect(holdsName('Zoe2 met', 'Zoe')).toBe(false);
+        expect(holdsName('the_Zoe_x met', 'Zoe')).toBe(false);
+        expect(holdsName('Area51 landed', 'Area')).toBe(false);
+        expect(holdsName('51Zoe landed', 'Zoe')).toBe(false);
+        expect(holdsName('Zoe walks', 'Zoe')).toBe(true);
+        expect(holdsName('見Zoe的劍', 'Zoe')).toBe(true);
+    });
+
+    it('finds a cased non-Latin name in any case, with accents folded', () => {
+        expect(holdsName('ΡΟΖΑ walks', 'Ρόζα')).toBe(true);
+        expect(holdsName('Ρόζα walks', 'ΡΟΖΑ')).toBe(true);
+        expect(holdsName('РОЗА walks', 'Роза')).toBe(true);
+    });
+
+    it('finds a composed name in decomposed text', () => {
+        expect(holdsName('Zoë walks', 'Zoë')).toBe(true);
+    });
+
+    it('never holds an empty or non-string name, and never throws on one', () => {
+        expect(holdsName('Zoe walks', '')).toBe(false);
+        expect(holdsName('Zoe walks', '   ')).toBe(false);
+        expect(holdsName('Zoe walks', 42)).toBe(false);
+        expect(holdsName('Zoe walks', null)).toBe(false);
+        expect(holdsName(42, 'Zoe')).toBe(false);
+        expect(holdsName(null, null)).toBe(false);
+    });
+
+    it('still needs an unspaced-script name to stand as a word', () => {
+        expect(holdsName('家族', '家')).toBe(false);
+        expect(holdsName('他回到家了', '家')).toBe(true);
     });
 });
 

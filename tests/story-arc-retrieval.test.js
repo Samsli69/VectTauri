@@ -28,6 +28,7 @@ const queryCollectionMock = vi.fn();
 const listChunksMock = vi.fn();
 const getQueryVectorMock = vi.fn();
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     queryCollection: (...args) => queryCollectionMock(...args),
     listChunks: (...args) => listChunksMock(...args),
     getQueryVector: (...args) => getQueryVectorMock(...args),
@@ -84,7 +85,7 @@ vi.mock('../src/features/embedding/index.js', () => ({
     embeddingProviderLabel: () => 'transformers (minilm)',
 }));
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({ chat: chatState.chat }), getCurrentChatId: () => 'chat-test' }));
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => 'key', getCustomApiKey: () => 'key' }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: () => 'key', getCustomApiKey: () => 'key' }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: vi.fn(async () => true) }));
 const connectionQueueRunMock = vi.fn();
 vi.mock('../src/features/text-cleaning/index.js', () => ({

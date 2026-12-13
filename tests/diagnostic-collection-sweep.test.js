@@ -15,6 +15,7 @@ vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({})
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(), getCurrentChatId: vi.fn(), chat_metadata: {} }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn() } }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     getSavedHashes: vi.fn(),
     purgeVectorIndex: vi.fn(),
     reciprocalRankFusion: vi.fn(),

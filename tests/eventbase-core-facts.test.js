@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     getBackend: vi.fn(async () => ({ listChunks: mocks.listChunks })),
     getBackendForCollection: vi.fn(async () => ({ listChunks: mocks.listChunks })),
 }));

@@ -28,7 +28,9 @@ import {
     applyBM25Scoring,
     ensureJiebaTokenizerLoaded,
     extractCJKTokens,
+    getEffectiveCjkTokenizerMode,
     porterStemmer,
+    setCjkTokenizerMode,
     tokenize,
 } from '../src/features/keyword-search/bm25-scorer.js';
 
@@ -714,6 +716,33 @@ describe('classic jieba vendoring (static, node)', () => {
     it('ensureJiebaTokenizerLoaded returns false without window (node)', async () => {
         expect(typeof window === 'undefined' || globalThis.window === undefined).toBe(true);
         await expect(ensureJiebaTokenizerLoaded()).resolves.toBe(false);
+    });
+
+    // RED (Lot B T7, hunt42#1): with jieba selected but its cutter not loaded (loader failed
+    // or still starting), tokenize falls back to Intl.Segmenter. That fallback must be
+    // explicit: the effective mode reported for stamping is 'intl', never 'jieba', and the
+    // fallback is logged once, not silently per span.
+    it('reports the intl fallback as the effective mode (not jieba) and warns once', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            setCjkTokenizerMode('jieba');
+            expect(getEffectiveCjkTokenizerMode()).toBe('intl');
+            tokenize('勇者与法师一起战斗', { dedupe: false });
+            tokenize('勇者与法师一起战斗', { dedupe: false });
+            const fallbackWarns = warn.mock.calls.filter(args => String(args[0]).includes('not loaded'));
+            expect(fallbackWarns.length).toBe(1);
+        } finally {
+            warn.mockRestore();
+            setCjkTokenizerMode('intl');
+        }
+    });
+
+    it('bounds every loader stage with AbortSignal.timeout (dict fetch included)', () => {
+        const source = readFileSync(path.join(root, 'src/features/keyword-search/bm25-scorer.js'), 'utf8');
+        const timeouts = source.match(/AbortSignal\.timeout\(/g) || [];
+        // Before this fix the dict fetch was the only bounded stage (1); the import and
+        // WASM-init stages of both loaders hung forever.
+        expect(timeouts.length).toBeGreaterThanOrEqual(2);
     });
 });
 

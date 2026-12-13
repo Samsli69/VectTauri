@@ -14,6 +14,7 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     probeBackendHealth: host.probeBackendHealth,
     getBackendMetrics: () => ({ backends: host.backends, activeBackends: [] }),
 }));

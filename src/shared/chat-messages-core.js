@@ -10,6 +10,13 @@
 export const MAX_SUMMARY_DEPTH = 64;
 
 /**
+ * How many summaries story order opens in one read at most: a source answering a summary with copies of summaries
+ * is stopped here however shallow each one sits, so one read cannot be made to open without end. A summary past
+ * this is read as it is, as one too deep is.
+ */
+export const MAX_SUMMARY_EXPANSIONS_PER_READ = 8192;
+
+/**
  * Whether a message holds text, which is what takes a place in story order and in EventBase's windows.
  * @param {object} message
  * @returns {boolean}
@@ -29,8 +36,9 @@ export function hasText(message) {
  *   reading.askSources - What the message sources answer for a message: null for an ordinary one, else the owner of the
  *   source that answered and the messages the summary stands for, none for a summary read as nothing. Null while no
  *   source is set
- * @param {(problem: {kind: 'loop'|'depth', owner: string}) => void} [reading.onProblem] - Hears of each summary read
- *   as it is: one holding a summary it is read inside (loop), or one too deep (depth), with the source that answered
+ * @param {(problem: {kind: 'loop'|'depth'|'expansion', owner: string}) => void} [reading.onProblem] - Hears of each
+ *   summary read as it is: one holding a summary it is read inside (loop), one too deep (depth), or one past how
+ *   many summaries one read opens (expansion), with the source that answered
  * @returns {{messages: object[], places: Array<{isSummary: boolean, start: number, end: number}>}} messages: the
  *   messages with text, in story order; places: for each message of the chat, in order, whether a source answered for
  *   it as a summary, and the places in story order it fills, from start up to end
@@ -38,6 +46,8 @@ export function hasText(message) {
 export function storyOrderOf(chat, { chatMetadata, askSources, onProblem = () => {} }) {
     const messages = [];
     const asked = Object.freeze({ chatMetadata });
+    /** How many summaries this read has opened so far, across every message it read. */
+    let expansions = 0;
 
     /**
      * Reads one message into story order: its own text, or a summary's messages in its place.
@@ -63,6 +73,12 @@ export function storyOrderOf(chat, { chatMetadata, askSources, onProblem = () =>
             if (hasText(message)) messages.push(message);
             return true;
         }
+        if (expansions >= MAX_SUMMARY_EXPANSIONS_PER_READ) {
+            onProblem({ kind: 'expansion', owner: answer.owner });
+            if (hasText(message)) messages.push(message);
+            return true;
+        }
+        expansions++;
         const summariesBelow = [...summariesAbove, message];
         for (const original of answer.originals) read(original, summariesBelow, answer.owner);
         return true;

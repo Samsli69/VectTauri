@@ -267,6 +267,31 @@ describe('Language probe — undefined-in-dropdown languages fall back to a safe
     }
 });
 
+// ── RED (Lot B T7, hunt42#4): a segmenter constructor failure must not cache null for life ──
+
+describe('getSegmenter failure is not cached forever', () => {
+    it('warns once, retries on the next call, and recovers when the constructor works again', () => {
+        const RealSegmenter = Intl.Segmenter;
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        let attempts = 0;
+        Intl.Segmenter = class {
+            constructor() { attempts++; throw new Error('segmenter unavailable'); }
+        };
+        try {
+            // Lao span: locale 'lo', not cached by any earlier test in this file.
+            expect(getSegmenter('ສະບາຍດີ')).toBeNull();
+            expect(getSegmenter('ສະບາຍດີ')).toBeNull();
+            expect(attempts).toBe(2); // retried, not served from a cached null
+            const segmenterWarns = warn.mock.calls.filter(args => String(args[0]).includes('Segmenter'));
+            expect(segmenterWarns.length).toBe(1);
+        } finally {
+            Intl.Segmenter = RealSegmenter;
+            warn.mockRestore();
+        }
+        expect(getSegmenter('ສະບາຍດີ')).toBeTruthy();
+    });
+});
+
 // ── §6.7: ingest/query parity (highest-risk item per §4) ──────────────────────
 // Ingest (bm25-scorer tokenize) and query (extractQueryKeywords) must drop the
 // SAME stop tokens for the SAME locked mode, or the stored sparse vector and the

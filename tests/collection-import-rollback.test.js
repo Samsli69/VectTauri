@@ -51,6 +51,7 @@ vi.mock('../src/shared/progress-tracker.js', () => ({
     },
 }));
 vi.mock('../src/features/vector-backend/index.js', async () => ({
+    clearCollectionMetadataCache: vi.fn(),
     insertVectorItems: vi.fn(),
     purgeVectorIndex: vi.fn(),
     textWithKeywordSuffix: vi.fn(text => text),
@@ -289,6 +290,104 @@ describe('an import in overwrite mode keeps the original collection restorable',
 
         expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
         expect(storedProgress()).toEqual(originalProgress());
+    });
+
+    // A file of any shape is read chunk by chunk here, after the confirm: a chunk whose text is not a string is
+    // no chunk (never a trim() on a number), and a file of several collections is refused as several, each before
+    // anything is purged.
+    it('refuses a chunk whose text is not a string, or that is not an object, without purging', async () => {
+        for (const chunks of [
+            [{ hash: 1, text: 123, index: 0, vector: [0.1, 0.2], metadata: {} }],
+            [null],
+        ]) {
+            await expect(importCollection({ ...fileWith(1), chunks }, SETTINGS, { overwrite: true }))
+                .rejects.toThrow(/No valid chunks/);
+        }
+
+        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(insertCalls).toBe(0);
+        expect(storedItems.map(item => item.text)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+    });
+
+    it('refuses a file of several collections, without purging', async () => {
+        await expect(importCollection({ type: 'multi', collections: [fileWith(1)] }, SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/several collections/i);
+
+        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(insertCalls).toBe(0);
+    });
+
+    // Two chunks under one hash are one point: the second overwrites the first at insert, so the import writes
+    // each hash once (the last chunk of it) and counts the duplicates it left out.
+    it('writes each hash once, the last chunk of it, and counts the duplicates left out', async () => {
+        const file = {
+            ...fileWith(1),
+            chunks: [
+                storedItem(555, 'first of the hash', 0),
+                storedItem(555, 'second of the hash', 1),
+                storedItem(556, 'another hash', 2),
+            ],
+        };
+
+        const result = await importCollection(file, SETTINGS, { overwrite: true });
+
+        expect(result).toMatchObject({ success: true, chunkCount: 2, duplicateChunkCount: 1 });
+        expect(storedItems.map(item => item.text)).toEqual(['second of the hash', 'another hash']);
+    });
+
+    it('reports a truncated export in its result, and a whole one as not truncated', async () => {
+        const truncated = await importCollection({ ...fileWith(1), truncated: true }, SETTINGS, { overwrite: true });
+        expect(truncated.truncated).toBe(true);
+
+        const whole = await importCollection(fileWith(1), SETTINGS, { overwrite: true });
+        expect(whole.truncated).toBe(false);
+    });
+
+    // StoryArc's lists and Entity-Lore's record reach the collection's record from the file: only their shapes are
+    // written. A record that is not an object writes none, so the collection's own stands.
+    it('keeps the collection\'s Entity-Lore record when the file\'s is not a record', async () => {
+        const record = { bookName: 'VectFox NPCs - Tamsin', entries: { Rose: { state: 'written', uid: '0', writtenAtEvents: 12, contentHash: '42' } } };
+        extension_settings.vecttauri.collections[REGISTRY_KEY] = { entityLore: record };
+
+        await importCollection({ ...fileWith(1), settings: { entityLore: 'not a record' } }, SETTINGS, { overwrite: true });
+
+        expect(extension_settings.vecttauri.collections[REGISTRY_KEY].entityLore).toEqual(record);
+    });
+
+    it('writes only the Entity-Lore entries of the file that have their shape', async () => {
+        const file = {
+            ...fileWith(1),
+            settings: {
+                entityLore: {
+                    bookName: 'VectFox NPCs - Tamsin',
+                    entries: {
+                        Rose: { state: 'written', uid: {}, writtenAtEvents: 12 },
+                        Tam: { state: 'written', uid: '9', writtenAtEvents: 12, contentHash: '42' },
+                    },
+                },
+            },
+        };
+
+        await importCollection(file, SETTINGS, { overwrite: true });
+
+        expect(extension_settings.vecttauri.collections[REGISTRY_KEY].entityLore).toEqual({
+            bookName: 'VectFox NPCs - Tamsin',
+            entries: { Tam: { state: 'written', uid: '9', writtenAtEvents: 12, contentHash: '42' } },
+        });
+    });
+
+    it('writes StoryArc\'s lists of the file with only their names', async () => {
+        const file = {
+            ...fileWith(1),
+            settings: { storyEntityMerges: { Rose: ['Rosie', 123, null], Tam: 'Tamara' }, storyEntityHiddenNames: [123, 'Guard', null] },
+        };
+
+        await importCollection(file, SETTINGS, { overwrite: true });
+
+        expect(extension_settings.vecttauri.collections[REGISTRY_KEY]).toMatchObject({
+            storyEntityMerges: { Rose: ['Rosie'] },
+            storyEntityHiddenNames: ['Guard'],
+        });
     });
 });
 

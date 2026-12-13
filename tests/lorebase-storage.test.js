@@ -60,7 +60,7 @@ vi.mock('../src/sillytavern/world-info.js', () => {
     return { deleteLorebookEntry, loadWorldInfo, lorebookNameFor, saveLorebookEntry, saveWholeLorebook, world_names: host.worldNames };
 });
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(() => ({})), getCurrentChatId: vi.fn(), chat_metadata: {} }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ getBackend: (...args) => host.getBackend(...args) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), getBackend: (...args) => host.getBackend(...args) }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({
     similharityStanding: () => ({ isFound: true, version: '3.4.14', requiredVersion: '3.4.14', isCurrent: true }), PLUGIN_UPDATE_INSTRUCTIONS: '',
 }));

@@ -26,10 +26,10 @@ import { loadExtensionManifest } from '../../shared/extension-manifest.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { openChatCollectionInUse } from '../eventbase/index.js';
 import {
-    PUBLIC_API_REASONS, PUBLIC_EVENTS, areWriteQuestionsSuppressed, buildPublicApi, chatIdAnswer, collectionInUseAnswer,
-    createReadiness, entityLoreChangedPayload, eventBaseCollectionChangedPayload, eventBaseEventsDeletedPayload, eventBaseSyncedPayload,
-    isOwnRequestMarkOn, isPublicEventName, llmCallFinishedPayload, loreBaseBookChangedPayload, markOwnRequest, messageSourceAnswerOf,
-    readyPayload, refusal, settingsSnapshotAnswer,
+    MAX_MESSAGE_SOURCES, PUBLIC_API_REASONS, PUBLIC_EVENTS, areWriteQuestionsSuppressed, buildPublicApi, chatIdAnswer,
+    collectionInUseAnswer, createReadiness, entityLoreChangedPayload, eventBaseCollectionChangedPayload, eventBaseEventsDeletedPayload,
+    eventBaseSyncedPayload, frozenCopyOf, isOwnRequestMarkOn, isPublicEventName, llmCallFinishedPayload, loreBaseBookChangedPayload,
+    markOwnRequest, messageSourceAnswerOf, readyPayload, refusal, settingsSnapshotAnswer,
 } from './public-api-core.js';
 import { createEntityLoreGroup } from './public-api-entitylore.js';
 import { chatIdOfCollection, createEventBaseGroup, isEventBaseCollection } from './public-api-eventbase.js';
@@ -135,7 +135,9 @@ function getCollectionInUse() {
 /**
  * `chat.registerMessageSource()`: a function VectFox asks about each message it reads in story order, which tells it
  * the messages a summary stands for (§5.4). It counts from VectFox's next read, ready or not, and keeps counting until
- * its unregister is called.
+ * its unregister is called. The same owner with the same function registers once — asking it twice over would read
+ * every message twice over — and no more than MAX_MESSAGE_SOURCES are kept, as each is asked about every message on
+ * every read.
  * @param {{owner: string, originalsOf: (message: object, asked: {chatMetadata: object}) => (object[]|null)}} source -
  *   owner: who registered it, as the console names it; originalsOf: null for an ordinary message, else the messages
  *   the summary stands for, none for a summary of messages still in the chat or of none
@@ -153,12 +155,18 @@ function registerMessageSource(source) {
     if (typeof originalsOf !== 'function') {
         throw new TypeError(`VectFox.chat.registerMessageSource(): ${owner}'s originalsOf is not a function`);
     }
-    const registered = { owner, originalsOf, problemsSaid: new Set() };
-    messageSources.push(registered);
-    return () => {
+    const unregisterOf = (registered) => () => {
         const index = messageSources.indexOf(registered);
         if (index > -1) messageSources.splice(index, 1);
     };
+    const already = messageSources.find(registered => registered.owner === owner && registered.originalsOf === originalsOf);
+    if (already) return unregisterOf(already);
+    if (messageSources.length >= MAX_MESSAGE_SOURCES) {
+        throw new TypeError(`VectFox.chat.registerMessageSource(): ${owner} would be message source number ${messageSources.length + 1}, past the ${MAX_MESSAGE_SOURCES} VectFox keeps, as each is asked about every message — unregister one first`);
+    }
+    const registered = { owner, originalsOf, problemsSaid: new Set() };
+    messageSources.push(registered);
+    return unregisterOf(registered);
 }
 
 /**
@@ -176,21 +184,46 @@ function sayMessageSourceProblemOnce(source, problem, error) {
     else log.warn(`${said}:`, error);
 }
 
+/** The frozen copy of each `asked`, by the object story order asked with: one read asks with one, so its metadata is copied once per read, not once per message. */
+const frozenAskedByAsked = new WeakMap();
+
+/**
+ * What a source is asked with, frozen: a deep frozen copy of the chat's metadata, made once for each object story
+ * order asks with (one per read), so a source writing into what it was handed reaches neither the metadata nor the
+ * next source's copy of it.
+ * @param {{chatMetadata?: object}} asked - As story order asked with it
+ * @returns {{chatMetadata: object}} Frozen, with the metadata a frozen deep copy of it
+ */
+function frozenAskedOf(asked) {
+    if (!asked || typeof asked !== 'object') return Object.freeze({ chatMetadata: frozenCopyOf(asked?.chatMetadata) });
+    let given = frozenAskedByAsked.get(asked);
+    if (!given) {
+        given = Object.freeze({ chatMetadata: frozenCopyOf(asked.chatMetadata) });
+        frozenAskedByAsked.set(asked, given);
+    }
+    return given;
+}
+
 /**
  * What the registered message sources answer for one message, for story order (src/shared/chat-messages.js, which
  * src/index.js hands this): each source in the order it registered, until one answers for it as a summary. A source
- * that throws, or answers anything but null or a list of messages, counts as answering null, and the console says so
- * once for each source and kind of problem.
+ * is handed frozen deep copies of the message and of the chat's metadata (frozenCopyOf), shared by the sources asked
+ * in turn as none of them can write into them, so what a source does to what it was handed never reaches the real
+ * message. A source that throws, or answers anything but null or a list of messages, counts as answering null, and
+ * the console says so once for each source and kind of problem.
  * @param {object} message - A message of the chat, or one a summary stands for
  * @param {{chatMetadata: object}} asked - The chat's metadata as it is now
  * @returns {{owner: string, originals: object[]}|null} The owner of the source that answered and the messages the
  *   summary stands for, or null for an ordinary message
  */
 export function askMessageSources(message, asked) {
+    if (!messageSources.length) return null;
+    const givenMessage = frozenCopyOf(message);
+    const givenAsked = frozenAskedOf(asked);
     for (const source of messageSources) {
         let answer;
         try {
-            answer = source.originalsOf(message, asked);
+            answer = source.originalsOf(givenMessage, givenAsked);
         } catch (error) {
             sayMessageSourceProblemOnce(source, 'threw', error);
             continue;

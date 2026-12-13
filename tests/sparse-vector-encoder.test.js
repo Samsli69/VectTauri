@@ -20,6 +20,7 @@ import {
     encodeSparseQuery,
     hashToken,
 } from '../src/features/vector-backend/sparse-vector-encoder.js';
+import { setCjkTokenizerMode } from '../src/features/keyword-search/bm25-scorer.js';
 
 describe('hashToken', () => {
     it('returns an unsigned 32-bit integer', () => {
@@ -98,6 +99,20 @@ describe('encodeSparseVector', () => {
     it('handles mixed Latin + CJK text', () => {
         const sv = encodeSparseVector('Aragorn 勇者 fought the 半兽人');
         expect(sv.indices.length).toBeGreaterThan(0);
+    });
+
+    // RED (Lot B T7, hunt42#1): an insert encoded while jieba is selected but not yet
+    // loaded (startup window) tokenizes with Intl. The mode stamped on the encoded
+    // vector must be the cutter actually used ('intl'), never 'jieba'.
+    it('stamps the mode actually used (intl) when jieba is selected but not loaded', () => {
+        try {
+            setCjkTokenizerMode('jieba');
+            const sv = encodeSparseVector('勇者与法师一起战斗');
+            expect(sv.indices.length).toBeGreaterThan(0);
+            expect(sv.tokenizerMode).toBe('intl');
+        } finally {
+            setCjkTokenizerMode('intl');
+        }
     });
 
     it('produces no values of zero', () => {

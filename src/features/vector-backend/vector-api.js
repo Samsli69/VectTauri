@@ -61,7 +61,7 @@ async function _invalidateCorpusStats(collectionId, reason) {
         log.warn(`[CorpusStats] Cache invalidation failed for ${collectionId}:`, err);
     }
 }
-import { retry } from '../../shared/retry.js';
+import { retry, retryAfterMsOf } from '../../shared/retry.js';
 import { CallQueue } from '../../shared/call-queue.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
@@ -358,6 +358,9 @@ const RETRY_CONFIG = {
     delay: RETRY_INITIAL_DELAY_MS,
     maxDelay: RETRY_MAX_DELAY_MS,
     backoffFactor: RETRY_BACKOFF_MULTIPLIER,
+    // A provider's Retry-After (when its error carries one) lengthens the wait past the
+    // backoff above, capped at 60s by retryAfterMsOf (src/shared/retry.js).
+    retryAfterMsOf,
     shouldRetry: (error) => {
         // Hedge-fatal errors carry an isHedgeFatal flag: the hedge race ran past its first
         // slot and every fresh-connection attempt failed or hung, so another round would
@@ -545,7 +548,7 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
                     }
                     throw err;
                 }
-            }, RETRY_CONFIG);
+            }, { ...RETRY_CONFIG, signal: abortSignal });
         };
 
         // Every POST waits its turn on the embedding connection, one call of its rate limit, and a wait for its turn
@@ -678,7 +681,9 @@ function embeddingIdentity(settings) {
  * provider outage cost up to four embedding calls per query before it gave up —
  * retries by accident, stacked on one another.
  *
- * Retries once on failure, after QUERY_EMBEDDING_RETRY_PAUSE_MS: a provider 500 or
+ * Retries once on failure, after QUERY_EMBEDDING_RETRY_PAUSE_MS — or after the provider's
+ * Retry-After when the failure carries one and asks for longer (capped at 60s by
+ * retryAfterMsOf, src/shared/retry.js): a provider 500 or
  * 429 ("The engine is currently overloaded") tends to clear within a second, and an
  * immediate retry usually meets the same failure. A second failure throws, because
  * every route needs the vector and no fallback could succeed without it. An
@@ -708,7 +713,8 @@ export async function getQueryVector(backend, searchText, settings, { signal = n
 export const QUERY_EMBEDDING_RETRY_PAUSE_MS = 1000;
 
 /**
- * A query embedding, tried again once after QUERY_EMBEDDING_RETRY_PAUSE_MS when it fails for any reason but a wrong
+ * A query embedding, tried again once after QUERY_EMBEDDING_RETRY_PAUSE_MS (or the failure's Retry-After,
+ * when it asks for longer) when it fails for any reason but a wrong
  * configuration, which no retry fixes. Once `signal` fires there is no retry, and the pause before one ends with it.
  * @template T
  * @param {() => Promise<T>} embed
@@ -720,8 +726,9 @@ async function embedWithOneRetry(embed, signal = null) {
         return await embed();
     } catch (error) {
         if (error?.code === 'invalid_model_config' || signal?.aborted) throw error;
-        log.warn(`VectFox: query embedding failed, retrying once in ${QUERY_EMBEDDING_RETRY_PAUSE_MS} ms — ${error?.message || error}`);
-        await waitUnlessAborted(QUERY_EMBEDDING_RETRY_PAUSE_MS, signal);
+        const pauseMs = Math.max(QUERY_EMBEDDING_RETRY_PAUSE_MS, retryAfterMsOf(error) ?? 0);
+        log.warn(`VectFox: query embedding failed, retrying once in ${pauseMs} ms — ${error?.message || error}`);
+        await waitUnlessAborted(pauseMs, signal);
         signal?.throwIfAborted();
         return await embed();
     }
@@ -889,7 +896,7 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
     if (log.enabled('verbose')) {
         const idfMode = settings.bm25_use_corpus_idf ? 'corpus-IDF' : 'local-IDF';
         finalResults.forEach((r, i) => {
-            log.verbose(`[VectFox] #${i + 1} final=${r.score?.toFixed(4)} vector=${r.vectorScore?.toFixed(4) ?? 'n/a'} bm25=${r.bm25Score?.toFixed(4) ?? 'n/a'} (A1 BM25 re-rank, ${idfMode})`);
+            log.verbose(`[VectFox] #${i + 1} final=${r.score?.toFixed(4)} vector=${r.vectorScore?.toFixed(4) ?? 'n/a'} bm25=${r.bm25Score?.toFixed(4) ?? 'n/a'} (A1 BM25 re-rank, requested ${idfMode}; effective mode logged by scoreResults)`);
         });
     }
 
@@ -944,6 +951,10 @@ async function scoreResults(resultsForBoost, searchText, topK, settings, collect
             corpusStats = null;
         }
     }
+    // Effective IDF mode actually used (hunt43#2): corpus only when stats were
+    // really built — the setting alone (bm25_use_corpus_idf) can promise
+    // corpus-IDF that the no-plugin fallback silently turned into local.
+    log.verbose(`[VectFox] Effective BM25 IDF mode for ${collectionId}: ${corpusStats ? 'corpus' : 'local'}${corpusStats?.tokenizerMode ? ` (tokenizer=${corpusStats.tokenizerMode})` : ''}`);
 
     const bm25Results = applyBM25Scoring(resultsForBoost, searchText, {
         k1: settings.bm25_k1 || 1.5,

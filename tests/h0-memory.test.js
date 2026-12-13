@@ -123,6 +123,7 @@ vi.mock('../src/features/collections/collection-metadata.js', () => ({
 }));
 vi.mock('../src/features/vector-backend/index.js', async () => {
     return {
+        clearCollectionMetadataCache: vi.fn(),
         DynamicRateLimiter: class { execute(fn) { return fn(); } },
         getBackend: (...a) => state.getBackend(...a),
         getBackendForCollection: (...a) => state.getBackendForCollection(...a),
@@ -165,6 +166,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => ({
     shownVllmUrl: () => '',
     describeConnectionProblem: () => '',
     sendConnectionTest: vi.fn(),
+    scanOutsideStrings: (await vi.importActual('../src/features/llm-provider/llm-provider-call.js')).scanOutsideStrings,
     LlmCallError: class LlmCallError extends Error {},
 }));
 vi.mock('../src/features/eventbase/eventbase-extractor.js', () => ({

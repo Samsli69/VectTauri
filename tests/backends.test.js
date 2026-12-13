@@ -77,6 +77,18 @@ vi.mock('../src/shared/similharity-plugin.js', () => ({
     PLUGIN_UPDATE_INSTRUCTIONS: 'Restart SillyTavern so it can auto-update the server plugin.',
 }));
 
+// The insert path ensures the configured CJK cutter before encoding
+// (Lot B T7 fix round); under node the real loaders report unavailable, so
+// stub just the ensure pair to loaded and keep the real tokenizers.
+vi.mock('../src/features/keyword-search/index.js', async () => {
+    const actual = await vi.importActual('../src/features/keyword-search/index.js');
+    return {
+        ...actual,
+        ensureJiebaTokenizerLoaded: vi.fn(async () => true),
+        ensureJiebaTwLoaded: vi.fn(async () => true),
+    };
+});
+
 // Mock providers.js
 vi.mock('../src/features/embedding/providers.js', () => ({
     getModelField: vi.fn((source) => {

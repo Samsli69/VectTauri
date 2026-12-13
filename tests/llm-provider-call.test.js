@@ -34,7 +34,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
     log: new Proxy({}, { get: (_log, level) => (level === 'warn' ? logWarn : () => {}) }),
 }));
 
-import { postChatCompletion, parseJsonArrayFromLlm, resolveModelParameterStyle, LlmCallError } from '../src/features/llm-provider/llm-provider-call.js';
+import { postChatCompletion, parseJsonArrayFromLlm, resolveModelParameterStyle, resetLlmCallCircuitBreakers, LlmCallError } from '../src/features/llm-provider/llm-provider-call.js';
 import { setLlmCallFinishedListener, setOwnRequestMarker } from '../src/features/llm-provider/llm-call-report.js';
 import { markOwnRequest } from '../src/features/public-api/public-api-core.js';
 
@@ -79,6 +79,7 @@ function baseArgs(overrides = {}) {
 
 beforeEach(() => {
     vi.restoreAllMocks();
+    resetLlmCallCircuitBreakers();
     mockGetModelConfigError.mockReturnValue(null);
     mockIsConnectionError.mockReturnValue(false);
     mockNotifyConnectionError.mockReset();
@@ -111,7 +112,7 @@ describe('postChatCompletion — request body', () => {
         vi.stubGlobal('fetch', vi.fn(async () => okResponse({
             content: 'hi', usage: { prompt_tokens: 15070, completion_tokens: 40, total_tokens: 15110, prompt_tokens_details: { cached_tokens: 10141 } },
         })));
-        expect((await postChatCompletion(baseArgs())).usage).toEqual({ prompt_tokens: 15070, completion_tokens: 40, total_tokens: 15110, cached_tokens: 10141 });
+        expect((await postChatCompletion(baseArgs())).usage).toEqual({ prompt_tokens: 15070, completion_tokens: 40, total_tokens: 15110, cached_tokens: 10141, reasoning_tokens: null });
         vi.stubGlobal('fetch', vi.fn(async () => okResponse({ content: 'hi', usage: { prompt_tokens: 12 } })));
         expect((await postChatCompletion(baseArgs())).usage).toMatchObject({ prompt_tokens: 12, cached_tokens: null });
     });
@@ -256,8 +257,8 @@ describe('postChatCompletion — the report of a finished call', () => {
         await postChatCompletion(baseArgs({ feature: 'storyarc' }));
         expect(reports).toEqual([{
             feature: 'storyarc', connection: 'manual', profileName: null, provider: 'openrouter', model: 'test/model',
-            durationMs: expect.any(Number), outcome: 'ok',
-            usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15, cached_tokens: null },
+            durationMs: expect.any(Number), outcome: 'ok', finishReason: 'stop',
+            usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15, cached_tokens: null, reasoning_tokens: null },
         }]);
         expect(reports[0].durationMs).toBeGreaterThanOrEqual(0);
     });
@@ -276,12 +277,14 @@ describe('postChatCompletion — the report of a finished call', () => {
             status: 200,
             json: async () => ({ choices: [{ message: { content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 50, completion_tokens: 100, total_tokens: 150 } }),
         })));
-        await expect(postChatCompletion(baseArgs())).rejects.toBeInstanceOf(LlmCallError);
+        // Another model than the refused call's: a model_config failure like the budget-spent reply below opens
+        // that model's breaker at once, and these three scenarios are about the report, not the breaker.
+        await expect(postChatCompletion(baseArgs({ model: 'test/spent-model' }))).rejects.toBeInstanceOf(LlmCallError);
         vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('The operation timed out.', 'TimeoutError'); }));
-        await expect(postChatCompletion(baseArgs())).rejects.toThrow('timed out');
+        await expect(postChatCompletion(baseArgs({ model: 'test/timeout-model' }))).rejects.toThrow('timed out');
         expect(reports.map(({ outcome, usage }) => ({ outcome, usage }))).toEqual([
             { outcome: 'failed', usage: null },
-            { outcome: 'failed', usage: { prompt_tokens: 50, completion_tokens: 100, total_tokens: 150, cached_tokens: null } },
+            { outcome: 'failed', usage: { prompt_tokens: 50, completion_tokens: 100, total_tokens: 150, cached_tokens: null, reasoning_tokens: null } },
             { outcome: 'timed-out', usage: null },
         ]);
     });
@@ -791,6 +794,177 @@ describe('postChatCompletion — a reply the provider cut or refused', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Reasoning usage visible + circuit breaker (Lot B Task 5)
+// ---------------------------------------------------------------------------
+
+describe('postChatCompletion — reasoning usage and finish reasons in the report', () => {
+    const reports = [];
+    beforeEach(() => {
+        reports.length = 0;
+        setLlmCallFinishedListener(call => reports.push(call));
+    });
+    afterEach(() => {
+        setLlmCallFinishedListener(null);
+        vi.restoreAllMocks();
+    });
+
+    it('keeps reasoning_tokens in the usage and reports reasoningTokens with the finish and cut reasons', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okResponse({
+            content: 'partial',
+            finishReason: 'length',
+            usage: { prompt_tokens: 10, completion_tokens: 100, total_tokens: 110, completion_tokens_details: { reasoning_tokens: 42 } },
+        })));
+        const res = await postChatCompletion(baseArgs());
+        expect(res.usage.reasoning_tokens).toBe(42);
+        expect(reports).toEqual([expect.objectContaining({
+            outcome: 'ok',
+            reasoningTokens: 42,
+            finishReason: 'length',
+            cutReason: 'length',
+            usage: expect.objectContaining({ reasoning_tokens: 42 }),
+        })]);
+    });
+
+    it('reports the finish reason of a finished reply, with no reasoningTokens or cutReason when none was reported', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okResponse({
+            content: 'ok', finishReason: 'stop', usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
+        })));
+        await postChatCompletion(baseArgs());
+        expect(reports[0]).toMatchObject({ finishReason: 'stop' });
+        expect(reports[0]).not.toHaveProperty('reasoningTokens');
+        expect(reports[0]).not.toHaveProperty('cutReason');
+    });
+});
+
+describe('postChatCompletion — circuit breaker', () => {
+    const reports = [];
+    let now;
+    beforeEach(() => {
+        reports.length = 0;
+        now = 1_000_000;
+        vi.spyOn(Date, 'now').mockImplementation(() => now);
+        setLlmCallFinishedListener(call => reports.push(call));
+    });
+    afterEach(() => {
+        setLlmCallFinishedListener(null);
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
+    /** A fetch mock whose replies follow `mode`: 'fail' → HTTP 503, 'ok' → a reply. */
+    const modeFetch = () => {
+        const state = { mode: 'fail' };
+        const fetchMock = vi.fn(async () => (state.mode === 'ok' ? okResponse({ content: 'ok' }) : errorResponse(503, 'down')));
+        return { state, fetchMock };
+    };
+
+    it('opens after 5 consecutive classified failures and short-circuits the 6th call without network', async () => {
+        const fetchMock = vi.fn(async () => errorResponse(503, 'down'));
+        vi.stubGlobal('fetch', fetchMock);
+        const args = baseArgs({ model: 'breaker/http-model' });
+        for (let i = 0; i < 5; i++) {
+            await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+        }
+        expect(fetchMock).toHaveBeenCalledTimes(5);
+
+        await expect(postChatCompletion(args)).rejects.toMatchObject({
+            kind: 'circuit_open', message: expect.stringContaining('circuit'),
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(5);
+        // A short-circuited call was never sent, so it is not reported.
+        expect(reports).toHaveLength(5);
+    });
+
+    it('resets the streak on a success, so 4 failures after a success do not open it', async () => {
+        const { state, fetchMock } = modeFetch();
+        vi.stubGlobal('fetch', fetchMock);
+        const args = baseArgs({ model: 'breaker/streak-model' });
+        for (let i = 0; i < 4; i++) await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+        state.mode = 'ok';
+        await expect(postChatCompletion(args)).resolves.toMatchObject({ content: 'ok' });
+        state.mode = 'fail';
+        for (let i = 0; i < 4; i++) await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+        state.mode = 'ok';
+        await expect(postChatCompletion(args)).resolves.toMatchObject({ content: 'ok' });
+        expect(fetchMock).toHaveBeenCalledTimes(10);
+    });
+
+    it('after the cooldown allows exactly one half-open trial, and a success closes the breaker', async () => {
+        const { state, fetchMock } = modeFetch();
+        vi.stubGlobal('fetch', fetchMock);
+        const args = baseArgs({ model: 'breaker/cooldown-model' });
+        for (let i = 0; i < 5; i++) await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+        await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'circuit_open' });
+        expect(fetchMock).toHaveBeenCalledTimes(5);
+
+        now += 60_001;
+        // Hold the trial in flight: a concurrent call must short-circuit, not send.
+        let releaseTrial;
+        vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { releaseTrial = () => resolve(okResponse({ content: 'trial' })); })));
+        const trial = postChatCompletion(args);
+        await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'circuit_open' });
+        releaseTrial();
+        await expect(trial).resolves.toMatchObject({ content: 'trial' });
+
+        state.mode = 'ok';
+        vi.stubGlobal('fetch', fetchMock);
+        await expect(postChatCompletion(args)).resolves.toMatchObject({ content: 'ok' });
+    });
+
+    it('reopens for a further cooldown when the half-open trial fails', async () => {
+        const { state, fetchMock } = modeFetch();
+        vi.stubGlobal('fetch', fetchMock);
+        const args = baseArgs({ model: 'breaker/reopen-model' });
+        for (let i = 0; i < 5; i++) await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+
+        now += 60_001;
+        await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+        expect(fetchMock).toHaveBeenCalledTimes(6);
+        await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'circuit_open' });
+        expect(fetchMock).toHaveBeenCalledTimes(6);
+
+        now += 60_001;
+        state.mode = 'ok';
+        await expect(postChatCompletion(args)).resolves.toMatchObject({ content: 'ok' });
+    });
+
+    it('a model_config failure opens the breaker at once, until the model (fingerprint) changes', async () => {
+        mockGetModelConfigError.mockReturnValue('model retired');
+        const fetchMock = vi.fn(async () => errorResponse(400, 'bad model'));
+        vi.stubGlobal('fetch', fetchMock);
+        const args = baseArgs({ model: 'breaker/retired-model' });
+
+        await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'model_config' });
+        await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'circuit_open' });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        // Changing the model changes the fingerprint: the call reaches the network again.
+        await expect(postChatCompletion(baseArgs({ model: 'breaker/other-model' })))
+            .rejects.toMatchObject({ kind: 'model_config' });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not count a caller-aborted call toward the breaker', async () => {
+        const args = baseArgs({ model: 'breaker/abort-model' });
+        let sendCount = 0;
+        vi.stubGlobal('fetch', vi.fn((url, init) => new Promise((resolve, reject) => {
+            sendCount++;
+            init.signal.addEventListener('abort', () => reject(init.signal.reason));
+        })));
+        for (let i = 0; i < 5; i++) {
+            const caller = new AbortController();
+            const runEnded = Object.assign(new Error('the run has ended'), { name: 'RunEndedError' });
+            const pending = postChatCompletion({ ...args, signal: caller.signal });
+            await vi.waitFor(() => expect(sendCount).toBe(i + 1));
+            caller.abort(runEnded);
+            await expect(pending).rejects.toBe(runEnded);
+        }
+        vi.stubGlobal('fetch', vi.fn(async () => okResponse({ content: 'ok' })));
+        await expect(postChatCompletion(args)).resolves.toMatchObject({ content: 'ok' });
+    });
+});
+
+// ---------------------------------------------------------------------------
 // parseJsonArrayFromLlm
 // ---------------------------------------------------------------------------
 
@@ -834,6 +1008,35 @@ describe('parseJsonArrayFromLlm', () => {
     it('throws LlmCallError{kind:parse} on empty input', () => {
         expect(() => parseJsonArrayFromLlm('   ', ident)).toThrow(LlmCallError);
         try { parseJsonArrayFromLlm('', ident); } catch (e) { expect(e.kind).toBe('parse'); }
+    });
+
+    it('recognises a record array when a later item carries an identKey, not only the first', () => {
+        const out = parseJsonArrayFromLlm('[{"foo":1},{"name":"A"}]', ident);
+        expect(out).toEqual([{ foo: 1 }, { name: 'A' }]);
+    });
+
+    it('recognises records after a leading non-object item', () => {
+        const out = parseJsonArrayFromLlm('["junk",{"name":"A"}]', ident);
+        expect(out).toEqual(['junk', { name: 'A' }]);
+    });
+
+    it('does not let a [] in prose turn an unrecognisable object array into an empty success', () => {
+        try {
+            parseJsonArrayFromLlm('Nothing here: []\n[{"foo":1}]', ident);
+            throw new Error('should have thrown');
+        } catch (e) {
+            expect(e).toBeInstanceOf(LlmCallError);
+            expect(e.kind).toBe('parse');
+        }
+    });
+
+    it('still reads a legit empty result when other candidates hold only scalars', () => {
+        expect(parseJsonArrayFromLlm('{"items":["sword"],"events":[]}', ident)).toEqual([]);
+    });
+
+    it('scans balanced slices string-aware, so brackets inside a string do not end the array', () => {
+        const raw = 'Here you go: [{"name":"A","summary":"the gate ]} opens"}] — done.';
+        expect(parseJsonArrayFromLlm(raw, ident)).toEqual([{ name: 'A', summary: 'the gate ]} opens' }]);
     });
 
     it('throws LlmCallError{kind:parse} when no usable array is found', () => {

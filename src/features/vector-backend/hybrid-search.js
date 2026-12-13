@@ -215,7 +215,9 @@ async function clientSideHybridSearch(backend, collectionId, searchText, topK, s
             corpusStats = null;
         }
     }
-    log.verbose(`[HybridSearch] Computing BM25 scores for ${resultsWithText.length} results (idf=${corpusStats ? 'corpus' : 'local'})...`);
+    // Effective IDF mode (what actually ran), not the setting: corpus only
+    // when stats were really built, plus the tokenizer that cut their tokens.
+    log.verbose(`[HybridSearch] Computing BM25 scores for ${resultsWithText.length} results (idf=${corpusStats ? 'corpus' : 'local'}${corpusStats?.tokenizerMode ? `, tokenizer=${corpusStats.tokenizerMode}` : ''})...`);
     const bm25Results = performBM25Search(resultsWithText, searchText, {
         k1: settings.bm25_k1 || 1.5,
         b: settings.bm25_b || 0.75,

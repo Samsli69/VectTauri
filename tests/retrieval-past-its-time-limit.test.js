@@ -473,10 +473,27 @@ describe('a reply that reads what the last reply read, such as a swipe', () => {
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(2);
     });
 
-    it('is neither read nor kept by a preview', async () => {
+    it('is kept by no preview: two previews and the next reply each search', async () => {
         await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS });
         await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS });
         await reply();
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(3);
+    });
+
+    it('a preview reuses the last reply search on its exact key, and searches again for another text', async () => {
+        await reply();
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(1);
+        const exact = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel', isQuiet: true });
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(1);
+        expect(exact.injectionText).toBe('- the duel at the mill');
+
+        await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who lost the duel', settings: SETTINGS, testMessage: 'who lost the duel', isQuiet: true });
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(2);
+        // The other text was searched by a preview, so it is kept nowhere: asking again searches again.
+        await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who lost the duel', settings: SETTINGS, testMessage: 'who lost the duel', isQuiet: true });
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(3);
+        // And the reply's search is still the one kept, for its exact text.
+        await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel', isQuiet: true });
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(3);
     });
 });

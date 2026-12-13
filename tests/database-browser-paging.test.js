@@ -95,6 +95,7 @@ vi.mock('../src/features/lorebase/index.js', () => ({
     writeImport: vi.fn(),
 }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     qdrantTarget: (collectionId) => ({ collectionId, filters: {} }),
     queryMultipleCollections: vi.fn(),
     // The page route the browser reads: offset and limit as asked, the collection's total from the transport.

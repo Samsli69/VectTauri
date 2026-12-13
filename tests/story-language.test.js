@@ -29,6 +29,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
     return {
         LLM_CALL_FEATURES: (await vi.importActual('../src/features/llm-provider/llm-call-report.js')).LLM_CALL_FEATURES,
         parseJsonArrayFromLlm: parser.parseJsonArrayFromLlm,
+        scanOutsideStrings: parser.scanOutsideStrings,
         LlmCallError: parser.LlmCallError,
         resolveModelParameterStyle: () => ({}),
         postChatCompletion: vi.fn(async ({ messages }) => {
@@ -38,7 +39,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
     };
 });
 vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => 'key', getCustomApiKey: () => 'key' }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: () => 'key', getCustomApiKey: () => 'key' }));
 vi.mock('../src/shared/model-http-errors.js', () => ({ getModelConfigErrorMessage: () => null }));
 vi.mock('../src/shared/model-config-notifier.js', () => ({
     isConnectionError: () => false, notifyConnectionError: vi.fn(), notifyUpstreamRejection: vi.fn(),

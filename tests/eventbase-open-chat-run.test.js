@@ -22,7 +22,7 @@ vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttau
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: vi.fn(() => 'uuid-1'), getRegistryBackend: vi.fn(backend => backend || 'standard') }));
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: { complete: vi.fn() } }));
 vi.mock('../src/features/collections/index.js', () => ({ isCollectionAutoSyncEnabled: vi.fn(() => false) }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ isBackendAvailable: vi.fn(async () => true) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), isBackendAvailable: vi.fn(async () => true) }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({ pauseCollectionAutoSync: vi.fn() }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: vi.fn(() => ({ collection: null, reason: 'no-collection', collections: [], lockedElsewhere: [] })),

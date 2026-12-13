@@ -15,11 +15,18 @@ import { extension_settings } from '../../sillytavern/settings.js';
 
 /**
  * The places of each window that calls no one waits on leave free: the most model calls one reply makes on one
- * connection, auto-sync's extraction of a new window, then StoryArc's router, thread pick and block cut. Agent Mode's
- * planner runs only on turns StoryArc leaves, so its turn makes 2. A reply short of a place waits until the calls
- * filling the window leave it, half a minute or more at a 20-call limit, past its memory search's time limit.
+ * connection, counted from the call sites, worst case all on the same connection:
+ * - extraction: one batch slices up to parallelWindows windows (runEventBaseIngestion's CONCURRENCY, 3 by
+ *   default — DEFAULT_PARALLEL_WINDOWS in content-vectorizer.js), each window one urgent extraction call;
+ * - then either StoryArc's router with at most one thread pick and one block cut (agentic-retrieval.js's
+ *   _routeStoryQuestion, _pickStoryThreads, _chooseBlockEvents — each at most once a turn), or, StoryArc off,
+ *   Agent Mode's planner alone: 3 at most either way;
+ * - and LoreBase's pick, one urgent call (lorebase-reply.js's askForReplyLore; Jev's rating runs on its own
+ *   profile and is not counted here).
+ * 3 + 3 + 1 = 7. A reply short of a place waits until the calls filling the window leave it, half a minute or
+ * more at a 20-call limit, past its memory search's time limit.
  */
-const CALLS_KEPT_FOR_REPLIES = 4;
+const CALLS_KEPT_FOR_REPLIES = 7;
 
 /** @type {Map<string, CallQueue>} */
 const queueByConnection = new Map();

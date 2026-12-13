@@ -38,6 +38,7 @@ vi.mock('../src/features/embedding/index.js', () => ({
     resolveProviderApiUrl: () => 'http://localhost:11434',
 }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     getBackendMetrics: () => host.metrics,
     probeBackendHealth: vi.fn(async () => {}),
 }));

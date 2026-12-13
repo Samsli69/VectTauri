@@ -17,8 +17,15 @@ vi.mock('../src/sillytavern/user.js', () => ({
 vi.mock('../../../../utils.js', () => ({
     getStringHash: (str) => String(str).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000003, 7),
 }));
+// The update path's ensure gate (tokenizer-lock) sits at this unit boundary;
+// tests flip it to simulate a loader that fails or a slow one that loaded.
+const ensureHost = vi.hoisted(() => ({ ensureTokenizerModeLoaded: vi.fn(async () => true) }));
+vi.mock('../src/features/vector-backend/tokenizer-lock.js', () => ({
+    ensureTokenizerModeLoaded: ensureHost.ensureTokenizerModeLoaded,
+}));
 
 import { builtinFetch, isBuiltinRoute } from '../src/features/vector-backend/builtin-similharity.js';
+import { ensureTokenizerModeLoaded } from '../src/features/vector-backend/tokenizer-lock.js';
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
 
 const H = '/api/plugins/similharity';
@@ -218,6 +225,108 @@ describe('builtin Qdrant REST transport', () => {
         expect(listData.items[0]).toMatchObject({ hash: 7, text: 'memory', index: 3, vector: [1, 0] });
     });
 
+    // Fix round 1 (Lot B T7 review Critical): the sentinel must carry the mode
+    // that actually cut the tokens (the encoder's effective mode on the item),
+    // never the request body's settings label, and tokenizerMode stays internal.
+    it('stamps the sentinel with the effective mode carried by the encoded sparse vector', async () => {
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections/c' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 }, sparse_vectors: { text_sparse: {} } } } } });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const inserted = await post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'c', source: 'custom', model: 'm',
+            nativeSparse: true, cjkTokenizerMode: 'jieba',
+            items: [{
+                hash: 7, text: 'memory', index: 3, vector: [1, 0],
+                sparseVector: { indices: [42], values: [1], tokenizerMode: 'intl' }, metadata: { importance: 8 },
+            }],
+        });
+        expect(inserted.ok).toBe(true);
+
+        const sentinel = calls.filter(call => call.method === 'PUT' && call.path === '/collections/c/points')
+            .map(call => call.body.points[0])
+            .find(point => point.payload?.type === '_vecttauri_meta');
+        expect(sentinel.payload.cjk_tokenizer_mode).toBe('intl');
+
+        const dataUpsert = calls.filter(call => call.method === 'PUT' && call.path === '/collections/c/points')
+            .map(call => call.body.points[0])
+            .find(point => point.payload?.hash === 7);
+        expect(Object.keys(dataUpsert.vector.text_sparse).sort()).toEqual(['indices', 'values']);
+    });
+
+    it('refuses a text update when the locked tokenizer cannot be loaded, storing nothing', async () => {
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections/c' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 }, sparse_vectors: { text_sparse: {} } } } } });
+            }
+            if (call.path === '/collections/c/points' && call.method === 'POST' && call.body?.ids) {
+                return json({ result: [{ payload: { cjk_tokenizer_mode: 'jieba_tw' } }] });
+            }
+            if (call.path === '/collections/c/points/scroll') {
+                return json({
+                    result: {
+                        points: [{
+                            id: '11111111-2222-4333-8444-555555555555',
+                            payload: { hash: 1, text: 'old text', type: 'chat', sourceId: 's1' },
+                            vector: { '': [1, 0], text_sparse: { indices: [1], values: [1] } },
+                        }],
+                    },
+                });
+            }
+            return null;
+        });
+        await initializeLocal();
+        ensureTokenizerModeLoaded.mockResolvedValueOnce(false);
+
+        const updated = await builtinFetch(`${H}/chunks/1/text`, {
+            method: 'PATCH',
+            body: JSON.stringify({ backend: 'qdrant', collectionId: 'c', text: 'changed text', vector: [1, 0] }),
+        });
+
+        expect(updated.status).toBe(400);
+        expect((await updated.json()).error).toMatch(/could not be loaded/);
+        expect(calls.filter(call => call.method === 'PUT' && call.path === '/collections/c/points')).toHaveLength(0);
+    });
+
+    it('applies a text update under a coherent lock, with a clean sparse wire shape', async () => {
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections/c' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 }, sparse_vectors: { text_sparse: {} } } } } });
+            }
+            if (call.path === '/collections/c/points' && call.method === 'POST' && call.body?.ids) {
+                return json({ result: [{ payload: { cjk_tokenizer_mode: 'intl' } }] });
+            }
+            if (call.path === '/collections/c/points/scroll') {
+                return json({
+                    result: {
+                        points: [{
+                            id: '11111111-2222-4333-8444-555555555555',
+                            payload: { hash: 1, text: 'old text', type: 'chat', sourceId: 's1' },
+                            vector: { '': [1, 0], text_sparse: { indices: [1], values: [1] } },
+                        }],
+                    },
+                });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const updated = await builtinFetch(`${H}/chunks/1/text`, {
+            method: 'PATCH',
+            body: JSON.stringify({ backend: 'qdrant', collectionId: 'c', text: 'brand new text', vector: [1, 0] }),
+        });
+
+        expect(updated.ok).toBe(true);
+        const upsert = calls.filter(call => call.method === 'PUT' && call.path === '/collections/c/points').at(-1);
+        const sparse = upsert.body.points[0].vector.text_sparse;
+        expect(Object.keys(sparse).sort()).toEqual(['indices', 'values']);
+        expect(sparse.indices.length).toBeGreaterThan(0);
+    });
+
     it('embeds an insert\'s items outside the query cache, so ingestion neither fills it nor joins a request in flight', async () => {
         const calls = mockQdrant(call => (call.path === '/v1/embeddings'
             ? json({ data: call.body.input.map((_, index) => ({ index, embedding: [1, 0] })) })
@@ -401,7 +510,12 @@ describe('builtin Qdrant REST transport', () => {
         expect(upsert.body.points[0].payload.text).toBe('new text');
         expect(upsert.body.points[0].vector['']).toEqual([0, 1]);
         expect(upsert.body.points[0].vector.text_sparse.indices.length).toBeGreaterThan(0);
-        expect(calls.some(call => call.path === '/collections/c/points/delete' && call.body.points?.[0] === 1)).toBe(true);
+        // The old copy goes by its old payload hash, never by point ID: the upsert rewrote
+        // the existing point in place under its own ID, so a {points: [id]} delete would
+        // kill the point just written.
+        expect(calls.some(call => call.path === '/collections/c/points/delete'
+            && call.body.points === undefined
+            && call.body.filter.must.some(clause => clause.key === 'hash' && clause.match?.any?.[0] === 1))).toBe(true);
     });
 
     it('rejects missing dense vectors honestly instead of storing them in Vectra', async () => {
@@ -425,6 +539,7 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
     function statefulQdrant() {
         const calls = [];
         const stores = new Map();
+        const control = { failPointDeletes: false };
         const storeOf = name => {
             if (!stores.has(name)) stores.set(name, { points: new Map() });
             return stores.get(name);
@@ -504,6 +619,7 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
                 return json({ result: { count } });
             }
             if (suffix === '/points/delete' && call.method === 'POST') {
+                if (control.failPointDeletes) return json({ status: { error: 'delete boom' } }, 400);
                 if (call.body.points) {
                     for (const id of call.body.points) info.points.delete(String(id));
                 } else {
@@ -553,6 +669,7 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
         return {
             calls,
             stores,
+            control,
             seed(collectionId, points) {
                 const info = storeOf(collectionId);
                 for (const point of points) info.points.set(String(point.id), point);
@@ -611,6 +728,83 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
         expect(afterData.points).toEqual([]);
         expect(afterData.removed).toEqual([]);
         expect(afterData).toMatchObject({ emptied: true, cursor: 4, hasMore: false });
+    });
+
+    it('deletes a UUID-stored point without a tenant scope, counts it truthfully, and journals it', async () => {
+        const { stores, seed } = statefulQdrant();
+        await initializeLocal();
+        const UUID = '11111111-2222-4333-8444-555555555555';
+        seed('c', [{ id: UUID, vector: [1, 0], payload: { hash: 42, text: 'fork', event_id: 'e-fork', content_type: 'tenant-a', change_number: 5 } }]);
+
+        const deleted = await post(`${H}/chunks/delete`, { backend: 'qdrant', collectionId: 'c', hashes: [42] });
+        expect(deleted.ok).toBe(true);
+        expect((await deleted.json()).deleted).toBe(1);
+        expect(stores.get('c').points.has(UUID)).toBe(false);
+        const records = [...stores.get('vecttauri_changes').points.values()];
+        expect(records).toHaveLength(1);
+        expect(records[0].payload).toMatchObject({ collection: 'c', kind: 'removed', hash: 42, event_id: 'e-fork', change_number: 6 });
+    });
+
+    it('updates metadata of a UUID-stored point without a tenant scope, and refuses a hash no point holds', async () => {
+        const { stores, seed } = statefulQdrant();
+        await initializeLocal();
+        const UUID = '11111111-2222-4333-8444-555555555555';
+        seed('c', [{ id: UUID, vector: [1, 0], payload: { hash: 42, text: 'fork', content_type: 'tenant-a', change_number: 5 } }]);
+
+        const patched = await builtinFetch(`${H}/chunks/42/metadata`, {
+            method: 'PATCH',
+            body: JSON.stringify({ backend: 'qdrant', collectionId: 'c', metadata: { importance: 9 } }),
+        });
+        expect(patched.ok).toBe(true);
+        const point = stores.get('c').points.get(UUID);
+        expect(point.payload.importance).toBe(9);
+        expect(point.payload.change_number).toBe(6);
+
+        const missing = await builtinFetch(`${H}/chunks/999/metadata`, {
+            method: 'PATCH',
+            body: JSON.stringify({ backend: 'qdrant', collectionId: 'c', metadata: { importance: 9 } }),
+        });
+        expect(missing.status).toBe(404);
+    });
+
+    it('does not reuse a deleted max change number after a restart, even for a point with no event_id', async () => {
+        const { calls, stores } = statefulQdrant();
+        await initializeLocal();
+
+        await post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'c', source: 'custom', model: 'm',
+            items: [
+                { hash: 11, text: 'one', index: 0, vector: [1, 0], metadata: { event_id: 'e1' } },
+                { hash: 12, text: 'two', index: 1, vector: [0, 1], metadata: {} },
+            ],
+        });
+        const deleted = await post(`${H}/chunks/delete`, { backend: 'qdrant', collectionId: 'c', hashes: [12] });
+        expect(deleted.ok).toBe(true);
+        const records = [...stores.get('vecttauri_changes').points.values()];
+        expect(records.map(record => record.payload)).toEqual([
+            expect.objectContaining({ collection: 'c', kind: 'removed', hash: 12, change_number: 3 }),
+        ]);
+
+        await initializeLocal();
+        const inserted = await post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'c', source: 'custom', model: 'm',
+            items: [{ hash: 13, text: 'three', index: 2, vector: [1, 1], metadata: {} }],
+        });
+        expect(inserted.ok).toBe(true);
+        const upsert = calls.filter(call => call.path === '/collections/c/points' && call.method === 'PUT').at(-1);
+        expect(upsert.body.points[0].payload.change_number).toBe(4);
+    });
+
+    it('journals no removal when the Qdrant delete itself fails', async () => {
+        const { stores, seed, control } = statefulQdrant();
+        await initializeLocal();
+        seed('c', [{ id: 8, vector: [1, 0], payload: { hash: 8, text: 'one', event_id: 'e1', change_number: 1 } }]);
+        control.failPointDeletes = true;
+
+        const deleted = await post(`${H}/chunks/delete`, { backend: 'qdrant', collectionId: 'c', hashes: [8] });
+        expect(deleted.ok).toBe(false);
+        expect(stores.get('c').points.has('8')).toBe(true);
+        expect(stores.get('vecttauri_changes')?.points.size ?? 0).toBe(0);
     });
 
     it('validates change pages and hides the internal collections from discovery', async () => {
@@ -738,7 +932,12 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
 describe('builtin Qdrant metadata change numbers', () => {
     it('gives a metadata patch the next number from the collection counter', async () => {
         const calls = mockQdrant(call => {
-            if (call.path === '/collections/c/points/scroll') return json({ result: { points: [], next_page_offset: null } });
+            if (call.path === '/collections/c/points/scroll') {
+                // The metadata patch first resolves its point by payload hash; the counter
+                // seeding scrolls (order_by, no hash clause) see an empty collection.
+                const isHashLookup = (call.body?.filter?.must ?? []).some(clause => clause.key === 'hash');
+                return json({ result: { points: isHashLookup ? [{ id: 7, payload: { hash: 7 } }] : [], next_page_offset: null } });
+            }
             if (call.path === '/collections' && call.method === 'GET') return json({ result: { collections: [{ name: 'c' }] } });
             if (call.path === '/collections/c' && call.method === 'GET') {
                 return json({ result: { config: { params: { vectors: { size: 2 } } } } });
@@ -944,13 +1143,19 @@ describe('builtin Qdrant Similharity-Plugin-Dev parity (gaps 1-10)', () => {
         expect(badPurge.status).toBe(400);
         expect((await badPurge.json()).error).toMatch(/needs a tenant/i);
 
-        // Delete with non-tenant filter uses point IDs rather than unfiltered filter
+        // Delete with a non-tenant filter still resolves by payload hash (plus that filter),
+        // never by point ID alone: a point stored under a UUID would survive a {points: [hash]}
+        // selector while the route reported it deleted.
         const del = await post(`${H}/chunks/delete`, {
             backend: 'qdrant', collectionId: 'vecttauri_main', hashes: [7], filters: { minImportance: 10 },
         });
         expect(del.ok).toBe(true);
         const delCall = calls.filter(c => c.path === '/collections/vecttauri_main/points/delete').at(-1);
-        expect(delCall.body.points).toEqual([7]);
+        expect(delCall.body.points).toBeUndefined();
+        expect(delCall.body.filter.must).toEqual(expect.arrayContaining([
+            { key: 'hash', match: { any: [7] } },
+            { key: 'importance', range: { gte: 10 } },
+        ]));
 
         for (const internal of ['vecttauri_changes', 'vecttauri_lorebase_keys']) {
             expect((await post(`${H}/chunks/insert`, {

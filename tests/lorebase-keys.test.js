@@ -22,7 +22,7 @@ vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({ '
 vi.mock('../src/sillytavern/world-info.js', () => ({ loadWorldInfo: async bookName => host.books[bookName] ?? null }));
 vi.mock('../src/shared/model-config-notifier.js', () => ({ notifyInvalidModel: vi.fn() }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: { vector_backend: 'qdrant' } }, saveSettingsDebounced: vi.fn() }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ getBackend: (...args) => host.getBackend(...args) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), getBackend: (...args) => host.getBackend(...args) }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ similharityStanding: () => host.standing, PLUGIN_UPDATE_INSTRUCTIONS: 'Update Similharity.' }));
 vi.mock('../src/features/lorebase/lorebase-connection.js', () => ({
     askOnLoreBase: () => (...args) => host.ask(...args),
@@ -174,6 +174,27 @@ describe('writing keys', () => {
         expect(result).toEqual({ written: 1, failed: 0, stopped: 0 });
         expect(host.ask).toHaveBeenCalledTimes(2);
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+    });
+
+    // Stop pressed as the model's answer arrives: the write goes out on the run's signal, which a real fetch refuses
+    // at once, so nothing is written, the entry keeps no keys and counts stopped.
+    it('writes nothing for an entry whose ask answers as its run is stopped, counting it stopped and leaving it keyless', async () => {
+        const run = new AbortController();
+        host.ask = vi.fn(async () => {
+            run.abort();
+            return answerWith(['late keys'], 'a late description');
+        });
+        const routeFetch = globalThis.fetch.getMockImplementation();
+        globalThis.fetch = vi.fn(async (url, init) => {
+            if (url.endsWith('/write') && init.signal?.aborted) throw init.signal.reason;
+            return routeFetch(url, init);
+        });
+        const result = await keysModule.writeKeys(BOOK, [entry(0, 'Lighthouse')], QDRANT, { run: { signal: run.signal } });
+
+        expect(result).toEqual({ written: 0, failed: 0, stopped: 1 });
+        expect(routeCalls.some(call => call.url.endsWith('/write'))).toBe(false);
+        expect(stored[BOOK]?.['0']).toBeUndefined();
+        expect(keysModule.keyStateOf(BOOK, '0')).toEqual({ status: 'missing' });
     });
 
     it('runs at most 6 key calls at once', async () => {
@@ -338,13 +359,41 @@ describe('titles, a keys file, and one book', () => {
         expect(seen).toEqual([BOOK]);
     });
 
-    it('reads the keys on the signal it is handed, as a pick does when its run may end', async () => {
-        stored = { [BOOK]: { 0: ['lighthouse'] } };
-        const controller = new AbortController();
-        await keysModule.readBookKeys([BOOK], { signal: controller.signal });
-        const [url, init] = globalThis.fetch.mock.calls.at(-1);
-        expect(url).toBe('/api/plugins/similharity/lorebase/keys/read');
-        expect(init.signal).toBe(controller.signal);
+    // A route call a hung Similharity never answers must still end: every call carries a 60 s timeout signal, combined
+    // with the caller's when it has one, so Stop (or a pick's run ending) cancels a call in flight too.
+    it('reads the keys on a signal combining the caller signal with a 60 s timeout, cancelling the fetch when the caller aborts', async () => {
+        const timeout = vi.spyOn(AbortSignal, 'timeout');
+        try {
+            const controller = new AbortController();
+            let sentInit = null;
+            globalThis.fetch = vi.fn((_url, init) => new Promise((_, reject) => {
+                sentInit = init;
+                init.signal.addEventListener('abort', () => reject(init.signal.reason));
+            }));
+            const reading = keysModule.readBookKeys([BOOK], { signal: controller.signal });
+            await vi.waitFor(() => expect(sentInit).not.toBeNull());
+            expect(timeout).toHaveBeenCalledWith(60000);
+            expect(sentInit.signal).not.toBe(controller.signal);
+            expect(sentInit.signal.aborted).toBe(false);
+            controller.abort();
+            await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+            expect(sentInit.signal.aborted).toBe(true);
+        } finally {
+            timeout.mockRestore();
+        }
+    });
+
+    it('gives a route call with no caller signal a 60 s timeout signal of its own', async () => {
+        const timeout = vi.spyOn(AbortSignal, 'timeout');
+        try {
+            await keysModule.readBookKeys([BOOK]);
+            expect(timeout).toHaveBeenCalledWith(60000);
+            const [, init] = globalThis.fetch.mock.calls.at(-1);
+            expect(init.signal).toBeInstanceOf(AbortSignal);
+            expect(init.signal.aborted).toBe(false);
+        } finally {
+            timeout.mockRestore();
+        }
     });
 
     it('deletes one book\'s keys alone, forgets them and their descriptions, and keeps another book\'s', async () => {

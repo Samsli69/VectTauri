@@ -20,6 +20,7 @@ import { bindGeneBehaviours, setShown } from '../../shared/gui-dna/gene-behaviou
 import {
     BUILTIN_PATTERNS,
     CLEANING_PRESETS,
+    MAX_CLEANING_IMPORT_FILE_BYTES,
     CUSTOM_PRESET_ID,
     addCustomPattern,
     chooseCleaningPreset,
@@ -194,6 +195,13 @@ async function deletePattern(root, record) {
 async function importSetup(root) {
     const [file] = await pickFiles({ accept: '.json' });
     if (!file) return;
+    // The byte cap is checked before the file is read whole; importPatterns enforces the same one itself.
+    if (typeof file.size === 'number' && file.size > MAX_CLEANING_IMPORT_FILE_BYTES) {
+        const error = `File too large: ${file.size} bytes (max ${MAX_CLEANING_IMPORT_FILE_BYTES} bytes).`;
+        log.warn(`VectFox Text Cleaning: ${file.name} could not be imported:`, error);
+        partOf(root, 'import-result').innerHTML = importFailedMarkup(error);
+        return;
+    }
     const result = importPatterns(await file.text());
     const resultSlot = partOf(root, 'import-result');
     if (!result.success) {

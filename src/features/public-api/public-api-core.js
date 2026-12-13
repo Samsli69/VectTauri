@@ -15,7 +15,7 @@ import { normalizeStringList } from '../../shared/string-list.js';
  * The API's version, semver. A minor version only adds a method, event, field or reason; a removed, renamed or changed
  * name raises the major version at once, and no code keeps the old name working. A reader compares the major only.
  */
-export const PUBLIC_API_VERSION = '1.6.0';
+export const PUBLIC_API_VERSION = '2.0.0';
 
 /** The events VectFox emits on SillyTavern's eventSource, by name. */
 export const PUBLIC_EVENTS = Object.freeze({
@@ -63,6 +63,16 @@ export const PUBLIC_API_REASONS = Object.freeze({
     entityLoreBlocked: 'entitylore-blocked',
     noCharacter: 'no-character',
 });
+
+/**
+ * How many characters `eventBase.search()` searches with at most: a search runs the reply's model calls (StoryArc's
+ * router, Agent Mode's planner) on its text, so a text past this is a call that cannot be right, not a longer
+ * search. A text left out searches with what a reply would, which this does not bound.
+ */
+export const MAX_SEARCH_TEXT_LENGTH = 20000;
+
+/** How many message sources `chat.registerMessageSource()` keeps at once; registering past this is refused. */
+export const MAX_MESSAGE_SOURCES = 32;
 
 /**
  * The fields `eventBase.updateEvent()` takes, by their public names (PUBLIC_EVENT_FIELDS): an event's story. Its ID,
@@ -164,7 +174,7 @@ export function entityLoreChangedPayload({ chatId }) {
  * The payload of `vectfox_llm_call_finished`: one of VectFox's LLM calls ended. `usage` is there only when the reply
  * reported its tokens. No key or key ID: only the fields below are taken.
  * @param {object} call - As llm-provider reports it
- * @param {string} call.feature - 'eventbase', 'lorebase', 'storyarc' or 'agent'
+ * @param {string} call.feature - 'eventbase', 'lorebase', 'storyarc', 'storystate' or 'agent'
  * @param {string} call.connection - 'profile' or 'manual'
  * @param {string|null} call.profileName
  * @param {string|null} call.provider
@@ -285,10 +295,39 @@ export function settingsSnapshotAnswer(settings, { isEnabled }) {
 }
 
 /**
+ * A frozen deep copy of plain data: plain objects and arrays copied and frozen at every level, so what a message
+ * source is handed cannot be written into — not the copy, and so never the real message or metadata behind it.
+ * Anything else (a primitive, a function, a class instance) passes as it is: a chat's messages and metadata hold
+ * plain data. A reference met twice, or one that comes back to itself, stays one copy.
+ * @param {unknown} value
+ * @param {Map<object, object>} [seen] - Each object already copied, by the object it was copied from
+ * @returns {*} The copy, frozen where it is an object or a list
+ */
+export function frozenCopyOf(value, seen = new Map()) {
+    if (Array.isArray(value)) {
+        if (seen.has(value)) return seen.get(value);
+        const copy = [];
+        seen.set(value, copy);
+        for (const item of value) copy.push(frozenCopyOf(item, seen));
+        return Object.freeze(copy);
+    }
+    if (value && typeof value === 'object') {
+        const prototype = Object.getPrototypeOf(value);
+        if (prototype !== Object.prototype && prototype !== null) return value;
+        if (seen.has(value)) return seen.get(value);
+        const copy = prototype === null ? Object.create(null) : {};
+        seen.set(value, copy);
+        for (const [key, item] of Object.entries(value)) copy[key] = frozenCopyOf(item, seen);
+        return Object.freeze(copy);
+    }
+    return value;
+}
+
+/**
  * What a message source's answer for one message says (§5.4): null for an ordinary message, else the messages a
  * summary stands for, none for a summary of messages still in the chat or of none. Anything else is no answer, and
  * `problem` says what it was, for the console. The messages are the source's own, so nothing here copies or freezes
- * them.
+ * them; what the source was handed is a frozen copy (frozenCopyOf, handed over in public-api.js).
  * @param {unknown} answer - What originalsOf returned
  * @returns {{originals: object[]|null}|{problem: string}}
  */

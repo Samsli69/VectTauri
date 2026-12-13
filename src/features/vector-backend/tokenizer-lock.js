@@ -19,6 +19,14 @@ import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 
+/**
+ * Bound for the sentinel read (Lot B T7, hunt42#4): it runs before every A3
+ * search, so a hung plugin endpoint hung every search with no signal at all.
+ * Aligned on PLUGIN_FETCH_TIMEOUT_MS (60s) in collections/collection-loader.js,
+ * the other Similharity plugin reads' bound.
+ */
+const COLLECTION_METADATA_TIMEOUT_MS = 60_000;
+
 const metadataCache = new Map();
 
 /**
@@ -57,6 +65,7 @@ export async function fetchCollectionMetadata(actualCollectionId) {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({ backend: 'qdrant', collectionId: actualCollectionId }),
+            signal: AbortSignal.timeout(COLLECTION_METADATA_TIMEOUT_MS),
         });
         if (!resp.ok) {
             log.warn(`[TokenizerLock] The record of ${actualCollectionId} could not be read (${resp.status}): ${await readErrorBody(resp)}`);
@@ -102,13 +111,32 @@ export function clearCollectionMetadataCache() {
  * @returns {Promise<boolean>} Whether the search goes on
  */
 export async function settleTokenizerMismatch(settings, actualCollectionId) {
+    // Set when this search waited on a Revert that already loaded the cutter:
+    // applyTokenizerRevert's ensure then covers this search too, so the
+    // matched branch below must not ensure (and count) a second time.
+    let ensuredByRevert = false;
     for (;;) {
-        if (openQuestion && (await openQuestion) !== 'revert') return false;
+        if (openQuestion) {
+            const answer = await openQuestion;
+            if (answer !== 'revert') return false;
+            ensuredByRevert = true;
+        }
         const madeWith = (await fetchCollectionMetadata(actualCollectionId))?.cjk_tokenizer_mode;
         // Read once the record has arrived, so a Revert answered meanwhile counts.
         const current = extension_settings.vecttauri?.cjk_tokenizer_mode;
         if (current) settings.cjk_tokenizer_mode = current;
-        if (!madeWith || madeWith === current) return true;
+        if (!madeWith || madeWith === current) {
+            // Lot B T7 (hunt42#1): a matching LABEL is not a loaded cutter.
+            // Inside the startup window (or after a failed load) tokenize()
+            // cuts with Intl.Segmenter while the search would encode under
+            // the jieba label and the lock would report satisfied. Verify
+            // the real cutter before letting the search go on.
+            if (madeWith && !ensuredByRevert && !(await ensureTokenizerModeLoaded(madeWith))) {
+                log.warn(`[TokenizerLock] Collection ${actualCollectionId} was made with "${madeWith}", but that tokenizer is not loaded; the search will not go on under that label.`);
+                return false;
+            }
+            return true;
+        }
         // Another search asked while this one read the collection's record: its answer serves this one too.
         if (openQuestion) continue;
         openQuestion = askAboutMismatch({ saved: madeWith, current }, actualCollectionId);
@@ -130,15 +158,19 @@ export async function settleTokenizerMismatch(settings, actualCollectionId) {
  *
  * @param {{saved: string, current: string}} mismatch
  * @param {string} actualCollectionId
- * @returns {Promise<'revert'|'settings'|'cancel'>}
+ * @returns {Promise<'revert'|'revert-failed'|'settings'|'cancel'>}
  */
 async function askAboutMismatch(mismatch, actualCollectionId) {
     log.verbose(`[TokenizerLock] Mismatch: collection=${mismatch.saved}, current=${mismatch.current} — prompting user`);
     const choice = await askTokenizerMismatchQuestion(mismatch, actualCollectionId);
     log.lifecycle(`[TokenizerLock] User chose: ${choice}`);
     if (choice === 'revert') {
-        await applyTokenizerRevert(mismatch.saved);
-        return choice;
+        // A Revert whose cutter cannot be loaded must not wave the search
+        // through on Intl tokens under the collection's label (hunt42#1):
+        // surface it to settleTokenizerMismatch as its own outcome, which
+        // stops every search waiting on this question without stopping the
+        // reply for a choice the user did not make.
+        return (await applyTokenizerRevert(mismatch.saved)) ? choice : 'revert-failed';
     }
     try {
         const { stopGeneration } = await import('../../sillytavern/generation.js');
@@ -183,6 +215,9 @@ async function askTokenizerMismatchQuestion(mismatch, actualCollectionId) {
  * does; the dropdown fires only its namespaced eventbasePromptSync handler, as the main handler would redo the rest.
  *
  * @param {string} savedMode - The collection's locked tokenizer mode
+ * @returns {Promise<boolean>} Whether the cutter the mode needs is loaded.
+ *   False when its ensure...Loaded() failed — the caller must not let the
+ *   search go on encoding Intl tokens under this mode's label.
  */
 async function applyTokenizerRevert(savedMode) {
     const { setCjkTokenizerMode, ensureJiebaTokenizerLoaded, ensureJiebaTwLoaded, CJK_TOKENIZER_MODES } =
@@ -206,11 +241,42 @@ async function applyTokenizerRevert(savedMode) {
         log.warn('[TokenizerLock] could not show the saved mode in its dropdown:', error);
     }
 
+    let loaded = true;
     if (savedMode === CJK_TOKENIZER_MODES.jieba) {
-        await ensureJiebaTokenizerLoaded();
+        loaded = typeof ensureJiebaTokenizerLoaded === 'function' && Boolean(await ensureJiebaTokenizerLoaded());
     } else if (savedMode === CJK_TOKENIZER_MODES.jieba_tw) {
-        await ensureJiebaTwLoaded();
+        loaded = typeof ensureJiebaTwLoaded === 'function' && Boolean(await ensureJiebaTwLoaded());
     }
+    if (!loaded) {
+        log.warn(`[TokenizerLock] Revert set the tokenizer to "${savedMode}", but that tokenizer could not be loaded; the search will not go on under that label.`);
+    }
+    return loaded;
+}
+
+/**
+ * Whether the real cutter for a locked mode is loaded, loading it first when
+ * the mode needs one. Modes whose cutter is synchronous (Intl, TinySegmenter)
+ * need no load and always pass. A mode whose loader is unavailable (or
+ * reports failure) does not satisfy the lock: the search must not proceed
+ * under that label on Intl tokens (Lot B T7, hunt42#1).
+ *
+ * Exported since the fix round: the insert/update gates in qdrant.js and
+ * builtin-qdrant.js run the same check before encoding, fail-closed, so no
+ * point is ever stored cut by Intl under a jieba label.
+ *
+ * @param {string} mode - The collection's locked (or configured) tokenizer mode
+ * @returns {Promise<boolean>}
+ */
+export async function ensureTokenizerModeLoaded(mode) {
+    const { CJK_TOKENIZER_MODES, ensureJiebaTokenizerLoaded, ensureJiebaTwLoaded } =
+        await import('../keyword-search/index.js');
+    if (mode === CJK_TOKENIZER_MODES?.jieba) {
+        return typeof ensureJiebaTokenizerLoaded === 'function' && Boolean(await ensureJiebaTokenizerLoaded());
+    }
+    if (mode === CJK_TOKENIZER_MODES?.jieba_tw) {
+        return typeof ensureJiebaTwLoaded === 'function' && Boolean(await ensureJiebaTwLoaded());
+    }
+    return true;
 }
 
 /**

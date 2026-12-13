@@ -8,7 +8,7 @@
  * 5 entries; on Run now, every entry due, once the user says yes; from a row of
  * the Entity-Lore card, one character's entry, new, caught up or rewritten.
  * One run at a time: an EventBase run that ends during one runs one more after
- * it. The card
+ * it, unless Stop or a chat switch ended that run. The card
  * reads each character's state as a run reads it, the last run's outcome, and
  * what keeps Entity-Lore from running; its Allow again clears a name's record,
  * keeping a name cleared off an entry apart from that entry's character for
@@ -45,9 +45,11 @@
  * at a time, as each saves a loaded copy of the whole book. Each run is a timed run
  * with no time limit (src/shared/timed-run.js), which switching chats, Stop, an
  * invalid model or a failed save of the book ends: every call waits its turn on
- * LoreBase's connection with the run's signal, so none starts after it, an entry's
- * next notes call included, an entry whose last call was sent is written, and the
- * book's keys and vectors wait for the next run. The panel ends on what the run
+ * LoreBase's connection with the run's signal and is sent with it, so none starts
+ * after it, an entry's next notes call included, one in flight is cancelled, and an
+ * entry answered as the run ends is not saved either — before each save the run
+ * checks it is still current in its chat — so it stays due and the book's keys and
+ * vectors wait for the next run. The panel ends on what the run
  * did and the names it left due, after "Stopped by you" when Stop ended it.
  *
  * Run now, a row's Write now and Catch up answer once their run ends, with
@@ -464,7 +466,7 @@ const tellChanged = chatId => tellEach(changeListeners, "Entity-Lore's changes",
 /**
  * One run, then the merges and splits StoryArc's Entity tab made during it, in the record's turn, then its end told,
  * to the run's listeners and to the change listeners with the chat it ran in, then one more run when an EventBase run
- * ended during it. Never throws: what fails is logged.
+ * ended during it, unless the user stopped this run or another chat ended it. Never throws: what fails is logged.
  * @param {object} settings - VectFox settings
  * @param {RunScope} scope - What it writes
  * @returns {Promise<RunOutcome|null>} What this run wrote, as its progress panel ended on it; null when nothing was due,
@@ -474,11 +476,14 @@ async function runEntityLore(settings, scope) {
     const run = startTimedRun({ name: 'Entity-Lore run', timeLimitMs: null });
     const chatId = getCurrentChatId();
     const chatUUID = getChatUUID() ?? null;
+    // What ended the run, as the panel's Stop reports it (writeOnPanel): settled.isStoppedByUser once the user stopped
+    // this run, which holds the follow-up run below even though a fresh run would be current again.
+    const settled = {};
     activeRun = run;
     eventSource.on(event_types.CHAT_CHANGED, run.end);
     let outcome = null;
     try {
-        outcome = await writeDueEntries(settings, { run, chatId }, scope);
+        outcome = await writeDueEntries(settings, { run, chatId, settled }, scope);
         if (outcome) lastRun = { chatId, text: outcome.text, isClean: outcome.isClean };
     } catch (error) {
         log.error(`${LOG} The run failed:`, error);
@@ -493,7 +498,11 @@ async function runEntityLore(settings, scope) {
     tellChanged(chatUUID);
     if (isRunAgain) {
         isRunAgain = false;
-        if (!entityLoreProblem(settings)) await runEntityLore(settings, wholeRun(ENTRIES_PER_AUTOMATIC_RUN));
+        // A run the user stopped, or that another chat ended, holds its Stop: no follow-up starts in its wake. A run
+        // a call failed in, its run still current, runs its follow-up as before.
+        if (!settled.isStoppedByUser && getCurrentChatId() === chatId && !entityLoreProblem(settings)) {
+            await runEntityLore(settings, wholeRun(ENTRIES_PER_AUTOMATIC_RUN));
+        }
     }
     return outcome;
 }
@@ -719,20 +728,21 @@ function loreEntryOf(bookName, entry, decidedUids) {
 /**
  * The run's steps on the progress panel: the name check, then each entry, then LoreBase's keys and vectors.
  * @param {object} settings - VectFox settings
- * @param {{run: import('../../shared/timed-run.js').TimedRun, chatId: string}} running - The run, which every call
- *   waits its turn with, and the chat it runs in
+ * @param {{run: import('../../shared/timed-run.js').TimedRun, chatId: string, settled: object}} running - The run,
+ *   which every call waits its turn with, the chat it runs in, and where the panel's Stop reports itself
+ *   (settled.isStoppedByUser), for the follow-up run's gate in runEntityLore
  * @param {RunScope} scope
  * @returns {Promise<RunOutcome|null>} What the panel said and the run's counts, null when no entry was due or the chat
  *   could not be read
  */
-async function writeDueEntries(settings, { run, chatId }, scope) {
+async function writeDueEntries(settings, { run, chatId, settled }, scope) {
     const chat = await readChatEntities(settings);
     if (chat.problem) {
         log.verbose(`${LOG} Nothing to write: ${chat.problem}`);
         return null;
     }
     const job = {
-        settings, run, chatId, chat, record: chat.record, updatedUids: [],
+        settings, run, chatId, settled, chat, record: chat.record, updatedUids: [],
         outcome: { written: 0, caughtUp: 0, rewritten: 0, failed: 0, bookProblem: null },
         ask: askTextOnLoreBase(resolveLoreBaseLlmConfig(settings), { timeoutMs: CALL_TIMEOUT_MS, contextLabel: CONTEXT_LABEL, signal: run.signal }),
         writeName: buildEntityNameWriter(chat.merges, chat.events),
@@ -770,7 +780,10 @@ async function writeOnPanel(job, { planned, due, scope }) {
     // Stop ends the run. Whether it did is kept for the panel's words alone, so a Stop pressed after another end (another
     // chat, a refused model, the book not saved) is not said to have stopped the run.
     progressTracker.setCancelHandler(() => {
-        if (run.isCurrent()) isStoppedByUser = true;
+        if (run.isCurrent()) {
+            isStoppedByUser = true;
+            job.settled.isStoppedByUser = true;
+        }
         run.end();
     });
     let picks = planned;
@@ -867,8 +880,9 @@ async function checkNames(job, due) {
         }
         return true;
     } catch (error) {
-        // An ask the run's end kept from starting sent nothing, and every name stays due, as after a failed ask.
-        if (!(error instanceof StoppedWaitingError)) failCall(job, step, error);
+        // An ask the run's end kept from starting, or cancelled in flight, sends nothing more, and every name stays
+        // due, as after a failed ask; neither counts as a failure.
+        if (!(error instanceof StoppedWaitingError) && job.run.isCurrent()) failCall(job, step, error);
         return false;
     }
 }
@@ -931,16 +945,37 @@ async function keyLinkedEntries(links) {
     }
 }
 
-/** Add a name the check matched to an entry already written to that entry's keys, in its book. */
+/**
+ * Add a name the check matched to an entry already written to that entry's keys, in its book. As an entry's save
+ * (saveNewEntry, saveUpdatedEntry): the run's signal ends the wait for the book's saves, and isRunAbandoned before
+ * and after the book is loaded keeps a stopped run from writing; the name is then keyed by the entry's rewrite at
+ * the next run, as a name matched to it makes it due again.
+ */
 async function keyWrittenEntry(job, title, name) {
     const written = recordOfName(job.record, title);
     if (written?.state !== RECORD_STATE.written || !job.record.bookName) return;
     await job.bookSaves.run(async () => {
+        if (isRunAbandoned(job)) return;
         const entry = Object.values((await loadWorldInfo(job.record.bookName))?.entries ?? {}).find(each => String(each.uid) === written.uid);
-        if (!entry) return;
+        if (!entry || isRunAbandoned(job)) return;
         const keys = entryKeysOf({ name: title, otherNames: [name] }, entry.key ?? []);
         if (keys.length !== (entry.key ?? []).length) await saveLorebookEntry(job.record.bookName, written.uid, { comment: entry.comment, content: entry.content, keys });
-    }).catch(error => log.warn(`${LOG} ${title}: "${name}" could not be added to its keys:`, error));
+    }, { signal: job.run.signal }).catch((error) => {
+        // A save the run's end kept from starting sent nothing: no warning, as it is no failure.
+        if (error instanceof StoppedWaitingError) return;
+        log.warn(`${LOG} ${title}: "${name}" could not be added to its keys:`, error);
+    });
+}
+
+/**
+ * Whether a run has been abandoned since its calls were sent: ended (Stop, another chat, an invalid model, a failed
+ * save) or no longer in the chat it started in. Checked before every save of an entry, so an answer arriving as the
+ * run ends is not written and its entry stays due.
+ * @param {object} job
+ * @returns {boolean}
+ */
+function isRunAbandoned(job) {
+    return !job.run.isCurrent() || getCurrentChatId() !== job.chatId;
 }
 
 /**
@@ -948,7 +983,8 @@ async function keyWrittenEntry(job, title, name) {
  * since the entry's last write asks nothing and waits. What fails is logged and counted. A call the run's end kept from
  * starting is thrown (StoppedWaitingError), as it is no failure: the entry is left unwritten and still due.
  * @returns {Promise<boolean>} Whether the entry is still due after its calls were answered: its save waits for the next
- *   run (saveNewEntry, saveUpdatedEntry), or the book could not be saved, which ends the run
+ *   run (saveNewEntry, saveUpdatedEntry), the run ended as its call answered so nothing was saved, or the book could
+ *   not be saved, which ends the run
  */
 async function writeOneEntry(job, pick) {
     const otherNames = [...pick.otherNames, ...namesMatchedTo(job.record, pick.name)];
@@ -968,11 +1004,17 @@ async function writeOneEntry(job, pick) {
         written = { content, lastReadEventSortKey: timelineValueOf(events.at(-1)) };
     } catch (error) {
         if (error instanceof StoppedWaitingError) throw error;
+        // A call the run's end cancelled in flight: no failure, and the entry stays due.
+        if (!job.run.isCurrent()) return true;
         failCall(job, pick.name, error);
         return false;
     }
-    return job.bookSaves.run(() => (isUpdate ? saveUpdatedEntry(job, pick, otherNames, written) : saveNewEntry(job, pick, otherNames, written)))
+    // The run ended as the call answered: nothing is saved, and the entry stays due.
+    if (isRunAbandoned(job)) return true;
+    return job.bookSaves.run(() => (isUpdate ? saveUpdatedEntry(job, pick, otherNames, written) : saveNewEntry(job, pick, otherNames, written)), { signal: job.run.signal })
         .catch((error) => {
+            // A save the run's end kept from starting sent nothing: the entry stays due, as one not reached.
+            if (error instanceof StoppedWaitingError) return true;
             job.outcome.bookProblem = `The lorebook could not be saved: ${String(error?.message ?? error).slice(0, 200)}`;
             log.error(`${LOG} ${pick.name}: the lorebook could not be saved, so the run stops:`, error);
             job.run.end();
@@ -1059,8 +1101,9 @@ async function bookEntryOf(job, uid) {
  * @returns {Promise<boolean>} Whether the entry stays due, as its book waits
  */
 async function saveNewEntry(job, pick, otherNames, { content, lastReadEventSortKey }) {
+    if (isRunAbandoned(job)) return true;
     const bookName = await chatBook(job);
-    if (!bookName) return true;
+    if (!bookName || isRunAbandoned(job)) return true;
     const uid = await createLorebookEntry(bookName, { comment: pick.name, keys: entryKeysOf({ name: pick.name, otherNames }), content });
     selectWrittenEntry(job, uid);
     job.record = withWrittenEntry(job.record, pick.name, { uid, writtenAtEvents: pick.eventCount, lastReadEventSortKey, content });
@@ -1116,6 +1159,7 @@ async function chatBook(job) {
  * @returns {Promise<boolean>} Whether the entry stays due, as LoreBase writes
  */
 async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventSortKey }) {
+    if (isRunAbandoned(job)) return true;
     const entry = await bookEntryOf(job, pick.uid);
     const written = recordOfName(job.record, pick.name);
     if (!entry || (!pick.isEditAccepted && entryContentHash(entry.content) !== written?.contentHash)) return false;
@@ -1125,6 +1169,7 @@ async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventS
         return true;
     }
     await chatBook(job);
+    if (isRunAbandoned(job)) return true;
     selectWrittenEntry(job, pick.uid);
     const keys = entryKeysOf({ name: pick.name, otherNames }, entry.key ?? []);
     const { failure } = await saveEntryWithVectors(job.record.bookName, pick.uid, { comment: entry.comment, content, keys }, job.settings);

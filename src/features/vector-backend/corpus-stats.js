@@ -29,16 +29,37 @@
  * ============================================================================
  */
 import { getRequestHeaders } from '../../sillytavern/requests.js';
-import { tokenize } from '../keyword-search/index.js';
+import { tokenize, getEffectiveCjkTokenizerMode } from '../keyword-search/index.js';
 import { getModelFromSettings } from '../embedding/index.js';
 import { log } from '../../sillytavern/log.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { qdrantTarget } from './qdrant-target.js';
 
-const _cache = new Map(); // collectionId -> { totalDocs, documentFrequencies, avgDocLength, builtAt }
-const _inflight = new Map(); // collectionId -> Promise (dedupe concurrent fetches)
+const _cache = new Map(); // cacheKey -> { totalDocs, documentFrequencies, avgDocLength, builtAt, tokenizerMode }
+const _inflight = new Map(); // cacheKey -> Promise (dedupe concurrent fetches)
 const _generations = new Map(); // collectionId -> number (per-collection invalidation counter)
+
+/**
+ * Cache key for one collection's stats (Lot B T7, hunt42#5/hunt43#1): the
+ * collection alone was wrong — a tokenizer-mode switch kept serving df built
+ * with the previous mode's tokens (terms absent from the map score IDF 0).
+ * The key therefore carries BOTH mode spellings that can diverge: the mode
+ * on the caller's settings copy and the effective mode of the global cutter
+ * that tokenize() actually uses (a selected-but-unloaded jieba cuts as intl).
+ * Switching back hits the first mode's entry again instead of rebuilding.
+ * Generations stay per-collection, so clearing a collection invalidates
+ * every mode's build at once (see clearCorpusStatsCache).
+ */
+function _corpusCacheKey(collectionId, settings) {
+    const settingsMode = settings?.cjk_tokenizer_mode || null;
+    const effectiveMode = getEffectiveCjkTokenizerMode();
+    const modePart = [settingsMode, effectiveMode].filter(Boolean).join('+') || 'intl';
+    return {
+        key: `${collectionId}\u0000${modePart}`,
+        tokenizerMode: effectiveMode || settingsMode || 'intl',
+    };
+}
 let _globalGeneration = 0;
 
 function _getGeneration(collectionId) {
@@ -110,17 +131,18 @@ function _pluginBackendName(settings) {
 export async function getCorpusStats(collectionId, settings) {
     if (!collectionId) return null;
 
-    const cached = _cache.get(collectionId);
+    const { key: cacheKey, tokenizerMode } = _corpusCacheKey(collectionId, settings);
+    const cached = _cache.get(cacheKey);
     if (cached) return cached;
 
-    const inflight = _inflight.get(collectionId);
+    const inflight = _inflight.get(cacheKey);
     if (inflight) return inflight;
 
     const generation = _getGeneration(collectionId);
-    const promise = _buildStats(collectionId, settings, generation)
+    const promise = _buildStats(collectionId, settings, generation, tokenizerMode)
         .then(stats => {
             if (stats && _isSameGeneration(collectionId, generation)) {
-                _cache.set(collectionId, stats);
+                _cache.set(cacheKey, stats);
             }
             return stats;
         })
@@ -129,15 +151,15 @@ export async function getCorpusStats(collectionId, settings) {
             return null;
         })
         .finally(() => {
-            if (_inflight.get(collectionId) === promise) {
-                _inflight.delete(collectionId);
+            if (_inflight.get(cacheKey) === promise) {
+                _inflight.delete(cacheKey);
             }
         });
-    _inflight.set(collectionId, promise);
+    _inflight.set(cacheKey, promise);
     return promise;
 }
 
-async function _buildStats(collectionId, settings, generation) {
+async function _buildStats(collectionId, settings, generation, tokenizerMode) {
     // Plugin gate — /chunks/list is a plugin-only endpoint. On standard-backend
     // setups without the plugin (setup 1 of "The e2e tests in 3 setups", Doc/technical/dev_helper.md), calling it
     // produces a 404 that lights up the DevTools network panel red even though
@@ -268,6 +290,9 @@ async function _buildStats(collectionId, settings, generation) {
         documentFrequencies,
         avgDocLength: items.length > 0 ? totalLength / items.length : 0,
         builtAt: Date.now(),
+        // The effective tokenizer mode these tokens were cut with, for the
+        // effective-IDF-mode log lines in vector-api/hybrid-search (hunt43#2).
+        tokenizerMode,
     };
 
     const totalMs = _ms(tStart);
@@ -291,11 +316,17 @@ async function _buildStats(collectionId, settings, generation) {
  */
 export function clearCorpusStatsCache(collectionId) {
     const sizeBefore = _cache.size;
-    const hadEntry = collectionId ? _cache.has(collectionId) : false;
+    let hadEntry = false;
     if (collectionId) {
         _generations.set(collectionId, (_generations.get(collectionId) || 0) + 1);
-        _cache.delete(collectionId);
-        _inflight.delete(collectionId);
+        // Every mode's entry for this collection goes (keys are collection+mode).
+        const prefix = `${collectionId}\u0000`;
+        for (const key of [..._cache.keys()]) {
+            if (key.startsWith(prefix)) { _cache.delete(key); hadEntry = true; }
+        }
+        for (const key of [..._inflight.keys()]) {
+            if (key.startsWith(prefix)) _inflight.delete(key);
+        }
     } else {
         _globalGeneration += 1;
         _generations.clear();

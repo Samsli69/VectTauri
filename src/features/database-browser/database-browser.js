@@ -54,7 +54,7 @@ import {
 } from "../collections/index.js";
 import { checkPluginAvailable } from "../../shared/similharity-plugin.js";
 import { confirmPopup, openPanelPopup } from "../../sillytavern/popup.js";
-import { pickFiles } from "../../shared/pick-files.js";
+import { imageFileProblem, pickFiles } from "../../shared/pick-files.js";
 import { bindGeneBehaviours, scrollPageToTop, setCollapsed } from "../../shared/gui-dna/gene-behaviours.js";
 import { COLLECTION_PREFIXES, vectorBackendName } from "../../shared/collection-ids.js";
 import {
@@ -1697,6 +1697,13 @@ async function exportCollectionPng(collection) {
   if (wantsOwnPicture) {
     [picture = null] = await pickFiles({ accept: "image/*" });
     if (!picture) return; // the picker was dismissed: nothing is exported
+    // Byte and pixel ceilings before the picture is decoded onto a canvas (see pick-files.js):
+    // a chosen image must not be able to exhaust the tab as a pixel bomb.
+    const problem = await imageFileProblem(picture);
+    if (problem) {
+      toastr.error(problem, "VectFox Export");
+      return;
+    }
   }
   await performPngExport(collection, picture);
 }

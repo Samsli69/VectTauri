@@ -118,7 +118,7 @@ vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     resolveEventBaseRunTarget: (settings, chatUUID) => ({ collectionId: `vf_eventbase_${chatUUID}`, registryKey: `qdrant:vf_eventbase_${chatUUID}` }),
     startNewChatCollection: vi.fn(() => ({ registryKey: 'qdrant:vf_eventbase_chat-uuid_mh3k2x1a', collectionId: 'vf_eventbase_chat-uuid_mh3k2x1a', name: 'Harbor Keeper 2' })),
 }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ getSavedHashes: vi.fn(async () => host.savedHashes) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), getSavedHashes: vi.fn(async () => host.savedHashes) }));
 vi.mock('../src/features/eventbase/story-arc-entities.js', () => ({ readHiddenEntityNames: () => host.hiddenNames }));
 vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
     EVENT_WINDOWS_UNREAD: 'event_windows_unread',
@@ -133,7 +133,7 @@ vi.mock('../src/features/eventbase/eventbase-read-again.js', () => ({
     describeReadingAgain: vi.fn(async () => host.readAgainPlan),
     finishReadingAgain: vi.fn(async () => host.readAgainVerdict),
 }));
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => '' }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: () => '' }));
 vi.mock('../src/shared/collection-ids.js', () => ({
     getChatUUID: () => 'chat-uuid',
     buildArchiveEventCollectionId: ({ filenameCharName, archiveUUID }) => `vf_archiveevent_${filenameCharName}_${archiveUUID}`,
@@ -153,7 +153,10 @@ vi.mock('../src/features/text-cleaning/index.js', async () => ({
 // requestCancel does nothing here, as on a panel still holding the last run's verdict.
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: { setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), show: vi.fn(), complete: vi.fn(), requestCancel: vi.fn() } }));
 vi.mock('../src/shared/model-config-notifier.js', () => ({ isInvalidModelConfigError: () => false, notifyInvalidModel: vi.fn() }));
-vi.mock('../src/shared/pick-files.js', () => ({ pickFiles: vi.fn(async () => []) }));
+vi.mock('../src/shared/pick-files.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return { ...actual, pickFiles: vi.fn(async () => []) };
+});
 
 const { openContentVectorizer, backfillCurrentChatWithProgress, syncOpenChat, vectorizeOpenChatStretch } = await import('../src/features/eventbase/content-vectorizer.js');
 const { runEventBaseOnOpenChat } = await import('../src/features/eventbase/eventbase-chat-sync.js');
@@ -298,6 +301,16 @@ describe('a chat file', () => {
         expect($id('vectfox_cv_chat_source_choice').value).toBe('file');
         expect(partOf('file').hidden).toBe(false);
         expect(reachedBody).toEqual([]);
+    });
+
+    it('refuses a chat file over the size cap before reading it, dropped or picked', async () => {
+        let reads = 0;
+        const big = { name: 'big.jsonl', size: 400 * 1024 * 1024 + 1, text: async () => { reads++; return chatFile; } };
+        openContentVectorizer();
+        dropOn($id('vectfox_cv_chat_source_card'), big);
+        await vi.waitFor(() => expect(fileRegion().textContent).toMatch(/too large/i));
+        expect(reads).toBe(0);
+        expect(fileRegion().textContent).toContain('could not be read');
     });
 
     it('loads nothing dropped beside the Source card, and still stops at the dialog', async () => {

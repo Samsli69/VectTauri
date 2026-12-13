@@ -45,6 +45,7 @@ vi.mock('../src/shared/progress-tracker.js', () => ({
     },
 }));
 vi.mock('../src/features/vector-backend/index.js', async () => ({
+    clearCollectionMetadataCache: vi.fn(),
     insertVectorItems: vi.fn(),
     purgeVectorIndex: vi.fn(),
     textWithKeywordSuffix: vi.fn(text => text),
@@ -209,6 +210,100 @@ describe('a Database Browser export and import of a linked collection', () => {
         await importCollection(exportFile, SETTINGS, { overwrite: true });
 
         expect(getCollectionMeta(registryKey)).toMatchObject({ storyEntityMerges: {}, storyEntityHiddenNames: [] });
+    });
+
+    // What an event stored by EventBase carries in its metadata goes through an export and an import whole.
+    it('keeps every field an event carries through an export and an import', async () => {
+        const richMetadata = {
+            eventbase: true,
+            event_id: 'event-10',
+            event_type: 'dialogue_significant',
+            importance: 7,
+            DateTime: '2026-01-01T00:00:00.000Z',
+            scene_time: 'the third bell',
+            cause: 'the gate opened',
+            result: 'the guard turned',
+            characters: ['Rose'],
+            locations: ['the harbor'],
+            items: ['a brass key'],
+            concepts: ['the tide'],
+            keywords: ['gate'],
+            open_threads: ['who holds the key'],
+            sub_tags: { Rose: ['title'] },
+            should_persist: true,
+            source_message_ids: [10, 11],
+            source_message_hashes: [66, 'abc123'],
+            source_window_start: 10,
+            source_window_end: 11,
+            window_event_order: 0,
+            timeline_sort_key: 100000,
+            created_at: 1767225600000,
+            real_world_date: '2026-01-01T00:00:00.000Z',
+            schema_version: 1.4,
+            eventbase_schema_version: 1.4,
+            change_number: 3,
+            embeddingSource: 'openrouter',
+            embeddingModel: 'baai/bge-m3',
+            story_links: [],
+        };
+        storedItems = [{ hash: FIRST_HASH, text: 'the gate opens', vector: [0.1, 0.2, 0.3], metadata: richMetadata }];
+        const richFile = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        await importCollection(richFile, SETTINGS, { overwrite: true });
+
+        const [stored] = storedItems;
+        for (const [field, value] of Object.entries(richMetadata)) {
+            expect(stored.metadata[field], field).toEqual(value);
+        }
+    });
+
+    // A file a shared shelf hands around may carry metadata of shapes no writer stores: none is written as it
+    // came, and a chunk marked an event with no event_id is stored as a plain chunk.
+    it('writes none of a chunk metadata\'s shapes no writer stores', async () => {
+        storedItems = [
+            {
+                hash: FIRST_HASH, text: 'the gate opens', vector: [0.1, 0.2, 0.3],
+                metadata: { eventbase: true, event_id: 'event-10', story_links: 'abc', keywords: 'gate harbor', characters: 'Rose', anything: { nested: true } },
+            },
+            {
+                hash: SECOND_HASH, text: 'the guard falls', vector: [0.1, 0.2, 0.3],
+                metadata: { eventbase: true, source_window_start: 20, story_links: [null] },
+            },
+        ];
+        const bancalFile = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        await importCollection(bancalFile, SETTINGS, { overwrite: true });
+
+        const [first, second] = storedItems;
+        expect(first.metadata).toMatchObject({ eventbase: true, event_id: 'event-10' });
+        expect(first.metadata).not.toHaveProperty('story_links');
+        // The keywords string of the file is not stored; the payload's own empty list is what the insert stamps.
+        expect(first.metadata.keywords).toEqual([]);
+        expect(first.metadata).not.toHaveProperty('characters');
+        expect(first.metadata).not.toHaveProperty('anything');
+        expect(second.metadata).not.toHaveProperty('eventbase');
+        expect(second.metadata).not.toHaveProperty('story_links');
+        expect(second.text).toBe('the guard falls');
+        // And nothing stored can throw the next retrieval over.
+        expect(buildStoryLinkGraph(eventsAsRetrievalReadsThem())).toBeDefined();
+        expect(measureStoryLinkCoverage(eventsAsRetrievalReadsThem())).toBeDefined();
+    });
+
+    it('leaves an event_id repeated in the file on the first chunk that carries it', async () => {
+        storedItems = [
+            storedEvent(FIRST_HASH, 'the gate opens', 10, []),
+            { hash: SECOND_HASH, text: 'the guard falls', vector: [0.1, 0.2, 0.3], metadata: { eventbase: true, event_id: 'event-10', source_window_start: 20, source_window_end: 21, story_links: [] } },
+        ];
+        const doubledFile = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+
+        await importCollection(doubledFile, SETTINGS, { overwrite: true });
+
+        const events = eventsAsRetrievalReadsThem();
+        expect(events).toHaveLength(1);
+        expect(events[0].event_id).toBe('event-10');
+        expect(storedItems.map(item => item.text)).toEqual(['the gate opens', 'the guard falls']);
+        expect(storedItems[1].metadata).not.toHaveProperty('event_id');
+        expect(storedItems[1].metadata).not.toHaveProperty('eventbase');
     });
 });
 

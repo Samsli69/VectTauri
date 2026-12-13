@@ -8,7 +8,7 @@
  * their vectors never change, so a merge costs nothing and can be split again.
  * Spellings that differ only in case are one name, as an LLM writes a name in more
  * than one case. A name is found only where it stands as a word: a Latin-script name,
- * accented or not, where no Latin letter touches it, a Chinese, Japanese, Thai, Lao,
+ * accented or not, where no Latin letter, digit or underscore touches it, a Chinese, Japanese, Thai, Lao,
  * Khmer or Burmese name where the runtime's word splitter starts and ends a word, and a
  * Korean name where it starts a word with only particles after it, so a merged 家 is
  * never found inside 家族, a merged Zoë inside Zoëlla, nor a merged 바다 inside 앞바다.
@@ -48,11 +48,26 @@ const NAME_PART_SEPARATORS = /[·・．.\s]+/;
 
 /** A name in Latin script, accented letters such as ë and é included, with any digits, punctuation and spaces. */
 const isLatinName = (name) => /^[\p{Script=Latin}\p{M}\p{N}\p{P}\p{S}\p{Zs}]+$/u.test(name);
-/** A Latin name matches only where no Latin letter or accent mark touches it, so Zoë is not found in Zoëlla, but is in Zoë的劍. */
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A Latin name matches only where no Latin letter, accent mark, digit or underscore touches it, so Zoë is not found in Zoëlla nor Zoe in Zoe2 or the_Zoe_x, but is in Zoë的劍. */
 const asPattern = (name) => {
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return isLatinName(name) ? `(?<![\\p{Script=Latin}\\p{M}])${escaped}(?![\\p{Script=Latin}\\p{M}])` : escaped;
+    const escaped = escapeRegExp(name);
+    return isLatinName(name) ? `(?<![\\p{Script=Latin}\\p{M}\\p{N}_])${escaped}(?![\\p{Script=Latin}\\p{M}\\p{N}_])` : escaped;
 };
+/** Compiled patterns by name, so a turn reading many names (presence hints) compiles each name once. Emptied when full. */
+const patternByName = new Map();
+const PATTERN_LIMIT = 5000;
+function cachedPattern(key, build) {
+    const known = patternByName.get(key);
+    if (known) return known;
+    const pattern = build();
+    if (patternByName.size >= PATTERN_LIMIT) patternByName.clear();
+    patternByName.set(key, pattern);
+    return pattern;
+}
+/** The comparison form of a cased name: decomposed, without accent marks, so Ρόζα and ΡΟΖΑ compare as one name. */
+const foldedForComparison = (value) => value.normalize('NFD').replace(/\p{M}/gu, '');
+const CASED_LETTER = /[\p{Ll}\p{Lu}\p{Lt}]/u;
 const isSameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 /**
@@ -120,15 +135,30 @@ function standsAsWord(text, start, name) {
 
 /**
  * Whether a text holds a name as a word (standsAsWord): a Latin name only as a whole word, in any case.
+ * Composed and decomposed spellings compare equal. A name in another cased script (Greek,
+ * Cyrillic) matches in any case with its accents folded, ΡΟΖΑ for Ρόζα, while a name in a
+ * script with no case is looked up as written. An empty or non-string name, or a non-string
+ * text, holds nothing and never throws.
  *
  * @param {string} text
  * @param {string} name
  * @returns {boolean}
  */
 export function holdsName(text, name) {
-    if (isLatinName(name)) return new RegExp(asPattern(name), 'iu').test(text);
-    for (let start = text.indexOf(name); start >= 0; start = text.indexOf(name, start + 1)) {
-        if (standsAsWord(text, start, name)) return true;
+    if (typeof text !== 'string' || typeof name !== 'string') return false;
+    const wanted = name.trim().normalize('NFC');
+    if (!wanted) return false;
+    const haystack = text.normalize('NFC');
+    if (isLatinName(wanted)) {
+        return cachedPattern(`latin:${wanted}`, () => new RegExp(asPattern(wanted), 'iu')).test(haystack);
+    }
+    if (!UNSPACED_SCRIPT.test(wanted) && !HANGUL.test(wanted) && CASED_LETTER.test(wanted)) {
+        const foldedName = foldedForComparison(wanted);
+        if (!foldedName) return false;
+        return cachedPattern(`folded:${foldedName}`, () => new RegExp(escapeRegExp(foldedName), 'iu')).test(foldedForComparison(haystack));
+    }
+    for (let start = haystack.indexOf(wanted); start >= 0; start = haystack.indexOf(wanted, start + 1)) {
+        if (standsAsWord(haystack, start, wanted)) return true;
     }
     return false;
 }
@@ -207,11 +237,16 @@ export function entityNamesLeftAlone(merges, storedEvents) {
 export function buildEntityNameWriter(merges, storedEvents = []) {
     if (!hasEntityMerges(merges)) return text => text;
     const keptByOther = keptNameByOtherName(merges);
-    const alternatives = [...new Set([...keptByOther.keys(), ...entityNamesLeftAlone(merges, storedEvents)])]
-        .sort((a, b) => b.length - a.length)
-        .map(asPattern);
-    const pattern = new RegExp(alternatives.join('|'), 'giu');
+    const alternativeNames = [...new Set([...keptByOther.keys(), ...entityNamesLeftAlone(merges, storedEvents)])]
+        .sort((a, b) => b.length - a.length);
+    const pattern = new RegExp(alternativeNames.map(asPattern).join('|'), 'giu');
     return text => text.replace(pattern, (match, start) => {
+        // A longer name starting here that the pattern did not take (its boundary failed, as
+        // Ann Marie in Ann MarieX) means this short match is its beginning, not its own name:
+        // the alternation must not fall back to it.
+        const longerNameStartsHere = alternativeNames.some(name => name.length > match.length
+            && text.slice(start, start + name.length).toLowerCase() === name.toLowerCase());
+        if (longerNameStartsHere) return match;
         const keptName = keptByOther.get(match.toLowerCase());
         return keptName && standsAsWord(text, start, match) ? keptName : match;
     });

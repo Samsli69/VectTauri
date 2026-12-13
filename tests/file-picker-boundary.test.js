@@ -9,7 +9,8 @@
  * Comments are not uses.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as pickFilesModule from '../src/shared/pick-files.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +42,24 @@ describe('file picker boundary (G10)', () => {
 
     it('the door is the one place an input is made', () => {
         expect(fileInputs(readFileSync(path.join(SRC, THE_DOOR), 'utf8'))).toHaveLength(1);
+    });
+
+    it('caps a picked document file at the collections import ceiling', () => {
+        expect(pickFilesModule.MAX_PICKED_FILE_BYTES).toBe(400 * 1024 * 1024);
+        expect(pickFilesModule.pickedFileTooLarge({ size: 400 * 1024 * 1024 })).toBe('');
+        expect(pickFilesModule.pickedFileTooLarge({ size: 400 * 1024 * 1024 + 1 })).toMatch(/too large/i);
+        expect(pickFilesModule.pickedFileTooLarge({})).toBe('');
+    });
+
+    it('caps an export picture by bytes and by pixels', async () => {
+        const { imageFileProblem, MAX_PICKED_IMAGE_BYTES } = pickFilesModule;
+        await expect(imageFileProblem({ size: MAX_PICKED_IMAGE_BYTES + 1 })).resolves.toMatch(/too large/i);
+        await expect(imageFileProblem({ size: 1000 })).resolves.toBe('');
+        vi.stubGlobal('createImageBitmap', async () => ({ width: 20000, height: 20000, close: () => {} }));
+        await expect(imageFileProblem({ size: 1000 })).resolves.toMatch(/pixels/i);
+        vi.stubGlobal('createImageBitmap', async () => ({ width: 800, height: 600, close: () => {} }));
+        await expect(imageFileProblem({ size: 1000 })).resolves.toBe('');
+        vi.unstubAllGlobals();
     });
 
     it('sees a file input in markup and in code, and ignores comments', () => {

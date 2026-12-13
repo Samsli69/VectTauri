@@ -23,7 +23,7 @@ import { resultList, selectOption } from '../../shared/gui-dna/gui-dna-core.js';
 import { setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { embeddingProfileKind, resolveEmbeddingProfile } from '../embedding/index.js';
 import { testAgentModeConnection, testEventBaseConnection, testStoryArcConnection } from '../eventbase/index.js';
-import { describeChatConnectionProfile, resolveInheritedConnection } from '../llm-provider/index.js';
+import { describeChatConnectionProfile, resetLlmCallCircuitBreakers, resolveInheritedConnection } from '../llm-provider/index.js';
 import {
     FAST_AND_CHEAP, JEV_PROFILE_SETTING, loreBaseAccuracyOf, resolveJevConnection, testJevConnection, testLoreBaseConnection,
 } from '../lorebase/index.js';
@@ -258,11 +258,15 @@ export function wireConnectionRows(settings, { onEmbeddingProviderChange }) {
             .on('change', function () {
                 settings[consumer.providerKey] = String($(this).val());
                 save(settings);
+                // The user just corrected this connection: forget the breakers its failures opened (a latched
+                // `model_config` one included), so the corrected connection is tried at once.
+                resetLlmCallCircuitBreakers();
                 refreshChatConsumers();
             });
         $(`#${ids.select}`).on('change', function () {
             settings[consumer.profileKey] = String($(this).val());
             save(settings);
+            resetLlmCallCircuitBreakers();
             refreshChatConsumers();
         });
         $(`#${ids.testButton}`).on('click', function () {

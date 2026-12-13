@@ -72,6 +72,7 @@ vi.mock('../src/shared/retrieval-budget.js', () => ({
 vi.mock('../src/shared/last-generation.js', () => ({ lastGenerationPastCommands: () => mocks.lastGeneration }));
 vi.mock('../src/shared/timed-run.js', () => ({ runWithinTimeLimit: mocks.runWithinTimeLimit }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     readCollectionChanges: vi.fn(), textWithoutKeywordSuffix: text => String(text ?? ''),
 }));
 vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({

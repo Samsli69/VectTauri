@@ -24,7 +24,7 @@
  * quoted tag name cannot make them eat the story.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -46,6 +46,10 @@ import {
     BUILTIN_PATTERNS,
     CLEANING_PRESETS,
     getCleaningSettings,
+    getActivePatterns,
+    importPatterns,
+    patternProblem,
+    saveCleaningSettings,
     testPattern,
     cleanText,
 } from '../src/features/text-cleaning/text-cleaning.js';
@@ -367,6 +371,91 @@ describe('strip_mvu_cast_records builtin', () => {
     it('leaves tags whose name only starts with cast untouched', () => {
         const text = '<castle>tower</castle><cast_list>a</cast_list>';
         expect(strip(text)).toBe(text);
+    });
+});
+
+describe('custom pattern ReDoS guard and import caps', () => {
+    // Trapped inputs sized so the unguarded engine finishes (n=22 ≈ 155 ms measured)
+    // instead of hanging the harness; the guard must make every path instant.
+    const TRAPPED = ['^(a+){1,}$', '^(?:(a+))+$', '^(a{1,3})+$', '(a+){2,}b', '(a|aa)+'];
+    let saved;
+
+    beforeEach(() => {
+        const settings = getCleaningSettings();
+        saved = { ...settings, customPatterns: [...(settings.customPatterns || [])], enabledBuiltins: [...(settings.enabledBuiltins || [])] };
+        settings.selectedPreset = 'custom';
+        settings.enabledBuiltins = [];
+        settings.customPatterns = [];
+    });
+
+    afterEach(() => {
+        saveCleaningSettings(saved);
+    });
+
+    it('flags trapped patterns as problems and leaves safe ones alone', () => {
+        for (const pattern of TRAPPED) expect(patternProblem(pattern, 'g'), pattern).not.toBe('');
+        for (const pattern of ['(foo)+', '<b>(.*?)</b>', '(?:abc)+', '\\d{4}-\\d{2}', '<[^>]+>']) {
+            expect(patternProblem(pattern, 'g'), pattern).toBe('');
+        }
+    });
+
+    it('blocks a trapped manual pattern at runtime in cleanText, in well under 100 ms', () => {
+        getCleaningSettings().customPatterns = [{ id: 'evil', name: 'Evil', pattern: '^(a+){1,}$', flags: 'g', replacement: '', enabled: true }];
+        expect(getActivePatterns()).toEqual([]);
+        const sample = `${'a'.repeat(22)}!`;
+        const start = Date.now();
+        expect(cleanText(sample)).toBe(sample);
+        expect(Date.now() - start).toBeLessThan(100);
+    });
+
+    it('refuses to run a trapped pattern in the tester', () => {
+        const start = Date.now();
+        const outcome = testPattern('^(?:(a+))+$', 'g', '', `${'a'.repeat(22)}!`);
+        expect(outcome.success).toBe(false);
+        expect(Date.now() - start).toBeLessThan(100);
+    });
+
+    it('skips every trapped pattern at import, and imports safe ones', () => {
+        const trapped = importPatterns(JSON.stringify(TRAPPED.map((pattern, i) => ({ name: `P${i}`, pattern }))));
+        expect(trapped.success).toBe(true);
+        expect(trapped.count).toBe(0);
+        expect(trapped.warnings).toHaveLength(TRAPPED.length);
+
+        const safe = importPatterns(JSON.stringify([
+            { name: 'Foo', pattern: '(foo)+' },
+            { name: 'Bold', pattern: '<b>(.*?)</b>' },
+        ]));
+        expect(safe.count).toBe(2);
+    });
+
+    it('refuses an import file over the byte cap outright', () => {
+        const json = JSON.stringify([{ name: 'x'.repeat(1024 * 1024), pattern: 'tide' }]);
+        const result = importPatterns(json);
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/too large/i);
+        expect(getCleaningSettings().customPatterns).toEqual([]);
+    });
+
+    it('refuses an import holding more patterns than the cap outright', () => {
+        const patterns = Array.from({ length: 101 }, (_, i) => ({ name: `P${i}`, pattern: `tide${i}` }));
+        const result = importPatterns(JSON.stringify(patterns));
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/too many/i);
+        expect(getCleaningSettings().customPatterns).toEqual([]);
+    });
+
+    it('skips imported patterns whose name, replacement, flags or enabled exceed their bounds', () => {
+        const result = importPatterns(JSON.stringify([
+            { name: 'n'.repeat(101), pattern: 'tide' },
+            { name: 'Long replacement', pattern: 'tide', replacement: 'r'.repeat(1001) },
+            { name: 'Dup flags', pattern: 'tide', flags: 'gg' },
+            { name: 'Bad flags', pattern: 'tide', flags: 'z' },
+            { name: 'String enabled', pattern: 'tide', enabled: 'false' },
+            { name: 'Long pattern', pattern: `tide${'x'.repeat(300)}` },
+        ].map((pattern, i) => ({ ...pattern, pattern: pattern.pattern === 'tide' ? `tide${i}` : pattern.pattern }))));
+        expect(result.success).toBe(true);
+        expect(result.count).toBe(0);
+        expect(result.warnings).toHaveLength(6);
     });
 });
 

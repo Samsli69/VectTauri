@@ -26,6 +26,8 @@ vi.mock('../src/sillytavern/chat.js', () => ({
 }));
 vi.mock('../src/features/collections/index.js', () => ({
     dedupeAgainstCoreFacts: vi.fn((retrieved) => retrieved),
+    getCollectionMeta: vi.fn(() => ({})),
+    setCollectionMeta: vi.fn(),
 }));
 vi.mock('../src/features/eventbase/eventbase-schema.js', () => ({ parseEmbedText: vi.fn(() => ({})) }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: vi.fn(async () => true) }));

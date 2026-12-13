@@ -8,7 +8,7 @@
  */
 import { getContext } from '../sillytavern/chat.js';
 import { log } from '../sillytavern/log.js';
-import { MAX_SUMMARY_DEPTH, storyOrderOf } from './chat-messages-core.js';
+import { MAX_SUMMARY_DEPTH, MAX_SUMMARY_EXPANSIONS_PER_READ, storyOrderOf } from './chat-messages-core.js';
 
 /** What story order asks about each message; null until src/index.js sets it, and every message reads as itself. */
 let askSources = null;
@@ -25,9 +25,10 @@ export function setMessageSource(ask) {
 }
 
 /**
- * Says once in the console that a summary was read as it is: one holding a summary it is read inside, or one too deep.
- * Once for each owner and kind, as story order is read on every turn: each time after the first would repeat the line.
- * @param {{kind: 'loop'|'depth', owner: string}} problem
+ * Says once in the console that a summary was read as it is: one holding a summary it is read inside, one too deep,
+ * or one past how many summaries one read opens. Once for each owner and kind, as story order is read on every turn:
+ * each time after the first would repeat the line.
+ * @param {{kind: 'loop'|'depth'|'expansion', owner: string}} problem
  */
 function sayProblemOnce({ kind, owner }) {
     const said = `${kind}:${owner}`;
@@ -35,7 +36,9 @@ function sayProblemOnce({ kind, owner }) {
     problemsSaid.add(said);
     log.warn(kind === 'loop'
         ? `VectFox public API: ${owner}'s message source answered a summary with a summary it is read inside, so VectFox reads that one as it is`
-        : `VectFox public API: ${owner}'s message source answered summaries more than ${MAX_SUMMARY_DEPTH} deep, so VectFox reads the deepest as it is`);
+        : kind === 'depth'
+            ? `VectFox public API: ${owner}'s message source answered summaries more than ${MAX_SUMMARY_DEPTH} deep, so VectFox reads the deepest as it is`
+            : `VectFox public API: ${owner}'s message source answered summaries past ${MAX_SUMMARY_EXPANSIONS_PER_READ} expansions in one read, so VectFox reads the rest as they are`);
 }
 
 /**

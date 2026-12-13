@@ -38,6 +38,7 @@ vi.mock('../src/sillytavern/secrets.js', () => ({
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: host.confirmPopup }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: host.logWarn, lifecycle: () => {}, error: () => {} } }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
     canKeepBuiltinKeys: host.canKeepBuiltinKeys,
     hasBuiltinKey: host.hasBuiltinKey,
     rememberBuiltinKey: host.rememberBuiltinKey,

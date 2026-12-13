@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const postChatCompletionMock = vi.hoisted(() => vi.fn());
 
 // No key saved in any slot.
-vi.mock('../src/shared/api-keys.js', () => ({ getOpenRouterApiKey: () => '', getCustomApiKey: () => '' }));
+vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: () => '', getCustomApiKey: () => '' }));
 vi.mock('../src/features/llm-provider/llm-provider-call.js', () => ({ checkConnectionProfile: vi.fn() }));
 vi.mock('../src/features/llm-provider/index.js', async () => ({
     LLM_CALL_FEATURES: (await vi.importActual('../src/features/llm-provider/llm-call-report.js')).LLM_CALL_FEATURES,
@@ -18,9 +18,11 @@ vi.mock('../src/features/llm-provider/index.js', async () => ({
     CONNECTION_TEST_TIMEOUT_MS: 1000,
     LlmCallError: class LlmCallError extends Error {},
     parseJsonArrayFromLlm: text => JSON.parse(text),
+    scanOutsideStrings: (await vi.importActual('../src/features/llm-provider/llm-provider-call.js')).scanOutsideStrings,
     postChatCompletion: (...args) => postChatCompletionMock(...args),
     resolveModelParameterStyle: () => ({}),
 }));
+vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../src/features/text-cleaning/index.js', () => ({ cleanText: text => text, stripGameSystemBlocks: text => text, stripReasoningBlocks: text => text }));
 vi.mock('../src/sillytavern/log.js', () => ({
     log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), domain: vi.fn(), enabled: () => false },

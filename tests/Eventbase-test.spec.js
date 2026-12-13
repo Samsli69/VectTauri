@@ -5,8 +5,10 @@
  * Run one:      npx playwright test --grep "TEST 002"
  * View report:  npm run test:e2e:report
  *
- * On first run: a Playwright browser window opens. Log in, then open the chat
- * that has your locked collections. Tests start automatically once the chat is open.
+ * The target SillyTavern URL comes from SILLYTAVERN_URL (see playwright.config.js;
+ * the suite fails fast when it is not set). Runs are headless by default; on first
+ * run set PLAYWRIGHT_HEADED=1 so a browser window opens, then log in and open the
+ * chat that has your locked collections. Tests start automatically once the chat is open.
  *
  * Install Playwright once:
  *   npm install -D @playwright/test
@@ -38,29 +40,17 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 // ---------------------------------------------------------------------------
-// SillyTavern target URL — override here for quick A/B testing across machines
+// SillyTavern target URL — from the environment, through playwright.config.js
 // ---------------------------------------------------------------------------
 //
-// Set TEST_TARGET_URL to point the suite at a different ST instance for one
-// run. Leave it as `null` to fall back to the default chain:
-//   1. `process.env.SILLYTAVERN_URL` if set, otherwise
-//   2. `baseURL` in playwright.config.js
+// There is deliberately no per-file override here: the config resolves
+// `baseURL` from `SILLYTAVERN_URL` and fails fast when it is not set, so this
+// suite can never silently run against a different instance than the one the
+// caller named. To point a run at another ST instance, set the env var:
 //
-// Examples:
-//   const TEST_TARGET_URL = 'http://192.168.1.50:8000';   // LAN box
-//   const TEST_TARGET_URL = 'http://localhost:8000';      // local ST
-//   const TEST_TARGET_URL = null;                          // use config/env
-//
-// This override only affects THIS test file — it doesn't mutate the config
-// for any other suite.
+//   SILLYTAVERN_URL=http://192.168.1.50:8000 npm run test:e2e   # LAN box
+//   SILLYTAVERN_URL=http://localhost:8000 npm run test:e2e       # local ST
 // ---------------------------------------------------------------------------
-//const TEST_TARGET_URL = null;
-const TEST_TARGET_URL = 'http://localhost:8000';
-
-if (TEST_TARGET_URL) {
-    test.use({ baseURL: TEST_TARGET_URL });
-    console.log(`[setup] Eventbase-test.spec.js: baseURL overridden → ${TEST_TARGET_URL}`);
-}
 
 // ---------------------------------------------------------------------------
 // serial mode — one browser window, shared across all tests

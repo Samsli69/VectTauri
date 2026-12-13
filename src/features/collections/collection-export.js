@@ -34,7 +34,14 @@ import {
     collectionNameOf,
     registerCollection,
 } from './collection-loader.js';
-import { storyArcListsOfFile, typedNameOfFile } from './collection-import-core.js';
+import {
+    chunkMetadataAudit,
+    entityLoreOfFile,
+    importSettingsWarnings,
+    sanitizedChunkMetadata,
+    storyArcListsOfFile,
+    typedNameOfFile,
+} from './collection-import-core.js';
 import { retiredContentKindOf } from './retired-content-collections-core.js';
 import { buildRegistryKey, normalizeBackendForId, remapCollectionIdToBackend, remapCollectionIdToHandle, sanitizeHandleId } from '../../shared/collection-ids.js';
 import { getModelFromSettings } from '../embedding/index.js';
@@ -56,6 +63,12 @@ import { exportFileHeader } from '../../shared/export-file-header.js';
 
 /** File extension for VectFox exports */
 export const EXPORT_FILE_EXTENSION = '.vectfox.json';
+
+/** Whether a value read from a file (or given to an import) is an object of fields, never a list: the guard every read of a file's fields takes first, so a file of any JSON shape gives errors rather than a throw. */
+const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/** Why a file of several collections cannot be imported as one collection: an import writes one collection (importCollection, readImportTarget), and no file this feature writes holds several. */
+const SEVERAL_COLLECTIONS_REFUSAL = 'This export file holds several collections, so it cannot be imported as one collection. Import each collection from a file of its own.';
 
 /** Chunks one export read asks for at most. An export that returns this many may be truncated (a collection of
  * exactly this size is reported truncated too — the false positive is accepted rather than silent loss). */
@@ -411,76 +424,210 @@ export function downloadExport(exportData, filename = null) {
 export function validateImportData(data, currentSettings = {}) {
     const errors = [];
     const warnings = [];
+    const settings = isPlainObject(currentSettings) ? currentSettings : {};
+    const emptyStats = { collectionCount: 0, totalChunks: 0, chunksWithVectors: 0 };
+
+    // A file may be any JSON a person picked, so every read below takes a shape guard first: whatever shape it
+    // has not, it is an error here, never a throw (the Database Browser validates after reading, before asking).
+    if (!isPlainObject(data)) {
+        return {
+            valid: false,
+            errors: ['Export file is not an object'],
+            warnings,
+            compatible: true,
+            embeddingInfo: null,
+            truncated: false,
+            stats: emptyStats,
+        };
+    }
 
     // Check version
-    if (!data.version) {
+    if (data.version === undefined || data.version === null || data.version === '') {
         errors.push('Missing version field');
+    } else if (typeof data.version !== 'string') {
+        errors.push('Version field is not a string');
     } else if (!data.version.startsWith('1.')) {
         warnings.push(`Export version ${data.version} may not be fully compatible`);
     }
 
-    // Check for collections
+    // Check for collections. A file of several collections is read collection by collection below, each refused
+    // for its own reasons, and refused whole at the end: an import writes one collection, so a several-collection
+    // file validated clean here would only fail later with no collection ID at all.
     const isMulti = data.type === 'multi';
-    const collections = isMulti ? data.collections : [data];
+    const collections = isMulti ? (Array.isArray(data.collections) ? data.collections : []) : [data];
 
-    if (!collections || collections.length === 0) {
+    if (collections.length === 0) {
         errors.push('No collections found in export file');
     }
 
     // Check embedding compatibility
     let embeddingInfo = null;
     let compatible = true;
+    let truncated = false;
 
-    for (const col of collections) {
-        if (!col.collection?.id) {
-            errors.push('Collection missing ID');
-        } else if (retiredContentKindOf(col.collection.id, col.collection.contentType)) {
-            errors.push(`${col.collection.id}: Vectorize Content no longer reads character cards, documents, web pages, wikis or YouTube, so VectFox does not import their collections.`);
+    for (const [place, col] of collections.entries()) {
+        if (!isPlainObject(col)) {
+            errors.push(`Collection ${place + 1} is not an object`);
+            continue;
         }
-        if (!col.chunks || !Array.isArray(col.chunks)) {
-            errors.push(`Collection ${col.collection?.id || 'unknown'} has no chunks array`);
-        } else {
-            const chunksWithoutText = col.chunks.filter(c => !c.text);
-            if (chunksWithoutText.length > 0) {
-                warnings.push(`${col.collection?.id}: ${chunksWithoutText.length} chunks have no text (will be skipped)`);
+        const collectionId = isPlainObject(col.collection) ? col.collection.id : undefined;
+        const label = typeof collectionId === 'string' && collectionId ? collectionId : 'unknown';
+        if (typeof collectionId !== 'string' || !collectionId) {
+            errors.push('Collection missing ID');
+        } else if (retiredContentKindOf(collectionId, col.collection.contentType)) {
+            errors.push(`${collectionId}: Vectorize Content no longer reads character cards, documents, web pages, wikis or YouTube, so VectFox does not import their collections.`);
+        }
+
+        if (col.truncated === true || (isPlainObject(col.stats) && col.stats.truncated === true)) {
+            truncated = true;
+            warnings.push(`${label}: this export is truncated at the export limit, so it may hold only part of its collection`);
+        }
+
+        if (col.settings !== undefined && col.settings !== null) {
+            if (!isPlainObject(col.settings)) {
+                errors.push(`${label}: its settings are not an object`);
+            } else {
+                for (const clause of importSettingsWarnings(col.settings)) {
+                    warnings.push(`${label}: ${clause}`);
+                }
             }
         }
 
-        // Check embedding info
-        if (col.embedding) {
-            embeddingInfo = col.embedding;
-            const hasVectors = col.chunks?.some(c => c.vector);
+        let vectorDimension = null;
+        let hasVectors = false;
+        if (!Array.isArray(col.chunks)) {
+            errors.push(`Collection ${label} has no chunks array`);
+        } else {
+            let chunksWithoutText = 0;
+            let badTextCount = 0;
+            let badChunkCount = 0;
+            let badHashCount = 0;
+            let badIndexCount = 0;
+            let badVectorCount = 0;
+            let mixedDimensionCount = 0;
+            let repeatedEventIdCount = 0;
+            const seenEventIds = new Set();
+            const metadataErrorCounts = new Map();
+            const metadataWarningCounts = new Map();
+            const countClause = (counts, clause) => counts.set(clause, (counts.get(clause) ?? 0) + 1);
 
-            if (hasVectors && currentSettings.embedding_provider) {
-                // Check if current settings match export
-                const currentModel = getModelFromSettings(currentSettings);
-                const sourceMatch = col.embedding.source === currentSettings.embedding_provider;
-                const modelMatch = !col.embedding.model || !currentModel ||
-                    col.embedding.model === currentModel;
+            for (const chunk of col.chunks) {
+                if (!isPlainObject(chunk)) {
+                    badChunkCount += 1;
+                    continue;
+                }
+                if (typeof chunk.text === 'string') {
+                    if (!chunk.text.trim()) chunksWithoutText += 1;
+                } else if (chunk.text) {
+                    badTextCount += 1;
+                } else {
+                    chunksWithoutText += 1;
+                }
+                if (chunk.hash !== undefined
+                    && !(Number.isSafeInteger(chunk.hash) || (typeof chunk.hash === 'string' && chunk.hash !== ''))) {
+                    badHashCount += 1;
+                }
+                if (chunk.index !== undefined && chunk.index !== null && !Number.isFinite(chunk.index)) badIndexCount += 1;
+                if (chunk.vector !== undefined && chunk.vector !== null) {
+                    if (!Array.isArray(chunk.vector) || chunk.vector.length === 0 || !chunk.vector.every(v => Number.isFinite(v))) {
+                        badVectorCount += 1;
+                    } else {
+                        hasVectors = true;
+                        if (vectorDimension === null) vectorDimension = chunk.vector.length;
+                        else if (chunk.vector.length !== vectorDimension) mixedDimensionCount += 1;
+                    }
+                }
+                const audit = chunkMetadataAudit(chunk.metadata);
+                for (const clause of audit.errors) countClause(metadataErrorCounts, clause);
+                for (const clause of audit.warnings) countClause(metadataWarningCounts, clause);
+                const eventId = isPlainObject(chunk.metadata) && typeof chunk.metadata.event_id === 'string' && chunk.metadata.event_id
+                    ? chunk.metadata.event_id : null;
+                if (eventId) {
+                    if (seenEventIds.has(eventId)) repeatedEventIdCount += 1;
+                    else seenEventIds.add(eventId);
+                }
+            }
 
-                if (!sourceMatch || !modelMatch) {
-                    compatible = false;
-                    warnings.push(
-                        `Embedding mismatch: Export used ${col.embedding.source}/${col.embedding.model || 'default'}, ` +
-                        `but you're using ${currentSettings.embedding_provider}/${currentModel || 'default'}. ` +
-                        `Switch your settings to match, or vectors will be re-embedded.`
-                    );
+            if (badChunkCount > 0) errors.push(`${label}: ${badChunkCount} ${badChunkCount === 1 ? 'chunk is' : 'chunks are'} not an object`);
+            if (badTextCount > 0) errors.push(`${label}: ${badTextCount} ${badTextCount === 1 ? 'chunk holds' : 'chunks hold'} a text that is not a string`);
+            if (chunksWithoutText > 0) {
+                warnings.push(`${label}: ${chunksWithoutText} chunks have no text (will be skipped)`);
+            }
+            for (const [clause, count] of metadataErrorCounts) {
+                errors.push(`${label}: ${count} ${count === 1 ? 'chunk holds' : 'chunks hold'} ${clause}`);
+            }
+            for (const [clause, count] of metadataWarningCounts) {
+                warnings.push(`${label}: ${count} ${count === 1 ? 'chunk has' : 'chunks have'} ${clause}, and is imported as a plain chunk`);
+            }
+            if (repeatedEventIdCount > 0) {
+                errors.push(`${label}: ${repeatedEventIdCount} ${repeatedEventIdCount === 1 ? 'chunk repeats' : 'chunks repeat'} an event_id another chunk already carries, which would overwrite it by name`);
+            }
+            if (badHashCount > 0) errors.push(`${label}: ${badHashCount} ${badHashCount === 1 ? 'chunk holds' : 'chunks hold'} a hash that is not a whole number`);
+            if (badIndexCount > 0) errors.push(`${label}: ${badIndexCount} ${badIndexCount === 1 ? 'chunk holds' : 'chunks hold'} an index that is not a number`);
+            if (badVectorCount > 0) errors.push(`${label}: ${badVectorCount} ${badVectorCount === 1 ? 'chunk holds' : 'chunks hold'} a vector that is not a list of numbers`);
+            if (mixedDimensionCount > 0) {
+                errors.push(`${label}: ${mixedDimensionCount} ${mixedDimensionCount === 1 ? 'chunk holds' : 'chunks hold'} a vector of a different dimension than the first, so the file's vectors do not agree`);
+            }
+        }
+
+        // Check embedding info: its declared source and model as strings, its dimension a whole number the
+        // chunks' vectors match — a vector is taken as its declared model's only on that coherence.
+        if (col.embedding !== undefined && col.embedding !== null) {
+            if (!isPlainObject(col.embedding)) {
+                errors.push(`${label}: its embedding info is not an object`);
+            } else {
+                embeddingInfo = col.embedding;
+                if (col.embedding.source !== undefined && typeof col.embedding.source !== 'string') {
+                    errors.push(`${label}: its embedding source is not a string`);
+                }
+                if (col.embedding.model !== undefined && typeof col.embedding.model !== 'string') {
+                    errors.push(`${label}: its embedding model is not a string`);
+                }
+                if (col.embedding.dimension !== undefined && col.embedding.dimension !== null) {
+                    if (!Number.isSafeInteger(col.embedding.dimension) || col.embedding.dimension <= 0) {
+                        errors.push(`${label}: its declared embedding dimension is not a whole number`);
+                    } else if (vectorDimension !== null && col.embedding.dimension !== vectorDimension) {
+                        errors.push(`${label}: its declared embedding dimension (${col.embedding.dimension}) does not match its chunks' vectors (${vectorDimension})`);
+                    }
+                }
+
+                if (hasVectors && settings.embedding_provider) {
+                    // Check if current settings match export
+                    const currentModel = getModelFromSettings(settings);
+                    const sourceMatch = col.embedding.source === settings.embedding_provider;
+                    const modelMatch = !col.embedding.model || !currentModel ||
+                        col.embedding.model === currentModel;
+
+                    if (!sourceMatch || !modelMatch) {
+                        compatible = false;
+                        warnings.push(
+                            `Embedding mismatch: Export used ${col.embedding.source}/${col.embedding.model || 'default'}, ` +
+                            `but you're using ${settings.embedding_provider}/${currentModel || 'default'}. ` +
+                            `Switch your settings to match, or vectors will be re-embedded.`
+                        );
+                    }
                 }
             }
         }
     }
 
+    if (isMulti && collections.length > 0) {
+        errors.push(SEVERAL_COLLECTIONS_REFUSAL);
+    }
+
+    const plainCollections = collections.filter(isPlainObject);
     return {
         valid: errors.length === 0,
         errors,
         warnings,
         compatible,
         embeddingInfo,
+        truncated,
         stats: {
             collectionCount: collections.length,
-            totalChunks: collections.reduce((sum, c) => sum + (c.chunks?.length || 0), 0),
-            chunksWithVectors: collections.reduce((sum, c) =>
-                sum + (c.chunks?.filter(ch => ch.vector)?.length || 0), 0),
+            totalChunks: plainCollections.reduce((sum, c) => sum + (Array.isArray(c.chunks) ? c.chunks.length : 0), 0),
+            chunksWithVectors: plainCollections.reduce((sum, c) =>
+                sum + (Array.isArray(c.chunks) ? c.chunks.filter(ch => isPlainObject(ch) && ch.vector).length : 0), 0),
         },
     };
 }
@@ -556,6 +703,8 @@ export async function insertChunksWithVectors(collectionId, chunks, settings, on
  * @throws {Error} When neither the file nor the caller gives an ID
  */
 function importTargetOf(exportData, settings, givenId) {
+    if (!isPlainObject(exportData)) throw new Error('Import file is not an object');
+    if (exportData.type === 'multi') throw new Error(SEVERAL_COLLECTIONS_REFUSAL);
     const sourceId = givenId || exportData.collection?.id;
     if (!sourceId) throw new Error('No collection ID specified');
     const backendMoved = remapCollectionIdToBackend(sourceId, normalizeBackendForId(settings.vector_backend));
@@ -610,10 +759,12 @@ export async function readImportTarget(exportData, settings) {
  * @param {string} options.collectionId - Override collection ID (for rename/duplicate)
  * @param {boolean} options.overwrite - If true, purge existing collection first
  * @param {boolean} options.forceReembed - If true, re-embed even if vectors exist
- * @returns {Promise<{ success: boolean, collectionId: string, chunkCount: number, usedVectors: boolean, errors: string[] }>}
+ * @returns {Promise<{ success: boolean, collectionId: string, chunkCount: number, duplicateChunkCount: number, truncated: boolean, usedVectors: boolean, errors: string[] }>} chunkCount is the chunks written (each hash once); duplicateChunkCount the file's chunks left out under a hash already imported; truncated whether the file says it is a truncated export
  */
 export async function importCollection(exportData, settings, options = {}) {
-    const sourceCollection = exportData.collection || {};
+    if (!isPlainObject(exportData)) throw new Error('Import file is not an object');
+    if (exportData.type === 'multi') throw new Error(SEVERAL_COLLECTIONS_REFUSAL);
+    const sourceCollection = isPlainObject(exportData.collection) ? exportData.collection : {};
     const { sourceId, collectionId, registryKey } = importTargetOf(exportData, settings, options.collectionId);
     const targetHandle = sanitizeHandleId(getContext()?.name1);
     if (collectionId !== sourceId) {
@@ -621,8 +772,10 @@ export async function importCollection(exportData, settings, options = {}) {
         log.verbose(`VectFox Import: remapped collection ID (backend ${srcLabel} → ${normalizeBackendForId(settings.vector_backend)}, handle → ${targetHandle}): "${sourceId}" → "${collectionId}"`);
     }
 
-    const chunks = exportData.chunks || [];
-    const validChunks = chunks.filter(c => c.text && c.text.trim());
+    const chunks = Array.isArray(exportData.chunks) ? exportData.chunks : [];
+    // A chunk of a file is read by shape here too, not only in validateImportData: anything that is not an object
+    // with a string text is no chunk, so a direct caller gets the refusal below rather than a trim() on a number.
+    const validChunks = chunks.filter(c => isPlainObject(c) && typeof c.text === 'string' && c.text.trim());
 
     if (validChunks.length === 0) {
         throw new Error('No valid chunks to import (all chunks missing text)');
@@ -763,14 +916,35 @@ export async function importCollection(exportData, settings, options = {}) {
 
         // Each chunk keeps the hash it was exported with, the ID its collection stored it under: an EventBase event's
         // is its event ID's (eventPointHash), by which an edit or a read naming the event finds it. A chunk the file
-        // gives no hash takes its text's.
-        const preparedChunks = validChunks.map((chunk, index) => ({
-            text: chunk.text,
-            index: chunk.index ?? index,
-            hash: Number.isSafeInteger(chunk.hash) ? chunk.hash : getStringHash(chunk.text),
-            vector: canUseVectors ? chunk.vector : undefined,
-            metadata: chunk.metadata || {},
-        }));
+        // gives no hash takes its text's. Its metadata is the file's fields of the shape their readers assume, and
+        // no others (sanitizedChunkMetadata, collection-import-core.js), so a shared file's story_links, keywords or
+        // event marker can neither be stored as they came nor throw the next reading over; an event_id another chunk
+        // already carries is left off the later chunk, its text kept. Two chunks under one hash are one point, the
+        // second overwriting the first at insert: each hash is written once, its last chunk, and the duplicates
+        // left out are counted for the result.
+        const seenEventIds = new Set();
+        const sanitizedChunks = validChunks.map((chunk, index) => {
+            const metadata = sanitizedChunkMetadata(chunk.metadata);
+            if (metadata.event_id) {
+                if (seenEventIds.has(metadata.event_id)) {
+                    delete metadata.event_id;
+                    delete metadata.eventbase;
+                } else {
+                    seenEventIds.add(metadata.event_id);
+                }
+            }
+            return {
+                text: chunk.text,
+                index: Number.isFinite(chunk.index) ? chunk.index : index,
+                hash: Number.isSafeInteger(chunk.hash) ? chunk.hash : getStringHash(chunk.text),
+                vector: canUseVectors ? chunk.vector : undefined,
+                metadata,
+            };
+        });
+        const chunkByHash = new Map();
+        for (const prepared of sanitizedChunks) chunkByHash.set(prepared.hash, prepared);
+        const preparedChunks = [...chunkByHash.values()];
+        const duplicateChunkCount = sanitizedChunks.length - preparedChunks.length;
 
         // Step 3: Insert chunks
         if (canUseVectors) {
@@ -842,8 +1016,11 @@ export async function importCollection(exportData, settings, options = {}) {
         if (exportData.settings) {
             // StoryArc's lists as the file carries them; a list it lacks leaves the collection's (storyArcListsOfFile).
             Object.assign(importedMeta, storyArcListsOfFile(exportData.settings));
-            // Entity-Lore's record goes with the events it was counted from; a book the importing account lacks starts it over.
-            if (exportData.settings.entityLore) importedMeta.entityLore = exportData.settings.entityLore;
+            // Entity-Lore's record goes with the events it was counted from, of the shape its reader assumes
+            // (entityLoreOfFile, collection-import-core.js); a book the importing account lacks starts it over. A
+            // record that is not an object writes none, so the collection's own record stands.
+            const entityLore = entityLoreOfFile(exportData.settings);
+            if (entityLore) importedMeta.entityLore = entityLore;
             // Every chunk is in, so the collection carries on from the file's pointer. A file made before
             // EventBase's pointer was exported has none: the collection's first run then carries on from the
             // furthest window stored.
@@ -857,15 +1034,20 @@ export async function importCollection(exportData, settings, options = {}) {
         registerCollection(registryKey);
         saveSettingsDebounced();
 
+        const duplicateWords = duplicateChunkCount
+            ? `, ${duplicateChunkCount} duplicate${duplicateChunkCount === 1 ? '' : 's'} under a hash already imported left out`
+            : '';
         const statusMsg = canUseVectors
-            ? `Imported ${preparedChunks.length} chunks (used existing vectors)`
-            : `Imported ${preparedChunks.length} chunks (re-embedded)`;
+            ? `Imported ${preparedChunks.length} chunks (used existing vectors)${duplicateWords}`
+            : `Imported ${preparedChunks.length} chunks (re-embedded)${duplicateWords}`;
         progressTracker.complete(true, statusMsg);
 
         return {
             success: true,
             collectionId,
             chunkCount: preparedChunks.length,
+            duplicateChunkCount,
+            truncated: exportData.truncated === true || (isPlainObject(exportData.stats) && exportData.stats.truncated === true),
             usedVectors: canUseVectors,
             errors,
         };
@@ -1029,33 +1211,38 @@ export async function readImportFile(file) {
  * @returns {object} Summary info
  */
 export function getExportInfo(data) {
-    const isMulti = data.type === 'multi';
-    const collections = isMulti ? data.collections : [data];
+    // The Database Browser summarizes a file before it validates it, so this read takes the same shape guards
+    // as validateImportData: a file of any JSON shape gives empty counts here, never a throw.
+    const root = isPlainObject(data) ? data : {};
+    const isMulti = root.type === 'multi';
+    const collections = isMulti ? (Array.isArray(root.collections) ? root.collections : []) : [root];
+    const plainCollections = collections.map(col => (isPlainObject(col) ? col : {}));
+    const chunksOf = col => (Array.isArray(col.chunks) ? col.chunks : []);
 
     // Get embedding info from first collection
-    const firstCollection = collections[0] || {};
-    const embeddingInfo = firstCollection.embedding || data.embedding || null;
+    const firstCollection = plainCollections[0] || {};
+    const embeddingInfo = firstCollection.embedding || root.embedding || null;
 
     return {
-        version: data.version,
-        exportDate: data.exportDate,
-        generator: data.generator,
+        version: root.version,
+        exportDate: root.exportDate,
+        generator: root.generator,
         isMulti,
         collectionCount: collections.length,
         // Embedding info for compatibility check
         embedding: embeddingInfo,
-        collections: collections.map(c => ({
-            id: c.collection?.id,
-            name: c.collection?.name || c.collection?.id,
-            contentType: c.collection?.contentType,
-            scope: c.collection?.scope,
-            chunkCount: c.chunks?.length || 0,
-            chunksWithVectors: c.chunks?.filter(ch => ch.vector)?.length || 0,
+        collections: plainCollections.map(c => ({
+            id: isPlainObject(c.collection) ? c.collection.id : undefined,
+            name: isPlainObject(c.collection) ? (c.collection.name || c.collection.id) : undefined,
+            contentType: isPlainObject(c.collection) ? c.collection.contentType : undefined,
+            scope: isPlainObject(c.collection) ? c.collection.scope : undefined,
+            chunkCount: chunksOf(c).length,
+            chunksWithVectors: chunksOf(c).filter(ch => isPlainObject(ch) && ch.vector).length,
             hasSettings: !!c.settings,
             embedding: c.embedding,
         })),
-        totalChunks: collections.reduce((sum, c) => sum + (c.chunks?.length || 0), 0),
-        totalChunksWithVectors: collections.reduce((sum, c) =>
-            sum + (c.chunks?.filter(ch => ch.vector)?.length || 0), 0),
+        totalChunks: plainCollections.reduce((sum, c) => sum + chunksOf(c).length, 0),
+        totalChunksWithVectors: plainCollections.reduce((sum, c) =>
+            sum + chunksOf(c).filter(ch => isPlainObject(ch) && ch.vector).length, 0),
     };
 }

@@ -28,6 +28,7 @@ vi.mock('../src/features/embedding/index.js', () => ({
 vi.mock('../src/features/vector-backend/index.js', async () => {
     const { buildRegistryKey } = await vi.importActual('../src/shared/collection-ids.js');
     return {
+        clearCollectionMetadataCache: vi.fn(),
         getBackend: vi.fn(async () => ({ embedQuery: async () => [0.1, 0.2, 0.3] })),
         insertVectorItems: vi.fn(async (collectionId, items, settings) => {
             host.registry.add(buildRegistryKey(collectionId, settings));

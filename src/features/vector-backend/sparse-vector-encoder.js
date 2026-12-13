@@ -17,7 +17,7 @@
  * ============================================================================
  */
 
-import { tokenize } from '../keyword-search/index.js';
+import { tokenize, getEffectiveCjkTokenizerMode } from '../keyword-search/index.js';
 
 /**
  * FNV-1a 32-bit hash. Deterministic, fast, no dependencies.
@@ -47,7 +47,11 @@ export function hashToken(str) {
  * @param {object} [options]
  * @param {boolean} [options.stem=true]            Apply Porter stemming for Latin tokens
  * @param {boolean} [options.removeStopWords=true] Strip stop words
- * @returns {{indices: number[], values: number[]}}
+ * @returns {{indices: number[], values: number[], tokenizerMode?: string}}
+ *   `tokenizerMode` is the mode of the cutter that actually tokenized this
+ *   text (Lot B T7, hunt42#1): 'intl' when jieba/jieba_tw is selected but
+ *   its loader failed or has not finished, never the setting's label.
+ *   Absent on the empty vector, whose shape existing callers pin exactly.
  */
 export function encodeSparseVector(text, options = {}) {
     if (!text || typeof text !== 'string') {
@@ -76,7 +80,7 @@ export function encodeSparseVector(text, options = {}) {
         i++;
     }
 
-    return { indices, values };
+    return { indices, values, tokenizerMode: getEffectiveCjkTokenizerMode() };
 }
 
 /**
