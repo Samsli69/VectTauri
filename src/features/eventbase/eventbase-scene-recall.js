@@ -6,7 +6,7 @@ import { branchCheck } from './eventbase-message-hash.js';
 import { withThreadStatus } from './eventbase-subject-index.js';
 import { threadKey } from './eventbase-threads-core.js';
 
-function narrativeDate(query) {
+export function narrativeDate(query) {
     const dates = new Set(query.match(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g));
     if (dates.size !== 1) return null;
     const [day] = dates;
