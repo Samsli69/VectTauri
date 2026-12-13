@@ -69,3 +69,27 @@ it('keeps no scene budget for a reply that sent no memory', () => {
     finishContextReport(1, []);
     expect(contextReport().scene).toBeNull();
 });
+
+it('reports one match per selected event without retaining the lore or memories', () => {
+    const lore = 'Elena garde la clef du vieux pont dans son coffre secret.';
+    const ticket = startContextReport([]);
+    recordMemoryBlocks(ticket, slots, 65536, 0, [
+        { text: '[arrival] Mira arrive au port.\n' + lore },
+        { text: '[fact] ' + lore.replace('vieux', 'grand') },
+        { text: '[fact] ' + lore.toUpperCase() },
+    ]);
+    finishContextReport(4, [{ mesId: 3, worldInfoString: lore + '\n' + lore }]);
+    expect(contextReport().overlaps).toEqual([{ rank: 2, kind: 'similar' }, { rank: 3, kind: 'exact' }]);
+    expect(JSON.stringify(contextReport())).not.toMatch(/Elena|Mira|coffre/i);
+});
+
+it('does not compare events with a previous swipe or short generic phrases', () => {
+    const old = { mesId: 3, worldInfoString: 'La reine retrouve son ancien ami près du vieux moulin.' };
+    const events = [{ text: old.worldInfoString }, { text: 'Il est ici.' }];
+    recordMemoryBlocks(startContextReport([old]), slots, 65536, 0, events);
+    finishContextReport(4, [old]);
+    expect(contextReport().overlaps).toBeNull();
+    recordMemoryBlocks(startContextReport([]), slots, 65536, 0, events);
+    finishContextReport(4, [{ mesId: 3, worldInfoString: 'Il est ici.' }]);
+    expect(contextReport().overlaps).toEqual([]);
+});

@@ -321,6 +321,15 @@ describe("the last reply's scene budget", () => {
         caps: { eventBase: 3686, recap: 1843, pins: 1228, state: 1228, lore: 4300 },
     };
 
+    it('lists repeated sentences separately from possible overlap in the last reply', async () => {
+        const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
+        const overlaps = [{ rank: 2, kind: 'exact' }, { rank: 4, kind: 'similar' }];
+        document.body.innerHTML = contextMarkup({ ...report, overlaps }, 0, 4096);
+        expect(document.body.textContent).toMatch(/Event #2.*Repeated sentence/);
+        expect(document.body.textContent).toMatch(/Event #4.*Similar wording/);
+        expect(contextMarkup(report, 0, 4096)).not.toContain('EventBase and World Info');
+    });
+
     it('shows the profile, reasons, factor, fixed part and each block share beside what it used', async () => {
         const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
         document.body.innerHTML = contextMarkup({ ...report, scene: { ...scene, reasons: ['Returning: Mira', 'New place: Vell'] } }, 0, 4096);

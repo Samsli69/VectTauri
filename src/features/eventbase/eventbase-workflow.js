@@ -1331,7 +1331,7 @@ function previewAnswer({ lockedLiveCollections, archiveCollections }, found) {
  *   a search failed, '' when none did; and how many collections it searched. Nothing once the run has ended, as its
  *   caller then says why: the reply step's runWithinTimeLimit, or previewEventBaseRetrieval
  */
-export async function runEventBaseRetrieval({ chat, searchText, settings, chatUUID, dryRun = false, testMessage = null, isQuiet = false, inUse = null, run, contextSize }) {
+export async function runEventBaseRetrieval({ chat, searchText, settings, chatUUID, dryRun = false, testMessage = null, isQuiet = false, inUse = null, run, contextSize, onSelected }) {
     const searched = searchedCollectionsOf(settings, { chatUUID, inUse });
     const { uuid, ownCollection, otherChatsCollections, lockedLiveCollections, archiveCollections } = searched;
     const queryEventbase = lockedLiveCollections.length > 0;
@@ -1542,11 +1542,13 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             const result = formatRetrievedMemories({ ...memoryInput, shared: { ...prepared, usedBytes } });
             const finalText = result.text ? prefix + result.text + suffix : '';
             if (finalText !== injectionText) setExtensionPrompt(EVENTBASE_PROMPT_TAG, finalText, settings.position, settings.depth, false);
+            onSelected?.(result.selectedEvents);
             if (isInjectedToastShown) toastr.success(`EventBase: ${result.includedCount} event(s) injected`, 'VectFox Retrieval');
             log.domain('injection', 'trace', `[EventBase] Shared budget: ${usedBytes} bytes reserved, ${result.includedCount}/${events.length} retrieved events included`);
         } };
     }
 
+    onSelected?.(injectionResult.selectedEvents);
     if (log.domainEnabled('injection')) {
         log.domain('injection', 'trace', `[EventBase] Injected ${injectedCount} event(s) (requested ${events.length}), text length: ${injectionText.length}`);
         log.domain('injection', 'trace', `[EventBase] setExtensionPrompt tag="${EVENTBASE_PROMPT_TAG}" position=${settings.position} depth=${settings.depth}`);

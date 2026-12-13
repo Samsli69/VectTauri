@@ -519,14 +519,18 @@ it('finalizes the shared budget once after lore and protects a replacement promp
     const registryKey = 'qdrant:vf_eventbase_late';
     state.turn = Promise.resolve({ ...FOUND, events: ['a', 'b', 'c'].map(event_id => ({ event_id, _sortFrame: registryKey })) });
     formatEventsForInjectionDetailed.mockImplementation(events => ({ text: events.map(e => e.event_id).join(''), includedCount: events.length }));
+    const onSelected = vi.fn();
     const settings = { ...SETTINGS, eventbase_shared_budget: true, rag_xml_tag: 'memory' };
     const result = await runWithinTimeLimit(run => runEventBaseRetrieval({
-        chat: CHAT, searchText: 'duel', settings, contextSize: 4096, run,
+        chat: CHAT, searchText: 'duel', settings, contextSize: 4096, run, onSelected,
     }), { name: 'EventBase search', timeLimitMs: TIME_LIMIT_MS });
     const data = { collectionId: 'vf_eventbase_late', registryKey, recapIds: ['a'], pinnedIds: [] };
     expect(state.prompts[EVENTBASE_BLOCK]).toBe('<memory>\nabc\n</memory>');
+    expect(onSelected).not.toHaveBeenCalled();
     result.finalize(data, 2000);
+    expect(onSelected.mock.calls[0][0].map(event => event.event_id)).toEqual(['b']);
     expect(state.prompts[EVENTBASE_BLOCK]).toBe('<memory>\nb\n</memory>');
     result.finalize(data, 0);
+    expect(onSelected).toHaveBeenCalledTimes(1);
     expect(state.prompts[EVENTBASE_BLOCK]).toBe('<memory>\nb\n</memory>');
 });

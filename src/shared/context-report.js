@@ -1,5 +1,8 @@
 import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from './constants.js';
 
+import { eventSummaryFromText } from './eventbase-injection-core.js';
+import { loreOverlap } from './lore-overlap.js';
+
 const encoder = new TextEncoder();
 const size = value => typeof value === 'string' ? encoder.encode(value).length : null;
 const valid = n => Number.isSafeInteger(n) && n >= 0;
@@ -17,9 +20,10 @@ export function startContextReport(prompts) {
     return pending;
 }
 
-export function recordMemoryBlocks(ticket, slots, context, loreBytes) {
+export function recordMemoryBlocks(ticket, slots, context, loreBytes, selectedEvents) {
     if (!ticket || ticket !== pending) return;
     const slot = tag => tokens(size(slots?.[tag]?.value ?? ''));
+    ticket.summaries = selectedEvents?.slice(0, 100).map(event => eventSummaryFromText(event.text));
     ticket.context = valid(context) && context > 0 ? context : null;
     ticket.blocks = {
         eventBase: slot(EVENTBASE_PROMPT_TAG), recap: slot(SUMMARIZER_PROMPT_TAG),
@@ -52,6 +56,7 @@ export function finishContextReport(chatLength, prompts) {
     const estimate = key => tokens(size(prompt?.[key]));
     const text = typeof prompt?.rawPrompt === 'string' ? prompt.rawPrompt : prompt?.finalPrompt;
     latest = {
+        overlaps: loreOverlap(ticket.summaries, prompt?.worldInfoString),
         context: ticket.context, blocks: ticket.blocks, index: prompt ? index : null,
         total: host('oaiTotalTokens') || tokens(size(text)) || null,
         estimated: !host('oaiTotalTokens'),

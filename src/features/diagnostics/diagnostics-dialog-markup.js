@@ -346,7 +346,13 @@ export function contextMarkup(report, profile, reserve) {
                 block(plan.partial ? 'Known subtotal' : 'Memory subtotal', plan.subtotal),
             ]),
         ], { isPair: true }) + notice({ text: '≈ uses three UTF-8 bytes per token. The host can trim or replace prepared blocks.' }),
-    }) + (report.scene ? sceneBudgetMarkup(report.scene, b) : '');
+    }) + (report.overlaps?.length ? card({
+        icon: 'fa-copy', title: 'EventBase and World Info',
+        description: 'Overlapping sentences by event position. Similar wording can have a different meaning.',
+        body: resultList({ lines: report.overlaps.map(match => ({
+            text: `Event #${match.rank}`, name: match.kind === 'exact' ? 'Repeated sentence' : 'Similar wording',
+        })) }),
+    }) : '') + (report.scene ? sceneBudgetMarkup(report.scene, b) : '');
 }
 
 const SCENE_BLOCKS = [['eventBase', 'Retrieved events'], ['recap', 'Recent memory'], ['pins', 'Core Facts'], ['state', 'Story State'], ['lore', 'LoreBase picks']];

@@ -526,11 +526,13 @@ async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
     recordSceneBudget(ticket, sceneBudget);
     const replySettings = withSceneBudget(settings, sceneBudget);
     let prepared;
+    let selectedEvents;
+    const onSelected = events => { selectedEvents = events; };
     const loreBytes = await prepareLoreBesideRetrieval(type, replySettings, async () => {
-        prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize);
+        prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize, onSelected);
     }, { chat, maxContext: contextSize });
     prepared?.finalize?.(prepared, loreBytes);
-    recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes);
+    recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes, selectedEvents);
 }
 
 // Export to window for ST to call

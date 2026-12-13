@@ -161,10 +161,11 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
  * @param {object} settings - VectFox settings
  * @param {string} type - SillyTavern's generation type
  * @param {number} [contextSize] - Context available to the generation interceptor
+ * @param {Function} [onSelected] - Receives the events kept after trimming for this reply.
  * @returns {Promise<void|{recapIds: string[], pinnedIds: string[], collectionId: string|null, registryKey: string|null, finalize?: Function}>}
  *   When sharing the budget, the caller can finalize the search once all other prompt slots have settled.
  */
-export async function runEventBaseReplyStep(chat, settings, type, contextSize) {
+export async function runEventBaseReplyStep(chat, settings, type, contextSize, onSelected) {
     try {
         clearInterceptorPrompts(settings);
         if (isQuietPrompt(type, lastGenerationPastCommands())) {
@@ -210,7 +211,7 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize) {
             // this run with their own user-set timeouts; the time limit that adds them keeps the run from overruling
             // them.
             retrieval = await runWithinTimeLimit(
-                run => runEventBaseRetrieval({ chat, searchText: queryText, settings, chatUUID: getChatUUID(), inUse, run, contextSize }),
+                run => runEventBaseRetrieval({ chat, searchText: queryText, settings, chatUUID: getChatUUID(), inUse, run, contextSize, onSelected }),
                 {
                     name: EVENTBASE_SEARCH_RUN_NAME,
                     contextLabel: 'EventBase',

@@ -44,7 +44,7 @@ function _relativeTimeLabels(events, settings) {
  * @param {string} text
  * @returns {string}
  */
-function _summaryFromText(text) {
+export function eventSummaryFromText(text) {
     if (!text) return '';
     const firstLine = String(text).split('\n')[0];
     const match = firstLine.match(/^\[[^\]]+\]\s*(.*)$/);
@@ -70,7 +70,7 @@ function _cleanEventForInjection(event, timeAgo = '') {
             : null,
         importance: event.importance,
         message_order: event.source_window_end ?? null,
-        summary: _summaryFromText(event.text),
+        summary: eventSummaryFromText(event.text),
         DateTime: event.DateTime || null,
         scene_time: event.scene_time || '',
         ...(timeAgo ? { time_ago: timeAgo } : {}),
@@ -193,7 +193,7 @@ export function storyLinePosition(event) {
  * @returns {string}
  */
 export function formatLabelledStoryLine(event, label) {
-    const parts = [event.cause, _summaryFromText(event.text), event.result].filter(Boolean);
+    const parts = [event.cause, eventSummaryFromText(event.text), event.result].filter(Boolean);
     return `- #${label}: ${parts.join(' ')}`;
 }
 
