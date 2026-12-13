@@ -11,8 +11,10 @@ profil de scène ne change que la place donnée à chaque bloc, jamais quels sou
 ## Décisions (approuvées)
 
 - **« Dialogue intime » = tout tête-à-tête** (approche A) : détecté en comptant qui parle, sans juger le ton.
-- **Détection** : dans les 6 derniers messages du récit (hors messages système), exactement un nom de locuteur autre
-  que le joueur, et au moins un message du joueur. Le joueur = le nom de son dernier message ; l'autre = ce locuteur.
+- **Détection** (révisée à l'exécution, choix de l'utilisateur) : dans les 6 derniers messages du récit (hors messages
+  système), au moins un message du joueur et exactement un personnage connu de la mémoire (hors personas du joueur)
+  qui parle ou est nommé dans le texte. Le joueur = le nom de son dernier message. Compter les seuls locuteurs aurait
+  vu un tête-à-tête à presque chaque tour d'un chat à une carte, narrateur compris.
 - **Priorité** : un rappel (date ou fil) ou un retour de personnage garde le profil `recall` ; un nouveau lieu garde
   `place`. Le tête-à-tête ne prend le profil que s'il est le seul signal, mais il compte comme un signal pour le
   facteur (+0,25 comme les autres).

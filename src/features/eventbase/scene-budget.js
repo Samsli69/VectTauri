@@ -21,6 +21,8 @@ import { readEntityMerges } from './story-arc-entities.js';
 const RECENT_MESSAGES = 2;
 /** Messages before them a character must be missing from to count as returning. */
 const ABSENCE_MESSAGES = 20;
+/** Messages that make a one-on-one: the player and a single known character in them. */
+const DIALOGUE_MESSAGES = 6;
 
 /**
  * This reply's memory budget, or null when the scene budget is off, the window unknown or the plan failed (logged): the
@@ -45,7 +47,8 @@ export function planSceneBudget(settings, contextSize) {
         const { profile, factor, reasons } = sceneProfile(signals);
         const totalBytes = Math.floor(baseTokens * factor) * 3;
         const allocate = settings.eventbase_block_allocation === true;
-        return { contextSize, fixed, baseTokens, factor, profile, reasons, totalBytes, allocate, caps: allocate ? planCaps(totalBytes, profile) : null };
+        const caps = allocate ? planCaps(totalBytes, profile) : null;
+        return { contextSize, fixed, baseTokens, factor, profile, reasons, totalBytes, allocate, caps, pair: signals.pair };
     } catch (error) {
         log.warn('[EventBase] The scene memory budget could not be planned, so this reply uses the usual budget:', error);
         return null;
@@ -67,23 +70,69 @@ export function withSceneBudget(settings, budget) {
     return { ...settings, _sceneBudget: budget, ...(trims ? {} : { eventbase_adaptive_budget: true }) };
 }
 
-const NO_SIGNAL = Object.freeze({ recall: false, recallOf: null, returning: Object.freeze([]), away: Object.freeze({}), newPlace: null });
+const NO_SIGNAL = Object.freeze({ recall: false, recallOf: null, returning: Object.freeze([]), away: Object.freeze({}), newPlace: null, pair: null });
 
 /**
  * The scene's signals.
  * @param {{messages: object[], collectionId: string|null, personaNames: string[], merges: Record<string, string[]>}} params
  *   messages: storyMessages(); merges: StoryArc's entity merges { kept name: [other names] }
- * @returns {{recall: boolean, recallOf: string|null, returning: string[], away: Record<string, number>, newPlace: string|null}}
+ * @returns {{recall: boolean, recallOf: string|null, returning: string[], away: Record<string, number>, newPlace: string|null,
+ *   pair: import('../../shared/scene-budget-core.js').ScenePair|null}}
  *   recallOf: the date or thread recalled; away: the messages between a returning character's last mention and now,
- *   for those mentioned earlier in the chat
+ *   for those mentioned earlier in the chat; pair: the player and the one known character in the last messages
  */
 export function readSceneSignals({ messages, collectionId, personaNames, merges }) {
     if (!collectionId || !isCollectionIndexed(collectionId) || !Array.isArray(messages)) return { ...NO_SIGNAL, returning: [], away: {} };
     const current = branchCheck(messages);
     const story = messages.filter(message => message && !message.is_system);
     const recallOf = recalled(story, collectionId, current);
-    const { returning, away } = returningNames(story, collectionId, personaNames, merges);
-    return { recall: recallOf !== null, recallOf, returning, away, newPlace: newPlace(story, collectionId, current) };
+    const cast = knownCast(collectionId, personaNames, merges);
+    const { returning, away } = returningNames(story, cast);
+    return { recall: recallOf !== null, recallOf, returning, away, newPlace: newPlace(story, collectionId, current), pair: onePair(story, cast, merges) };
+}
+
+/**
+ * The characters the collection knows, the player's personas aside: each kept name after StoryArc merges with every
+ * spelling it goes by, and the kept name of any spelling.
+ * @returns {{characters: Array<[string, Set<string>]>, keptOf: Map<string, string>}}
+ */
+function knownCast(collectionId, personaNames, merges) {
+    const spellings = new Map();
+    const keptOf = new Map();
+    for (const [kept, others] of Object.entries(merges ?? {})) {
+        for (const name of [kept, ...(others ?? [])]) keptOf.set(String(name).toLowerCase(), kept);
+    }
+    for (const name of knownCharacterNames(collectionId)) {
+        const kept = keptOf.get(name.toLowerCase()) ?? name;
+        if (!spellings.has(kept)) spellings.set(kept, new Set([kept]));
+        spellings.get(kept).add(name);
+    }
+    for (const [kept, others] of Object.entries(merges ?? {})) {
+        for (const other of others ?? []) spellings.get(kept)?.add(String(other));
+    }
+    const personas = new Set((personaNames ?? []).map(name => (keptOf.get(String(name).toLowerCase()) ?? String(name)).toLowerCase()));
+    return { characters: [...spellings].filter(([kept]) => !personas.has(kept.toLowerCase())), keptOf };
+}
+
+/** Whether a message comes from, or names, a character by any of their spellings. */
+const seen = (message, spelled) => [...spelled].some(name =>
+    String(message.name ?? '').trim().toLowerCase() === name.toLowerCase() || holdsName(String(message.mes ?? ''), name));
+
+/**
+ * A one-on-one: in the last messages, the player speaks and one known character, no other, speaks or is named.
+ * @returns {import('../../shared/scene-budget-core.js').ScenePair|null}
+ */
+function onePair(story, { characters, keptOf }, merges) {
+    const scene = story.slice(-DIALOGUE_MESSAGES);
+    const player = String(scene.findLast(message => message.is_user)?.name ?? '').trim();
+    if (!player) return null;
+    const isPlayer = spelled => [...spelled].some(name => name.toLowerCase() === player.toLowerCase());
+    const present = characters.filter(([, spelled]) => !isPlayer(spelled) && scene.some(message => seen(message, spelled)));
+    if (present.length !== 1) return null;
+    const [[other, otherSpellings]] = present;
+    const playerKept = keptOf.get(player.toLowerCase()) ?? player;
+    const playerSpellings = new Set([playerKept, ...(merges?.[playerKept] ?? []).map(String), player]);
+    return { names: [playerKept, other], spellings: [[...playerSpellings], [...otherSpellings]] };
 }
 
 function recalled(story, collectionId, current) {
@@ -99,33 +148,16 @@ function recalled(story, collectionId, current) {
     return thread === undefined ? null : `thread “${thread}”`;
 }
 
-function returningNames(story, collectionId, personaNames, merges) {
+function returningNames(story, { characters }) {
     if (story.length < RECENT_MESSAGES + ABSENCE_MESSAGES) return { returning: [], away: {} };
     const recentStart = story.length - RECENT_MESSAGES;
-    const spellings = new Map();
-    const keptOf = new Map();
-    for (const [kept, others] of Object.entries(merges ?? {})) {
-        for (const name of [kept, ...(others ?? [])]) keptOf.set(String(name).toLowerCase(), kept);
-    }
-    for (const name of knownCharacterNames(collectionId)) {
-        const kept = keptOf.get(name.toLowerCase()) ?? name;
-        if (!spellings.has(kept)) spellings.set(kept, new Set([kept]));
-        spellings.get(kept).add(name);
-    }
-    for (const [kept, others] of Object.entries(merges ?? {})) {
-        for (const other of others ?? []) spellings.get(kept)?.add(String(other));
-    }
-    const personas = new Set((personaNames ?? []).map(name => (keptOf.get(String(name).toLowerCase()) ?? String(name)).toLowerCase()));
-    const names = [...spellings].filter(([kept]) => !personas.has(kept.toLowerCase()));
-    const seen = (message, spelled) => [...spelled].some(name =>
-        String(message.name ?? '').trim().toLowerCase() === name.toLowerCase() || holdsName(String(message.mes ?? ''), name));
     const lastSeen = (spelled, from, to) => {
         for (let index = to - 1; index >= from; index--) if (seen(story[index], spelled)) return index;
         return -1;
     };
     const returning = [];
     const away = {};
-    for (const [kept, spelled] of names) {
+    for (const [kept, spelled] of characters) {
         const back = lastSeen(spelled, recentStart, story.length);
         if (back < 0 || lastSeen(spelled, recentStart - ABSENCE_MESSAGES, recentStart) >= 0) continue;
         returning.push(kept);

@@ -88,8 +88,53 @@ describe('scene signals', () => {
 
     it('gives no signal without a collection or an index', () => {
         const messages = chat(4);
-        expect(read(messages, { collectionId: null })).toEqual({ recall: false, recallOf: null, returning: [], away: {}, newPlace: null });
-        expect(read(messages, { collectionId: 'missing' })).toEqual({ recall: false, recallOf: null, returning: [], away: {}, newPlace: null });
+        expect(read(messages, { collectionId: null })).toEqual({ recall: false, recallOf: null, returning: [], away: {}, newPlace: null, pair: null });
+        expect(read(messages, { collectionId: 'missing' })).toEqual({ recall: false, recallOf: null, returning: [], away: {}, newPlace: null, pair: null });
+    });
+});
+
+describe('one-on-one scene', () => {
+    beforeEach(() => forgetIndexedEvents('chat', null));
+    const known = (messages, characters) => indexCollectionEvents('chat', [recorded(messages, 'a', 0, 1, { characters })]);
+
+    it('sees a one-on-one when the narrator names a single known character beside the player', () => {
+        const messages = [...chat(4), say('Narrator', 'Mira sits by the fire and smiles.'), say('Ray', 'I sit beside her.', true)];
+        known(messages, ['Mira', 'Bo', 'Ray']);
+        expect(read(messages).pair).toEqual({ names: ['Ray', 'Mira'], spellings: [['Ray'], ['Mira']] });
+    });
+
+    it('sees none when two known characters are there, or none at all', () => {
+        const messages = [...chat(4), say('Narrator', 'Mira and Bo walk into the inn.'), say('Ray', 'I follow them.', true)];
+        known(messages, ['Mira', 'Bo']);
+        expect(read(messages).pair).toBeNull();
+        messages[4] = say('Narrator', 'The forest is silent.');
+        expect(read(messages).pair).toBeNull();
+    });
+
+    it('counts a known character who speaks, but not one named only before the last six messages', () => {
+        const spoken = [...chat(4), say('Mira', 'Sit with me.'), say('Ray', 'Gladly.', true)];
+        known(spoken, ['Mira']);
+        expect(read(spoken).pair?.names).toEqual(['Ray', 'Mira']);
+        const earlier = [say('Narrator', 'Mira leaves.'), ...chat(6)];
+        known(earlier, ['Mira']);
+        expect(read(earlier).pair).toBeNull();
+    });
+
+    it('needs the player in the scene, and ignores system messages', () => {
+        const narrated = Array.from({ length: 6 }, () => say('Narrator', 'Mira hums a tune.'));
+        known(narrated, ['Mira']);
+        expect(read(narrated).pair).toBeNull();
+        const noted = [...chat(3), say('Narrator', 'Mira smiles.'), { ...say('System', 'Bo joined.'), is_system: true }, say('Ray', 'Hi.', true)];
+        known(noted, ['Mira', 'Bo']);
+        expect(read(noted).pair?.names).toEqual(['Ray', 'Mira']);
+    });
+
+    it('knows a merged character by any of their names', () => {
+        const messages = [...chat(4), say('Narrator', 'Mira Vell pours the tea.'), say('Ray', 'Thank you.', true)];
+        known(messages, ['Mira Vell']);
+        const { pair } = read(messages, { merges: { Mira: ['Mira Vell'] } });
+        expect(pair.names).toEqual(['Ray', 'Mira']);
+        expect(pair.spellings[1]).toEqual(expect.arrayContaining(['Mira', 'Mira Vell']));
     });
 });
 
@@ -122,6 +167,12 @@ describe('scene budget plan', () => {
     it('splits the budget between blocks once allocation is on', () => {
         const budget = planSceneBudget({ ...on, eventbase_block_allocation: true }, 65536);
         expect(budget.caps).toEqual({ eventBase: 3538, recap: 6192, pins: 2654, state: 2654, lore: 2654 });
+    });
+
+    it('plans a dialogue budget in a one-on-one', () => {
+        host.messages = [...chat(4), say('Narrator', 'Mira takes your hand.'), say('Ray', 'I hold it.', true)];
+        indexCollectionEvents('chat', [recorded(host.messages, 'a', 0, 1, { characters: ['Mira'] })]);
+        expect(planSceneBudget(on, 65536)).toMatchObject({ profile: 'dialogue', factor: 1.25, pair: { names: ['Ray', 'Mira'] } });
     });
 
     it('plans with no signal when the chat has no collection in use', () => {
