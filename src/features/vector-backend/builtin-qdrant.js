@@ -1022,31 +1022,39 @@ async function getItem(collectionId, hash, body = {}, options = {}) {
 
 async function deleteVectors(collectionId, hashes, body, options = {}) {
     if (!Array.isArray(hashes)) throw new QdrantRequestError('hashes array is required', 400);
-    if (hashes.length === 0) return;
+    if (hashes.length === 0) return 0;
     const resolved = assertNotInternalCollection(collectionId);
     const numericHashes = hashes.map(normalizePointId);
     const writeKey = qdrantWriteKey(resolved);
     writeOrder.overtake(writeKey, { hashes: numericHashes, tenant: extractTenantFromBody(body) });
-    await writeOrder.queueWrite(writeKey, async () => {
-        if (changeNumbersEnabled(resolved)) {
-            const events = (await pointsDeleted(resolved, numericHashes, body, options))
-                .filter(point => typeof point?.payload?.event_id === 'string' && point.payload.event_id);
-            if (events.length) {
-                const numbers = await takeNumbers(resolved, events.length, options);
-                await writeRecords(events.map((point, position) => ({
-                    [RECORD_COLLECTION_FIELD]: resolved,
-                    [RECORD_KIND_FIELD]: CHANGE_REMOVED,
-                    [CHANGE_NUMBER_FIELD]: numbers[position],
-                    ...tenantFieldsOf(point.payload),
-                    hash: point.payload.hash,
-                    event_id: point.payload.event_id,
-                })), options);
-            }
-        }
-        const selector = hasTenantScope(body)
-            ? { filter: buildFilter(scopeOf(body), resolved, [{ key: 'hash', match: { any: numericHashes } }]) }
-            : { points: numericHashes };
+    return await writeOrder.queueWrite(writeKey, async () => {
+        // Resolve the points this delete will remove by their payload hash first: the
+        // count answered is that real number (Qdrant's delete answer carries no count),
+        // and a point stored under a UUID is found whether or not the body names a tenant.
+        const deletedPoints = await pointsWithHashes(resolved, numericHashes, body, options);
+        // Every removed point that carries a change number gets a `removed` record, event
+        // or not: without one, deleting the point at the current maximum lets a restart
+        // re-seed below it and reissue its number to another point, invisible to a reader
+        // whose cursor has passed it. The numbers are reserved before the delete (seeding
+        // must still see the dying points) but the records are written only after the
+        // delete succeeded, so a failed delete leaves no phantom removal in the journal.
+        const journaled = changeNumbersEnabled(resolved)
+            ? deletedPoints.filter(point => numberOf(point) > 0)
+            : [];
+        const numbers = journaled.length ? await takeNumbers(resolved, journaled.length, options) : null;
+        const selector = { filter: buildFilter(scopeOf(body), resolved, [{ key: 'hash', match: { any: numericHashes } }]) };
         await request('POST', collectionPath(resolved, '/points/delete?wait=true'), selector, options);
+        if (journaled.length) {
+            await writeRecords(journaled.map((point, position) => ({
+                [RECORD_COLLECTION_FIELD]: resolved,
+                [RECORD_KIND_FIELD]: CHANGE_REMOVED,
+                [CHANGE_NUMBER_FIELD]: numbers[position],
+                ...tenantFieldsOf(point.payload),
+                hash: point.payload.hash,
+                ...(typeof point.payload.event_id === 'string' && point.payload.event_id ? { event_id: point.payload.event_id } : {}),
+            })), options);
+        }
+        return deletedPoints.length;
     });
 }
 
@@ -1055,17 +1063,23 @@ async function updateMetadata(collectionId, hash, metadata, body, options = {}) 
     const numericHash = normalizePointId(hash);
     const writeKey = qdrantWriteKey(resolved);
     writeOrder.overtake(writeKey, { hashes: [numericHash], tenant: extractTenantFromBody(body) });
-    await writeOrder.queueWrite(writeKey, async () => {
+    return await writeOrder.queueWrite(writeKey, async () => {
+        // Resolve by payload hash first, tenant scope included when the body names one:
+        // a point stored under a UUID is found with or without it, and a hash no point
+        // holds is refused instead of answered as updated (and consumes no change number).
+        const matched = await pointsWithHashes(resolved, [numericHash], body, options);
+        if (matched.length === 0) {
+            throw new QdrantRequestError(`Chunk not found: no point with hash ${numericHash} in ${resolved}`, 404);
+        }
         const metadataToWrite = changeNumbersEnabled(resolved)
             ? { ...metadata, [CHANGE_NUMBER_FIELD]: (await takeNumbers(resolved, 1, options))[0] }
             : metadata;
-        const selector = hasTenantScope(body)
-            ? { filter: buildFilter(body, resolved, [{ key: 'hash', match: { value: numericHash } }]) }
-            : { points: [numericHash] };
+        const selector = { filter: buildFilter(scopeOf(body), resolved, [{ key: 'hash', match: { value: numericHash } }]) };
         await request('POST', collectionPath(resolved, '/points/payload?wait=true'), {
             payload: metadataToWrite,
             ...selector,
         }, options);
+        return matched.length;
     });
 }
 
@@ -1157,9 +1171,13 @@ async function updateText(collectionId, hash, body, options = {}) {
             cjkTokenizerMode: null,
         }, options);
         if (newHash !== oldHash) {
-            const deleteSelector = hasTenantScope(body)
-                ? { filter: buildFilter(body, resolved, [{ key: 'hash', match: { any: [oldHash] } }]) }
-                : { points: [existing.id ?? oldHash] };
+            // Delete by the old payload hash, tenant scope included when named, never by
+            // point ID: the upsert above rewrites the existing point under its own ID
+            // (targetId defaults to existing.id) with the new hash in its payload, so a
+            // {points: [existing.id]} delete without a tenant killed the point just
+            // rewritten. By payload hash the rewritten point no longer matches; only a
+            // separate copy still carrying the old hash goes.
+            const deleteSelector = { filter: buildFilter(scopeOf(body), resolved, [{ key: 'hash', match: { any: [oldHash] } }]) };
             await request('POST', collectionPath(resolved, '/points/delete?wait=true'), deleteSelector, options);
         }
         return { oldHash, newHash, text: body.text };
@@ -1516,6 +1534,17 @@ async function prepareChanges(collectionId, options = {}) {
     }
 }
 
+/**
+ * The next change numbers for a collection, from its in-process counter seeded once at
+ * `Math.max(highest in its points, highest in its journal records)`. Seeding from the
+ * records as well as the points is what keeps a deleted point's number unreused after a
+ * restart, provided its removal was journalled (deleteVectors). LIMIT (documented, not
+ * fixed): there is no atomic client-side increment in Qdrant, so two processes, tabs or
+ * devices seeding the same maximum can issue the same number to different points, and a
+ * reader paging `gt cursor` can then miss one of them; the write queue serializes this
+ * counter within one process only. A journal purged by hand likewise lowers the seed to
+ * the surviving points' maximum, so numbers below it may be reissued.
+ */
 async function takeNumbers(collectionId, count, options = {}) {
     const key = `${baseUrl}\u0000${collectionId}`;
     if (!changeCounters.has(key)) {
@@ -1545,22 +1574,17 @@ async function writeRecords(records, options = {}) {
     await requestOnOwnCollection(CHANGE_LOG, 'PUT', collectionPath(CHANGES_COLLECTION, '/points?wait=true'), { points }, options);
 }
 
-async function pointsDeleted(collectionId, hashes, body, options = {}) {
-    const include = ['hash', 'event_id', ...TENANT_FIELDS];
-    if (hasTenantScope(body)) {
-        return scrollAll(collectionId, buildFilter(scopeOf(body), collectionId, [{ key: 'hash', match: { any: hashes } }]), { include }, options);
-    }
-    try {
-        const response = await request('POST', collectionPath(collectionId, '/points'), {
-            ids: hashes,
-            with_payload: { include },
-            with_vector: false,
-        }, options);
-        return Array.isArray(response?.result) ? response.result : [];
-    } catch (error) {
-        if (error.status === 404) return [];
-        throw error;
-    }
+/**
+ * The points a payload-hash delete or metadata update will act on, resolved by a scroll
+ * on the `hash` payload field (plus the body's tenant scope when it names one). Resolving
+ * by point ID instead would miss every point stored under a UUID — LoreBase's and the
+ * fork/import copies in the shared collection — while the caller was told it had deleted
+ * or updated `hashes.length` points. The change number rides along so a delete can
+ * journal every numbered point it removes.
+ */
+async function pointsWithHashes(collectionId, hashes, body, options = {}) {
+    const include = ['hash', 'event_id', CHANGE_NUMBER_FIELD, ...TENANT_FIELDS];
+    return scrollAll(collectionId, buildFilter(scopeOf(body), collectionId, [{ key: 'hash', match: { any: hashes } }]), { include }, options);
 }
 
 function recordsFilter(collectionId, filters, after = null) {
@@ -2117,8 +2141,8 @@ export async function handleBuiltinQdrant(path, init = {}) {
             }
             if (suffix === '/metadata' && method === 'PATCH') {
                 if (!body.metadata || typeof body.metadata !== 'object') return failure(400, 'metadata is required');
-                await updateMetadata(collectionId, hash, body.metadata, body, { signal: init.signal });
-                return success({ backend: 'qdrant', hash, metadata: body.metadata });
+                const updated = await updateMetadata(collectionId, hash, body.metadata, body, { signal: init.signal });
+                return success({ backend: 'qdrant', hash, metadata: body.metadata, updated });
             }
             if (suffix === '/text' && method === 'PATCH') {
                 const updated = await updateText(collectionId, hash, body, { signal: init.signal });
@@ -2149,9 +2173,10 @@ export async function handleBuiltinQdrant(path, init = {}) {
                 const { results, embedMs, queryMs, embeddingModelMismatches } = await queryCollection(collectionId, body, { signal: init.signal });
                 return success({ backend: 'qdrant', collectionId: rawCollectionId, count: results.length, embeddingModelMismatches, results, timings: { embedMs, queryMs } });
             }
-            case '/chunks/delete':
-                await deleteVectors(collectionId, body.hashes, body, { signal: init.signal });
-                return success({ backend: 'qdrant', collectionId: rawCollectionId, deleted: body.hashes.length });
+            case '/chunks/delete': {
+                const deleted = await deleteVectors(collectionId, body.hashes, body, { signal: init.signal });
+                return success({ backend: 'qdrant', collectionId: rawCollectionId, deleted });
+            }
             case '/chunks/purge': {
                 const writeKey = qdrantWriteKey(collectionId);
                 if (hasAnyFilter(body)) {

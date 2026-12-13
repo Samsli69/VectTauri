@@ -68,13 +68,26 @@ function writeStoredText(collectionId, point, editOf, settings) {
         const metadata = { ...stored.metadata, ...edit.payload };
         for (const field of ['hash', 'text']) delete metadata[field];
         const hash = storedHashFor(metadata, edit.text);
+        // A fork/import copy in a shared collection is stored under a UUID point ID
+        // (tenantPointId(cible, hash), copiedPointId) while a live write goes under its
+        // numeric hash. When this edit keeps the point's hash, its insert carries the
+        // stored point's own ID (getChunk returns it): the upsert replaces that very
+        // point, so no numeric twin is added beside the UUID original. When the hash
+        // changes the insert takes the new hash as its ID as before, and the old copy
+        // is deleted by its old payload hash below. A backend that exposes no point
+        // ID keeps the previous behaviour (its points live under their hash).
+        const predecessorId = stored.id;
+        const replacesPredecessor = predecessorId !== undefined && predecessorId !== null
+            && String(hash) === String(point.hash);
+        const item = { hash, text: edit.text, index: point.index, metadata };
+        if (replacesPredecessor) item.id = predecessorId;
         try {
-            await insertVectorItems(collectionId, [{ hash, text: edit.text, index: point.index, metadata }], settings);
+            await insertVectorItems(collectionId, [item], settings);
         } catch (error) {
             throw Object.assign(new Error(error?.message ?? String(error), { cause: error }), { embeddingFailure: describeEmbeddingFailure(error) });
         }
         const saved = { hash, metadata };
-        if (String(hash) !== String(point.hash)) {
+        if (!replacesPredecessor && String(hash) !== String(point.hash)) {
             try {
                 await deleteVectorItems(collectionId, [point.hash], settings);
             } catch (error) {
