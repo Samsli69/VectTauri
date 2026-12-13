@@ -18,6 +18,32 @@ const ADAPTIVE_SHARE = 0.08;
 const BYTES_PER_TOKEN = 3;
 /** The share of the memory blocks' estimates taken off the prompt total for its fixed part. */
 const SUBTRACTED_SHARE = 0.75;
+// Token targets, converted to bytes only at the injection boundary.
+const PROFILES = [
+    [8, 500, 800, 300, 200, 200],
+    [16, 1000, 1500, 600, 300, 300],
+    [32, 2000, 3000, 1000, 500, 500],
+    [64, 3500, 6000, 2000, 800, 800],
+    [128, 6000, 12000, 3500, 1500, 1500],
+];
+
+export function applyContextProfile(contextSize, scene) {
+    const distance = row => Math.abs(row[0] * 1024 - contextSize);
+    const [size, eventBase, lore, recap, pins, state] = PROFILES.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+    const targets = { eventBase, lore, recap, pins, state };
+    const baseTokens = Object.values(targets).reduce((sum, n) => sum + n, 0);
+    const scale = Math.min(1, contextSize / 8192);
+    const caps = Object.fromEntries(Object.entries(targets).map(([key, tokens]) => [
+        key, Math.min(scene?.caps?.[key] ?? Infinity, Math.floor(tokens * scale) * BYTES_PER_TOKEN),
+    ]));
+    const totalBytes = Math.min(scene?.totalBytes ?? Infinity, Object.values(caps).reduce((sum, n) => sum + n, 0));
+    const reasons = [`Automatic context profile · ${size}k`, ...(scene?.reasons ?? [])];
+    return {
+        contextSize, fixed: null, baseTokens, factor: 1, profile: 'Context', pair: null, ...scene,
+        reasons, totalBytes, allocate: true, caps, contextProfile: size,
+    };
+}
+
 /** Added to the final score of a retrieved event that names both characters of a one-on-one scene. */
 const PAIR_BOOST = 0.10;
 /** The same, for such an event about what binds them. */
@@ -39,7 +65,7 @@ export const BLOCK_SHARES = Object.freeze({
  */
 
 /**
- * @typedef {{contextSize: number, fixed: number|null, baseTokens: number, factor: number, profile: string,
+ * @typedef {{contextSize: number, contextProfile?: number, fixed: number|null, baseTokens: number, factor: number, profile: string,
  *   reasons: string[], totalBytes: number, allocate: boolean, caps: object|null, pair: ScenePair|null}} SceneBudget
  */
 
@@ -114,6 +140,7 @@ export function planCaps(totalBytes, profile) {
  * @returns {{sharedBytes: number|null, localBytes: number|null}}
  */
 export function retrievalLimits(budget, topScore) {
+    if (budget.contextProfile) return { sharedBytes: budget.totalBytes, localBytes: budget.caps.eventBase };
     const bonus = Number.isFinite(topScore) && topScore >= STRONG_RELEVANCE && budget.factor < FACTOR_MAX;
     const sharedBytes = budget.totalBytes + (bonus ? Math.floor(budget.baseTokens * BYTES_PER_TOKEN * SIGNAL_STEP) : 0);
     if (budget.allocate) return { sharedBytes, localBytes: null };

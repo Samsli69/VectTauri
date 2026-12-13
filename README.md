@@ -380,6 +380,7 @@ Dans **ChatHistory → Advanced**, cinq options sont désactivées par défaut. 
 |---|---|
 | **Shared memory budget** | Vise 15 % du contexte pour la mémoire. Réserve la place du lore préparé, du récapitulatif, des faits épinglés et de Story State avant d’ajuster les résultats EventBase. [Mesures et limites](docs/benchmark-rp-phase3.md). |
 | **Adaptive memory budget** | Vise 8 % du contexte pour le bloc de souvenirs retrouvés, avec une cible maximale de 3 500 tokens estimés. Le premier souvenir reste entier même s’il dépasse la cible. Les faits épinglés, les récapitulatifs et les chaînes StoryArc restent séparés. |
+| **Automatic context profile** | Choisit à chaque réponse le profil le plus proche de la limite d’entrée de TauriTavern et applique des plafonds temporaires par bloc. Désactivé par défaut. |
 | **Scene-based memory budget** | Dimensionne la mémoire selon la place que le prompt laisse vraiment (mesurée sur la réponse précédente du chat) et selon la scène : plus de place quand le joueur rappelle un fil ou une date, qu’un personnage revient, qu’un nouveau lieu apparaît ou en tête-à-tête (les souvenirs que partagent les deux personnages passent alors en priorité), moins quand la scène continue. L’historique garde toujours au moins 60 % de la place libre. |
 | **Split memory between blocks** | Avec le budget selon la scène, répartit la place entre souvenirs retrouvés, résumé, épingles, Story State et lore selon le type de scène. Une part ne fait que baisser le réglage de chaque bloc, jamais l’augmenter, et retire des éléments entiers. |
 | **Recall open threads** | Une question sur une dette ou une promesse peut réserver une place à un fil encore ouvert parmi les souvenirs déjà retrouvés. |
@@ -390,9 +391,23 @@ Les deux rappels partagent une place et demandent au moins deux résultats. Ils 
 
 Dans **Action → Backend health → Model usage**, consulte les appels, les tokens et les coûts que le fournisseur a communiqués pendant la session. Une fraction comme `2/5` signifie que seuls deux appels sur cinq ont fourni le chiffre. Un coût absent reste inconnu.
 
+### Profils automatiques
+
+Active **ChatHistory → Advanced → Automatic context profile**. Une limite d’entrée de 61 440 tokens sélectionne le profil 64k. Le calcul utilise la limite d’entrée disponible, donc une grande réserve de sortie peut faire passer au profil inférieur. À distance égale, le plus petit profil gagne. Sous 8k les plafonds diminuent proportionnellement.
+
+| Profil | EventBase | LoreBase | Résumé | Core Facts | Story State |
+|---|---:|---:|---:|---:|---:|
+| 8k | 500 | 800 | 300 | 200 | 200 |
+| 16k | 1 000 | 1 500 | 600 | 300 | 300 |
+| 32k | 2 000 | 3 000 | 1 000 | 500 | 500 |
+| 64k | 3 500 | 6 000 | 2 000 | 800 | 800 |
+| 128k | 6 000 | 12 000 | 3 500 | 1 500 | 1 500 |
+
+Ces cibles en tokens estimés remplacent le calcul standard des budgets partagé et adaptatif pour cette réponse. Les réglages enregistrés restent intacts. Un plafond existant plus bas, par exemple celui de LoreBase, reste applicable. Avec le budget par scène, le total suit aussi la limite de la scène. Si le partage par scène est actif, chaque bloc garde la plus petite des deux cibles. Le premier souvenir et les chaînes StoryArc restent protégés.
+
 ### Gestionnaire de contexte
 
-Après une réponse, ouvre **Action → Diagnostics → Context**. Le rapport reste en mémoire pour la conversation active. Il disparaît au changement de chat ou au rechargement. Aucun appel de modèle supplémentaire.
+Après une réponse, ouvre **Action → Diagnostics → Context**. Chaque barre indique la part de la limite d’entrée. Le profil appliqué figure dans le détail du budget lorsqu’un bloc mémoire a été envoyé. Le rapport reste en mémoire pour la conversation active. Il disparaît au changement de chat ou au rechargement. Aucun appel de modèle supplémentaire.
 
 - **Auto** utilise directement la limite d’entrée transmise par TauriTavern, sans retirer une deuxième fois la réserve de sortie.
 - **8k, 16k, 32k, 64k, 128k** simulent une fenêtre. À 64k, avec 4 096 tokens réservés à la réponse, il reste 61 440 tokens pour l’entrée. Pour un prompt de 50 000 tokens, la marge simulée est de 11 440 tokens. La simulation ne modifie ni le modèle ni ses réglages.

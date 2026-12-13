@@ -87,6 +87,7 @@ function retrievalCard() {
             ])}
             ${switchRow({ id: 'VectFox_eventbase_shared_budget', title: 'Shared memory budget', description: 'Aim for 15% across memory blocks. Trim search results and skip repeated events.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_adaptive_budget', title: 'Adaptive memory budget', description: 'Aim for 8% of context for retrieved events. Always keep the top match.', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_context_profile', title: 'Automatic context profile', description: 'Cap memory blocks using the closest input profile (8k, 16k, 32k, 64k or 128k).', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_scene_budget', title: 'Scene-based memory budget', description: 'Sizes memory by the room the prompt leaves and by what the scene needs from the past.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_block_allocation', title: 'Split memory between blocks', description: 'Shares the memory budget between events, recap, pins, state and lore by scene.', isSpan: true, isAdvanced: true, isDisabled: true })}
             ${switchRow({ id: 'VectFox_eventbase_thread_recall', title: 'Recall open threads', description: 'Give a relevant pending thread a place in regular search results.', isSpan: true, isAdvanced: true })}

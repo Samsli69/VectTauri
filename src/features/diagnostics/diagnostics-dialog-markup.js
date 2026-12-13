@@ -303,15 +303,21 @@ export function contextMarkup(report, profile, reserve) {
     const number = n => n == null ? '—' : n.toLocaleString('en-US');
     const line = (text, n, approx = false, share = false) => {
         const percent = share && plan.limit && n != null ? ` · ${(100 * n / plan.limit).toFixed(1)}%` : '';
-        return { text, name: (approx && n != null ? '≈ ' : '') + number(n) + percent };
+        const bar = Number.isFinite(n) && plan.limit > 0
+            ? `<progress class="vfx-context-meter" aria-label="${text}" max="${Number(plan.limit)}" value="${Math.min(n, plan.limit)}"></progress>`
+            : '';
+        return { text, bar, name: (approx && n != null ? '≈ ' : '') + number(n) + percent };
     };
     const block = (text, n) => line(text, n, true, true);
-    const panel = (title, lines) => field([resultList({ heading: { text: title }, lines })]);
+    const panel = (title, lines) => field([
+        resultList({ heading: { text: title } }),
+        ...lines.map(item => resultList({ lines: [item] }) + item.bar),
+    ]);
     const used = report?.total;
     const percent = plan.limit && used ? Math.round(100 * used / plan.limit) : null;
     const summary = card({
         icon: 'fa-chart-pie', title: 'Input capacity',
-        description: 'Tokens. Auto uses the input allowance directly. A dash means unavailable.',
+        description: 'Bars show shares of the input limit. A dash means unavailable.',
         actions: percent == null ? '' : statusPill({ name: `${percent}% used`, status: plan.remaining < 0 ? 'danger' : 'neutral' }),
         body: (percent == null ? '' : `<progress aria-label="Input capacity used" max="${plan.limit}" value="${Math.min(used, plan.limit)}"></progress>`) + grid([
             panel('Last prompt against this limit', [

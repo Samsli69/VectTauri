@@ -213,6 +213,23 @@ describe('scene budget plan', () => {
         expect(planSceneBudget(on, 0)).toBeNull();
     });
 
+    it.each([[8192, 8, 500], [16000, 16, 1000], [32000, 32, 2000], [61440, 64, 3500], [131072, 128, 6000]])('profiles %i input tokens', (input, size, events) => {
+        const settings = { eventbase_context_profile: true };
+        const budget = planSceneBudget(settings, input);
+        expect(budget.contextProfile).toBe(size);
+        expect(budget.caps.eventBase).toBe(events * 3);
+        expect(withSceneBudget(settings, budget).eventbase_shared_budget).toBe(true);
+        expect(settings).toEqual({ eventbase_context_profile: true });
+    });
+
+    it('keeps tighter scene shares and skips unknown allowances', () => {
+        const settings = { ...on, eventbase_block_allocation: true, eventbase_context_profile: true };
+        expect(planSceneBudget(settings, NaN)).toBeNull();
+        const budget = planSceneBudget(settings, 65536);
+        expect(budget.caps.lore).toBeLessThan(6000 * 3);
+        expect(budget.caps.recap).toBeLessThanOrEqual(2000 * 3);
+    });
+
     it('falls back to 15% of the window without a report of this chat', () => {
         expect(planSceneBudget(on, 65536)).toMatchObject({ fixed: null, baseTokens: 9830, profile: 'continuity', factor: 0.6, totalBytes: 5898 * 3, allocate: false, caps: null });
     });

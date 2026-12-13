@@ -17,6 +17,15 @@ const budget = factor => ({
 const render = extra => formatRetrievedMemories({ events, contextSize: 65536, ...extra });
 
 describe('memory block under a scene budget', () => {
+    it('applies the profile to shared retrieval even with adaptive trimming off', () => {
+        const profile = { ...budget(1), contextProfile: 8, allocate: true, caps: { eventBase: 1500 } };
+        const result = render({
+            settings: { ...settings, eventbase_adaptive_budget: false, _sceneBudget: profile },
+            shared: { usedBytes: 0 }, topSimilarity: 0.99,
+        });
+        expect(result.selectedEvents).toEqual([events[0]]);
+    });
+
     it('keeps fewer events in a continuous scene than in a recall', () => {
         const quiet = render({ settings: { ...settings, _sceneBudget: budget(0.6) } });
         const recall = render({ settings: { ...settings, _sceneBudget: budget(1.5) } });

@@ -5,7 +5,7 @@
  */
 import { storyMessages } from '../../shared/chat-messages.js';
 import { contextReport } from '../../shared/context-report.js';
-import { baseBudgetTokens, fixedTokens, planCaps, sceneProfile } from '../../shared/scene-budget-core.js';
+import { applyContextProfile, baseBudgetTokens, fixedTokens, planCaps, sceneProfile } from '../../shared/scene-budget-core.js';
 import { accountPersonaNames } from '../../sillytavern/personas.js';
 import { log } from '../../sillytavern/log.js';
 import { extension_prompt_types } from '../../sillytavern/prompt-injection.js';
@@ -27,7 +27,7 @@ const DIALOGUE_MESSAGES = 6;
 const COMMON_WORD_MESSAGES = 50;
 
 /**
- * This reply's memory budget, or null when the scene budget is off, the window unknown or the plan failed (logged): the
+ * This reply's memory budget, or null when both options are off or the window is unknown. Without a plan the
  * reply then runs as it does without one. Reads the open chat in story order, its collection in use and the last
  * reply's context report.
  * @param {object} settings - VectTauri settings
@@ -35,7 +35,12 @@ const COMMON_WORD_MESSAGES = 50;
  * @returns {import('../../shared/scene-budget-core.js').SceneBudget|null}
  */
 export function planSceneBudget(settings, contextSize) {
-    if (settings?.eventbase_scene_budget !== true || !Number.isFinite(contextSize) || contextSize <= 0) return null;
+    if (!Number.isFinite(contextSize) || contextSize <= 0) return null;
+    const scene = settings?.eventbase_scene_budget === true ? readSceneBudget(settings, contextSize) : null;
+    return settings?.eventbase_context_profile === true ? applyContextProfile(contextSize, scene) : scene;
+}
+
+function readSceneBudget(settings, contextSize) {
     try {
         const fixed = fixedTokens(contextReport(), { blocksInHistory: settings.position === extension_prompt_types.IN_CHAT });
         const baseTokens = baseBudgetTokens(contextSize, fixed);

@@ -11,3 +11,9 @@
 @import url('./features/eventbase/story-arc-page.css');
 @import url('./features/database-browser/database-browser.css');
 @import url('./features/vecttauri/retrieval-inspector.css');
+
+.vfx-ui .vfx-context-meter {
+    width: 100%;
+    height: 0.45rem;
+    accent-color: var(--vfx-accent);
+}

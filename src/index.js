@@ -354,6 +354,7 @@ const defaultSettings = {
     eventbase_injection_format: 'densetext',      // Injection format: densetext, jsonarray, compactjson or summaryonly
     eventbase_shared_budget: false,
     eventbase_adaptive_budget: false,
+    eventbase_context_profile: false,
     eventbase_scene_budget: false,                // Size memory by the room the prompt leaves and by the scene (scene-budget-core.js)
     eventbase_block_allocation: false,            // Share the scene budget between the memory blocks; needs eventbase_scene_budget
     eventbase_thread_recall: false,

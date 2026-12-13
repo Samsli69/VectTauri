@@ -66,7 +66,7 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
     const localLimit = sceneLimits ? sceneLimits.localBytes ?? Infinity : Math.min(3500, Math.floor(contextSize * 0.08)) * 3;
     const sharedLimit = sceneLimits ? sceneLimits.sharedBytes : Math.floor(contextSize * 0.15) * 3;
     const available = shared ? Math.max(0, sharedLimit - shared.usedBytes) : Infinity;
-    const bytes = Math.min(available, settings.eventbase_adaptive_budget === true ? localLimit : Infinity);
+    const bytes = Math.min(available, settings.eventbase_adaptive_budget === true || settings._sceneBudget?.contextProfile ? localLimit : Infinity);
     const encoder = new TextEncoder();
     if (encoder.encode(full.text).length <= bytes) return { ...full, selectedEvents: events };
 

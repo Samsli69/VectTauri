@@ -325,6 +325,10 @@ describe("the last reply's scene budget", () => {
         const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
         document.body.innerHTML = contextMarkup({ ...report, scene: { ...scene, reasons: ['Returning: Mira', 'New place: Vell'] } }, 0, 4096);
         const text = document.body.textContent;
+        const bar = document.querySelector('progress[aria-label="EventBase / StoryArc"]');
+        expect(bar.value).toBe(2000);
+        expect(bar.max).toBe(65536);
+        expect(document.querySelector('progress[aria-label="Examples"]')).toBeNull();
         expect(text).toContain('Scene memory budget');
         expect(text).toContain('Returning: Mira');
         expect(text).toContain('×1.25');
