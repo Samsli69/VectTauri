@@ -27,6 +27,7 @@ import { parseEmbedText } from './eventbase-schema.js';
 import { readEntityMerges } from './story-arc-entities.js';
 import { eventSearchSettings, eventSimilarityOf, keepRerankedEventsAtThreshold, searchEventCollection, databaseSearchStepOf } from './eventbase-search.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
+import { pairBoost } from '../../shared/scene-budget-core.js';
 import { eventVarietyStrength, eventsCededToVariety, pickVariedEvents } from './event-variety-core.js';
 import { isInvalidModelConfigError } from '../../shared/model-config-notifier.js';
 import { ON_STEP_FAILURE, STEP_KINDS } from '../../shared/timed-run.js';
@@ -926,9 +927,12 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
     // keywords like "還債的經過" need verbatim substring presence in the user's
     // message, not tokenized any-of). Configurable via `eventbase_anchor_boost`.
     const anchorBoostAmount = _resolveAnchorBoostAmount(settings);
+    // A one-on-one scene (scene-budget-core.js) favors the pair's shared memories, on both paths, as the anchor does.
+    const pair = settings._sceneBudget?.pair ?? null;
 
     const scored = importanceFiltered.map(meta => {
         const anchorBoost = _anchorBoostFor(meta, anchorText, anchorBoostAmount);
+        const pairBonus = pairBoost(meta, pair);
 
         if (meta._rerankApplied) {
             // Server-side formula already computed the weighted sum (cosine ×
@@ -936,8 +940,8 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
             // client-side anchor boost on top — same additive shape as the JS
             // path's final line.
             const formulaScore = typeof meta.score === 'number' ? meta.score : 0;
-            const finalScore = formulaScore + anchorBoost;
-            return { ...meta, _finalScore: finalScore, _anchorBoost: anchorBoost, _formulaScore: formulaScore };
+            const finalScore = formulaScore + anchorBoost + pairBonus;
+            return { ...meta, _finalScore: finalScore, _anchorBoost: anchorBoost, _pairBoost: pairBonus, _formulaScore: formulaScore };
         }
 
         // JS scoring (Standard backend, archive events, the plain path). The cosine
@@ -952,9 +956,10 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
             weights.importance * importanceNorm +
             weights.persist * persistBonus +
             weights.recency * recencyBonus +
-            anchorBoost;
+            anchorBoost +
+            pairBonus;
 
-        return { ...meta, _finalScore: finalScore, _anchorBoost: anchorBoost, _recency: recencyBonus };
+        return { ...meta, _finalScore: finalScore, _anchorBoost: anchorBoost, _pairBoost: pairBonus, _recency: recencyBonus };
     });
 
     scored.sort((a, b) => b._finalScore - a._finalScore);

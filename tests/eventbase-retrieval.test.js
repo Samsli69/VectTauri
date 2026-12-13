@@ -500,6 +500,34 @@ describe('retrieveEvents: coerced rerank weights (Standard without plugin)', () 
     });
 });
 
+describe('retrieveEvents: a one-on-one scene', () => {
+    const pair = { names: ['Ray', 'Mira'], spellings: [['Ray'], ['Mira']] };
+    const retrieve = settings => {
+        const metadata = [
+            makeEvent(1, { characters: ['Ray', 'Bo'], event_type: 'travel' }),
+            makeEvent(2, { characters: ['Ray', 'Mira'], event_type: 'relationship_change' }),
+        ];
+        queryCollectionMock.mockResolvedValue({ hashes: metadata.map(m => m.event_id), metadata });
+        return retrieveEvents({
+            searchText: 'by the fire', keywordQuery: '', chatLength: 100, settings,
+            liveCollectionIds: ['standard:vf_eventbase_x'], additionalCandidates: [], skipLiveQuery: false,
+        });
+    };
+
+    it('lifts the pair\'s shared memories, the more for what binds them', async () => {
+        const { events } = await retrieve({ ...baseSettings, _sceneBudget: { pair } });
+        expect(events.map(e => e.event_id)).toEqual(['evt_2', 'evt_1']);
+        expect(events[0]._pairBoost).toBe(0.2);
+        expect(events[1]._pairBoost).toBe(0);
+    });
+
+    it('scores as before without a scene budget', async () => {
+        const { events } = await retrieve(baseSettings);
+        expect(events.map(e => e.event_id)).toEqual(['evt_1', 'evt_2']);
+        expect(events[0]._finalScore - events[1]._finalScore).toBeCloseTo(0.55 * 0.01);
+    });
+});
+
 describe('retrieveEvents: the similarity threshold', () => {
     const qdrantSettings = { ...baseSettings, vector_backend: 'qdrant', eventbase_native_rerank: true };
     const prefetchLimit = baseSettings.eventbase_retrieval_top_k * 2 * 4;
@@ -552,6 +580,17 @@ describe('retrieveEvents: the similarity threshold', () => {
         expect(params.length).toBeGreaterThan(0);
         for (const p of params) expect(Object.hasOwn(p, 'rrfScoreScale')).toBe(false);
         expect(events.map(event => event.event_id)).toContain('evt_9');
+    });
+
+    it('adds a one-on-one\'s pair bonus to the server\'s formula score too', async () => {
+        backend.hybridQueryWithRerank.mockResolvedValue({
+            hashes: [1, 2],
+            metadata: [makeEvent(1, { rerankApplied: true }), makeEvent(2, { rerankApplied: true, characters: ['Ray', 'Mira'], event_type: 'betrayal' })],
+        });
+        const pair = { names: ['Ray', 'Mira'], spellings: [['Ray'], ['Mira']] };
+        const { events } = await retrieve({ ...qdrantSettings, _sceneBudget: { pair } });
+        expect(events.map(event => event.event_id)).toEqual(['evt_2', 'evt_1']);
+        expect(events[0]._finalScore).toBeCloseTo(events[0]._formulaScore + 0.2);
     });
 
     it('runs no plain search at threshold 0, where every re-ranked event stays', async () => {
