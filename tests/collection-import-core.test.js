@@ -6,7 +6,10 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
+    chunkMetadataAudit,
     describeImportOverCollection,
+    entityLoreOfFile,
+    sanitizedChunkMetadata,
     storyArcListsLine,
     storyArcListsOfFile,
     typedNameOfFile,
@@ -46,6 +49,25 @@ describe('storyArcListsOfFile', () => {
     it('reads a list the file holds as null as an empty one', () => {
         expect(storyArcListsOfFile({ storyEntityMerges: null, storyEntityHiddenNames: null })).toEqual({ storyEntityMerges: {}, storyEntityHiddenNames: [] });
     });
+
+    // A shared file's lists are stored as they are read here, and StoryArc reads them back assuming every value is a
+    // list of names (story-arc-entity-core.js): a form that is not is left out or emptied, never stored to throw later.
+    it('empties a merges list that is not an object of name lists, and leaves out the entries that are not', () => {
+        expect(storyArcListsOfFile({ storyEntityMerges: 'Rose' }).storyEntityMerges).toEqual({});
+        expect(storyArcListsOfFile({ storyEntityMerges: ['Rosie'] }).storyEntityMerges).toEqual({});
+        expect(storyArcListsOfFile({ storyEntityMerges: { Rose: 'Rosie', Tam: ['Tamara'], Heron: [] } }).storyEntityMerges)
+            .toEqual({ Tam: ['Tamara'], Heron: [] });
+    });
+
+    it('keeps only the names in a merges list, each entry with its names as strings', () => {
+        expect(storyArcListsOfFile({ storyEntityMerges: { Rose: ['Rosie', 123, null, 'Miss Rose'], Tam: [123] } }).storyEntityMerges)
+            .toEqual({ Rose: ['Rosie', 'Miss Rose'], Tam: [] });
+    });
+
+    it('empties a hidden-names list that is not a list, and keeps only its names when it is', () => {
+        expect(storyArcListsOfFile({ storyEntityHiddenNames: 'Waitress' }).storyEntityHiddenNames).toEqual([]);
+        expect(storyArcListsOfFile({ storyEntityHiddenNames: [123, 'Guard', null, {}, 'Sailor'] }).storyEntityHiddenNames).toEqual(['Guard', 'Sailor']);
+    });
 });
 
 describe('typedNameOfFile', () => {
@@ -57,6 +79,11 @@ describe('typedNameOfFile', () => {
         expect(typedNameOfFile({ id: 'vf_eventbase_a', name: 'vf_eventbase_a' }, 'vf_eventbase_a')).toBeUndefined();
         expect(typedNameOfFile({ id: 'vf_eventbase_a', name: 'vf_eventbase_b' }, 'vf_eventbase_b')).toBeUndefined();
         expect(typedNameOfFile(undefined, 'vf_eventbase_a')).toBeUndefined();
+    });
+
+    it('gives none when the name a file carries is not a string', () => {
+        expect(typedNameOfFile({ id: 'vf_eventbase_a', name: 123 }, 'vf_eventbase_a')).toBeUndefined();
+        expect(typedNameOfFile({ id: 'vf_eventbase_a', name: { text: 'Tamsin' } }, 'vf_eventbase_a')).toBeUndefined();
     });
 
     it('gives none when the name is another collection ID, as a file whose ID was changed by hand still carries the old one', () => {
@@ -157,5 +184,222 @@ describe('describeImportOverCollection', () => {
         expect(describeImportOverCollection(here, { settings: FILE_SETTINGS }).replaced).toEqual([
             { text: 'Name:', name: 'Tamsin at sea, with the automatic name' },
         ]);
+    });
+
+    // A record that is not an object replaces nothing: the import writes none, so the collection's own is kept,
+    // and the confirm must say kept, not replaced "with the file's".
+    it("keeps Entity-Lore's record here when the file's is not a record", () => {
+        const here = { ...NOTHING_HERE, meta: { ...EMPTY_META, entityLore: { bookName: 'VectFox NPCs - Tamsin', entries: {} } } };
+
+        const { replaced, kept } = describeImportOverCollection(here, { settings: { ...FILE_SETTINGS, entityLore: 'not a record' } });
+
+        expect(replaced.map(line => line.text)).not.toContain("Entity-Lore's record of the entries it wrote:");
+        expect(kept).toEqual([{ text: 'Kept, as the file carries none:', name: "Entity-Lore's record of the entries it wrote" }]);
+    });
+});
+
+describe('entityLoreOfFile', () => {
+    it('gives none when the file carries no record, or one that is not an object', () => {
+        expect(entityLoreOfFile(undefined)).toBeUndefined();
+        expect(entityLoreOfFile({})).toBeUndefined();
+        expect(entityLoreOfFile({ entityLore: 'not a record' })).toBeUndefined();
+        expect(entityLoreOfFile({ entityLore: ['not a record'] })).toBeUndefined();
+        expect(entityLoreOfFile({ entityLore: 42 })).toBeUndefined();
+    });
+
+    it('keeps a record as it is when every entry has its shape', () => {
+        const record = {
+            bookName: 'VectFox NPCs - Tamsin',
+            entries: {
+                Rose: { state: 'written', uid: '0', writtenAtEvents: 12, lastReadEventSortKey: 2619, contentHash: '42' },
+                Waitress: { state: 'not_named' },
+                Guard: { state: 'same_as', sameAs: 'Rose' },
+                Sailor: { state: 'in_lorebook', bookName: 'Crew', uid: '7', title: 'Sailor' },
+            },
+            lockedNames: ['Rose'],
+            keptApart: [{ name: 'Rose', from: 'Tam' }],
+        };
+
+        expect(entityLoreOfFile({ entityLore: record })).toEqual(record);
+    });
+
+    // readEntityLoreRecord (entity-lore-core.js) keeps an entry on its state alone, so a written entry whose uid is
+    // an object would be stored and read as written for a uid nobody holds. An entry that cannot be read as its
+    // state says is left out; a field of the wrong shape is left out of an entry kept.
+    it('leaves out entries that are not records of a known state, or whose uid is not a number or a name', () => {
+        const record = entityLoreOfFile({
+            entityLore: {
+                bookName: 'VectFox NPCs - Tamsin',
+                entries: {
+                    Rose: { state: 'written', uid: {}, writtenAtEvents: 12 },
+                    Tam: { state: 'written', uid: 7, writtenAtEvents: 12, contentHash: '42' },
+                    Heron: { state: 'bogus', uid: '1' },
+                    Wren: 'written',
+                    Sailor: { state: 'in_lorebook', bookName: 'Crew', uid: '3' },
+                },
+            },
+        });
+
+        expect(record.entries).toEqual({ Tam: { state: 'written', uid: '7', writtenAtEvents: 12, contentHash: '42' } });
+        expect(record.bookName).toBe('VectFox NPCs - Tamsin');
+    });
+
+    it('leaves a field of the wrong shape out of an entry that is kept, and names nobody holds out of its lists', () => {
+        const record = entityLoreOfFile({
+            entityLore: {
+                bookName: 42,
+                entries: {
+                    Rose: {
+                        state: 'written', uid: '0', writtenAtEvents: '12', lastReadEventSortKey: 2619,
+                        contentHash: 42, isNamedByUser: 'yes', namesChangedBy: 'merge', extra: { nested: true },
+                    },
+                    Tam: { state: 'same_as', sameAs: 42 },
+                },
+                lockedNames: [123, 'Rose', null, ' '],
+                keptApart: [{ name: 'Rose', from: 'Tam' }, { name: 1, from: 'Tam' }, 'Rose'],
+            },
+        });
+
+        expect(record).toEqual({
+            entries: {
+                Rose: { state: 'written', uid: '0', lastReadEventSortKey: 2619, namesChangedBy: 'merge' },
+                Tam: { state: 'same_as' },
+            },
+            lockedNames: ['Rose'],
+            keptApart: [{ name: 'Rose', from: 'Tam' }],
+        });
+    });
+});
+
+describe('sanitizedChunkMetadata', () => {
+    const legitEventMetadata = {
+        eventbase: true,
+        event_id: 'eb_1_10_0_abc',
+        event_type: 'dialogue_significant',
+        importance: 7,
+        DateTime: '2026-01-01T00:00:00.000Z',
+        scene_time: 'the third bell',
+        cause: 'the gate opened',
+        result: 'the guard turned',
+        characters: ['Rose'],
+        locations: ['the harbor'],
+        items: ['a brass key'],
+        concepts: ['the tide'],
+        keywords: ['gate', { text: 'harbor' }],
+        open_threads: ['who holds the key'],
+        sub_tags: { Rose: ['title'] },
+        should_persist: true,
+        source_message_ids: [10, 11],
+        source_message_hashes: [66, 'abc123'],
+        source_window_start: 10,
+        source_window_end: 11,
+        window_event_order: 0,
+        timeline_sort_key: 100000,
+        created_at: 1767225600000,
+        real_world_date: '2026-01-01T00:00:00.000Z',
+        schema_version: 1.4,
+        eventbase_schema_version: 1.4,
+        change_number: 3,
+        embeddingSource: 'openrouter',
+        embeddingModel: 'baai/bge-m3',
+        content_type: 'vf_eventbase_qdrant_heron_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+        story_links: [{ event_id: 'eb_0_0_0_xyz', type: 'continues', thread: 'the gate' }],
+    };
+
+    it('keeps every field an event stored by EventBase carries, with its shape', () => {
+        expect(sanitizedChunkMetadata(legitEventMetadata)).toEqual(legitEventMetadata);
+    });
+
+    it('gives an empty metadata for one that is not an object', () => {
+        for (const metadata of [undefined, null, 'words', 42, ['not', 'an', 'object']]) {
+            expect(sanitizedChunkMetadata(metadata), String(metadata)).toEqual({});
+        }
+    });
+
+    it('leaves out fields no writer stores, and the text and hash a point carries beside its metadata', () => {
+        expect(sanitizedChunkMetadata({ sentinel: true, anything: { nested: true }, text: 'the words', hash: 99 })).toEqual({});
+    });
+
+    // StoryArc walks an event's links assuming each is a link (story-arc-links-core.js): one that is not a link of
+    // the shape readStoryLinksFile keeps is left out, and a story_links that is not a list is left out whole.
+    it('keeps only the links that are links, and none of a story_links that is not a list', () => {
+        expect(sanitizedChunkMetadata({ story_links: 'abc' })).toEqual({});
+        expect(sanitizedChunkMetadata({ story_links: {} })).toEqual({});
+        expect(sanitizedChunkMetadata({ story_links: [null] })).toEqual({});
+        expect(sanitizedChunkMetadata({
+            story_links: [
+                null,
+                { event_id: 'kept', type: 'caused_by' },
+                { event_id: '', type: 'continues', thread: 'the gate' },
+                { event_id: 'unknown type', type: 'bogus', thread: 'the gate' },
+                { event_id: 'kept too', type: 'reveals', thread: 42 },
+            ],
+        })).toEqual({
+            story_links: [
+                { event_id: 'kept', type: 'caused_by', thread: '' },
+                { event_id: 'kept too', type: 'reveals', thread: '' },
+            ],
+        });
+        expect(sanitizedChunkMetadata({ story_links: null })).toEqual({ story_links: null });
+    });
+
+    it('keeps only words as keywords, the older object form included, and none of a keywords that is not a list', () => {
+        expect(sanitizedChunkMetadata({ keywords: 'gate harbor' })).toEqual({});
+        expect(sanitizedChunkMetadata({ keywords: ['gate', 123, { text: 'harbor' }, null, { text: 9 }] }))
+            .toEqual({ keywords: ['gate', { text: 'harbor' }] });
+    });
+
+    // The eventbase marker is what makes a chunk an event StoryArc reads (story-arc-retrieval.js): a chunk marked
+    // an event with no event_id to name it by is imported as a plain chunk, its text kept.
+    it('leaves the eventbase marker off a chunk with no event_id to name it, or a marker that is not true', () => {
+        expect(sanitizedChunkMetadata({ eventbase: true, source_window_start: 10 })).toEqual({ source_window_start: 10 });
+        expect(sanitizedChunkMetadata({ eventbase: true, event_id: 42 })).toEqual({});
+        expect(sanitizedChunkMetadata({ eventbase: 1, event_id: 'eb_1' })).toEqual({ event_id: 'eb_1' });
+        expect(sanitizedChunkMetadata({ eventbase: false, event_id: 'eb_1' })).toEqual({ event_id: 'eb_1' });
+    });
+
+    it('leaves a field of the wrong shape out, and keeps only the entries of its shape in a list field', () => {
+        expect(sanitizedChunkMetadata({
+            event_id: 42,
+            importance: 'high',
+            source_window_start: '10',
+            source_window_end: 11.5,
+            change_number: -1,
+            characters: 'Rose',
+            locations: ['the harbor', 7],
+            sub_tags: { Rose: ['title', 7], Tam: 'title' },
+            source_message_ids: [10, '11', 12.5],
+            source_message_hashes: [66, 'abc', null],
+            should_persist: 'yes',
+        })).toEqual({
+            locations: ['the harbor'],
+            sub_tags: { Rose: ['title'] },
+            source_message_ids: [10],
+            source_message_hashes: [66, 'abc'],
+        });
+    });
+});
+
+describe('chunkMetadataAudit', () => {
+    it('finds nothing to say of a metadata an event stored by EventBase carries', () => {
+        expect(chunkMetadataAudit({ eventbase: true, event_id: 'eb_1', characters: ['Rose'], story_links: [] }))
+            .toEqual({ errors: [], warnings: [] });
+    });
+
+    it('names a story_links, keywords or event_id of the wrong shape as an error, never a throw', () => {
+        expect(chunkMetadataAudit({ story_links: 'abc' }).errors).toHaveLength(1);
+        expect(chunkMetadataAudit({ story_links: 'abc' }).errors[0]).toMatch(/story_links/);
+        expect(chunkMetadataAudit({ story_links: [null] }).errors[0]).toMatch(/story_links/);
+        expect(chunkMetadataAudit({ keywords: 'gate' }).errors[0]).toMatch(/keywords/);
+        expect(chunkMetadataAudit({ event_id: 42 }).errors[0]).toMatch(/event_id/);
+        expect(chunkMetadataAudit('not an object').errors[0]).toMatch(/not an object/);
+    });
+
+    it('warns, without an error, of a chunk marked an event with no event_id', () => {
+        const audit = chunkMetadataAudit({ eventbase: true, source_window_start: 10 });
+
+        expect(audit.errors).toEqual([]);
+        expect(audit.warnings).toHaveLength(1);
+        expect(audit.warnings[0]).toMatch(/eventbase/);
     });
 });
