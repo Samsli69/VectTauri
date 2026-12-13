@@ -78,6 +78,7 @@ const { agentModePageMarkup } = await import('../src/features/settings-panel/age
 const { storyArcPageMarkup } = await import('../src/features/eventbase/story-arc-page-markup.js');
 const { worldInfoPageMarkup } = await import('../src/features/settings-panel/worldinfo-page-markup.js');
 const { wireConnectionRows } = await import('../src/features/settings-panel/connection-rows.js');
+const { postChatCompletion, resetLlmCallCircuitBreakers } = await import('../src/features/llm-provider/llm-provider-call.js');
 
 const CONNECT_API_MAP = {
     openrouter: { selected: 'openai', source: 'openrouter' },
@@ -175,6 +176,38 @@ describe('a chat consumer\'s Provider dropdown', () => {
         expect(host.saveSettingsDebounced).toHaveBeenCalled();
         expect(isShown(element('VectFox_summarize_settings'))).toBe(false);
         expect(isShown(element('VectFox_summarize_connection_profile_rows'))).toBe(true);
+    });
+
+    it('rearms an open LLM circuit breaker when a chat Provider or Profile dropdown changes', async () => {
+        mount(baseSettings());
+        resetLlmCallCircuitBreakers();
+        const fetchMock = vi.fn(async () => ({ ok: false, status: 503, statusText: 'down', text: async () => 'down', json: async () => ({}) }));
+        vi.stubGlobal('fetch', fetchMock);
+        const args = {
+            feature: 'eventbase', messages: [{ role: 'user', content: 'hi' }], model: 'rows/breaker-model',
+            provider: 'openrouter', maxTokens: 100, temperature: 0.3, timeoutMs: 5000, contextLabel: 'EventBase',
+        };
+        try {
+            for (let i = 0; i < 5; i++) await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+            await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'circuit_open' });
+            expect(fetchMock).toHaveBeenCalledTimes(5);
+
+            // Changing the Provider dropdown is the user correcting the connection: the open breaker rearms.
+            choose('VectFox_summarize_provider', 'vllm');
+            await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+            expect(fetchMock).toHaveBeenCalledTimes(6);
+
+            for (let i = 0; i < 4; i++) await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+            await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'circuit_open' });
+            expect(fetchMock).toHaveBeenCalledTimes(10);
+
+            choose('VectFox_summarize_connection_profile', 'p-harbor');
+            await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+            expect(fetchMock).toHaveBeenCalledTimes(11);
+        } finally {
+            vi.unstubAllGlobals();
+            resetLlmCallCircuitBreakers();
+        }
     });
 
     it('lists the profiles SillyTavern can send on, in its order, under a Disabled that clears the profile; a choice is saved and read out', () => {

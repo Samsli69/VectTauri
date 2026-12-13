@@ -112,7 +112,12 @@ const CIRCUIT_COUNTED_KINDS = new Set(['http', 'upstream_error', 'connection', '
 /** @type {Map<string, {fingerprint: string, failures: number, openUntil: number, configOpen: boolean, trialInFlight: boolean}>} */
 const circuitByKey = new Map();
 
-/** Clears every breaker. For tests, which share this module across cases; production state lives for the page's lifetime. */
+/**
+ * Forget every breaker, so the next call on each (connection, model) is sent at once. The settings panel calls it
+ * when the user changes a chat connection (settings-panel/connection-rows.js): correcting the connection must
+ * rearm a breaker its failures opened — a latched `model_config` one included — without waiting out the cooldown
+ * or changing the model. Tests call it too, to isolate cases sharing this module.
+ */
 export function resetLlmCallCircuitBreakers() {
     circuitByKey.clear();
 }

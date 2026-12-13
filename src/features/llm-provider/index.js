@@ -31,5 +31,6 @@ export {
     llmConnectionLabel,
     parseJsonArrayFromLlm,
     postChatCompletion,
+    resetLlmCallCircuitBreakers,
     resolveModelParameterStyle,
 } from './llm-provider-call.js';
