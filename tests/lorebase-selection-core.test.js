@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-    BADGES, READINESS_CHOICES, bookChoices, categoryList, entryReadiness, filterRows, invertTicks, isEngineLike, liveSelection, selectionAfterBulk,
+    BADGES, READINESS_CHOICES, bookChoices, categoryList, entryReadiness, filterRows, invertTicks, isEngineLike, isSuggested, liveSelection, selectionAfterBulk,
     selectionAfterCategory, selectionFooter, selectionRows, seenEntriesOf, tickAllMatching, tickRange,
 } from '../src/features/lorebase/lorebase-selection-core.js';
 import { estimatedTokens } from '../src/features/lorebase/lorebase-splitter.js';
@@ -247,5 +247,22 @@ describe('what the screen keeps and shows about the selection', () => {
             .toEqual({ decidedCount: 2, entryCount: 1, titleTokens: estimatedTokens('1. Fog Season') });
         expect(selectionFooter(BOOK, record)).toEqual({ decidedCount: 2, entryCount: 0, titleTokens: 0 });
         expect(selectionFooter(BOOK, { selectedEntries: [] }, { isReady })).toEqual({ decidedCount: 0, entryCount: 0, titleTokens: 0 });
+    });
+});
+
+describe('LoreBase recommendations', () => {
+    it('suggests titled lore while respecting current choices and native-only entries', () => {
+        expect(uids(rowsOf().filter(isSuggested))).toEqual(['1', '3']);
+        expect(uids(rowsOf({ selectedUids: ['1'] }).filter(isSuggested))).toEqual(['3']);
+    });
+
+    it('keeps special activation conditions, macros and rules out of the suggestions', () => {
+        const overrides = [
+            { key: ['/harbor/i'] }, { keysecondary: ['dock'] }, { group: 'coast' }, { delay: 2 },
+            { probability: 30 }, { triggers: ['swipe'] }, { characterFilter: { names: ['Ana'] } },
+            { content: 'Keep {{user}} informed.' }, { comment: 'Règles du monde' }, { vectorized: true },
+        ];
+        const entries = overrides.map((props, uid) => ({ ...BOOK.entries[1], uid, ...props }));
+        expect(selectionRows({ entries }, null).filter(isSuggested)).toEqual([]);
     });
 });

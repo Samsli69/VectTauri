@@ -21,7 +21,7 @@ import { readEntityMerges } from './story-arc-entities.js';
 const RECENT_MESSAGES = 2;
 /** Messages before them a character must be missing from to count as returning. */
 const ABSENCE_MESSAGES = 20;
-/** Messages that make a one-on-one: the player and a single known character in them. */
+/** Messages that identify the other characters in a dialogue with the player. */
 const DIALOGUE_MESSAGES = 6;
 /** Messages whose text says which names the story also writes as common words. */
 const COMMON_WORD_MESSAGES = 50;
@@ -84,7 +84,7 @@ const NO_SIGNAL = Object.freeze({ recall: false, recallOf: null, returning: Obje
  * @param {{messages: object[], collectionId: string|null, personaNames: string[], merges: Record<string, string[]>}} params
  *   messages: storyMessages(); merges: StoryArc's entity merges { kept name: [other names] }
  * @returns {{recall: boolean, recallOf: string|null, returning: string[], away: Record<string, number>, newPlace: string|null,
- *   pair: import('../../shared/scene-budget-core.js').ScenePair|null}}
+ *   pair: import('../../shared/scene-budget-core.js').ScenePair|null, group?: string[]}}
  *   recallOf: the date or thread recalled; away: the messages between a returning character's last mention and now,
  *   for those mentioned earlier in the chat; pair: the player and the one known character in the last messages
  */
@@ -95,7 +95,7 @@ export function readSceneSignals({ messages, collectionId, personaNames, merges 
     const recallOf = recalled(story, collectionId, current);
     const cast = { ...knownCast(collectionId, personaNames, merges), seen: seenIn(story) };
     const { returning, away } = returningNames(story, cast);
-    return { recall: recallOf !== null, recallOf, returning, away, newPlace: newPlace(story, collectionId, current), pair: onePair(story, cast, { merges, personaNames }) };
+    return { recall: recallOf !== null, recallOf, returning, away, newPlace: newPlace(story, collectionId, current), ...dialogueCast(story, cast, { merges, personaNames }) };
 }
 
 /**
@@ -179,21 +179,22 @@ function seenIn(story) {
 }
 
 /**
- * A one-on-one: in the last messages, the player speaks and one known character, no other, speaks or is named. The
- * player goes by every persona of the account too, as events recorded before a switch name the persona of that time.
- * @returns {import('../../shared/scene-budget-core.js').ScenePair|null}
+ * Count distinct known characters who speak or are named alongside the player. A group has at least two
+ * such characters. The player goes by every persona of the account for the one-on-one boost.
+ * @returns {{pair: import('../../shared/scene-budget-core.js').ScenePair|null, group?: string[]}}
  */
-function onePair(story, { characters, keptOf, seen }, { merges, personaNames }) {
+function dialogueCast(story, { characters, keptOf, seen }, { merges, personaNames }) {
     const scene = story.slice(-DIALOGUE_MESSAGES);
     const player = String(scene.findLast(message => message.is_user)?.name ?? '').trim();
-    if (!player) return null;
+    if (!player) return { pair: null };
     const isPlayer = spelled => [...spelled].some(name => name.toLowerCase() === player.toLowerCase());
     const present = characters.filter(([, spelled]) => !isPlayer(spelled) && scene.some(message => seen(message, spelled)));
-    if (present.length !== 1) return null;
+    if (!present.length) return { pair: null };
+    if (present.length > 1) return { pair: null, group: present.map(([name]) => name) };
     const [[other, otherSpellings]] = present;
     const playerKept = keptOf.get(player.toLowerCase()) ?? player;
     const playerSpellings = new Set([playerKept, ...(merges?.[playerKept] ?? []).map(String), player, ...(personaNames ?? []).map(String)]);
-    return { names: [playerKept, other], spellings: [[...playerSpellings], [...otherSpellings]] };
+    return { pair: { names: [playerKept, other], spellings: [[...playerSpellings], [...otherSpellings]] } };
 }
 
 function recalled(story, collectionId, current) {

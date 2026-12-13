@@ -11,7 +11,7 @@
 
 import { eventSource, event_types } from './sillytavern/events.js';
 import { itemizedPrompts } from './sillytavern/itemized-prompts.js';
-import { clearContextReport, finishContextReport, recordMemoryBlocks, recordSceneBudget, startContextReport } from './shared/context-report.js';
+import { clearContextReport, compressPendingLore, finishContextReport, recordMemoryBlocks, recordSceneBudget, startContextReport } from './shared/context-report.js';
 import { isQuietPrompt } from './shared/last-generation-core.js';
 import { lastGenerationPastCommands } from './shared/last-generation.js';
 import { extension_prompts, extension_prompt_types } from './sillytavern/prompt-injection.js';
@@ -65,7 +65,7 @@ import { runNetworkStartup } from './app/network-startup.js';
 import { mountSettingsPanel, mountWandMenu, refreshAutoSyncCheckbox, scheduleManualConnectionNotice } from './features/settings-panel/index.js';
 import { initializeDatabaseBrowser } from './features/database-browser/index.js';
 import {
-    KEY_CALLS_AT_ONCE_DEFAULT, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, onLoreBookChange, prepareLoreBesideRetrieval,
+    KEY_CALLS_AT_ONCE_DEFAULT, LOREBOOK_TAG, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, onLoreBookChange, prepareLoreBesideRetrieval,
 } from './features/lorebase/index.js';
 import { initializeReplyLore } from './features/reply-lore/index.js';
 import { registerSlashCommands } from './features/slash-commands/index.js';
@@ -354,6 +354,7 @@ const defaultSettings = {
     eventbase_injection_format: 'densetext',      // Injection format: densetext, jsonarray, compactjson or summaryonly
     eventbase_shared_budget: false,
     eventbase_adaptive_budget: false,
+    eventbase_compress_lore: false,
     eventbase_context_profile: false,
     eventbase_scene_budget: false,                // Size memory by the room the prompt leaves and by the scene (scene-budget-core.js)
     eventbase_block_allocation: false,            // Share the scene budget between the memory blocks; needs eventbase_scene_budget
@@ -532,7 +533,7 @@ async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
         prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize, onSelected);
     }, { chat, maxContext: contextSize });
     prepared?.finalize?.(prepared, loreBytes);
-    recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes, selectedEvents);
+    recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes, selectedEvents, settings.eventbase_compress_lore === true);
 }
 
 // Export to window for ST to call
@@ -885,6 +886,9 @@ jQuery(async () => {
             // A yellow toast with the Context Size to set when SillyTavern leaves the memory or Summarizer Injection block out of a
             // prompt it builds.
             setMemoryCutWarning();
+            eventSource.on(event_types.GENERATE_AFTER_DATA, (data, dryRun) => {
+                if (!dryRun && settings.eventbase_compress_lore === true) compressPendingLore(data, LOREBOOK_TAG);
+            });
 
             // Keep the ghosting WI-scan floor accurate: refresh the cached deepest per-entry World
             // Info scanDepth whenever the active books or WI settings change (off the hot path, so

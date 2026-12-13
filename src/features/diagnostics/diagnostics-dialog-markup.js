@@ -346,11 +346,18 @@ export function contextMarkup(report, profile, reserve) {
                 block(plan.partial ? 'Known subtotal' : 'Memory subtotal', plan.subtotal),
             ]),
         ], { isPair: true }) + notice({ text: '≈ uses three UTF-8 bytes per token. The host can trim or replace prepared blocks.' }),
-    }) + (report.overlaps?.length ? card({
+    }) + (report.compressed ? notice({ text: `${report.compressed.count} exact lore copies shortened · ≈ ${report.compressed.saved} tokens saved` }) : '')
+    + (report.conflicts?.length ? card({
+        icon: 'fa-scale-balanced', title: 'Possible changes to canon',
+        description: 'Check the timeline and who made the claim before changing the lorebook.',
+        body: resultList({ lines: report.conflicts.map(match => ({
+            text: `Event #${match.rank}`, name: match.kind,
+        })) }),
+    }) : '') + (report.overlaps?.length ? card({
         icon: 'fa-copy', title: 'EventBase and World Info',
         description: 'Overlapping sentences by event position. Similar wording can have a different meaning.',
         body: resultList({ lines: report.overlaps.map(match => ({
-            text: `Event #${match.rank}`, name: match.kind === 'exact' ? 'Repeated sentence' : 'Similar wording',
+            text: `Event #${match.rank}`, name: match.kind === 'exact' ? 'Repeated sentence' : match.kind === 'fact' ? 'Same fact' : 'Similar wording',
         })) }),
     }) : '') + (report.scene ? sceneBudgetMarkup(report.scene, b) : '');
 }

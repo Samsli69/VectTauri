@@ -51,7 +51,7 @@ import { isSelectionLockedTo, selectedUidsOf, unionOfSelections } from './loreba
 import { isLoreBaseBackend, isLoreBaseSwitchedOn, turnLoreBaseOff } from './lorebase-switch.js';
 import { onVectorStateChange, pruneBookVectors, readBookVectors, vectorStateOf } from './lorebase-vectors.js';
 import {
-    bookChoices, canToggleRow, categoryList, entryReadiness, filterRows, invertTicks, isDecidedRow, liveSelection, selectionAfterBulk,
+    bookChoices, canToggleRow, categoryList, entryReadiness, filterRows, invertTicks, isDecidedRow, isSuggested, liveSelection, selectionAfterBulk,
     selectionAfterCategory, selectionFooter, selectionRows, seenEntriesOf, tickAllMatching, tickRange, BADGES,
 } from './lorebase-selection-core.js';
 import {
@@ -149,8 +149,10 @@ function matchingRows(root, session) {
     });
 }
 
-function renderCounts(root, session) {
+function renderCounts(root, session, matching) {
     const tickedCount = session.ticked.size;
+    // Never mix a recommendation preview with unrelated manual ticks hidden by the current filters.
+    root.querySelector('[data-lorebase-action="tick-suggested"]').disabled = tickedCount > 0 || !(matching ?? matchingRows(root, session)).some(isSuggested);
     root.querySelector('[data-lorebase-ticked-count]').textContent = `${tickedCount} ticked`;
     for (const name of ['turn-on', 'turn-off', 'regenerate-keys']) root.querySelector(`[data-lorebase-action="${name}"]`).disabled = tickedCount === 0;
     root.querySelector('[data-lorebase-selected-count]').textContent = `${selectedRowUidsOf(session).length} selected`;
@@ -164,7 +166,7 @@ function renderEntries(root, session) {
         : noMatchingEntriesMarkup();
     byId(root, ids.entriesNotice).innerHTML = shown.some(row => row.badges.includes(BADGES.noTitle)) ? noTitleNoticeMarkup() : '';
     byId(root, ids.entriesFooter).innerHTML = entriesFooterMarkup({ shownCount: shown.length, matchCount: matching.length, hasMore: matching.length > shown.length });
-    renderCounts(root, session);
+    renderCounts(root, session, matching);
 }
 
 function renderCategories(root, session) {
@@ -527,6 +529,10 @@ async function showBook(root, session, bookName, selectionId = null) {
 /** Show another selection of the book shown, its entries' rows turned on and off as it selects them. */
 function showSelection(root, session, selectionId) {
     const selection = getLoreSelection(session.bookName, selectionId);
+    if (selection.id !== session.selectionId) {
+        session.ticked = new Set();
+        session.anchorUid = null;
+    }
     session.selectionId = selection.id;
     const selected = new Set(selectedUidsOf(selection));
     for (const row of session.rows) row.isSelected = selected.has(row.uid);
@@ -586,6 +592,10 @@ function onAction(root, session, element, event) {
         void showEntry(session, element.dataset.lorebaseUid);
     } else if (name === 'edit-keys') {
         void editKeys(session, element.dataset.lorebaseUid);
+    } else if (name === 'tick-suggested') {
+        session.anchorUid = null;
+        session.ticked = tickAllMatching(session.ticked, matching().filter(isSuggested));
+        renderEntries(root, session);
     } else if (name === 'tick-all' || name === 'untick-all' || name === 'invert') {
         if (name === 'tick-all') session.ticked = tickAllMatching(session.ticked, matching());
         else if (name === 'invert') session.ticked = invertTicks(session.ticked, matching());

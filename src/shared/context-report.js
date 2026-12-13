@@ -1,6 +1,8 @@
 import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from './constants.js';
 
 import { eventSummaryFromText } from './eventbase-injection-core.js';
+import { compressLoreCopies } from './lore-compression.js';
+import { loreConflicts } from './lore-conflicts.js';
 import { loreOverlap } from './lore-overlap.js';
 
 const encoder = new TextEncoder();
@@ -20,10 +22,11 @@ export function startContextReport(prompts) {
     return pending;
 }
 
-export function recordMemoryBlocks(ticket, slots, context, loreBytes, selectedEvents) {
+export function recordMemoryBlocks(ticket, slots, context, loreBytes, selectedEvents, compress = false) {
     if (!ticket || ticket !== pending) return;
     const slot = tag => tokens(size(slots?.[tag]?.value ?? ''));
     ticket.summaries = selectedEvents?.slice(0, 100).map(event => eventSummaryFromText(event.text));
+    if (compress && loreBytes > 0) ticket.block = slots?.[EVENTBASE_PROMPT_TAG]?.value;
     ticket.context = valid(context) && context > 0 ? context : null;
     ticket.blocks = {
         eventBase: slot(EVENTBASE_PROMPT_TAG), recap: slot(SUMMARIZER_PROMPT_TAG),
@@ -46,6 +49,15 @@ export function recordSceneBudget(ticket, budget) {
     };
 }
 
+export function compressPendingLore(data, tag) {
+    if (!pending?.block || !Array.isArray(data?.prompt) || !Object.getOwnPropertyDescriptor(data, 'prompt')?.writable) return;
+    const result = compressLoreCopies(data.prompt, pending.block, pending.summaries, tag);
+    if (!result) return;
+    data.prompt = result.messages;
+    pending.compressed = { count: result.count, saved: tokens(size(pending.block) - size(result.shorter)) };
+    pending.block = null;
+}
+
 export function finishContextReport(chatLength, prompts) {
     const ticket = pending;
     pending = null;
@@ -55,8 +67,14 @@ export function finishContextReport(chatLength, prompts) {
     const host = key => valid(prompt?.[key]) ? prompt[key] : null;
     const estimate = key => tokens(size(prompt?.[key]));
     const text = typeof prompt?.rawPrompt === 'string' ? prompt.rawPrompt : prompt?.finalPrompt;
+    const repeated = [];
+    const conflicts = loreConflicts(ticket.summaries, prompt?.worldInfoString, repeated);
+    const overlaps = loreOverlap(ticket.summaries, prompt?.worldInfoString);
+    for (const fact of repeated) {
+        if (!overlaps?.some(match => match.rank === fact.rank)) overlaps?.push(fact);
+    }
     latest = {
-        overlaps: loreOverlap(ticket.summaries, prompt?.worldInfoString),
+        compressed: ticket.compressed, conflicts, overlaps,
         context: ticket.context, blocks: ticket.blocks, index: prompt ? index : null,
         total: host('oaiTotalTokens') || tokens(size(text)) || null,
         estimated: !host('oaiTotalTokens'),

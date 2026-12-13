@@ -99,6 +99,23 @@ export function isEngineLike(row) {
     return row.badges.some(badge => ENGINE_LIKE_BADGES.has(badge));
 }
 
+// Native activation conditions can be bypassed when LoreBase forces a pick. Leave these entries alone.
+function recommendationFor(entry, row, keys, secondaryKeys) {
+    if (row.undecidableReason || row.isDisabled) return 'Keep native';
+    if (isEngineLike(row) || row.badges.includes(BADGES.templateCode) || /\{\{|<script\b|^@@/im.test(entry.content)) return 'Code or template';
+    if (secondaryKeys.length || keys.some(key => /^\/.+\/[a-z]*$/i.test(key))
+        || entry.group || Number(entry.delay) > 0 || entry.triggers?.length || entry.characterFilter?.names?.length
+        || entry.characterFilter?.tags?.length || entry.vectorized || entry.delayUntilRecursion
+        || (entry.useProbability !== false && entry.probability != null && Number(entry.probability) < 100)) return 'Native trigger';
+    if (row.badges.includes(BADGES.long) || row.badges.includes(BADGES.noTitle)
+        || /\b(?:rules?|instructions?|system prompt|règles?|consignes?)\b/iu.test(entry.comment)) return 'Review manually';
+    return 'Suggested for LoreBase';
+}
+
+export function isSuggested(row) {
+    return !row.isSelected && row.recommendation === 'Suggested for LoreBase';
+}
+
 /**
  * @typedef {object} SelectionRow
  * @property {string} uid
@@ -112,6 +129,7 @@ export function isEngineLike(row) {
  * @property {boolean} isDisabled - SillyTavern never sends it while it is disabled
  * @property {boolean} isNew - Added since the book was last opened on the screen
  * @property {boolean} isSelected
+ * @property {string} recommendation - Local advice for the entry chooser only
  * @property {string} searchText - Its title, comment, keys and text, lowercased, for the text filter
  */
 
@@ -133,7 +151,7 @@ export function selectionRows(book, shown) {
         const keys = keyListOf(entry.key);
         const secondaryKeys = keyListOf(entry.keysecondary);
         const title = entryTitle(entry);
-        return {
+        const row = {
             uid,
             title,
             category: entryCategory(entry),
@@ -146,6 +164,8 @@ export function selectionRows(book, shown) {
             isSelected: selected.has(uid),
             searchText: [title, entry.comment || '', ...keys, ...secondaryKeys, content].join('\n').toLowerCase(),
         };
+        row.recommendation = recommendationFor(entry, row, keys, secondaryKeys);
+        return row;
     });
 }
 

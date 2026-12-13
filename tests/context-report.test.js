@@ -93,3 +93,12 @@ it('does not compare events with a previous swipe or short generic phrases', () 
     finishContextReport(4, [{ mesId: 3, worldInfoString: 'Il est ici.' }]);
     expect(contextReport().overlaps).toEqual([]);
 });
+
+it('links paraphrases across languages and separates possible canon changes', () => {
+    recordMemoryBlocks(startContextReport([]), slots, 65536, 0, [
+        { text: 'Valoria is the capital of Asteria.' }, { text: 'Ana est en vie.' }, { text: 'Léo est mort.' },
+    ]);
+    finishContextReport(4, [{ mesId: 3, worldInfoString: "La capitale d’Asteria est Valoria. Ana is alive. Léo is alive." }]);
+    expect(contextReport().overlaps).toEqual([{ rank: 1, kind: 'fact' }, { rank: 2, kind: 'fact' }]);
+    expect(contextReport().conflicts).toEqual([{ rank: 3, kind: 'Alive or dead' }]);
+});

@@ -192,6 +192,7 @@ function categoriesPane() {
 function bulkBar() {
     const bulkButton = (name, text, icon) => button({ text, icon, isDisabled: true, data: action(name) });
     return controlRow([
+        button({ text: 'Tick suggested', icon: 'fa-lightbulb', data: action('tick-suggested') }),
         button({ text: 'Tick all matching', icon: 'fa-check-double', data: action('tick-all') }),
         controlRow([
             button({ text: 'Untick all', icon: 'fa-square', data: action('untick-all') }),
@@ -206,7 +207,7 @@ function bulkBar() {
 
 function entriesPane() {
     return `<section class="vfx-card is-pane">
-        ${cardHeader({ icon: 'fa-list-check', title: 'Entries', description: 'Tick entries to turn LoreBase on or off for several at once.', isCollapsible: false })}
+        ${cardHeader({ icon: 'fa-list-check', title: 'Entries', description: 'Tick suggested uses your filters. Review the ticks, then press Turn on.', isCollapsible: false })}
         <div class="vfx-card-body vfx-stack">
             ${bulkBar()}
             <div id="${ids.entriesNotice}"></div>
@@ -328,6 +329,9 @@ export function categoryRowsMarkup(categories, { shownCategory, entryCount }) {
 
 function entryPills(row) {
     const pills = [];
+    if (!row.isSelected && row.recommendation && !row.undecidableReason && !row.isDisabled) {
+        pills.push(statusPill({ text: row.recommendation, icon: 'fa-lightbulb' }));
+    }
     if (row.undecidableReason) pills.push(statusPill({ text: UNDECIDABLE_LABELS[row.undecidableReason], status: 'warning', icon: 'fa-lock' }));
     if (row.isDisabled) pills.push(statusPill({ text: 'Disabled', icon: 'fa-power-off' }));
     if (row.isNew) pills.push(statusPill({ text: 'New', status: 'accent', icon: 'fa-star' }));

@@ -245,6 +245,21 @@ describe('scene budget plan', () => {
         expect(budget.caps).toEqual({ eventBase: 3538, recap: 6192, pins: 2654, state: 2654, lore: 2654 });
     });
 
+    it('counts a group only after persona exclusions and alias merges', () => {
+        host.messages = [...chat(4), say('Mira', 'Vell and Bo are here.'), say('Ray', 'Welcome.', true)];
+        indexCollectionEvents('chat', [recorded(host.messages, 'a', 0, 1, { characters: ['Mira', 'Bo', 'Ray', 'Vell'] })]);
+        expect(planSceneBudget(on, 65536)).toMatchObject({ profile: 'group', pair: null });
+        const merged = read(host.messages, { merges: { Mira: ['Vell'] }, personaNames: ['Ray', 'Bo'] });
+        expect(merged.pair.names).toEqual(['Ray', 'Mira']);
+        expect(merged.group).toBeUndefined();
+    });
+
+    it('retains the pair boost when the dialogue is a reunion', () => {
+        host.messages = [say('Mira', 'Goodbye.'), ...chat(25), say('Mira', 'Hello again.'), say('Ray', 'I missed you.', true)];
+        indexCollectionEvents('chat', [recorded(host.messages, 'a', 0, 1, { characters: ['Mira'] })]);
+        expect(planSceneBudget(on, 65536)).toMatchObject({ profile: 'reunion', factor: 1.5, pair: { names: ['Ray', 'Mira'] } });
+    });
+
     it('plans a dialogue budget in a one-on-one', () => {
         host.messages = [...chat(4), say('Narrator', 'Mira takes your hand.'), say('Ray', 'I hold it.', true)];
         indexCollectionEvents('chat', [recorded(host.messages, 'a', 0, 1, { characters: ['Mira'] })]);

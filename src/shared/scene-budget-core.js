@@ -53,6 +53,8 @@ const RELATION_TYPES = new Set(['relationship_change', 'promise_or_oath', 'betra
 /** Each block's share of the memory budget, by scene profile. */
 export const BLOCK_SHARES = Object.freeze({
     recall: Object.freeze({ eventBase: 0.45, recap: 0.10, pins: 0.15, state: 0.10, lore: 0.20 }),
+    reunion: Object.freeze({ eventBase: 0.45, recap: 0.10, pins: 0.15, state: 0.20, lore: 0.10 }),
+    group: Object.freeze({ eventBase: 0.25, recap: 0.25, pins: 0.15, state: 0.25, lore: 0.10 }),
     continuity: Object.freeze({ eventBase: 0.20, recap: 0.35, pins: 0.15, state: 0.15, lore: 0.15 }),
     place: Object.freeze({ eventBase: 0.30, recap: 0.15, pins: 0.10, state: 0.10, lore: 0.35 }),
     dialogue: Object.freeze({ eventBase: 0.40, recap: 0.20, pins: 0.15, state: 0.15, lore: 0.10 }),
@@ -101,22 +103,26 @@ export function baseBudgetTokens(contextSize, fixed) {
 }
 
 /**
- * The scene's profile and factor from its signals. A recall or a return outranks a new place, which outranks a
- * one-on-one; each signal adds its step to the factor.
+ * An explicit recall takes priority over a reunion. A known character without a previous appearance
+ * in this chat keeps the general recall budget. A new place takes priority over the dialogue cast.
  * @param {{recall: boolean, recallOf?: string|null, returning: string[], away?: Record<string, number>,
- *   newPlace: string|null, pair?: ScenePair|null}} signals - readSceneSignals'
- * @returns {{profile: 'recall'|'place'|'dialogue'|'continuity', factor: number, reasons: string[]}}
+ *   newPlace: string|null, pair?: ScenePair|null, group?: string[]}} signals - readSceneSignals'
+ * @returns {{profile: 'recall'|'reunion'|'place'|'group'|'dialogue'|'continuity', factor: number, reasons: string[]}}
  */
-export function sceneProfile({ recall, recallOf = null, returning, away = {}, newPlace, pair = null }) {
+export function sceneProfile({ recall, recallOf = null, returning, away = {}, newPlace, pair = null, group = [] }) {
     const reasons = [];
     if (recall) reasons.push(`Recall: ${recallOf ?? 'the player names a past thread or date'}`);
     const gone = name => (Number.isSafeInteger(away?.[name]) ? `${name} (away ${away[name]} messages)` : name);
     if (returning?.length) reasons.push(`Returning: ${returning.map(gone).join(', ')}`);
     if (newPlace) reasons.push(`New place: ${newPlace}`);
     if (pair) reasons.push(`One-on-one: ${pair.names[0]} and ${pair.names[1]}`);
+    if (group.length >= 2) reasons.push(`Group: ${group.join(', ')}`);
     if (!reasons.length) return { profile: 'continuity', factor: CONTINUITY_FACTOR, reasons: ['Continuity: no signal'] };
     const factor = Math.min(FACTOR_MAX, Math.max(FACTOR_MIN, 1 + SIGNAL_STEP * reasons.length));
-    const profile = recall || returning?.length ? 'recall' : newPlace ? 'place' : 'dialogue';
+    let profile = group.length >= 2 ? 'group' : 'dialogue';
+    if (newPlace) profile = 'place';
+    if (returning?.length) profile = returning.some(name => Number.isSafeInteger(away?.[name])) ? 'reunion' : 'recall';
+    if (recall) profile = 'recall';
     return { profile, factor, reasons };
 }
 

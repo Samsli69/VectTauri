@@ -37,6 +37,20 @@ describe('scene budget core', () => {
             .toEqual(['Recall: thread “The debt to Marc”', 'Returning: Mira (away 29 messages), Bo']);
     });
 
+    it('prioritizes an explicit recall, then a confirmed return, a place, and the group', () => {
+        const group = { group: ['Mira', 'Bo'], newPlace: null, returning: [], recall: false };
+        expect(sceneProfile(group)).toEqual({ profile: 'group', factor: 1.25, reasons: ['Group: Mira, Bo'] });
+        const place = { ...group, newPlace: 'Vell' };
+        expect(sceneProfile(place).profile).toBe('place');
+        const reunion = { ...place, returning: ['Mira'], away: { Mira: 35 } };
+        expect(sceneProfile(reunion)).toMatchObject({ profile: 'reunion', factor: 1.5 });
+        expect(sceneProfile({ ...reunion, recall: true }).profile).toBe('recall');
+        expect(sceneProfile({ ...reunion, away: {} }).profile).toBe('recall');
+    });
+    it('reserves more state for groups and more past events for reunions', () => {
+        expect(planCaps(10000, 'group')).toEqual({ eventBase: 2500, recap: 2500, pins: 1500, state: 2500, lore: 1000 });
+        expect(planCaps(10000, 'reunion')).toEqual({ eventBase: 4500, recap: 1000, pins: 1500, state: 2000, lore: 1000 });
+    });
     it('splits the budget by profile', () => {
         expect(planCaps(10000, 'recall')).toEqual({ eventBase: 4500, recap: 1000, pins: 1500, state: 1000, lore: 2000 });
     });

@@ -605,6 +605,24 @@ describe('choosing entries', () => {
         expect($id('vectfox_lorebase_categories').textContent).not.toContain('All on');
     });
 
+    it('previews recommendations, lets the user adjust them and adds only confirmed choices', async () => {
+        await openScreen();
+        entryToggle('2').click();
+        actionButton('tick-suggested').click();
+        expect(rowUids().filter(uid => tickBox(uid).checked)).toEqual(['0', '1', '4']);
+        expect(selectedUidsOf(selection())).toEqual(['2']);
+        expect(actionButton('tick-suggested').disabled).toBe(true);
+        tickBox('1').click();
+        actionButton('turn-on').click();
+        expect(selectedUidsOf(selection()).sort()).toEqual(['0', '2', '4']);
+        actionButton('untick-all').click();
+        actionButton('show-category', '[data-lorebase-category=""]').click();
+        expect(actionButton('tick-suggested').disabled).toBe(true);
+        actionButton('show-all-categories').click();
+        actionButton('tick-suggested').click();
+        expect(rowUids().filter(uid => tickBox(uid).checked)).toEqual(['1']);
+    });
+
     it('acts on the ticked rows only: tick all matching skips the engine entry, shift-click ticks a range, the bar turns them on or off', async () => {
         await openScreen();
         expect(actionButton('turn-on').disabled).toBe(true);
