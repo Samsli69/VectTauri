@@ -16,6 +16,8 @@ const STRONG_RELEVANCE = 0.75;
 const ADAPTIVE_MAX_TOKENS = 3500;
 const ADAPTIVE_SHARE = 0.08;
 const BYTES_PER_TOKEN = 3;
+/** The share of the memory blocks' estimates taken off the prompt total for its fixed part. */
+const SUBTRACTED_SHARE = 0.75;
 
 /** Each block's share of the memory budget, by scene profile. */
 export const BLOCK_SHARES = Object.freeze({
@@ -33,14 +35,18 @@ const count = n => Number.isSafeInteger(n) && n >= 0;
 
 /**
  * The prompt's fixed part (preset, card, persona, World Info) on the last reply: its total less its chat history and,
- * unless the history already counts them, VectTauri's memory blocks.
+ * unless the history already counts them, VectTauri's memory blocks other than lore. Errors lean towards a larger
+ * fixed part, so a smaller memory budget.
  * @param {object|null} report - contextReport()
  * @param {{blocksInHistory: boolean}} options
  * @returns {number|null} null when the host gave no total or history
  */
 export function fixedTokens(report, { blocksInHistory }) {
     if (!count(report?.total) || !count(report?.history)) return null;
-    const blocks = blocksInHistory ? 0 : Object.values(report.blocks ?? {}).reduce((sum, n) => sum + (count(n) ? n : 0), 0);
+    // Lore goes through the World Info scan, whose entries can sit in the history: in doubt, it is not subtracted.
+    const outside = Object.entries(report.blocks ?? {}).filter(([block]) => block !== 'lore').map(([, n]) => n);
+    // The blocks' estimates (three bytes a token) run high on English: only three quarters of them are subtracted.
+    const blocks = blocksInHistory ? 0 : Math.floor(SUBTRACTED_SHARE * outside.reduce((sum, n) => sum + (count(n) ? n : 0), 0));
     return Math.max(0, report.total - report.history - blocks);
 }
 
@@ -58,13 +64,15 @@ export function baseBudgetTokens(contextSize, fixed) {
 
 /**
  * The scene's profile and factor from its signals.
- * @param {{recall: boolean, returning: string[], newPlace: string|null}} signals
+ * @param {{recall: boolean, recallOf?: string|null, returning: string[], away?: Record<string, number>,
+ *   newPlace: string|null}} signals - readSceneSignals'
  * @returns {{profile: 'recall'|'place'|'continuity', factor: number, reasons: string[]}}
  */
-export function sceneProfile({ recall, returning, newPlace }) {
+export function sceneProfile({ recall, recallOf = null, returning, away = {}, newPlace }) {
     const reasons = [];
-    if (recall) reasons.push('Recall: the player names a past thread or date');
-    if (returning?.length) reasons.push(`Returning: ${returning.join(', ')}`);
+    if (recall) reasons.push(`Recall: ${recallOf ?? 'the player names a past thread or date'}`);
+    const gone = name => (Number.isSafeInteger(away?.[name]) ? `${name} (away ${away[name]} messages)` : name);
+    if (returning?.length) reasons.push(`Returning: ${returning.map(gone).join(', ')}`);
     if (newPlace) reasons.push(`New place: ${newPlace}`);
     if (!reasons.length) return { profile: 'continuity', factor: CONTINUITY_FACTOR, reasons: ['Continuity: no signal'] };
     const factor = Math.min(FACTOR_MAX, Math.max(FACTOR_MIN, 1 + SIGNAL_STEP * reasons.length));
@@ -104,7 +112,7 @@ export function retrievalLimits(budget, topScore) {
 
 /**
  * The lore budget for this reply: the saved one, or the lore's share of a split scene budget when that is less. No
- * floor: a scene that leaves the lore little room sends at least the first pick, as the pick always does.
+ * floor: a share of nothing asks for no pick, and a small one still sends the first pick whole, as the pick always does.
  * @param {number} tokens - loreBudgetOf(the saved budget)
  * @param {SceneBudget|null|undefined} budget
  * @returns {number} tokens

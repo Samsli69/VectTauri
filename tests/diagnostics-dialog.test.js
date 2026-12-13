@@ -334,6 +334,16 @@ describe("the last reply's scene budget", () => {
         expect(text).toContain('4,300');
     });
 
+    it('gives the reasons as story text, not words to translate, and the scene budget in place of the fixed targets', async () => {
+        const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
+        document.body.innerHTML = contextMarkup({ ...report, scene }, 0, 4096);
+        expect(document.querySelector('[data-i18n*="Vell"]')).toBeNull();
+        expect(document.body.textContent).not.toContain('Shared memory · 15%');
+        expect(document.body.textContent).toContain('Scene memory budget, below');
+        document.body.innerHTML = contextMarkup(report, 0, 4096);
+        expect(document.body.textContent).toContain('Shared memory · 15%');
+    });
+
     it('shows no budget card for a reply without one', async () => {
         const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
         document.body.innerHTML = contextMarkup(report, 0, 4096);

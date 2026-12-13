@@ -318,7 +318,9 @@ export function contextMarkup(report, profile, reserve) {
                 line('Input limit', plan.limit), line('Prompt', used, report?.estimated),
                 line(plan.remaining < 0 ? 'Over limit' : 'Remaining', plan.remaining == null ? null : Math.abs(plan.remaining), report?.estimated),
             ]),
-            panel('Optional targets', [line('Shared memory · 15%', plan.shared), line('Adaptive search · 8%, max 3,500', plan.adaptive)]),
+            panel('Optional targets', report?.scene
+                ? [line('Scene memory budget, below', report.scene.totalTokens)]
+                : [line('Shared memory · 15%', plan.shared), line('Adaptive search · 8%, max 3,500', plan.adaptive)]),
         ], { isPair: true }),
     });
     if (!report) return summary + emptyState({ icon: 'fa-comment', text: 'Generate a reply in this chat to see its breakdown.' });
@@ -362,7 +364,7 @@ export function sceneBudgetMarkup(scene, used = {}) {
         actions: statusPill({ name: `${scene.profile} ×${scene.factor}`, status: 'neutral' }),
         body: grid([
             panel('Why this size', [
-                ...scene.reasons.map(reason => ({ text: reason })),
+                ...scene.reasons.map(reason => ({ name: reason })),
                 { text: 'Factor', name: `×${scene.factor}` },
                 { text: 'Fixed part', name: scene.fixed == null ? 'unknown' : number(scene.fixed) },
                 { text: 'Base budget', name: number(scene.baseTokens) }, { text: 'Memory budget', name: number(scene.totalTokens) },

@@ -272,10 +272,13 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
         mocks.listChunks.mockResolvedValue(fifteen);
         const roomy = await buildSummarizerInjection(SETTINGS({ summarizer_injection_count: 15, summarizer_injection_max_chars: 10000 }));
         mocks.listChunks.mockResolvedValue(fifteen);
+        const domain = vi.spyOn(log, 'domain');
         const capped = await buildSummarizerInjection(SETTINGS({
             summarizer_injection_count: 15, summarizer_injection_max_chars: 10000, _sceneBudget: { caps: { recap: 300 } },
         }));
         expect(capped.count).toBeLessThan(roomy.count);
+        expect(domain).toHaveBeenCalledWith('injection', 'trace', expect.stringMatching(/^\[Summarizer\] The scene's share \(300 bytes\) trimmed \d+ oldest of 15 events$/u));
+        domain.mockRestore();
         expect(capped.text).toContain('(recorded at msg 14) 14');
         const body = capped.text.split('\n').slice(1, -1).join('\n');
         expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(300);

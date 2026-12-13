@@ -61,3 +61,11 @@ it('writes no scene budget from a stale ticket, and none without one', () => {
     finishContextReport(1, []);
     expect(contextReport().scene).toBeNull();
 });
+
+it('keeps no scene budget for a reply that sent no memory', () => {
+    const ticket = startContextReport([]);
+    recordSceneBudget(ticket, budget);
+    recordMemoryBlocks(ticket, {}, 65536, 0);
+    finishContextReport(1, []);
+    expect(contextReport().scene).toBeNull();
+});

@@ -16,7 +16,7 @@ describe('scene budget core', () => {
     });
     it('measures the fixed part from the host totals', () => {
         const report = { total: 40000, history: 12000, blocks: { eventBase: 2000, recap: 1000, pins: null, state: 0, lore: 500 } };
-        expect(fixedTokens(report, { blocksInHistory: false })).toBe(24500);
+        expect(fixedTokens(report, { blocksInHistory: false })).toBe(25750);  // lore stays in, the others count three quarters
         expect(fixedTokens(report, { blocksInHistory: true })).toBe(28000);
         expect(fixedTokens({ total: null, history: 1, blocks: {} }, { blocksInHistory: false })).toBeNull();
         expect(fixedTokens(null, { blocksInHistory: false })).toBeNull();
@@ -32,6 +32,11 @@ describe('scene budget core', () => {
             .toEqual(['Recall: the player names a past thread or date', 'Returning: Mira', 'New place: Vell']);
         expect(sceneProfile({ recall: false, returning: [], newPlace: null }).reasons).toEqual(['Continuity: no signal']);
     });
+    it('names the date or thread recalled and how long each character was away', () => {
+        expect(sceneProfile({ recall: true, recallOf: 'thread “The debt to Marc”', returning: ['Mira', 'Bo'], away: { Mira: 29 }, newPlace: null }).reasons)
+            .toEqual(['Recall: thread “The debt to Marc”', 'Returning: Mira (away 29 messages), Bo']);
+    });
+
     it('splits the budget by profile', () => {
         expect(planCaps(10000, 'recall')).toEqual({ eventBase: 4500, recap: 1000, pins: 1500, state: 1000, lore: 2000 });
     });

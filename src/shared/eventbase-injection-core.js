@@ -481,9 +481,10 @@ const CORE_FACTS_HEADER =
 export function formatCoreFactsBlock(events, settings, maxBytes = Infinity) {
     if (!events?.length) return { text: '', includedCount: 0 };
     if (maxBytes !== Infinity) {
+        const encoder = new TextEncoder();
         for (let count = events.length; count > 0; count--) {
             const block = formatCoreFactsBlock(events.slice(0, count), settings);
-            if (new TextEncoder().encode(block.text).length <= maxBytes) return block;
+            if (encoder.encode(block.text).length <= maxBytes) return block;
         }
         return { text: '', includedCount: 0 };
     }

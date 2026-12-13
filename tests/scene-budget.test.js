@@ -35,7 +35,7 @@ describe('scene signals', () => {
     it('hears a recall in one explicit story date', () => {
         const messages = [...chat(4), say('Ray', 'What happened on 1577-08-17?', true)];
         indexCollectionEvents('chat', [recorded(messages, 'a', 0, 1)]);
-        expect(read(messages).recall).toBe(true);
+        expect(read(messages)).toMatchObject({ recall: true, recallOf: 'date 1577-08-17' });
         messages[4] = say('Ray', 'Between 1577-08-17 and 1577-08-19, who left?', true);
         expect(read(messages).recall).toBe(false);
     });
@@ -43,7 +43,7 @@ describe('scene signals', () => {
     it('hears a recall in an open thread named by the player, not in a closed one', () => {
         const messages = [...chat(6), say('Ray', 'Elena, about the debt to Marc — pay it now.', true)];
         indexCollectionEvents('chat', [recorded(messages, 'a', 0, 1, { open_threads: ['The debt to Marc'] })]);
-        expect(read(messages).recall).toBe(true);
+        expect(read(messages)).toMatchObject({ recall: true, recallOf: 'thread “The debt to Marc”' });
         indexCollectionEvents('chat', [
             recorded(messages, 'a', 0, 1, { open_threads: ['The debt to Marc'] }),
             recorded(messages, 'b', 2, 3, { resolved_threads: ['The debt to Marc'] }),
@@ -60,7 +60,7 @@ describe('scene signals', () => {
     it('sees a known character come back after twenty messages away', () => {
         const messages = [say('Narrator', 'Mira waves goodbye.'), ...chat(29), say('Narrator', 'The door opens: Mira is back.')];
         indexCollectionEvents('chat', [recorded(messages, 'a', 0, 1, { characters: ['Mira'] })]);
-        expect(read(messages).returning).toEqual(['Mira']);
+        expect(read(messages)).toMatchObject({ returning: ['Mira'], away: { Mira: 29 } });
     });
 
     it('does not call a name back in a short chat', () => {
@@ -88,8 +88,8 @@ describe('scene signals', () => {
 
     it('gives no signal without a collection or an index', () => {
         const messages = chat(4);
-        expect(read(messages, { collectionId: null })).toEqual({ recall: false, returning: [], newPlace: null });
-        expect(read(messages, { collectionId: 'missing' })).toEqual({ recall: false, returning: [], newPlace: null });
+        expect(read(messages, { collectionId: null })).toEqual({ recall: false, recallOf: null, returning: [], away: {}, newPlace: null });
+        expect(read(messages, { collectionId: 'missing' })).toEqual({ recall: false, recallOf: null, returning: [], away: {}, newPlace: null });
     });
 });
 
@@ -115,7 +115,7 @@ describe('scene budget plan', () => {
 
     it('measures the fixed part from the last reply, its blocks outside the chat', () => {
         host.report = report;
-        expect(planSceneBudget(on, 65536).fixed).toBe(24500);
+        expect(planSceneBudget(on, 65536).fixed).toBe(25750);
         expect(planSceneBudget({ ...on, position: 1 }, 65536).fixed).toBe(28000);
     });
 

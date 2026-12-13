@@ -567,9 +567,10 @@ export async function buildSummarizerInjection(settings, inUse = null, run = nul
     if (settings._sceneBudget?.caps && maxBytes <= 0) {
         return { text: '', count: 0, reason: 'no-scene-share', collectionId: active.collectionId, requested: n };
     }
-    const { text, count } = _format(events, fullDetail, maxChars, maxBytes);
+    const { text, count, isByteCut } = _format(events, fullDetail, maxChars, maxBytes);
     if (count < events.length) {
-        log.domain('injection', 'trace', `[Summarizer] Char budget (${maxChars}) trimmed ${events.length - count} oldest of ${events.length} events`);
+        const cap = isByteCut ? `The scene's share (${maxBytes} bytes)` : `Char budget (${maxChars})`;
+        log.domain('injection', 'trace', `[Summarizer] ${cap} trimmed ${events.length - count} oldest of ${events.length} events`);
     }
     // Formatting consumes a newest-first prefix. Only its rendered rows count
     // towards the shared budget, never the older rows cut by the character cap.
@@ -590,7 +591,7 @@ const _encoder = new TextEncoder();
  * @param {boolean} [fullDetail=false]
  * @param {number} [maxChars=0]
  * @param {number} [maxBytes=0] - A cap in UTF-8 bytes on the same rows, 0 for none
- * @returns {{text: string, count: number}}
+ * @returns {{text: string, count: number, isByteCut: boolean}} isByteCut: the byte cap, not the character one, cut
  */
 function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
     // Build per-event blocks newest-first so the character budget keeps the MOST
@@ -599,6 +600,7 @@ function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
     const blocksNewestFirst = [];
     let used = 0;
     let usedBytes = 0;
+    let isByteCut = false;
     for (const evt of events) { // newest-first
         const label = evt.position === null ? 'message unknown' : `recorded at msg ${evt.position}`;
         const blockLines = [`(${label}) ${evt.summary}`];
@@ -610,15 +612,17 @@ function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
         }
         const block = blockLines.join('\n');
         const bytes = _encoder.encode(block).length;
-        if (blocksNewestFirst.length > 0 && ((maxChars > 0 && used + 1 + block.length > maxChars)
-            || (maxBytes > 0 && usedBytes + 1 + bytes > maxBytes))) break;
+        const isCharCut = maxChars > 0 && used + 1 + block.length > maxChars;
+        isByteCut = maxBytes > 0 && usedBytes + 1 + bytes > maxBytes;
+        if (blocksNewestFirst.length > 0 && (isCharCut || isByteCut)) break;
+        isByteCut = false;
         blocksNewestFirst.push(block);
         used += block.length + 1;
         usedBytes += bytes + 1;
     }
 
     const body = blocksNewestFirst.slice().reverse().join('\n'); // render oldest→newest
-    return { text: `<VectFoxSummarizer>\n${body}\n</VectFoxSummarizer>`, count: blocksNewestFirst.length };
+    return { text: `<VectFoxSummarizer>\n${body}\n</VectFoxSummarizer>`, count: blocksNewestFirst.length, isByteCut };
 }
 
 /**

@@ -67,40 +67,41 @@ export function withSceneBudget(settings, budget) {
     return { ...settings, _sceneBudget: budget, ...(trims ? {} : { eventbase_adaptive_budget: true }) };
 }
 
-const NO_SIGNAL = Object.freeze({ recall: false, returning: Object.freeze([]), newPlace: null });
+const NO_SIGNAL = Object.freeze({ recall: false, recallOf: null, returning: Object.freeze([]), away: Object.freeze({}), newPlace: null });
 
 /**
  * The scene's signals.
  * @param {{messages: object[], collectionId: string|null, personaNames: string[], merges: Record<string, string[]>}} params
  *   messages: storyMessages(); merges: StoryArc's entity merges { kept name: [other names] }
- * @returns {{recall: boolean, returning: string[], newPlace: string|null}}
+ * @returns {{recall: boolean, recallOf: string|null, returning: string[], away: Record<string, number>, newPlace: string|null}}
+ *   recallOf: the date or thread recalled; away: the messages between a returning character's last mention and now,
+ *   for those mentioned earlier in the chat
  */
 export function readSceneSignals({ messages, collectionId, personaNames, merges }) {
-    if (!collectionId || !isCollectionIndexed(collectionId) || !Array.isArray(messages)) return { ...NO_SIGNAL, returning: [] };
+    if (!collectionId || !isCollectionIndexed(collectionId) || !Array.isArray(messages)) return { ...NO_SIGNAL, returning: [], away: {} };
     const current = branchCheck(messages);
     const story = messages.filter(message => message && !message.is_system);
-    return {
-        recall: hasRecall(story, collectionId, current),
-        returning: returningNames(story, collectionId, personaNames, merges),
-        newPlace: newPlace(story, collectionId, current),
-    };
+    const recallOf = recalled(story, collectionId, current);
+    const { returning, away } = returningNames(story, collectionId, personaNames, merges);
+    return { recall: recallOf !== null, recallOf, returning, away, newPlace: newPlace(story, collectionId, current) };
 }
 
-function hasRecall(story, collectionId, current) {
+function recalled(story, collectionId, current) {
     const player = story.findLast(message => message.is_user);
     const text = threadKey(String(player?.mes ?? ''));
-    if (!text) return false;
-    if (narrativeDate(text)) return true;
+    if (!text) return null;
+    const date = narrativeDate(text);
+    if (date) return `date ${date}`;
     // Scene recall's rule: a distinctive label, not a cast name alone. The known names stand in for the cast.
     const cast = { characters: knownCharacterNames(collectionId) };
     const terms = new Set(words(text));
-    return openThreadLabels(collectionId, current).some(label => mentionsThread(cast, label, text, terms));
+    const thread = openThreadLabels(collectionId, current).find(label => mentionsThread(cast, label, text, terms));
+    return thread === undefined ? null : `thread “${thread}”`;
 }
 
 function returningNames(story, collectionId, personaNames, merges) {
-    if (story.length < RECENT_MESSAGES + ABSENCE_MESSAGES) return [];
-    const recent = story.slice(-RECENT_MESSAGES);
-    const before = story.slice(-(RECENT_MESSAGES + ABSENCE_MESSAGES), -RECENT_MESSAGES);
+    if (story.length < RECENT_MESSAGES + ABSENCE_MESSAGES) return { returning: [], away: {} };
+    const recentStart = story.length - RECENT_MESSAGES;
     const spellings = new Map();
     const keptOf = new Map();
     for (const [kept, others] of Object.entries(merges ?? {})) {
@@ -115,10 +116,24 @@ function returningNames(story, collectionId, personaNames, merges) {
         for (const other of others ?? []) spellings.get(kept)?.add(String(other));
     }
     const personas = new Set((personaNames ?? []).map(name => (keptOf.get(String(name).toLowerCase()) ?? String(name)).toLowerCase()));
-    const seenIn = (messages, names) => messages.some(message => [...names].some(name =>
-        String(message.name ?? '').trim().toLowerCase() === name.toLowerCase() || holdsName(String(message.mes ?? ''), name)));
-    return [...spellings].filter(([kept, names]) => !personas.has(kept.toLowerCase()) && seenIn(recent, names) && !seenIn(before, names))
-        .map(([kept]) => kept);
+    const names = [...spellings].filter(([kept]) => !personas.has(kept.toLowerCase()));
+    const seen = (message, spelled) => [...spelled].some(name =>
+        String(message.name ?? '').trim().toLowerCase() === name.toLowerCase() || holdsName(String(message.mes ?? ''), name));
+    const lastSeen = (spelled, from, to) => {
+        for (let index = to - 1; index >= from; index--) if (seen(story[index], spelled)) return index;
+        return -1;
+    };
+    const returning = [];
+    const away = {};
+    for (const [kept, spelled] of names) {
+        const back = lastSeen(spelled, recentStart, story.length);
+        if (back < 0 || lastSeen(spelled, recentStart - ABSENCE_MESSAGES, recentStart) >= 0) continue;
+        returning.push(kept);
+        // How long they were gone: back to their last mention before the absence, when the chat has one.
+        const before = lastSeen(spelled, 0, recentStart - ABSENCE_MESSAGES);
+        if (before >= 0) away[kept] = back - before - 1;
+    }
+    return { returning, away };
 }
 
 function newPlace(story, collectionId, current) {

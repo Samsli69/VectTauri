@@ -273,6 +273,10 @@ async function askForReplyLore(settings, { books, scene, messages }, run) {
         return null;
     }
     const loreBudget = capLoreTokens(loreBudgetOf(settings.lorebase_lore_budget_tokens), settings._sceneBudget);
+    if (loreBudget <= 0) {
+        log.verbose('LoreBase: the scene memory budget leaves the lore no room, so this reply asks for no pick');
+        return null;
+    }
     if (model.isJev) {
         const { connection } = model.jev;
         const jevCall = { label: "Jev's rating", detail: llmConnectionLabel({ ...connection, model: model.jev.fields.model }), advice: JEV_CALL_ADVICE };

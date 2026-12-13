@@ -636,6 +636,13 @@ describe("the calls on LoreBase's connection", () => {
         expect(log.verbose).toHaveBeenCalledWith(expect.stringMatching(/^LoreBase: sends 1 pick whole, about [0-9]+ tokens; the lore budget leaves out 1 more$/u));
     });
 
+    it('asks for no pick when the scene leaves the lore no share', async () => {
+        postChatCompletion.mockResolvedValue(pickOf(1, 2));
+        const lore = await prepareLoreForReply('normal', { ...settings, _sceneBudget: { caps: { lore: 0 } } });
+        expect(lore).toBeNull();
+        expect(postChatCompletion).not.toHaveBeenCalled();
+    });
+
     it('keeps the lore within its share of a split scene budget, below the saved budget', async () => {
         const words = count => Array.from({ length: count }, (_, index) => `word${index}`).join(' ');
         host.books['Harbor Atlas'] = { entries: { 0: { ...LIGHTHOUSE, content: words(600) }, 1: { ...TIDEWARDENS, content: words(500) } } };

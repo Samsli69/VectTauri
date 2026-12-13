@@ -58,7 +58,8 @@ export function finishContextReport(chatLength, prompts) {
         history: host('oaiConversationTokens'), main: host('oaiMainTokens'),
         character: estimate('charDescription'), persona: estimate('userPersona'),
         world: estimate('worldInfoString'), examples: host('oaiExamplesTokens'),
-        scene: ticket.scene ?? null,
+        // A reply that sent no memory (it stopped early, or found nothing) shows no budget.
+        scene: Object.values(ticket.blocks).some(n => n > 0) ? ticket.scene ?? null : null,
     };
 }
 
