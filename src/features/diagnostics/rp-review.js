@@ -2,6 +2,7 @@ import { contextUsage, observeReview, reviewSample } from '../../shared/context-
 import { button, field, grid, input, notice, resultList, stack } from '../../shared/gui-dna/gui-dna-core.js';
 import { mountAudience, sameDisclosure } from './rp-audience.js';
 import { semanticReport } from '../../shared/rp-semantic.js';
+import { EvolutionHistory } from '../../shared/character-evolution.js';
 import { characterLedger, socialReport } from '../../shared/rp-social.js';
 import { timelineReport } from '../../shared/rp-timeline.js';
 
@@ -25,17 +26,21 @@ export function reviewMarkup() {
     ]);
 }
 
-export function storyReview(records, messages, current, world, onRecent) {
+export function storyReview(records, messages, current, world, onRecent, card) {
     if (!Array.isArray(records) || !Array.isArray(messages)) throw new Error('Missing story');
     const onBranch = current(messages);
     const verified = records.filter(record => record && onBranch(record))
         .sort((a, b) => a.source_window_end - b.source_window_end);
+    const evolution = new EvolutionHistory();
+    for (const event of verified) evolution.add(event);
     const recent = verified.slice(-100);
     onRecent?.(recent);
     const { timeline, threads } = timelineReport(recent, world);
     return [
         ['Current branch', [{ text: 'Verified events', name: `${verified.length} / ${records.length}` },
             { text: 'Recent events reviewed', name: String(recent.length) }]],
+        ...(card?.personality ? [['Character card · reference only', [{ text: card.name, name: card.personality }]]] : []),
+        ['Character evolution · verified branch', evolution.report()],
         ['Relationships and knowledge', socialReport(recent)],
         ['Who knows what · evidence by character', characterLedger(recent)],
         ['Timeline and changes', timeline],
@@ -56,7 +61,16 @@ async function reviewStory(settings, world, signal, edit) {
     if (!active()) return [];
     const save = (row, names) => active() && writeEventFields(own.collectionId, row.event_id, { informed_characters: names },
         settings, stored => active() && branchCheck(storyMessages())(stored) && sameDisclosure(row, stored));
-    return storyReview(records, storyMessages(), branchCheck, world, rows => edit(rows, save));
+    let card;
+    if (settings.eventbase_character_evolution === true) {
+        const { getContext } = await import('../../sillytavern/chat.js');
+        if (!active()) return [];
+        const { characters, characterId } = getContext();
+        const character = characters?.[characterId];
+        const personality = character?.data?.personality || character?.personality;
+        if (typeof personality === 'string') card = { name: character.name, personality };
+    }
+    return storyReview(records, storyMessages(), branchCheck, world, rows => edit(rows, save), card);
 }
 
 async function reviewTokens(sample, signal) {

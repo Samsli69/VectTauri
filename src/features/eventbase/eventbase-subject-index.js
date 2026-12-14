@@ -17,6 +17,7 @@
  * the characters a chat knows, so a name in the scene's messages can be told from any other word.
  * ============================================================================
  */
+import { EvolutionHistory } from '../../shared/character-evolution.js';
 import { EmotionalHistory, socialCue } from '../../shared/rp-social.js';
 import { newestEvidence, sourceWindow } from './eventbase-message-hash.js';
 import { StateIndex } from './eventbase-state-core.js';
@@ -30,6 +31,7 @@ import { subjectKeysOf } from './eventbase-subject-keys-core.js';
  *   places: Map<string, {locations: string[], position: number, window: object}>,
  *   threads: ThreadIndex,
  *   emotions: EmotionalHistory,
+ *   evolution: EvolutionHistory,
  *   states: StateIndex
  * }} CollectionIndex
  */
@@ -85,7 +87,7 @@ export function closeCollectionListing(listing) {
  * @param {CollectionIndex} collection
  * @param {object[]} events
  */
-function addTo({ index, names, places, threads, states, emotions }, events) {
+function addTo({ index, names, places, threads, states, emotions, evolution }, events) {
     _castByNames.delete(names);
     _placesByMap.delete(places);
     for (const event of events ?? []) {
@@ -93,6 +95,7 @@ function addTo({ index, names, places, threads, states, emotions }, events) {
         const window = sourceWindow(event);
         threads.add(event, window);
         emotions.add(event, window);
+        evolution.add(event, window);
         const keys = subjectKeysOf(event);
         states.add(event, keys, window);
         if (event?.event_id && Array.isArray(event.characters)) {
@@ -119,7 +122,7 @@ function addTo({ index, names, places, threads, states, emotions }, events) {
  * @param {CollectionIndex} collection
  * @param {string[]} eventIds
  */
-function forgetFrom({ index, names, places, threads, states, emotions }, eventIds) {
+function forgetFrom({ index, names, places, threads, states, emotions, evolution }, eventIds) {
     _castByNames.delete(names);
     _placesByMap.delete(places);
     const removed = new Set(eventIds.map(String));
@@ -128,6 +131,7 @@ function forgetFrom({ index, names, places, threads, states, emotions }, eventId
         places.delete(eventId);
         threads.forget(eventId);
         emotions.forget(eventId);
+        evolution.forget(eventId);
         states.forget(eventId);
     }
     for (const [key, positions] of index) {
@@ -146,7 +150,7 @@ function forgetFrom({ index, names, places, threads, states, emotions }, eventId
  * @param {ReturnType<typeof startCollectionListing>} [listing]
  */
 export function indexCollectionEvents(collectionId, events, listing) {
-    const collection = { index: new Map(), names: new Map(), places: new Map(), threads: new ThreadIndex(), states: new StateIndex(), emotions: new EmotionalHistory() };
+    const collection = { index: new Map(), names: new Map(), places: new Map(), threads: new ThreadIndex(), states: new StateIndex(), emotions: new EmotionalHistory(), evolution: new EvolutionHistory() };
     addTo(collection, events);
     for (const change of listing?.journal.changes.slice(listing.from) ?? []) {
         if (change.eventIds === null) return;
@@ -292,4 +296,8 @@ export function indexedSocialCue(event, collectionId, current) {
     const later = event.informed_characters?.length && event.open_threads?.length === 1 && !event.resolved_threads?.length
         ? index?.threads.disclosures(event.open_threads[0], event.source_window_end, current, true) : [];
     return socialCue(event, index?.emotions, current, later);
+}
+
+export function evolutionFor(collectionId) {
+    return _indexByCollection.get(collectionId)?.evolution;
 }

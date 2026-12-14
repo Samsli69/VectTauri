@@ -1,3 +1,4 @@
+import { evolutionOf } from '../../shared/character-evolution.js';
 /**
  * ============================================================================
  * EVENTBASE SCHEMA
@@ -355,6 +356,8 @@ export function validateEvent(raw) {
         should_persist: (/** @type {any} */ (raw)).should_persist === true,
     };
 
+    const evolution = evolutionOf({ ...event, evolution: raw.evolution });
+    if (evolution) event.evolution = evolution;
     return { ok: true, errors, event };
 }
 
@@ -449,12 +452,13 @@ export function parseEmbedText(text) {
  *                          customPrompt is provided.
  * @param {string} [storyLanguageNotice] - STORY_LANGUAGE_NOTICE.afterExcerpt when the window gets it, else empty
  * @param {boolean} [stateHints] - Ask the built-in prompt for the basis of state changes.
+ * @param {boolean} [evolution] - Include witnessed character turning points in the built-in prompt.
  * @returns {string}
  */
-export function buildExtractionPrompt(text, maxCount, customPrompt = '', mode = 'intl', storyLanguageNotice = '', stateHints = false) {
+export function buildExtractionPrompt(text, maxCount, customPrompt = '', mode = 'intl', storyLanguageNotice = '', stateHints = false, evolution = false) {
     const template = (customPrompt && customPrompt.trim())
         ? customPrompt
-        : getEventBaseExtractionPrompt(mode, stateHints);
+        : getEventBaseExtractionPrompt(mode, stateHints || evolution, evolution);
     return template
         .replace(/\{\{maxCount\}\}/g, String(maxCount))
         .replace(/\{\{storyLanguageNotice\}\}/g, storyLanguageNotice ? `${storyLanguageNotice} ` : '')

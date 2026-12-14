@@ -815,10 +815,14 @@ const _EXTRACTION_PROMPTS = {
  *
  * @param {string} [mode] - Value from CJK_TOKENIZER_MODES (e.g. 'jieba_tw')
  * @param {boolean} [stateHints] - Include state evidence in this extraction
+ * @param {boolean} [evolution] - Include character turning points
  * @returns {string}
  */
-export function getEventBaseExtractionPrompt(mode, stateHints = false) {
-    const prompt = _EXTRACTION_PROMPTS[mode] ?? _EXTRACTION_PROMPT_IN_EXCERPT_LANGUAGE;
+export function getEventBaseExtractionPrompt(mode, stateHints = false, evolution = false) {
+    let prompt = _EXTRACTION_PROMPTS[mode] ?? _EXTRACTION_PROMPT_IN_EXCERPT_LANGUAGE;
+    if (evolution) {
+        prompt = prompt.replace('- result: outcome', '- evolution: optional object only for a directly shown psychological turning point (state_basis "observed"). Use character (exact name from characters), kind ("change", "redemption", "temporary", "deception", "coercion" or "unexplained"), after (demonstrated outlook or behavior). Optional before, trigger, motivation, conviction, trauma, conflict. Keep each text under 180 characters in the excerpt language. Keep kind codes and names unchanged. Record explicit evidence only. Never diagnose or infer hidden motives. Distinguish a lie, temporary reaction or external control from a lasting transformation. Unexplained departures can be intentional. Never correct a character back to an earlier personality. Omit for private disclosures.\n- result: outcome');
+    }
     if (!stateHints) return prompt;
     return prompt.replace('- result: outcome', '- state_basis: optional code for changes of condition, possessions, location, allegiance or relationships. Use "observed" only for changes shown directly in the scene, "belief" for assumptions, "report" for hearsay. Omit when unsure. For a directly shown change in feelings, include one short sentence naming the person, the feeling and its target in the summary, in the excerpt language. Never infer reciprocity.\n- result: outcome');
 }

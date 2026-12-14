@@ -1,7 +1,7 @@
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
 import { branchCheck } from './eventbase-message-hash.js';
 import { changedSinceLabels } from './eventbase-subject-keys-core.js';
-import { indexedSocialCue, knownCharacterNames, newestPositionOf, threadDisclosures, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
+import { evolutionFor, indexedSocialCue, knownCharacterNames, newestPositionOf, threadDisclosures, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
 import { notPresentLabels } from './eventbase-presence-core.js';
 import { retrievalLimits } from '../../shared/scene-budget-core.js';
 
@@ -39,6 +39,15 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
             if (!cue) return event;
             added++;
             return { ...event, state_hints: [...(event.state_hints ?? []), cue] };
+        });
+    }
+    if (ownCollection && settings.eventbase_character_evolution === true && Array.isArray(sourceChat)) {
+        const history = evolutionFor(ownCollection.collectionId);
+        const seen = new Set();
+        if (history) block = block.map(event => {
+            if (seen.size >= 2 || !event._sortFrame || !ownFrames.includes(event._sortFrame) || !current(event)) return event;
+            const cue = history.cue(event, current, seen);
+            return cue ? { ...event, state_hints: [...(event.state_hints ?? []), cue] } : event;
         });
     }
     const marks = { changedSince, notPresent };

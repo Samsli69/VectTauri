@@ -409,6 +409,14 @@ Dans **ChatHistory → Advanced**, deux options sont disponibles pour les répon
 
 Après une réponse, ouvre **Action → Diagnostics → Context → Review story** pour consulter les connaissances par personnage parmi les 100 événements vérifiés les plus récents. Sous **Who knows this memory?**, sélectionne un événement et les personnages informés. **Save audience** modifie le souvenir et peut entraîner une facturation d’embedding. Décocher tout retire le public privé. **Compare by meaning** compare à la demande jusqu’à huit souvenirs et seize extraits de World Info via les embeddings. Les changements de canon suggérés restent à vérifier, car une évolution peut être légitime.
 
+### Évolution des personnages
+
+Active **ChatHistory → Advanced → Character evolution** pour les prochains événements. Sur une rupture de comportement, le modèle d’extraction peut relever le personnage, son comportement passé et nouveau, le déclencheur, sa motivation, ses convictions, un traumatisme ou un conflit intérieur. Il doit se limiter aux éléments explicites de la scène. Les changements durables et les rédemptions peuvent actualiser la dernière évolution connue. Les réactions temporaires, mensonges, contraintes et ruptures inexpliquées restent liés à leur scène. Une rupture sans cause connue ne déclenche aucune correction automatique.
+
+Dans **Action → Diagnostics → Context → Review story**, consulte **Character evolution** et filtre par nom. Le champ de personnalité de la fiche active, quand il est disponible, sert de référence en lecture seule. La chronologie utilise les événements vérifiables de la branche active. Les événements privés, suppositions et récits rapportés sont exclus. Un retour à une date antérieure est signalé comme flashback possible. En l’absence de date, l’ordre du récit prévaut.
+
+Lorsqu’un souvenir pertinent est retenu, EventBase ou StoryArc peut y joindre un rappel pour deux personnages au maximum par bloc, de 430 caractères chacun au plus. L’option est désactivée par défaut. Elle augmente la taille du prompt intégré et éventuellement les tokens de sortie, sans appel dédié. Les anciennes extractions ne sont pas recalculées automatiquement. Une relecture volontaire de scènes importantes peut être payante. Les prompts personnalisés restent inchangés et doivent demander eux-mêmes les champs `state_basis` et `evolution`.
+
 ### Profils automatiques
 
 Active **ChatHistory → Advanced → Automatic context profile**. Une limite d’entrée de 61 440 tokens sélectionne le profil 64k. Le calcul utilise la limite d’entrée disponible, donc une grande réserve de sortie peut faire passer au profil inférieur. À distance égale, le plus petit profil gagne. Sous 8k les plafonds diminuent proportionnellement.

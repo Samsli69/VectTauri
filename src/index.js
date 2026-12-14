@@ -370,6 +370,7 @@ const defaultSettings = {
     eventbase_thread_recall: false,
     eventbase_date_recall: false,
     eventbase_state_hints: false,
+    eventbase_character_evolution: false,
     eventbase_version_labels: true,               // Mark an injected event a later one about the same people or item may have outdated
     eventbase_presence_hints: true,               // Mark the characters present in the scene now that an injected event does not name
     eventbase_retrieval_filters_enabled: true,

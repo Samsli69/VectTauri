@@ -535,6 +535,7 @@ function buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, 
         storyLanguage.promptMode,
         shouldGiveNotice ? STORY_LANGUAGE_NOTICE.afterExcerpt : '',
         settings.eventbase_state_hints === true,
+        settings.eventbase_character_evolution === true,
     );
     if (languageHint) {
         basePrompt = `DETECTED EXCERPT LANGUAGE: ${languageHint}. You MUST write ALL string fields in that language — no exceptions.\n\n${basePrompt}`;

@@ -1761,7 +1761,7 @@ function bindSettingsEvents(settings, callbacks) {
     // Opt-in switches on the ChatHistory page.
     for (const key of [
         'story_state_enabled', 'story_state_locked', 'eventbase_preview_memory', 'eventbase_arc_compression',
-        'eventbase_shared_budget', 'eventbase_adaptive_budget', 'eventbase_compress_lore', 'eventbase_context_profile', 'eventbase_scene_budget', 'eventbase_block_allocation', 'eventbase_thread_recall', 'eventbase_date_recall', 'eventbase_state_hints',
+        'eventbase_shared_budget', 'eventbase_adaptive_budget', 'eventbase_compress_lore', 'eventbase_context_profile', 'eventbase_scene_budget', 'eventbase_block_allocation', 'eventbase_thread_recall', 'eventbase_date_recall', 'eventbase_state_hints', 'eventbase_character_evolution',
     ]) {
         $(`#VectFox_${key}`)
             .prop('checked', settings[key] === true)

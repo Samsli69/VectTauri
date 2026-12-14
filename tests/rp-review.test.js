@@ -81,3 +81,13 @@ it('rejects events from a different swipe and missing hashes', () => {
     expect(storyReview(records, [msg], branchCheck, '')[0][1][0].name).toBe('1 / 2');
     expect(storyReview(records, [{ ...msg, mes: 'Never!' }], branchCheck, '')[0][1][0].name).toBe('0 / 2');
 });
+
+it('shows card personality separately from the verified character arc without writing to it', () => {
+    const card = Object.freeze({ name: 'Arthas', personality: 'Protecteur' });
+    const row = { event_id: 'p1', characters: ['Arthas'], state_basis: 'observed', source_window_end: 1,
+        evolution: { character: 'Arthas', kind: 'change', before: 'Protecteur', after: 'Impitoyable', trigger: 'Deuillegivre' } };
+    const review = storyReview([row], [], () => () => true, '', undefined, card);
+    expect(review.find(([key]) => key.startsWith('Character card'))[1][0].name).toBe('Protecteur');
+    expect(review.find(([key]) => key.startsWith('Character evolution'))[1][0].name).toContain('Deuillegivre');
+    expect(card.personality).toBe('Protecteur');
+});
