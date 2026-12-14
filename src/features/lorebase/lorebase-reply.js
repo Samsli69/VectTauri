@@ -52,6 +52,7 @@ import { settleVectorStorageConflict } from './lorebase-vector-storage.js';
 import { booksWithUnreadVectors, followEditedBooks, readBookVectors, searchReplyPool } from './lorebase-vectors.js';
 import { isEntryReady } from './lorebase-readiness.js';
 import { capLoreTokens } from '../../shared/scene-budget-core.js';
+import { toast } from '../../shared/toast.js';
 
 const LOREBASE = 'LoreBase';
 // A try's report type: the pick for the next reply, with no reply sent.
@@ -215,7 +216,7 @@ function reportJevRatings(lore, isNamingBooks) {
 
 function showLeftOutLoreToast(message) {
     // toastr is SillyTavern's page global, absent where no page is loaded.
-    globalThis.toastr?.warning(message, 'VectFox — LoreBase left lore out', { timeOut: 30000, extendedTimeOut: 10000 });
+    toast.warning(message, 'VectFox — LoreBase left lore out', { timeOut: 30000, extendedTimeOut: 10000 });
 }
 
 // A failed call on a setup that cannot run, for the sticky popup: a model the provider does not know, or an embedding

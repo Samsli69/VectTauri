@@ -529,7 +529,7 @@ export function validateImportData(data, currentSettings = {}) {
                 }
                 if (chunk.index !== undefined && chunk.index !== null && !Number.isFinite(chunk.index)) badIndexCount += 1;
                 if (chunk.vector !== undefined && chunk.vector !== null) {
-                    if (!Array.isArray(chunk.vector) || chunk.vector.length === 0 || !chunk.vector.every(v => Number.isFinite(v))) {
+                    if (!Array.isArray(chunk.vector) || chunk.vector.length === 0 || chunk.vector.length > MAX_IMPORT_VECTOR_DIMENSION || !chunk.vector.every(v => Number.isFinite(v))) {
                         badVectorCount += 1;
                     } else {
                         hasVectors = true;
@@ -805,6 +805,11 @@ export async function importCollection(exportData, settings, options = {}) {
             if (!Number.isFinite(v[j])) {
                 throw new Error(`Chunk ${i} vector has non-finite component at index ${j} (value: ${v[j]}). Refusing to import.`);
             }
+        }
+        if (v.length > MAX_IMPORT_VECTOR_DIMENSION) {
+            throw new Error(
+                `Chunk ${i} vector has dimension ${v.length}, past the ${MAX_IMPORT_VECTOR_DIMENSION} any real embedding model writes. Refusing to import.`
+            );
         }
         if (importDim === null) {
             importDim = v.length;
@@ -1175,37 +1180,145 @@ function detectContentType(collectionId) {
 
 /** Upload size cap — generous enough for typical chat-history exports
  * (the largest collections we've seen in production are well under 100 MB
- * with vectors included). Caps the FileReader.readAsText() memory cost +
- * the subsequent JSON.parse() main-thread block. */
+ * with vectors included). Caps the read's memory cost and the parse size. */
 export const MAX_IMPORT_FILE_BYTES = 400 * 1024 * 1024; // 400 MB
 
+/** Widest dense vector any real embedding model writes is far below this
+ * (4096 in this repo's own examples); past it, a file's vectors are parked
+ * garbage, not embeddings, and are refused before any insert. */
+export const MAX_IMPORT_VECTOR_DIMENSION = 16384;
+
+const abortErrorOf = signal => signal?.reason?.name === 'AbortError'
+    ? signal.reason
+    : Object.assign(new Error('Import stopped by user'), { name: 'AbortError' });
+
 /**
- * Reads and parses an import file
+ * Reads a picked file as text, streamed when the file offers a stream, with
+ * progress per chunk — the page stays responsive and cancellable instead of
+ * one blocking read. Falls back to FileReader's progress, then to a plain
+ * `text()` read, for hosts without streams.
+ * @param {File} file
+ * @param {{signal?: AbortSignal|null, onProgress?: ((p: {loaded: number, total: number}) => void)|null}} [options]
+ * @returns {Promise<string>}
+ */
+async function readFileTextProgressively(file, { signal = null, onProgress = null } = {}) {
+    signal?.throwIfAborted();
+    const total = Number(file?.size) || 0;
+    if (typeof file?.stream === 'function') {
+        const reader = file.stream().getReader();
+        const onAbort = () => { reader.cancel().catch(() => {}); };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        try {
+            const decoder = new TextDecoder();
+            const parts = [];
+            let loaded = 0;
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (signal?.aborted) throw abortErrorOf(signal);
+                if (done) break;
+                loaded += value.byteLength;
+                parts.push(decoder.decode(value, { stream: true }));
+                onProgress?.({ loaded, total });
+            }
+            if (signal?.aborted) throw abortErrorOf(signal);
+            parts.push(decoder.decode());
+            return parts.join('');
+        } finally {
+            signal?.removeEventListener('abort', onAbort);
+            reader.releaseLock();
+        }
+    }
+    if (typeof FileReader === 'function') {
+        return await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            const onAbort = () => reader.abort();
+            signal?.addEventListener('abort', onAbort, { once: true });
+            const settle = (done, value) => {
+                signal?.removeEventListener('abort', onAbort);
+                done(value);
+            };
+            reader.onprogress = event => onProgress?.({ loaded: event.loaded, total: event.total || total });
+            reader.onload = () => settle(resolve, String(reader.result ?? ''));
+            reader.onabort = () => settle(reject, abortErrorOf(signal));
+            reader.onerror = () => settle(reject, new Error('Failed to read file'));
+            reader.readAsText(file);
+        });
+    }
+    const text = await file.text();
+    onProgress?.({ loaded: total, total });
+    return text;
+}
+
+/**
+ * Parses import JSON off the main thread where a Worker exists, so a large
+ * file's parse does not freeze the page; the worker is terminated on abort.
+ * A worker that cannot start (host serving, tests) falls back to a
+ * main-thread parse with the same result and error shape.
+ * @param {string} text
+ * @param {AbortSignal|null} signal
+ * @returns {Promise<object>}
+ */
+async function parseImportJson(text, signal) {
+    signal?.throwIfAborted();
+    const parseHere = () => {
+        try {
+            return JSON.parse(text);
+        } catch (error) {
+            throw new Error('Invalid JSON file', { cause: error });
+        }
+    };
+    if (typeof Worker !== 'function') return parseHere();
+    let worker;
+    try {
+        worker = new Worker(new URL('./import-file-worker.js', import.meta.url), { type: 'module' });
+    } catch {
+        return parseHere();
+    }
+    return await new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (done, value) => {
+            if (settled) return;
+            settled = true;
+            signal?.removeEventListener('abort', onAbort);
+            worker.terminate();
+            done(value);
+        };
+        const onAbort = () => finish(reject, abortErrorOf(signal));
+        signal?.addEventListener('abort', onAbort, { once: true });
+        worker.onmessage = event => {
+            const { ok, data, error } = event.data ?? {};
+            if (ok) finish(resolve, data);
+            else finish(reject, new Error('Invalid JSON file', { cause: new Error(String(error ?? 'parse failed')) }));
+        };
+        // A worker that never starts (serving, CSP) must not lose the import:
+        // fall back to parsing here.
+        worker.onerror = () => {
+            try {
+                finish(resolve, parseHere());
+            } catch (error) {
+                finish(reject, error);
+            }
+        };
+        worker.postMessage({ text });
+    });
+}
+
+/**
+ * Reads and parses an import file, progressively and cancellably; the parse
+ * itself runs in a worker where one is available.
  * @param {File} file - File object from input
+ * @param {{signal?: AbortSignal|null, onProgress?: ((p: {loaded: number, total: number}) => void)|null}} [options]
  * @returns {Promise<object>} Parsed JSON data
  */
-export async function readImportFile(file) {
+export async function readImportFile(file, { signal = null, onProgress = null } = {}) {
     if (file?.size > MAX_IMPORT_FILE_BYTES) {
         throw new Error(
             `Import file too large: ${formatBytes(file.size)} exceeds the ${formatBytes(MAX_IMPORT_FILE_BYTES)} limit. ` +
             `Split the export into smaller batches.`
         );
     }
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-
-        reader.onload = (e) => {
-            try {
-                const data = JSON.parse(e.target.result);
-                resolve(data);
-            } catch (error) {
-                reject(new Error('Invalid JSON file', { cause: error }));
-            }
-        };
-
-        reader.onerror = () => reject(new Error('Failed to read file'));
-        reader.readAsText(file);
-    });
+    const text = await readFileTextProgressively(file, { signal, onProgress });
+    return parseImportJson(text, signal);
 }
 
 /**

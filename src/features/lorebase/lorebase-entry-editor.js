@@ -12,6 +12,7 @@ import { ENTRY_EDITOR_IDS as ids, entryEditorLines, entryEditorMarkup } from './
 import { entryTitle } from './lorebase-splitter.js';
 import { saveEntryWithVectors } from './lorebase-storage.js';
 import { showVectorFailures } from './lorebase-vectors.js';
+import { toast } from '../../shared/toast.js';
 
 const LOREBASE_TOAST = 'VectFox — LoreBase';
 const hasUid = uid => entry => String(entry.uid) === String(uid);
@@ -29,9 +30,9 @@ function reportSave(bookName, title, outcome, wasDecided) {
     if (outcome.failure) {
         showVectorFailures(bookName, [outcome.failure]);
     } else if (outcome.vectorProblem) {
-        globalThis.toastr?.warning(`"${title}" is saved, but its vectors were not written: ${outcome.vectorProblem}`, LOREBASE_TOAST, { timeOut: 15000 });
+        toast.warning(`"${title}" is saved, but its vectors were not written: ${outcome.vectorProblem}`, LOREBASE_TOAST, { timeOut: 15000 });
     } else if (wasDecided && !outcome.isDecided) {
-        globalThis.toastr?.info(`"${title}" is saved. LoreBase no longer decides it, so its vectors were not written again.`, LOREBASE_TOAST);
+        toast.info(`"${title}" is saved. LoreBase no longer decides it, so its vectors were not written again.`, LOREBASE_TOAST);
     }
 }
 

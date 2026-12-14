@@ -11,6 +11,7 @@ import { confirmPopup } from '../../sillytavern/popup.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { collectionHoldings, deleteVectorsAndWriteAgain, onWritingRunChange } from './lorebase-storage.js';
 import { vectorRewriteConfirmLines } from './lorebase-vector-size-core.js';
+import { toast } from '../../shared/toast.js';
 
 const LOREBASE_TOAST = 'VectFox — LoreBase';
 
@@ -36,7 +37,7 @@ async function offerToWriteVectorsAgain(mismatch) {
     } catch (error) {
         log.error(`LoreBase: deleting ${mismatch.collection} to write its vectors again failed:`, error);
         // toastr is SillyTavern's page global, absent where no page is loaded.
-        globalThis.toastr?.error(`LoreBase's vectors were not written again: ${error?.message || error}`, LOREBASE_TOAST, { timeOut: 15000 });
+        toast.error(`LoreBase's vectors were not written again: ${error?.message || error}`, LOREBASE_TOAST, { timeOut: 15000 });
     }
 }
 

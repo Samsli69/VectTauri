@@ -13,6 +13,7 @@ import { log } from '../../sillytavern/log.js';
 import { extension_prompts } from '../../sillytavern/prompt-injection.js';
 import { countTokensOpenAIAsync, getTokenCountAsync, promptManager } from '../../sillytavern/tokenizers.js';
 import { blocksLeftOut, describeBlocksLeftOut, promptTextOf } from './memory-cut-warning-core.js';
+import { toast } from '../../shared/toast.js';
 
 const BLOCKS = [
     { tag: EVENTBASE_PROMPT_TAG, name: 'the memory block' },
@@ -59,7 +60,7 @@ async function warnOfBlocksLeftOut(prompt, isDryRun) {
     const text = describeBlocksLeftOut({ ...counts, promptTokens, leftOutTokens });
     log.warn(`VectFox: SillyTavern left ${leftOut.join(' and ')} out of this prompt (${leftOutTokens} tokens). It counted the prompt it built at ${promptTokens} tokens, `
         + `with Context Size ${counts.contextTokens} and Response length ${counts.responseTokens} tokens. ${text}`);
-    toastr.warning(text, 'VectFox: memory left out', { timeOut: 20000, extendedTimeOut: 10000 });
+    toast.warning(text, 'VectFox: memory left out', { timeOut: 20000, extendedTimeOut: 10000 });
 }
 
 /** The check, run beside the generation: the counts can take a server call, and the generation never waits for them. */

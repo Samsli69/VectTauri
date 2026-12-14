@@ -53,6 +53,7 @@ import {
   convertToPNG,
 } from "../collections/index.js";
 import { checkPluginAvailable } from "../../shared/similharity-plugin.js";
+import { progressTracker } from "../../shared/progress-tracker.js";
 import { confirmPopup, openPanelPopup } from "../../sillytavern/popup.js";
 import { imageFileProblem, pickFiles } from "../../shared/pick-files.js";
 import { bindGeneBehaviours, scrollPageToTop, setCollapsed } from "../../shared/gui-dna/gene-behaviours.js";
@@ -101,6 +102,7 @@ import {
   tenantChunkSource,
   writeImport,
 } from "../lorebase/index.js";
+import { toast } from '../../shared/toast.js';
 import {
   listChunks,
   qdrantTarget,
@@ -407,7 +409,7 @@ async function resyncRegistry() {
     log.lifecycle("VectFox Database Browser: Registry cleared and resynced");
   } catch (error) {
     log.error("VectFox: Failed to resync", error);
-    toastr.error(`Failed to resync: ${error.message}`, "VectFox");
+    toast.error(`Failed to resync: ${error.message}`, "VectFox");
   }
 }
 
@@ -428,21 +430,36 @@ async function importCollectionFile(file) {
   // The cap (MAX_IMPORT_FILE_BYTES, collections/collection-export.js) is checked before any read, and the JSON
   // reader checks the same one, so the two import paths stay in step.
   if (file.size > MAX_IMPORT_FILE_BYTES) {
-    toastr.error(`File too large: ${formatBytes(file.size)} (max ${formatBytes(MAX_IMPORT_FILE_BYTES)}).`, "VectFox Import");
+    toast.error(`File too large: ${formatBytes(file.size)} (max ${formatBytes(MAX_IMPORT_FILE_BYTES)}).`, "VectFox Import");
     return;
   }
 
   try {
-    toastr.info("Reading import file...", "VectFox");
     let data;
     if (file.type === "image/png" || file.name.toLowerCase().endsWith(".png")) {
       data = await extractDataFromPNG(await readPNGFile(file));
       if (!data) {
-        toastr.error("This PNG does not contain VectFox data.", "VectFox Import");
+        toast.error("This PNG does not contain VectFox data.", "VectFox Import");
         return;
       }
     } else {
-      data = await readImportFile(file);
+      // A large file reads progressively (streamed, parsed in a worker) with
+      // the progress panel's Stop as its cancel; the catch below turns the
+      // abort into "Import stopped".
+      const readAbort = new AbortController();
+      progressTracker.show("Reading import file", 100, "Read");
+      progressTracker.setCancelHandler(() => readAbort.abort());
+      try {
+        data = await readImportFile(file, {
+          signal: readAbort.signal,
+          onProgress: ({ loaded, total }) => {
+            if (total > 0) progressTracker.updateProgress(Math.round((loaded / total) * 100), `${formatBytes(loaded)} of ${formatBytes(total)}`);
+          },
+        });
+      } finally {
+        progressTracker.clearCancelHandler();
+        progressTracker.hide();
+      }
     }
 
     const kind = exportFileKind(data);
@@ -455,14 +472,14 @@ async function importCollectionFile(file) {
       return;
     }
     if (kind !== "collection") {
-      toastr.error(ROW_FILE_PLACES[kind] ?? `This is not a collection file: it holds "${kind}".`, "VectFox Import");
+      toast.error(ROW_FILE_PLACES[kind] ?? `This is not a collection file: it holds "${kind}".`, "VectFox Import");
       return;
     }
 
     const info = getExportInfo(data);
     const validation = validateImportData(data, browserState.settings);
     if (!validation.valid) {
-      toastr.error(`Invalid export file:\n${validation.errors.join("\n")}`, "VectFox Import");
+      toast.error(`Invalid export file:\n${validation.errors.join("\n")}`, "VectFox Import");
       return;
     }
 
@@ -513,18 +530,18 @@ async function importCollectionFile(file) {
 
     const result = await importCollection(data, browserState.settings, { overwrite: true });
     if (result.success) {
-      toastr.success(`Imported ${result.chunkCount} chunks ${result.usedVectors ? "(used existing vectors)" : "(re-embedded)"}`, "VectFox Import");
+      toast.success(`Imported ${result.chunkCount} chunks ${result.usedVectors ? "(used existing vectors)" : "(re-embedded)"}`, "VectFox Import");
       await refreshCollections(true);
     }
   } catch (error) {
     const isStopped = error?.name === "AbortError" || String(error?.message || "").toLowerCase().includes("stopped by user");
     if (isStopped) {
-      toastr.info("Import stopped", "VectFox");
+      toast.info("Import stopped", "VectFox");
       await refreshCollections(true);
       return;
     }
     log.error("VectFox: Import failed", error);
-    toastr.error(`Import failed: ${error.message}`, "VectFox");
+    toast.error(`Import failed: ${error.message}`, "VectFox");
   } finally {
     // The settings panel re-checks its auto-sync status on this event: an import clears what
     // VectFox remembered about the imported chat.
@@ -1165,7 +1182,7 @@ async function importStoryLinksFile(file, key) {
     const data = await readImportFile(file);
     const plan = await planStoryLinksImport(data, collection.id, browserState.settings);
     if (plan.writes.length === 0) {
-      toastr.error(
+      toast.error(
         `None of this file's ${plan.fileEventCount} events are in ${collection.name}, so nothing was written.`,
         "VectFox StoryArc",
       );
@@ -1184,13 +1201,13 @@ async function importStoryLinksFile(file, key) {
 
     const { writtenCount, failedCount, isStopped } = await writeImportedStoryLinks(plan.writes, collection.id, browserState.settings);
     if (failedCount === 0 && !isStopped) {
-      toastr.success(`Imported the links of ${writtenCount} events`, "VectFox StoryArc");
+      toast.success(`Imported the links of ${writtenCount} events`, "VectFox StoryArc");
     }
     await refreshStoryLinkRow(key);
     document.dispatchEvent(new CustomEvent("vectfox:collections-updated"));
   } catch (error) {
     log.error("VectFox: Import links failed", error);
-    toastr.error(`Import links failed: ${error.message}`, "VectFox StoryArc");
+    toast.error(`Import links failed: ${error.message}`, "VectFox StoryArc");
   }
 }
 
@@ -1205,7 +1222,7 @@ async function deleteCollectionStoryLinks(key) {
   try {
     const writes = await planStoryLinksDelete(collection.id, browserState.settings);
     if (writes.length === 0) {
-      toastr.info("This collection has no links to delete.", "VectFox StoryArc");
+      toast.info("This collection has no links to delete.", "VectFox StoryArc");
       return;
     }
 
@@ -1220,13 +1237,13 @@ async function deleteCollectionStoryLinks(key) {
 
     const { writtenCount, failedCount, isStopped } = await deleteStoryLinks(writes, collection.id, browserState.settings);
     if (failedCount === 0 && !isStopped) {
-      toastr.success(`Deleted the links of ${writtenCount} events`, "VectFox StoryArc");
+      toast.success(`Deleted the links of ${writtenCount} events`, "VectFox StoryArc");
     }
     await refreshStoryLinkRow(key);
     document.dispatchEvent(new CustomEvent("vectfox:collections-updated"));
   } catch (error) {
     log.error("VectFox: Delete links failed", error);
-    toastr.error(`Delete links failed: ${error.message}`, "VectFox StoryArc");
+    toast.error(`Delete links failed: ${error.message}`, "VectFox StoryArc");
   }
 }
 
@@ -1238,14 +1255,14 @@ async function exportCollectionStoryLinks(collection) {
   try {
     const linksFile = await buildCollectionLinksFile(collection, browserState.settings);
     if (linksFile.events.length === 0) {
-      toastr.info("This collection has no links to export yet.", "VectFox StoryArc");
+      toast.info("This collection has no links to export yet.", "VectFox StoryArc");
       return;
     }
     downloadExport(linksFile, `${collection.name || collection.id}-storyarc-links`);
-    toastr.success(`Exported the links of ${linksFile.events.length} events`, "VectFox StoryArc");
+    toast.success(`Exported the links of ${linksFile.events.length} events`, "VectFox StoryArc");
   } catch (error) {
     log.error("VectFox: Export links failed", error);
-    toastr.error(`Export links failed: ${error.message}`, "VectFox StoryArc");
+    toast.error(`Export links failed: ${error.message}`, "VectFox StoryArc");
   }
 }
 
@@ -1279,7 +1296,7 @@ async function chooseLoreBaseEntries(row) {
     await openLoreBaseSelection({ bookName: row.book });
   } catch (error) {
     log.error("VectFox Database Browser: Choose entries failed:", error);
-    toastr.error(`Choose entries failed: ${error.message}`, LOREBASE_TOAST);
+    toast.error(`Choose entries failed: ${error.message}`, LOREBASE_TOAST);
   }
   await refreshLoreBaseRows();
 }
@@ -1313,14 +1330,14 @@ async function exportLoreBaseRow(row) {
   try {
     const exported = await exportStored(row, browserState.settings);
     if (!exported.count) {
-      toastr.info(`This lorebook has no ${kindWords(row.kind)} to export.`, LOREBASE_TOAST);
+      toast.info(`This lorebook has no ${kindWords(row.kind)} to export.`, LOREBASE_TOAST);
       return;
     }
     downloadExport(exported.file, `${row.book ?? row.tenant}-lorebase-${kindWords(row.kind)}`);
-    toastr.success(describeExport(row.kind, exported), LOREBASE_TOAST);
+    toast.success(describeExport(row.kind, exported), LOREBASE_TOAST);
   } catch (error) {
     log.error(`VectFox: Export of LoreBase ${kindWords(row.kind)} failed`, error);
-    toastr.error(`Export failed: ${error.message}`, LOREBASE_TOAST);
+    toast.error(`Export failed: ${error.message}`, LOREBASE_TOAST);
   }
 }
 
@@ -1336,7 +1353,7 @@ async function importLoreBaseFromPicker(row) {
     data = await readImportFile(file);
   } catch (error) {
     log.error(`VectFox: Import of LoreBase ${kindWords(row.kind)} failed`, error);
-    toastr.error(`Import failed: ${error.message}`, LOREBASE_TOAST);
+    toast.error(`Import failed: ${error.message}`, LOREBASE_TOAST);
     return;
   }
   await importLoreBaseData(data, row);
@@ -1352,7 +1369,7 @@ async function importLoreBaseFromPicker(row) {
 async function importLoreBaseFileByBook(data, kind) {
   const bookName = typeof data.book?.name === "string" ? data.book.name : "";
   if (!bookName) {
-    toastr.error(`This LoreBase ${kindWords(kind)} file names no lorebook. Use Import on the ${kindWords(kind)} row of the lorebook you want it in.`, LOREBASE_TOAST);
+    toast.error(`This LoreBase ${kindWords(kind)} file names no lorebook. Use Import on the ${kindWords(kind)} row of the lorebook you want it in.`, LOREBASE_TOAST);
     return;
   }
   let row;
@@ -1360,7 +1377,7 @@ async function importLoreBaseFileByBook(data, kind) {
     row = loreBaseImportRow(kind, bookName, browserState.loreBaseRows, browserState.settings);
   } catch (error) {
     log.warn(`VectFox: LoreBase ${kindWords(kind)} file for "${bookName}" not imported:`, error);
-    toastr.error(error.message, LOREBASE_TOAST);
+    toast.error(error.message, LOREBASE_TOAST);
     return;
   }
   await importLoreBaseData(data, row);
@@ -1377,7 +1394,7 @@ async function importLoreBaseData(data, row) {
   try {
     const plan = await planImport(row, data, browserState.settings);
     if (plan.writes.length === 0) {
-      toastr.error(nothingToImportText(row.kind, plan, row.book), LOREBASE_TOAST);
+      toast.error(nothingToImportText(row.kind, plan, row.book), LOREBASE_TOAST);
       return;
     }
     const current = currentEmbeddingModel(browserState.settings);
@@ -1392,12 +1409,12 @@ async function importLoreBaseData(data, row) {
     if (!isConfirmed) return;
 
     const outcome = await writeImport(plan, browserState.settings);
-    if (outcome.failed) toastr.warning(describeImported(row.kind, outcome, row.book), LOREBASE_TOAST);
-    else toastr.success(describeImported(row.kind, outcome, row.book), LOREBASE_TOAST);
+    if (outcome.failed) toast.warning(describeImported(row.kind, outcome, row.book), LOREBASE_TOAST);
+    else toast.success(describeImported(row.kind, outcome, row.book), LOREBASE_TOAST);
     await refreshLoreBaseRows();
   } catch (error) {
     log.error(`VectFox: Import of LoreBase ${words} failed`, error);
-    toastr.error(`Import failed: ${error.message}`, LOREBASE_TOAST);
+    toast.error(`Import failed: ${error.message}`, LOREBASE_TOAST);
   }
 }
 
@@ -1420,13 +1437,13 @@ async function deleteLoreBaseRow(row) {
 
   try {
     const deletedCount = await deleteStoredRow(row, browserState.settings);
-    toastr.success(row.kind === KEYS
+    toast.success(row.kind === KEYS
       ? `Deleted the keys of ${counted(deletedCount, "entry", "entries")}`
       : `Deleted the vectors of ${counted(deletedCount, "part")}`, LOREBASE_TOAST);
     await refreshLoreBaseRows();
   } catch (error) {
     log.error(`VectFox: Delete of LoreBase ${words} failed`, error);
-    toastr.error(`Delete failed: ${error.message}`, LOREBASE_TOAST);
+    toast.error(`Delete failed: ${error.message}`, LOREBASE_TOAST);
   }
 }
 
@@ -1440,11 +1457,11 @@ async function removeLoreBookOfRow(bookName) {
   try {
     const removed = await removeLoreBookAfterConfirm(bookName, browserState.settings);
     if (!removed) return;
-    toastr.success(describeRemovedLoreBook(removed), LOREBASE_TOAST);
+    toast.success(describeRemovedLoreBook(removed), LOREBASE_TOAST);
     await refreshLoreBaseRows();
   } catch (error) {
     log.error(`VectFox: Remove of lorebook "${bookName}" from LoreBase failed`, error);
-    toastr.error(`Remove failed: ${error.message}`, LOREBASE_TOAST);
+    toast.error(`Remove failed: ${error.message}`, LOREBASE_TOAST);
   }
 }
 
@@ -1458,10 +1475,10 @@ async function exportLoreBookOfRow(bookName) {
   try {
     const exported = await exportLoreBook(bookName, browserState.settings);
     downloadExport(exported.file, `${bookName}-lorebook`);
-    toastr.success(describeLorebookExport(bookName, exported), LOREBASE_TOAST);
+    toast.success(describeLorebookExport(bookName, exported), LOREBASE_TOAST);
   } catch (error) {
     log.error(`VectFox: Export of lorebook "${bookName}" failed`, error);
-    toastr.error(`Export failed: ${error.message}`, LOREBASE_TOAST);
+    toast.error(`Export failed: ${error.message}`, LOREBASE_TOAST);
   }
 }
 
@@ -1478,7 +1495,7 @@ async function importLoreBookFile(data) {
     plan = await planLoreBookImport(data, browserState.settings);
   } catch (error) {
     log.warn("VectFox: LoreBase lorebook file not imported:", error);
-    toastr.error(error.message, LOREBASE_TOAST);
+    toast.error(error.message, LOREBASE_TOAST);
     return;
   }
   const sections = describeLorebookImport(plan, currentEmbeddingModel(browserState.settings));
@@ -1492,11 +1509,11 @@ async function importLoreBookFile(data) {
   try {
     const outcome = await writeLoreBookImport(plan, browserState.settings);
     const failed = (outcome.keys?.failed ?? 0) + (outcome.vectors?.failed ?? 0);
-    if (failed) toastr.warning(describeLorebookImported(outcome), LOREBASE_TOAST);
-    else toastr.success(describeLorebookImported(outcome), LOREBASE_TOAST);
+    if (failed) toast.warning(describeLorebookImported(outcome), LOREBASE_TOAST);
+    else toast.success(describeLorebookImported(outcome), LOREBASE_TOAST);
   } catch (error) {
     log.error(`VectFox: Import of lorebook "${plan.bookName}" failed`, error);
-    toastr.error(`Import failed: ${error.message}`, LOREBASE_TOAST);
+    toast.error(`Import failed: ${error.message}`, LOREBASE_TOAST);
   }
   await refreshLoreBaseRows();
 }
@@ -1563,7 +1580,7 @@ async function compactOneCollection(key) {
   try {
     const plan = await planCollectionCompaction(collection.id, browserState.settings);
     if (plan.repeats.length === 0) {
-      toastr.info("This collection has nothing to compact.", "VectFox");
+      toast.info("This collection has nothing to compact.", "VectFox");
       return;
     }
 
@@ -1578,7 +1595,7 @@ async function compactOneCollection(key) {
 
     const { removedCount } = await compactCollection(plan, collection.id, browserState.settings);
     if (removedCount === 0) {
-      toastr.warning("Nothing was removed, as the StoryArc links did not all move. Press Compact collection again to finish.", "VectFox");
+      toast.warning("Nothing was removed, as the StoryArc links did not all move. Press Compact collection again to finish.", "VectFox");
       return;
     }
     collection.chunkCount = Math.max(0, collection.chunkCount - removedCount);
@@ -1587,10 +1604,10 @@ async function compactOneCollection(key) {
     browserState.storyLinkDescriptions.delete(key);
     renderCollections();
     document.dispatchEvent(new CustomEvent("vectfox:collections-updated"));
-    toastr.success(`Removed ${counted(removedCount, "repeated event")} from ${collection.name}`, "VectFox");
+    toast.success(`Removed ${counted(removedCount, "repeated event")} from ${collection.name}`, "VectFox");
   } catch (error) {
     log.error("VectFox: Compact collection failed", error);
-    toastr.error(`Compact collection failed: ${error.message}`, "VectFox");
+    toast.error(`Compact collection failed: ${error.message}`, "VectFox");
   }
 }
 
@@ -1623,11 +1640,11 @@ async function deleteOneCollection(collection) {
     if (result.success) {
       log.lifecycle(`VectFox Database Browser: Deleted collection ${key}`);
     } else {
-      toastr.warning(`Partial deletion: ${result.errors.join(", ")}`, "VectFox");
+      toast.warning(`Partial deletion: ${result.errors.join(", ")}`, "VectFox");
     }
   } catch (error) {
     log.error("VectFox: Failed to delete collection", error);
-    toastr.error(`Failed to delete collection: ${error.message}`, "VectFox");
+    toast.error(`Failed to delete collection: ${error.message}`, "VectFox");
   }
 }
 
@@ -1666,19 +1683,19 @@ function readCollectionExport(collection) {
  */
 async function exportCollectionJson(collection) {
   try {
-    toastr.info("Exporting collection...", "VectFox");
+    toast.info("Exporting collection...", "VectFox");
     const exportData = await readCollectionExport(collection);
     downloadExport(exportData, collection.name || collection.id);
     const truncatedWarning = describeTruncatedExport(exportData);
     const exportedWords = `Exported ${exportData.stats.chunkCount} chunks (${exportData.stats.chunksWithVectors} with vectors)`;
     if (truncatedWarning) {
-      toastr.warning(`${exportedWords}. ${truncatedWarning}`, "VectFox Export");
+      toast.warning(`${exportedWords}. ${truncatedWarning}`, "VectFox Export");
     } else {
-      toastr.success(exportedWords, "VectFox Export");
+      toast.success(exportedWords, "VectFox Export");
     }
   } catch (error) {
     log.error("VectFox: Export failed", error);
-    toastr.error(`Export failed: ${error.message}`, "VectFox");
+    toast.error(`Export failed: ${error.message}`, "VectFox");
   }
 }
 
@@ -1701,7 +1718,7 @@ async function exportCollectionPng(collection) {
     // a chosen image must not be able to exhaust the tab as a pixel bomb.
     const problem = await imageFileProblem(picture);
     if (problem) {
-      toastr.error(problem, "VectFox Export");
+      toast.error(problem, "VectFox Export");
       return;
     }
   }
@@ -1715,16 +1732,16 @@ async function exportCollectionPng(collection) {
  */
 async function performPngExport(collection, imageFile) {
   try {
-    toastr.info("Preparing PNG export...", "VectFox");
+    toast.info("Preparing PNG export...", "VectFox");
     const exportData = await readCollectionExport(collection);
 
     let pngData = null;
     if (imageFile) {
-      toastr.info("Converting image...", "VectFox");
+      toast.info("Converting image...", "VectFox");
       pngData = await convertToPNG(imageFile);
     }
 
-    toastr.info("Embedding data in PNG...", "VectFox");
+    toast.info("Embedding data in PNG...", "VectFox");
     const pngWithData = await embedDataInPNG(exportData, pngData);
     downloadPNG(pngWithData, `${collection.name || collection.id}.vectfox`);
 
@@ -1736,13 +1753,13 @@ async function performPngExport(collection, imageFile) {
       `PNG: ${formatBytes(pngSize)} (${Math.round((pngSize / jsonSize) * 100)}%)`;
     const truncatedWarning = describeTruncatedExport(exportData);
     if (truncatedWarning) {
-      toastr.warning(`${exportedWords}\n${truncatedWarning}`, "VectFox Export");
+      toast.warning(`${exportedWords}\n${truncatedWarning}`, "VectFox Export");
     } else {
-      toastr.success(exportedWords, "VectFox Export");
+      toast.success(exportedWords, "VectFox Export");
     }
   } catch (error) {
     log.error("VectFox: PNG export failed", error);
-    toastr.error(`PNG export failed: ${error.message}`, "VectFox");
+    toast.error(`PNG export failed: ${error.message}`, "VectFox");
   }
 }
 
@@ -1772,7 +1789,7 @@ async function exportTicked() {
   ], { okButton: "Export" });
   if (!isConfirmed) return;
 
-  toastr.info(`Exporting ${collections.length} collection(s)...`, "VectFox");
+  toast.info(`Exporting ${collections.length} collection(s)...`, "VectFox");
   let successCount = 0;
   // Only a truncated export's summary (name + carried count) is kept for the final toast. The full export is
   // downloaded and done with here; retaining it would hold every ticked collection's chunks until the toast.
@@ -1790,13 +1807,13 @@ async function exportTicked() {
   }
   const truncatedWarning = describeTruncatedBulkExport(truncatedSummaries);
   if (truncatedWarning && successCount === collections.length) {
-    toastr.warning(`Exported ${successCount} collection(s). ${truncatedWarning}`, "VectFox");
+    toast.warning(`Exported ${successCount} collection(s). ${truncatedWarning}`, "VectFox");
   } else if (truncatedWarning) {
-    toastr.warning(`Exported ${successCount} of ${collections.length} collections. ${truncatedWarning} The console has the reason.`, "VectFox");
+    toast.warning(`Exported ${successCount} of ${collections.length} collections. ${truncatedWarning} The console has the reason.`, "VectFox");
   } else if (successCount === collections.length) {
-    toastr.success(`Exported ${successCount} collection(s)`, "VectFox");
+    toast.success(`Exported ${successCount} collection(s)`, "VectFox");
   } else {
-    toastr.warning(`Exported ${successCount} of ${collections.length} collections. The console has the reason.`, "VectFox");
+    toast.warning(`Exported ${successCount} of ${collections.length} collections. The console has the reason.`, "VectFox");
   }
 }
 
@@ -1814,7 +1831,7 @@ async function deleteTicked() {
   ], { okButton: "Delete", isDestructive: true });
   if (!isConfirmed) return;
 
-  toastr.info(`Deleting ${collections.length} collection(s)...`, "VectFox");
+  toast.info(`Deleting ${collections.length} collection(s)...`, "VectFox");
   let successCount = 0;
   let partialCount = 0;
   for (const collection of collections) {
@@ -1834,7 +1851,7 @@ async function deleteTicked() {
 
   const failedCount = collections.length - successCount - partialCount;
   if (partialCount > 0 || failedCount > 0) {
-    toastr.warning(`Deleted ${successCount}, partly deleted ${partialCount}, failed ${failedCount}. The console has the reason.`, "VectFox");
+    toast.warning(`Deleted ${successCount}, partly deleted ${partialCount}, failed ${failedCount}. The console has the reason.`, "VectFox");
   } else {
     log.lifecycle(`VectFox Database Browser: Deleted ${successCount} collections`);
   }
@@ -1858,12 +1875,12 @@ function updateStats(collectionCount, chunkCount, loreBookCount) {
  */
 function viewCollectionChunks(collection) {
   if (!collection.backend) {
-    toastr.error("This collection names no backend, so its chunks cannot be read. The console has its details.", "VectFox");
+    toast.error("This collection names no backend, so its chunks cannot be read. The console has its details.", "VectFox");
     log.error("VectFox: Collection missing backend:", collection);
     return;
   }
   if (!browserState.pluginAvailable) {
-    toastr.warning("Viewing chunks needs the Similharity plugin. Install it to read them.", "VectFox", { timeOut: 6000 });
+    toast.warning("Viewing chunks needs the Similharity plugin. Install it to read them.", "VectFox", { timeOut: 6000 });
     return;
   }
   void openChunkVisualizer(collection, { ...browserState.settings, vector_backend: collection.backend });
@@ -2017,7 +2034,7 @@ function filterResultsByKeywords(results) {
 async function performSearch() {
   const query = $("#vectfox_semantic_search").val().trim();
   if (!query) {
-    toastr.warning("Please enter a search query", "VectFox");
+    toast.warning("Please enter a search query", "VectFox");
     return;
   }
 

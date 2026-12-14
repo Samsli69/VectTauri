@@ -80,6 +80,7 @@ import {
     buildEntityNameWriter, chineseScriptNameOf, collectionInUse, eventsNamingEntity, formatStoryLine, holdsName, inTimelineOrder,
     isStoryArcActive, listEntities, readChatStoryEvents, readEntityMerges, readStoryLanguage, shownEntityRows, timelineValueOf, withKeptEntityNames,
 } from '../eventbase/index.js';
+import { toast } from '../../shared/toast.js';
 import { parseJsonArrayFromLlm } from '../llm-provider/index.js';
 import {
     ADD_TO_CHAT, BOTH_KINDS, THINKING_TOKEN_ALLOWANCE, addLoreBookToChat, askTextOnLoreBase, chatBookNames, chatCharacters, decidedUidsHere,
@@ -553,7 +554,7 @@ async function adoptMergedEntry({ collectionKey, keptName, otherNames }) {
         log.lifecycle(`${LOG} ${keptName}: its entry${merged.movedFrom === null ? '' : `, written as ${merged.movedFrom},`} is keyed by every merged name, and due again`);
         if (merged.alsoWritten.length) {
             // toastr is SillyTavern's page global, absent where no page is loaded.
-            globalThis.toastr?.warning(`${merged.alsoWritten.join(', ')} also ${merged.alsoWritten.length === 1 ? 'has an entry' : 'have entries'} in "${bookName}". `
+            toast.warning(`${merged.alsoWritten.join(', ')} also ${merged.alsoWritten.length === 1 ? 'has an entry' : 'have entries'} in "${bookName}". `
                 + `Entity-Lore keeps writing ${keptName}'s; delete the other in World Info if it says the same.`, TOAST_TITLE);
         }
     } catch (error) {

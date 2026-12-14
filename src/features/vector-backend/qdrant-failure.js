@@ -1,3 +1,4 @@
+import { toast } from '../../shared/toast.js';
 /**
  * A failure Qdrant itself reported, read from a failed Similharity reply and told to the user.
  *
@@ -77,7 +78,7 @@ export function noticeQdrantFailure(reply) {
     const sticky = { timeOut: 0, extendedTimeOut: 0 };
     // toastr is SillyTavern's page global, absent where no page is loaded.
     if (failure.kind === 'damaged-storage') {
-        globalThis.toastr?.error(
+        toast.error(
             `Qdrant cannot read part of what it stored for ${where} (Qdrant said: ${failure.detail}), so searching or `
             + 'listing it fails. The damage is on Qdrant\'s disk, and VectTauri cannot repair it. It happens when Qdrant '
             + 'keeps its data in a Windows folder mounted into Docker or WSL, on a network share, or after a power '
@@ -87,14 +88,14 @@ export function noticeQdrantFailure(reply) {
             sticky,
         );
     } else if (failure.kind === 'no-answer') {
-        globalThis.toastr?.error(
+        toast.error(
             `VectTauri got no answer from Qdrant at ${failure.address}${failure.detail ? ` ${failure.detail}` : ''}. `
             + 'Check that Qdrant is running, and that VectTauri\'s Qdrant settings on the Core page point at it.',
             'VectFox — can\'t reach Qdrant',
             sticky,
         );
     } else {
-        globalThis.toastr?.error(
+        toast.error(
             `Qdrant answered ${failure.status} for ${where}: an error inside Qdrant, not in VectTauri, so Qdrant's own `
             + `log says more. Qdrant said: ${failure.detail.slice(0, 300)}`,
             'VectFox — Qdrant failed',

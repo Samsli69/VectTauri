@@ -28,6 +28,7 @@ import {
 } from '../collections/index.js';
 import { announceCollectionInUseChanged } from './eventbase-announcements.js';
 import { findEventBaseCollectionsForChat, setCollectionWindowSize } from './eventbase-store.js';
+import { toast } from '../../shared/toast.js';
 
 /** The question's dropdown, by its id. */
 const QUESTION_LIST_ID = 'vectfox_eventbase_collection_in_use';
@@ -236,7 +237,7 @@ export function showNoCollectionInUse(inUse, consequence) {
     log.warn(`[EventBase] ${text}`);
     // toastr is SillyTavern's page global, absent where no page is loaded.
     // preventDuplicates: auto-sync tries on each message, so one toast stands while it shows.
-    globalThis.toastr?.error(text, 'EventBase', { timeOut: 15000, extendedTimeOut: 10000, preventDuplicates: true });
+    toast.error(text, 'EventBase', { timeOut: 15000, extendedTimeOut: 10000, preventDuplicates: true });
     return true;
 }
 
@@ -302,7 +303,7 @@ export function noticeBranchWithoutCollection(settings) {
     if (!parentChatId || collectionInUse(settings).collections.length || !chatUsesAutoSync(parentChatId)) return false;
     log.lifecycle(`[EventBase] Branch of "${parentChatId}" opened with no collection of its own, while its parent uses auto-sync: said so`);
     // toastr is SillyTavern's page global, absent where no page is loaded.
-    globalThis.toastr?.warning(`This chat is a branch of "${parentChatId}". VectFox reads a branch as a new story, so auto-sync doesn't run here until this chat is vectorized. Turning auto-sync on here starts it.`, 'VectFox', { timeOut: 12000 });
+    toast.warning(`This chat is a branch of "${parentChatId}". VectFox reads a branch as a new story, so auto-sync doesn't run here until this chat is vectorized. Turning auto-sync on here starts it.`, 'VectFox', { timeOut: 12000 });
     return true;
 }
 

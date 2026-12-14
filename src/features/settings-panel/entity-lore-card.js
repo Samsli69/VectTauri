@@ -29,6 +29,7 @@ import { editLoreBookEntry, onLoreBaseSwitchChange } from '../lorebase/index.js'
 import { bindNumberSetting } from './number-setting.js';
 import { showPanelTab } from './panel-shell.js';
 import { ENTITY_LORE_ELEMENT_ID, WORLDINFO_TAB, WORLDINFO_TABS_ID } from './worldinfo-page-markup.js';
+import { toast } from '../../shared/toast.js';
 
 const LOG = '[VectFox-EntityLore]';
 const TOAST_TITLE = 'VectFox Entity-Lore';
@@ -88,7 +89,7 @@ function showMessage(text) {
 /** Why a row's button did nothing: on the status line, and in a toast, as the rows sit below the status line, often out of view. */
 function showRowMessage(text) {
     showMessage(text);
-    if (text) toastr.warning(text, TOAST_TITLE);
+    if (text) toast.warning(text, TOAST_TITLE);
 }
 
 /** Draw the book line and the page of characters from the last reading, after the search. */

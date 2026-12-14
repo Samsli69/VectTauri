@@ -10,6 +10,7 @@ import { deleteSecret, readSecretState, secret_state, writeSecret, SECRET_KEYS }
 import { confirmPopup } from '../../sillytavern/popup.js';
 import { log } from '../../sillytavern/log.js';
 import { canKeepBuiltinKeys, forgetBuiltinKey, hasBuiltinKey, rememberBuiltinKey } from '../vector-backend/index.js';
+import { toast } from '../../shared/toast.js';
 
 /**
  * @typedef {{ slot: string, use: string }} KeySlot - A SillyTavern key slot, and what VectFox sends its key for
@@ -77,10 +78,10 @@ export async function saveKeyInSillyTavern(value, { label, slots, shouldReadSecr
         return 'saved';
     }
     if (savedUses.length === 0) {
-        toastr.error(`SillyTavern did not save your ${label} key. Paste it again to try once more.`, 'Key not saved');
+        toast.error(`SillyTavern did not save your ${label} key. Paste it again to try once more.`, 'Key not saved');
         return 'notSaved';
     }
-    toastr.warning(`SillyTavern saved your ${label} key for ${savedUses.join(' and ')}, but not for ${unsavedUses.join(' and ')}. Paste it again to save it for both.`, 'Key partly saved');
+    toast.warning(`SillyTavern saved your ${label} key for ${savedUses.join(' and ')}, but not for ${unsavedUses.join(' and ')}. Paste it again to save it for both.`, 'Key partly saved');
     return 'partlySaved';
 }
 
@@ -179,9 +180,9 @@ export async function clearKeyBox({ label, slots, changedEvent, shouldReadSecret
     }
     log.warn(`VectFox: SillyTavern did not delete the ${label} key for ${keptUses.join(' and ')}.`);
     if (deletedUses.length === 0) {
-        toastr.error(`SillyTavern did not delete your ${label} key. It is still saved. Try again.`, 'Key not deleted');
+        toast.error(`SillyTavern did not delete your ${label} key. It is still saved. Try again.`, 'Key not deleted');
         return 'notDeleted';
     }
-    toastr.warning(`SillyTavern deleted your ${label} key for ${deletedUses.join(' and ')}, but not for ${keptUses.join(' and ')}. Try again to delete it for both.`, 'Key partly deleted');
+    toast.warning(`SillyTavern deleted your ${label} key for ${deletedUses.join(' and ')}, but not for ${keptUses.join(' and ')}. Try again to delete it for both.`, 'Key partly deleted');
     return 'partlyDeleted';
 }

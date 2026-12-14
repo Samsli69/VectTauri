@@ -21,6 +21,7 @@ import { setVectFoxEnabled } from '../settings-panel/index.js';
 import {
     chatStatusOf, chatStatusText, enabledText, enableRequestOf, isEnabledAfter, isReadingAgainOf, messageRangeOf,
 } from './slash-commands-core.js';
+import { toast } from '../../shared/toast.js';
 
 /** How /vf-sync and /vf-vectorize say a read went, as their help lists it. */
 const READ_OUTCOME_WORDS = Object.values(READ_OUTCOME).join(', ');
@@ -47,7 +48,7 @@ async function readChatStatus() {
  * @returns {string}
  */
 function nothingDone(why, answer = '') {
-    toastr.info(why, 'VectFox');
+    toast.info(why, 'VectFox');
     return answer;
 }
 

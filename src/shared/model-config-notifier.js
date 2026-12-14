@@ -1,3 +1,4 @@
+import { toast } from './toast.js';
 /**
  * ============================================================================
  * MODEL-CONFIG ERROR NOTIFIER
@@ -38,7 +39,7 @@ export function notifyInvalidModel(message) {
     if (!message || _notified.has(message)) return;
     _notified.add(message);
     try {
-        toastr.error(message, 'VectFox — configuration invalid', {
+        toast.error(message, 'VectFox — configuration invalid', {
             timeOut: 0,
             extendedTimeOut: 0,
         });
@@ -85,7 +86,7 @@ export function notifyConnectionError(contextLabel, url, detail) {
     const where = url ? ` at ${url}` : '';
     const why = detail ? ` (${String(detail).replace(/\s+/g, ' ').trim().slice(0, 160)})` : '';
     try {
-        toastr.error(
+        toast.error(
             `Couldn't connect to the ${contextLabel} endpoint${where}. Check the URL is correct and the server is running — we can't proceed until this is fixed.${why}`,
             `VectFox — can't reach ${contextLabel}`,
             { timeOut: 0, extendedTimeOut: 0 },
@@ -154,7 +155,7 @@ export function notifyUpstreamRejection(contextLabel, model, detail, isQuotaErro
     _upstreamNotified.add(key);
 
     try {
-        toastr.warning(
+        toast.warning(
             `The provider rejected the ${contextLabel} request for model "${model}" (${detail}). `
             + describeUpstreamRejectionCauses(isQuotaError),
             `VectFox — ${contextLabel} request rejected`,
@@ -201,7 +202,7 @@ export function notifyRetrievalFailure(contextLabel, sourceName, detail) {
     if (_retrievalNotified.has(key)) return;
     _retrievalNotified.add(key);
     try {
-        toastr.error(
+        toast.error(
             `Couldn't search "${sourceName}" this turn, so none of its content was injected. `
             // 480: a run's end names each request still running and what to change for
             // each kind (describeRunEnd in src/shared/timed-run.js), and 320 clipped two kinds.
@@ -234,7 +235,7 @@ export function notifyMemoryNotInjected(detail, hasInjectedMemory) {
     const message = String(detail || 'unknown error').replace(/\s+/g, ' ').trim();
     const outcome = hasInjectedMemory ? 'so this turn\'s memory is incomplete' : 'so no memory was injected this turn';
     // toastr is SillyTavern's page global, absent where no page is loaded.
-    globalThis.toastr?.warning(
+    toast.warning(
         `A memory search failed, ${outcome}. `
         + `Regenerate to try again. Details: ${message.slice(0, 320)}`,
         'VectFox — memory not injected correctly',
@@ -260,7 +261,7 @@ export function notifySetupIncomplete(contextLabel, message) {
     if (_setupNotified.has(key)) return;
     _setupNotified.add(key);
     // toastr is SillyTavern's page global, absent where no page is loaded.
-    globalThis.toastr?.warning(message, `VectFox — ${contextLabel} not running`, { timeOut: 0, extendedTimeOut: 0 });
+    toast.warning(message, `VectFox — ${contextLabel} not running`, { timeOut: 0, extendedTimeOut: 0 });
 }
 
 /**

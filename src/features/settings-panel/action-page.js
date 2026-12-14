@@ -25,6 +25,7 @@ import { openTextCleaningDialog } from '../text-cleaning/index.js';
 import { ACTION_PAGE_ELEMENT_ID as ID, DEBUG_SWITCHES } from './action-page-markup.js';
 import { cleanUpLocks } from './lock-cleanup.js';
 import { VECTFOX_OFF_NOTICE_HOOK, VECTFOX_TURN_ON_HOOK } from './panel-shell-markup.js';
+import { toast } from '../../shared/toast.js';
 
 const TOAST_TITLE = 'VectFox';
 
@@ -84,14 +85,14 @@ async function purgeEverything() {
         await deleteVectorsFolder();
     } catch (error) {
         log.error('VectFox: Purge failed, so no setting was reset:', error);
-        toastr.error(`Purge failed: ${error.message}`, TOAST_TITLE);
+        toast.error(`Purge failed: ${error.message}`, TOAST_TITLE);
         return;
     }
     for (const key of Object.keys(extension_settings.vecttauri)) {
         if (key !== 'enabled') delete extension_settings.vecttauri[key];
     }
     saveSettingsDebounced();
-    toastr.success('Every local vector is deleted and the settings are reset. Reload the page to start from the defaults.', 'Purge complete');
+    toast.success('Every local vector is deleted and the settings are reset. Reload the page to start from the defaults.', 'Purge complete');
 }
 
 /** Delete the collections VectFox cannot read and SillyTavern's own file_* collections, once the user confirms. */
@@ -107,7 +108,7 @@ async function cleanUpCorruptedCollections() {
     try {
         const result = await cleanupCorruptedCollections();
         if (result.total === 0) {
-            toastr.info('No corrupted or ST-native file collections found', TOAST_TITLE);
+            toast.info('No corrupted or ST-native file collections found', TOAST_TITLE);
             return;
         }
         saveSettingsDebounced();
@@ -115,13 +116,13 @@ async function cleanUpCorruptedCollections() {
         const succeeded = result.purged.length - failed;
         const summary = `Purged ${succeeded}/${result.total} (${result.corruption} corrupted, ${result.stFile} ST-native file). ${failed > 0 ? `${failed} failed.` : ''}`;
         if (failed === 0) {
-            toastr.success(summary, 'Cleanup complete');
+            toast.success(summary, 'Cleanup complete');
         } else {
-            toastr.warning(summary, 'Cleanup partial');
+            toast.warning(summary, 'Cleanup partial');
         }
     } catch (error) {
         log.error('VectFox: Cleanup failed:', error);
-        toastr.error(`Cleanup failed: ${error.message}`, TOAST_TITLE);
+        toast.error(`Cleanup failed: ${error.message}`, TOAST_TITLE);
     }
 }
 
@@ -231,7 +232,7 @@ export function wireActionPage(settings, { refreshAutoSyncCheckbox, runNetworkSt
     });
     $(`#${ID.textCleaning}`).on('click', () => openTextCleaningDialog());
     $(`#${ID.reopenProgress}`).on('click', () => {
-        if (!progressTracker.reopen()) toastr.info('No active progress to show', TOAST_TITLE);
+        if (!progressTracker.reopen()) toast.info('No active progress to show', TOAST_TITLE);
     });
     // Diagnostics is one dialog of three pages; each button opens its page.
     $(`#${ID.openChecks}`).on('click', () => openDiagnostics('checks'));

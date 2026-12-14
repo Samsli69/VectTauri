@@ -42,6 +42,7 @@ import {
     PARTS_PER_SEAT, bookVectorWork, embeddingModelKey, entryPoints, hasCurrentVectors, hasOtherModelVectors, loreBaseAccountCollection,
     loreBaseBookCollectionId, newestWithin, pointBatches, searchPool, searchTextsOf, storedPointsOf, uidsWithStoredVectors,
 } from './lorebase-vectors-core.js';
+import { toast } from '../../shared/toast.js';
 
 // Similharity lists every point of a book, then returns at most this many: all of them.
 const ALL_POINTS = Number.MAX_SAFE_INTEGER;
@@ -442,7 +443,7 @@ export function showVectorFailures(bookName, failures) {
     if (!failures.length) return;
     const message = writingFailuresMessage({ what: 'vectors', bookName, failures, remedy: "Generate all on VectFox's WorldInfo page writes them again." });
     // toastr is SillyTavern's page global, absent where no page is loaded.
-    globalThis.toastr?.warning(message, 'VectFox — LoreBase vectors', { timeOut: 30000, extendedTimeOut: 10000 });
+    toast.warning(message, 'VectFox — LoreBase vectors', { timeOut: 30000, extendedTimeOut: 10000 });
 }
 
 /**

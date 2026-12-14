@@ -22,6 +22,7 @@ import {
     EVENT_WINDOWS_UNREAD, SLOW_EXTRACTION_ADVICE, countUnfinishedWindows, getAutoSyncWindowSize, notifyUnfinishedWindows,
     runEventBaseIngestion,
 } from './eventbase-workflow.js';
+import { toast } from '../../shared/toast.js';
 
 /** Chats already told that auto-sync left windows undone, so a failing provider does not toast on every turn. */
 const chatsWarnedOfUnfinishedWindows = new Set();
@@ -103,7 +104,7 @@ function retryStart(request, settings, backendName, available) {
     clearTimeout(request.timer);
     const delay = RETRY_DELAYS[request.attempts++];
     if (!available && request.attempts === 1) {
-        globalThis.toastr?.warning(`The vector backend "${backendName}" is not reachable. Auto-sync will retry.`, 'VectFox — Auto-sync new chats');
+        toast.warning(`The vector backend "${backendName}" is not reachable. Auto-sync will retry.`, 'VectFox — Auto-sync new chats');
     }
     statusFor(request.chatId, request.uuid, delay
         ? `Waiting for ${backendName}. Retrying in ${delay / 1000} seconds.`
@@ -346,7 +347,7 @@ function tellStopBeforeReply(run, { uuid, isWaitingForAnotherRun }) {
     log.warn(`[AutoSync] ${message} The reply still goes out, with the messages auto-sync did not read in its prompt. Steps: ${describeRunSteps(run)}.`);
     if (isInvalidModelConfigError(end?.error) || chatsToldOfStopBeforeReply.has(uuid)) return;
     chatsToldOfStopBeforeReply.add(uuid);
-    globalThis.toastr?.warning(
+    toast.warning(
         `${message} The reply still goes out, with the messages auto-sync did not read in its prompt; auto-sync reads them after the reply.`,
         'VectFox — auto-sync before the reply',
         { timeOut: 15000, extendedTimeOut: 5000 },
@@ -418,13 +419,13 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
 } = {}) {
     const chatId = getCurrentChatId();
     if (!chatId) {
-        toastr.info('No chat selected', 'Vectorization aborted');
+        toast.info('No chat selected', 'Vectorization aborted');
         return null;
     }
 
     const backendName = settings.vector_backend || 'standard';
     if (!(await isBackendAvailable(backendName, settings))) {
-        toastr.error(
+        toast.error(
             `Backend "${backendName}" is not available. Check your settings or start the backend service.`,
             'Vectorization aborted',
         );
@@ -434,7 +435,7 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
 
     if (abortSignal?.aborted) return null;
     if (is_send_press) {
-        toastr.info('Message generation is in progress.', 'Vectorization aborted');
+        toast.info('Message generation is in progress.', 'Vectorization aborted');
         return null;
     }
 

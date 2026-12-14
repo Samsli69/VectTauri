@@ -16,6 +16,7 @@ import { CallQueue } from '../../shared/call-queue.js';
 import { counted } from '../../shared/counted.js';
 import { cleanUpCollectionLocks } from '../collections/index.js';
 import { cleanUpLoreBookLocks } from '../lorebase/index.js';
+import { toast } from '../../shared/toast.js';
 
 const TOAST_TITLE = 'VectFox';
 // How many characters' chat lists are asked for at once.
@@ -164,15 +165,15 @@ export async function cleanUpLocks() {
         if (targets.chatListProblem) log.warn(`VectFox: Clean up locks leaves every chat lock alone: ${targets.chatListProblem}`);
         const counts = cleanUpEveryLock(targets, false);
         if (!goneLockCount(counts) && !counts.collections.indexEntriesRemoved && !counts.collections.indexEntriesAdded) {
-            if (targets.chatListProblem) toastr.warning(`No lock to remove, but chat locks were not checked: ${targets.chatListProblem}`, TOAST_TITLE);
-            else toastr.info('Every lock names a chat or character that exists, and the chat lock index matches the locks.', TOAST_TITLE);
+            if (targets.chatListProblem) toast.warning(`No lock to remove, but chat locks were not checked: ${targets.chatListProblem}`, TOAST_TITLE);
+            else toast.info('Every lock names a chat or character that exists, and the chat lock index matches the locks.', TOAST_TITLE);
             return;
         }
         const isConfirmed = await confirmPopup(confirmLines(counts, targets.chatListProblem), { okButton: 'Clean up locks', isDestructive: true });
         if (!isConfirmed) return;
-        toastr.success(doneText(cleanUpEveryLock(targets, true)), 'Locks cleaned up');
+        toast.success(doneText(cleanUpEveryLock(targets, true)), 'Locks cleaned up');
     } catch (error) {
         log.error('VectFox: Clean up locks failed:', error);
-        toastr.error(`Clean up locks failed: ${error?.message || error}`, TOAST_TITLE);
+        toast.error(`Clean up locks failed: ${error?.message || error}`, TOAST_TITLE);
     }
 }

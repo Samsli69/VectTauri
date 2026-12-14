@@ -122,8 +122,24 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
         mockHostState.secretState = {};
         mockHostState.profiles = [];
         mockHostState.connectionManagerAvailable = false;
+        // A running TauriTavern always answers with its extension store; the
+        // settings fallback is only for non-Tauri contexts now.
+        const ttData = new Map();
+        const ttStore = {
+            setJson: async ({ namespace, key, value }) => { ttData.set(`${namespace}/${key}`, value); },
+            tryGetJson: async ({ namespace, key }) => {
+                const stored = ttData.get(`${namespace}/${key}`);
+                return stored === undefined ? { found: false } : { found: true, value: stored };
+            },
+            getJson: async ({ namespace, key }) => ttData.get(`${namespace}/${key}`) ?? null,
+            deleteJson: async ({ namespace, key }) => { ttData.delete(`${namespace}/${key}`); },
+            listKeys: async ({ namespace }) => [...ttData.keys()]
+                .filter(id => id.startsWith(`${namespace}/`))
+                .map(id => id.slice(namespace.length + 1)),
+        };
         globalThis.window = {
             __TAURI_RUNNING__: true,
+            __TAURITAVERN__: { api: { extension: { store: ttStore } } },
             location: { origin: 'http://127.0.0.1:8000' },
         };
         globalThis.SillyTavern = {

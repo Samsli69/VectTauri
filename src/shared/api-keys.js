@@ -78,6 +78,7 @@ import { extension_settings, saveSettings } from '../sillytavern/settings.js';
 import { SECRET_KEYS, secret_state, writeSecret, readSecretState } from '../sillytavern/secrets.js';
 import { extensionNames } from '../sillytavern/installed-extensions.js';
 import { log } from '../sillytavern/log.js';
+import { toast } from './toast.js';
 import { checkPluginAvailable } from './similharity-plugin.js';
 
 // Settings nothing reads any more that can hold a key in plaintext: the roots VectHare and VectHare+ kept their
@@ -518,7 +519,7 @@ export async function migrateLegacyApiKeys() {
     if (unsavedKeyNames.length > 0) {
         const isOneKey = unsavedKeyNames.length === 1;
         const names = new Intl.ListFormat('en', { type: 'conjunction' }).format(unsavedKeyNames);
-        toastr.error(
+        toast.error(
             isOneKey
                 ? `SillyTavern did not save your ${names} key when VectFox moved it out of settings.json. Paste it again in VectFox's settings.`
                 : `SillyTavern did not save your ${names} keys when VectFox moved them out of settings.json. Paste them again in VectFox's settings.`,

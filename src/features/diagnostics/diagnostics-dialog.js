@@ -39,6 +39,7 @@ import {
     queryResultsMarkup,
     versionPillsMarkup,
 } from './diagnostics-dialog-markup.js';
+import { toast } from '../../shared/toast.js';
 
 const HEALTH_REFRESH_MS = 5000;
 
@@ -191,7 +192,7 @@ async function runChecks() {
         runnerResults = await runDiagnostics(extension_settings.vecttauri, includesProduction);
     } catch (error) {
         log.error('VectFox Diagnostics: the run failed:', error);
-        toastr.error(`Diagnostics failed: ${error.message}`, 'VectFox');
+        toast.error(`Diagnostics failed: ${error.message}`, 'VectFox');
     } finally {
         consoleLogs = stopConsoleCapture();
     }
@@ -340,7 +341,7 @@ async function runQuery() {
         setText('query-state', '');
     } catch (error) {
         log.error('VectFox Query Tester: retrieval failed:', error);
-        toastr.error(`Retrieval failed: ${error.message}`, 'VectFox');
+        toast.error(`Retrieval failed: ${error.message}`, 'VectFox');
         setText('query-state', 'The retrieval failed; the console has more.');
     } finally {
         if (dialog) {

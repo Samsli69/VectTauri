@@ -71,3 +71,10 @@ jobs:
       # Thresholds only apply under --coverage; npm test alone never checks them.
       - name: Coverage floors
         run: npm run test:coverage
+
+      # The browser replay (IndexedDB backups, the import worker, real-browser
+      # rendering) runs outside vitest; give it a chromium and run it here.
+      - name: Browser replay tests (chromium)
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:rp:chromium

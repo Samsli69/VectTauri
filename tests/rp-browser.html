@@ -12,6 +12,15 @@ try {
     if ((await listBackups('other')).length) throw new Error('Backup scope');
     const [backup] = await listBackups(account);
     if (JSON.parse(new TextDecoder().decode(backup.bytes)).chunks[0].text !== 'Memory') throw new Error('Backup content');
+    // A truncated or interrupted export must never replace the last good backup.
+    let refusedTruncated = false;
+    try { await saveBackup({ ...options, exportData: () => ({ collection: { name: 'Test' }, chunks: [{ text: 'Partial' }], truncated: true }) }); } catch { refusedTruncated = true; }
+    if (!refusedTruncated) throw new Error('Backup truncated refusal');
+    let refusedFailed = false;
+    try { await saveBackup({ ...options, exportData: () => { throw new Error('export died'); } }); } catch { refusedFailed = true; }
+    if (!refusedFailed) throw new Error('Backup failed-export refusal');
+    const [kept] = await listBackups(account);
+    if (kept.at !== backup.at || JSON.parse(new TextDecoder().decode(kept.bytes)).chunks[0].text !== 'Memory') throw new Error('Backup kept last good copy');
     await deleteBackup(backup.key);
     if ((await listBackups(account)).length) throw new Error('Backup removal');
     const { chatHistoryPageMarkup } = await import('../src/features/settings-panel/chathistory-page-markup.js');
@@ -130,6 +139,15 @@ try {
     });
     if (batches !== 1 || comparison[0]?.text !== 'Event #1 · World Info line 2'
         || !comparison[0].name.includes('1.000')) throw new Error('Semantic match mismatch');
+    // The import worker parses off the main thread in a real browser.
+    const importWorker = new Worker('/src/features/collections/import-file-worker.js', { type: 'module' });
+    const workerParsed = await new Promise((resolve, reject) => {
+        importWorker.onmessage = event => resolve(event.data);
+        importWorker.onerror = event => reject(new Error('Import worker failed: ' + (event.message || 'load error')));
+        importWorker.postMessage({ text: JSON.stringify(sample) });
+    });
+    importWorker.terminate();
+    if (!workerParsed.ok || workerParsed.data.chunks[0].text !== 'Memory') throw new Error('Import worker parse');
     document.title = 'PASS ' + rows.length + ' records, ' + bytes + ' bytes · 64k, ' + chat.length
         + ' messages, ' + memory.selectedEvents.length + '/' + history.length + ' events, ' + memoryBytes + ' bytes';
 } catch (error) {

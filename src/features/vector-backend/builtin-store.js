@@ -189,6 +189,19 @@ function getFallbackTree() {
  * @param {*} value - JSON-serializable value
  * @returns {Promise<void>}
  */
+// While TauriTavern runs, its store is the only home chunk metadata and key
+// copies may use: a write that lands in the settings fallback before the host
+// store appears would be invisible to every later read through the real store
+// (split-brain data loss), and a key copy there would sit in settings.json.
+// So those writes refuse instead, and the caller hears it; outside TauriTavern
+// (tests, standard ST) the settings tree is the store and persists like the
+// global tree below.
+function tauriStoreUnresolved(store) {
+    return !store && globalThis.window?.__TAURI_RUNNING__ === true;
+}
+
+const STORE_UNRESOLVED = () => new Error('VectTauri: the TauriTavern store is not ready yet, so nothing was written. Try again in a moment.');
+
 export async function storeSetJson(namespace, key, value) {
     namespace = sanitizeStoreComponent(namespace);
     key = sanitizeStoreComponent(key);
@@ -197,9 +210,11 @@ export async function storeSetJson(namespace, key, value) {
         await store.setJson({ namespace, key, value });
         return;
     }
+    if (tauriStoreUnresolved(store)) throw STORE_UNRESOLVED();
     const tree = getFallbackTree();
     if (!tree[namespace]) tree[namespace] = {};
     tree[namespace][key] = value;
+    saveSettingsDebounced?.();
 }
 
 /**
@@ -229,6 +244,7 @@ export async function storeGetJson(namespace, key) {
             return null; // missing key — treated as absent, not an error
         }
     }
+    if (tauriStoreUnresolved(store)) throw STORE_UNRESOLVED();
     return getFallbackTree()[namespace]?.[key] ?? null;
 }
 
@@ -246,8 +262,10 @@ export async function storeDeleteJson(namespace, key) {
         await store.deleteJson({ namespace, key });
         return;
     }
+    if (tauriStoreUnresolved(store)) throw STORE_UNRESOLVED();
     const tree = getFallbackTree();
     if (tree[namespace]) delete tree[namespace][key];
+    saveSettingsDebounced?.();
 }
 
 /**
@@ -262,6 +280,7 @@ export async function storeListKeys(namespace) {
         const res = await store.listKeys({ namespace });
         return Array.isArray(res) ? res : [];
     }
+    if (tauriStoreUnresolved(store)) throw STORE_UNRESOLVED();
     return Object.keys(getFallbackTree()[namespace] ?? {});
 }
 

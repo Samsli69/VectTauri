@@ -18,6 +18,7 @@ import { log } from '../../sillytavern/log.js';
 import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
+import { toast } from '../../shared/toast.js';
 
 /**
  * Bound for the sentinel read (Lot B T7, hunt42#4): it runs before every A3
@@ -310,7 +311,7 @@ async function openCjkTokenizerSetting() {
             } else {
                 // Couldn't surface the panel automatically — tell the user where to look.
                 // toastr is SillyTavern's page global, absent where no page is loaded.
-                globalThis.toastr?.info(
+                toast.info(
                     'Open VectFox from the Extensions drawer, then Core → CJK Tokenizer Mode.',
                     'VectFox',
                     { timeOut: 8000 },

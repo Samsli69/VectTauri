@@ -43,6 +43,7 @@ import { deleteRetiredCollections } from './retired-collections.js';
 import { checkPluginAvailable, PLUGIN_UPDATE_INSTRUCTIONS, similharityStanding } from '../shared/similharity-plugin.js';
 import { retry } from '../shared/retry.js';
 import { log } from '../sillytavern/log.js';
+import { toast } from '../shared/toast.js';
 
 /**
  * Warn (toast + console) when the installed Similharity plugin is below the floor, the
@@ -67,7 +68,7 @@ export async function checkSimilharityVersion() {
         // here is the failure this function exists to prevent.
         if (!installedVersion) {
             log.warn(`[VectTauri] the Similharity transport answered without a version field — cannot verify it meets the v${requiredVersion}+ floor. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
-            toastr.warning(
+            toast.warning(
                 `Could not determine your Similharity transport's version, so VectTauri cannot confirm it is current. ${PLUGIN_UPDATE_INSTRUCTIONS}`,
                 'VectTauri — transport version unknown',
                 { timeOut: 15000 },
@@ -77,7 +78,7 @@ export async function checkSimilharityVersion() {
 
         if (!isCurrent) {
             log.warn(`[VectTauri] the Similharity transport is outdated: need v${requiredVersion}+, got v${installedVersion}. ${PLUGIN_UPDATE_INSTRUCTIONS}`);
-            toastr.warning(
+            toast.warning(
                 `The Similharity transport is outdated (need v${requiredVersion}+, got v${installedVersion}). ${PLUGIN_UPDATE_INSTRUCTIONS}`,
                 'VectFox',
                 { timeOut: 15000 },
@@ -136,7 +137,7 @@ export function runNetworkStartup(startupSettings) {
                 deleteRetiredCollections(startupSettings);
             } catch (error) {
                 log.error('VectFox: Collection discovery failed after retries:', error.message);
-                toastr.warning(
+                toast.warning(
                     'Could not discover existing collections. Open Database Browser to refresh manually.',
                     'VectFox: Collection Discovery Failed',
                     { timeOut: 10000 }

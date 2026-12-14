@@ -68,6 +68,7 @@ import { windowFingerprintsOf } from './eventbase-window-record-core.js';
 import {
     EVENT_WINDOWS_UNREAD, countUnfinishedWindows, getChatAutoSyncStatus, notifyUnfinishedWindows, runEventBaseIngestion,
 } from './eventbase-workflow.js';
+import { toast } from '../../shared/toast.js';
 
 /** How many windows EventBase reads at once when the dialog does not say. */
 const DEFAULT_PARALLEL_WINDOWS = 3;
@@ -285,7 +286,7 @@ function hasLlmConfig() {
     // A profile's reason already names where to fix it.
     const where = isOnProfile ? '' : ' Open VectFox → Core → EventBase model and fill in the required fields.';
     // Sticky, as every run fails the same way until the user fixes it.
-    if (!check.ok) toastr.error(`${check.reason}${where}`, 'Configuration required', { timeOut: 0, extendedTimeOut: 0 });
+    if (!check.ok) toast.error(`${check.reason}${where}`, 'Configuration required', { timeOut: 0, extendedTimeOut: 0 });
     return check.ok;
 }
 
@@ -538,7 +539,7 @@ async function startOver(run) {
         await emptyEventBaseCollection(registryKey, settings, { windowSize });
     } catch (error) {
         log.error('[EventBase] Start over could not empty the collection:', error);
-        toastr.error(`Start over stopped: the collection could not be emptied (${error.message}), so nothing was read again. Start over again to retry.`, 'EventBase');
+        toast.error(`Start over stopped: the collection could not be emptied (${error.message}), so nothing was read again. Start over again to retry.`, 'EventBase');
         return;
     }
     await runEventBaseBackfill({ ...run, resetCaches: true, windowSize });
@@ -557,13 +558,13 @@ async function readIntoNewCollection(run) {
         made = startNewChatCollection(settings, { windowSize });
     } catch (error) {
         log.error('[EventBase] New collection could not be made:', error);
-        toastr.error(`New collection could not be made: ${error.message}`, 'EventBase');
+        toast.error(`New collection could not be made: ${error.message}`, 'EventBase');
         return;
     }
     showNewCollectionChosen(false);
     await runEventBaseBackfill({ ...run, resetCaches: true, windowSize, collectionIdOverride: made.collectionId });
     const isInUse = collectionInUse(settings).collection?.registryKey === made.registryKey;
-    if (isInUse) toastr.info(`"${made.name}" is in use in this chat now. Auto-sync is off for it: turn it on on the AutoSync page.`, 'EventBase', { timeOut: 12000 });
+    if (isInUse) toast.info(`"${made.name}" is in use in this chat now. Auto-sync is off for it: turn it on on the AutoSync page.`, 'EventBase', { timeOut: 12000 });
 }
 
 /**
@@ -595,7 +596,7 @@ async function readStretchAgain(run, naming = {}) {
  */
 function sayWhyNothingRan(message) {
     if (session) showRunState(message);
-    else toastr.info(message, 'VectFox');
+    else toast.info(message, 'VectFox');
 }
 
 const parallelWindowsOfPage = () => parseInt(controlOf('parallel_windows')?.value, 10) || DEFAULT_PARALLEL_WINDOWS;
@@ -664,7 +665,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
         if (source?.type === 'file') {
             const messages = (source.messages || []).filter(hasText);
             if (!messages.length) {
-                toastr.warning('The chat file holds no messages EventBase can read.', 'EventBase');
+                toast.warning('The chat file holds no messages EventBase can read.', 'EventBase');
                 return null;
             }
             const chatUUID = source.archiveUUID;
@@ -717,7 +718,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
         if (error?.code === EVENT_WINDOWS_UNREAD) {
             log.warn(`[EventBase] Run stopped before reading, the listing having met: ${error.problem}`, error);
             progressTracker.complete(false, error.message);
-            toastr.warning(error.message, 'VectFox', { timeOut: 10000 });
+            toast.warning(error.message, 'VectFox', { timeOut: 10000 });
             return null;
         }
         if (error?.code === 'insert_verification_failed') {
@@ -734,7 +735,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
         progressTracker.complete(false, `EventBase failed: ${error.message}`);
         // A configuration error, such as a model the provider does not offer, already says how to fix it.
         if (isInvalidModelConfigError(error)) notifyInvalidModel(error.message);
-        else toastr.error(`EventBase failed: ${error.message}`, 'VectFox');
+        else toast.error(`EventBase failed: ${error.message}`, 'VectFox');
     } finally {
         endRun(endMessage);
     }
@@ -754,7 +755,7 @@ async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWin
     const settings = extension_settings.vecttauri || {};
     const messageCount = storyMessages().length;
     if (!messageCount) {
-        toastr.warning('The open chat has no messages to read.', 'EventBase');
+        toast.warning('The open chat has no messages to read.', 'EventBase');
         return null;
     }
     // The collection the run reads into: its pointer says how far the chat was read.
@@ -809,7 +810,7 @@ export async function recoverFailedWindows(recovery) {
  */
 export async function backfillCurrentChatWithProgress() {
     if (activeRun) {
-        toastr.info('A vectorization is already running', 'VectFox');
+        toast.info('A vectorization is already running', 'VectFox');
         return { ran: false, reason: 'busy' };
     }
     const windowSize = windowSizeKeptBy(registryKeyOfRun({ type: 'current' }, extension_settings.vecttauri || {}));
@@ -828,7 +829,7 @@ export async function backfillCurrentChatWithProgress() {
  */
 async function openChatStatusToRead(settings) {
     if (activeRun) {
-        toastr.info('A vectorization is already running', 'VectFox');
+        toast.info('A vectorization is already running', 'VectFox');
         return { outcome: READ_OUTCOME.busy };
     }
     let status = await getChatAutoSyncStatus(settings);
@@ -842,11 +843,11 @@ async function openChatStatusToRead(settings) {
         status = await getChatAutoSyncStatus(settings);
     }
     if (status.state === 'no-chat') {
-        toastr.info('Open a chat to sync it.', 'VectFox');
+        toast.info('Open a chat to sync it.', 'VectFox');
         return { outcome: READ_OUTCOME.noChat };
     }
     if (status.state === 'no-collection') {
-        toastr.info('This chat has nothing stored yet, so Vectorize Content opens to read it the first time.', 'VectFox');
+        toast.info('This chat has nothing stored yet, so Vectorize Content opens to read it the first time.', 'VectFox');
         openContentVectorizer();
         return { outcome: READ_OUTCOME.noCollection };
     }

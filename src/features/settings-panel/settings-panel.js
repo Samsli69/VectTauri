@@ -75,6 +75,7 @@ import {
     resolveStoryArcMaxTokens,
 } from '../../shared/retrieval-budget.js';
 import { log } from '../../sillytavern/log.js';
+import { toast } from '../../shared/toast.js';
 
 /**
  * The GUI-DNA shell: the rail and every page, each built by its own markup file.
@@ -191,7 +192,7 @@ async function _runStoryLinkButton(settings) {
         return;
     }
     if (pass.problem) {
-        toastr.warning(pass.problem, 'VectFox StoryArc');
+        toast.warning(pass.problem, 'VectFox StoryArc');
         return;
     }
     const { collectionId, collectionName, coverage, allEstimate, undecidedEstimate, model } = pass;
@@ -230,13 +231,13 @@ async function _offerEventBaseFork(settings) {
         found = await findEventBaseForkSource(settings);
     } catch (err) {
         log.error('[AutoSync][fork] looking for a parent EventBase failed:', err);
-        toastr.error(err?.message || String(err), 'Could not check for a parent chat');
+        toast.error(err?.message || String(err), 'Could not check for a parent chat');
         return 'cancel';
     }
     // Collections holding this branch's history, none in use in its parent chat: never read (D18), and said in red.
     if (found.problem) {
         log.warn(`[AutoSync][fork] ${found.problem}`);
-        toastr.error(found.problem, 'EventBase', { timeOut: 15000, extendedTimeOut: 10000 });
+        toast.error(found.problem, 'EventBase', { timeOut: 15000, extendedTimeOut: 10000 });
         return 'cancel';
     }
     const { source } = found;
@@ -267,7 +268,7 @@ async function _offerEventBaseFork(settings) {
             return 'cancel';
         }
         log.error('[AutoSync][fork] fork failed:', err);
-        toastr.error(err?.message || String(err), 'EventBase fork failed');
+        toast.error(err?.message || String(err), 'EventBase fork failed');
         return 'cancel';
     }
 }
@@ -399,7 +400,7 @@ function bindSettingsEvents(settings, callbacks) {
             log.verbose(`[AutoSync][checkbox] ${enabling ? 'CHECK' : 'UNCHECK'} → status.state=${status.state}, chatId=${chatId || '(none)'}, collection=${status.registryKey || status.collectionId || '(none)'}`);
 
             if (status.state === 'no-chat') {
-                toastr.warning('Open a chat first before enabling auto-sync');
+                toast.warning('Open a chat first before enabling auto-sync');
                 $checkbox.prop('checked', false);
                 _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
                 await refreshAutoSyncCheckbox(settings);
@@ -432,7 +433,7 @@ function bindSettingsEvents(settings, callbacks) {
                         log.verbose(`[AutoSync][checkbox] forked → status.state=${status.state}, collection=${status.registryKey || status.collectionId || '(none)'}`);
                         if (status.state === 'no-collection') {
                             log.error('[AutoSync][checkbox] fork finished but collectionInUse still finds no collection of this chat');
-                            toastr.error('The forked EventBase is not recognized as this chat\'s collection. Check the console log.', 'Auto-sync not enabled');
+                            toast.error('The forked EventBase is not recognized as this chat\'s collection. Check the console log.', 'Auto-sync not enabled');
                             $checkbox.prop('checked', false);
                             _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
                             await refreshAutoSyncCheckbox(settings);
@@ -444,7 +445,7 @@ function bindSettingsEvents(settings, callbacks) {
                     // No collection for this chat yet — send the user to vectorize first.
                     log.lifecycle('[AutoSync][checkbox] state=no-collection → redirecting to Vectorize Content (collectionInUse found no collection of this chat on this backend)');
                     $checkbox.prop('checked', false);
-                    toastr.info('Vectorize your chat history first — auto-sync will turn on when it finishes');
+                    toast.info('Vectorize your chat history first — auto-sync will turn on when it finishes');
                     _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync, which needs a vectorized chat');
                     // Remember the intent across the redirect so a finished
                     // vectorization resumes the enable the user actually asked for.
@@ -623,7 +624,7 @@ function bindSettingsEvents(settings, callbacks) {
                 // matches them. See GitHub issue #8.
                 const baseUrl = (settings.chat_vllm_url || '').trim().replace(/\/+$/, '');
                 if (!baseUrl) {
-                    toastr.error('Set the vLLM Base URL first.', 'vLLM not configured');
+                    toast.error('Set the vLLM Base URL first.', 'vLLM not configured');
                     return;
                 }
                 // Route through ST's chat-completions /status endpoint, which
@@ -673,12 +674,12 @@ function bindSettingsEvents(settings, callbacks) {
                     .filter(m => m && (m.id || m.name))
                     .map(m => ({ id: m.id || m.name, label: m.id || m.name }));
             } else {
-                toastr.warning(`Choose is not supported for provider "${provider}".`);
+                toast.warning(`Choose is not supported for provider "${provider}".`);
                 return;
             }
 
             if (!models.length) {
-                toastr.warning('Provider returned no models.');
+                toast.warning('Provider returned no models.');
                 return;
             }
 
@@ -695,7 +696,7 @@ function bindSettingsEvents(settings, callbacks) {
             log.lifecycle(`VectFox: loaded ${models.length} models from ${provider}.`);
         } catch (err) {
             log.error('[VectFox] Model list fetch failed:', err);
-            toastr.error(`Could not fetch model list: ${err?.message || err}`);
+            toast.error(`Could not fetch model list: ${err?.message || err}`);
         } finally {
             $btn.prop('disabled', false).html(originalHtml);
         }
@@ -794,7 +795,7 @@ function bindSettingsEvents(settings, callbacks) {
             await _runStoryLinkButton(settings);
         } catch (err) {
             log.error('VectFox StoryArc: link pass failed:', err);
-            toastr.error(`Link pass failed: ${err.message}`, 'VectFox StoryArc');
+            toast.error(`Link pass failed: ${err.message}`, 'VectFox StoryArc');
         } finally {
             $button.prop('disabled', false);
             refreshStoryLinkStatus(settings);
@@ -980,7 +981,7 @@ function bindSettingsEvents(settings, callbacks) {
             $('#VectFox_qdrant_settings').hide();
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
-            toastr.warning(
+            toast.warning(
                 'Qdrant goes through the Similharity transport, which did not answer. Switched back to Standard (TauriTavern\'s own vector storage). Reload TauriTavern to use Qdrant.',
                 'VectTauri — Qdrant unavailable',
                 { timeOut: 8000 }
@@ -1059,7 +1060,7 @@ function bindSettingsEvents(settings, callbacks) {
                     log.lifecycle(`VectFox: Qdrant re-initialized in ${settings.qdrant_use_cloud ? 'cloud' : 'local'} mode.`);
                 } catch (e) {
                     log.error('VectFox: Failed to reinitialize Qdrant:', e);
-                    toastr.warning('Failed to reinitialize Qdrant: ' + e.message, 'VectFox');
+                    toast.warning('Failed to reinitialize Qdrant: ' + e.message, 'VectFox');
                 }
             }
         });
@@ -1085,7 +1086,7 @@ function bindSettingsEvents(settings, callbacks) {
             }
         } catch (e) {
             log.error('VectFox: Failed to reinitialize Qdrant:', e);
-            toastr.warning('Failed to reinitialize Qdrant: ' + e.message, 'VectFox');
+            toast.warning('Failed to reinitialize Qdrant: ' + e.message, 'VectFox');
         }
     };
 
@@ -1540,7 +1541,7 @@ function bindSettingsEvents(settings, callbacks) {
             if (mode === CJK_TOKENIZER_MODES.jieba) {
                 const ok = await ensureJiebaTokenizerLoaded();
                 if (!ok) {
-                    toastr.warning('Simplified Chinese Jieba tokenizer failed to load. Falling back to Intl.Segmenter.', 'VectFox CJK');
+                    toast.warning('Simplified Chinese Jieba tokenizer failed to load. Falling back to Intl.Segmenter.', 'VectFox CJK');
                 }
             }
 
@@ -1550,7 +1551,7 @@ function bindSettingsEvents(settings, callbacks) {
                 if (ok) {
                     log.lifecycle('VectFox CJK: Traditional Chinese Jieba tokenizer ready.');
                 } else {
-                    toastr.warning('Traditional Chinese Jieba tokenizer failed to load. Falling back to Intl.Segmenter.', 'VectFox CJK');
+                    toast.warning('Traditional Chinese Jieba tokenizer failed to load. Falling back to Intl.Segmenter.', 'VectFox CJK');
                 }
             }
         });
@@ -1818,7 +1819,7 @@ function bindSettingsEvents(settings, callbacks) {
         const result = mode === 'rebuild'
             ? await story.rebuildStoryState({ uuid, messages, settings })
             : await story.updateStoryState({ uuid, messages, settings });
-        if (result?.message) toastr[result.status === 'updated' ? 'success' : 'info'](result.message, 'VectTauri Story State');
+        if (result?.message) toast[result.status === 'updated' ? 'success' : 'info'](result.message, 'VectTauri Story State');
         await afterStoryStateChange(story);
     };
     $('#VectFox_story_state_update').on('click', () => void runStoryStateAction('update'));
@@ -1826,28 +1827,28 @@ function bindSettingsEvents(settings, callbacks) {
     $('#VectFox_story_state_save').on('click', async () => {
         const { story, uuid } = await storyStateOfThisChat();
         if (!uuid) {
-            toastr.info('Open a chat to edit its note.', 'VectTauri Story State');
+            toast.info('Open a chat to edit its note.', 'VectTauri Story State');
             return;
         }
         const { maxChars } = story.resolveStoryStateConfig(settings);
         story.setStoryStateText(uuid, String($('#VectFox_story_state_text').val() ?? ''), maxChars);
         await afterStoryStateChange(story);
-        toastr.success('Story State note saved.', 'VectTauri Story State');
+        toast.success('Story State note saved.', 'VectTauri Story State');
     });
     $('#VectFox_story_state_undo').on('click', async () => {
         const { story, uuid } = await storyStateOfThisChat();
         if (!uuid || !story.undoStoryState(uuid)) {
-            toastr.info('Nothing to undo: the note has no earlier version.', 'VectTauri Story State');
+            toast.info('Nothing to undo: the note has no earlier version.', 'VectTauri Story State');
             return;
         }
         await afterStoryStateChange(story);
-        toastr.success('Story State note restored to its earlier version.', 'VectTauri Story State');
+        toast.success('Story State note restored to its earlier version.', 'VectTauri Story State');
     });
     $('#VectFox_story_state_clear').on('click', async () => {
         const { story, uuid } = await storyStateOfThisChat();
         story.clearStoryState(uuid);
         await afterStoryStateChange(story);
-        toastr.success('Story State note cleared.', 'VectTauri Story State');
+        toast.success('Story State note cleared.', 'VectTauri Story State');
     });
     $('#VectFox_story_state_text').on('input', function() {
         storyStateTextDirty = String($(this).val() ?? '') !== storyStateShownText;
@@ -2087,7 +2088,7 @@ function bindSettingsEvents(settings, callbacks) {
 
             const renderList = (items, showingAll) => {
                 if (!items.length) {
-                    toastr.warning('No models matched the filter.');
+                    toast.warning('No models matched the filter.');
                     return;
                 }
                 items.sort((a, b) => a.id.localeCompare(b.id));
@@ -2113,7 +2114,7 @@ function bindSettingsEvents(settings, callbacks) {
             }
         } catch (err) {
             log.error('[VectFox] OpenRouter model list fetch failed:', err);
-            toastr.error(`Could not fetch model list: ${err?.message || err}`);
+            toast.error(`Could not fetch model list: ${err?.message || err}`);
         } finally {
             $btn.prop('disabled', false).html(originalHtml);
         }

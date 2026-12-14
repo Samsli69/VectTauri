@@ -62,6 +62,7 @@ import {
 } from './story-arc-links-core.js';
 import { listStoryEvents } from './story-arc-retrieval.js';
 import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
+import { toast } from '../../shared/toast.js';
 
 /** A thinking model's slowest calls took over 200 seconds on one pass, and a failed call gets one more try. */
 const LINK_TIMEOUT_MS = 180000;
@@ -488,7 +489,7 @@ export async function linkNewStoryEvents({ collectionId, newEventIds, settings }
     try {
         if (!isStoryArcActive(settings) || !newEventIds.length) return;
         if (newEventIds.length > NEW_EVENT_LINK_LIMIT) {
-            globalThis.toastr?.info(`${newEventIds.length} new events have no StoryArc links yet. Use the StoryArc tab to link them, where the cost is shown first.`, 'VectFox StoryArc');
+            toast.info(`${newEventIds.length} new events have no StoryArc links yet. Use the StoryArc tab to link them, where the cost is shown first.`, 'VectFox StoryArc');
             return;
         }
         const llmConnection = resolveStoryLinkLlmConfig(settings);

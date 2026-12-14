@@ -19,6 +19,7 @@ import { askToWriteMissingKeysAndVectors, writeMissingKeysAndVectors } from './l
 import { replyModelProblem } from './lorebase-setup.js';
 import { missingSummaryOf } from './lorebase-storage-core.js';
 import { isLoreBaseBackend, isLoreBaseSwitchedOn, saveLoreBaseSwitch, turnLoreBaseOff } from './lorebase-switch.js';
+import { toast } from '../../shared/toast.js';
 
 const WHY_THEY_CONFLICT = {
     text: 'Vector Storage sends lorebook entries by its own search, so an entry you select for LoreBase would go in whole, even when LoreBase leaves it out.',
@@ -26,7 +27,7 @@ const WHY_THEY_CONFLICT = {
 
 function showNotTurnedOffToast() {
     // toastr is SillyTavern's page global, absent where no page is loaded.
-    globalThis.toastr?.warning(
+    toast.warning(
         "Vector Storage's World Info did not turn off, so LoreBase stays out of replies. Untick Enabled for World Info in Vector Storage's settings.",
         'VectFox — LoreBase',
         { timeOut: 15000 },

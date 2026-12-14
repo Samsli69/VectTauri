@@ -204,11 +204,13 @@ describe('checkSimilharityVersion', () => {
         expect(isSimilharityVersionBehind('3.4.0', '3.10.0')).toBe(true);
     });
 
-    it('logs, and does not throw, when the warning cannot be shown', async () => {
+    it('does not throw when no toastr is there to show the warning', async () => {
+        // The shared toast wrapper no-ops without a toastr; the outdated
+        // transport is still logged before the (skipped) toast.
         delete globalThis.toastr;
         plugin.health = { status: 'ok', version: '2.0.0' };
 
         await expect(checkSimilharityVersion()).resolves.toBeUndefined();
-        expect(log.warn).toHaveBeenCalledWith('[VectFox] Could not show the Similharity version warning:', expect.any(Error));
+        expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('the Similharity transport is outdated: need v4.0.0+, got v2.0.0'));
     });
 });

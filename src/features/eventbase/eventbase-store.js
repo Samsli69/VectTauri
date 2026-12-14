@@ -38,6 +38,7 @@ import { saveHiddenEntityNames } from './story-arc-entities.js';
 import {
     addIndexedEvents, closeCollectionListing, forgetIndexedEvents, indexCollectionEvents, startCollectionListing,
 } from './eventbase-subject-index.js';
+import { toast } from '../../shared/toast.js';
 
 // ---------------------------------------------------------------------------
 // The pointer: how far EventBase has read a chat into one collection
@@ -1497,7 +1498,7 @@ export async function ensureEventBaseIndexes(settings) {
 
     // Show a non-blocking start toast only when there is actually work to do.
     if (typeof toastr !== 'undefined') {
-        toastr.info(
+        toast.info(
             `VectFox: upgrading EventBase index (one-time, ~${Math.ceil(qdrantCollections.length * 5)}s)…`,
             'VectFox',
             { timeOut: 8000 },
@@ -1527,7 +1528,7 @@ export async function ensureEventBaseIndexes(settings) {
             saveSettingsDebounced();
         }
         if (typeof toastr !== 'undefined') {
-            toastr.success(
+            toast.success(
                 `VectFox: EventBase index upgrade complete (${qdrantCollections.length} collection(s)).`,
                 'VectFox',
                 { timeOut: 5000 },
@@ -1536,7 +1537,7 @@ export async function ensureEventBaseIndexes(settings) {
     } else {
         log.warn('[VectFox] EventBase index backfill errors:', errors);
         if (typeof toastr !== 'undefined') {
-            toastr.warning(
+            toast.warning(
                 `VectFox: EventBase index upgrade failed for ${errors.length} collection(s) — see console. Searches may run slower.`,
                 'VectFox',
                 { timeOut: 10000 },

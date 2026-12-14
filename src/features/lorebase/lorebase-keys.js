@@ -31,6 +31,7 @@ import {
 import { postLoreBaseRoute } from './lorebase-routes.js';
 import { keyWritingProblem } from './lorebase-setup.js';
 import { entryTitle } from './lorebase-splitter.js';
+import { toast } from '../../shared/toast.js';
 
 // Similharity takes at most this many entries in one write or delete (MOST_ENTRIES_PER_WRITE in its lorebase-keys.js).
 const ENTRIES_PER_WRITE = 2000;
@@ -227,7 +228,7 @@ function showKeyFailures(bookName, failures) {
     if (!failures.length) return;
     const message = writingFailuresMessage({ what: 'keys', bookName, failures, remedy: 'Open Choose entries, tick them and use Regenerate keys.' });
     // toastr is SillyTavern's page global, absent where no page is loaded.
-    globalThis.toastr?.warning(message, 'VectFox — LoreBase keys', { timeOut: 30000, extendedTimeOut: 10000 });
+    toast.warning(message, 'VectFox — LoreBase keys', { timeOut: 30000, extendedTimeOut: 10000 });
 }
 
 /**

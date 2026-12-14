@@ -27,6 +27,8 @@ import {
     globalDeleteJson,
     storeSetJson,
     storeGetJson,
+    storeDeleteJson,
+    storeListKeys,
     resetBuiltinStoreProbe,
 } from '../src/features/vector-backend/builtin-store.js';
 
@@ -105,5 +107,38 @@ describe('TT store probe (R4)', () => {
             expect.objectContaining({ key: 'late', value: { n: 2 } }),
         );
         await expect(storeGetJson('ns', 'late')).resolves.toEqual({ n: 2 });
+    });
+});
+
+describe('settings fallback persistence and Tauri split-brain guard', () => {
+    it('fallback writes outside TauriTavern persist settings like the global functions do', async () => {
+        vi.stubGlobal('window', {});
+        await storeSetJson('ns', 'k', { n: 1 });
+        expect(saveSettingsDebounced).toHaveBeenCalledTimes(1);
+
+        saveSettingsDebounced.mockClear();
+        await storeDeleteJson('ns', 'k');
+        expect(saveSettingsDebounced).toHaveBeenCalledTimes(1);
+        await expect(storeGetJson('ns', 'k')).resolves.toBeNull();
+    });
+
+    it('while TauriTavern runs, an unresolved store refuses writes instead of splitting data into settings', async () => {
+        vi.stubGlobal('window', { __TAURI_RUNNING__: true });
+
+        await expect(storeSetJson('chunkmeta::col', 'hash1', { text: 'x' })).rejects.toThrow(/store/i);
+        await expect(storeDeleteJson('chunkmeta::col', 'hash1')).rejects.toThrow(/store/i);
+        await expect(storeListKeys('chunkmeta::col')).rejects.toThrow(/store/i);
+        expect(extension_settings.vecttauri.builtinStores).toBeUndefined();
+        expect(saveSettingsDebounced).not.toHaveBeenCalled();
+
+        // Once the host store appears, the same calls go through it.
+        const store = ttStoreFake();
+        vi.stubGlobal('window', {
+            __TAURI_RUNNING__: true,
+            __TAURITAVERN__: { api: { extension: { store } } },
+        });
+        await storeSetJson('chunkmeta::col', 'hash1', { text: 'x' });
+        expect(store.setJson).toHaveBeenCalledTimes(1);
+        await expect(storeGetJson('chunkmeta::col', 'hash1')).resolves.toEqual({ text: 'x' });
     });
 });

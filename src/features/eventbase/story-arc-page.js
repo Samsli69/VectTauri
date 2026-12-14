@@ -23,6 +23,7 @@ import { ENTITY_KIND_SELECT_ID, STORY_ARC_ELEMENT_ID, STORY_ARC_PAGE_ID } from '
 import { findStoryWebEvents } from './story-arc-retrieval.js';
 import { drawStoryWeb } from './story-arc-web.js';
 import { buildStoryWeb, linksOfNode, selectedEventMarkup } from './story-arc-web-core.js';
+import { toast } from '../../shared/toast.js';
 
 const TOAST_TITLE = 'VectFox StoryArc';
 /** The tab the story web is on. */
@@ -104,7 +105,7 @@ async function confirmMerge(sourceName) {
     const targetName = elementOf(ENTITY_MERGE_TARGET_ID)?.value ?? '';
     const { isMerged, merges, reason, keptName } = mergeEntityNames(page.merges, sourceName, targetName);
     if (!isMerged) {
-        toastr.warning(reason, TOAST_TITLE);
+        toast.warning(reason, TOAST_TITLE);
         return;
     }
     const leftAlone = entityNamesLeftAlone(merges, page.events).filter(name => name.includes(sourceName));
@@ -229,7 +230,7 @@ async function drawWeb() {
         showWebView(null, []);
     } catch (error) {
         log.error('[VectFox-StoryArc] The story web could not be drawn:', error);
-        toastr.error(`The story web could not be drawn: ${error.message}`, TOAST_TITLE);
+        toast.error(`The story web could not be drawn: ${error.message}`, TOAST_TITLE);
         setWebStatus('');
     }
 }

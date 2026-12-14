@@ -62,6 +62,7 @@ import {
     tokenizerLockMarkup,
 } from './chunk-visualizer-markup.js';
 import { counted } from '../../shared/counted.js';
+import { toast } from '../../shared/toast.js';
 
 /** The list's order and filter, and how many chunks a load asks for (0 for all), kept from one opening to the next. */
 const listChoices = { sort: 'index', filter: 'all', fetchLimit: 0 };
@@ -471,9 +472,9 @@ async function saveOpenChunk(root, session) {
         log.error('VectFox Chunk Visualizer: a chunk could not be saved:', error);
         const failure = error.embeddingFailure;
         if (failure) {
-            toastr.error(`The chunk was not saved. ${failure.advice} Embedding error: ${failure.detail}`, 'VectFox — chunk not saved', { timeOut: 0, extendedTimeOut: 0 });
+            toast.error(`The chunk was not saved. ${failure.advice} Embedding error: ${failure.detail}`, 'VectFox — chunk not saved', { timeOut: 0, extendedTimeOut: 0 });
         } else {
-            toastr.error(`The chunk was not saved: ${error.message}`, 'VectFox');
+            toast.error(`The chunk was not saved: ${error.message}`, 'VectFox');
         }
     } finally {
         // What is saved now, as far as the save got; the form keeps any edit it did not write.
@@ -522,7 +523,7 @@ async function togglePinnedChunk(root, session) {
     const key = session.collection.registryKey || session.collection.id;
     const pinned = !isEventPinned(key, chunk.hash);
     setEventPinned(key, chunk.hash, pinned);
-    toastr.success(pinned ? 'Event pinned as a core fact.' : 'Event unpinned.', 'VectTauri Core Facts');
+    toast.success(pinned ? 'Event pinned as a core fact.' : 'Event unpinned.', 'VectTauri Core Facts');
     renderPane(root, session);
 }
 
@@ -547,7 +548,7 @@ async function runDeletion(root, session, chunks) {
         log.lifecycle(`VectFox Chunk Visualizer: deleted ${counted(chunks.length, 'chunk')} from ${session.collection.id}`);
     } catch (error) {
         log.error('VectFox Chunk Visualizer: chunks could not be deleted:', error);
-        toastr.error(`Nothing was deleted: ${error.message}`, 'VectFox');
+        toast.error(`Nothing was deleted: ${error.message}`, 'VectFox');
     } finally {
         setBusy(root, session, false);
     }
@@ -571,7 +572,7 @@ async function editOpenEntry(root, session) {
         isSaved = await session.editEntry(chunk);
     } catch (error) {
         log.error('VectFox Chunk Visualizer: the entry editor failed:', error);
-        toastr.error(`The entry editor failed: ${error.message}`, 'VectFox');
+        toast.error(`The entry editor failed: ${error.message}`, 'VectFox');
     } finally {
         setBusy(root, session, false);
     }

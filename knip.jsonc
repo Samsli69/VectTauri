@@ -5,7 +5,8 @@
     "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
     // index.js is the manifest's "js" entry; bm25-scorer.js loads the vendored jieba glue by URL.
     // story-arc-web.js loads the vendored graph library by URL.
-    "entry": ["index.js!", "src/vendor/jieba/jieba_rs_wasm.js!", "src/vendor/force-graph-1.52.0.min.js!"],
+    // collection-export.js loads import-file-worker.js by URL, never by import.
+    "entry": ["index.js!", "src/vendor/jieba/jieba_rs_wasm.js!", "src/vendor/force-graph-1.52.0.min.js!", "src/features/collections/import-file-worker.js!"],
     // The gene builders are generated from mvu-helper's whole set, and pages move to them one at a time.
     "ignore": ["src/shared/gui-dna/gui-dna-core.js"],
     "project": [

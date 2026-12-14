@@ -30,6 +30,7 @@ import {
 import { getBackend, isBackendAvailable } from '../vector-backend/index.js';
 import { wireJevKeyBox } from './jev-key-box.js';
 import { CHAT_CONSUMER_CONNECTIONS, chatProfileReadoutLines, embeddingProfileReadoutLines, ownProviderOf, profileSelectOptions } from './connection-rows-core.js';
+import { toast } from '../../shared/toast.js';
 
 const EMBEDDING_PREFIX = 'VectFox_embedding';
 const JEV_PREFIX = 'VectFox_lorebase_jev';
@@ -222,15 +223,15 @@ async function testEmbeddingConnection(settings) {
 /** Run a card's Test connection, and say how it went. */
 async function runConnectionTest(button, feature, test) {
     button.disabled = true;
-    toastr.info(`Sending one short test message on ${feature}'s connection…`, 'VectFox');
+    toast.info(`Sending one short test message on ${feature}'s connection…`, 'VectFox');
     try {
         const { content, cutReason } = await test();
         const reply = textOf(content);
         const preview = reply.length > 160 ? `${reply.slice(0, 160)}…` : reply;
-        toastr.success(`${preview || '(an empty reply)'}${cutReason ? ` (cut short by the provider: ${cutReason})` : ''}`, `${feature}: the connection works`, { timeOut: 9000 });
+        toast.success(`${preview || '(an empty reply)'}${cutReason ? ` (cut short by the provider: ${cutReason})` : ''}`, `${feature}: the connection works`, { timeOut: 9000 });
     } catch (error) {
         log.warn(`${feature}: the connection test failed:`, error);
-        toastr.error(error?.message || String(error), `${feature}: the connection test failed`, { timeOut: 15000 });
+        toast.error(error?.message || String(error), `${feature}: the connection test failed`, { timeOut: 15000 });
     } finally {
         button.disabled = false;
     }

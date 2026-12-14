@@ -10,6 +10,7 @@ import { setCollectionAutoSync, setCollectionMeta } from '../collections/index.j
 import { startNewChatCollection, useChatCollection } from './eventbase-chat-collections.js';
 import { writeEventBaseProgress } from './eventbase-store.js';
 import { getAutoSyncWindowSize } from './eventbase-workflow.js';
+import { toast } from '../../shared/toast.js';
 
 /**
  * Make the open chat's collection and turn auto-sync on for it, reading from message 0.
@@ -29,12 +30,12 @@ export function startNewChatAutoSync(settings) {
     } catch (error) {
         const why = error?.message || String(error);
         log.warn('[AutoSync] New chat: auto-sync could not be turned on for it:', why);
-        globalThis.toastr?.warning(`Auto-sync could not be turned on for this chat: ${why}`, 'VectFox — Auto-sync new chats');
+        toast.warning(`Auto-sync could not be turned on for this chat: ${why}`, 'VectFox — Auto-sync new chats');
         return null;
     }
     log.lifecycle(`[AutoSync] New chat: auto-sync on for ${registryKey}, reading from message 0`);
     // useChatCollection said so before auto-sync was on: say it again, so the AutoSync page's switch shows it on.
     globalThis.document?.dispatchEvent(new CustomEvent('vectfox:collections-updated'));
-    globalThis.toastr?.info('Auto-sync is on for this chat.', 'VectFox');
+    toast.info('Auto-sync is on for this chat.', 'VectFox');
     return registryKey;
 }

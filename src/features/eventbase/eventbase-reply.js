@@ -36,6 +36,7 @@ import {
     applyGhosting, isGhostingOn, loadMessagesReadForGhosting, messagesReadForGhosting, runSummarizerInjection,
 } from './summarizer-injection.js';
 import { formatCoreFactsBlock } from './eventbase-injection.js';
+import { toast } from '../../shared/toast.js';
 
 /**
  * The text EventBase searches with: the last `settings.query` messages that are not system messages, newest first,
@@ -269,7 +270,7 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
             };
         }
     } catch (error) {
-        toastr.error(`Generation interceptor aborted: ${error.message}`, 'VectFox');
+        toast.error(`Generation interceptor aborted: ${error.message}`, 'VectFox');
         log.error('VectFox: the reply step failed', error);
     }
 }

@@ -9,6 +9,7 @@
 import { setCollapsed, setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { loreBaseReports, measureLoreBaseReport, onLoreBaseReportsChange, tryLoreBasePick } from '../lorebase/index.js';
 import { WORLDINFO_TAB, WORLDINFO_TABS_ID, loreBaseReportMarkup, loreBaseReportOptions } from './worldinfo-page-markup.js';
+import { toast } from '../../shared/toast.js';
 
 const SKIPPED_BOX = '[data-lorebase-skipped]';
 // The report picked in the Reply list, or null to follow the newest.
@@ -47,7 +48,7 @@ async function tryPick(button, settings) {
     try {
         const { problem } = await tryLoreBasePick(settings);
         // toastr is SillyTavern's page global.
-        if (problem) globalThis.toastr?.warning(problem, 'VectFox — Try a pick', { timeOut: 15000 });
+        if (problem) toast.warning(problem, 'VectFox — Try a pick', { timeOut: 15000 });
     } finally {
         button.disabled = false;
     }

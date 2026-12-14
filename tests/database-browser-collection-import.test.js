@@ -81,6 +81,9 @@ vi.mock('../src/sillytavern/log.js', () => ({ log: { error: vi.fn(), warn: vi.fn
 vi.mock('../src/features/database-browser/chunk-visualizer.js', () => ({ openChunkVisualizer: vi.fn() }));
 vi.mock('../src/features/database-browser/size-inspector.js', () => ({ bindSizeInspector: vi.fn() }));
 vi.mock('../src/features/database-browser/collection-dialogs.js', () => ({ editCollectionSettings: vi.fn(), renameCollection: vi.fn(), switchCollectionModel: vi.fn() }));
+vi.mock('../src/shared/progress-tracker.js', () => ({
+    progressTracker: { show: vi.fn(), updateProgress: vi.fn(), setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), hide: vi.fn() },
+}));
 
 const { initializeDatabaseBrowser, openDatabaseBrowser } = await import('../src/features/database-browser/database-browser.js');
 const { confirmPopup } = await import('../src/sillytavern/popup.js');

@@ -8,6 +8,7 @@ import { confirmPopup } from '../../sillytavern/popup.js';
 import { log } from '../../sillytavern/log.js';
 import { setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { KEY_SLOTS, canKeepBuiltinKeys, forgetBuiltinKey, hasBuiltinKey, rememberBuiltinKey } from '../vector-backend/index.js';
+import { toast } from '../../shared/toast.js';
 
 const ROW_ID = 'VectFox_lorebase_jev_key_row';
 const INPUT_ID = 'VectFox_lorebase_jev_apikey';
@@ -37,7 +38,7 @@ export function wireJevKeyBox() {
         if (await hasBuiltinKey(KEY_SLOTS.jev)) {
             log.lifecycle('VectTauri: Jev API key saved.');
         } else {
-            toastr.error('VectTauri could not save the Jev key. Paste it again to try once more.', 'Key not saved');
+            toast.error('VectTauri could not save the Jev key. Paste it again to try once more.', 'Key not saved');
         }
     });
 

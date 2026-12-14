@@ -42,6 +42,7 @@ import { resolveEventBaseRetrievalTimeoutMs } from '../../shared/retrieval-budge
 import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS, describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { log } from '../../sillytavern/log.js';
 import { announceRunEnded } from './eventbase-announcements.js';
+import { toast } from '../../shared/toast.js';
 
 /** The run a turn's EventBase search goes in, as its messages name it. */
 export const EVENTBASE_SEARCH_RUN_NAME = 'EventBase search';
@@ -110,7 +111,7 @@ export function getCommitBoundary(messages, settings) {
  *
  * Lives here because this module owns the counters, and BOTH callers that report
  * a run to the user need the same answer. Neither used to ask: each ended with an
- * unconditional progressTracker.complete(true, …) + toastr.success(…), which
+ * unconditional progressTracker.complete(true, …) + toast.success(…), which
  * overwrote the complete(false, …) verdict this workflow had just set. So a run
  * where a window timed out or failed still showed the user a green tick — the
  * same silence issue #14 reported, one layer further out.
@@ -147,9 +148,9 @@ export function notifyUnfinishedWindows(result, nextStep = 'Resume in Vectorize 
     const options = result.rejectionCauses ? STICKY_TOAST_OPTIONS : toastOptions;
     const hasNothingGotThrough = result.windowsProcessed === 0 && unfinishedCount > MAX_WINDOWS_TO_RESEND_WITHOUT_PROGRESS;
     if (hasNothingGotThrough) {
-        globalThis.toastr?.error(message, 'VectFox', options);
+        toast.error(message, 'VectFox', options);
     } else {
-        globalThis.toastr?.warning(message, 'VectFox', options);
+        toast.warning(message, 'VectFox', options);
     }
 }
 
@@ -571,7 +572,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     const windowsToExtract = windows.length - fastForwardSkipped;
     const popupAllowed = isAutoSync && windowsToExtract > 0 && !suppressAutoSyncPopup && settings.eventbase_autosync_popup !== false;
     log.verbose(`[EventBase Popup] auto-sync gate: isAutoSync=${isAutoSync}, windowsToExtract=${windowsToExtract}, suppressAutoSyncPopup=${suppressAutoSyncPopup}, eventbase_autosync_popup=${settings.eventbase_autosync_popup} → fire=${popupAllowed}`);
-    if (popupAllowed) globalThis.toastr?.info('Auto-Sync: extracting events...', 'VectFox', { timeOut: 3000 });
+    if (popupAllowed) toast.info('Auto-Sync: extracting events...', 'VectFox', { timeOut: 3000 });
 
     // What auto-sync extracts, and whether its popup showed. popupShown=false with
     // windowsToExtract > 0 means the popup was suppressed (e.g. MESSAGE_SENT).
@@ -1398,7 +1399,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     const isStartPopupShown = Boolean(settings.retrieval_popup_on_start) && !isQuiet;
     log.verbose(`[EventBase Popup] on-start gate: retrieval_popup_on_start=${settings.retrieval_popup_on_start}, dryRun=${dryRun}, isQuiet=${isQuiet} → fire=${isStartPopupShown}`);
     if (isStartPopupShown) {
-        toastr.info('Retrieving context from EventBase...', 'VectFox Retrieval');
+        toast.info('Retrieving context from EventBase...', 'VectFox Retrieval');
     }
 
     // The user's most recent message as Text Cleaning leaves it: the focused search text, its keywords, and the
@@ -1509,8 +1510,8 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             const rawCount = debug?.rawCount ?? 0;
             // After a failed search, whose toast above says no memory was injected, "no events matched" would read as a
             // search that worked.
-            if (rawCount > 0) toastr.info(`EventBase: ${rawCount} event(s) already in context`, 'VectFox Retrieval');
-            else if (!hasFailedSearch) toastr.info('EventBase: no events matched', 'VectFox Retrieval');
+            if (rawCount > 0) toast.info(`EventBase: ${rawCount} event(s) already in context`, 'VectFox Retrieval');
+            else if (!hasFailedSearch) toast.info('EventBase: no events matched', 'VectFox Retrieval');
         }
         if (dryRun) return previewOf({ failureMessage });
         setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
@@ -1554,7 +1555,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     log.verbose(`[EventBase Popup] success gate: retrieval_popup_on_result=${settings.retrieval_popup_on_result}, dryRun=${dryRun}, injectedCount=${injectedCount} → fire=${isInjectedToastShown}`);
     const finalizeBudget = settings.eventbase_shared_budget === true && !storyArcShape && !dryRun;
     if (isInjectedToastShown && !finalizeBudget) {
-        toastr.success(`EventBase: ${injectedCount} event(s) injected`, 'VectFox Retrieval');
+        toast.success(`EventBase: ${injectedCount} event(s) injected`, 'VectFox Retrieval');
     }
 
     // The RAG page's context prompt goes before the events, and its XML tag wraps them.
@@ -1588,7 +1589,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             const finalText = result.text ? prefix + result.text + suffix : '';
             if (finalText !== injectionText) setExtensionPrompt(EVENTBASE_PROMPT_TAG, finalText, settings.position, settings.depth, false);
             onSelected?.(result.selectedEvents);
-            if (isInjectedToastShown) toastr.success(`EventBase: ${result.includedCount} event(s) injected`, 'VectFox Retrieval');
+            if (isInjectedToastShown) toast.success(`EventBase: ${result.includedCount} event(s) injected`, 'VectFox Retrieval');
             log.domain('injection', 'trace', `[EventBase] Shared budget: ${usedBytes} bytes reserved, ${result.includedCount}/${events.length} retrieved events included`);
         } };
     }
