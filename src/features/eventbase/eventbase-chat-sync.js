@@ -12,7 +12,7 @@ import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
-import { isBackendAvailable } from '../vector-backend/index.js';
+import { isBackendAvailable, probeBackendHealth } from '../vector-backend/index.js';
 import { branchParentChatId, collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
 import { findEventBaseCollectionsForChat, pauseCollectionAutoSync } from './eventbase-store.js';
 import { startNewChatAutoSync } from './new-chat-auto-sync.js';
@@ -40,17 +40,84 @@ const AUTO_SYNC_RUN_NAME = 'Auto-sync';
 /** What starts an auto-sync that shows no popup: the user's own message and a reply on its way, so never mid-generation. */
 const TRIGGERS_WITHOUT_POPUP = new Set(['MESSAGE_SENT', BEFORE_REPLY_TRIGGER]);
 
-/**
- * The chat the user last sent a message in, until a sync reads it: what tells a new chat's first message
- * (new-chat-auto-sync.js) from a swipe, regenerate, continue or impersonate, which run auto-sync before their reply
- * too, and holds when the reply's MESSAGE_RECEIVED comes inside the same debounce and names the run.
- * @type {string|null}
- */
-let userSentInChat = null;
+// Capture eligibility at send time. An incoming reply can arrive before the debounce ends.
+const RETRY_DELAYS = [5000, 15000, 45000, 120000];
+const RETRY_TRIGGER = 'NEW_CHAT_RETRY';
+const MODEL_PAUSED = 'Auto-sync paused after a model configuration error. Check EventBase output tokens and provider settings.';
+let pendingStart = null;
+let createdId = null;
+let startupStatus = null;
 
-/** The user sent a message in the open chat (MESSAGE_SENT). */
-export function noteUserMessageSent() {
-    userSentInChat = getCurrentChatId() ?? null;
+export function resetNewChatStart() {
+    clearTimeout(pendingStart?.timer);
+    pendingStart = null;
+    startupStatus = null;
+}
+
+export function noteChatCreated(id) {
+    createdId = typeof id === 'string' && id ? id.replace(/\.jsonl$/i, '') : null;
+}
+
+function statusFor(chatId, uuid, text, registryKey = null) {
+    if (getCurrentChatId() !== chatId || getChatUUID() !== uuid) return;
+    startupStatus = { chatId, uuid, text, registryKey };
+    if (globalThis.document?.dispatchEvent) document.dispatchEvent(new CustomEvent('vectfox:autosync-status'));
+}
+
+export function newChatStartStatus(registryKey = null) {
+    if (!startupStatus || startupStatus.registryKey !== registryKey) return null;
+    return startupStatus.chatId === getCurrentChatId() && startupStatus.uuid === getChatUUID() ? startupStatus.text : null;
+}
+
+export function noteUserMessageSent(settings) {
+    const chatId = getCurrentChatId();
+    const uuid = getChatUUID();
+    const createdHere = createdId !== null && createdId === String(chatId).replace(/\.jsonl$/i, '');
+    createdId = null;
+    if (startupStatus?.registryKey && startupStatus.uuid === uuid && startupStatus.chatId === chatId
+        && findEventBaseCollectionsForChat(uuid).some(item => item.registryKey === startupStatus.registryKey)) return;
+    if (!chatId || !uuid || (settings && (!isVectFoxEnabled(settings) || !settings.eventbase_auto_sync_new_chats))) {
+        resetNewChatStart();
+        return;
+    }
+    if (pendingStart?.chatId === chatId && pendingStart.uuid === uuid) {
+        pendingStart.sent = true;
+        return;
+    }
+    resetNewChatStart();
+    if (findEventBaseCollectionsForChat(uuid).length || branchParentChatId() !== null) return;
+    pendingStart = { chatId, uuid, createdHere, messageCount: storyMessages().length, sent: true, attempts: 0 };
+}
+
+function eligible(request, settings) {
+    return pendingStart === request && getCurrentChatId() === request.chatId && getChatUUID() === request.uuid
+        && isVectFoxEnabled(settings) && isNewChatForAutoSync({
+            settings, isUserSend: true, createdHere: request.createdHere, messageCount: request.messageCount,
+            ownCollectionCount: findEventBaseCollectionsForChat(request.uuid).length,
+            isBranch: branchParentChatId() !== null,
+        });
+}
+
+function retryStart(request, settings, backendName, available) {
+    clearTimeout(request.timer);
+    const delay = RETRY_DELAYS[request.attempts++];
+    if (!available && request.attempts === 1) {
+        globalThis.toastr?.warning(`The vector backend "${backendName}" is not reachable. Auto-sync will retry.`, 'VectFox — Auto-sync new chats');
+    }
+    statusFor(request.chatId, request.uuid, delay
+        ? `Waiting for ${backendName}. Retrying in ${delay / 1000} seconds.`
+        : `Waiting for ${backendName}. Your next message will retry.`);
+    if (!delay) return;
+    request.timer = setTimeout(async () => {
+        await waitForAutoSyncGoingOn();
+        if (pendingStart !== request) return;
+        try {
+            if (!eligible(request, settings)) return resetNewChatStart();
+            await runAutoSync(settings, RETRY_TRIGGER);
+        } catch (error) {
+            log.warn('[AutoSync] Could not resume the new chat:', error);
+        }
+    }, delay);
 }
 
 /**
@@ -59,23 +126,6 @@ export function noteUserMessageSent() {
  * @type {{ending: Promise<void>, run: import('../../shared/timed-run.js').TimedRun|null}|null}
  */
 let autoSyncRunGoingOn = null;
-
-/**
- * Whether the vector backend answers, before a new chat's collection is made and the user told auto-sync is on
- * (new-chat-auto-sync.js). When it does not, the user is told, and their next message in the chat tries again.
- * @param {object} settings - VectFox settings
- * @returns {Promise<boolean>}
- */
-async function isNewChatBackendUp(settings) {
-    const backendName = settings.vector_backend || 'standard';
-    if (await isBackendAvailable(backendName, settings)) return true;
-    log.warn(`[AutoSync] New chat: the "${backendName}" backend is not reachable, so auto-sync stays off for now.`);
-    globalThis.toastr?.warning(
-        `The vector backend "${backendName}" is not reachable, so auto-sync is not on for this chat yet. Your next message tries again while the chat is new.`,
-        'VectFox — Auto-sync new chats',
-    );
-    return false;
-}
 
 /**
  * Auto-sync: runs EventBase over the open chat's new windows when the chat's collection in use (collectionInUse) has
@@ -111,19 +161,42 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
 
     // Only the collection in use counts, with the auto-sync switch the AutoSync page shows for it: a flag left on
     // another of the chat's collections, from another persona or backend, never writes.
-    // Read once: one message sent asks for a new chat's collection once.
-    const isUserSend = userSentInChat === chatId;
-    userSentInChat = null;
+    const request = pendingStart;
     let inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
-    // A new chat, at the user's message, gets its collection with auto-sync on (new-chat-auto-sync.js).
-    if (!inUse.collection && isNewChatForAutoSync({
-        settings,
-        isUserSend,
-        ownCollectionCount: findEventBaseCollectionsForChat(uuid).length,
-        messageCount: storyMessages().length,
-        isBranch: branchParentChatId() !== null,
-    }) && await isNewChatBackendUp(settings) && startNewChatAutoSync(settings)) {
-        inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
+    if (request && (request.sent || triggerEvent === RETRY_TRIGGER)) {
+        request.sent = false;
+        clearTimeout(request.timer);
+        if (inUse.collection || !eligible(request, settings)) {
+            const older = !inUse.collection && request.uuid === uuid && request.chatId === chatId
+                && !isNewChatForAutoSync({ settings, ...request, isUserSend: true, isBranch: false, ownCollectionCount: 0 });
+            resetNewChatStart();
+            if (older && settings.eventbase_auto_sync_new_chats) {
+                statusFor(chatId, uuid, 'Existing chat. Use Vectorize Content for its first read.');
+            }
+        } else {
+            const backend = settings.vector_backend || 'standard';
+            let available = false;
+            try {
+                available = await (request.attempts ? probeBackendHealth : isBackendAvailable)(backend, settings);
+            } catch (error) {
+                log.warn('[AutoSync] Backend check failed:', error);
+            }
+            // Never make a collection in a different chat or undo a choice made during the probe.
+            if (!eligible(request, settings) || collectionInUse(settings, { chatUUID: uuid, chatId }).collection) {
+                if (pendingStart === request) resetNewChatStart();
+                return;
+            }
+            if (!available || backend !== (settings.vector_backend || 'standard') || (run && !run.isCurrent())) {
+                retryStart(request, settings, settings.vector_backend || 'standard', available);
+                return;
+            }
+            resetNewChatStart();
+            if (!startNewChatAutoSync(settings)) {
+                statusFor(chatId, uuid, 'Could not create the collection. Check the AutoSync notification.');
+                return;
+            }
+            inUse = collectionInUse(settings, { chatUUID: uuid, chatId });
+        }
     }
     const chatCollections = [...inUse.collections, ...inUse.lockedElsewhere];
     log.verbose(`[AutoSync] uuid=${uuid}, in use: ${inUse.collection?.registryKey ?? inUse.reason}, `
@@ -171,6 +244,7 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
         if (isInvalidModelConfigError(error)) {
             notifyInvalidModel(error.message);
             pauseCollectionAutoSync(activeCollection.registryKey);
+            statusFor(chatId, uuid, MODEL_PAUSED, activeCollection.registryKey);
             return;
         }
         throw error;
@@ -185,6 +259,7 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
         if (isInvalidModelConfigError(failure)) {
             notifyInvalidModel(failure.message);
             pauseCollectionAutoSync(activeCollection.registryKey);
+            statusFor(chatId, uuid, MODEL_PAUSED, activeCollection.registryKey);
         }
         return;
     }
@@ -211,7 +286,16 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
  */
 export function runAutoSync(settings, triggerEvent = null, { run = null } = {}) {
     const goingOn = autoSyncRunGoingOn;
-    if (goingOn && (!goingOn.run || goingOn.run.isCurrent())) return goingOn.ending;
+    if (goingOn && (!goingOn.run || goingOn.run.isCurrent())) {
+        const queued = pendingStart;
+        if (queued?.sent) {
+            const resume = () => {
+                if (pendingStart === queued && queued.sent) return runAutoSync(settings, triggerEvent);
+            };
+            return goingOn.ending.then(resume, resume);
+        }
+        return goingOn.ending;
+    }
     const ending = (async () => {
         if (goingOn) {
             try {

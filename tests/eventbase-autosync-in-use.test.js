@@ -11,7 +11,7 @@
  * what each test sets.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     chat: [],
@@ -36,7 +36,7 @@ vi.mock('../src/shared/model-config-notifier.js', () => ({
     notifyInvalidModel: mocks.notifyInvalidModel,
 }));
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: { complete: vi.fn() } }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), isBackendAvailable: vi.fn(async () => true) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), isBackendAvailable: vi.fn(async () => true), probeBackendHealth: vi.fn(async () => true) }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: vi.fn(() => mocks.inUse),
     branchParentChatId: vi.fn(() => mocks.branchParent),
@@ -52,10 +52,10 @@ vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
     SLOW_EXTRACTION_ADVICE: 'Pick a faster EventBase model, or raise Retrieval timeout (Advanced view), on the Core page.',
 }));
 
-const { noteUserMessageSent, runAutoSync, runAutoSyncBeforeReply } = await import('../src/features/eventbase/eventbase-chat-sync.js');
+const { noteChatCreated, resetNewChatStart, newChatStartStatus, noteUserMessageSent, runAutoSync, runAutoSyncBeforeReply } = await import('../src/features/eventbase/eventbase-chat-sync.js');
 const { collectionInUse } = await import('../src/features/eventbase/eventbase-chat-collections.js');
 const { getChatUUID } = await import('../src/shared/collection-ids.js');
-const { isBackendAvailable } = await import('../src/features/vector-backend/index.js');
+const { isBackendAvailable, probeBackendHealth } = await import('../src/features/vector-backend/index.js');
 
 const SETTINGS = { enabled: true, vector_backend: 'qdrant' };
 const collection = (registryKey, isAutoSyncOn) => ({ registryKey, collectionId: registryKey.slice(7), isAutoSyncOn, isLockedHere: false, isPaused: false });
@@ -135,11 +135,17 @@ describe('auto-sync and the collection in use', () => {
         expect(mocks.notifyInvalidModel).toHaveBeenCalledWith('model not found');
         expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledTimes(1);
         expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_later');
+        expect(newChatStartStatus(LATER.registryKey)).toContain('model configuration');
+        expect(newChatStartStatus(FIRST.registryKey)).toBeNull();
     });
 });
 
 // Before the runs-at-a-time tests: one of them leaves its auto-sync going on, which a later run would join.
 describe('auto-sync in a new chat', () => {
+    afterEach(() => {
+        resetNewChatStart();
+        vi.useRealTimers();
+    });
     const NEW_SETTINGS = { ...SETTINGS, eventbase_auto_sync_new_chats: true };
     const NONE = { collection: null, reason: 'no-collection', collections: [], lockedElsewhere: [] };
     const MADE = collection('qdrant:vf_eventbase_made', true);
@@ -232,12 +238,106 @@ describe('auto-sync in a new chat', () => {
         expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
     });
 
-    it('makes none in a chat of 5 messages', async () => {
+    it('cancels the timer on leaving a chat or disabling the switch', async () => {
+        vi.useFakeTimers();
         mocks.inUse = NONE;
+        isBackendAvailable.mockResolvedValueOnce(false);
         noteUserMessageSent();
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        resetNewChatStart();
+        await vi.runAllTimersAsync();
+        expect(probeBackendHealth).not.toHaveBeenCalled();
+        expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+    });
+
+    it('makes none in an older chat even if a different chat was just created', async () => {
+        noteChatCreated('other.jsonl');
+        mocks.inUse = NONE;
         mocks.chat.splice(0, mocks.chat.length, ...['a', 'b', 'c', 'd', 'e'].map(mes => ({ mes })));
+        noteUserMessageSent();
         await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
         expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+    });
+
+    it('rechecks the backend without a second send, even after the first four messages', async () => {
+        vi.useFakeTimers();
+        mocks.inUse = NONE;
+        isBackendAvailable.mockResolvedValueOnce(false);
+        noteUserMessageSent();
+        mocks.chat.push({ mes: '3' }, { mes: '4' }, { mes: '5' });
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_RECEIVED');
+        expect(newChatStartStatus()).toContain('Retrying');
+        mocks.startNewChatAutoSync.mockImplementation(() => {
+            mocks.inUse = { collection: MADE, collections: [MADE], lockedElsewhere: [] };
+            return MADE.registryKey;
+        });
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(probeBackendHealth).toHaveBeenCalledOnce();
+        expect(mocks.startNewChatAutoSync).toHaveBeenCalledOnce();
+        expect(mocks.runEventBaseIngestion.mock.calls[0][0].messages).toHaveLength(5);
+        expect(newChatStartStatus()).toBeNull();
+    });
+
+    it('accepts a host-identified new chat even with a long greeting', async () => {
+        mocks.inUse = NONE;
+        mocks.chat.push({ mes: '3' }, { mes: '4' }, { mes: '5' });
+        noteChatCreated('chat-1.jsonl');
+        noteUserMessageSent();
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        expect(mocks.startNewChatAutoSync).toHaveBeenCalledOnce();
+    });
+
+    it('queues the first send while a previous collection is finishing', async () => {
+        let finish;
+        mocks.inUse = { collection: FIRST, collections: [FIRST], lockedElsewhere: [] };
+        mocks.runEventBaseIngestion.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        const previous = runAutoSync(NEW_SETTINGS, 'MESSAGE_RECEIVED');
+        await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+        mocks.inUse = NONE;
+        noteUserMessageSent();
+        const queued = runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+        finish({ eventsExtracted: 0, windowsProcessed: 0 });
+        await Promise.all([previous, queued]);
+        expect(mocks.startNewChatAutoSync).toHaveBeenCalledOnce();
+    });
+
+    it('stops after four background probes and resumes on a new send', async () => {
+        vi.useFakeTimers();
+        mocks.inUse = NONE;
+        isBackendAvailable.mockRejectedValueOnce(new Error('offline'));
+        probeBackendHealth.mockResolvedValue(false);
+        noteUserMessageSent();
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        await vi.runAllTimersAsync();
+        expect(probeBackendHealth).toHaveBeenCalledTimes(4);
+        expect(globalThis.toastr.warning).toHaveBeenCalledOnce();
+        expect(newChatStartStatus()).toContain('next message');
+        probeBackendHealth.mockResolvedValue(true);
+        noteUserMessageSent();
+        await runAutoSync(NEW_SETTINGS, 'MESSAGE_SENT');
+        expect(mocks.startNewChatAutoSync).toHaveBeenCalledOnce();
+    });
+
+    it.each(['chat', 'off', 'collection', 'branch'])('does not start after a change during the probe: %s', async which => {
+        const settings = { ...NEW_SETTINGS };
+        mocks.inUse = NONE;
+        noteUserMessageSent();
+        isBackendAvailable.mockImplementationOnce(async () => {
+            if (which === 'chat') getChatUUID.mockReturnValue('different');
+            if (which === 'off') settings.eventbase_auto_sync_new_chats = false;
+            if (which === 'collection') mocks.inUse = { collection: LATER, collections: [LATER], lockedElsewhere: [] };
+            if (which === 'branch') mocks.branchParent = 'Parent';
+            return true;
+        });
+        try {
+            await runAutoSync(settings, 'MESSAGE_SENT');
+            expect(mocks.startNewChatAutoSync).not.toHaveBeenCalled();
+            expect(mocks.runEventBaseIngestion).not.toHaveBeenCalled();
+        } finally {
+            getChatUUID.mockReturnValue('uuid-1');
+            mocks.branchParent = null;
+        }
     });
 
     it('reads nothing when the collection could not be made', async () => {

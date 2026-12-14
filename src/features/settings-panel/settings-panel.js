@@ -273,7 +273,7 @@ export async function refreshAutoSyncCheckbox(settings) {
     const $checkbox = $('#VectFox_autosync_enabled');
     const $status = $('#VectFox_autosync_status');
 
-    const { branchParentChatId, chatOwnCollections, getChatAutoSyncStatus } = await import('../eventbase/index.js');
+    const { branchParentChatId, chatOwnCollections, getChatAutoSyncStatus, newChatStartStatus } = await import('../eventbase/index.js');
 
     // While VectFox is disabled this refresh only reads cached state: no backend call,
     // no diagnostics. It still runs so the checkbox matches the current chat — the
@@ -281,6 +281,7 @@ export async function refreshAutoSyncCheckbox(settings) {
     // VectFox is turned back on.
     const isVectFoxOn = isVectFoxEnabled(settings);
     const status = await getChatAutoSyncStatus(settings, { shouldProbeBackend: isVectFoxOn });
+    const startStatus = isVectFoxOn ? newChatStartStatus(status.registryKey ?? null) : null;
     // Collection in use here, over the chat's own collections (§1.2 of vectfox-multi-collection-per-chat.md), the one in
     // use chosen as the route gives it: a status with a collection in use carries its registry key.
     $('#VectFox_autosync_collection').html(autoSyncCollectionMarkup(
@@ -293,7 +294,8 @@ export async function refreshAutoSyncCheckbox(settings) {
     if (status.state === 'no-chat' || status.state === 'no-collection' || status.state === 'none-locked') {
         $checkbox.prop('checked', false);
         const branchOf = status.state === 'no-collection' ? branchParentChatId() : null;
-        $status.html(autoSyncStatusMarkup({ state: status.state, isVectFoxOn, noneInUseText: status.noneInUseText, branchOf }));
+        $status.html(autoSyncStatusMarkup({ state: status.state, isVectFoxOn, noneInUseText: status.noneInUseText, branchOf,
+            startStatus: settings.eventbase_auto_sync_new_chats ? startStatus ?? 'Waiting for your first message in a new chat.' : null }));
         return;
     }
 
@@ -315,6 +317,7 @@ export async function refreshAutoSyncCheckbox(settings) {
         state: status.state,
         isVectFoxOn,
         isOnForChat,
+        startStatus,
         chatMessageCount: typeof status.chatMessageCount === 'number' ? status.chatMessageCount : null,
         vectorizedCount,
         isLatestTurnSettling: isVectFoxOn && status.state === 'fully-vectorized' && settleGap > 0,
@@ -387,7 +390,8 @@ function bindSettingsEvents(settings, callbacks) {
             const enabling = $(this).prop('checked');
             const $checkbox = $(this);
 
-            const { askWhichChatCollection, getChatAutoSyncStatus, useChatCollection } = await import('../eventbase/index.js');
+            const { askWhichChatCollection, getChatAutoSyncStatus, useChatCollection, resetNewChatStart } = await import('../eventbase/index.js');
+            resetNewChatStart();
             const { setCollectionAutoSync } = await import('../collections/index.js');
             let status = await getChatAutoSyncStatus(settings);
             const chatId = getCurrentChatId();
@@ -1433,6 +1437,10 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', settings.eventbase_auto_sync_new_chats === true)
         .on('change', function() {
             settings.eventbase_auto_sync_new_chats = $(this).prop('checked');
+            if (!settings.eventbase_auto_sync_new_chats) {
+                void import('../eventbase/index.js').then(({ resetNewChatStart }) => resetNewChatStart());
+            }
+            void refreshAutoSyncCheckbox(settings);
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
@@ -1549,6 +1557,7 @@ function bindSettingsEvents(settings, callbacks) {
     // Chat auto-sync UI also follows the same events: collection list changes
     // (e.g. chat just got vectorized) and chat-changed shift the state.
     const _refreshAutoSync = () => refreshAutoSyncCheckbox(extension_settings.vecttauri);
+    document.addEventListener('vectfox:autosync-status', _refreshAutoSync);
     document.addEventListener('vectfox:collections-updated', _refreshAutoSync);
     // Links imported in the Database Browser change what this line reports.
     document.addEventListener('vectfox:collections-updated', () => {

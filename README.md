@@ -470,7 +470,7 @@ Voir [Story State](#story-state).
 | Réglage | Usage |
 |---|---|
 | **Auto-sync this chat** | Extrait les événements des nouveaux messages. Le chat doit avoir été vectorisé une fois. |
-| **Auto-sync new chats** | Coupé par défaut. Dans un chat neuf (sans collection, 4 messages au plus), ton premier message crée la collection et active auto-sync, en lisant depuis le message d’accueil. Une branche ou un checkpoint n’est pas concerné. |
+| **Auto-sync new chats** | Coupé par défaut. Au premier envoi dans un nouveau chat sans collection, la lecture démarre au message d’accueil. Une branche ou un checkpoint conserve son choix manuel. |
 | **Auto-sync window** | Tours de chat par extraction (un tour = votre message et sa réponse). |
 | **Toast on extraction** | Toast à chaque nouvelle fenêtre. |
 | **Progress window** | Affiche la progression pendant l’auto-sync. |
@@ -503,6 +503,12 @@ Prévisualisation : **Action → Summarizer preview**.
 | **Take out in batches of** | 1 | Au-dessus de 1, attend qu’autant de messages puissent sortir et les retire ensemble : le début du prompt reste identique plusieurs tours, ce qui profite au cache de prompt (DeepSeek, OpenAI). |
 
 **Ce qui décide du retrait :** le message sort quand EventBase l’a **lu**, c’est-à-dire quand ses événements sont dans la collection — pas quand il a été vectorisé. Le contrôle se fait **message par message**, à chaque tour : un *Regenerate*, ou la suppression d’une réponse, ne renvoie donc plus tout le chat. Restent dans le prompt un message **modifié après** avoir été lu, un résumé, et un message de prompt qui ne reprend aucun message du chat. Sur un chat de 2 600 messages, ce contrôle coûte environ 120 ms par tour.
+
+**Démarrage d’un nouveau chat.** Si l’hôte signale la création du chat avec son identifiant, la longueur de l’accueil ne bloque pas le démarrage. Sinon, le chat doit compter au maximum quatre messages au moment de l’envoi. Cette vérification protège les anciennes conversations contre une vectorisation payante imprévue. Une réponse rapide ne fait plus perdre l’éligibilité.
+
+Si le backend vectoriel est indisponible, la page **AutoSync** indique la prochaine tentative. VectTauri vérifie à nouveau le backend après des délais successifs de 5, 15, 45 et 120 secondes. Ensuite, le prochain envoi de l’utilisateur relance la vérification. La reprise reste valable dans le chat ouvert, même après le quatrième message. Changer de chat ou couper l’option annule l’attente. Au retour du backend, VectTauri crée la collection et lit les fenêtres complètes depuis le début, en respectant le délai de stabilisation du dernier tour. Les vérifications du backend ne sollicitent pas le modèle d’extraction.
+
+Une collection existante dont l’auto-sync est coupé reste désactivée. Si une erreur de configuration du modèle a suspendu l’extraction, corrige d’abord les réglages EventBase puis réactive **Auto-sync this chat**.
 
 **Le prompt attend l’auto-sync :** avec Ghosting actif, la réponse attend la lecture de l’auto-sync (au plus le **Retrieval timeout**, page Core). Auto-sync retient le dernier tour pour ne pas lire une réponse que vous allez encore *swiper* ; l’attente laisse cette lecture finir, et le tour qui vient d’être lu peut alors sortir du prompt. Le dernier tour reste toujours mot pour mot, puisqu’il n’est pas encore lu. Au-delà du délai, la réponse part quand même, les messages non encore lus restant dans le prompt, avec une ligne dans la console. L’auto-sync ne tourne plus qu’**une fois à la fois** : la course de la réponse et celle des événements du chat rejoignent la même.
 

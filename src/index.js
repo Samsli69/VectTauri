@@ -30,7 +30,7 @@ import {
     setEventBaseWindowsForExport,
 } from './features/collections/index.js';
 import {
-    clearCachesForDeletedOrImportedCollection, followCollectionInUse, noteUserMessageSent, noticeBranchWithoutCollection,
+    clearCachesForDeletedOrImportedCollection, followCollectionInUse, noteChatCreated, noteUserMessageSent, resetNewChatStart, noticeBranchWithoutCollection,
     planSceneBudget, refreshWorldInfoEntryDepthCache, runAutoSync, runEventBaseReplyStep, setEventBaseListeners,
     setMemoryCutWarning, windowsReadForExport, withSceneBudget,
 } from './features/eventbase/index.js';
@@ -366,7 +366,7 @@ const defaultSettings = {
     eventbase_version_labels: true,               // Mark an injected event a later one about the same people or item may have outdated
     eventbase_presence_hints: true,               // Mark the characters present in the scene now that an injected event does not name
     eventbase_retrieval_filters_enabled: true,
-    eventbase_auto_sync_new_chats: false,         // A new chat (4 messages or fewer, no collection) gets its collection, auto-sync on, at the user's first message
+    eventbase_auto_sync_new_chats: false,         // A new chat (host creation event or short chat, no collection) gets its collection, auto-sync on, at the user's first message
     eventbase_autosync_popup: true,               // Show popup toast when auto-sync extraction runs
     autosync_show_progress_modal: false,          // Show progress modal popup during auto-sync (default: silent)
     chat_lock_index: {},                          // Reverse index: chatId -> [collectionId, ...] for O(1) tab lookups
@@ -869,7 +869,9 @@ jQuery(async () => {
             eventSource.on(event_types.CHAT_CHANGED, clearContextReport);
             eventSource.on(event_types.MESSAGE_DELETED, trigger('MESSAGE_DELETED'));
             // Before the debounce, so a new chat's first message is known however the run is named (eventbase-chat-sync.js).
-            eventSource.on(event_types.MESSAGE_SENT, noteUserMessageSent);
+            if (event_types.CHAT_CREATED) eventSource.on(event_types.CHAT_CREATED, noteChatCreated);
+            eventSource.on(event_types.CHAT_CHANGED, resetNewChatStart);
+            eventSource.on(event_types.MESSAGE_SENT, () => noteUserMessageSent(settings));
             eventSource.on(event_types.MESSAGE_SENT, trigger('MESSAGE_SENT'));
             eventSource.on(event_types.MESSAGE_RECEIVED, trigger('MESSAGE_RECEIVED'));
             eventSource.on(event_types.MESSAGE_SWIPED, trigger('MESSAGE_SWIPED'));

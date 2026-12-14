@@ -171,7 +171,10 @@ export function autoSyncCollectionMarkup(collections, inUseKey = null) {
  *   checkpoint is a new story to VectFox (branchParentChatId)
  * @returns {string}
  */
-export function autoSyncStatusMarkup({ state, isVectFoxOn, isOnForChat = false, chatMessageCount = null, vectorizedCount = null, isLatestTurnSettling = false, unfinishedWindowCount = 0, noneInUseText = '', branchOf = null }) {
+export function autoSyncStatusMarkup({ state, isVectFoxOn, isOnForChat = false, chatMessageCount = null, vectorizedCount = null, isLatestTurnSettling = false, unfinishedWindowCount = 0, noneInUseText = '', branchOf = null, startStatus = null }) {
+    if (isVectFoxOn && !isOnForChat && !branchOf && startStatus && !['no-chat', 'none-locked'].includes(state)) {
+        return resultList({ lines: [{ status: 'warning', text: startStatus }] });
+    }
     if (isVectFoxOn && isOnForChat && state === 'vectorization-ahead') {
         return resultList({ lines: [
             { status: 'warning', text: 'This chat is shorter than what EventBase read.' },

@@ -137,6 +137,13 @@ describe('autoSyncStatusMarkup', () => {
     };
     const live = { isVectFoxOn: true, isOnForChat: true, chatMessageCount: 40, vectorizedCount: 38 };
 
+    it('shows retry status only while waiting, without hiding branch guidance', () => {
+        const waiting = { state: 'no-collection', isVectFoxOn: true, startStatus: 'Waiting for Qdrant' };
+        expect(linesOf(waiting)).toEqual([{ tone: 'warning', text: 'Waiting for Qdrant' }]);
+        expect(linesOf({ ...waiting, branchOf: 'Parent' })[0].text).toContain('branch');
+        expect(linesOf({ ...waiting, state: 'fully-vectorized', isOnForChat: true })[0].text).toContain('Up to date');
+    });
+
     it('warns with no chat or no events yet, and shows no counts', () => {
         expect(linesOf({ state: 'no-chat', isVectFoxOn: true })).toEqual([{ tone: 'warning', text: 'No chat open.' }]);
         expect(linesOf({ state: 'no-collection', isVectFoxOn: true })).toEqual([{ tone: 'warning', text: 'Not vectorized yet. Turning auto-sync on starts it.' }]);
