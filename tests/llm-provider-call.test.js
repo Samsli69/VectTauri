@@ -220,7 +220,7 @@ describe('postChatCompletion — request body', () => {
         const fetchMock = vi.fn(async () => okResponse());
         vi.stubGlobal('fetch', fetchMock);
         await postChatCompletion(baseArgs({ provider: 'vllm', vllmUrl: 'http://localhost:8000/v1', model: 'deepseek/deepseek-v4.1-flash-1017', reasoningEffort: 'none' }));
-        expect(JSON.parse(JSON.parse(fetchMock.mock.calls[0][1].body).custom_include_body)).toEqual({ reasoning_effort: 'none', thinking: { type: 'disabled' } });
+        expect(JSON.parse(JSON.parse(fetchMock.mock.calls[0][1].body).custom_include_body)).toEqual({ reasoning_effort: 'none', thinking: { type: 'disabled' }, reasoning: { enabled: false } });
         await postChatCompletion(baseArgs({ provider: 'vllm', vllmUrl: 'http://localhost:8000/v1', model: 'deepseek/deepseek-v4.1-flash-1017', reasoningEffort: 'low' }));
         expect(JSON.parse(JSON.parse(fetchMock.mock.calls[1][1].body).custom_include_body)).toEqual({ reasoning_effort: 'low' });
     });

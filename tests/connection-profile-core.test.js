@@ -73,7 +73,7 @@ describe('the request a profile call sends', () => {
         });
         expect(connectionProfileRequestShape({ api: 'chat', source: 'custom', ...switches, reasoningEffort: 'low' }).overridePayload.custom_include_body).toBe('{"reasoning_effort":"low"}');
         // DeepSeek endpoints ignore reasoning_effort and read their native switch instead.
-        expect(connectionProfileRequestShape({ api: 'chat', source: 'custom', model: 'deepseek/deepseek-v4.1-flash-1017', ...switches }).overridePayload.custom_include_body).toBe('{"reasoning_effort":"none","thinking":{"type":"disabled"}}');
+        expect(connectionProfileRequestShape({ api: 'chat', source: 'custom', model: 'deepseek/deepseek-v4.1-flash-1017', ...switches }).overridePayload.custom_include_body).toBe('{"reasoning_effort":"none","thinking":{"type":"disabled"},"reasoning":{"enabled":false}}');
         expect(connectionProfileRequestShape({ api: 'chat', source: 'custom', model: 'deepseek/deepseek-v4.1-flash-1017', ...switches, reasoningEffort: 'low' }).overridePayload.custom_include_body).toBe('{"reasoning_effort":"low"}');
         // Another source forwards the top-level field itself; no effort, nothing to send.
         expect(connectionProfileRequestShape({ api: 'chat', source: 'openrouter', ...switches }).overridePayload).not.toHaveProperty('custom_include_body');

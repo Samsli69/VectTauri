@@ -632,6 +632,7 @@ async function _postOnConnectionProfile({
     const label = `profile "${profile.name}"`;
     const model = profile.model || '(the server\'s)';
     const request = connectionProfileRequestShape({ api, source, model: profile.model || '', maxTokens, temperature, sendTemperature, tokenLimitParameter, reasoningEffort, responseFormat });
+    log.verbose(`[${contextLabel}] profile call source=${source || api} model=${profile.model || '(server default)'} reasoningEffort=${reasoningEffort ?? '(model default)'} overrides=${Object.keys(request.overridePayload).join(',') || '(none)'}${request.overridePayload.custom_include_body ? ` custom_include_body=${request.overridePayload.custom_include_body}` : ''}`);
 
     sending.breaker = _circuitGate(
         `profile ${connectionProfileId}|${String(profile.model ?? '').trim()}`,
