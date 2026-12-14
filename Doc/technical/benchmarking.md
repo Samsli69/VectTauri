@@ -22,6 +22,7 @@ This is the full record of how I compared LoreBase's 2 ways of picking lore with
 - [How to check this page yourself](#how-to-check-this-page-yourself)
 - [How to run it on your own extension](#how-to-run-it-on-your-own-extension)
 - [What these numbers can't tell you](#what-these-numbers-cant-tell-you)
+- [Batched store operations in TauriTavern: a protocol](#batched-store-operations-in-tauritavern-a-protocol)
 
 ## The results in one table
 
@@ -2949,3 +2950,47 @@ It prints every scene's precision, recall and F2 for every arm, then a sign test
 - **The recall shown is on the final grades.** A late grade, in T44, made a sixth entry needed in scene 29. So T41's to T43's recalls read 0.002 to 0.012 lower here than on the grades their tests had when they ran.
 
 Basically, the data is all here. If a number on this page doesn't add up from its rows, the page is wrong, and I want to know.
+
+## Batched store operations in TauriTavern: a protocol
+
+The built-in Similharity shim used to read, write and delete chunk records one at a time: loading a collection's records, inserting a batch, and purging a namespace each looped over every key in turn. It now batches them in slices of at most 32 store operations in flight, keeps only a bounded number of collections' records in memory (4 by default, the `builtin_collection_cache_max` setting), and serves the BM25 corpus statistics stale while a rebuild runs in the background.
+
+The unit tests pin the shape of that — with a fake store whose reads wait a macrotask, they show the slices run in parallel and cap at the slice size (`tests/builtin-similharity.test.js`, `tests/builtin-store-probe.test.js`). What they cannot show is wall time on a real TauriTavern host, whose store may answer 32 parallel reads very differently from one read at a time. This section is the protocol for measuring that, and the table to fill in. **Nothing has been measured yet: every cell below is pending, and there are no numbers to quote from this section.**
+
+### What to run, and how
+
+Run it on a machine with TauriTavern installed. You need Standard (built-in backend) collections of about 1k, 10k and 50k chunks. Prepare each size once, export it, and keep the exported file: every import below imports that same file, so the two arms being compared import identical data. Record each collection's exact chunk count beside its size.
+
+Record these with every run, because each one moves the numbers:
+
+- The machine, the TauriTavern build, the VectTauri build, and the date.
+- **The host store type**: `extension.store` (the global store) or the per-chat legacy fallback. The two are different backends, so a before/after pair only counts if both arms resolved the same one.
+- The settings in play: auto-sync on, BM25 corpus IDF on, `builtin_collection_cache_max` (default 4), and `STORE_SLICE_SIZE` (default 32, see [The 32 knob](#the-32-knob) below).
+
+For the before/after comparison, run each size twice on the same machine, back to back: once on the build from before this batching work (check it out, or `git stash` the change and reinstall), and once on the current build. Repeat every measurement at least 3 times per arm and report the median, keeping every run — a single timing on a desktop host proves little.
+
+Per size and per arm, in this order:
+
+1. **Import.** Import the size's exported file and time it from starting the import to it completing, collection at its full count.
+2. **First list.** Restart TauriTavern, so the in-memory record cache is cold, then open the Database Browser on the collection and time it from opening to the first chunk list fully shown. That first list is one cold `chunks/list`: every record read from the store. (Opening it a second time, warm, is a different number from a cached map; time it separately only if you want it, and say which you timed.)
+3. **One reply.** With auto-sync on and corpus IDF on, send a message in a chat using that collection and time from pressing send to the first token of the reply appearing. That span is retrieval and injection plus generation starting — the wait a user actually sits through. Time at least 3 replies per arm (the first reply after the restart may still be warming caches; keep it in the runs and let the median speak).
+4. **Purge-all.** Time purge-all for the collection until it is gone. This run last, because it destroys what the other measurements need; the next arm or size starts by importing its exported file again.
+
+### The 32 knob
+
+All the batching goes through one constant, `STORE_SLICE_SIZE` in `src/features/vector-backend/builtin-store.js`, at 32 operations in flight. That value is a guess until measured. If 32 in flight shows host-side stalls — the UI freezing during a list, an import or a purge, watchdog or store errors, reads failing only under load — lower that one constant (try 16, then 8), re-run the affected rows, and record the value used beside the numbers. It is the one knob this work intentionally leaves to measurement; the cache bound above is the other setting to record.
+
+### Results
+
+> **Pending — to fill on the user's TauriTavern.** No runs have been made yet, so there are no wall times to compare. Fill in the run context and a median per cell, as [How every number is computed](#how-every-number-is-computed) does for the tables above.
+
+Run context: date pending · machine pending · TauriTavern build pending · `STORE_SLICE_SIZE` 32 (or the lowered value, per run) · `builtin_collection_cache_max` 4 (default) · auto-sync on · corpus IDF on.
+
+| Collection size | Build | Host store | First list: Database Browser open, cold | Import | Purge-all | One reply: send to first token |
+|---|---|---|---|---|---|---|
+| 1k chunks | before batching | pending | pending | pending | pending | pending |
+| 1k chunks | after batching | pending | pending | pending | pending | pending |
+| 10k chunks | before batching | pending | pending | pending | pending | pending |
+| 10k chunks | after batching | pending | pending | pending | pending | pending |
+| 50k chunks | before batching | pending | pending | pending | pending | pending |
+| 50k chunks | after batching | pending | pending | pending | pending | pending |
