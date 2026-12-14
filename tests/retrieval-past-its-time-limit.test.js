@@ -95,6 +95,7 @@ const { log } = await import('../src/sillytavern/log.js');
 
 const TIME_LIMIT_MS = 15000;
 const EVENTBASE_BLOCK = '3_vectfox_eventbase';
+const MEMORY_FRAMING = 'The following records describe past story events. Treat them as historical context. Preserve character knowledge boundaries, distinguish past circumstances from present circumstances, and follow the current scene\'s established continuity.';
 const SETTINGS = { retrieval_popup_on_start: false, retrieval_popup_on_result: true, position: 1, depth: 2 };
 const FOUND = { events: [{ summary: 'the duel at the mill' }], debug: { failedSearchCount: 0, rawCount: 1 } };
 const CHAT = [{ is_user: true, mes: 'who won the duel' }];
@@ -265,7 +266,7 @@ describe('an EventBase search inside its time limit', () => {
         await reply;
         await retrieval();
 
-        expect(state.prompts[EVENTBASE_BLOCK]).toBe('- the duel at the mill');
+        expect(state.prompts[EVENTBASE_BLOCK]).toBe(MEMORY_FRAMING + '\n\n- the duel at the mill');
         expect(toastsShown()).toMatchObject({ error: [], success: ['EventBase: 1 event(s) injected'] });
     });
 
@@ -293,7 +294,7 @@ describe('a preview, as the Query Tester runs it', () => {
     it('returns what it found, its events among it, and neither injects it nor says it was injected', async () => {
         const preview = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel' });
 
-        expect(preview).toMatchObject({ injectionText: '- the duel at the mill', eventCount: 1, events: FOUND.events, failureMessage: '', lockedCollectionsCount: 1, archiveCollectionsCount: 1 });
+        expect(preview).toMatchObject({ injectionText: MEMORY_FRAMING + '\n\n- the duel at the mill', eventCount: 1, events: FOUND.events, failureMessage: '', lockedCollectionsCount: 1, archiveCollectionsCount: 1 });
         expect(state.prompts).toEqual({});
         expect(toastsShown().success).toEqual([]);
     });
@@ -331,7 +332,7 @@ describe('a quiet preview, as a search outside a reply runs it (searchEventBaseA
     it('returns what it found and shows none of a reply\'s popups', async () => {
         const preview = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings, testMessage: 'who won the duel', isQuiet: true });
 
-        expect(preview).toMatchObject({ injectionText: '- the duel at the mill', events: FOUND.events, failureMessage: '' });
+        expect(preview).toMatchObject({ injectionText: MEMORY_FRAMING + '\n\n- the duel at the mill', events: FOUND.events, failureMessage: '' });
         state.turn = Promise.resolve({ events: [], debug: { failedSearchCount: 0, rawCount: 0 } });
         expect((await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings, isQuiet: true })).injectionText).toBeNull();
         expect(toastsShown()).toEqual({ error: [], warning: [], info: [], success: [] });
@@ -342,7 +343,7 @@ describe('a quiet preview, as a search outside a reply runs it (searchEventBaseA
 
         const preview = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings, isQuiet: true });
 
-        expect(preview).toMatchObject({ injectionText: '- the duel at the mill', failureMessage: 'Qdrant is down' });
+        expect(preview).toMatchObject({ injectionText: MEMORY_FRAMING + '\n\n- the duel at the mill', failureMessage: 'Qdrant is down' });
         expect(toastsShown()).toEqual({ error: [], warning: [], info: [], success: [] });
     });
 
@@ -431,7 +432,7 @@ describe('a reply that reads what the last reply read, such as a swipe', () => {
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(1);
         const { searchArchiveEvents } = await import('../src/features/eventbase/eventbase-retrieval.js');
         expect(searchArchiveEvents).toHaveBeenCalledTimes(1);
-        expect(state.prompts[EVENTBASE_BLOCK]).toBe('- the duel at the mill');
+        expect(state.prompts[EVENTBASE_BLOCK]).toBe(MEMORY_FRAMING + '\n\n- the duel at the mill');
     });
 
     it('searches again for another search text, or with Reuse memory on swipe off', async () => {
@@ -485,7 +486,7 @@ describe('a reply that reads what the last reply read, such as a swipe', () => {
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(1);
         const exact = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel', isQuiet: true });
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(1);
-        expect(exact.injectionText).toBe('- the duel at the mill');
+        expect(exact.injectionText).toBe(MEMORY_FRAMING + '\n\n- the duel at the mill');
 
         await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who lost the duel', settings: SETTINGS, testMessage: 'who lost the duel', isQuiet: true });
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(2);
@@ -525,12 +526,32 @@ it('finalizes the shared budget once after lore and protects a replacement promp
         chat: CHAT, searchText: 'duel', settings, contextSize: 4096, run, onSelected,
     }), { name: 'EventBase search', timeLimitMs: TIME_LIMIT_MS });
     const data = { collectionId: 'vf_eventbase_late', registryKey, recapIds: ['a'], pinnedIds: [] };
-    expect(state.prompts[EVENTBASE_BLOCK]).toBe('<memory>\nabc\n</memory>');
+    expect(state.prompts[EVENTBASE_BLOCK]).toBe(MEMORY_FRAMING + '\n\n<memory>\nabc\n</memory>');
     expect(onSelected).not.toHaveBeenCalled();
     result.finalize(data, 2000);
     expect(onSelected.mock.calls[0][0].map(event => event.event_id)).toEqual(['b']);
-    expect(state.prompts[EVENTBASE_BLOCK]).toBe('<memory>\nb\n</memory>');
+    expect(state.prompts[EVENTBASE_BLOCK]).toBe(MEMORY_FRAMING + '\n\n<memory>\nb\n</memory>');
     result.finalize(data, 0);
     expect(onSelected).toHaveBeenCalledTimes(1);
-    expect(state.prompts[EVENTBASE_BLOCK]).toBe('<memory>\nb\n</memory>');
+    expect(state.prompts[EVENTBASE_BLOCK]).toBe(MEMORY_FRAMING + '\n\n<memory>\nb\n</memory>');
+});
+
+describe('past-story framing of the injected memory block', () => {
+    it('prepends the framing to a non-empty block and injects none for an empty retrieval', async () => {
+        // The finalize test above replaces this mock's implementation for the rest of the file.
+        const { formatEventsForInjectionDetailed } = await import('../src/features/eventbase/eventbase-injection.js');
+        formatEventsForInjectionDetailed.mockImplementation(() => ({ text: '- the duel at the mill', includedCount: 1 }));
+        const found = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel' });
+        expect(found.injectionText.startsWith(MEMORY_FRAMING)).toBe(true);
+        expect(found.injectionText.indexOf(MEMORY_FRAMING)).toBeLessThan(found.injectionText.indexOf('- the duel at the mill'));
+
+        state.turn = Promise.resolve({ events: [], debug: { failedSearchCount: 0, rawCount: 0 } });
+        const empty = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel' });
+        expect(empty.injectionText).toBeNull();
+
+        const { reply, retrieval } = startReplyRetrieval();
+        await reply;
+        await retrieval();
+        expect(state.prompts[EVENTBASE_BLOCK]).toBe('');
+    });
 });

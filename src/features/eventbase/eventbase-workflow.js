@@ -30,7 +30,7 @@ import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js
 import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
-import { formatRetrievedMemories } from './eventbase-memory-block.js';
+import { formatRetrievedMemories, MEMORY_FRAMING } from './eventbase-memory-block.js';
 import { readEntityMerges } from './story-arc-entities.js';
 import { accountPersonaNames } from '../../sillytavern/personas.js';
 import { keepSearch, reusableSearch, reuseEpoch, searchReuseKey } from '../../shared/eventbase-search-reuse.js';
@@ -1558,10 +1558,12 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         toast.success(`EventBase: ${injectedCount} event(s) injected`, 'VectFox Retrieval');
     }
 
-    // The RAG page's context prompt goes before the events, and its XML tag wraps them.
+    // Past-story framing goes first, above the wrapper; the RAG page's context prompt goes before the
+    // events, and its XML tag wraps them. Reaching here means the block is non-empty, so the framing
+    // never stands alone. finalize() rebuilds from this prefix, so it is framed and byte-counted there too.
     const globalContext = settings.rag_context ? substituteParams(settings.rag_context) : '';
     const xmlTag = settings.rag_xml_tag || '';
-    const prefix = (xmlTag ? `<${xmlTag}>\n` : '') + (globalContext ? globalContext + '\n\n' : '');
+    const prefix = MEMORY_FRAMING + '\n\n' + (xmlTag ? `<${xmlTag}>\n` : '') + (globalContext ? globalContext + '\n\n' : '');
     const suffix = xmlTag ? `\n</${xmlTag}>` : '';
     injectionText = prefix + injectionText + suffix;
 

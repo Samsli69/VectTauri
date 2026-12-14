@@ -6,6 +6,11 @@ import { evolutionFor, indexedSocialCue, knownCharacterNames, newestPositionOf, 
 import { notPresentLabels } from './eventbase-presence-core.js';
 import { retrievalLimits } from '../../shared/scene-budget-core.js';
 
+/** Prepended to a non-empty injected block (in eventbase-workflow.js, above its XML wrapper) so retrieved
+ * records read as past story context, not present instructions. A code constant, not a setting, so
+ * existing installs get it without a defaults migration. */
+export const MEMORY_FRAMING = 'The following records describe past story events. Treat them as historical context. Preserve character knowledge boundaries, distinguish past circumstances from present circumstances, and follow the current scene\'s established continuity.';
+
 /**
  * Make the same memory block for previews, replies and offline replay. The search
  * cache holds unannotated events so each swipe can use its own scene and index.
