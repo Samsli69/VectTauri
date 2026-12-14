@@ -1,5 +1,5 @@
 /**
- * When a chat counts as new for auto-sync (docs/superpowers/specs/2026-12-10-auto-sync-new-chats-design.md). Pure, so
+ * When a chat counts as new for auto-sync (historique consolidé : Doc/HISTORIQUE-ET-ROADMAP.md §1.3). Pure, so
  * the sync can ask without loading what starting a collection needs (new-chat-auto-sync.js).
  */
 

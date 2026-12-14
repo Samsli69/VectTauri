@@ -1,5 +1,5 @@
 /**
- * Auto-sync new chats from start to use, with the real modules (docs/superpowers/specs/2026-12-10-auto-sync-new-chats-design.md):
+ * Auto-sync new chats from start to use, with the real modules (historique consolidé : Doc/HISTORIQUE-ET-ROADMAP.md §1.3):
  * startNewChatAutoSync makes the chat's first collection, locks it in use, turns auto-sync on and reads from message 0;
  * the route every reader and writer asks (collectionInUse) then gives it, with auto-sync on; and discovery and the
  * orphan cleanup keep it while no backend lists it. Only SillyTavern's host modules, the vector API and the workflow's

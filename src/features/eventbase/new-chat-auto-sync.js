@@ -1,5 +1,5 @@
 /**
- * Auto-sync for new chats (docs/superpowers/specs/2026-12-10-auto-sync-new-chats-design.md): with the setting on, the
+ * Auto-sync for new chats (historique consolidé : Doc/HISTORIQUE-ET-ROADMAP.md §1.3): with the setting on, the
  * user's first message in a chat that has no EventBase collection and at most NEW_CHAT_MAX_MESSAGES story messages
  * makes its collection, as New collection does, and turns auto-sync on for it, reading from message 0 so the greeting
  * is read with the first turn. An older chat with no collection is left alone: reading it all is many model calls.

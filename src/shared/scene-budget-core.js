@@ -2,7 +2,7 @@
  * Memory budget by scene: how much room VectTauri's memory blocks get on a reply, from the room the prompt's fixed
  * part leaves and from what the scene needs of the past. Pure: no SillyTavern, no index. Token figures are estimates of
  * three UTF-8 bytes per token, as context-report.js and eventbase-memory-block.js count them.
- * Design: docs/superpowers/specs/2026-12-13-scene-memory-budget-design.md
+ * Design: Doc/HISTORIQUE-ET-ROADMAP.md §1.3
  */
 
 const SHARE_OF_CONTEXT = 0.15;

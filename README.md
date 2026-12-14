@@ -472,7 +472,7 @@ Un plafond journalier ou mensuel positif active le suivi local des appels de gé
 
 Les fils narratifs sont suivis dans les événements de la conversation. Dans le navigateur de base de données, écris `THREADS: Bo rembourse Ana` sur la promesse, puis `RESOLVED: Bo rembourse Ana` sur le remboursement. Quand le souvenir revient, il indique la résolution enregistrée. Un intitulé reformulé ne sera pas associé automatiquement. Pour une confidence, `INFORMED: Ana, Bo` précise qui a appris le fait parmi les noms de `CHARS`.
 
-Le prompt intégré demande ces informations pendant l’extraction habituelle. Les anciens événements restent lisibles. Un prompt personnalisé doit demander les champs facultatifs `informed_characters` et `resolved_threads` pour profiter de ces précisions. [Détails sur EventBase](Doc/features/eventbase.md) · [Audit et résultats des tests RP](docs/audit-rp-2026-12-13.md)
+Le prompt intégré demande ces informations pendant l’extraction habituelle. Les anciens événements restent lisibles. Un prompt personnalisé doit demander les champs facultatifs `informed_characters` et `resolved_threads` pour profiter de ces précisions. [Détails sur EventBase](Doc/features/eventbase.md) · [Audit et résultats des tests RP](Doc/HISTORIQUE-ET-ROADMAP.md)
 
 ### Options de continuité dans TauriTavern
 
@@ -480,7 +480,7 @@ Dans la vue **Advanced** de **ChatHistory**, le profil automatique, le budget pa
 
 | Option | Effet |
 |---|---|
-| **Shared memory budget** | Vise 15 % du contexte pour la mémoire. Réserve la place du lore préparé, du récapitulatif, des faits épinglés et de Story State avant d’ajuster les résultats EventBase. [Mesures et limites](docs/benchmark-rp-phase3.md). |
+| **Shared memory budget** | Vise 15 % du contexte pour la mémoire. Réserve la place du lore préparé, du récapitulatif, des faits épinglés et de Story State avant d’ajuster les résultats EventBase. [Mesures et limites](Doc/HISTORIQUE-ET-ROADMAP.md). |
 | **Adaptive memory budget** | Vise 8 % du contexte pour le bloc de souvenirs retrouvés, avec une cible maximale de 3 500 tokens estimés. Le premier souvenir reste entier même s’il dépasse la cible. Les faits épinglés, les récapitulatifs et les chaînes StoryArc restent séparés. |
 | **Shorten exact lore copies** | Remplace un résumé EventBase identique à une entrée LoreBase par une référence à cette entrée dans le prompt envoyé. Désactivé par défaut. |
 | **Automatic context profile** | Choisit à chaque réponse le profil le plus proche de la limite d’entrée de TauriTavern et applique des plafonds temporaires par bloc. Activé par défaut. |
@@ -556,7 +556,7 @@ Ouvre **Action → Diagnostics → Context**. Sous le rapport de contexte, **Rol
 
 Dans **ChatHistory → Advanced**, **Character state hints** peut indiquer au modèle le sens d’une relation et les personnes explicitement informées au moment d’un événement. Ces indices supplémentaires exigent une observation vérifiée sur la branche courante. Les formulations reconnues sont limitées au français et à l’anglais. Une présence ou une mention ne suffit pas pour conclure qu’un personnage connaît un secret.
 
-Voir le [bilan des tests RP et des limites dans TauriTavern](docs/audit-rp-phases9-15.md).
+Voir le [bilan des tests RP et des limites dans TauriTavern](Doc/HISTORIQUE-ET-ROADMAP.md).
 
 ### Gestionnaire de contexte
 
@@ -1185,7 +1185,7 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/features/action-page-tools.md](Doc/features/action-page-tools.md) | Les outils de la page Action : Database Browser, Text Cleaning, Query Tester, aperçu du résumé. |
 | [Doc/getting-started/types-of-memory.md](Doc/getting-started/types-of-memory.md) | Les quatre mémoires de TauriTavern, et ce que VectTauri y ajoute. |
 | [Doc/getting-started/writing-lorebook-entries.md](Doc/getting-started/writing-lorebook-entries.md) | Écrire des entrées de lorebook que LoreBase et Entity-Lore pourront utiliser. |
-| [Doc/technical/benchmarking.md](Doc/technical/benchmarking.md) | Le banc d’essai complet de LoreBase, face à DeepLore, WorldsApart et aux mots-clés de TauriTavern. |
+| [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) | Historique consolidé du projet : ce qui a été fait, bugs restants, suggestions, mesures passées et protocole TauriTavern en attente. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |
@@ -1215,7 +1215,7 @@ npm run test:rp:webkit
 npm run test:rp:chromium
 ```
 
-Ces essais ne valident pas la connexion à un fournisseur réel dans TauriTavern. Lors du dernier contrôle local, les deux vérifications dépendant de `ST_ROOT` ont été ignorées. Voir le [banc d’essai RP](docs/benchmark-rp-phase3.md) et le [rapport sur les diagnostics RP](docs/audit-rp-phases9-15.md).
+Ces essais ne valident pas la connexion à un fournisseur réel dans TauriTavern. Lors du dernier contrôle local, les deux vérifications dépendant de `ST_ROOT` ont été ignorées. Voir le [banc d’essai RP](Doc/HISTORIQUE-ET-ROADMAP.md) et le [rapport sur les diagnostics RP](Doc/HISTORIQUE-ET-ROADMAP.md).
 
 Qdrant local a également été validé avec un cycle création → insertion → recherche → suppression sur une collection temporaire.
 

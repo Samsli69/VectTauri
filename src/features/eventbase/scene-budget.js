@@ -1,7 +1,7 @@
 /**
  * Reads the scene for the memory budget (scene-budget-core.js): which signals say the reply needs the story's past.
  * Every signal comes from the chat and the collection's in-memory index, with no model call.
- * Design: docs/superpowers/specs/2026-12-13-scene-memory-budget-design.md
+ * Design: Doc/HISTORIQUE-ET-ROADMAP.md §1.3
  */
 import { storyMessages } from '../../shared/chat-messages.js';
 import { contextReport } from '../../shared/context-report.js';

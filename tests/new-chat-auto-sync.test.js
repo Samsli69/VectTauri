@@ -1,5 +1,5 @@
 /**
- * Auto-sync for new chats (docs/superpowers/specs/2026-12-10-auto-sync-new-chats-design.md): a chat with no EventBase
+ * Auto-sync for new chats (historique consolidé : Doc/HISTORIQUE-ET-ROADMAP.md §1.3): a chat with no EventBase
  * collection and at most 4 story messages gets one, with auto-sync on, at the user's first message, while the setting
  * is on. Starting it reuses New collection's path, locks it in use, turns auto-sync on and reads from message 0.
  */
