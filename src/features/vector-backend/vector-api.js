@@ -44,14 +44,26 @@ import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 import { log } from '../../sillytavern/log.js';
 
 /**
- * Lazy + best-effort cache invalidation for the corpus-IDF stats.
+ * Lazy + best-effort corpus-IDF stats bookkeeping for the chunk-write paths.
  *
- * Called from the chunk-write paths (insert / delete / purge). Any failure
- * here must NOT break the write — worst case is stale IDF until the next page
- * reload, which is the pre-fix behavior anyway. Dynamic import keeps the
- * corpus-stats module load deferred to when it's actually needed.
+ * Insert / delete only count their writes: the cached stats keep being
+ * served stale until the dirty threshold trips a background rebuild (see
+ * corpus-stats.js). Purge still clears the entry outright. Any failure here
+ * must NOT break the write — worst case is stale IDF until the next page
+ * reload. Dynamic import keeps the corpus-stats module load deferred to
+ * when it's actually needed.
  */
-async function _invalidateCorpusStats(collectionId, reason) {
+async function _noteCorpusStatsWrites(collectionId, count) {
+    if (!collectionId || !count) return;
+    try {
+        const mod = await import('./corpus-stats.js');
+        mod.noteCorpusStatsWrites(collectionId, count);
+    } catch (err) {
+        log.warn(`[CorpusStats] Failed to note writes for ${collectionId}:`, err);
+    }
+}
+
+async function _clearCorpusStats(collectionId, reason) {
     if (!collectionId) return;
     try {
         const mod = await import('./corpus-stats.js');
@@ -570,9 +582,9 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
 
         // VEC-18: Record successful insert operation
         recordInsert(settings?.vector_backend || 'standard', items.length);
-        // Stale-stats fix: chunks just changed → next BM25 corpus-IDF query
-        // must rebuild instead of returning pre-write df values. Fire-and-forget.
-        _invalidateCorpusStats(collectionId, `insert ${items.length} item(s)`);
+        // Corpus-IDF: count the writes — cached stats serve stale until the
+        // dirty threshold trips a background rebuild. Fire-and-forget.
+        _noteCorpusStatsWrites(collectionId, items.length);
         invalidateCoreFactsCache(collectionId);
     } catch (error) {
         // VEC-18: Record error
@@ -598,8 +610,8 @@ export async function deleteVectorItems(collectionId, hashes, settings) {
         );
         // VEC-18: Record successful delete operation
         recordDelete(settings?.vector_backend || 'standard', hashes.length);
-        // Stale-stats fix: corpus shrank.
-        _invalidateCorpusStats(collectionId, `delete ${hashes?.length || 0} hash(es)`);
+        // Corpus-IDF: count the writes (see insert above). Fire-and-forget.
+        _noteCorpusStatsWrites(collectionId, hashes?.length || 0);
         invalidateCoreFactsCache(collectionId);
         return result;
     } catch (error) {
@@ -1094,8 +1106,8 @@ export async function purgeVectorIndex(collectionId, settings) {
         const backend = await getBackend(settings);
         await backend.purgeVectorIndex(collectionId, settings);
         log.lifecycle(`VectFox: Purged vector index for collection ${collectionId}`);
-        // Stale-stats fix: entire collection is gone.
-        _invalidateCorpusStats(collectionId, 'purge');
+        // Stale-stats fix: entire collection is gone — purge still clears.
+        _clearCorpusStats(collectionId, 'purge');
         invalidateCoreFactsCache(collectionId);
         try {
             purgedCollectionListener?.(collectionId);

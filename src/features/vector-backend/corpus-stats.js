@@ -14,18 +14,22 @@
  *
  * Lifecycle:
  *   - Built lazily on the first getCorpusStats(collectionId) call after page
- *     load OR after the entry is invalidated.
+ *     load OR after the entry is cleared.
  *   - The build does its tokenize stage in slices and yields to the event loop
  *     between them, so the page stays responsive while the statistics are built.
  *   - Cached in module-level Map for the rest of the session.
- *   - Auto-invalidated by vector-api.js's insert / delete / purge paths
- *     and by collection-export.js's import path. Manual clear is also
- *     available via clearCorpusStatsCache(collectionId|undefined).
+ *   - Writes are counted, not cleared: vector-api.js's insert / delete paths
+ *     call noteCorpusStatsWrites(). A cached entry keeps being served stale
+ *     until the dirty threshold trips, then getCorpusStats() returns it
+ *     immediately while one rebuild runs in the background. Purge (vector-api),
+ *     collection-export's import path and manual
+ *     clearCorpusStatsCache(collectionId|undefined) still remove the entry;
+ *     the next call then rebuilds synchronously.
  *
- * Invalidation policy is LAZY-rebuild: the entry is just removed; the next
- * getCorpusStats() call sees a cache miss and rebuilds. This pays the rebuild
- * cost during the user's next query, not during the write — auto-sync /
- * vectorization stay snappy and the cost is amortized over future reads.
+ * Rebuild policy is stale-while-rebuild: writes no longer clear the entry, so
+ * no query pays the rebuild cost — it runs in the background, once, and the
+ * dirty counter resets only when that rebuild completes under the same
+ * generation. With no cached entry the build is awaited exactly as before.
  * ============================================================================
  */
 import { getRequestHeaders } from '../../sillytavern/requests.js';
@@ -39,6 +43,19 @@ import { qdrantTarget } from './qdrant-target.js';
 const _cache = new Map(); // cacheKey -> { totalDocs, documentFrequencies, avgDocLength, builtAt, tokenizerMode }
 const _inflight = new Map(); // cacheKey -> Promise (dedupe concurrent fetches)
 const _generations = new Map(); // collectionId -> number (per-collection invalidation counter)
+const _dirtyWrites = new Map(); // collectionId -> writes since the cached entry was built
+
+export const REBUILD_AFTER_WRITES = 256;
+export const REBUILD_AFTER_MS = 10 * 60 * 1000;
+
+// shortcut: df counts can lag up to REBUILD_AFTER_WRITES writes; upgrade to true incremental deltas if a user-visible ranking complaint traces to staleness.
+export function noteCorpusStatsWrites(collectionId, count) {
+    if (!collectionId) return;
+    const n = Math.max(0, Number(count) || 0);
+    if (n > 0) {
+        _dirtyWrites.set(collectionId, (_dirtyWrites.get(collectionId) || 0) + n);
+    }
+}
 
 /**
  * Cache key for one collection's stats (Lot B T7, hunt42#5/hunt43#1): the
@@ -133,8 +150,29 @@ export async function getCorpusStats(collectionId, settings) {
 
     const { key: cacheKey, tokenizerMode } = _corpusCacheKey(collectionId, settings);
     const cached = _cache.get(cacheKey);
-    if (cached) return cached;
+    if (cached) {
+        _maybeStartBackgroundRebuild(collectionId, settings, cacheKey, tokenizerMode, cached);
+        return cached;
+    }
 
+    return _startBuild(collectionId, settings, cacheKey, tokenizerMode);
+}
+
+/**
+ * Stale-while-rebuild: serve the cached entry now, and when enough writes
+ * have accumulated since it was built, refresh it in the background instead
+ * of making this query wait for the rebuild.
+ */
+function _maybeStartBackgroundRebuild(collectionId, settings, cacheKey, tokenizerMode, cached) {
+    if (_inflight.has(cacheKey)) return;
+    const dirty = _dirtyWrites.get(collectionId) || 0;
+    if (dirty >= REBUILD_AFTER_WRITES ||
+        (dirty > 0 && Date.now() - (cached.builtAt || 0) > REBUILD_AFTER_MS)) {
+        _startBuild(collectionId, settings, cacheKey, tokenizerMode);
+    }
+}
+
+function _startBuild(collectionId, settings, cacheKey, tokenizerMode) {
     const inflight = _inflight.get(cacheKey);
     if (inflight) return inflight;
 
@@ -143,6 +181,7 @@ export async function getCorpusStats(collectionId, settings) {
         .then(stats => {
             if (stats && _isSameGeneration(collectionId, generation)) {
                 _cache.set(cacheKey, stats);
+                _dirtyWrites.set(collectionId, 0);
             }
             return stats;
         })
@@ -312,13 +351,15 @@ async function _buildStats(collectionId, settings, generation, tokenizerMode) {
  * to clear everything. Call after re-indexing or major collection edits.
  *
  * Logs at Verbose what it removed and the cache size, on every call: the
- * insert, delete and purge paths call it too.
+ * purge path calls it too. Also drops the collection's dirty-write count, so
+ * a discarded background rebuild cannot leave a stale counter behind.
  */
 export function clearCorpusStatsCache(collectionId) {
     const sizeBefore = _cache.size;
     let hadEntry = false;
     if (collectionId) {
         _generations.set(collectionId, (_generations.get(collectionId) || 0) + 1);
+        _dirtyWrites.delete(collectionId);
         // Every mode's entry for this collection goes (keys are collection+mode).
         const prefix = `${collectionId}\u0000`;
         for (const key of [..._cache.keys()]) {
@@ -330,6 +371,7 @@ export function clearCorpusStatsCache(collectionId) {
     } else {
         _globalGeneration += 1;
         _generations.clear();
+        _dirtyWrites.clear();
         _cache.clear();
         _inflight.clear();
     }

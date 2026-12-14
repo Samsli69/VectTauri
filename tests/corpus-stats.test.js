@@ -47,7 +47,7 @@ vi.mock('../src/features/keyword-search/index.js', async () => {
 });
 
 import { checkPluginAvailable } from '../src/shared/similharity-plugin.js';
-import { clearCorpusStatsCache, getCorpusStats } from '../src/features/vector-backend/corpus-stats.js';
+import { clearCorpusStatsCache, getCorpusStats, noteCorpusStatsWrites } from '../src/features/vector-backend/corpus-stats.js';
 
 const SETTINGS = { vector_backend: 'standard', embedding_provider: 'transformers', model: 'test-model' };
 
@@ -101,6 +101,13 @@ function referenceStats(items) {
 
 function responseWith(items) {
     return { ok: true, json: async () => ({ items }) };
+}
+
+/** A fetch response the test resolves by hand, to hold a build in flight. */
+function deferred() {
+    let resolve;
+    const promise = new Promise(r => { resolve = r; });
+    return { promise, resolve };
 }
 
 let fetchMock;
@@ -243,6 +250,91 @@ describe('getCorpusStats', () => {
         // Back to intl: its entry is still cached under its own mode.
         expect(await getCorpusStats('col-mode', intl)).toBe(first);
         expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('serves the cached entry stale below the write threshold', async () => {
+        fetchMock.mockResolvedValue(responseWith(makeCorpus(40)));
+
+        const first = await getCorpusStats('col-stale', SETTINGS);
+        expect(typeof noteCorpusStatsWrites).toBe('function');
+        noteCorpusStatsWrites('col-stale', 10);
+
+        const second = await getCorpusStats('col-stale', SETTINGS);
+        expect(second).toBe(first);
+        expect(second.builtAt).toBe(first.builtAt);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('serves stale past the threshold, then the background rebuild lands', async () => {
+        let now = 1_000_000;
+        const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            fetchMock.mockResolvedValue(responseWith(makeCorpus(40)));
+
+            const first = await getCorpusStats('col-dirty', SETTINGS);
+            now += 10_000;
+            noteCorpusStatsWrites('col-dirty', 256);
+
+            const stale = await getCorpusStats('col-dirty', SETTINGS);
+            expect(stale).toBe(first);
+
+            await vi.waitFor(async () => {
+                expect(await getCorpusStats('col-dirty', SETTINGS)).not.toBe(first);
+            });
+            const rebuilt = await getCorpusStats('col-dirty', SETTINGS);
+            expect(rebuilt.builtAt).toBeGreaterThan(first.builtAt);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+        } finally {
+            nowSpy.mockRestore();
+        }
+    });
+
+    it('starts exactly one background rebuild while one is in flight', async () => {
+        fetchMock.mockResolvedValueOnce(responseWith(makeCorpus(40)));
+
+        const first = await getCorpusStats('col-stampede', SETTINGS);
+        const pending = deferred();
+        fetchMock.mockImplementationOnce(() => pending.promise);
+        noteCorpusStatsWrites('col-stampede', 256);
+
+        expect(await getCorpusStats('col-stampede', SETTINGS)).toBe(first);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+        expect(await getCorpusStats('col-stampede', SETTINGS)).toBe(first);
+        expect(await getCorpusStats('col-stampede', SETTINGS)).toBe(first);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+
+        pending.resolve(responseWith(makeCorpus(40)));
+        await vi.waitFor(async () => {
+            expect(await getCorpusStats('col-stampede', SETTINGS)).not.toBe(first);
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('clear during a background rebuild discards it and rebuilds synchronously', async () => {
+        fetchMock.mockResolvedValueOnce(responseWith(makeCorpus(40)));
+
+        const first = await getCorpusStats('col-purge', SETTINGS);
+        const pending = deferred();
+        fetchMock.mockImplementationOnce(() => pending.promise);
+        noteCorpusStatsWrites('col-purge', 256);
+
+        expect(await getCorpusStats('col-purge', SETTINGS)).toBe(first);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+        clearCorpusStatsCache('col-purge');
+        fetchMock.mockResolvedValueOnce(responseWith(makeCorpus(40)));
+
+        const rebuilt = await getCorpusStats('col-purge', SETTINGS);
+        expect(rebuilt).not.toBe(first);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+
+        // The discarded build must never overwrite the synchronous rebuild.
+        pending.resolve(responseWith(makeCorpus(99)));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(await getCorpusStats('col-purge', SETTINGS)).toBe(rebuilt);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
     });
 
     it('returns null without fetching when the plugin is unavailable', async () => {
