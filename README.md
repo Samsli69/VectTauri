@@ -374,7 +374,7 @@ Le prompt intégré demande ces informations pendant l’extraction habituelle. 
 
 ### Options de continuité dans TauriTavern
 
-Dans **ChatHistory → Advanced**, cinq options sont désactivées par défaut. Elles utilisent les résultats de la recherche et les événements de la conversation active sans ajouter d’appel au modèle.
+Dans **ChatHistory → Advanced**, plusieurs options sont désactivées par défaut. Elles utilisent les résultats de la recherche et les événements de la conversation active sans ajouter d’appel au modèle.
 
 | Option | Effet |
 |---|---|
@@ -393,6 +393,21 @@ Avec **Scene-based memory budget**, le profil de groupe suppose que le joueur et
 Les deux rappels partagent une place et demandent au moins deux résultats. Ils ne s’appliquent pas à une recherche croisant plusieurs conversations. Les anciens enregistrements sans empreintes vérifiables ne sont pas promus. Les indications sur l’état reposent sur les événements indexés, et non sur une fiche psychologique permanente.
 
 Dans **Action → Backend health → Model usage**, consulte les appels, les tokens et les coûts que le fournisseur a communiqués pendant la session. Une fraction comme `2/5` signifie que seuls deux appels sur cinq ont fourni le chiffre. Un coût absent reste inconnu.
+
+### Mémoire par personnage et par univers
+
+Ouvre **ChatHistory → Memory profiles**. Sélectionne un personnage ou un livre actif, coche **Use a custom profile here**, règle le nombre de souvenirs, leur importance minimale et les options de rappel, puis valide avec **Save**. Pour supprimer un profil, décoche la case et enregistre. Les réglages généraux restent disponibles pour les autres chats.
+
+Le personnage qui répond a priorité, puis le premier livre actif ayant un profil dans l’ordre de LoreBase. Dans un groupe sans personnage désigné, seuls les livres s’appliquent si plusieurs personnages sont actifs. Les profils suivent le nom du fichier avatar et le nom du livre. Après un renommage, l’ancienne ligne reste accessible sous **Inactive**. Ces préférences modifient la préparation des réponses et ne changent ni la collection ni le modèle d’extraction.
+
+Dans **ChatHistory → Advanced**, deux options sont disponibles pour les réponses RP.
+
+- **Preview memory before replies** suspend la génération après la recherche. Vérifie les souvenirs, le résumé, les faits épinglés, l’état de l’histoire et les extraits LoreBase, puis ferme la fenêtre pour continuer. Les appels de recherche ont déjà eu lieu. TauriTavern peut encore modifier le prompt pendant le traitement de World Info.
+- **Compress older StoryArc events** retire les détails séparés de lieu et de date après 100 messages. Après 500 messages, la cause est aussi omise, sauf pour les recherches de cause ou de chaîne. Les résumés, résultats, positions et avertissements restent présents. Les événements importants (8 ou plus), ceux avec un statut de fil ou un public enregistré et les fenêtres invérifiables conservent leurs détails. Aucun événement stocké n’est réécrit.
+
+**Character state hints** suit les changements de sentiment explicitement observés dans la branche active, en tenant compte du sens de la relation. **Presence hints** indique les personnages susceptibles d’ignorer un événement. Ces indications guident le modèle sans garantir le secret d’une information qu’il reçoit.
+
+Après une réponse, ouvre **Action → Diagnostics → Context → Review story** pour consulter les connaissances par personnage parmi les 100 événements vérifiés les plus récents. Sous **Who knows this memory?**, sélectionne un événement et les personnages informés. **Save audience** modifie le souvenir et peut entraîner une facturation d’embedding. Décocher tout retire le public privé. **Compare by meaning** compare à la demande jusqu’à huit souvenirs et seize extraits de World Info via les embeddings. Les changements de canon suggérés restent à vérifier, car une évolution peut être légitime.
 
 ### Profils automatiques
 
@@ -440,7 +455,7 @@ Après une réponse, ouvre **Action → Diagnostics → Context**. Chaque barre 
 - **Auto** utilise directement la limite d’entrée transmise par TauriTavern, sans retirer une deuxième fois la réserve de sortie.
 - **8k, 16k, 32k, 64k, 128k, 256k, 512k, 1M** simulent une fenêtre. À 64k, avec 4 096 tokens réservés à la réponse, il reste 61 440 tokens pour l’entrée. Pour un prompt de 50 000 tokens, la marge simulée est de 11 440 tokens. La simulation ne modifie ni le modèle ni ses réglages.
 - **EventBase and World Info** apparaît si le résumé d’un souvenir retenu partage une phrase avec le texte World Info communiqué par l’hôte. Le numéro indique le rang de pertinence du souvenir retenu. Les phrases répétées sont comparées après normalisation des mots. Les formulations proches partagent au moins 80 % des mots distincts du plus grand ensemble, avec au moins huit mots distincts dans le résumé. Vérifie les négations et les changements de situation. Ces avertissements ne retirent aucune mémoire. Le rapport conserve uniquement les positions et le type de correspondance. La recherche porte sur les 100 premiers événements et les 200 000 premiers caractères de World Info.
-- **Same fact** et **Possible changes to canon** comparent des affirmations simples en français et en anglais sur la vie ou la mort, le mariage et les capitales. Par exemple, « Ana est en vie » et « Ana is alive » expriment le même fait. « Ana est morte » signale un changement possible. Vérifie la chronologie avant toute correction. Cette analyse locale se limite aux faits reconnus dans le texte World Info disponible pour la réponse.
+- **Same fact** et **Possible changes to canon** comparent des affirmations simples en français et en anglais sur la vie ou la mort, le mariage, les capitales, la résidence, la propriété, la captivité, la conscience, la visibilité, la confiance et la loyauté. Par exemple, « Ana est en vie » et « Ana is alive » expriment le même fait. « Ana est morte » signale un changement possible. Vérifie la chronologie avant toute correction. Cette analyse locale se limite aux faits reconnus dans le texte World Info disponible pour la réponse.
 - **Shorten exact lore copies** agit uniquement sur les messages système de Chat Completion. Le bloc EventBase doit être identifiable et contenir une ligne `summary:` identique au texte complet d’une entrée sur une ligne dans un bloc VectLorebook. La référence doit économiser au moins 32 octets. Les autres champs restent en place. Les approximations et les conflits ne déclenchent jamais cette réduction. Les diagnostics indiquent séparément le gain estimé après assemblage. Les budgets et les compteurs de l’hôte peuvent encore refléter le prompt initial.
 - **Host breakdown** reprend les données disponibles pour la dernière génération. Un tiret indique une valeur indisponible. Les valeurs précédées de ≈ sont estimées à trois octets UTF-8 par token. Cette approximation dépend de la langue et du tokenizer.
 - **VectTauri before World Info scan** détaille les blocs préparés avant le traitement final par l’hôte. LoreBase peut déjà figurer dans World Info et les souvenirs dans l’historique. N’ajoute pas ces chiffres au total du prompt.
@@ -696,6 +711,13 @@ Ouvert par **Action → Vectorize content**. **But :** lire un chat entier (ou u
 | **Start from message / End at message** | Plage à lire. `1` lit depuis le début ; vide lit jusqu’à la fin. |
 | **Read windows already read again** | Relit chaque fenêtre de la plage, en **remplaçant** ses événements (et leurs liens StoryArc). Pour corriger une partie lue avec un mauvais modèle ou un panneau d’état pris pour du récit. |
 | **Text cleaning / Patterns** | Nettoyage du texte avant lecture. |
+
+### Reprendre une extraction interrompue
+
+1. Dans **ChatHistory → Advanced**, règle **Extraction timeout (ms)**. Pour un modèle lent, essaie par exemple `120000` avec **Adaptive timeout ceiling (ms)** à `300000`. Le délai s’adapte à 1,5 fois la durée maximale des huit derniers appels EventBase réussis ou expirés du même fournisseur et modèle, entre ces deux bornes. Un plafond nul ou inférieur au délai fixe désactive cette adaptation.
+2. **Timed-out windows to split per run** limite le nombre de fenêtres à fractionner par exécution. La valeur par défaut `0` conserve les réessais habituels. Avec `1`, une première partie de plusieurs messages qui expire peut être réessayée en deux appels facturables. Chaque moitié doit réussir avant enregistrement. Aucun fractionnement récursif ou pendant l’attente d’une réponse RP. Une fois le quota épuisé, les autres fenêtres admissibles qui expirent restent inachevées.
+3. Ouvre **Action → Backend health → Check coverage**. La couverture mesure les messages lus dans la collection active, y compris les fenêtres sans événement. **Retry failed windows** propose de relire après confirmation les fenêtres en échec encore identifiables. Les passages ambigus ou modifiés sont laissés de côté. Les derniers messages peuvent aussi attendre la prochaine fenêtre complète.
+4. **Model usage** regroupe les appels LLM de VectTauri par fournisseur et modèle et affiche les 100 derniers appels de la session, leur durée et leur résultat. Une réponse du fournisseur peut encore être rejetée à la validation. Le coût affiché couvre uniquement les montants communiqués. Les compteurs et l’historique disparaissent au rechargement ou avec **Reset counters**.
 
 ### Prévoir les appels et leur coût
 

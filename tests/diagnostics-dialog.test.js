@@ -49,6 +49,10 @@ vi.mock('../src/features/diagnostics/diagnostics-runner.js', () => ({
         return host.runner;
     }),
 }));
+vi.mock('../src/features/eventbase/index.js', () => ({
+    extractionCoverage: vi.fn(),
+    recoverFailedWindows: vi.fn(),
+}));
 vi.mock('../src/features/diagnostics/query-tester.js', () => ({ runQueryTest: vi.fn(async () => host.query) }));
 
 const { openDiagnostics } = await import('../src/features/diagnostics/diagnostics-dialog.js');
@@ -203,6 +207,39 @@ describe('the Diagnostics dialog', () => {
         expect(custom).toMatch(/Embedding profile:\s+Lantern Custom\n/);
         expect(custom).toMatch(/Model:\s+lantern-embed\n/);
         expect(custom).toMatch(/Provider URL:\s+https:\/\/embed\.example\.test\/v1\n/);
+    });
+
+    it('loads coverage on demand and refreshes the same dialog after retry', async () => {
+        const { extractionCoverage, recoverFailedWindows } = await import('../src/features/eventbase/index.js');
+        const coverage = { read: 2, total: 4, name: '<img src=x>', windows: [{ start: 2, end: 3 }] };
+        extractionCoverage.mockResolvedValueOnce(coverage).mockResolvedValueOnce({ ...coverage, read: 4, windows: [] });
+        recoverFailedWindows.mockResolvedValueOnce('read');
+        void openDiagnostics('health');
+        expect(extractionCoverage).not.toHaveBeenCalled();
+        click('check-coverage');
+        await vi.waitFor(() => expect(part('coverage').textContent).toContain('2 / 4 (50%)'));
+        expect(part('coverage').textContent).toContain('3–4');
+        expect(part('coverage').querySelector('img')).toBeNull();
+        click('retry-failed');
+        await vi.waitFor(() => expect(part('coverage').textContent).toContain('4 / 4 (100%)'));
+        expect(recoverFailedWindows).toHaveBeenCalledWith(coverage);
+        expect(part('coverage').querySelector('button')).toBeNull();
+    });
+
+    it('shows separate provider/model rows and recent outcomes as plain text', async () => {
+        const { reportLlmCallFinished, resetLlmUsage } = await import('../src/features/llm-provider/llm-call-report.js');
+        resetLlmUsage();
+        for (let i = 0; i < 12; i++) {
+            reportLlmCallFinished({ feature: 'eventbase', provider: 'openrouter', model: '<b>test</b>', outcome: i ? 'timed-out' : 'cancelled', durationMs: 1200 });
+        }
+        void openDiagnostics('health');
+        expect(part('usage').textContent).toContain('openrouter · <b>test</b>');
+        expect(part('usage').querySelector('b')).toBeNull();
+        expect(part('usage').textContent).toContain('Timeouts / cut replies: 11 / 0');
+        expect(part('usage').textContent).toContain('1200 ms · timed-out');
+        click('history-next');
+        expect(part('usage').textContent).toContain('1200 ms · cancelled');
+        click('reset-usage');
     });
 
     it('shows usage coverage and resets local counters without probing the backend again', async () => {

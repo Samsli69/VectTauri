@@ -22,7 +22,13 @@ Open **Action → Backend health → Model usage**. Each row covers calls that f
 - Counts include sent retries, connection tests and failed or cancelled calls. They exclude embeddings and the chat model's own story replies.
 - A dash means the provider supplied no value. **Partial token data** means a call returned some counts but omitted input or output. A total comes from the provider or from adding both counts. Cached input and reasoning output appear separately and are never added again.
 - **Reported cost** sums only dollar amounts supplied by OpenRouter or Jev. Each fraction shows how many calls contributed to that sum. For example, $0.004000 (2/5) leaves the cost of three calls unknown. The panel makes no price requests.
-- Counters stay in memory and cover all chats in this session. They store no prompts, replies, profile names or model names.
+- Session counters cover all chats. The panel groups requests by feature and by provider and model. Recent model calls lists the latest 100 requests with their duration and outcome before validation. Only provider and model labels, times, status and usage data stay in memory. Reset clears the history and counters.
+
+### How do I retry failed windows?
+
+In **Action → Backend health**, choose **Check coverage**. It compares the open chat with the collection’s recorded message hashes. Unread messages include recent turns still waiting for auto-sync. A window that returned no events can still count as read.
+
+**Retry failed windows** asks before sending the matched windows to your configured model. It skips unrelated unread messages, previously completed windows and failed windows that no longer have a unique match. For edited passages, use **Vectorize Content** to select the affected range.
 
 ### Can I change the CJK tokenizer in the middle of a chat?
 

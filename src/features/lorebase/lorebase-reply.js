@@ -341,11 +341,11 @@ function tellTurnLore(settings, lore, turn, { type, isReply, seconds }) {
  *   type, or a try's, which sends no reply, and the pick's run
  * @returns {Promise<import('./lorebase-reply-core.js').ReplyLore|null>}
  */
-async function pickForTurn(settings, turn, { type, isReply, run }) {
+async function pickForTurn(settings, turn, { type, isReply, run, onPrepared }) {
     const startedAt = performance.now();
     const lore = await askForReplyLore(settings, turn, run);
     if (!lore || !run.isCurrent()) return null;
-    const prepared = isReply ? { ...lore, preparedBytes: preparedLoreBytes(turn.books, lore.sentPicks) } : lore;
+    const prepared = isReply ? { ...lore, preparedBytes: preparedLoreBytes(turn.books, lore.sentPicks, onPrepared) } : lore;
     tellTurnLore(settings, prepared, turn, { type, isReply, seconds: (performance.now() - startedAt) / 1000 });
     return prepared;
 }
@@ -411,7 +411,7 @@ function tellPickRunEnd(settings, failure, turn, { type, isReply, seconds }) {
  * @param {object} settings - VectFox settings
  * @returns {Promise<import('./lorebase-reply-core.js').ReplyLore|null>}
  */
-export async function prepareLoreForReply(type, settings) {
+export async function prepareLoreForReply(type, settings, onPrepared) {
     if (!isLoreBaseActive(settings) || !isReplyGeneration(type, lastGenerationPastCommands())) return null;
     const startedAt = performance.now();
     let turn = null;
@@ -422,7 +422,7 @@ export async function prepareLoreForReply(type, settings) {
             if (turn.problem === NO_USER_MESSAGE) log.verbose(`LoreBase: ${turn.problem} Nothing is picked.`);
             return null;
         }
-        return pickForTurn(settings, turn, { type, isReply: true, run });
+        return pickForTurn(settings, turn, { type, isReply: true, run, onPrepared });
     });
     if (!failure) return lore;
     return tellPickRunEnd(settings, failure, turn, { type, isReply: true, seconds: (performance.now() - startedAt) / 1000 });
@@ -466,9 +466,9 @@ export async function tryLoreBasePick(settings) {
  *   context size
  * @returns {Promise<number>} UTF-8 bytes for the context report and shared budget, zero without picks
  */
-export async function prepareLoreBesideRetrieval(type, settings, retrieve, replyScan) {
+export async function prepareLoreBesideRetrieval(type, settings, retrieve, replyScan, onPrepared) {
     holdLoreForNextScan(null);
-    const lore = prepareLoreForReply(type, settings);
+    const lore = prepareLoreForReply(type, settings, onPrepared);
     let replyLore;
     try {
         await retrieve();

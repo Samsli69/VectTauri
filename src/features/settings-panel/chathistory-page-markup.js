@@ -49,6 +49,16 @@ function extractionCard() {
                 input({ id: 'VectFox_eventbase_timeout_ms', type: 'number', min: 5000, max: 300000, step: 1000 }),
                 hint({ text: 'How long one window\'s extraction call may run. Raise it for a slow model.' }),
             ], { isAdvanced: true })}
+            ${field([
+                fieldLabel({ text: 'Adaptive timeout ceiling (ms)', forId: 'VectFox_eventbase_adaptive_timeout_cap_ms' }),
+                input({ id: 'VectFox_eventbase_adaptive_timeout_cap_ms', type: 'number', min: 0, max: 300000, step: 1000 }),
+                hint({ text: 'Set above Extraction timeout to adapt to recent calls. 0 turns adaptation off.' }),
+            ], { isAdvanced: true })}
+            ${field([
+                fieldLabel({ text: 'Timed-out windows to split per run', forId: 'VectFox_eventbase_timeout_split_limit' }),
+                input({ id: 'VectFox_eventbase_timeout_split_limit', type: 'number', min: 0, max: 10, step: 1 }),
+                hint({ text: 'Up to two paid calls per split. 0 keeps normal retries.' }),
+            ], { isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_disable_pipeline', title: 'Wait for each batch', description: 'Slower: each batch is stored before the next is extracted. Off is the faster default.', isSpan: true })}
         </div>
     </section>`;
@@ -88,14 +98,17 @@ function retrievalCard() {
             ${switchRow({ id: 'VectFox_eventbase_shared_budget', title: 'Shared memory budget', description: 'Aim for 15% across memory blocks. Trim search results and skip repeated events.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_adaptive_budget', title: 'Adaptive memory budget', description: 'Aim for 8% of context for retrieved events. Always keep the top match.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_compress_lore', title: 'Shorten exact lore copies', description: 'Reference identical LoreBase entries in EventBase summaries sent as system messages.', isSpan: true, isAdvanced: true })}
+            <div class="vfx-span">${buttonWithId({ id: 'VectFox_memory_profiles', text: 'Memory profiles', icon: 'fa-users' })}</div>
+            ${switchRow({ id: 'VectFox_eventbase_preview_memory', title: 'Preview memory before replies', description: 'Pause before generation to review prepared memories and LoreBase picks.', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_arc_compression', title: 'Compress older StoryArc events', description: 'Shorten older memories in the prompt without editing stored events.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_context_profile', title: 'Automatic context profile', description: 'Cap memory blocks using the closest input profile from 8k to 1M.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_scene_budget', title: 'Scene-based memory budget', description: 'Sizes memory by the room the prompt leaves and by what the scene needs from the past.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_block_allocation', title: 'Split memory between blocks', description: 'Shares the memory budget between events, recap, pins, state and lore by scene.', isSpan: true, isAdvanced: true, isDisabled: true })}
             ${switchRow({ id: 'VectFox_eventbase_thread_recall', title: 'Recall open threads', description: 'Give a relevant pending thread a place in regular search results.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_date_recall', title: 'Recall by date', description: 'Favor an event from the exact story date you type (YYYY-MM-DD).', isSpan: true, isAdvanced: true })}
-            ${switchRow({ id: 'VectFox_eventbase_state_hints', title: 'Character state hints', description: 'Flag state changes, one-way feelings and who learned private information.', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_state_hints', title: 'Character state hints', description: 'Trace changes in feelings, their direction and who learned private information.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_version_labels', title: 'Mark outdated events', description: 'Notes on an event when a later one about the same people or item exists.', isSpan: true, isAdvanced: true })}
-            ${switchRow({ id: 'VectFox_eventbase_presence_hints', title: 'Presence hints', description: 'Flags characters who may not know a memory, using recorded disclosures when available.', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_presence_hints', title: 'Presence hints', description: 'Flag characters outside the known audience of a private memory.', isSpan: true, isAdvanced: true })}
             ${field([
                 fieldLabel({ text: 'Core facts to inject', forId: 'VectFox_eventbase_core_facts_max' }),
                 sliderNumber({ id: 'VectFox_eventbase_core_facts_max', min: 0, max: 30, step: 1, title: 'Pinned events' }),

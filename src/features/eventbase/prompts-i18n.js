@@ -820,7 +820,7 @@ const _EXTRACTION_PROMPTS = {
 export function getEventBaseExtractionPrompt(mode, stateHints = false) {
     const prompt = _EXTRACTION_PROMPTS[mode] ?? _EXTRACTION_PROMPT_IN_EXCERPT_LANGUAGE;
     if (!stateHints) return prompt;
-    return prompt.replace('- result: outcome', '- state_basis: optional code for changes of condition, possessions, location, allegiance or relationships. Use "observed" only for changes shown directly in the scene, "belief" for assumptions, "report" for hearsay. Omit when unsure.\n- result: outcome');
+    return prompt.replace('- result: outcome', '- state_basis: optional code for changes of condition, possessions, location, allegiance or relationships. Use "observed" only for changes shown directly in the scene, "belief" for assumptions, "report" for hearsay. Omit when unsure. For a directly shown change in feelings, include one short sentence naming the person, the feeling and its target in the summary, in the excerpt language. Never infer reciprocity.\n- result: outcome');
 }
 
 

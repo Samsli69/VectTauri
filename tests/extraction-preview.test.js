@@ -45,3 +45,10 @@ it('does not borrow RP capacity or public prices for a custom profile', async ()
     expect(await trial({ settings: { ...settings, eventbase_context_tokens: 1000000 }, inputPrice: 1, outputPrice: 0 })).toContain('$0.003000');
     expect(host.catalogue).not.toHaveBeenCalled();
 });
+
+it('separates optional timeout calls from the fresh read price and caps them by available windows', async () => {
+    const settings = { chat_model: 'big', eventbase_max_tokens: 8192, eventbase_window_overlap: 1 };
+    expect(await trial({ settings })).not.toContain('Timeout splits');
+    expect(await trial({ settings: { ...settings, eventbase_timeout_split_limit: 10 } })).toContain('up to 4 paid calls outside this estimate');
+    expect(await trial({ settings: { ...settings, eventbase_timeout_split_limit: 1 } })).toContain('up to 2 paid calls outside this estimate');
+});

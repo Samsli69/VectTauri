@@ -16,6 +16,7 @@ import {
     iconButton,
     input,
     notice,
+    pager,
     resultList,
     select,
     selectOption,
@@ -140,7 +141,30 @@ export function checkResultsMarkup(results, filter) {
 
 function healthPage() {
     const status = `<span ${part('health-level')}></span><span ${part('uptime')}></span>`;
-    return diagnosticsPage('health', `<div ${part('health')}></div><div ${part('usage')}></div>`, status);
+    const coverage = card({
+        icon: 'fa-book-open',
+        title: 'EventBase coverage',
+        description: 'Check the open chat against stored message hashes. No model calls during the check.',
+        actions: button({ text: 'Check coverage', icon: 'fa-magnifying-glass', data: action('check-coverage') }),
+        body: `<div ${part('coverage')}></div><p class="vfx-hint" ${part('coverage-state')} role="status"></p>`,
+    });
+    return diagnosticsPage('health', coverage + `<div ${part('health')}></div><div ${part('usage')}></div>`, status);
+}
+
+export function coverageMarkup({ read, total, windows, name, unmatched, incomplete }) {
+    const ranges = windows.map(({ start, end }) => `${start + 1}–${end + 1}`);
+    const percentage = total ? ` (${Math.round(100 * read / total)}%)` : '';
+    return stack([
+        resultList({ heading: { name }, lines: [
+            { text: 'Story messages read', name: `${read} / ${total}${percentage}` },
+            { text: 'Unread including recent turns', name: total - read },
+            { text: 'Failed windows ready to retry', name: windows.length },
+            ...(ranges.length ? [{ text: 'Story message ranges', name: ranges.join(', ') }] : []),
+        ] }),
+        incomplete ? notice({ status: 'warning', text: 'Backend listing unavailable. Counts rely on the local record.' }) : '',
+        unmatched ? notice({ status: 'warning', text: `${unmatched} failed window(s) already covered, changed or ambiguous. They will be skipped.` }) : '',
+        windows.length ? button({ text: 'Retry failed windows', icon: 'fa-rotate', data: action('retry-failed') }) : '',
+    ]);
 }
 
 const FEATURE_NAMES = { eventbase: 'EventBase', lorebase: 'LoreBase', storyarc: 'StoryArc', storystate: 'Story State', agent: 'Agent Mode' };
@@ -158,10 +182,32 @@ function usageField(title, row) {
         { text: 'Cached / reasoning', name: `${number(row.cached)} / ${number(row.reasoning)}` },
         { text: 'Total tokens', name: `${number(row.totalTokens)} ${coverage(row.withTotal)}` },
         { text: 'Reported cost', name: `${cost} ${coverage(row.priced)}` },
+        ...(row.timedCalls !== undefined ? [
+            { text: 'Average duration', name: row.timedCalls ? `${Math.round(row.durationMs / row.timedCalls)} ms` : '—' },
+            { text: 'Timeouts / cut replies', name: `${row.timedOut} / ${row.cut}` },
+        ] : []),
     ] })]);
 }
 
-export function usageMarkup({ total, features }) {
+const modelLabel = row => `${row.provider || 'Unknown provider'} · ${row.model || 'Unknown model'}`;
+
+export function usageMarkup({ total, features }, models = [], history = [], page = 0) {
+    const size = 10;
+    const pageCount = Math.ceil(history.length / size);
+    const currentPage = Math.max(0, Math.min(page, pageCount - 1));
+    const calls = history.slice().reverse().slice(size * currentPage, size * (currentPage + 1));
+    const recent = calls.length ? card({
+        icon: 'fa-clock',
+        title: 'Recent model calls',
+        description: 'Latest 100 provider calls, newest first. Status precedes event validation.',
+        body: stack([
+            resultList({ lines: calls.map(row => ({
+                status: row.outcome === 'ok' && !row.cut ? 'success' : 'warning',
+                name: `${new Date(row.at).toLocaleTimeString()} · ${FEATURE_NAMES[row.feature]} · ${modelLabel(row)} · ${milliseconds(row.durationMs)} · ${row.outcome}${row.cut ? ' · cut' : ''}`,
+            })) }),
+            pageCount > 1 ? pager({ page: currentPage, pageCount, previousData: action('history-prev'), nextData: action('history-next') }) : '',
+        ]),
+    }) : '';
     return card({
         icon: 'fa-chart-simple',
         title: 'Model usage',
@@ -170,8 +216,9 @@ export function usageMarkup({ total, features }) {
         body: total.calls ? grid([
             usageField('All features', total),
             ...Object.entries(features).map(([feature, row]) => usageField(FEATURE_NAMES[feature], row)),
+            ...models.map(row => usageField(modelLabel(row), row)),
         ]) : emptyState({ icon: 'fa-chart-simple', text: 'No model calls have finished yet.' }),
-    });
+    }) + recent;
 }
 
 const milliseconds = value => (value === null || value === undefined ? '—' : `${value} ms`);

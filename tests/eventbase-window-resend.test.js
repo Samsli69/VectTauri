@@ -143,6 +143,66 @@ describe('window re-send', () => {
         vi.restoreAllMocks();
     });
 
+    it('shares the split budget across parallel windows, without whole-window retries after a split or exhausted budget', async () => {
+        const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
+        const attempts = [];
+        const timedOut = async ({ reserveSplit, queuePart }) => {
+            attempts.push(reserveSplit());
+            return queuePart(() => { throw Object.assign(new Error('deadline reached'), { name: 'TimeoutError' }); });
+        };
+        extractEvents.mockImplementationOnce(timedOut).mockImplementationOnce(timedOut);
+        const chatUUID = newChatUUID();
+        const result = await manualRun(buildChat(4), chatUUID, { settings: { ...SETTINGS, eventbase_timeout_split_limit: 1 } });
+        expect(attempts).toEqual([true, false]);
+        expect(result.windowsTimedOut).toBe(2);
+        expect(unfinishedCount(chatUUID)).toBe(2);
+        expect(state.sends).toEqual([]);
+    });
+
+    describe('diagnostics recovery', () => {
+        async function recoveryCase() {
+            const { markWindowUnfinished, readEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
+            const { sourceMessageHashes, hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+            const { matchRecoveryWindows } = await import('../src/features/eventbase/recovery-windows.js');
+            const chatUUID = newChatUUID();
+            const registryKey = collectionKeyOf(chatUUID);
+            const messages = buildChat(12);
+            const { setCollectionMeta } = await import('../src/features/collections/collection-metadata.js');
+            setCollectionMeta(registryKey, { scope: 'chat' });
+            for (const [start, end] of [[1, 3], [5, 9], [10, 12]]) {
+                markWindowUnfinished(messages.slice(start, end).map(hashSourceMessage), registryKey);
+            }
+            messages[11].mes = 'This reply was edited.';
+            const pending = readEventBaseProgress(registryKey).unfinishedWindows;
+            const windows = matchRecoveryWindows(messages.map(sourceMessageHashes), pending, () => false);
+            const recovery = { chatUUID, chatId: 'resend-chat', registryKey, windows };
+            return { messages, run: () => manualRun(messages, chatUUID, { recovery, skipTipFallback: true }), registryKey };
+        }
+
+        it('recovers only failed windows even across grid changes, preserving unresolved fingerprints', async () => {
+            const { run, registryKey } = await recoveryCase();
+            const result = await run();
+            expect(state.sends).toEqual([1, 5]);
+            expect(result.windowsProcessed).toBe(2);
+            expect(state.points.map(event => event.source_window_end)).toEqual([2, 8]);
+            expect(getUnfinishedWindowFingerprints(registryKey, 2).size).toBe(1);
+            expect(getUnfinishedWindowFingerprints(registryKey, 4).size).toBe(0);
+        });
+
+        it('refuses a stale confirmation when a message changed after the scan', async () => {
+            const { run, messages } = await recoveryCase();
+            messages[5].mes = 'A new choice.';
+            await expect(run()).rejects.toThrow('Failed windows changed');
+            expect(state.sends).toEqual([]);
+        });
+
+        it('leaves repeated windows ambiguous and excludes messages covered by other runs', async () => {
+            const { matchRecoveryWindows } = await import('../src/features/eventbase/recovery-windows.js');
+            const hashes = ['1', '2', '1', '2', '3', '4'].map(hash => [hash]);
+            expect(matchRecoveryWindows(hashes, ['1,2', '3,4'], slice => slice[0][0] === '3')).toEqual([]);
+        });
+    });
+
     describe('in the same run', () => {
         it('sends a failed window again and stores its events', async () => {
             const chatUUID = newChatUUID();

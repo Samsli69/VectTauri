@@ -49,6 +49,7 @@ import {
     syncUpToDateLines,
 } from './content-vectorizer-core.js';
 import { CHAT_TYPE_ID, contentVectorizerMarkup, cvId, cvPageId, loadedSourceMarkup } from './content-vectorizer-markup.js';
+import { checkCoverageTarget } from './extraction-coverage.js';
 import { runEventBaseOnOpenChat } from './eventbase-chat-sync.js';
 import { sourceMessageHashes } from './eventbase-message-hash.js';
 import { describeReadingAgain, finishReadingAgain } from './eventbase-read-again.js';
@@ -637,14 +638,14 @@ async function hasPriorExtractionState(registryKey) {
  * messages go, unless a readAgainPlan reads the stretch again (readStretchAgain).
  *
  * @param {{source: object|null, startFromMessage: number, endAtMessage?: number|null, parallelWindows: number,
- *   resetCaches: boolean, windowSize?: number, collectionIdOverride?: string|null, readAgainPlan?: object|null}} run -
+ *   resetCaches: boolean, windowSize?: number, collectionIdOverride?: string|null, readAgainPlan?: object|null, recovery?: object|null}} run -
  *   source null or of type current: the open chat; of type file: an uploaded chat. windowSize: the collection's
  *   (windowSizeKeptBy, dialogWindowSize). collectionIdOverride: New collection's collection, else the chat's run
  *   target. readAgainPlan: describeReadingAgain's plan, which reads the open chat's stretch again
  * @returns {Promise<{shouldClose: boolean, message: string, hasReadNothing: boolean}|null>} How the run ended
  *   (eventBaseRunEnding); null when it did not start or failed, having said why
  */
-async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = null, parallelWindows, resetCaches, windowSize, collectionIdOverride = null, readAgainPlan = null }) {
+async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = null, parallelWindows, resetCaches, windowSize, collectionIdOverride = null, readAgainPlan = null, recovery = null }) {
     if (activeRun) return null;
     log.lifecycle(`[EventBase] runEventBaseBackfill: starting... (resetCaches=${resetCaches})`);
     const signal = startRun();
@@ -675,7 +676,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
 
             result = await runEventBaseIngestion({ messages, startFromMessage, endAtMessage, chatUUID, settings, abortSignal: signal, parallelWindows, collectionIdOverride: archiveCollectionId, skipTipFallback: resetCaches, windowSizeOverride: windowSize });
         } else {
-            result = await runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan });
+            result = await runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery });
         }
         // No result: the run could not start, and said why.
         if (!result) return null;
@@ -746,10 +747,10 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
  *
  * @param {AbortSignal} signal - Stops the run
  * @param {{startFromMessage: number, endAtMessage: number|null, parallelWindows: number, resetCaches: boolean,
- *   windowSize?: number, collectionIdOverride?: string|null, readAgainPlan: object|null}} run
+ *   windowSize?: number, collectionIdOverride?: string|null, readAgainPlan: object|null, recovery: object|null}} run
  * @returns {Promise<object|null>} The run's result, or null when it did not run, having said why
  */
-async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan }) {
+async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery }) {
     const settings = extension_settings.vecttauri || {};
     const messageCount = storyMessages().length;
     if (!messageCount) {
@@ -768,14 +769,36 @@ async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWin
         endAtMessage,
         isReadingAgain: Boolean(readAgainPlan),
         shouldCompleteProgress: !readAgainPlan,
-        progressTitle: readAgainPlan?.stepTitles.windows,
+        ...(recovery ? { recovery } : {}),
+        progressTitle: recovery ? 'EventBase recovery' : readAgainPlan?.stepTitles.windows,
         parallelWindows,
         // The progress panel's message count: one per message with words, as the windows read them.
-        progressPlan: { strategy: 'per_message', batchSize: 1, totalChunks: messageCount },
-        skipTipFallback: resetCaches,
+        progressPlan: recovery ? null : { strategy: 'per_message', batchSize: 1, totalChunks: messageCount },
+        skipTipFallback: resetCaches || Boolean(recovery),
         collectionIdOverride,
         windowSizeOverride: windowSize,
     });
+}
+
+/** Retry only the windows shown in the last coverage scan. Never clear extraction caches. */
+export async function recoverFailedWindows(recovery) {
+    if (activeRun) return READ_OUTCOME.busy;
+    const settings = extension_settings.vecttauri;
+    checkCoverageTarget(settings, recovery);
+    if (!recovery.windows.length) return READ_OUTCOME.upToDate;
+    if (!hasLlmConfig()) return READ_OUTCOME.noModel;
+    const ok = await confirmPopup([
+        { text: 'Collection', name: recovery.name },
+        { text: 'Failed windows to retry', name: String(recovery.windows.length) },
+        { text: 'Extraction, embedding and enabled StoryArc calls may incur charges. Completed windows are skipped.' },
+    ], { okButton: 'Retry failed windows' });
+    if (!ok) return READ_OUTCOME.cancelled;
+    if (activeRun) return READ_OUTCOME.busy;
+    checkCoverageTarget(settings, recovery);
+    return readOutcomeOf(await runEventBaseBackfill({
+        source: null, startFromMessage: 1, parallelWindows: 1, resetCaches: false,
+        collectionIdOverride: recovery.collectionId, recovery,
+    }));
 }
 
 /**

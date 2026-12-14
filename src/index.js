@@ -9,6 +9,8 @@
  * ============================================================================
  */
 
+import { applyMemoryProfile } from './shared/memory-profiles.js';
+import { previewMemory } from './shared/memory-preview.js';
 import { eventSource, event_types } from './sillytavern/events.js';
 import { itemizedPrompts } from './sillytavern/itemized-prompts.js';
 import { clearContextReport, compressPendingLore, finishContextReport, recordMemoryBlocks, recordSceneBudget, startContextReport } from './shared/context-report.js';
@@ -65,7 +67,7 @@ import { runNetworkStartup } from './app/network-startup.js';
 import { mountSettingsPanel, mountWandMenu, refreshAutoSyncCheckbox, scheduleManualConnectionNotice } from './features/settings-panel/index.js';
 import { initializeDatabaseBrowser } from './features/database-browser/index.js';
 import {
-    KEY_CALLS_AT_ONCE_DEFAULT, LOREBOOK_TAG, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, onLoreBookChange, prepareLoreBesideRetrieval,
+    chatBookNames, chatCharacters, KEY_CALLS_AT_ONCE_DEFAULT, LOREBOOK_TAG, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, onLoreBookChange, prepareLoreBesideRetrieval,
 } from './features/lorebase/index.js';
 import { initializeReplyLore } from './features/reply-lore/index.js';
 import { registerSlashCommands } from './features/slash-commands/index.js';
@@ -300,6 +302,11 @@ const defaultSettings = {
     eventbase_input_tokens: 0,
     eventbase_context_tokens: 0,
     eventbase_timeout_ms: 60000,
+    eventbase_adaptive_timeout_cap_ms: 0,
+    eventbase_timeout_split_limit: 0,
+    eventbase_preview_memory: false,
+    eventbase_arc_compression: false,
+    eventbase_memory_profiles: [],
     eventbase_window_size: 2,                     // Chat messages per extraction window
     eventbase_window_overlap: 0,                  // Window overlap to avoid edge cuts
     // Independent auto-sync window, owned by the AutoSync tab. Expressed in TURNS
@@ -525,17 +532,28 @@ async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
     const isReply = isVectFoxEnabled(settings) && !isQuietPrompt(type, lastGenerationPastCommands());
     const ticket = isReply ? startContextReport(itemizedPrompts) : null;
     // Planned before LoreBase and the search start, from the last reply's report of this chat.
-    const sceneBudget = isReply ? planSceneBudget(settings, contextSize) : null;
+    let preferences = settings;
+    if (isReply && settings.eventbase_memory_profiles?.length) {
+        try {
+            preferences = applyMemoryProfile(settings, chatCharacters(), chatBookNames());
+        } catch (error) {
+            log.warn('Could not read the active memory profile. Using global settings.', error);
+        }
+    }
+    const sceneBudget = isReply ? planSceneBudget(preferences, contextSize) : null;
     recordSceneBudget(ticket, sceneBudget);
-    const replySettings = withSceneBudget(settings, sceneBudget);
+    const replySettings = withSceneBudget(preferences, sceneBudget);
+    const preview = isReply && settings.eventbase_preview_memory === true;
+    let loreText = '';
     let prepared;
     let selectedEvents;
     const onSelected = events => { selectedEvents = events; };
     const loreBytes = await prepareLoreBesideRetrieval(type, replySettings, async () => {
         prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize, onSelected);
-    }, { chat, maxContext: contextSize });
+    }, { chat, maxContext: contextSize }, preview ? text => { loreText = text; } : undefined);
     prepared?.finalize?.(prepared, loreBytes);
     recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes, selectedEvents, settings.eventbase_compress_lore === true);
+    if (preview && ticket?.texts) await previewMemory(ticket, loreBytes ? loreText : '');
 }
 
 // Export to window for ST to call

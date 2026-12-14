@@ -120,7 +120,7 @@ export function outcomeOfFailedCall(error, callerSignal = null) {
     return error?.name === 'TimeoutError' ? LLM_CALL_OUTCOMES.timedOut : LLM_CALL_OUTCOMES.failed;
 }
 
-// Keep only counters for the five known features. No prompts, model IDs or individual calls survive here.
+// The aggregate snapshot stays anonymous. Model details and timings live in a separate session-only view.
 function emptyUsage() {
     return {
         calls: 0, unsuccessful: 0, missing: 0, partial: 0, withTotal: 0, priced: 0,
@@ -131,7 +131,48 @@ function emptyUsage() {
 let sessionTotal = emptyUsage();
 const usageByFeature = new Map();
 
+// Only provider and model labels, timings and outcomes are recorded here. Never copy a profile,
+// prompt, response body or provider error into the history.
+const modelRows = new Map();
+const history = [];
+const label = value => typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : null;
+
+export function recentLlmCalls() {
+    return history.map(row => ({ ...row }));
+}
+
+export function usageByModel() {
+    return Array.from(modelRows.values(), row => ({ ...row }));
+}
+
+function trackModel({ feature, provider, model, outcome, durationMs, cutReason }) {
+    const call = {
+        at: Date.now(), feature, provider: label(provider), model: label(model),
+        durationMs: tokenCount(durationMs), cut: Boolean(cutReason),
+        outcome: Object.values(LLM_CALL_OUTCOMES).includes(outcome) ? outcome : LLM_CALL_OUTCOMES.failed,
+    };
+    history.push(call);
+    if (history.length > 100) history.shift();
+    const key = JSON.stringify([call.provider, call.model]);
+    if (!modelRows.has(key)) {
+        modelRows.set(key, {
+            ...emptyUsage(), provider: call.provider, model: call.model,
+            timedOut: 0, cut: 0, timedCalls: 0, durationMs: 0,
+        });
+    }
+    const row = modelRows.get(key);
+    if (call.outcome === LLM_CALL_OUTCOMES.timedOut) row.timedOut++;
+    if (call.cut) row.cut++;
+    if (call.durationMs !== null) {
+        row.timedCalls++;
+        row.durationMs += call.durationMs;
+    }
+    return row;
+}
+
 export function resetLlmUsage() {
+    history.length = 0;
+    modelRows.clear();
     usageByFeature.clear();
     sessionTotal = emptyUsage();
 }
@@ -145,7 +186,8 @@ export function llmUsageSnapshot() {
 
 const tokenCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 
-function countCall({ feature, usage, outcome, costUsd }) {
+function countCall(call) {
+    const { feature, usage, outcome, costUsd } = call;
     if (!isLlmCallFeature(feature)) return;
     if (!usageByFeature.has(feature)) usageByFeature.set(feature, emptyUsage());
     const prompt = tokenCount(usage?.prompt_tokens);
@@ -154,7 +196,7 @@ function countCall({ feature, usage, outcome, costUsd }) {
     const reasoning = tokenCount(usage?.reasoning_tokens);
     // Cache reads and reasoning are included in input and output respectively. Never add them to the total.
     const total = tokenCount(usage?.total_tokens) ?? (prompt !== null && completion !== null ? prompt + completion : null);
-    for (const row of [sessionTotal, usageByFeature.get(feature)]) {
+    for (const row of [sessionTotal, usageByFeature.get(feature), trackModel(call)]) {
         row.calls++;
         if (outcome !== LLM_CALL_OUTCOMES.ok) row.unsuccessful++;
         if ([prompt, completion, cached, reasoning, total].every(value => value === null)) row.missing++;

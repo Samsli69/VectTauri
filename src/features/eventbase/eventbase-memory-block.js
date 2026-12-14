@@ -1,9 +1,8 @@
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
 import { branchCheck } from './eventbase-message-hash.js';
 import { changedSinceLabels } from './eventbase-subject-keys-core.js';
-import { knownCharacterNames, newestPositionOf, threadDisclosures, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
+import { indexedSocialCue, knownCharacterNames, newestPositionOf, threadDisclosures, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
 import { notPresentLabels } from './eventbase-presence-core.js';
-import { socialCue } from '../../shared/rp-social.js';
 import { retrievalLimits } from '../../shared/scene-budget-core.js';
 
 /**
@@ -34,9 +33,9 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
     }
     if (ownCollection && settings.eventbase_state_hints === true && !storyArcShape && Array.isArray(sourceChat)) {
         let added = 0;
-        block = block.map(event => {
+        block = block.map((event, index) => {
             if (added >= 4 || !event._sortFrame || !ownFrames.includes(event._sortFrame) || !current(event)) return event;
-            const cue = socialCue(event);
+            const cue = indexedSocialCue(events[index], ownCollection.collectionId, current);
             if (!cue) return event;
             added++;
             return { ...event, state_hints: [...(event.state_hints ?? []), cue] };
@@ -45,7 +44,11 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
     const marks = { changedSince, notPresent };
     // StoryArc chains are selected as a unit. Dropping the middle can reverse the meaning.
     if (storyArcShape) {
-        return { ...formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, marks), selectedEvents: events };
+        const arcAgeAt = settings.eventbase_arc_compression === true && ownCollection && Array.isArray(sourceChat)
+            ? event => ownFrames.includes(event._sortFrame) && Number.isSafeInteger(event.source_window_end) && current(event)
+                ? sourceChat.length - event.source_window_end : 0
+            : null;
+        return { ...formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, { ...marks, arcAgeAt }), selectedEvents: events };
     }
     // Only deduplicate confirmed copies in this reply. Never strip knowledge
     // warnings or reconstructed state which the other block cannot provide.

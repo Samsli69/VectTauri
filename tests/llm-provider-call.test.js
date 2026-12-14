@@ -35,7 +35,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
 }));
 
 import { postChatCompletion, parseJsonArrayFromLlm, resolveModelParameterStyle, resetLlmCallCircuitBreakers, LlmCallError } from '../src/features/llm-provider/llm-provider-call.js';
-import { llmUsageSnapshot, reportLlmCallFinished, resetLlmUsage, setLlmCallFinishedListener, setOwnRequestMarker } from '../src/features/llm-provider/llm-call-report.js';
+import { llmUsageSnapshot, recentLlmCalls, usageByModel, reportLlmCallFinished, resetLlmUsage, setLlmCallFinishedListener, setOwnRequestMarker } from '../src/features/llm-provider/llm-call-report.js';
 import { markOwnRequest } from '../src/features/public-api/public-api-core.js';
 
 // ---------------------------------------------------------------------------
@@ -270,6 +270,29 @@ describe('session usage diagnostics', () => {
         expect(JSON.stringify(snapshot)).not.toContain('test/model');
         resetLlmUsage();
         expect(llmUsageSnapshot().total.calls).toBe(0);
+    });
+
+    it('groups actual charges per provider and model, keeps a bounded history and clears both on reset', () => {
+        for (let n = 0; n < 105; n++) {
+            reportLlmCallFinished({
+                feature: 'eventbase', provider: n ? 'openrouter' : 'custom', model: 'extractor', durationMs: n,
+                outcome: n === 99 ? 'timed-out' : 'ok', cutReason: n === 1 ? 'length' : null,
+                usage: { prompt_tokens: 3, completion_tokens: 4, reasoning_tokens: 2 },
+                costUsd: n === 2 ? 0.0007 : null, profileName: 'private', content: 'private',
+            });
+        }
+        const rows = usageByModel();
+        expect(rows[0]).toMatchObject({ provider: 'custom', model: 'extractor', costUsd: null, calls: 1 });
+        expect(rows[1]).toMatchObject({ provider: 'openrouter', calls: 104, timedOut: 1, cut: 1, totalTokens: 728, costUsd: 0.0007, priced: 1 });
+        const recent = recentLlmCalls();
+        expect(recent).toHaveLength(100);
+        expect(recent[0].durationMs).toBe(5);
+        expect(JSON.stringify([recent, rows])).not.toContain('private');
+        recent[0].durationMs = 10000;
+        expect(recentLlmCalls()[0].durationMs).toBe(5);
+        resetLlmUsage();
+        expect(recentLlmCalls()).toEqual([]);
+        expect(usageByModel()).toEqual([]);
     });
 
     it('keeps reported zeroes and partial usage distinct from missing tokens on cancelled and failed calls', () => {

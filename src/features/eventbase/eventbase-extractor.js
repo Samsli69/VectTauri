@@ -19,6 +19,8 @@ import {
     CONNECTION_TEST_TIMEOUT_MS,
     LLM_CALL_FEATURES,
     LlmCallError,
+    describeChatConnectionProfile,
+    recentLlmCalls,
     llmConnectionLabel,
     modelCallQueueOf,
     parseJsonArrayFromLlm,
@@ -38,6 +40,8 @@ import {
 } from './eventbase-schema.js';
 import { cleanText } from '../text-cleaning/index.js';
 import { chineseLanguageNameFor, isCjkLanguageText, shouldGiveStoryLanguageNotice, STORY_LANGUAGE_NOTICE } from './prompts-i18n.js';
+import { connectionProfileApi, connectionProfileSource } from '../../sillytavern/connection-profiles.js';
+import { extractionTimeoutMs, isExtractionTimeout } from '../../shared/extraction-timeout.js';
 import { extractionLimits, planPromptParts } from '../../shared/extraction-budget.js';
 import { readStoryLanguage } from './story-language.js';
 import { hashSourceMessage } from './eventbase-message-hash.js';
@@ -217,6 +221,16 @@ function _inferLanguageHint(text, chineseName) {
  */
 async function _requestExtraction(prompt, settings, windowIndex, route, signal) {
     const maxTokens = settings.eventbase_max_tokens || DEFAULT_MAX_TOKENS;
+    let timeoutMs = settings.eventbase_timeout_ms || DEFAULT_TIMEOUT_MS;
+    if (settings.eventbase_adaptive_timeout_cap_ms > timeoutMs) {
+        let target = route;
+        if (route.provider === CONNECTION_PROFILE_PROVIDER) {
+            const profile = describeChatConnectionProfile(route.connectionProfileId, { feature: 'EventBase', page: 'Core' });
+            if (!profile.problem) target = { provider: connectionProfileSource(profile) || connectionProfileApi(profile), model: profile.model };
+        }
+        timeoutMs = extractionTimeoutMs(settings, target, recentLlmCalls());
+        log.verbose(`[EventBase] Window ${windowIndex}: adaptive timeout ${timeoutMs} ms`);
+    }
     let reply;
     try {
         reply = await postChatCompletion({
@@ -225,7 +239,7 @@ async function _requestExtraction(prompt, settings, windowIndex, route, signal) 
             ...route,
             maxTokens,
             temperature: settings.eventbase_temperature ?? DEFAULT_TEMPERATURE,
-            timeoutMs: settings.eventbase_timeout_ms || DEFAULT_TIMEOUT_MS,
+            timeoutMs,
             contextLabel: 'EventBase',
             // The run sends a rejected window again and names what still fails at its end.
             shouldNotifyUpstreamRejection: false,
@@ -362,7 +376,7 @@ function _callOfChosenProvider(settings) {
  * @throws {EventBaseFatalError|EventBaseExtractionError}
  */
 export async function testEventBaseConnection(settings) {
-    const testSettings = { ...settings, eventbase_max_tokens: CONNECTION_TEST_MAX_TOKENS, eventbase_timeout_ms: CONNECTION_TEST_TIMEOUT_MS };
+    const testSettings = { ...settings, eventbase_max_tokens: CONNECTION_TEST_MAX_TOKENS, eventbase_timeout_ms: CONNECTION_TEST_TIMEOUT_MS, eventbase_adaptive_timeout_cap_ms: 0 };
     const content = await _callOfChosenProvider(settings)(CONNECTION_TEST_PROMPT, testSettings, 0);
     return { content, cutReason: null };
 }
@@ -416,22 +430,38 @@ function _resolveWindowRealWorldDate(messages) {
  *        messages; a window on its own reads its own
  * @param {AbortSignal|null} [params.signal] - Cancels the model call, as auto-sync before a reply's run does when it ends;
  *        the call then throws the signal's reason
+ * @param {() => boolean} [params.reserveSplit] - Takes one timeout split from the run's shared budget.
+ * @param {(call: Function) => Promise<object[]>} [params.queuePart] - Queues each call separately when splitting is enabled.
  * @returns {Promise<object[]>} Array of full EventRecord objects (ingestion fields attached)
  */
-export async function extractEvents({ messages, windowStart, windowEnd, settings, windowIndex = 0, storyLanguage = readStoryLanguage(messages, settings), signal = null }) {
+export async function extractEvents({ messages, windowStart, windowEnd, settings, windowIndex = 0, storyLanguage = readStoryLanguage(messages, settings), signal = null, reserveSplit = null, queuePart = null }) {
     const params = { messages, windowStart, windowEnd, settings, windowIndex, storyLanguage, signal };
-    if (!Number.isFinite(extractionLimits(settings).target)) return extractPart(params);
-    const plan = await planExtractionCalls(params);
+    const plan = Number.isFinite(extractionLimits(settings).target) ? await planExtractionCalls(params) : [];
     if (plan.some(part => part.exceedsContext)) {
         throw new EventBaseExtractionError('EventBase: one message plus instructions and output exceeds the extraction context. Check the context or shorten the message.', windowIndex);
     }
-    if (plan.length <= 1) return extractPart(params);
+    if (!plan.length) plan.push({ start: 0, end: messages.length - 1 });
+    const read = (start, end) => {
+        signal?.throwIfAborted();
+        const send = () => extractPart({ ...params, messages: messages.slice(start, end + 1),
+            windowStart: windowStart + start, windowEnd: windowStart + end });
+        return queuePart ? queuePart(send) : send();
+    };
     const combined = [];
     for (const { start, end } of plan) {
-        signal?.throwIfAborted();
-        const events = await extractPart({ ...params, messages: messages.slice(start, end + 1),
-            windowStart: windowStart + start, windowEnd: windowStart + end });
-        combined.push(...events);
+        try {
+            const events = await read(start, end);
+            if (plan.length === 1) return events;
+            combined.push(...events);
+        } catch (error) {
+            signal?.throwIfAborted();
+            if (start >= end || error instanceof EventBaseFatalError || !isExtractionTimeout(error) || !reserveSplit?.()) throw error;
+            // Keep completed parts. Neither half can split again or be committed alone.
+            const middle = Math.floor((start + end) / 2);
+            log.warn(`[EventBase] Window ${windowIndex} timed out. Retrying in two parts at message ${windowStart + middle + 2}.`);
+            combined.push(...await read(start, middle));
+            combined.push(...await read(middle + 1, end));
+        }
     }
     // Preserve the logical window's provenance and cap. No part is committed on its own.
     const top = new Set([...combined].sort((a, b) => b.importance - a.importance).slice(0, settings.eventbase_max_events_per_window || 3));

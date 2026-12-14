@@ -16,7 +16,7 @@ const { chatHistoryPageMarkup } = await import('../src/features/settings-panel/c
 // The ids settings-panel.js wires on the ChatHistory page.
 const WIRED_IDS = [
     'VectFox_eventbase_min_importance_store', 'VectFox_eventbase_max_events_per_window', 'VectFox_eventbase_temperature',
-    'VectFox_eventbase_max_tokens', 'VectFox_eventbase_timeout_ms', 'VectFox_eventbase_disable_pipeline', 'VectFox_eventbase_retrieval_top_k',
+    'VectFox_eventbase_max_tokens', 'VectFox_eventbase_timeout_ms', 'VectFox_eventbase_adaptive_timeout_cap_ms', 'VectFox_eventbase_timeout_split_limit', 'VectFox_eventbase_disable_pipeline', 'VectFox_eventbase_retrieval_top_k',
     'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold', 'VectFox_eventbase_injection_format', 'VectFox_eventbase_cosine_plugin_warning',
     'VectFox_eventbase_rerank_w_cosine', 'VectFox_eventbase_rerank_w_importance', 'VectFox_eventbase_rerank_w_persist',
     'VectFox_eventbase_rerank_w_recency', 'VectFox_eventbase_reset_weights', 'VectFox_eventbase_prompt_reset', 'VectFox_eventbase_custom_prompt',
@@ -39,9 +39,9 @@ describe('ChatHistory page markup', () => {
         const advanced = [...document.querySelectorAll('.is-advanced')].map(box => (box.matches('.vfx-card') ? box.querySelector('.vfx-card-title').textContent : box.querySelector('input[id]').id));
         expect(advanced).toEqual([
             'VectFox_eventbase_min_importance_store', 'VectFox_eventbase_max_events_per_window', 'VectFox_eventbase_temperature',
-            'VectFox_eventbase_max_tokens', 'VectFox_eventbase_timeout_ms', 'VectFox_eventbase_retrieval_top_k',
+            'VectFox_eventbase_max_tokens', 'VectFox_eventbase_timeout_ms', 'VectFox_eventbase_adaptive_timeout_cap_ms', 'VectFox_eventbase_timeout_split_limit', 'VectFox_eventbase_retrieval_top_k',
             'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold', 'VectFox_eventbase_shared_budget', 'VectFox_eventbase_adaptive_budget',
-            'VectFox_eventbase_compress_lore', 'VectFox_eventbase_context_profile', 'VectFox_eventbase_scene_budget', 'VectFox_eventbase_block_allocation', 'VectFox_eventbase_thread_recall', 'VectFox_eventbase_date_recall', 'VectFox_eventbase_state_hints',
+            'VectFox_eventbase_compress_lore', 'VectFox_eventbase_preview_memory', 'VectFox_eventbase_arc_compression', 'VectFox_eventbase_context_profile', 'VectFox_eventbase_scene_budget', 'VectFox_eventbase_block_allocation', 'VectFox_eventbase_thread_recall', 'VectFox_eventbase_date_recall', 'VectFox_eventbase_state_hints',
             'VectFox_eventbase_version_labels', 'VectFox_eventbase_presence_hints',
             'EventBase re-rank weights',
         ]);

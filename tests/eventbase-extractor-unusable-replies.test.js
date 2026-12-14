@@ -16,6 +16,8 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
         parseJsonArrayFromLlm: parser.parseJsonArrayFromLlm,
         scanOutsideStrings: parser.scanOutsideStrings,
         LlmCallError: parser.LlmCallError,
+        recentLlmCalls: vi.fn(() => []),
+        describeChatConnectionProfile: () => ({ model: 'profile-model', api: 'custom' }),
         llmConnectionLabel: parser.llmConnectionLabel,
         // As resolveLlmConnection answers a manual connection: filled in with a model, or not.
         resolveLlmConnection: vi.fn(({ provider: providerName, model }) => (model ? { ok: true, provider: providerName, model } : { ok: false, reason: 'missing_model' })),
@@ -40,7 +42,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
 
 const { extractEvents, extractionConnectionLabel } = await import('../src/features/eventbase/eventbase-extractor.js');
 const { EventBaseExtractionError } = await import('../src/features/eventbase/eventbase-schema.js');
-const { postChatCompletion, LlmCallError } = await import('../src/features/llm-provider/index.js');
+const { postChatCompletion, LlmCallError, recentLlmCalls } = await import('../src/features/llm-provider/index.js');
 
 const WINDOW = {
     messages: [{ name: 'User', mes: 'hello' }, { name: 'Bot', mes: 'hi there' }],
@@ -174,7 +176,8 @@ describe("the EventBase model as an extraction call's step names it", () => {
 });
 
 vi.mock('../src/sillytavern/tokenizers.js', () => ({
-    getTokenCountAsync: async prompt => prompt.includes('aaa111') && prompt.includes('bbb222') ? 6000 : 3000,
+    getTokenCountAsync: async prompt => prompt.match(/part-marker-/g)?.length
+        ?? (prompt.includes('aaa111') && prompt.includes('bbb222') ? 6000 : 3000),
 }));
 
 describe('token-sized extraction calls', () => {
@@ -203,5 +206,93 @@ describe('token-sized extraction calls', () => {
         postChatCompletion.mockResolvedValueOnce(provider.reply).mockResolvedValueOnce({ content: '', cutReason: 'length', finishReason: 'length' });
         await expect(extractEvents(params)).rejects.toThrow();
         expect(postChatCompletion).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('adaptive extraction and bounded timeout splitting', () => {
+    const settings = { chat_provider: 'openrouter', chat_model: 'test-model', eventbase_adaptive_timeout_cap_ms: 180000 };
+    const timeout = Object.assign(new Error('request took too long'), { name: 'TimeoutError' });
+    const successfulReply = { content: `[${usableEvent}]`, finishReason: 'stop' };
+
+    beforeEach(() => {
+        provider.error = null;
+        provider.reply = successfulReply;
+        postChatCompletion.mockClear();
+    });
+
+    it('extends the next request on a slow model, including on a TauriTavern profile', async () => {
+        recentLlmCalls.mockReturnValueOnce([{ feature: 'eventbase', provider: 'openrouter', model: 'test-model', outcome: 'timed-out', durationMs: 60000 }]);
+        await extractEvents({ ...WINDOW, settings });
+        expect(postChatCompletion.mock.calls[0][0].timeoutMs).toBe(90000);
+
+        vi.stubGlobal('SillyTavern', { getContext: () => ({ CONNECT_API_MAP: { custom: { source: 'custom' } } }) });
+        try {
+            recentLlmCalls.mockReturnValueOnce([{ feature: 'eventbase', provider: 'custom', model: 'profile-model', outcome: 'ok', durationMs: 170000 }]);
+            await extractEvents({ ...WINDOW, settings: { ...settings, chat_provider: 'connection_profile', chat_connection_profile_id: 'p' } });
+            expect(postChatCompletion.mock.calls[1][0].timeoutMs).toBe(180000);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('queues each half and retains one logical source window and event cap', async () => {
+        const queuePart = vi.fn(call => call());
+        const reserveSplit = vi.fn(() => true);
+        postChatCompletion.mockRejectedValueOnce(timeout)
+            .mockResolvedValueOnce(successfulReply)
+            .mockResolvedValueOnce({ content: '[{"event_type":"combat","importance":9,"summary":"A duel ends."}]' });
+        const result = await extractEvents({ ...WINDOW, settings: { ...settings, eventbase_max_events_per_window: 1 }, queuePart, reserveSplit });
+        expect(queuePart).toHaveBeenCalledTimes(3);
+        expect(reserveSplit).toHaveBeenCalledTimes(1);
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({
+            summary: 'A duel ends.', source_message_ids: [4, 5], source_message_hashes: [5, 8],
+            source_window_start: 4, source_window_end: 5, window_event_order: 0,
+        });
+        expect(postChatCompletion.mock.calls[1][0].messages[0].content).not.toContain('Bot: hi there');
+        expect(postChatCompletion.mock.calls[2][0].messages[0].content).not.toContain('User: hello');
+    });
+
+    it('splits only the timed-out part of a token-planned window', async () => {
+        postChatCompletion.mockResolvedValueOnce(successfulReply).mockRejectedValueOnce(timeout);
+        const messages = Array.from({ length: 6 }, (_, index) => ({ mes: `part-marker-${index}` }));
+        const events = await extractEvents({
+            ...WINDOW, messages, windowEnd: 9, settings: { ...settings, eventbase_input_tokens: 2 },
+            reserveSplit: () => true,
+        });
+        expect(postChatCompletion.mock.calls.map(([payload]) => payload.messages[0].content.match(/part-marker-\d/g))).toEqual([
+            ['part-marker-0', 'part-marker-1'], ['part-marker-2', 'part-marker-3'],
+            ['part-marker-2'], ['part-marker-3'], ['part-marker-4', 'part-marker-5'],
+        ]);
+        expect(events).toHaveLength(3);
+        expect(events.every(event => event.source_window_start === 4 && event.source_window_end === 9)).toBe(true);
+    });
+
+    it('rejects both halves on failure without recursively splitting', async () => {
+        postChatCompletion.mockRejectedValueOnce(timeout).mockResolvedValueOnce(successfulReply).mockRejectedValueOnce(timeout);
+        const reserveSplit = vi.fn(() => true);
+        await expect(extractEvents({ ...WINDOW, messages: [...WINDOW.messages, ...WINDOW.messages], windowEnd: 7, settings, reserveSplit })).rejects.toBe(timeout);
+        expect(reserveSplit).toHaveBeenCalledTimes(1);
+        expect(postChatCompletion).toHaveBeenCalledTimes(3);
+    });
+
+    it('respects Stop between halves', async () => {
+        const controller = new AbortController();
+        postChatCompletion.mockRejectedValueOnce(timeout).mockImplementationOnce(async () => {
+            controller.abort();
+            return successfulReply;
+        });
+        await expect(extractEvents({ ...WINDOW, settings, reserveSplit: () => true, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves single messages, exhausted budgets and parse errors unsplit', async () => {
+        const reserveSplit = vi.fn(() => false);
+        postChatCompletion.mockRejectedValueOnce(timeout).mockRejectedValueOnce(timeout).mockResolvedValueOnce({ content: 'broken' });
+        await expect(extractEvents({ ...WINDOW, settings, messages: WINDOW.messages.slice(0, 1), windowEnd: 4, reserveSplit })).rejects.toBe(timeout);
+        await expect(extractEvents({ ...WINDOW, settings, reserveSplit })).rejects.toBe(timeout);
+        await expect(extractEvents({ ...WINDOW, settings, reserveSplit })).rejects.toBeInstanceOf(EventBaseExtractionError);
+        expect(reserveSplit).toHaveBeenCalledTimes(1);
+        expect(postChatCompletion).toHaveBeenCalledTimes(3);
     });
 });

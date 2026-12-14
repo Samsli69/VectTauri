@@ -25,6 +25,7 @@ import { extractEvents, extractionCallQueue, extractionConnectionLabel } from '.
 import { eventSimilarityOf, vectorDatabaseOf } from './eventbase-search.js';
 import { readStoryLanguage } from './story-language.js';
 import { hashSourceMessage, sourceMessageHashes } from './eventbase-message-hash.js';
+import { matchRecoveryWindows } from './recovery-windows.js';
 import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js';
 import { insertEvents, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
@@ -34,6 +35,7 @@ import { readEntityMerges } from './story-arc-entities.js';
 import { accountPersonaNames } from '../../sillytavern/personas.js';
 import { keepSearch, reusableSearch, reuseEpoch, searchReuseKey } from '../../shared/eventbase-search-reuse.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
+import { isExtractionTimeout } from '../../shared/extraction-timeout.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
 import { isInvalidModelConfigError, notifyInvalidModel, notifyMemoryNotInjected } from '../../shared/model-config-notifier.js';
 import { resolveEventBaseRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
@@ -216,6 +218,7 @@ function messagesNamed(start, end) {
  * @param {number} [params.startFromMessage] - The message the run starts at, from 1; 1 reads the whole chat
  * @param {number|null} [params.endAtMessage] - The message the run ends at, from 1, in the window that holds it; null
  *   reads to the chat's end
+ * @param {object|null} [params.recovery] - Confirmed failed windows of the open collection
  * @param {boolean} [params.isReadingAgain] - Read the windows of the stretch though the record holds them, each
  *   replacing its earlier events; their StoryArc links are left to the caller, as the result names them
  * @param {boolean} [params.shouldCompleteProgress] - false leaves the progress panel open for the caller's next step
@@ -235,7 +238,7 @@ function messagesNamed(start, end) {
  *          insertedEventIds: event_id of each event the run stored; eventIdsWithMovedLinks: event_id of each event that
  *          held a StoryArc link to an event the run replaced
  */
-export async function runEventBaseIngestion({ messages, chatUUID, settings, abortSignal: userStop = null, run = null, progressPlan = null, collectionIdOverride = null, parallelWindows = 3, isAutoSync = false, suppressAutoSyncPopup = false, skipTipFallback = false, windowSizeOverride = undefined, windowOverlapOverride = undefined, startFromMessage = 1, endAtMessage = null, isReadingAgain = false, shouldCompleteProgress = true, progressTitle = 'EventBase Extraction' }) {
+export async function runEventBaseIngestion({ messages, chatUUID, settings, abortSignal: userStop = null, run = null, progressPlan = null, collectionIdOverride = null, parallelWindows = 3, isAutoSync = false, suppressAutoSyncPopup = false, skipTipFallback = false, windowSizeOverride = undefined, windowOverlapOverride = undefined, startFromMessage = 1, endAtMessage = null, isReadingAgain = false, recovery = null, shouldCompleteProgress = true, progressTitle = 'EventBase Extraction' }) {
     // What stops the run: the end of auto-sync before a reply's run, or else the user's Stop. A run no caller
     // gave a signal to (auto-sync after a reply) owns one, which the progress panel's Stop fires (registered
     // where the panel is shown below; progressTracker.complete clears the handler at every end of the run).
@@ -276,7 +279,10 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // excluded: the user locks them by hand. Metadata goes under the registry-key form ("backend:id"), as the import
     // path, the loader and cleanupOrphanedMeta key it.
     const _startChatId = getCurrentChatId();
-    if (_startChatId && !collectionId.startsWith(COLLECTION_PREFIXES.VECTFOX_ARCHIVE_EVENT)) {
+    if (recovery && (registryKey !== recovery.registryKey || recovery.chatUUID !== uuid || recovery.chatId !== _startChatId)) {
+        throw new Error('Recovery target changed. Refresh coverage.');
+    }
+    if (!recovery && _startChatId && !collectionId.startsWith(COLLECTION_PREFIXES.VECTFOX_ARCHIVE_EVENT)) {
         useChatCollection(registryKey, { chatId: _startChatId });
     }
 
@@ -328,7 +334,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // If the window record says windows were extracted, or left them to the events, but Qdrant has no data
     // (e.g. collection was deleted externally), reset the record so we start fresh.
     const record = readEventBaseProgress(registryKey);
-    if ((record.extractedWindows?.length ?? 0) > 0 || record.isTrimmed) {
+    if (!recovery && ((record.extractedWindows?.length ?? 0) > 0 || record.isTrimmed)) {
         try {
             const existingHashes = collectionId ? await getSavedHashes(collectionId, settings) : [];
             if (!existingHashes?.length) {
@@ -376,14 +382,23 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
         return { eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 };
     }
 
-    const unfinishedFingerprints = getUnfinishedWindowFingerprints(registryKey, windowSize);
+    const unfinishedFingerprints = recovery
+        ? new Set(record.unfinishedWindows ?? [])
+        : getUnfinishedWindowFingerprints(registryKey, windowSize);
     const shouldSendUnfinishedWindows = !isAutoSync && unfinishedFingerprints.size > 0;
-    let windows = chatWindowsOf({ messageCount: messages.length, windowSize, step, firstWindowStart, boundary: commitBoundary })
-        .map(({ start, end }) => ({ start, end, msgs: messages.slice(start, end + 1) }));
+    // A previous grid (auto-sync or a different size) may not align with the current one.
+    // Recheck the approved spans against both the live pointer and the current messages.
+    const spans = recovery
+        ? matchRecoveryWindows(messages.map(sourceMessageHashes), unfinishedFingerprints, slice => isWindowAlreadyExtracted(slice, registryKey))
+        : chatWindowsOf({ messageCount: messages.length, windowSize, step, firstWindowStart, boundary: commitBoundary });
+    if (recovery && JSON.stringify(spans) !== JSON.stringify(recovery.windows)) {
+        throw new Error('Failed windows changed. Refresh coverage.');
+    }
+    let windows = spans.map(({ start, end }) => ({ start, end, msgs: messages.slice(start, end + 1) }));
     // The messages after the last full window wait for the next one; the run's verdict names them.
-    const messagesWaitingForWindow = Math.max(0, commitBoundary - (windows.length > 0 ? windows[windows.length - 1].end + 1 : firstWindowStart));
+    const messagesWaitingForWindow = recovery ? 0 : Math.max(0, commitBoundary - (windows.length > 0 ? windows[windows.length - 1].end + 1 : firstWindowStart));
 
-    if (shouldSendUnfinishedWindows) {
+    if (!recovery && shouldSendUnfinishedWindows) {
         const chatFingerprints = new Set(windows.flatMap(win => windowFingerprintsOf(win.msgs.map(sourceMessageHashes))));
         forgetUnfinishedWindowsNotInChat(registryKey, windowSize, chatFingerprints);
         log.verbose(`[EventBase] ${getUnfinishedWindowFingerprints(registryKey, windowSize).size} unfinished window(s) on record for this collection`);
@@ -599,6 +614,19 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // WINDOW_RESEND_BACKOFF_MS.length more passes over the windows that failed.
     // -----------------------------------------------------------------------
 
+    // A timed run holds up the story reply, so it must never spend time on retries.
+    // In a background/manual run a split replaces the two full-window re-sends.
+    const splitLimit = run ? 0 : Math.min(10, Math.floor(Number(settings.eventbase_timeout_split_limit) || 0));
+    const splitAttempts = new WeakSet();
+    let splitsUsed = 0;
+    function reserveSplit(win) {
+        if (splitAttempts.has(win)) return false;
+        splitAttempts.add(win); // A spent budget must not fall through to full-window retries.
+        if (splitsUsed >= splitLimit) return false;
+        splitsUsed++;
+        return true;
+    }
+
     let extractionSettings;
     function settingsForExtraction() {
         // Only a token-planned run with actual work needs the extraction catalogue.
@@ -657,7 +685,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     // call's step, so the call's own limits start with the call.
                     const modelSettings = settings.eventbase_input_tokens && !settings.eventbase_context_tokens
                         ? await settingsForExtraction() : settings;
-                    const extract = signal => extractEvents({
+                    const extract = (signal, options) => extractEvents({
                         messages: win.msgs,
                         windowStart: win.start,
                         windowEnd: win.end,
@@ -665,13 +693,18 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                         windowIndex: wIdx,
                         storyLanguage,
                         signal,
+                        ...options,
                     });
-                    rawEvents = await extractionCalls.run(
-                        () => (run
+                    const queue = call => extractionCalls.run(call, { signal: abortSignal, isUrgent: Boolean(run) });
+                    if (splitLimit > 0 && !resendPassesDone && win.msgs.length > 1) {
+                        // Each half must take a separate slot. Holding a slot here would
+                        // deadlock connections limited to one concurrent request.
+                        rawEvents = await extract(abortSignal, { queuePart: queue, reserveSplit: () => reserveSplit(win) });
+                    } else {
+                        rawEvents = await queue(() => run
                             ? run.step({ ...EXTRACTION_CALL_STEP, label: `the extraction call for ${messagesNamed(win.start, win.end)}`, detail: extractionConnection }, extract)
-                            : extract(abortSignal)),
-                        { signal: abortSignal, isUrgent: Boolean(run) },
-                    );
+                            : extract(abortSignal));
+                    }
                     const extractMs = performance.now() - extractStart;
                     log.verbose(`[EventBase concurrency] Window ${wIdx}: LLM extract done in ${extractMs.toFixed(0)}ms (finished at +${(performance.now() - batchStartedAt).toFixed(1)}ms from batch start)`);
                 } catch (err) {
@@ -688,12 +721,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     // #2 bug: every window times out → "0 vectors, no error". Detect
                     // it (same test as agentic-retrieval.js), log it, and mark the
                     // window timedOut so the end of the run reports it.
-                    const isTimeout = err?.name === 'TimeoutError'
-                        || err?.name === 'AbortError'
-                        || /aborted|timeout|timed out/i.test(err?.message || '');
-                    if (isTimeout) {
-                        const secs = Math.round((settings.eventbase_timeout_ms || 60000) / 1000);
-                        log.warn(`[EventBase] Window ${wIdx}: extraction TIMED OUT after ${secs}s (unfinished). Raise "Extraction timeout" (Advanced view) on the ChatHistory page, or check your model/endpoint is responding.`);
+                    if (isExtractionTimeout(err)) {
+                        log.warn(`[EventBase] Window ${wIdx}: extraction TIMED OUT (unfinished). Raise "Extraction timeout" (Advanced view) on the ChatHistory page, or check your model/endpoint is responding.`);
                         return { skipped: false, events: [], timedOut: true };
                     }
                     // `failed: true` keeps an errored window out of the processed
@@ -838,6 +867,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
      */
     function _recordUnfinishedWindow(win, wasTimedOut, tally) {
         markWindowUnfinished(win.msgs.map(hashSourceMessage), registryKey);
+        if (splitAttempts.has(win)) return;
         if (!windowFingerprintsOf(win.msgs.map(sourceMessageHashes)).some(fingerprint => unfinishedFingerprints.has(fingerprint))) {
             tally.windowsToResend.push({ win, wasTimedOut });
         }

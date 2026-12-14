@@ -27,6 +27,7 @@ const { panel, boot } = vi.hoisted(() => ({
     boot: { mountSettingsPanelThrows: false, saveSettingsRejects: false },
 }));
 
+vi.mock('../src/sillytavern/popup.js', () => ({ noticePopup: vi.fn() }));
 vi.mock('../src/sillytavern/settings.js', () => ({
     extension_settings: {},
     saveSettingsDebounced: vi.fn(),

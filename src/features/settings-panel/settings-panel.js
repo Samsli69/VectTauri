@@ -28,6 +28,7 @@ import {
     showNoCollectionInUse, showStoryArcPage, storyArcPageMarkup, storyLinkPill, storyLinkStatusMarkup, wireStoryArcPage,
 } from '../eventbase/index.js';
 import { getHealthPillHtml, refreshHealthPill } from '../diagnostics/index.js';
+import { editMemoryProfiles } from './memory-profiles.js';
 import { keyCallsAtOnceOf } from '../lorebase/index.js';
 import { PANEL_TABS, panelNavMarkup, panelPageMarkup, vectfoxOffNoticeMarkup } from './panel-shell-markup.js';
 import { wireSettingsPanel } from './panel-shell.js';
@@ -1748,6 +1749,10 @@ function bindSettingsEvents(settings, callbacks) {
     bindNumberSetting(settings, { id: 'VectFox_eventbase_max_events_per_window', key: 'eventbase_max_events_per_window', initial: settings.eventbase_max_events_per_window ?? 3, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_temperature', key: 'eventbase_temperature', initial: settings.eventbase_temperature ?? 0.2 });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_max_tokens', key: 'eventbase_max_tokens', initial: settings.eventbase_max_tokens ?? 2048, isInteger: true });
+    $('#VectFox_memory_profiles').on('click', () => editMemoryProfiles(settings));
+    for (const key of ['eventbase_adaptive_timeout_cap_ms', 'eventbase_timeout_split_limit']) {
+        bindNumberSetting(settings, { id: 'VectFox_' + key, key, initial: settings[key] ?? 0, isInteger: true });
+    }
     bindNumberSetting(settings, { id: 'VectFox_eventbase_timeout_ms', key: 'eventbase_timeout_ms', initial: settings.eventbase_timeout_ms ?? 60000, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_top_k', key: 'eventbase_retrieval_top_k', initial: settings.eventbase_retrieval_top_k ?? 10, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_min_importance', key: 'eventbase_retrieval_min_importance', initial: settings.eventbase_retrieval_min_importance ?? 1, isInteger: true });
@@ -1757,7 +1762,7 @@ function bindSettingsEvents(settings, callbacks) {
 
     // Opt-in switches on the ChatHistory page.
     for (const key of [
-        'story_state_enabled', 'story_state_locked',
+        'story_state_enabled', 'story_state_locked', 'eventbase_preview_memory', 'eventbase_arc_compression',
         'eventbase_shared_budget', 'eventbase_adaptive_budget', 'eventbase_compress_lore', 'eventbase_context_profile', 'eventbase_scene_budget', 'eventbase_block_allocation', 'eventbase_thread_recall', 'eventbase_date_recall', 'eventbase_state_hints',
     ]) {
         $(`#VectFox_${key}`)

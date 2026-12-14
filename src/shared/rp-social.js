@@ -11,6 +11,12 @@ const FEELINGS = [
     ['tension', 'Resentment', ['resents', 'en veut à']],
     ['tension', 'Forgiveness', ['forgives', 'pardonne à']],
     ['tension', 'Hostility', ['hates', 'déteste']],
+    ['fear', 'Fear', ['fears', 'is afraid of', 'craint', 'a peur de']],
+    ['fear', 'Fear subsided', ['no longer fears', "n'a plus peur de", 'ne craint plus']],
+    ['attachment', 'Attachment', ['is attached to', 'est attaché à', 'est attachée à']],
+    ['attachment', 'Detachment', ['has detached from', "s'est détaché de", "s'est détachée de"]],
+    ['gratitude', 'Gratitude', ['is grateful to', 'est reconnaissant envers', 'est reconnaissante envers']],
+    ['jealousy', 'Jealousy', ['is jealous of', 'est jaloux de', 'est jalouse de']],
 ];
 const INTERACTIONS = new Map([
     ['betrayal', 'Betrayal'], ['relationship_change', 'Relationship change'], ['promise_or_oath', 'Promise or oath'],
@@ -39,12 +45,16 @@ function relation(event, cast) {
     const [a, b] = cast.keys();
     const found = new Map();
     for (const field of [event.summary, event.result]) {
-        const statement = normalized(field).toLowerCase().replace(/\.$/u, '');
-        for (const [from, to] of [[a, b], [b, a]]) {
-            if (!statement.startsWith(from + ' ') || !statement.endsWith(' ' + to)) continue;
-            const verb = statement.slice(from.length + 1, -to.length - 1);
-            for (const [dimension, feeling, verbs] of FEELINGS) {
-                if (verbs.includes(verb)) found.set(JSON.stringify([from, to, feeling]), { from, to, dimension, feeling });
+        // Extractor summaries normally contain several sentences. Avoid quoted speech.
+        if (typeof field !== 'string' || field.length > 2000 || /[“”"«»]/u.test(field)) continue;
+        for (const sentence of field.split(/\.\s+/u)) {
+            const statement = normalized(sentence).toLowerCase().replace(/\.$/u, '');
+            for (const [from, to] of [[a, b], [b, a]]) {
+                if (!statement.startsWith(from + ' ') || !statement.endsWith(' ' + to)) continue;
+                const verb = statement.slice(from.length + 1, -to.length - 1);
+                for (const [dimension, feeling, verbs] of FEELINGS) {
+                    if (verbs.includes(verb)) found.set(JSON.stringify([from, to, feeling]), { from, to, dimension, feeling });
+                }
             }
         }
     }
@@ -73,9 +83,9 @@ function knowledge(event, cast) {
     for (const [key, name] of cast) {
         if (!claim.startsWith(key + ' ')) continue;
         const predicate = claim.slice(key.length + 1);
-        if (/^(?:believes|thinks|croit|pense) /u.test(predicate)) return name + ' · belief';
-        if (/^(?:witnesses|witnessed|voit|a vu|assiste à) /u.test(predicate)) return name + ' · witness';
-        if (/^(?:learns|learned|apprend|a appris) /u.test(predicate)) return name + ' · informed';
+        if (/^(?:believes|thinks|croit|pense) /u.test(predicate)) return { name, kind: 'belief' };
+        if (/^(?:witnesses|witnessed|voit|a vu|assiste à) /u.test(predicate)) return { name, kind: 'witness' };
+        if (/^(?:learns|learned|apprend|a appris) /u.test(predicate)) return { name, kind: 'informed' };
     }
     return null;
 }
@@ -113,7 +123,7 @@ export function socialReport(events) {
         }
         const holder = knowledge(event, cast);
         if (holder || event.event_type === 'revelation' || ['belief', 'report'].includes(event.state_basis)) {
-            rows.push({ text: label + ' · ' + basis, name: holder ?? 'Knowledge holder uncertain' });
+            rows.push({ text: label + ' · ' + basis, name: holder ? holder.name + ' · ' + holder.kind : 'Knowledge holder uncertain' });
         }
         if (cast.size !== 2 || event.characters.length !== 2) continue;
         const pair = relation(event, cast);
@@ -130,22 +140,126 @@ export function socialReport(events) {
 }
 
 // A cue describes the evidence at that point in the story, never another person's present knowledge.
-export function socialCue(point) {
+export function socialCue(point, history, current, disclosed = []) {
     const event = asRecord(point);
-    if (!event || event.state_basis !== 'observed') return '';
+    if (!event || (event.state_basis !== 'observed' && !(event.state_basis === 'edited' && event.informed_characters?.length))) return '';
     const cast = names(event.characters);
     if (event.informed_characters?.length) {
         const informed = names(event.informed_characters);
         const known = [...cast].filter(([key]) => informed.has(key)).map(([, name]) => name);
         if (!known.length || known.length !== event.informed_characters.length) return '';
-        const cue = 'Informed then: ' + known.join(', ') + '. Others need separate evidence.';
+        if (event.state_basis === 'edited') {
+            const edited = 'Edited audience: ' + known.join(', ') + '. Verify against the story.';
+            return edited.length <= 160 ? edited : '';
+        }
+        const later = [...names(disclosed)].filter(([key]) => !informed.has(key)).map(([, name]) => name);
+        const first = 'Informed then: ' + known.join(', ') + '.';
+        const extra = later.length ? ' Informed later: ' + later.join(', ') + '.' : '';
+        const cue = first + (first.length + extra.length <= 125 ? extra : '') + ' Others need separate evidence.';
         return cue.length <= 160 ? cue : '';
     }
     const holder = knowledge(event, cast);
-    if (holder) return holder + ' at the time; do not assume shared knowledge.';
+    if (holder) return holder.name + ' · ' + holder.kind + ' at the time; do not assume shared knowledge.';
     if (cast.size !== 2 || event.characters.length !== 2) return '';
     const pair = relation(event, cast);
     if (!pair) return '';
+    const later = history?.updateFor(event, pair, current);
     const cue = `${cast.get(pair.from)} → ${cast.get(pair.to)}: ${pair.feeling} then. Reciprocity unknown.`;
+    if (later && cue.length + later.length < 160) return cue + ' ' + later;
     return cue.length <= 160 ? cue : '';
+}
+
+const emotionalKey = pair => JSON.stringify([pair.from, pair.to, pair.dimension]);
+
+// Only store the explicit direction, feeling and source coordinates. Rechecking
+// the branch at injection time makes a swipe reversible without an extra read.
+export class EmotionalHistory {
+    byPair = new Map();
+    keyByEvent = new Map();
+
+    forget(id) {
+        const key = this.keyByEvent.get(id);
+        if (!key) return;
+        this.keyByEvent.delete(id);
+        const rows = this.byPair.get(key);
+        rows.delete(id);
+        if (!rows.size) this.byPair.delete(key);
+    }
+
+    add(point, window) {
+        if (!point?.event_id) return;
+        const id = String(point.event_id);
+        this.forget(id);
+        if (point.state_basis !== 'observed' || point.informed_characters?.length || point.characters?.length !== 2) return;
+        const event = asRecord(point);
+        const cast = names(point.characters);
+        const pair = event && cast.size === 2 && relation(event, cast);
+        if (!pair) return;
+        const key = emotionalKey(pair);
+        if (!this.byPair.has(key)) this.byPair.set(key, new Map());
+        this.keyByEvent.set(id, key);
+        this.byPair.get(key).set(id, {
+            position: event.source_window_end, feeling: pair.feeling, time: parseStoryTime(event.DateTime), window,
+        });
+    }
+
+    updateFor(event, pair, current) {
+        const rows = this.byPair.get(emotionalKey(pair));
+        const source = rows?.get(String(event.event_id));
+        if (!source || source.feeling !== pair.feeling || source.position !== event.source_window_end || !current(source.window)) return '';
+        let previous;
+        let last = source;
+        let tied = false;
+        let latestDate = source.time;
+        for (const other of rows.values()) {
+            if (!current(other.window)) continue;
+            if (other.position < source.position) {
+                if (other.time !== null && source.time !== null && other.time > source.time) continue;
+                if (!previous || previous.position < other.position) previous = other;
+                else if (previous.position === other.position && previous.feeling !== other.feeling) previous = { position: other.position };
+                continue;
+            }
+            if (other.time !== null && (latestDate === null || other.time > latestDate)) latestDate = other.time;
+            if (other.position === last.position) {
+                if (other.feeling !== last.feeling) tied = true;
+            } else if (other.position > last.position) {
+                last = other;
+                tied = false;
+            }
+        }
+        if (tied) return `Conflicting feelings at msg ${last.position}. Order unknown.`;
+        if (last.time !== null && last.time < latestDate) return '';
+        if (last.feeling !== source.feeling) return `Later evidence at msg ${last.position}: ${last.feeling}.`;
+        if (previous?.feeling && previous.feeling !== source.feeling) {
+            return `Prior evidence at msg ${previous.position}: ${previous.feeling}.`;
+        }
+        return '';
+    }
+}
+
+// One searchable row per character and kind. Never copy a secret or its thread
+// title to the review. An absent character is neither a witness nor a denier.
+export function characterLedger(events) {
+    const ledger = new Map();
+    function note(person, kind, position) {
+        const key = JSON.stringify([person.toLowerCase(), kind]);
+        if (!ledger.has(key)) ledger.set(key, { person, kind, positions: new Set() });
+        ledger.get(key).positions.add(position);
+    }
+    for (const point of Array.isArray(events) ? events.slice(-100) : []) {
+        const event = asRecord(point);
+        if (!event || (event.state_basis !== 'observed' && !(event.state_basis === 'edited' && event.informed_characters?.length))) continue;
+        const cast = names(event.characters);
+        const position = event.source_window_end;
+        if (event.informed_characters?.length) {
+            for (const key of names(event.informed_characters).keys()) {
+                if (cast.has(key)) note(cast.get(key), event.state_basis === 'edited' ? 'Edited audience' : 'Private information', position);
+            }
+            continue;
+        }
+        const holder = knowledge(event, cast);
+        if (holder && holder.kind !== 'belief') note(holder.name, holder.kind, position);
+    }
+    return [...ledger.values()].sort((a, b) => a.person.localeCompare(b.person))
+        .map(({ person, kind, positions }) => ({ text: person, name: kind + ' · msg ' + [...positions].join(', ') }));
 }

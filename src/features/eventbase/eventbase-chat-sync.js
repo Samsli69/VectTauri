@@ -15,6 +15,7 @@ import { describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from
 import { isBackendAvailable, probeBackendHealth } from '../vector-backend/index.js';
 import { branchParentChatId, collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
 import { findEventBaseCollectionsForChat, pauseCollectionAutoSync } from './eventbase-store.js';
+import { checkCoverageTarget } from './extraction-coverage.js';
 import { startNewChatAutoSync } from './new-chat-auto-sync.js';
 import { isNewChatForAutoSync } from './new-chat-auto-sync-core.js';
 import {
@@ -126,6 +127,7 @@ function retryStart(request, settings, backendName, available) {
  * @type {{ending: Promise<void>, run: import('../../shared/timed-run.js').TimedRun|null}|null}
  */
 let autoSyncRunGoingOn = null;
+let recoveringCollection = null;
 
 /**
  * Auto-sync: runs EventBase over the open chat's new windows when the chat's collection in use (collectionInUse) has
@@ -207,6 +209,8 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
         log.verbose(`[AutoSync] BAIL: no collection in use (${inUse.reason})`);
         return;
     }
+    // Recovery owns these same pending fingerprints. Do not spend twice on them.
+    if (recoveringCollection && recoveringCollection === activeCollection.registryKey) return;
     if (!activeCollection.isAutoSyncOn) {
         log.verbose(`[AutoSync] BAIL: auto-sync is off for ${activeCollection.registryKey}`);
         return;
@@ -393,7 +397,7 @@ export async function runAutoSyncBeforeReply(settings, timeLimitMs) {
  * @param {AbortSignal|null} abortSignal - Stops the run
  * @param {{startFromMessage?: number, endAtMessage?: number|null, isReadingAgain?: boolean,
  *   shouldCompleteProgress?: boolean, progressTitle?: string, parallelWindows?: number, progressPlan?: object|null,
- *   skipTipFallback?: boolean, collectionIdOverride?: string|null, windowSizeOverride?: number}} [run] -
+ *   skipTipFallback?: boolean, collectionIdOverride?: string|null, windowSizeOverride?: number, recovery?: object|null}} [run] -
  *   collectionIdOverride: New collection's collection, else the chat's run target; windowSizeOverride: the collection's
  *   window size; the rest as runEventBaseIngestion takes them
  * @returns {Promise<object|null>} runEventBaseIngestion's result, or null when the run could not start, having said why
@@ -410,6 +414,7 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
     skipTipFallback = false,
     collectionIdOverride = null,
     windowSizeOverride = undefined,
+    recovery = null,
 } = {}) {
     const chatId = getCurrentChatId();
     if (!chatId) {
@@ -433,7 +438,8 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
         return null;
     }
 
-    const result = await runEventBaseIngestion({
+    const params = {
+        ...(recovery ? { recovery } : {}),
         messages: storyMessages(),
         startFromMessage,
         endAtMessage,
@@ -449,7 +455,18 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
         skipTipFallback,
         collectionIdOverride,
         windowSizeOverride,
-    });
+    };
+    let result;
+    if (recovery) {
+        if (autoSyncRunGoingOn || recoveringCollection) throw new Error('Extraction is running. Refresh coverage when it finishes.');
+        checkCoverageTarget(settings, recovery);
+        recoveringCollection = recovery.registryKey;
+        try {
+            result = await runEventBaseIngestion(params);
+        } finally {
+            recoveringCollection = null;
+        }
+    } else result = await runEventBaseIngestion(params);
 
     if (chatId !== getCurrentChatId()) {
         progressTracker.complete(false, 'Chat changed during vectorization');

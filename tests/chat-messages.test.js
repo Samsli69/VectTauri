@@ -233,6 +233,7 @@ describe('the one read path', () => {
             'features/eventbase/eventbase-read-again.js': ['storyMessages'],
             'features/eventbase/eventbase-store.js': ['storyMessages'],
             'features/eventbase/eventbase-workflow.js': ['storyMessages'],
+            'features/eventbase/extraction-coverage.js': ['storyMessages'],
             'features/eventbase/scene-budget.js': ['storyMessages'],    // the scene the memory budget reads, in story order
             'features/diagnostics/rp-review.js': ['storyMessages'],
             'features/settings-panel/settings-panel.js': ['storyMessages'],

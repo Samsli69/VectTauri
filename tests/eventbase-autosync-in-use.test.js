@@ -88,6 +88,20 @@ describe('the messages auto-sync reads', () => {
 });
 
 describe('auto-sync and the collection in use', () => {
+    it('does not send a second request during recovery and resumes after a failure', async () => {
+        const { runEventBaseOnOpenChat } = await import('../src/features/eventbase/eventbase-chat-sync.js');
+        mocks.inUse = { collection: FIRST, collections: [FIRST], lockedElsewhere: [] };
+        mocks.runEventBaseIngestion.mockImplementationOnce(async () => {
+            await runAutoSync(SETTINGS, 'MESSAGE_RECEIVED');
+            throw new Error('Recovery failed');
+        });
+        const recovery = { chatId: 'chat-1', chatUUID: 'uuid-1', registryKey: FIRST.registryKey };
+        await expect(runEventBaseOnOpenChat(SETTINGS, null, { recovery })).rejects.toThrow('Recovery failed');
+        expect(mocks.runEventBaseIngestion).toHaveBeenCalledTimes(1);
+        await runAutoSync(SETTINGS, 'MESSAGE_RECEIVED');
+        expect(mocks.runEventBaseIngestion).toHaveBeenCalledTimes(2);
+    });
+
     it('asks the one route for the open chat, and writes the collection it gives while that one has auto-sync on', async () => {
         const inUse = { ...LATER, isAutoSyncOn: true, isLockedHere: true };
         mocks.inUse = { collection: inUse, reason: null, collections: [FIRST, inUse], lockedElsewhere: [] };

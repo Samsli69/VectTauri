@@ -46,6 +46,8 @@ export async function estimateExtraction({ messages, settings, windowSize, start
         cost == null ? 'Cost unavailable. Fill in the missing USD rates per million tokens.' :
             `Extraction at full output: ≈ ${usd(cost)} USD (input ${promptRate}, output ${completionRate} USD/M).`,
         'Excludes embeddings, retries, discounts and request overhead. Catch-up may skip windows.',
+        settings.eventbase_timeout_split_limit > 0 && windows.length > 0 &&
+            `Timeout splits may add up to ${2 * Math.min(10, windows.length, settings.eventbase_timeout_split_limit)} paid calls outside this estimate.`,
         !windows.length && 'No full windows in this range. Check the message count and window size.',
         oversized && `${oversized} single messages exceed the soft target and will stay whole.`,
         blocked && `${blocked} calls exceed the extraction context. Change the limit or shorten the messages before running.`,

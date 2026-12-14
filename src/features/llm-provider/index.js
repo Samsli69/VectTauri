@@ -16,6 +16,8 @@ export {
     LLM_CALL_FEATURES,
     LLM_CALL_OUTCOMES,
     llmUsageSnapshot,
+    recentLlmCalls,
+    usageByModel,
     outcomeOfFailedCall,
     ownRequestSignal,
     reportLlmCallFinished,

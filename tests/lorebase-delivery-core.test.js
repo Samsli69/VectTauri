@@ -69,7 +69,9 @@ describe('preparedLoreBytes', () => {
         const picks = [sentPick(0), sentPick(0), sentPick(0, { bookName: 'Notes', hasFrame: true }), sentPick(2)];
         const together = '<VectLorebook>\n<entry_0>\n港🏮\n</entry_0>\n<Lamp>Oil</Lamp>\n</VectLorebook>';
         const deeper = '<VectLorebook>\n<entry_2>\nÉclair\n</entry_2>\n</VectLorebook>';
-        expect(preparedLoreBytes(books, picks)).toBe(new TextEncoder().encode(together + deeper).length);
+        let preview;
+        expect(preparedLoreBytes(books, picks, text => { preview = text; })).toBe(new TextEncoder().encode(together + deeper).length);
+        expect(preview).toBe(together + '\n\n' + deeper);
         expect(books).toEqual(original);
     });
 

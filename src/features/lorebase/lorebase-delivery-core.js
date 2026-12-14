@@ -179,7 +179,7 @@ export function armScan(loaded, { takingPartUidsOf, deliveries }) {
  * @param {object[]} sentPicks - The picks that fit LoreBase's own budget
  * @returns {number} UTF-8 bytes
  */
-export function preparedLoreBytes(books, sentPicks) {
+export function preparedLoreBytes(books, sentPicks, onPrepared) {
     if (!sentPicks.length) return 0;
     const selected = new Map();
     for (const { bookName, uid } of sentPicks) {
@@ -198,5 +198,6 @@ export function preparedLoreBytes(books, sentPicks) {
         takingPartUidsOf: bookName => selected.get(bookName),
         deliveries: scanDeliveries(sentPicks),
     });
+    onPrepared?.(forced.map(entry => entry.content).join('\n\n'));
     return forced.reduce((bytes, entry) => bytes + utf8ByteLength(entry.content), 0);
 }

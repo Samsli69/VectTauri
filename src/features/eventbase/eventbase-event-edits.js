@@ -213,10 +213,11 @@ export function readEventsById(collectionId, eventIds, settings) {
  * @param {object} fields - The changed fields by their stored names: any of summary, cause, result, characters,
  *   locations, importance, DateTime, scene_time, open_threads, resolved_threads and informed_characters
  * @param {object} settings - VectFox settings
- * @returns {Promise<boolean>} false when the collection holds no event of this ID, and then nothing is written
+ * @param {(stored: object) => boolean} [acceptTextEdit] - Optional check inside a text edit, before embedding
+ * @returns {Promise<boolean>} false when the event is missing or the text edit check fails
  * @throws {Error} When the write does not get through, as writeStoredText and writeStoredFields throw
  */
-export async function writeEventFields(collectionId, eventId, fields, settings) {
+export async function writeEventFields(collectionId, eventId, fields, settings, acceptTextEdit) {
     if (Object.keys(fields).every(field => PAYLOAD_ONLY_FIELDS.has(field))) {
         const point = await readEventPoint(collectionId, eventId, settings);
         if (!point) return false;
@@ -230,7 +231,8 @@ export async function writeEventFields(collectionId, eventId, fields, settings) 
     const saved = await writeStoredText(collectionId, { hash: eventPointHash(eventId) }, (stored) => {
         if (stored.metadata?.event_id !== eventId) return null;
         const current = storedEventOf(stored);
-        if (current.state_basis) payload.state_basis = 'edited';
+        if (acceptTextEdit && !acceptTextEdit(current)) return null;
+        if (current.state_basis || fields.informed_characters) payload.state_basis = 'edited';
         const audience = fields.informed_characters ?? current.informed_characters;
         if (Array.isArray(audience) && (fields.characters || fields.informed_characters)) {
             const names = new Set(audience.map(name => name.toLowerCase()));

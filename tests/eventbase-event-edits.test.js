@@ -78,6 +78,13 @@ describe('writeEventText', () => {
         expect(backend.insertVectorItems.mock.calls[1][1][0].metadata.state_basis).toBe('edited');
     });
 
+    it('rechecks the loaded audience inside the write turn before paying for an embedding', async () => {
+        backend.getChunk.mockResolvedValue(storedEvent({ characters: ['Ana', 'Bo'], informed_characters: ['Bo'] }));
+        const accept = stored => stored.informed_characters.includes('Ana');
+        expect(await writeEventFields(HARBOR, 'evt-key', { informed_characters: ['Ana'] }, SETTINGS, accept)).toBe(false);
+        expect(backend.insertVectorItems).not.toHaveBeenCalled();
+    });
+
     it('updates private knowledge with the visualizer text and rejects an unknown witness', async () => {
         backend.getChunk.mockResolvedValue(storedEvent());
         const text = '[other] A confidence.\nCHARS: Ana, Bo, Cy\nINFORMED: Ana, Bo';

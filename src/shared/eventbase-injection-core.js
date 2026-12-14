@@ -371,6 +371,16 @@ const STORY_ARC_HEADER_BY_SHAPE = {
     current: `The latest events of this thread, newest → oldest. ${STORY_LINE_NOTE}`,
 };
 
+// Keep every link, all audience/state annotations and the position in story order.
+// Only reduce details of verified older events. A why/chain query needs both causal fields.
+function arcLine(event, shape, age) {
+    if (!(age > 100) || event.importance >= 8 || event.thread_status?.length ||
+        event.informed_characters?.length || !eventSummaryFromText(event.text)) return formatStoryLine(event);
+    const compact = age > 500 && !['why', 'chain'].includes(shape)
+        ? { ...event, cause: null } : event;
+    return formatLabelledStoryLine(compact, storyLinePosition(event) ?? '?');
+}
+
 /**
  * Format a StoryArc recipe's events as one short line each, under a header that
  * says what the block is.
@@ -380,13 +390,13 @@ const STORY_ARC_HEADER_BY_SHAPE = {
  * @param {{name: string, keptName: string}[]} [entityNames] - Other names the player used
  * @returns {{text: string, includedCount: number, requestedCount: number}}
  */
-export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince, notPresent } = {}) {
+export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince, notPresent, arcAgeAt } = {}) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
     const ordered = _orderEventsForPresentation(_withMarks(events, { changedSince, notPresent }));
     const lines = (shape === 'current' ? ordered.reverse() : ordered)
-        .map(event => formatStoryLine(event)
+        .map(event => arcLine(event, shape, arcAgeAt?.(event))
             + (event.state_hints?.length ? ` (${event.state_hints.join(' ')})` : '')
             + (event.thread_status?.length ? ` (${event.thread_status.join('; ')})` : '')
             + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : '')

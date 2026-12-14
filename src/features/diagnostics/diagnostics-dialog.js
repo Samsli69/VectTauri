@@ -19,7 +19,7 @@ import { openPanelPopup } from '../../sillytavern/popup.js';
 import { log } from '../../sillytavern/log.js';
 import { bindGeneBehaviours, scrollPageToTop, setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { getModelField, getModelFromSettings, getProviderConfig, resolveEmbeddingProfile, resolveProviderApiUrl } from '../embedding/index.js';
-import { llmUsageSnapshot, resetLlmUsage } from '../llm-provider/index.js';
+import { llmUsageSnapshot, recentLlmCalls, usageByModel, resetLlmUsage } from '../llm-provider/index.js';
 import { backendHealthView, probeCurrentBackend } from './backend-health.js';
 import { runQueryTest } from './query-tester.js';
 import { dialogResults, diagnosticsReportText, queryOutcome, storedUrl, storedValue } from './diagnostics-dialog-core.js';
@@ -33,6 +33,7 @@ import {
     healthMarkup,
     healthPillsMarkup,
     usageMarkup,
+    coverageMarkup,
     contextMarkup,
     queryResultsMarkup,
     versionPillsMarkup,
@@ -66,7 +67,7 @@ export async function openDiagnostics(pageName = 'checks') {
     const template = document.createElement('template');
     template.innerHTML = diagnosticsMarkup(page);
     const root = template.content.firstElementChild;
-    dialog = { root, page: null, results: null, filter: 'all', healthTimer: null, isRunning: false, isQuerying: false };
+    dialog = { root, page: null, results: null, filter: 'all', healthTimer: null, historyPage: 0, isRunning: false, isQuerying: false };
     bindGeneBehaviours(root);
     bindDialog(root);
     const stopReview = bindReview(root, extension_settings.vecttauri);
@@ -119,7 +120,14 @@ function bindDialog(root) {
         switch (button.dataset.diagAction) {
             case 'run': return void runChecks();
             case 'copy': return void copyReport();
+            case 'check-coverage': return void checkCoverage(false);
+            case 'retry-failed': return void checkCoverage(true);
+            case 'history-prev':
+            case 'history-next':
+                dialog.historyPage += button.dataset.diagAction === 'history-prev' ? -1 : 1;
+                return renderUsage();
             case 'reset-usage':
+                dialog.historyPage = 0;
                 resetLlmUsage();
                 return renderUsage();
             case 'refresh-health': return void refreshHealth();
@@ -252,7 +260,35 @@ async function copyReport() {
 // ── Backend health ──────────────────────────────────────────────────────────────────────────────────
 
 function renderUsage() {
-    partOf('usage').innerHTML = usageMarkup(llmUsageSnapshot());
+    partOf('usage').innerHTML = usageMarkup(llmUsageSnapshot(), usageByModel(), recentLlmCalls(), dialog.historyPage);
+}
+
+async function checkCoverage(retry) {
+    const current = dialog;
+    if (current.checking || (retry && !current.coverage)) return;
+    current.checking = true;
+    const refresh = actionButtons('check-coverage')[0];
+    refresh.disabled = true;
+    const previous = current.coverage;
+    current.coverage = null;
+    partOf('coverage').replaceChildren();
+    setText('coverage-state', retry ? 'Checking failed windows…' : 'Checking coverage…');
+    try {
+        const { extractionCoverage, recoverFailedWindows } = await import('../eventbase/index.js');
+        if (dialog !== current) return;
+        const outcome = retry ? await recoverFailedWindows(previous) : '';
+        if (dialog !== current) return;
+        const coverage = await extractionCoverage(extension_settings.vecttauri);
+        if (dialog !== current) return;
+        current.coverage = coverage;
+        partOf('coverage').innerHTML = coverageMarkup(coverage);
+        setText('coverage-state', outcome ? `Recovery · ${outcome}` : '');
+    } catch (error) {
+        if (dialog === current) setText('coverage-state', error.message);
+    } finally {
+        refresh.disabled = false;
+        current.checking = false;
+    }
 }
 
 async function refreshHealth() {

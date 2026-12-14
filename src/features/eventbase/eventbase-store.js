@@ -1348,7 +1348,10 @@ async function _readEventWindowsInto(registryKey, settings, listing) {
     if ((_eventWindowGenerations.get(registryKey) ?? 0) !== generation) {
         return { isRead: false, problem: 'its windows were forgotten while its events were read' };
     }
-    const storedEvents = items.map(item => item?.metadata ?? {});
+    // Qdrant keeps the summary in the point text. The emotional index reads it
+    // during this pass and retains only recognised feelings and source positions.
+    const storedEvents = items.map(item => item?.metadata?.state_basis === 'observed' && item.text && !item.metadata.text
+        ? { ...item.metadata, text: item.text } : item?.metadata ?? {});
     const eventWindows = eventWindowsOf(storedEvents);
     _eventWindowsByRegistryKey.set(registryKey, eventWindows);
     indexCollectionEvents(collectionId, storedEvents, listing);

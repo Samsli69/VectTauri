@@ -51,7 +51,10 @@ export class ThreadIndex {
         if (keys.size) this.byEvent.set(id, keys);
         for (const key of keys) {
             if (!this.byKey.has(key)) this.byKey.set(key, new Map());
-            this.byKey.get(key).set(id, { window, position, closed: resolved.has(key) && !opened.has(key), informed, text: opened.get(key) ?? resolved.get(key) });
+            this.byKey.get(key).set(id, { window, position, closed: resolved.has(key) && !opened.has(key), informed,
+                observed: event.state_basis === 'observed' && Array.isArray(event.characters)
+                    && informed.every(name => event.characters.includes(name)),
+                text: opened.get(key) ?? resolved.get(key) });
         }
     }
 
@@ -83,13 +86,13 @@ export class ThreadIndex {
         return open;
     }
 
-    disclosures(text, from, current = () => true) {
+    disclosures(text, from, current = () => true, observedOnly = false) {
         if (!Number.isSafeInteger(from) || from < 0) return [];
         const key = threadKey(text);
         const until = this.closure(key, from, current);
         const names = new Set();
-        for (const { position, informed, window } of this.byKey.get(key)?.values() ?? []) {
-            if (position > from && position <= until && current(window)) for (const name of informed) names.add(name);
+        for (const { position, informed, window, observed } of this.byKey.get(key)?.values() ?? []) {
+            if ((!observedOnly || observed) && position > from && position <= until && current(window)) for (const name of informed) names.add(name);
         }
         return [...names];
     }

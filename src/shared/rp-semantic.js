@@ -1,3 +1,4 @@
+import { semanticConflictCheck } from './lore-conflicts.js';
 import { utf8ByteLength } from './byte-size.js';
 import { waitUnlessAborted } from './abortable-wait.js';
 import { resolveRetrievalTimeoutMs } from './retrieval-budget.js';
@@ -73,11 +74,16 @@ export async function semanticReport(summaries, world, settings, embed, { signal
         const norms = texts.map((_, i) => norm(vectors[i], vectors[0]?.length));
         if (norms.some(n => !n)) return status('Incompatible embedding vectors.');
         const rows = [];
+        const check = semanticConflictCheck(world);
         for (const [rank, event] of events.entries()) {
             if (!event) continue;
             const i = texts.indexOf(event);
             let best = MIN_COSINE;
             let line;
+            let conflict;
+            // Semantic proximity is not agreement. Keep an opposing assertion
+            // visible even when an unrelated paraphrase scores higher.
+            const possible = check(event);
             for (const [text, number] of lore) {
                 if (text === event) continue;
                 const j = texts.indexOf(text);
@@ -85,12 +91,20 @@ export async function semanticReport(summaries, world, settings, embed, { signal
                 for (let k = 0; k < vectors[i].length; k++) {
                     score += (vectors[i][k] / norms[i]) * (vectors[j][k] / norms[j]);
                 }
+                if (possible && score >= MIN_COSINE && score > (conflict?.score ?? 0)) {
+                    const kind = possible(text);
+                    if (kind) conflict = { number, score, kind };
+                }
                 if (score >= best) {
                     best = score;
                     line = number;
                 }
             }
-            if (line) rows.push({ text: `Event #${rank + 1} · World Info line ${line}`, name: `Cosine ${best.toFixed(3)} · review` });
+            if (conflict) rows.push({
+                text: `Event #${rank + 1} · World Info line ${conflict.number}`,
+                name: `Possible canon change · ${conflict.kind} · Cosine ${conflict.score.toFixed(3)} · review`,
+            });
+            if (line && line !== conflict?.number) rows.push({ text: `Event #${rank + 1} · World Info line ${line}`, name: `Cosine ${best.toFixed(3)} · review` });
         }
         return rows.length ? rows : status(`No other passage reached cosine ${MIN_COSINE} in this sample.`);
     } catch {

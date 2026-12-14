@@ -49,7 +49,7 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: host.root, saveSettingsDebounced: vi.fn() }));
-vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => host.context }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => host.context, getCurrentChatId: () => host.context.chatId }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { error: vi.fn(), warn: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn() } }));
 vi.mock('../src/sillytavern/popup.js', () => ({
     // A dialog is on the page while open; closing asks its canClose, as SillyTavern's Close does.
@@ -87,6 +87,8 @@ vi.mock('../src/features/eventbase/eventbase-chat-sync.js', () => ({
     }),
 }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
+    readEventBaseProgress: () => ({ unfinishedWindows: [...host.unfinishedFingerprints] }),
+    isWindowAlreadyExtracted: () => false,
     getVectorizationTip: () => (host.priorWindows ? 120 : undefined),
     hasReadWindows: () => false,
     // The messages a collection has read, by their hashes, and its windows that failed (eventbase-window-record.test.js).
@@ -1027,4 +1029,43 @@ it('previews the complete range without starting ingestion and invalidates obsol
     expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
     change($id('vectfox_cv_chat_price_in'), '1');
     expect(result.textContent).toBe('');
+});
+
+describe('diagnostics coverage', () => {
+    async function scan() {
+        const { extractionCoverage } = await import('../src/features/eventbase/extraction-coverage.js');
+        const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+        host.ownCollections = [{ name: 'Chat', registryKey: 'qdrant:one', collectionId: 'one', isLockedHere: true }];
+        const hashes = host.context.chat.map(hashSourceMessage);
+        host.unfinishedFingerprints.add(hashes.sort().join(','));
+        host.context.chat.push({ mes: 'Waiting for the next turn.' });
+        return extractionCoverage(host.root.vecttauri);
+    }
+
+    it('retries only after confirmation, without clearing the pointer', async () => {
+        const { recoverFailedWindows } = await import('../src/features/eventbase/content-vectorizer.js');
+        const coverage = await scan();
+        expect(coverage).toMatchObject({ total: 3, read: 0, windows: [{ start: 0, end: 1 }] });
+        host.answer = false;
+        expect(await recoverFailedWindows(coverage)).toBe('cancelled');
+        expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+        host.answer = true;
+        expect(await recoverFailedWindows(coverage)).toBe('read');
+        expect(runEventBaseOnOpenChat.mock.calls[0][2]).toMatchObject({
+            recovery: coverage, collectionIdOverride: 'one', skipTipFallback: true, isReadingAgain: false,
+        });
+        const { prepareForFreshExtraction } = await import('../src/features/eventbase/eventbase-store.js');
+        expect(prepareForFreshExtraction).not.toHaveBeenCalled();
+    });
+
+    it('rejects stale targets when a different chat opens during confirmation', async () => {
+        const { recoverFailedWindows } = await import('../src/features/eventbase/content-vectorizer.js');
+        const coverage = await scan();
+        confirmPopup.mockImplementationOnce(async () => {
+            host.context.chatId = 'another-chat';
+            return true;
+        });
+        await expect(recoverFailedWindows(coverage)).rejects.toThrow('Refresh coverage');
+        expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+    });
 });
