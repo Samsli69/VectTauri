@@ -124,7 +124,7 @@ afterAll(() => {
 });
 
 describe('long RP replay', () => {
-    it.each([100, 500, 1000, 2500, 5000])('preserves seven continuity cues across %i messages', async length => {
+    it.each([100, 500, 1000, 2500, 5000, 12000])('preserves seven continuity cues across %i messages', async length => {
         const { chat, records, original } = history(length);
         expect(chat).toHaveLength(length);
         const start = performance.now();

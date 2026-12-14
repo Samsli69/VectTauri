@@ -867,7 +867,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
      * @param {object}  tally
      */
     function _recordUnfinishedWindow(win, wasTimedOut, tally) {
-        markWindowUnfinished(win.msgs.map(hashSourceMessage), registryKey);
+        markWindowUnfinished(win.msgs.map(hashSourceMessage), registryKey, windowOverlap > 0);
         if (splitAttempts.has(win)) return;
         if (!recovery && !windowFingerprintsOf(win.msgs.map(sourceMessageHashes)).some(fingerprint => unfinishedFingerprints.has(fingerprint))) {
             tally.windowsToResend.push({ win, wasTimedOut });
@@ -1676,6 +1676,14 @@ function _estimateProcessedLegacyChunks({ coveredMessages, totalMessages, totalC
     return Math.max(0, Math.min(totalChunks, processed));
 }
 
+// A failed overlapping transition can be invisible to the message count even
+// when the active auto-sync grid uses smaller windows than the manual read.
+function unfinishedCountForStatus(key, size) {
+    const current = getUnfinishedWindowFingerprints(key, size).size;
+    const pending = readEventBaseProgress(key)?.unfinishedWindows ?? [];
+    return current + pending.filter(item => item.startsWith('ov:') && item.split(',').length !== size).length;
+}
+
 /**
  * Returns true if every complete window in the active range has already been
  * extracted into the collection and no window is on its unfinished record. Uses the same
@@ -1700,7 +1708,7 @@ export function isChatFullyVectorized(messages, settings, registryKey, windowSiz
         ? Math.max(0, Math.min(windowSize - 1, windowOverlapOverride))
         : Math.max(0, Math.min(windowSize - 1, settings.eventbase_window_overlap ?? 0));
     const step = windowSize - windowOverlap;
-    if (getUnfinishedWindowFingerprints(registryKey, windowSize).size) return false;
+    if (unfinishedCountForStatus(registryKey, windowSize)) return false;
     const numbered = distinguishRepeats(messages);
     if (!isLastWindowExtracted(numbered, windowSize, step, registryKey, sourceMessageHashes, firstWindowStart)) return false;
     // The tip can advance past an edit or a range that was never read. Check the
@@ -1776,8 +1784,7 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
         return { state: 'none-locked', collections: inUse.collections, noneInUseText };
     }
 
-    const messages = storyMessages();
-    const chatMessageCount = messages.length;
+    const initialMessages = storyMessages();
 
     // The auto-sync marker (the collection's message-index threshold): the count the page shows while no tip is known.
     const markerValue = getAutoSyncMarker(match.registryKey);
@@ -1792,28 +1799,33 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
     // would pin the status on "partial" forever. After a manual full vectorize the
     // committed slice's last window is also extracted, so the status still reads up to date —
     // both modes stay consistent. See InternalProject/Vectfox/plans/executed/autosync-settle-lag.md.
-    const commitBoundary = getCommitBoundary(messages, settings);
-    const committedMessages = commitBoundary < messages.length ? messages.slice(0, commitBoundary) : messages;
     const autoSyncWindowSize = getAutoSyncWindowSize(settings);
     // The windows the collection's events show count as read; unread, the status reads the record alone. While
     // probing is off nothing is listed, so the windows an earlier listing of this page load kept count, and no others.
     if (shouldProbeBackend) await loadEventWindows(match.registryKey, settings);
-    const fullyVectorized = isChatFullyVectorized(committedMessages, settings, match.registryKey, autoSyncWindowSize, 0,
-        autoSyncFirstWindowStart(match.registryKey, autoSyncWindowSize));
-
     // Cache-first read; one-time probe on cold cache populates from Qdrant, and a
     // far-behind tip gets one check per page load. After first session-warmup, the
     // ingestion loop keeps this up-to-date via setVectorizationTip after each window.
     // See eventbase-store.js for the cache lifecycle docs. Without the probe, a cold
     // cache reports no tip.
     const vectorizationTip = shouldProbeBackend
-        ? await ensureVectorizationTip(match.registryKey, settings, { commitBoundary, windowSize: getAutoSyncWindowSize(settings) })
+        ? await ensureVectorizationTip(match.registryKey, settings, { commitBoundary: getCommitBoundary(initialMessages, settings), windowSize: autoSyncWindowSize })
         : getVectorizationTip(match.registryKey);
+
+    // A swipe or an edit can finish during a backend probe. Measure both the
+    // status and the counter against the same fresh story, after the last await.
+    if (getCurrentChatId() !== chatId || getChatUUID() !== uuid) return { state: 'no-chat' };
+    const messages = distinguishRepeats(shouldProbeBackend ? storyMessages() : initialMessages);
+    const chatMessageCount = messages.length;
+    const commitBoundary = getCommitBoundary(messages, settings);
+    const committedMessages = commitBoundary < chatMessageCount ? messages.slice(0, commitBoundary) : messages;
+    const fullyVectorized = isChatFullyVectorized(committedMessages, settings, match.registryKey, autoSyncWindowSize, 0,
+        autoSyncFirstWindowStart(match.registryKey, autoSyncWindowSize));
 
     // A tip past the chat's end was read on a longer chat: messages were deleted, a summary replaced some, or the
     // events came from a longer copy of this chat. The page says so, as it cannot count what is read here.
     const measuredCount = hasReadWindows(match.registryKey)
-        ? chatMessageCount - countUnreadMessages(distinguishRepeats(messages).map(sourceMessageHashes), match.registryKey)
+        ? chatMessageCount - countUnreadMessages(messages.map(sourceMessageHashes), match.registryKey)
         : null;
     const isTipPastChatEnd = typeof vectorizationTip === 'number' && vectorizationTip > chatMessageCount;
     let state = fullyVectorized ? 'fully-vectorized' : 'partial';
@@ -1827,7 +1839,7 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
         isAutoSyncOn: match.isAutoSyncOn,
         chatMessageCount,
         commitBoundary,
-        unfinishedWindowCount: getUnfinishedWindowFingerprints(match.registryKey, getAutoSyncWindowSize(settings)).size,
+        unfinishedWindowCount: unfinishedCountForStatus(match.registryKey, autoSyncWindowSize),
         markerValue: typeof markerValue === 'number' ? markerValue : undefined,
         vectorizationTip: typeof vectorizationTip === 'number' ? vectorizationTip : undefined,
         readMessageCount: measuredCount ?? (typeof vectorizationTip === 'number' ? vectorizationTip : (typeof markerValue === 'number' ? markerValue : null)),

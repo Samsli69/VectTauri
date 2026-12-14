@@ -405,7 +405,7 @@ Dans **ChatHistory → Advanced**, deux options sont disponibles pour les répon
 - **Preview memory before replies** suspend la génération après la recherche. Vérifie les souvenirs, le résumé, les faits épinglés, l’état de l’histoire et les extraits LoreBase, puis ferme la fenêtre pour continuer. Les appels de recherche ont déjà eu lieu. TauriTavern peut encore modifier le prompt pendant le traitement de World Info.
 - **Compress older StoryArc events** retire les détails séparés de lieu et de date après 100 messages. Après 500 messages, la cause est aussi omise, sauf pour les recherches de cause ou de chaîne. Les résumés, résultats, positions et avertissements restent présents. Les événements importants (8 ou plus), ceux avec un statut de fil ou un public enregistré et les fenêtres invérifiables conservent leurs détails. Aucun événement stocké n’est réécrit.
 
-**Character state hints** suit les changements de sentiment explicitement observés dans la branche active, en tenant compte du sens de la relation. **Presence hints** indique les personnages susceptibles d’ignorer un événement. Ces indications guident le modèle sans garantir le secret d’une information qu’il reçoit.
+**Character state hints** suit les changements de sentiment explicitement observés dans la branche active, en tenant compte du sens de la relation. **Presence hints** indique les personnages susceptibles d’ignorer un événement. StoryArc précise aussi qui a reçu une information privée et conserve les détails de ces événements pendant la compression. Ces indications guident le modèle sans garantir le secret d’une information qu’il reçoit. Quand les dates d’une même relation reculent, les indices émotionnels signalent un flashback possible et écartent ce souvenir du calcul des changements présents. Sans date lisible, ils suivent l’ordre des messages.
 
 Après une réponse, ouvre **Action → Diagnostics → Context → Review story** pour consulter les connaissances par personnage parmi les 100 événements vérifiés les plus récents. Sous **Who knows this memory?**, sélectionne un événement et les personnages informés. **Save audience** modifie le souvenir et peut entraîner une facturation d’embedding. Décocher tout retire le public privé. **Compare by meaning** compare à la demande jusqu’à huit souvenirs et seize extraits de World Info via les embeddings. Les changements de canon suggérés restent à vérifier, car une évolution peut être légitime.
 
@@ -479,6 +479,8 @@ Voir [Story State](#story-state).
 ## Page AutoSync
 
 ### Auto-sync
+
+Si une extraction avec chevauchement échoue, les fenêtres voisines peuvent couvrir 100 % des messages sans avoir lu la transition manquante. **Backend health → Check coverage** liste cette fenêtre séparément. **Retry failed windows** permet de la reprendre après confirmation. Ce suivi s’applique aux nouveaux échecs enregistrés avec chevauchement.
 
 Le statut vérifie toutes les fenêtres complètes de la plage suivie. **Just keep up from here** exclut les messages antérieurs au point de départ choisi. **Action → Sync chat** permet de vérifier les lacunes antérieures quand le statut est incomplet. Deux messages identiques du même auteur sont distingués par leur rang d’apparition. Lors d’une reprise sur une ancienne collection, les répétitions sans preuve de lecture distincte peuvent nécessiter une nouvelle extraction.
 

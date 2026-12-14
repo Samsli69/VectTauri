@@ -183,6 +183,30 @@ describe('window re-send', () => {
         expect(match([1, 2], ['1,2'])).toEqual([]);
     });
 
+    it('retries a failed overlapping transition even when both neighbours succeeded', async () => {
+        const id = newChatUUID();
+        const messages = buildChat(8);
+        const options = { windowSizeOverride: 4, windowOverlapOverride: 2 };
+        state.failureFor = start => start === 2 ? extractionError() : null;
+        await manualRun(messages, id, options);
+        expect(getUnfinishedWindowFingerprints(collectionKeyOf(id), 4).size).toBe(1);
+        expect(isChatFullyVectorized(messages, SETTINGS, collectionKeyOf(id), 2, 0)).toBe(false);
+        const { matchRecoveryWindows } = await import('../src/features/eventbase/recovery-windows.js');
+        const { sourceMessageHashes } = await import('../src/features/eventbase/eventbase-message-hash.js');
+        const { readEventBaseProgress, isWindowAlreadyExtracted } = await import('../src/features/eventbase/eventbase-store.js');
+        const key = collectionKeyOf(id);
+        const matches = matchRecoveryWindows(messages.map(sourceMessageHashes), readEventBaseProgress(key).unfinishedWindows,
+            slice => isWindowAlreadyExtracted(slice, key));
+        expect(matches).toMatchObject([{ start: 2, end: 5 }]);
+        state.failureFor = () => null;
+        state.sends.length = 0;
+        await manualRun(messages, id, options);
+        expect(state.sends).toEqual([2]);
+        expect(getUnfinishedWindowFingerprints(collectionKeyOf(id), 4).size).toBe(0);
+        await manualRun(messages, id, options);
+        expect(state.sends).toEqual([2]);
+    });
+
     it('shares the split budget across parallel windows, without whole-window retries after a split or exhausted budget', async () => {
         const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
         const attempts = [];

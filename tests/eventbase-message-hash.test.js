@@ -39,7 +39,7 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
 }));
 
 import { extension_settings } from '../../../../extensions.js';
-import { hashSourceMessage, isMessageKnown, sourceMessageHashes } from '../src/features/eventbase/eventbase-message-hash.js';
+import { hashSourceMessage, isMessageKnown, sourceMessageHashes, distinguishRepeats } from '../src/features/eventbase/eventbase-message-hash.js';
 import { windowFingerprint, windowFingerprintsOf } from '../src/features/eventbase/eventbase-window-record-core.js';
 import {
     capAutoSyncMarker, countUnreadMessages, isWindowAlreadyExtracted, loadEventWindows, markWindowExtracted, messageReadCheckAsItStands,
@@ -124,6 +124,25 @@ describe('a message read before', () => {
     });
 
     const user = { name: 'Wren', mes: 'Light it.' };
+
+    it('recounts 12000 messages after old edits, speaker changes and a restored swipe', () => {
+        const key = freshRegistryKey();
+        const messages = Array.from({ length: 12000 }, (_, i) => ({ name: 'Ana', mes: '<p>Turn ' + i + '</p>' }));
+        const hashes = () => distinguishRepeats(messages).map(sourceMessageHashes);
+        const initial = hashes();
+        const windows = [];
+        for (let i = 0; i < initial.length; i += 4) windows.push(windowFingerprint(initial.slice(i, i + 4).map(h => h[0])));
+        writeEventBaseProgress(key, { extractedWindows: windows });
+        const unread = () => countUnreadMessages(hashes(), key);
+        expect(unread()).toBe(0);
+        messages[8].mes = 'An edited turn';
+        messages[9].name = 'Bo';
+        expect(unread()).toBe(2);
+        messages[8].mes = '<em>Turn 8</em>';
+        expect(unread()).toBe(1);
+        messages[9] = { name: 'Ana', mes: 'Turn 9' };
+        expect(unread()).toBe(0);
+    });
 
     it('stays read under the hash of its whole text, on the record and among the windows the events show', async () => {
         const reply = replyWith();

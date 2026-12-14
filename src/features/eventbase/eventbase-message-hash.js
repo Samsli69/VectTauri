@@ -28,6 +28,19 @@ function wordsOf(text) {
     return String(text ?? '').replace(COMMENT, ' ').replace(TAG, ' ').replace(/\s+/g, ' ').trim();
 }
 
+// Only reuse hashes while both inputs still match. Host messages can be edited
+// in place or replaced on a swipe. Weak keys do not retain closed chats.
+const cache = new WeakMap();
+function messageEntry(message) {
+    const name = message?.name || '';
+    const text = String(message?.mes ?? '');
+    const cached = cache.get(message);
+    if (cached && cached.name === name && cached.text === text) return cached;
+    const entry = { name, text, hash: djb2(name + ':' + wordsOf(text)) };
+    if (message && typeof message === 'object') cache.set(message, entry);
+    return entry;
+}
+
 /**
  * The hash EventBase records for a message: the message's own `hash` when it has one, as a summary a message source
  * gives does, otherwise a djb2 hash of `name:words` (wordsOf).
@@ -37,7 +50,7 @@ function wordsOf(text) {
  */
 export function hashSourceMessage(message) {
     if (message?.hash != null) return message.hash;
-    return djb2(`${message?.name || ''}:${wordsOf(message?.mes)}`);
+    return messageEntry(message).hash;
 }
 
 // Assign occurrence numbers in the entire story, before slicing windows or splitting
@@ -63,10 +76,14 @@ export function distinguishRepeats(messages) {
  * @returns {string[]}
  */
 export function sourceMessageHashes(message) {
-    const hash = String(hashSourceMessage(message));
-    if (message?.hash != null) return [hash];
-    const wholeTextHash = String(djb2(`${message?.name || ''}:${String(message?.mes ?? '').trim()}`));
-    return wholeTextHash === hash ? [hash] : [hash, wholeTextHash];
+    if (message?.hash != null) return [String(message.hash)];
+    const entry = messageEntry(message);
+    if (!entry.variants) {
+        const hash = String(entry.hash);
+        const whole = String(djb2(entry.name + ':' + entry.text.trim()));
+        entry.variants = Object.freeze(whole === hash ? [hash] : [hash, whole]);
+    }
+    return entry.variants;
 }
 
 /**

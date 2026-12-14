@@ -125,7 +125,7 @@ function stateLine({ state, isVectFoxOn, isOnForChat, unfinishedWindowCount, non
     if (state === 'fully-vectorized') return { status: 'success', text: 'Up to date.' };
     if (unfinishedWindowCount > 0) {
         const failed = unfinishedWindowCount === 1 ? '1 window failed and holds no events.' : `${unfinishedWindowCount} windows failed and hold no events.`;
-        return { status: 'warning', name: `${failed} Resume in Vectorize Content sends them again.` };
+        return { status: 'warning', name: `${failed} Open Backend health and check coverage to retry.` };
     }
     return { status: 'warning', text: 'Incomplete. Use Sync chat to check earlier windows.' };
 }

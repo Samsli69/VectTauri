@@ -39,7 +39,7 @@ vi.mock('../src/shared/constants.js', () => ({ EVENTBASE_PROMPT_TAG: '3_vectfox_
 vi.mock('../src/features/eventbase/eventbase-schema.js', () => ({ EventBaseFatalError: class {}, EventBaseExtractionError: class {} }));
 vi.mock('../src/features/eventbase/eventbase-extractor.js', () => ({ extractEvents: vi.fn() }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
-    insertEvents: vi.fn(), isWindowAlreadyExtracted: vi.fn(), markWindowExtracted: vi.fn(), getUnfinishedWindowFingerprints: vi.fn(() => new Set()),
+    insertEvents: vi.fn(), countUnreadMessages: vi.fn(), isWindowAlreadyExtracted: vi.fn(), markWindowExtracted: vi.fn(), getUnfinishedWindowFingerprints: vi.fn(() => new Set()),
     clearExtractionCaches: vi.fn(), isLastWindowExtracted: vi.fn(() => false),
     readEventBaseProgress: vi.fn(() => ({})), getAutoSyncMarker: vi.fn(), autoSyncFirstWindowStart: vi.fn(() => 0),
     getVectorizationTip: mocks.getVectorizationTip, setVectorizationTip: vi.fn(),
@@ -206,4 +206,25 @@ describe('getChatAutoSyncStatus — the windows it counts', () => {
         expect(autoSyncFirstWindowStart).toHaveBeenCalledWith('qdrant:vf_eventbase_c1', 2);
         expect(isLastWindowExtracted).toHaveBeenCalledWith(expect.any(Array), 2, 2, 'qdrant:vf_eventbase_c1', expect.any(Function), 1);
     });
+});
+
+it('checks the edited story after a slow tip probe, including a replaced message object', async () => {
+    const { getContext } = await import('../../../../extensions.js');
+    const { sourceMessageHashes } = await import('../src/features/eventbase/eventbase-message-hash.js');
+    const { hasReadWindows, countUnreadMessages } = await import('../src/features/eventbase/eventbase-store.js');
+    const chat = ['old', 'second', 'third', 'last'].map(mes => ({ mes }));
+    const previous = getContext.getMockImplementation();
+    getContext.mockReturnValue({ chat });
+    hasReadWindows.mockReturnValueOnce(true);
+    countUnreadMessages.mockReturnValueOnce(1);
+    mocks.ensureVectorizationTip.mockImplementationOnce(async () => {
+        chat[0] = { mes: 'new' };
+        return 4;
+    });
+    try {
+        expect(await getChatAutoSyncStatus({})).toMatchObject({ readMessageCount: 3, vectorizationTip: 4 });
+        expect(countUnreadMessages).toHaveBeenLastCalledWith(chat.map(sourceMessageHashes), 'qdrant:vf_eventbase_c1');
+    } finally {
+        getContext.mockImplementation(previous);
+    }
 });

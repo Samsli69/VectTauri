@@ -217,28 +217,33 @@ export class EmotionalHistory {
         const rows = this.byPair.get(emotionalKey(pair));
         const source = rows?.get(String(event.event_id));
         if (!source || source.feeling !== pair.feeling || source.position !== event.source_window_end || !current(source.window)) return '';
+        // A later message can revisit an earlier date. Walk the verified branch
+        // in narration order, keeping the latest known story date as a watermark.
+        const evidence = [...rows.values()].filter(row => current(row.window))
+            .sort((a, b) => a.position - b.position || (b.time ?? -Infinity) - (a.time ?? -Infinity));
         let previous;
         let last = source;
         let tied = false;
-        let latestDate = source.time;
-        for (const other of rows.values()) {
-            if (!current(other.window)) continue;
-            if (other.position < source.position) {
-                if (other.time !== null && source.time !== null && other.time > source.time) continue;
-                if (!previous || previous.position < other.position) previous = other;
-                else if (previous.position === other.position && previous.feeling !== other.feeling) previous = { position: other.position };
+        let latestDate = null;
+        for (const other of evidence) {
+            if (other.time !== null && latestDate !== null && other.time < latestDate) {
+                if (other === source) return 'Possible flashback. Do not infer the present relationship from this memory.';
                 continue;
             }
-            if (other.time !== null && (latestDate === null || other.time > latestDate)) latestDate = other.time;
+            if (other.time !== null) latestDate = other.time;
+            if (other.position < source.position) {
+                if (!previous || previous.position < other.position) previous = other;
+                else if (previous.feeling !== other.feeling) previous = { position: other.position };
+                continue;
+            }
             if (other.position === last.position) {
                 if (other.feeling !== last.feeling) tied = true;
-            } else if (other.position > last.position) {
+            } else {
                 last = other;
                 tied = false;
             }
         }
         if (tied) return `Conflicting feelings at msg ${last.position}. Order unknown.`;
-        if (last.time !== null && last.time < latestDate) return '';
         if (last.feeling !== source.feeling) return `Later evidence at msg ${last.position}: ${last.feeling}.`;
         if (previous?.feeling && previous.feeling !== source.feeling) {
             return `Prior evidence at msg ${previous.position}: ${previous.feeling}.`;

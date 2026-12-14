@@ -180,8 +180,8 @@ describe('autoSyncStatusMarkup', () => {
     });
 
     it('warns about failed windows before a plain backlog, counting them', () => {
-        expect(linesOf({ ...live, state: 'partial', unfinishedWindowCount: 1 })[0]).toEqual({ tone: 'warning', text: '1 window failed and holds no events. Resume in Vectorize Content sends them again.' });
-        expect(linesOf({ ...live, state: 'partial', unfinishedWindowCount: 3 })[0].text).toBe('3 windows failed and hold no events. Resume in Vectorize Content sends them again.');
+        expect(linesOf({ ...live, state: 'partial', unfinishedWindowCount: 1 })[0]).toEqual({ tone: 'warning', text: '1 window failed and holds no events. Open Backend health and check coverage to retry.' });
+        expect(linesOf({ ...live, state: 'partial', unfinishedWindowCount: 3 })[0].text).toBe('3 windows failed and hold no events. Open Backend health and check coverage to retry.');
         expect(linesOf({ ...live, state: 'partial' })[0]).toEqual({ tone: 'warning', text: 'Incomplete. Use Sync chat to check earlier windows.' });
     });
 

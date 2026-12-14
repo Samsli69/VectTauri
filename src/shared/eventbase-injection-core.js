@@ -373,6 +373,15 @@ const STORY_ARC_HEADER_BY_SHAPE = {
 
 // Keep every link, all audience/state annotations and the position in story order.
 // Only reduce details of verified older events. A why/chain query needs both causal fields.
+function arcAudience(event) {
+    const people = event.informed_characters;
+    if (!Array.isArray(people) || !people.length) return '';
+    const valid = people.every(person => typeof person === 'string' && person.trim() && !/[<>\r\n]/u.test(person));
+    const label = event.state_basis === 'edited' ? 'Edited audience' : 'Informed then';
+    const audience = valid ? label + ': ' + people.join(', ') : 'Private audience uncertain';
+    return ' (' + audience + '. Others need separate evidence.)';
+}
+
 function arcLine(event, shape, age) {
     if (!(age > 100) || event.importance >= 8 || event.thread_status?.length ||
         event.informed_characters?.length || !eventSummaryFromText(event.text)) return formatStoryLine(event);
@@ -397,6 +406,7 @@ export function formatStoryArcForInjection(events, shape, entityNames = [], { ch
     const ordered = _orderEventsForPresentation(_withMarks(events, { changedSince, notPresent }));
     const lines = (shape === 'current' ? ordered.reverse() : ordered)
         .map(event => arcLine(event, shape, arcAgeAt?.(event))
+            + arcAudience(event)
             + (event.state_hints?.length ? ` (${event.state_hints.join(' ')})` : '')
             + (event.thread_status?.length ? ` (${event.thread_status.join('; ')})` : '')
             + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : '')

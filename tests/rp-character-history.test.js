@@ -106,3 +106,16 @@ it('includes the last informed character in a cast of forty', () => {
     expect(characterLedger([event]).map(row => row.text)).toEqual(['NPC39']);
     expect(prompt(event)).toContain('Informed then: NPC39.');
 });
+
+it('keeps the most recent chronological change across a flashback and a return to the present', () => {
+    const start = observed(1, 'Ana trusts Bo.', { DateTime: '1800-01-01' });
+    const change = observed(2, 'Ana distrusts Bo.', { DateTime: '1801-01-01' });
+    const flashback = observed(3, 'Ana trusts Bo.', { DateTime: '1799-01-01' });
+    const now = observed(4, 'Ana distrusts Bo.', { DateTime: '1802-01-01' });
+    indexCollectionEvents('mine', [flashback, start, change]);
+    expect(prompt(start)).toContain('Later evidence at msg 2: Distrust');
+    expect(prompt(flashback)).toContain('Possible flashback');
+    addIndexedEvents('mine', [now]);
+    expect(prompt(now)).not.toContain('Prior evidence at msg 3');
+    expect(prompt(start)).toContain('Later evidence at msg 4: Distrust');
+});

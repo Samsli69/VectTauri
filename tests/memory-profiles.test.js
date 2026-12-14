@@ -85,3 +85,13 @@ describe('progressive arc compression', () => {
         }
     });
 });
+
+it('keeps audience and disclosure evidence on old StoryArc lines across compression levels', () => {
+    const secret = { source_window_start: 2, text: 'They share a password.', cause: 'A pact.', informed_characters: ['Ana'], locations: ['Tower'] };
+    for (const age of [2, 200, 1500]) {
+        const { text } = formatStoryArcForInjection([secret], 'chain', [], { arcAgeAt: () => age, notPresent: [['Bo']] });
+        expect(text).toContain('Informed then: Ana. Others need separate evidence.');
+        expect(text).toContain('Tower');
+        expect(text).toContain('Bo');
+    }
+});

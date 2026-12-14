@@ -152,7 +152,7 @@ function readMessageHashSetOf(windows) {
 /** Whether every message of a window, by its fingerprint, is in a window read already, by isMessageRead. */
 // Successful window records remain order independent. A failed window needs
 // its exact order for targeted recovery. Legacy records can still be read manually.
-const failedHashes = fingerprint => fingerprint.replace(/^v2:/u, '').split(',');
+const failedHashes = fingerprint => fingerprint.replace(/^(?:v2|ov):/u, '').split(',');
 const failedKey = fingerprint => windowFingerprint(failedHashes(fingerprint));
 const isFingerprintRead = (fingerprint, isMessageRead) => failedHashes(fingerprint).every(isMessageRead);
 
@@ -1036,7 +1036,11 @@ export function markWindowExtracted(sourceHashes, registryKey) {
         writeEventBaseProgress(registryKey, { extractedWindows: windows });
     }
     const isMessageRead = messageReadCheckOf(registryKey, readHashes);
-    _keepUnfinishedWindows(registryKey, recorded => recorded !== fingerprint && !isFingerprintRead(recorded, isMessageRead));
+    // Neighbours can cover every individual message of an overlapping window
+    // without ever observing its transition. Only that ordered span settles it.
+    const exact = 'ov:' + sourceHashes.join(',');
+    _keepUnfinishedWindows(registryKey, recorded => recorded.startsWith('ov:')
+        ? recorded !== exact : recorded !== fingerprint && !isFingerprintRead(recorded, isMessageRead));
 }
 
 /**
@@ -1048,12 +1052,13 @@ export function markWindowExtracted(sourceHashes, registryKey) {
  * @param {number[]} sourceHashes
  * @param {string} registryKey - The collection's registry key ("backend:id")
  */
-export function markWindowUnfinished(sourceHashes, registryKey) {
+export function markWindowUnfinished(sourceHashes, registryKey, overlap = false) {
     if (!registryKey || !sourceHashes?.length) return;
     const unfinished = readEventBaseProgress(registryKey).unfinishedWindows ?? [];
-    const fingerprint = 'v2:' + sourceHashes.join(',');
+    const fingerprint = (overlap ? 'ov:' : 'v2:') + sourceHashes.join(',');
     if (unfinished.includes(fingerprint)) return;
     const key = windowFingerprint(sourceHashes);
+    if (!overlap && unfinished.includes('ov:' + sourceHashes.join(','))) return;
     const kept = unfinished.filter(item => failedKey(item) !== key);
     writeEventBaseProgress(registryKey, { unfinishedWindows: [...kept, fingerprint] });
 }
@@ -1253,7 +1258,12 @@ export function isLastWindowExtracted(messages, windowSize, step, registryKey, h
  */
 export function isWindowAlreadyExtracted(messageHashes, registryKey) {
     if (!messageHashes?.length || !registryKey) return false;
-    const windows = readEventBaseProgress(registryKey).extractedWindows ?? NO_WINDOWS;
+    const progress = readEventBaseProgress(registryKey);
+    if (progress.unfinishedWindows?.length) {
+        const ordered = messageHashes.map(hashes => Array.isArray(hashes) ? hashes[0] : hashes);
+        if (progress.unfinishedWindows.includes('ov:' + ordered.join(','))) return false;
+    }
+    const windows = progress.extractedWindows ?? NO_WINDOWS;
     const extracted = extractedWindowSetOf(windows);
     const eventFingerprints = _eventWindowsByRegistryKey.get(registryKey)?.fingerprints;
     if (windowFingerprintsOf(messageHashes).some(fingerprint => extracted.has(fingerprint) || eventFingerprints?.has(fingerprint))) return true;

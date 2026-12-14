@@ -5,7 +5,7 @@ export function matchRecoveryWindows(hashes, unfinished, wasRead) {
     const bySize = new Map();
     const pending = new Set(unfinished);
     for (const fingerprint of pending) {
-        if (!fingerprint.startsWith('v2:')) continue;
+        if (!/^(?:v2|ov):/u.test(fingerprint)) continue;
         const parts = fingerprint.slice(3).split(',');
         if (parts.length < 2 || parts.length > 64) continue;
         if (!bySize.has(parts.length)) bySize.set(parts.length, new Set());
@@ -16,7 +16,8 @@ export function matchRecoveryWindows(hashes, unfinished, wasRead) {
         for (let start = 0; start + size <= hashes.length; start++) {
             if (!hashes[start].some(hash => possible.has(hash))) continue;
             const slice = hashes.slice(start, start + size);
-            const fingerprint = 'v2:' + slice.map(variants => variants[0]).join(',');
+            const key = slice.map(variants => variants[0]).join(',');
+            const fingerprint = pending.has('ov:' + key) ? 'ov:' + key : 'v2:' + key;
             if (!pending.has(fingerprint) || wasRead(slice)) continue;
             matches.set(fingerprint, matches.has(fingerprint) ? null : { start, end: start + size - 1, fingerprint });
         }
