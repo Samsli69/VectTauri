@@ -2949,8 +2949,6 @@ It prints every scene's precision, recall and F2 for every arm, then a sign test
 - **Prices and waits are a snapshot.** The prices are OpenRouter's for GPT-6 Luna on 2026-11-28 and Jev's bills on 2026-12-01, and the waits were measured through OpenRouter from one home connection. A provider with no cache bills High Accuracy as cold every time, $0.00319 a reply.
 - **The recall shown is on the final grades.** A late grade, in T44, made a sixth entry needed in scene 29. So T41's to T43's recalls read 0.002 to 0.012 lower here than on the grades their tests had when they ran.
 
-Basically, the data is all here. If a number on this page doesn't add up from its rows, the page is wrong, and I want to know.
-
 ## Batched store operations in TauriTavern: a protocol
 
 The built-in Similharity shim used to read, write and delete chunk records one at a time: loading a collection's records, inserting a batch, and purging a namespace each looped over every key in turn. It now batches them in slices of at most 32 store operations in flight, keeps only a bounded number of collections' records in memory (4 by default, the `builtin_collection_cache_max` setting), and serves the BM25 corpus statistics stale while a rebuild runs in the background.
@@ -2973,7 +2971,7 @@ Per size and per arm, in this order:
 
 1. **Import.** Import the size's exported file and time it from starting the import to it completing, collection at its full count.
 2. **First list.** Restart TauriTavern, so the in-memory record cache is cold, then open the Database Browser on the collection and time it from opening to the first chunk list fully shown. That first list is one cold `chunks/list`: every record read from the store. (Opening it a second time, warm, is a different number from a cached map; time it separately only if you want it, and say which you timed.)
-3. **One reply.** With auto-sync on and corpus IDF on, send a message in a chat using that collection and time from pressing send to the first token of the reply appearing. That span is retrieval and injection plus generation starting — the wait a user actually sits through. Time at least 3 replies per arm (the first reply after the restart may still be warming caches; keep it in the runs and let the median speak).
+3. **One reply.** With auto-sync on and corpus IDF on, send a message in a chat using that collection and time from pressing send to the first token of the reply appearing. Use the same chat and the same message, prompt and model/provider settings in both arms, so only the build changes. That span is retrieval and injection plus generation starting — the wait a user actually sits through. Time at least 3 replies per arm (the first reply after the restart may still be warming caches; keep it in the runs and let the median speak).
 4. **Purge-all.** Time purge-all for the collection until it is gone. This run last, because it destroys what the other measurements need; the next arm or size starts by importing its exported file again.
 
 ### The 32 knob
@@ -2984,13 +2982,15 @@ All the batching goes through one constant, `STORE_SLICE_SIZE` in `src/features/
 
 > **Pending — to fill on the user's TauriTavern.** No runs have been made yet, so there are no wall times to compare. Fill in the run context and a median per cell, as [How every number is computed](#how-every-number-is-computed) does for the tables above.
 
-Run context: date pending · machine pending · TauriTavern build pending · `STORE_SLICE_SIZE` 32 (or the lowered value, per run) · `builtin_collection_cache_max` 4 (default) · auto-sync on · corpus IDF on.
+Run context: date pending · machine pending · TauriTavern build pending · VectTauri build pending · `builtin_collection_cache_max` 4 (default) · auto-sync on · corpus IDF on.
 
-| Collection size | Build | Host store | First list: Database Browser open, cold | Import | Purge-all | One reply: send to first token |
-|---|---|---|---|---|---|---|
-| 1k chunks | before batching | pending | pending | pending | pending | pending |
-| 1k chunks | after batching | pending | pending | pending | pending | pending |
-| 10k chunks | before batching | pending | pending | pending | pending | pending |
-| 10k chunks | after batching | pending | pending | pending | pending | pending |
-| 50k chunks | before batching | pending | pending | pending | pending | pending |
-| 50k chunks | after batching | pending | pending | pending | pending | pending |
+| Collection size | Exact chunk count | Build | Host store | `STORE_SLICE_SIZE` used | First list: Database Browser open, cold | Import | Purge-all | One reply: send to first token |
+|---|---|---|---|---|---|---|---|---|
+| about 1k chunks | pending | before batching | pending | n/a — no batching | pending | pending | pending | pending |
+| about 1k chunks | pending | after batching | pending | 32 (or the lowered value used) | pending | pending | pending | pending |
+| about 10k chunks | pending | before batching | pending | n/a — no batching | pending | pending | pending | pending |
+| about 10k chunks | pending | after batching | pending | 32 (or the lowered value used) | pending | pending | pending | pending |
+| about 50k chunks | pending | before batching | pending | n/a — no batching | pending | pending | pending | pending |
+| about 50k chunks | pending | after batching | pending | 32 (or the lowered value used) | pending | pending | pending | pending |
+
+Basically, the data is all here. If a number on this page doesn't add up from its rows, the page is wrong, and I want to know.
