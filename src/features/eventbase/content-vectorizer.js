@@ -116,6 +116,7 @@ export function openContentVectorizer({ isOnNewCollection = false } = {}) {
 
     const opened = session;
     void openPanelPopup(root).then(() => {
+        opened.estimate?.abort();
         opened.isDialogOpen = false;
         if (session === opened) session = null;
         announceClosedWhenIdle();
@@ -172,6 +173,8 @@ function setStartingValues() {
         const control = controlOf(name);
         if (control) control.value = String(value);
     };
+    setValue('input_tokens', settings.eventbase_input_tokens ?? 0);
+    setValue('context_tokens', settings.eventbase_context_tokens ?? 0);
     setValue('parallel_windows', DEFAULT_PARALLEL_WINDOWS);
     setValue('window_size', settings.eventbase_window_size ?? 2);
     setValue('window_overlap', settings.eventbase_window_overlap ?? 0);
@@ -258,7 +261,7 @@ function sourceOfPage() {
 function showRunState(message = '') {
     if (!session) return;
     const isRunning = Boolean(activeRun);
-    for (const name of ['resume', 'vectorize']) {
+    for (const name of ['resume', 'vectorize', 'estimate']) {
         for (const control of pageElement().querySelectorAll(`[data-cv-action="${name}"]`)) control.disabled = isRunning;
     }
     showPart('stop', isRunning);
@@ -954,7 +957,54 @@ async function chooseFile() {
     if (file) await loadFile(file);
 }
 
+function resetEstimate() {
+    session?.estimate?.abort();
+    const output = controlOf('estimate_result');
+    if (output) output.textContent = '';
+}
+
+async function previewExtraction() {
+    if (activeRun) return;
+    resetEstimate();
+    const { source, problem } = sourceOfPage();
+    const output = controlOf('estimate_result');
+    if (!source) {
+        output.textContent = problem;
+        return;
+    }
+    const controller = new AbortController();
+    session.estimate = controller;
+    const { signal } = controller;
+    for (const key of ['price_in', 'price_out']) {
+        if (!controlOf(key).checkValidity()) {
+            output.textContent = 'Enter non-negative rates or leave both rates blank.';
+            return;
+        }
+    }
+    const rate = key => controlOf(key).value === '' ? null : controlOf(key).valueAsNumber;
+    const messages = source.type === 'file' ? source.messages.filter(hasText) : storyMessages();
+    output.textContent = 'Checking the extraction model…';
+    try {
+        const { estimateExtraction } = await import('./extraction-preview.js');
+        if (signal.aborted) return;
+        const run = runOfPage(source);
+        const settings = { ...extension_settings.vecttauri };
+        const windowSize = run.isReadingAgain ? windowSizeReadBy(registryKeyOfRun(source, settings)) : dialogWindowSize();
+        const text = await estimateExtraction({
+            ...run, messages, settings, windowSize,
+            inputPrice: rate('price_in'), outputPrice: rate('price_out'), signal,
+            progress: (n, total) => { output.textContent = `Counting windows: ${n} / ${total}`; },
+        });
+        if (!signal.aborted) output.textContent = source.type === 'current' && getContext()?.chatId !== source.id
+            ? 'The chat changed. Estimate again.' : text;
+    } catch {
+        if (!signal.aborted) output.textContent = 'Cannot estimate this source. Check the model and token settings.';
+    }
+}
+
 function runAction(name) {
+    if (name === 'estimate') return previewExtraction();
+    resetEstimate();
     switch (name) {
         case 'choose-file': return chooseFile();
         case 'manage-cleaning': return void openTextCleaningDialog().then(() => showCleaningPreset(getCleaningSettings().selectedPreset || 'custom'));
@@ -979,8 +1029,17 @@ function showCleaningPreset(presetId) {
 
 /** Each control writes what it sets; the window size and overlap are VectFox's saved settings. */
 function readControl(control) {
+    resetEstimate();
     switch (control.id.slice(cvId(CHAT_TYPE_ID, '').length)) {
         case 'source_choice': return chooseSource();
+        case 'input_tokens':
+        case 'context_tokens': {
+            const key = control === controlOf('input_tokens') ? 'eventbase_input_tokens' : 'eventbase_context_tokens';
+            const value = Number(control.value);
+            control.value = String(Number.isSafeInteger(value) && value > 0 ? value : 0);
+            extension_settings.vecttauri[key] = Number(control.value);
+            return saveSettingsDebounced();
+        }
         case 'window_size':
             extension_settings.vecttauri.eventbase_window_size = parseInt(control.value, 10) || 2;
             return saveSettingsDebounced();
@@ -1002,6 +1061,7 @@ function bindVectorizer(root) {
         if (!button || button.disabled) return;
         void runAction(button.dataset.cvAction);
     });
+    root.addEventListener('input', resetEstimate);
     root.addEventListener('change', (event) => {
         if (event.target.id) void readControl(event.target);
     });

@@ -170,10 +170,17 @@ const sliderField = (name, { label, min, max, step, title, hintText, isAdvanced 
     hint({ text: hintText }),
 ], { isAdvanced });
 
+function budgetInput(name, label, rate = false) {
+    const id = cvId(CHAT_TYPE_ID, name);
+    return field([fieldLabel({ text: label, forId: id }), input({
+        id, type: 'number', min: 0, step: rate ? 'any' : 1, placeholder: rate ? 'Catalogue' : '0',
+    })]);
+}
+
 function windowsCard() {
     const body = stack([
         sliderField('parallel_windows', { label: 'Windows at once', min: 1, max: 8, step: 1, title: 'Windows', hintText: 'How many windows EventBase reads at the same time.' }),
-        sliderField('window_size', { label: 'Window size', min: 2, max: 20, step: 1, title: 'Messages', hintText: 'Messages per window, for a first read, New collection and Start over. Saved.', isAdvanced: true }),
+        sliderField('window_size', { label: 'Window size', min: 2, max: 64, step: 1, title: 'Messages', hintText: 'Messages per window, for a first read, New collection and Start over. Saved.', isAdvanced: true }),
         sliderField('window_overlap', { label: 'Window overlap', min: 0, max: 5, step: 1, title: 'Messages', hintText: 'Messages each window repeats from the one before. Saved.', isAdvanced: true }),
     ]);
     const header = cardHeader({ icon: 'fa-scissors', title: 'Windows', description: 'EventBase reads the chat in windows of messages and stores their events.' });
@@ -207,6 +214,14 @@ function runCard() {
     return card(cvId(CHAT_TYPE_ID, 'run_card'), header, stack([
         // Opened on New collection (Collection in use here, the question's New collection), Vectorize makes one.
         shownPart('new-collection', hint({ text: 'Vectorize reads this chat into a new collection, from the Start from message.' }), false),
+        budgetInput('input_tokens', 'EventBase input target per call (0 = off)'),
+        budgetInput('context_tokens', 'EventBase context override (0 = auto)'),
+        hint({ text: 'A target or override enables splitting at message boundaries. More calls can cost more.' }),
+        budgetInput('price_in', 'Input USD per million tokens', true),
+        budgetInput('price_out', 'Output USD per million tokens', true),
+        hint({ text: 'Rates apply to this preview only. Estimate reads the model catalogue and counts prompts.' }),
+        button({ text: 'Estimate full read', icon: 'fa-calculator', data: action('estimate') }),
+        `<div id="${cvId(CHAT_TYPE_ID, 'estimate_result')}" class="vfx-extraction-estimate" role="status"></div>`,
         controlRow([dynamicHint('', 'run-state'), ...actions]),
     ]));
 }

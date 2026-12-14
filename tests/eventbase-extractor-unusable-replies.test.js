@@ -172,3 +172,36 @@ describe("the EventBase model as an extraction call's step names it", () => {
         expect(extractionConnectionLabel({ chat_provider: 'vllm' })).toBe('vllm');
     });
 });
+
+vi.mock('../src/sillytavern/tokenizers.js', () => ({
+    getTokenCountAsync: async prompt => prompt.includes('aaa111') && prompt.includes('bbb222') ? 6000 : 3000,
+}));
+
+describe('token-sized extraction calls', () => {
+    const params = {
+        messages: [{ mes: 'aaa111' }, { mes: 'bbb222' }], windowStart: 8, windowEnd: 9,
+        settings: { chat_provider: 'openrouter', chat_model: 'test', eventbase_input_tokens: 4000, eventbase_max_tokens: 2048 },
+    };
+    beforeEach(() => {
+        postChatCompletion.mockClear();
+        provider.error = null;
+        provider.reply = { content: '[' + usableEvent + ']', finishReason: 'stop' };
+    });
+    it('sends two entire messages in two calls and keeps the original commit grid', async () => {
+        const events = await extractEvents(params);
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+        expect(events.map(e => e.window_event_order)).toEqual([0, 1]);
+        expect(events.every(e => e.source_window_start === 8 && e.source_window_end === 9)).toBe(true);
+        expect(events[1].source_message_ids).toEqual([8, 9]);
+        expect(new Set(events.map(e => e.event_id)).size).toBe(2);
+    });
+    it('rejects a hard overflow before making any request', async () => {
+        await expect(extractEvents({ ...params, settings: { ...params.settings, eventbase_context_tokens: 4800 } })).rejects.toThrow('exceeds');
+        expect(postChatCompletion).not.toHaveBeenCalled();
+    });
+    it('never returns partial results when the second call fails', async () => {
+        postChatCompletion.mockResolvedValueOnce(provider.reply).mockResolvedValueOnce({ content: '', cutReason: 'length', finishReason: 'length' });
+        await expect(extractEvents(params)).rejects.toThrow();
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+    });
+});

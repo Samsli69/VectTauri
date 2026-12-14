@@ -1005,3 +1005,26 @@ describe('the auto-sync catch-up', () => {
         expect(closed).toEqual([]);
     });
 });
+
+vi.mock('../src/features/eventbase/extraction-preview.js', () => ({
+    estimateExtraction: vi.fn(async () => 'Full read: $1.00'),
+}));
+
+it('previews the complete range without starting ingestion and invalidates obsolete prices', async () => {
+    const { estimateExtraction } = await import('../src/features/eventbase/extraction-preview.js');
+    openContentVectorizer();
+    change($id('vectfox_cv_chat_input_tokens'), '16000');
+    change($id('vectfox_cv_chat_context_tokens'), '1000000');
+    change($id('vectfox_cv_chat_price_in'), '0.5');
+    actionOn('estimate').click();
+    const result = $id('vectfox_cv_chat_estimate_result');
+    await vi.waitFor(() => expect(result.textContent).toContain('$1.00'));
+    expect(estimateExtraction.mock.calls[0][0]).toMatchObject({
+        settings: { eventbase_input_tokens: 16000, eventbase_context_tokens: 1000000 },
+        inputPrice: 0.5, outputPrice: null, windowSize: 4, startFromMessage: 1,
+    });
+    expect(runEventBaseIngestion).not.toHaveBeenCalled();
+    expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+    change($id('vectfox_cv_chat_price_in'), '1');
+    expect(result.textContent).toBe('');
+});

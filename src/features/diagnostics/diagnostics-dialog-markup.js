@@ -27,6 +27,7 @@ import { cardHeader, navBrand, navItem, pageHeader, switchRow } from '../../shar
 import { CHECK_CATEGORIES, CHECK_FILTERS, checksShown, statusCounts, storyArcNote } from './diagnostics-dialog-core.js';
 import { reviewMarkup } from './rp-review.js';
 import { editorMarkup } from './rp-editor.js';
+import { contextProfileOptions } from '../../shared/scene-budget-core.js';
 import { contextPlan } from '../../shared/context-report.js';
 import { HEALTH_LEVELS } from './backend-health.js';
 import { escapeHtml } from '../../shared/html-escape.js';
@@ -291,7 +292,7 @@ function contextPage() {
         body: grid([
             field([fieldLabel({ text: 'Context window', forId: profile }), select({
                 id: profile, options: [selectOption({ value: 0, text: 'Auto (host input limit)' }),
-                    ...[8, 16, 32, 64, 128].map(k => selectOption({ value: k * 1024, name: `${k}k · ${k * 1024}` }))],
+                    ...contextProfileOptions().map(option => selectOption(option))],
             })]),
             field([fieldLabel({ text: 'Reserve for reply (tokens)', forId: reserve }),
                 input({ id: reserve, type: 'number', min: 0, step: 1, value: 4096, isDisabled: true })]),

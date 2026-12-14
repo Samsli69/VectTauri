@@ -301,6 +301,12 @@ it('simulates context windows without changing the generation settings', async (
     const reserve = document.getElementById('vectfox_context_reserve');
     expect(reserve.disabled).toBe(true);
     expect(part('context-report').textContent).toContain('10,000');
+    for (const [label, tokens] of [['256k', 262144], ['512k', 524288], ['1M', 1048576]]) {
+        profile.value = String(tokens);
+        profile.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(profile.selectedOptions[0].textContent).toContain(label);
+        expect(part('context-report').textContent).toContain((tokens - 4096 - 50000).toLocaleString('en-US'));
+    }
     profile.value = '65536';
     profile.dispatchEvent(new Event('change', { bubbles: true }));
     expect(part('context-report').textContent).toContain('11,440');

@@ -38,6 +38,7 @@ import {
 } from './eventbase-schema.js';
 import { cleanText } from '../text-cleaning/index.js';
 import { chineseLanguageNameFor, isCjkLanguageText, shouldGiveStoryLanguageNotice, STORY_LANGUAGE_NOTICE } from './prompts-i18n.js';
+import { extractionLimits, planPromptParts } from '../../shared/extraction-budget.js';
 import { readStoryLanguage } from './story-language.js';
 import { hashSourceMessage } from './eventbase-message-hash.js';
 import { log } from '../../sillytavern/log.js';
@@ -418,6 +419,38 @@ function _resolveWindowRealWorldDate(messages) {
  * @returns {Promise<object[]>} Array of full EventRecord objects (ingestion fields attached)
  */
 export async function extractEvents({ messages, windowStart, windowEnd, settings, windowIndex = 0, storyLanguage = readStoryLanguage(messages, settings), signal = null }) {
+    const params = { messages, windowStart, windowEnd, settings, windowIndex, storyLanguage, signal };
+    if (!Number.isFinite(extractionLimits(settings).target)) return extractPart(params);
+    const plan = await planExtractionCalls(params);
+    if (plan.some(part => part.exceedsContext)) {
+        throw new EventBaseExtractionError('EventBase: one message plus instructions and output exceeds the extraction context. Check the context or shorten the message.', windowIndex);
+    }
+    if (plan.length <= 1) return extractPart(params);
+    const combined = [];
+    for (const { start, end } of plan) {
+        signal?.throwIfAborted();
+        const events = await extractPart({ ...params, messages: messages.slice(start, end + 1),
+            windowStart: windowStart + start, windowEnd: windowStart + end });
+        combined.push(...events);
+    }
+    // Preserve the logical window's provenance and cap. No part is committed on its own.
+    const top = new Set([...combined].sort((a, b) => b.importance - a.importance).slice(0, settings.eventbase_max_events_per_window || 3));
+    const hashes = messages.map(hashSourceMessage);
+    return combined.filter(event => top.has(event)).map((event, i) => ({
+        ...event, source_message_hashes: hashes, source_message_ids: messages.map((_, n) => windowStart + n),
+        source_window_start: windowStart, source_window_end: windowEnd,
+        window_event_order: i, timeline_sort_key: packTimelineSortKey(windowStart, i),
+    }));
+}
+
+export async function planExtractionCalls({ messages, settings, storyLanguage = readStoryLanguage(messages, settings), signal, countTokens }) {
+    const count = countTokens ?? (await import('../../sillytavern/tokenizers.js')).getTokenCountAsync;
+    return planPromptParts(messages.length, settings, (start, end) => buildPart({
+        messages: messages.slice(start, end + 1), windowStart: start, windowEnd: end, settings, storyLanguage, windowIndex: 0,
+    })?.prompt ?? '', count, signal);
+}
+
+function buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex }) {
     // Logging routes through src/sillytavern/log.js. Per-window flow and per-item facts → Verbose; the
     // reasoning sent and the date and place fields the model returned → Trace; raw LLM/parser dumps → 'raw_llm'
     // domain deep-dive.
@@ -453,7 +486,7 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
 
     if (!excerptText.trim()) {
         log.verbose('[EventBase] Skipping empty window');
-        return [];
+        return null;
     }
 
     const maxCount = settings.eventbase_max_events_per_window || 3;
@@ -481,6 +514,13 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
         log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: holds Chinese, Japanese or Korean text in a story written in another language, so its prompt says so`);
     }
     const prompt = basePrompt;
+    return { prompt, excerptText, excerptScript, maxCount, msgRange };
+}
+
+async function extractPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex, signal }) {
+    const part = buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex });
+    if (!part) return [];
+    const { prompt, excerptText, excerptScript, maxCount, msgRange } = part;
     const provider = (settings.chat_provider || 'openrouter').toLowerCase();
 
     // scene_time diagnostic: confirm the ACTIVE prompt actually carries the new

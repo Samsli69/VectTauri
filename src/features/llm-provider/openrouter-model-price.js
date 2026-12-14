@@ -21,9 +21,7 @@ import { log } from '../../sillytavern/log.js';
 export async function readOpenRouterModelPrice(modelId) {
     if (!modelId) return null;
     try {
-        const response = await fetch('https://openrouter.ai/api/v1/models', { method: 'GET' });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const { data } = await response.json();
+        const data = await readOpenRouterCatalogue();
         const pricing = (data ?? []).find(model => model.id === modelId)?.pricing;
         const input = Number(pricing?.input_cache_write ?? pricing?.prompt);
         const output = Number(pricing?.completion);
@@ -32,4 +30,11 @@ export async function readOpenRouterModelPrice(modelId) {
         log.warn(`[VectFox] Could not read the price of ${modelId} from OpenRouter:`, err);
         return null;
     }
+}
+
+export async function readOpenRouterCatalogue(signal) {
+    const response = await fetch('https://openrouter.ai/api/v1/models', { method: 'GET', ...(signal ? { signal } : {}) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const { data } = await response.json();
+    return data;
 }

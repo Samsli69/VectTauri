@@ -17,3 +17,8 @@
     height: 0.45rem;
     accent-color: var(--vfx-accent);
 }
+
+.vfx-ui .vfx-extraction-estimate {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}

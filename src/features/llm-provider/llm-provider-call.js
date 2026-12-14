@@ -751,7 +751,10 @@ function _throwForReplyWithoutText({
         throw new LlmCallError(
             `${contextLabel}: model "${model}" used its entire ${maxTokens}-token limit without answering `
             + `(finish_reason "${noAnswer.finishReason}") — spending ${spent}. Raise the ${contextLabel} token `
-            + `limit, or pick a model that does not think before replying. VectFox cannot use chain-of-thought `
+            + `limit, or pick a model that does not think before replying. `
+            + (reasoningEffort === 'none' && noAnswer.reasoningTokens > 0
+                ? 'Reasoning was requested off, but the provider reported reasoning tokens. ' : '')
+            + `VectFox cannot use chain-of-thought `
             + `as output — it is the model's scratch work, not an answer it stands behind.`,
             { kind: 'model_config', status, provider },
         );

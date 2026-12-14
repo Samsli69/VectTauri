@@ -405,6 +405,11 @@ Active **ChatHistory → Advanced → Automatic context profile**. Une limite d�
 | 32k | 2 000 | 3 000 | 1 000 | 500 | 500 |
 | 64k | 3 500 | 6 000 | 2 000 | 800 | 800 |
 | 128k | 6 000 | 12 000 | 3 500 | 1 500 | 1 500 |
+| 256k | 9 000 | 12 000 | 5 000 | 2 000 | 2 000 |
+| 512k | 12 000 | 12 000 | 6 500 | 2 500 | 2 500 |
+| 1M | 15 000 | 12 000 | 8 000 | 3 000 | 3 000 |
+
+Les profils 256k, 512k et 1M correspondent à 262 144, 524 288 et 1 048 576 tokens. Ils privilégient l’historique et gardent le plafond de LoreBase à 12 000 tokens. Une limite d’entrée de 1 000 000 tokens sélectionne aussi le profil 1M.
 
 Ces cibles en tokens estimés remplacent le calcul standard des budgets partagé et adaptatif pour cette réponse. Les réglages enregistrés restent intacts. Un plafond existant plus bas, par exemple celui de LoreBase, reste applicable. Avec le budget par scène, le total suit aussi la limite de la scène. Si le partage par scène est actif, chaque bloc garde la plus petite des deux cibles. Le premier souvenir et les chaînes StoryArc restent protégés.
 
@@ -433,7 +438,7 @@ Voir le [bilan des tests RP et des limites dans TauriTavern](docs/audit-rp-phase
 Après une réponse, ouvre **Action → Diagnostics → Context**. Chaque barre indique la part de la limite d’entrée. Le profil appliqué figure dans le détail du budget lorsqu’un bloc mémoire a été envoyé. Le rapport reste en mémoire pour la conversation active. Il disparaît au changement de chat ou au rechargement. Aucun appel de modèle supplémentaire.
 
 - **Auto** utilise directement la limite d’entrée transmise par TauriTavern, sans retirer une deuxième fois la réserve de sortie.
-- **8k, 16k, 32k, 64k, 128k** simulent une fenêtre. À 64k, avec 4 096 tokens réservés à la réponse, il reste 61 440 tokens pour l’entrée. Pour un prompt de 50 000 tokens, la marge simulée est de 11 440 tokens. La simulation ne modifie ni le modèle ni ses réglages.
+- **8k, 16k, 32k, 64k, 128k, 256k, 512k, 1M** simulent une fenêtre. À 64k, avec 4 096 tokens réservés à la réponse, il reste 61 440 tokens pour l’entrée. Pour un prompt de 50 000 tokens, la marge simulée est de 11 440 tokens. La simulation ne modifie ni le modèle ni ses réglages.
 - **EventBase and World Info** apparaît si le résumé d’un souvenir retenu partage une phrase avec le texte World Info communiqué par l’hôte. Le numéro indique le rang de pertinence du souvenir retenu. Les phrases répétées sont comparées après normalisation des mots. Les formulations proches partagent au moins 80 % des mots distincts du plus grand ensemble, avec au moins huit mots distincts dans le résumé. Vérifie les négations et les changements de situation. Ces avertissements ne retirent aucune mémoire. Le rapport conserve uniquement les positions et le type de correspondance. La recherche porte sur les 100 premiers événements et les 200 000 premiers caractères de World Info.
 - **Same fact** et **Possible changes to canon** comparent des affirmations simples en français et en anglais sur la vie ou la mort, le mariage et les capitales. Par exemple, « Ana est en vie » et « Ana is alive » expriment le même fait. « Ana est morte » signale un changement possible. Vérifie la chronologie avant toute correction. Cette analyse locale se limite aux faits reconnus dans le texte World Info disponible pour la réponse.
 - **Shorten exact lore copies** agit uniquement sur les messages système de Chat Completion. Le bloc EventBase doit être identifiable et contenir une ligne `summary:` identique au texte complet d’une entrée sur une ligne dans un bloc VectLorebook. La référence doit économiser au moins 32 octets. Les autres champs restent en place. Les approximations et les conflits ne déclenchent jamais cette réduction. Les diagnostics indiquent séparément le gain estimé après assemblage. Les budgets et les compteurs de l’hôte peuvent encore refléter le prompt initial.
@@ -679,14 +684,24 @@ Ouvert par **Action → Vectorize content**. **But :** lire un chat entier (ou u
 
 | Réglage | Usage |
 |---|---|
-| **Window size** | Messages par fenêtre d’extraction (défaut 2). |
+| **Window size** | De 2 à 64 messages par fenêtre logique (défaut 2). |
 | **Window overlap** | Chevauchement entre fenêtres, pour ne pas couper un événement à cheval. |
 | **Windows at once** | Fenêtres extraites en parallèle (1–8). 1 : le plus sûr (offre gratuite, GPU local). 5–8 : le plus rapide (fournisseur cloud payant), au risque de limites de débit. |
 | **Start from message / End at message** | Plage à lire. `1` lit depuis le début ; vide lit jusqu’à la fin. |
 | **Read windows already read again** | Relit chaque fenêtre de la plage, en **remplaçant** ses événements (et leurs liens StoryArc). Pour corriger une partie lue avec un mauvais modèle ou un panneau d’état pris pour du récit. |
 | **Text cleaning / Patterns** | Nettoyage du texte avant lecture. |
 
-**Vectorize** lance la lecture, **Resume** reprend ce qui n’a pas encore été lu, **Stop** arrête en gardant ce qui est fait. Avant une relecture, une confirmation (ouverte sur *Cancel*) indique les messages lus, le nombre de fenêtres (un appel EventBase chacune), les événements actuels et les modèles, avec un prix quand il est connu (modèle OpenRouter choisi à la main).
+### Prévoir les appels et leur coût
+
+Dans **Vectorize Content → Vectorize**, clique sur **Estimate full read** avant de démarrer. Cette action lit les métadonnées disponibles et mesure la plage sélectionnée au format d’une lecture complète. Elle n’écrit aucun événement. La capacité RP affichée correspond à l’entrée autorisée par TauriTavern lors de la dernière génération. Le modèle d’extraction est celui choisi dans **Core → EventBase model**.
+
+- **EventBase context override** accepte la fenêtre totale de l’extracteur en tokens. Laisse 0 pour utiliser le catalogue quand il est disponible. Un profil personnalisé peut ne publier aucune capacité. Si ton fournisseur annonce 1 000 000, indique exactement `1000000`. La valeur manuelle reste enregistrée pour EventBase. Revois-la en changeant de modèle.
+- **EventBase input target per call** vise une taille d’entrée pour chaque appel, instructions et extrait compris. Tous les appels réservent séparément **ChatHistory → Advanced → Max output tokens**. Avec 1 000 000 de contexte et 8 192 de sortie, il reste au maximum 991 808 tokens avant les frais de formatage de l’API. Une cible de 16 000 peut suffire pour des extraits courants. Cette cible ne modifie ni les 64k du modèle RP ni sa réponse.
+- Avec les deux réglages à 0, l’extraction garde le découpage historique. Une valeur positive active le comptage pendant l’extraction, y compris en synchronisation automatique. Le tokenizer de l’hôte mesure le texte nettoyé et les instructions. Le tokenizer du fournisseur peut différer. En cas d’indisponibilité, le calcul de secours repose sur trois octets UTF-8 par token et l’aperçu le signale.
+- Pour réduire les appels sur de courts messages, augmente progressivement **Window size** pour une nouvelle collection. Les fenêtres déjà enregistrées gardent leurs limites. Le découpage fractionne les fenêtres trop longues entre messages entiers. Un message isolé peut dépasser la cible souple. Si la limite totale connue est dépassée, la fenêtre échoue avant son premier appel. Tous les morceaux doivent réussir avant validation. Le plafond d’événements reste commun à la fenêtre logique. Des fenêtres trop grandes peuvent donc perdre des détails.
+- Les deux tarifs manuels sont en **USD par million de tokens** et ne sont utilisés que pour cet aperçu. Pour OpenRouter, les tarifs du catalogue sont utilisés si le modèle correspond exactement. Un tarif absent reste inconnu. Le calcul additionne le coût des entrées et celui de toutes les sorties au plafond, raisonnement compris. La reprise peut ignorer des fenêtres déjà traitées. Les embeddings, les remises, les réessais, les liens StoryArc et le formatage de transport restent hors calcul.
+
+**Vectorize** lance la lecture, **Resume** reprend ce qui n’a pas encore été lu, **Stop** arrête en gardant ce qui est fait. Avant une relecture, une confirmation (ouverte sur *Cancel*) indique les messages lus, le nombre de fenêtres (une ou plusieurs requêtes EventBase chacune selon le découpage), les événements actuels et les modèles, avec un prix quand il est connu (modèle OpenRouter choisi à la main).
 
 La vectorisation est conçue pour aller au bout : requêtes doublées si elles se bloquent, embedding fractionné, pipeline extraction/insertion, et un cache d’empreintes qui permet de reprendre une lecture interrompue là où elle s’est arrêtée.
 
@@ -822,6 +837,10 @@ Les appels de chat (EventBase, Agent Mode, StoryArc, modèle LoreBase) ne sont p
 - Sans clé ici, Jev essaie la copie locale du fournisseur, puis l’hôte. Sur un profil Custom sans clé, Jev est appelé sans en-tête `Authorization`.
 
 ### Reasoning effort
+
+Un modèle de raisonnement n’est obligatoire pour aucun module. L’extraction EventBase et Story State demandent une sortie structurée. Les choix de fils et de passages StoryArc, la sélection LoreBase High Accuracy et la vérification des noms Entity-Lore peuvent demander un effort faible indépendamment du réglage général. La recherche vectorielle et la comparaison sémantique utilisent des embeddings.
+
+**Estimate full read** affiche l’effort demandé et signale les paramètres absents du catalogue, les plafonds de sortie incompatibles et le risque d’épuiser un petit budget par le raisonnement. Un fournisseur peut ignorer la demande. Si le compteur de raisonnement consomme toute la sortie malgré `none`, vérifie le profil, essaie **Low** si le modèle le prend en charge, ou utilise un autre extracteur. Augmenter la fenêtre d’entrée ne relève pas la limite de sortie.
 
 **Core → EventBase model → Reasoning effort** remplace l’ancien interrupteur *Turn off model thinking* :
 

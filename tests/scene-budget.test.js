@@ -213,13 +213,24 @@ describe('scene budget plan', () => {
         expect(planSceneBudget(on, 0)).toBeNull();
     });
 
-    it.each([[8192, 8, 500], [16000, 16, 1000], [32000, 32, 2000], [61440, 64, 3500], [131072, 128, 6000]])('profiles %i input tokens', (input, size, events) => {
+    it.each([
+        [8192, 8, 500], [16000, 16, 1000], [32000, 32, 2000], [61440, 64, 3500], [131072, 128, 6000],
+        [196608, 128, 6000], [196609, 256, 9000], [262144, 256, 9000], [524288, 512, 12000],
+        [786432, 512, 12000], [1000000, 1024, 15000], [1048576, 1024, 15000], [2097152, 1024, 15000],
+    ])('profiles %i input tokens', (input, size, events) => {
         const settings = { eventbase_context_profile: true };
         const budget = planSceneBudget(settings, input);
         expect(budget.contextProfile).toBe(size);
         expect(budget.caps.eventBase).toBe(events * 3);
         expect(withSceneBudget(settings, budget).eventbase_shared_budget).toBe(true);
         expect(settings).toEqual({ eventbase_context_profile: true });
+    });
+
+    it('caps the 1M profile without raising the LoreBase limit', () => {
+        const budget = planSceneBudget({ eventbase_context_profile: true }, 1048576);
+        expect(budget.reasons).toContain('Automatic context profile · 1M');
+        expect(budget.caps).toEqual({ eventBase: 45000, lore: 36000, recap: 24000, pins: 9000, state: 9000 });
+        expect(budget.totalBytes).toBe(41000 * 3);
     });
 
     it('keeps tighter scene shares and skips unknown allowances', () => {

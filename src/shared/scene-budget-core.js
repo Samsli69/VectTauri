@@ -25,7 +25,17 @@ const PROFILES = [
     [32, 2000, 3000, 1000, 500, 500],
     [64, 3500, 6000, 2000, 800, 800],
     [128, 6000, 12000, 3500, 1500, 1500],
+    // Longer chats keep most of the extra room for history. LoreBase's own limit is 12,000.
+    [256, 9000, 12000, 5000, 2000, 2000],
+    [512, 12000, 12000, 6500, 2500, 2500],
+    [1024, 15000, 12000, 8000, 3000, 3000],
 ];
+
+const profileLabel = size => size === 1024 ? '1M' : `${size}k`;
+
+export function contextProfileOptions() {
+    return PROFILES.map(([size]) => ({ value: size * 1024, name: `${profileLabel(size)} · ${size * 1024}` }));
+}
 
 export function applyContextProfile(contextSize, scene) {
     const distance = row => Math.abs(row[0] * 1024 - contextSize);
@@ -37,7 +47,7 @@ export function applyContextProfile(contextSize, scene) {
         key, Math.min(scene?.caps?.[key] ?? Infinity, Math.floor(tokens * scale) * BYTES_PER_TOKEN),
     ]));
     const totalBytes = Math.min(scene?.totalBytes ?? Infinity, Object.values(caps).reduce((sum, n) => sum + n, 0));
-    const reasons = [`Automatic context profile · ${size}k`, ...(scene?.reasons ?? [])];
+    const reasons = [`Automatic context profile · ${profileLabel(size)}`, ...(scene?.reasons ?? [])];
     return {
         contextSize, fixed: null, baseTokens, factor: 1, profile: 'Context', pair: null, ...scene,
         reasons, totalBytes, allocate: true, caps, contextProfile: size,

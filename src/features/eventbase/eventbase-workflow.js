@@ -599,6 +599,15 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // WINDOW_RESEND_BACKOFF_MS.length more passes over the windows that failed.
     // -----------------------------------------------------------------------
 
+    let extractionSettings;
+    function settingsForExtraction() {
+        // Only a token-planned run with actual work needs the extraction catalogue.
+        extractionSettings ??= import('./extraction-model-info.js')
+            .then(({ extractionModelInfo }) => extractionModelInfo(settings))
+            .then(info => ({ ...settings, _extractionContext: info.context }));
+        return extractionSettings;
+    }
+
     /**
      * Per-batch extractor — moved verbatim from the original loop. Runs N
      * windows in parallel via Promise.allSettled, builds the {events, hashes,
@@ -646,11 +655,13 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     // urgent in auto-sync before a reply, which the reply waits on.
                     // The wait ends with the run or the user's Stop, outside the
                     // call's step, so the call's own limits start with the call.
+                    const modelSettings = settings.eventbase_input_tokens && !settings.eventbase_context_tokens
+                        ? await settingsForExtraction() : settings;
                     const extract = signal => extractEvents({
                         messages: win.msgs,
                         windowStart: win.start,
                         windowEnd: win.end,
-                        settings,
+                        settings: modelSettings,
                         windowIndex: wIdx,
                         storyLanguage,
                         signal,

@@ -26,7 +26,7 @@ export {
 export { describeConnectionProblem, resolveLlmConnection, shownVllmUrl } from './llm-connection.js';
 export { modelCallQueueOf } from './model-call-queue.js';
 export { validateLLMConfig } from './llm-config-validation.js';
-export { readOpenRouterModelPrice } from './openrouter-model-price.js';
+export { readOpenRouterCatalogue, readOpenRouterModelPrice } from './openrouter-model-price.js';
 export {
     LlmCallError,
     describeChatConnectionProfile,

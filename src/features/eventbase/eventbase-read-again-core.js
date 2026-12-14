@@ -110,7 +110,9 @@ export function readAgainConfirmLines(plan, { messageLabel = formatCount } = {})
         { text: 'Read again into:', name: plan.collectionName },
         { text: 'Messages, snapped to whole windows:', name: `${messageLabel(plan.firstMessage)} to ${messageLabel(plan.lastMessage)}` },
         { text: 'EventBase model:', name: extraction.model },
-        { text: 'Extraction:', name: `${counted(plan.windowCount, 'window')}, one call each: ${promptCost}${promptTokens}` },
+        { text: 'Extraction:', name: extraction.tokenPlanned
+            ? `${counted(plan.windowCount, 'window')}, possibly multiple calls per window. Use Estimate full read for token costs.`
+            : `${counted(plan.windowCount, 'window')}, one call each: ${promptCost}${promptTokens}` },
         { text: 'Events these windows hold now, each replaced:', name: counted(plan.heldCount, 'event') },
         { text: 'A window whose new read finds no event loses its events.' },
     ];

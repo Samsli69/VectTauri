@@ -144,6 +144,7 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
         heldCount: heldEvents.length,
         linkingInCount: eventsLinkingIn.length,
         extraction: {
+            ...((settings.eventbase_input_tokens || settings.eventbase_context_tokens) ? { tokenPlanned: true } : {}),
             model: _modelLabel({
                 provider: eventBaseProvider, model: settings.chat_model, profileId: settings.chat_connection_profile_id,
                 feature: 'EventBase', page: 'Core',
