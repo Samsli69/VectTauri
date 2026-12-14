@@ -83,11 +83,12 @@ export function resolveConnectionProfileId(settings, consumer) {
  */
 /**
  * The `custom_include_body` string a Custom route merges upstream: the reasoning effort, plus DeepSeek's native
- * thinking switch and the OpenRouter-style `reasoning` switch when the effort is `none` — DeepSeek endpoints
+ * thinking switch and the OpenRouter-style `reasoning: {effort}` when the effort is `none` — DeepSeek endpoints
  * ignore `reasoning_effort` and would otherwise spend the whole token budget thinking (extraction timeouts,
  * answers cut at `length` with reasoning never returned); aggregators that translate the request for a DeepSeek
- * upstream may honor only one of the two spellings, so both ride along. Null when no effort was resolved, so
- * callers send nothing.
+ * upstream may honor only one of the spellings (`reasoning.effort: "none"` is the one NanoGPT documents as
+ * disabling for its DeepSeek models; `enabled: false` only hides reasoning output), so all ride along. Null
+ * when no effort was resolved, so callers send nothing.
  * @param {string|null} reasoningEffort
  * @param {string} [model]
  * @returns {string|null}
@@ -96,7 +97,7 @@ export function customIncludeBody(reasoningEffort, model = '') {
     if (!reasoningEffort) return null;
     return JSON.stringify({
         reasoning_effort: reasoningEffort,
-        ...(reasoningEffort === 'none' && /deepseek/i.test(String(model ?? '')) ? { thinking: { type: 'disabled' }, reasoning: { enabled: false } } : {}),
+        ...(reasoningEffort === 'none' && /deepseek/i.test(String(model ?? '')) ? { thinking: { type: 'disabled' }, reasoning: { effort: 'none' } } : {}),
     });
 }
 
