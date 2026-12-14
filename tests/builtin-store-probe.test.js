@@ -30,6 +30,7 @@ import {
     storeDeleteJson,
     storeListKeys,
     storeDropNamespace,
+    parallelInSlices,
     resetBuiltinStoreProbe,
 } from '../src/features/vector-backend/builtin-store.js';
 
@@ -174,5 +175,40 @@ describe('storeDropNamespace batching', () => {
 
         expect(max).toBeGreaterThanOrEqual(8);
         await expect(storeListKeys('chunkmeta::col')).resolves.toEqual([]);
+    });
+});
+
+describe('parallelInSlices failure settling', () => {
+    it('settles the whole slice before propagating a rejection, and launches no later slice', async () => {
+        // 'a' fails at once (a synchronous throw, as a store write can); 'b' is a held
+        // sibling in the same slice; 'c' sits in the next slice.
+        let releaseSibling;
+        const siblingGate = new Promise(resolve => { releaseSibling = resolve; });
+        const launched = [];
+        const boom = new Error('write failed');
+
+        const promise = parallelInSlices(['a', 'b', 'c'], 2, (value) => {
+            launched.push(value);
+            if (value === 'a') throw boom;
+            if (value === 'b') return siblingGate.then(() => 'B');
+            return Promise.resolve('C');
+        });
+        let settled = false;
+        promise.then(() => { settled = true; }, () => { settled = true; });
+
+        // Give the failing sibling every chance to settle the slice early.
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(launched).toEqual(['a', 'b']); // both slice members launched (async-wrapped), next slice not yet
+        expect(settled).toBe(false); // the held sibling is still in flight: nothing may settle yet
+
+        releaseSibling();
+        await expect(promise).rejects.toBe(boom); // the first rejection in input order propagates
+        expect(settled).toBe(true);
+        expect(launched).toEqual(['a', 'b']); // the later slice never launched
+    });
+
+    it('keeps input-order results on success, empty input included', async () => {
+        await expect(parallelInSlices([1, 2, 3], 2, async v => v * 10)).resolves.toEqual([10, 20, 30]);
+        await expect(parallelInSlices([], 2, async v => v)).resolves.toEqual([]);
     });
 });

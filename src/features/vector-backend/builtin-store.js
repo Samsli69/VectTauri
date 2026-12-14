@@ -314,8 +314,14 @@ export async function parallelInSlices(values, limit, fn) {
     const size = Math.max(1, Math.floor(Number(limit)) || 1);
     for (let start = 0; start < values.length; start += size) {
         const slice = values.slice(start, start + size);
-        const settled = await Promise.all(slice.map((value, i) => fn(value, start + i)));
-        for (let i = 0; i < settled.length; i++) results[start + i] = settled[i];
+        // Settle the whole slice before propagating a failure: already-launched
+        // siblings must land before callers (e.g. a queued write behind this one)
+        // are released to run, or an orphaned write can resurrect a deleted record.
+        const settled = await Promise.allSettled(slice.map(async (value, i) => fn(value, start + i)));
+        for (const outcome of settled) {
+            if (outcome.status === 'rejected') throw outcome.reason;
+        }
+        for (let i = 0; i < settled.length; i++) results[start + i] = settled[i].value;
     }
     return results;
 }
