@@ -337,6 +337,99 @@ describe('getCorpusStats', () => {
         expect(fetchMock).toHaveBeenCalledTimes(3);
     });
 
+    it('keeps writes noted during a rebuild dirty so the next get re-triggers', async () => {
+        fetchMock.mockResolvedValueOnce(responseWith(makeCorpus(40)));
+
+        const first = await getCorpusStats('col-mid-rebuild', SETTINGS);
+        const pending2 = deferred();
+        fetchMock.mockImplementationOnce(() => pending2.promise);
+        noteCorpusStatsWrites('col-mid-rebuild', 256);
+
+        expect(await getCorpusStats('col-mid-rebuild', SETTINGS)).toBe(first);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+        // Writes land while the background rebuild is in flight: its fetch
+        // snapshot excludes them, so they must stay dirty after it completes.
+        noteCorpusStatsWrites('col-mid-rebuild', 256);
+        const pending3 = deferred();
+        fetchMock.mockImplementationOnce(() => pending3.promise);
+        pending2.resolve(responseWith(makeCorpus(40)));
+
+        await vi.waitFor(async () => {
+            expect(await getCorpusStats('col-mid-rebuild', SETTINGS)).not.toBe(first);
+        });
+        const second = await getCorpusStats('col-mid-rebuild', SETTINGS);
+        expect(second).not.toBe(first);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+
+        pending3.resolve(responseWith(makeCorpus(40)));
+        await vi.waitFor(async () => {
+            expect(await getCorpusStats('col-mid-rebuild', SETTINGS)).not.toBe(second);
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('completing one mode rebuild does not clear another mode dirty count', async () => {
+        fetchMock.mockResolvedValue(responseWith(makeCorpus(40)));
+        const intl = { ...SETTINGS, cjk_tokenizer_mode: 'intl' };
+        const tw = { ...SETTINGS, cjk_tokenizer_mode: 'jieba_tw' };
+
+        const intlFirst = await getCorpusStats('col-modes-dirty', intl);
+        const twFirst = await getCorpusStats('col-modes-dirty', tw);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+
+        noteCorpusStatsWrites('col-modes-dirty', 256);
+
+        const pending = deferred();
+        fetchMock.mockImplementationOnce(() => pending.promise);
+        expect(await getCorpusStats('col-modes-dirty', intl)).toBe(intlFirst);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+        pending.resolve(responseWith(makeCorpus(40)));
+        await vi.waitFor(async () => {
+            expect(await getCorpusStats('col-modes-dirty', intl)).not.toBe(intlFirst);
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+
+        // The jieba_tw entry is still dirty: served stale, rebuilt in background.
+        expect(await getCorpusStats('col-modes-dirty', tw)).toBe(twFirst);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+        await vi.waitFor(async () => {
+            expect(await getCorpusStats('col-modes-dirty', tw)).not.toBe(twFirst);
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it('age trigger: old entry with a dirty write rebuilds, old clean entry does not', async () => {
+        let now = 1_000_000;
+        const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            fetchMock.mockResolvedValue(responseWith(makeCorpus(40)));
+
+            const agedFirst = await getCorpusStats('col-age-dirty', SETTINGS);
+            const cleanFirst = await getCorpusStats('col-age-clean', SETTINGS);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+
+            now += 10 * 60 * 1000 + 1;
+
+            // Old but clean: no background fetch.
+            expect(await getCorpusStats('col-age-clean', SETTINGS)).toBe(cleanFirst);
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+
+            // Old with one dirty write: stale served, background rebuild starts.
+            noteCorpusStatsWrites('col-age-dirty', 1);
+            expect(await getCorpusStats('col-age-dirty', SETTINGS)).toBe(agedFirst);
+            await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+            await vi.waitFor(async () => {
+                expect(await getCorpusStats('col-age-dirty', SETTINGS)).not.toBe(agedFirst);
+            });
+            expect(fetchMock).toHaveBeenCalledTimes(3);
+        } finally {
+            nowSpy.mockRestore();
+        }
+    });
+
     it('returns null without fetching when the plugin is unavailable', async () => {
         checkPluginAvailable.mockResolvedValue(false);
 

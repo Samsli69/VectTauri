@@ -28,8 +28,9 @@
  *
  * Rebuild policy is stale-while-rebuild: writes no longer clear the entry, so
  * no query pays the rebuild cost — it runs in the background, once, and the
- * dirty counter resets only when that rebuild completes under the same
- * generation. With no cached entry the build is awaited exactly as before.
+ * entry's dirty counter drops by the count captured at build start only when
+ * that rebuild completes under the same generation (writes noted mid-build
+ * stay dirty). With no cached entry the build is awaited exactly as before.
  * ============================================================================
  */
 import { getRequestHeaders } from '../../sillytavern/requests.js';
@@ -43,17 +44,27 @@ import { qdrantTarget } from './qdrant-target.js';
 const _cache = new Map(); // cacheKey -> { totalDocs, documentFrequencies, avgDocLength, builtAt, tokenizerMode }
 const _inflight = new Map(); // cacheKey -> Promise (dedupe concurrent fetches)
 const _generations = new Map(); // collectionId -> number (per-collection invalidation counter)
-const _dirtyWrites = new Map(); // collectionId -> writes since the cached entry was built
+const _dirtyWrites = new Map(); // cacheKey -> writes since that entry was built
 
 export const REBUILD_AFTER_WRITES = 256;
 export const REBUILD_AFTER_MS = 10 * 60 * 1000;
 
 // shortcut: df counts can lag up to REBUILD_AFTER_WRITES writes; upgrade to true incremental deltas if a user-visible ranking complaint traces to staleness.
+// Dirty counters are keyed by cacheKey (collection + tokenizer modes), not by
+// collection: completing one mode's rebuild must not clear another mode's
+// pending staleness. A note increments every cached/inflight key of the
+// collection; a mode with no entry yet builds synchronously on first use, so
+// it needs no counter until it is cached or in flight.
 export function noteCorpusStatsWrites(collectionId, count) {
     if (!collectionId) return;
     const n = Math.max(0, Number(count) || 0);
-    if (n > 0) {
-        _dirtyWrites.set(collectionId, (_dirtyWrites.get(collectionId) || 0) + n);
+    if (n <= 0) return;
+    const prefix = `${collectionId}\u0000`;
+    const keys = new Set([..._cache.keys(), ..._inflight.keys()]);
+    for (const key of keys) {
+        if (key.startsWith(prefix)) {
+            _dirtyWrites.set(key, (_dirtyWrites.get(key) || 0) + n);
+        }
     }
 }
 
@@ -165,7 +176,7 @@ export async function getCorpusStats(collectionId, settings) {
  */
 function _maybeStartBackgroundRebuild(collectionId, settings, cacheKey, tokenizerMode, cached) {
     if (_inflight.has(cacheKey)) return;
-    const dirty = _dirtyWrites.get(collectionId) || 0;
+    const dirty = _dirtyWrites.get(cacheKey) || 0;
     if (dirty >= REBUILD_AFTER_WRITES ||
         (dirty > 0 && Date.now() - (cached.builtAt || 0) > REBUILD_AFTER_MS)) {
         _startBuild(collectionId, settings, cacheKey, tokenizerMode);
@@ -177,11 +188,14 @@ function _startBuild(collectionId, settings, cacheKey, tokenizerMode) {
     if (inflight) return inflight;
 
     const generation = _getGeneration(collectionId);
+    const dirtyAtStart = _dirtyWrites.get(cacheKey) || 0;
     const promise = _buildStats(collectionId, settings, generation, tokenizerMode)
         .then(stats => {
             if (stats && _isSameGeneration(collectionId, generation)) {
                 _cache.set(cacheKey, stats);
-                _dirtyWrites.set(collectionId, 0);
+                // Subtract only what this build set out to cover: writes noted
+                // while it was in flight stay dirty and re-trigger a rebuild.
+                _dirtyWrites.set(cacheKey, Math.max(0, (_dirtyWrites.get(cacheKey) || 0) - dirtyAtStart));
             }
             return stats;
         })
@@ -359,9 +373,11 @@ export function clearCorpusStatsCache(collectionId) {
     let hadEntry = false;
     if (collectionId) {
         _generations.set(collectionId, (_generations.get(collectionId) || 0) + 1);
-        _dirtyWrites.delete(collectionId);
         // Every mode's entry for this collection goes (keys are collection+mode).
         const prefix = `${collectionId}\u0000`;
+        for (const key of [..._dirtyWrites.keys()]) {
+            if (key.startsWith(prefix)) _dirtyWrites.delete(key);
+        }
         for (const key of [..._cache.keys()]) {
             if (key.startsWith(prefix)) { _cache.delete(key); hadEntry = true; }
         }
