@@ -53,6 +53,7 @@ import { bindNumberSetting } from './number-setting.js';
 import { wireConnectionRows } from './connection-rows.js';
 import { wireActionPage } from './action-page.js';
 import { redactKeyMaterial } from '../../shared/server-error-text.js';
+import { escapeHtml, escapeHtmlAttribute } from '../../shared/html-escape.js';
 
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import {
@@ -609,7 +610,7 @@ function bindSettingsEvents(settings, callbacks) {
 
             if (provider === 'openrouter') {
                 // OpenRouter /models is a public endpoint — no auth required for listing
-                const resp = await fetch('https://openrouter.ai/api/v1/models', { method: 'GET' });
+                const resp = await fetch('https://openrouter.ai/api/v1/models', { method: 'GET', signal: AbortSignal.timeout(15_000) });
                 if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
                 const data = await resp.json();
                 models = (data?.data || []).map(m => ({ id: m.id, label: m.name ? `${m.id} — ${m.name}` : m.id }));
@@ -635,6 +636,7 @@ function bindSettingsEvents(settings, callbacks) {
                 const resp = await fetch('/api/backends/chat-completions/status', {
                     method: 'POST',
                     headers: getRequestHeaders(),
+                    signal: AbortSignal.timeout(15_000),
                     body: JSON.stringify({
                         chat_completion_source: 'custom',
                         custom_url: baseUrl,
@@ -689,7 +691,7 @@ function bindSettingsEvents(settings, callbacks) {
             const options = ['<option value="">— Select a model —</option>']
                 .concat(models.map(m => {
                     const selected = m.id === currentValue ? ' selected' : '';
-                    return `<option value="${$('<div>').text(m.id).html()}"${selected}>${$('<div>').text(m.label).html()}</option>`;
+                    return `<option value="${escapeHtmlAttribute(m.id)}"${selected}>${escapeHtml(m.label)}</option>`;
                 }));
 
             $list.html(options.join('')).show();
@@ -2057,10 +2059,23 @@ function bindSettingsEvents(settings, callbacks) {
     // "Choose" button — fetches OpenRouter model list, filters to embedding-likely models
     // Cached for the session to avoid re-fetching 600+ entries each click
     let _openrouterModelCache = null;
+
+    // The embedding picker's option list, shared by its click handler (first render)
+    // and its change handler (the "__toggle__" pseudo-option re-render).
+    const renderOpenRouterModelOptions = (items, showingAll) => {
+        items.sort((a, b) => a.id.localeCompare(b.id));
+        const currentValue = String($('#VectFox_openrouter_model').val() || '').trim();
+        const toggleLabel = showingAll ? '— Showing all models · click to filter to embedding-only —' : '— Showing embedding models · click to show all —';
+        const options = [`<option value="__toggle__">${toggleLabel}</option>`, '<option value="">— Select a model —</option>']
+            .concat(items.map(m => {
+                const selected = m.id === currentValue ? ' selected' : '';
+                return `<option value="${escapeHtmlAttribute(m.id)}"${selected}>${escapeHtml(m.label)}</option>`;
+            }));
+        $('#VectFox_openrouter_model_list').html(options.join('')).data('showing-all', showingAll);
+    };
     $('#VectFox_openrouter_model_choose').on('click', async function() {
         const $btn = $(this);
         const $list = $('#VectFox_openrouter_model_list');
-        const $input = $('#VectFox_openrouter_model');
 
         const originalHtml = $btn.html();
         $btn.prop('disabled', true).html('<i class="fa-solid fa-spinner fa-spin"></i> Loading…');
@@ -2075,8 +2090,8 @@ function bindSettingsEvents(settings, callbacks) {
                 const headers = { 'Content-Type': 'application/json' };
                 // Embedding models use output_modalities=embeddings — not in the standard list
                 const [embResp, allResp] = await Promise.all([
-                    fetch('https://openrouter.ai/api/v1/models?output_modalities=embeddings', { method: 'GET', headers }),
-                    fetch('https://openrouter.ai/api/v1/models', { method: 'GET', headers }),
+                    fetch('https://openrouter.ai/api/v1/models?output_modalities=embeddings', { method: 'GET', headers, signal: AbortSignal.timeout(15_000) }),
+                    fetch('https://openrouter.ai/api/v1/models', { method: 'GET', headers, signal: AbortSignal.timeout(15_000) }),
                 ]);
                 const toEntry = m => ({ id: m.id, label: m.name ? `${m.id} — ${m.name}` : m.id });
                 const embModels = embResp.ok ? (await embResp.json()).data?.map(toEntry) || [] : [];
@@ -2086,30 +2101,17 @@ function bindSettingsEvents(settings, callbacks) {
 
             const { embeddings, all } = _openrouterModelCache;
 
-            const renderList = (items, showingAll) => {
-                if (!items.length) {
-                    toast.warning('No models matched the filter.');
-                    return;
-                }
-                items.sort((a, b) => a.id.localeCompare(b.id));
-                const currentValue = String($input.val() || '').trim();
-                const toggleLabel = showingAll ? '— Showing all models · click to filter to embedding-only —' : '— Showing embedding models · click to show all —';
-                const options = [`<option value="__toggle__">${toggleLabel}</option>`, '<option value="">— Select a model —</option>']
-                    .concat(items.map(m => {
-                        const selected = m.id === currentValue ? ' selected' : '';
-                        const safeId = $('<div>').text(m.id).html();
-                        const safeLabel = $('<div>').text(m.label).html();
-                        return `<option value="${safeId}"${selected}>${safeLabel}</option>`;
-                    }));
-                $list.html(options.join('')).data('showing-all', showingAll).show();
-            };
-
             // Default to embedding-only; if zero matches, fall back to all
             if (embeddings.length > 0) {
-                renderList(embeddings, false);
+                renderOpenRouterModelOptions(embeddings, false);
+                $list.show();
                 log.lifecycle(`VectFox: loaded ${embeddings.length} embedding models (${all.length} in all).`);
+            } else if (all.length > 0) {
+                renderOpenRouterModelOptions(all, true);
+                $list.show();
+                log.lifecycle(`VectFox: no model is tagged for embedding, so the list shows all ${all.length}.`);
             } else {
-                renderList(all, true);
+                toast.warning('No models matched the filter.');
                 log.lifecycle(`VectFox: no model is tagged for embedding, so the list shows all ${all.length}.`);
             }
         } catch (err) {
@@ -2128,19 +2130,7 @@ function bindSettingsEvents(settings, callbacks) {
         if (value === '__toggle__') {
             const showingAll = !!$list.data('showing-all');
             const cache = _openrouterModelCache || { embeddings: [], all: [] };
-            const items = showingAll ? cache.embeddings : cache.all;
-            items.sort((a, b) => a.id.localeCompare(b.id));
-            const currentValue = String($('#VectFox_openrouter_model').val() || '').trim();
-            const nextShowingAll = !showingAll;
-            const toggleLabel = nextShowingAll ? '— Showing all models · click to filter to embedding-only —' : '— Showing embedding models · click to show all —';
-            const options = [`<option value="__toggle__">${toggleLabel}</option>`, '<option value="">— Select a model —</option>']
-                .concat(items.map(m => {
-                    const selected = m.id === currentValue ? ' selected' : '';
-                    const safeId = $('<div>').text(m.id).html();
-                    const safeLabel = $('<div>').text(m.label).html();
-                    return `<option value="${safeId}"${selected}>${safeLabel}</option>`;
-                }));
-            $list.html(options.join('')).data('showing-all', nextShowingAll);
+            renderOpenRouterModelOptions(showingAll ? cache.embeddings : cache.all, !showingAll);
             return;
         }
 

@@ -946,46 +946,25 @@ function _bigramFallback(span) {
     return bigrams;
 }
 
-function _segmentWithJieba(span) {
-    if (typeof jiebaCutFunction !== 'function') { _warnTokenizerFallbackOnce('jieba'); return null; }
+/**
+ * Run one preloaded custom cutter over a span. `cut` adapts the cutter's own
+ * call shape to `(span) => string[]` (null when the cutter is not loaded);
+ * `label` names it in the failure warn. Null when the cutter is unavailable,
+ * fails, or yields nothing — the caller then falls back. The warn-once
+ * "not loaded" notice stays in the callers (extractCJKTokens, and
+ * getEffectiveCjkTokenizerMode above).
+ */
+function _segmentWithCutter(span, cut, label) {
+    if (typeof cut !== 'function') return null;
     try {
-        const result = jiebaCutFunction(span, true);
+        const result = cut(span);
         if (!Array.isArray(result) || result.length === 0) return null;
         const tokens = result
             .map(t => String(t).trim())
             .filter(t => t.length > 0);
         return tokens.length > 0 ? tokens : null;
     } catch (error) {
-        log.warn('[VectFox CJK] Jieba tokenization failed, falling back:', error?.message || error);
-        return null;
-    }
-}
-
-function _segmentWithJiebaTw(span) {
-    if (typeof jiebaTwCutFunction !== 'function') { _warnTokenizerFallbackOnce('jieba_tw'); return null; }
-    try {
-        const result = jiebaTwCutFunction(span, true);
-        if (!Array.isArray(result) || result.length === 0) return null;
-        const tokens = result
-            .map(t => String(t).trim())
-            .filter(t => t.length > 0);
-        return tokens.length > 0 ? tokens : null;
-    } catch (error) {
-        log.warn('[VectFox CJK] Jieba TW tokenization failed, falling back:', error?.message || error);
-        return null;
-    }
-}
-
-function _segmentWithTinySegmenter(span) {
-    try {
-        const result = _getTinySegmenter().segment(span);
-        if (!Array.isArray(result) || result.length === 0) return null;
-        const tokens = result
-            .map(t => String(t).trim())
-            .filter(t => t.length > 0);
-        return tokens.length > 0 ? tokens : null;
-    } catch (error) {
-        log.warn('[VectFox CJK] TinySegmenter failed, falling back:', error?.message || error);
+        log.warn(`[VectFox CJK] ${label} failed, falling back:`, error?.message || error);
         return null;
     }
 }
@@ -1014,7 +993,8 @@ function extractCJKTokens(text) {
         // jieba mode: Chinese-only spans use Jieba if preloaded.
         // Japanese kana spans intentionally stay on Intl/tiny paths.
         if (_tokenizer === 'jieba' && !KANA_RE.test(span)) {
-            const jiebaTokens = _segmentWithJieba(span);
+            if (typeof jiebaCutFunction !== 'function') _warnTokenizerFallbackOnce('jieba');
+            const jiebaTokens = _segmentWithCutter(span, typeof jiebaCutFunction === 'function' ? text => jiebaCutFunction(text, true) : null, 'Jieba tokenization');
             if (jiebaTokens) {
                 for (const tok of jiebaTokens) tokens.push(tok);
                 continue;
@@ -1023,7 +1003,8 @@ function extractCJKTokens(text) {
 
         // jieba_tw mode: Traditional Chinese spans use Jieba with TW dictionary if preloaded.
         if (_tokenizer === 'jieba_tw' && !KANA_RE.test(span)) {
-            const twTokens = _segmentWithJiebaTw(span);
+            if (typeof jiebaTwCutFunction !== 'function') _warnTokenizerFallbackOnce('jieba_tw');
+            const twTokens = _segmentWithCutter(span, typeof jiebaTwCutFunction === 'function' ? text => jiebaTwCutFunction(text, true) : null, 'Jieba TW tokenization');
             if (twTokens) {
                 for (const tok of twTokens) tokens.push(tok);
                 continue;
@@ -1032,7 +1013,7 @@ function extractCJKTokens(text) {
 
         // tiny-segmenter mode: only route kana-containing spans.
         if (_tokenizer === 'tiny_segmenter' && KANA_RE.test(span)) {
-            const tinyTokens = _segmentWithTinySegmenter(span);
+            const tinyTokens = _segmentWithCutter(span, text => _getTinySegmenter().segment(text), 'TinySegmenter');
             if (tinyTokens) {
                 for (const tok of tinyTokens) tokens.push(tok);
                 continue;

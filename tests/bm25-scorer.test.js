@@ -751,6 +751,18 @@ describe('classic jieba vendoring (static, node)', () => {
         // WASM-init stages of both loaders hung forever.
         expect(timeouts.length).toBeGreaterThanOrEqual(2);
     });
+
+    it('routes all three custom cutters through one shared segment helper', () => {
+        const source = readFileSync(path.join(root, 'src/features/keyword-search/bm25-scorer.js'), 'utf8');
+        expect(source).not.toMatch(/function _segmentWithJieba\(/);
+        expect(source).not.toMatch(/function _segmentWithJiebaTw\(/);
+        expect(source).not.toMatch(/function _segmentWithTinySegmenter\(/);
+        expect(source).toContain('function _segmentWithCutter(');
+        // The per-cutter failure labels survive the merge verbatim.
+        for (const label of ['Jieba tokenization', 'Jieba TW tokenization', 'TinySegmenter']) {
+            expect(source, label).toContain(label);
+        }
+    });
 });
 
 // Moved from the keyword comparison bench, which went with the keyword boost: the one test of the segmenter itself.
@@ -760,5 +772,32 @@ describe('CJK segmentation', () => {
 
         expect(tokens.length).toBeGreaterThan(2);
         expect(tokens.some(token => token.length >= 2)).toBe(true);
+    });
+
+    it('falls back to Intl tokens when jieba is selected but its cutter is not loaded', () => {
+        try {
+            setCjkTokenizerMode('jieba');
+            const tokens = extractCJKTokens('勇者与法师一起战斗');
+
+            expect(tokens.length).toBeGreaterThan(0);
+        } finally {
+            setCjkTokenizerMode('intl');
+        }
+    });
+
+    it('segments kana spans with TinySegmenter in tiny_segmenter mode', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            setCjkTokenizerMode('tiny_segmenter');
+            const tokens = extractCJKTokens('今日は良い天気ですね');
+
+            expect(tokens.length).toBeGreaterThan(1);
+            expect(tokens.some(token => token.length >= 2)).toBe(true);
+            const tinyFailures = warn.mock.calls.filter(args => String(args[0]).includes('TinySegmenter failed'));
+            expect(tinyFailures).toEqual([]);
+        } finally {
+            warn.mockRestore();
+            setCjkTokenizerMode('intl');
+        }
     });
 });
