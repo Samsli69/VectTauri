@@ -73,7 +73,7 @@ import { resetRetrievalFailureNotifications } from '../src/shared/model-config-n
 import { getSortedEntries, getWorldInfoSettings } from '../../../../world-info.js';
 import { getContext } from '../../../../extensions.js';
 import { loadEventWindows, messageReadCheckAsItStands, messageReadCheckOf } from '../src/features/eventbase/eventbase-store.js';
-import { hashSourceMessage, sourceMessageHashes } from '../src/features/eventbase/eventbase-message-hash.js';
+import { hashSourceMessage, sourceMessageHashes, distinguishRepeats } from '../src/features/eventbase/eventbase-message-hash.js';
 import { openChatStoryOrder, setMessageSource } from '../src/shared/chat-messages.js';
 import { log } from '../src/sillytavern/log.js';
 
@@ -452,6 +452,17 @@ describe('applyGhosting and the collection in use', () => {
         expect(prompt.map(message => message.mes)).toEqual(['c, edited', 'f']);
     });
 
+    it('keeps later copies in the prompt until their own occurrences have been read', () => {
+        const chat = ['yes', 'no', 'no', 'yes', 'next'].map(mes => ({ mes, is_user: false }));
+        const read = new Set(chat.slice(0, 2).map(message => String(hashSourceMessage(message))));
+        messageReadCheckOf.mockReturnValue(hash => read.has(hash));
+        getContext.mockReturnValue({ chat });
+        const prompt = promptOf(chat);
+        expect(applyGhosting(prompt, GHOSTING, IN_USE).takenOutCount).toBe(2);
+        expect(prompt.map(message => message.mes)).toEqual(['no', 'yes', 'next']);
+        expect(chat.every(message => !Object.hasOwn(message, 'hash'))).toBe(true);
+    });
+
     it('takes out a message whose picture was re-rolled after it was read, and one read under the hash of its whole text', () => {
         const pictureOf = file => `<maintext>Mira lit the lamp.</maintext>\n<span class="auto-img-wrap"><img src="/user/images/${file}"></span>`;
         const chat = [...chatOf().slice(0, 4), { mes: 'e', is_user: false }, { mes: 'f', is_user: false }];
@@ -462,7 +473,7 @@ describe('applyGhosting and the collection in use', () => {
         // b was read as it is now; d was read before its picture was re-rolled, a and c under the hash of their whole
         // text, as earlier versions of VectFox recorded them.
         const readHashes = new Set([
-            String(hashSourceMessage(chat[1])), String(hashSourceMessage({ ...chat[3], mes: pictureOf('lamp_2026-10-01.png') })),
+            ...distinguishRepeats([chat[1], { ...chat[3], mes: pictureOf('lamp_2026-10-01.png') }]).map(message => String(hashSourceMessage(message))),
             ...[chat[0], chat[2]].map(message => sourceMessageHashes(message).at(-1)),
         ]);
         messageReadCheckOf.mockReturnValue(hash => readHashes.has(hash));

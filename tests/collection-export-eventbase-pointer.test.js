@@ -185,7 +185,7 @@ describe('importing a collection resets its pointer', () => {
 describe('an export carries the pointer, and its import carries on from it', () => {
     const WINDOW_READ = '11,22';
     const WINDOW_FAILED = '33,44';
-    const POINTER = { vectorizationTip: 40, extractedWindows: [WINDOW_READ], unfinishedWindows: [WINDOW_FAILED], autoSyncStartMarker: 30, windowSize: 2 };
+    const POINTER = { vectorizationTip: 40, extractedWindows: [WINDOW_READ], unfinishedWindows: [WINDOW_FAILED], autoSyncStartMarker: 30, autoSyncFromHere: true, windowSize: 2 };
     let file;
 
     beforeEach(async () => {
@@ -234,6 +234,7 @@ describe('an export carries the pointer, and its import carries on from it', () 
         expect(isWindowAlreadyExtracted([22, 11], IMPORTED_KEY)).toBe(true);
         expect(getUnfinishedWindowFingerprints(IMPORTED_KEY, 2)).toEqual(new Set([WINDOW_FAILED]));
         expect(getAutoSyncMarker(IMPORTED_KEY)).toBe(30);
+        expect(getCollectionMeta(IMPORTED_KEY).eventbaseProgress.autoSyncFromHere).toBe(true);
         expect(getCollectionWindowSize(IMPORTED_KEY)).toBe(2);
     });
 

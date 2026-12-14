@@ -837,6 +837,14 @@ describe('Sync chat', () => {
         expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
     });
 
+    it('offers to sync earlier holes even with the vectorization tip at the end', async () => {
+        host.syncStatus = { state: 'partial', chatMessageCount: 40, vectorizationTip: 40, readMessageCount: 38, unfinishedWindowCount: 0 };
+        host.answer = false;
+        expect(await syncOpenChat()).toBe('cancelled');
+        expect(confirmPopup).toHaveBeenCalled();
+        expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+    });
+
     it('says in a dialog that the chat is up to date, and asks nothing, when EventBase has read every message', async () => {
         host.syncStatus = { state: 'fully-vectorized', chatMessageCount: 40, vectorizationTip: 40, unfinishedWindowCount: 0 };
         expect(await syncOpenChat()).toBe('up-to-date');
@@ -1037,7 +1045,7 @@ describe('diagnostics coverage', () => {
         const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
         host.ownCollections = [{ name: 'Chat', registryKey: 'qdrant:one', collectionId: 'one', isLockedHere: true }];
         const hashes = host.context.chat.map(hashSourceMessage);
-        host.unfinishedFingerprints.add(hashes.sort().join(','));
+        host.unfinishedFingerprints.add('v2:' + hashes.join(','));
         host.context.chat.push({ mes: 'Waiting for the next turn.' });
         return extractionCoverage(host.root.vecttauri);
     }

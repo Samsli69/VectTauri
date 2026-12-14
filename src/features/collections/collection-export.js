@@ -1138,7 +1138,10 @@ function eventBaseProgressOfFile(value) {
     if (isMessageCount(value.vectorizationTip)) progress.vectorizationTip = value.vectorizationTip;
     if (isWindowFingerprintList(value.extractedWindows)) progress.extractedWindows = [...value.extractedWindows];
     if (isWindowFingerprintList(value.unfinishedWindows) && value.unfinishedWindows.length) progress.unfinishedWindows = [...value.unfinishedWindows];
-    if (isMessageCount(value.autoSyncStartMarker)) progress.autoSyncStartMarker = value.autoSyncStartMarker;
+    if (isMessageCount(value.autoSyncStartMarker)) {
+        progress.autoSyncStartMarker = value.autoSyncStartMarker;
+        if (value.autoSyncFromHere === true) progress.autoSyncFromHere = true;
+    }
     if (Number.isInteger(value.windowSize) && value.windowSize > 0) progress.windowSize = value.windowSize;
     return Object.keys(progress).length ? progress : undefined;
 }

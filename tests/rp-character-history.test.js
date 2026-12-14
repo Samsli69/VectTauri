@@ -93,3 +93,16 @@ it('matches only the same ability and excludes hedged assertions and conflicting
     expect(rows[0].text).toContain('line 3');
     expect(loreConflicts(['Bo cannot fly.', 'Bo cannot swim if injured.', 'Bo cannot swim?'], world)).toEqual([]);
 });
+
+it('records each explicit witness once, without promoting questions or beliefs', () => {
+    const event = observed(1, 'Ana a vu Bo. Bo a vu Ana. Ana a vu Bo. Cy a vu Bo? Dan croit Ana.', { characters: ['Ana', 'Bo', 'Cy', 'Dan'] });
+    expect(characterLedger([event]).map(row => row.text)).toEqual(['Ana', 'Bo']);
+    expect(prompt(event)).toContain('Ana · witness, Bo · witness');
+});
+
+it('includes the last informed character in a cast of forty', () => {
+    const characters = Array.from({ length: 40 }, (_, i) => 'NPC' + i);
+    const event = observed(1, 'Private.', { characters, informed_characters: ['NPC39'] });
+    expect(characterLedger([event]).map(row => row.text)).toEqual(['NPC39']);
+    expect(prompt(event)).toContain('Informed then: NPC39.');
+});

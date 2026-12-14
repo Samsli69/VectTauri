@@ -127,7 +127,7 @@ function stateLine({ state, isVectFoxOn, isOnForChat, unfinishedWindowCount, non
         const failed = unfinishedWindowCount === 1 ? '1 window failed and holds no events.' : `${unfinishedWindowCount} windows failed and hold no events.`;
         return { status: 'warning', name: `${failed} Resume in Vectorize Content sends them again.` };
     }
-    return { status: 'warning', text: 'Behind. The next auto-sync catches up.' };
+    return { status: 'warning', text: 'Incomplete. Use Sync chat to check earlier windows.' };
 }
 
 /**

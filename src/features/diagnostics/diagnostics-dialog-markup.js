@@ -162,7 +162,7 @@ export function coverageMarkup({ read, total, windows, name, unmatched, incomple
             ...(ranges.length ? [{ text: 'Story message ranges', name: ranges.join(', ') }] : []),
         ] }),
         incomplete ? notice({ status: 'warning', text: 'Backend listing unavailable. Counts rely on the local record.' }) : '',
-        unmatched ? notice({ status: 'warning', text: `${unmatched} failed window(s) already covered, changed or ambiguous. They will be skipped.` }) : '',
+        unmatched ? notice({ status: 'warning', text: `${unmatched} failed window(s) already covered, changed, ambiguous or missing original order. Check the range in Vectorize Content.` }) : '',
         windows.length ? button({ text: 'Retry failed windows', icon: 'fa-rotate', data: action('retry-failed') }) : '',
     ]);
 }

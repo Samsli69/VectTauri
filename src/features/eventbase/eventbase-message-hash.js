@@ -40,6 +40,20 @@ export function hashSourceMessage(message) {
     return djb2(`${message?.name || ''}:${wordsOf(message?.mes)}`);
 }
 
+// Assign occurrence numbers in the entire story, before slicing windows or splitting
+// extraction calls. Leave the host chat untouched. The first occurrence retains its
+// historical 32-bit hash. Repeats use the high bits of a safe JS integer.
+export function distinguishRepeats(messages) {
+    const seen = new Map();
+    return messages.map(message => {
+        if (message?.hash != null || !message) return message;
+        const hash = hashSourceMessage(message);
+        const occurrence = seen.get(hash) ?? 0;
+        seen.set(hash, occurrence + 1);
+        return occurrence ? { ...message, hash: occurrence * 0x100000000 + hash } : message;
+    });
+}
+
 /**
  * Every hash a record may hold a message under, as strings: its hash (hashSourceMessage) and, for a message without its
  * own `hash`, the hash of its whole text, markup and all, that earlier versions of VectFox recorded, when it differs.
@@ -107,7 +121,16 @@ export function sourceWindow(event) {
 export function branchCheck(messages) {
     if (!messages) return () => true;
     const hashes = new Map();
-    return window => inCurrentBranch(window, messages, hashes);
+    // Older events still prove their origin by their recorded positions. Only
+    // build occurrence hashes if an event uses the new high bits.
+    let numbered;
+    const numberedHashes = new Map();
+    return window => {
+        if (inCurrentBranch(window, messages, hashes)) return true;
+        if (!Array.isArray(window?.source_message_hashes) || !window.source_message_hashes.some(hash => Number(hash) > 0xffffffff)) return false;
+        numbered ??= distinguishRepeats(messages);
+        return inCurrentBranch(window, numbered, numberedHashes);
+    };
 }
 
 /** Find the newest verified evidence, preserving same-window ties. Most reads

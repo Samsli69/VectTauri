@@ -480,6 +480,9 @@ Voir [Story State](#story-state).
 
 ### Auto-sync
 
+Le statut vérifie toutes les fenêtres complètes de la plage suivie. **Just keep up from here** exclut les messages antérieurs au point de départ choisi. **Action → Sync chat** permet de vérifier les lacunes antérieures quand le statut est incomplet. Deux messages identiques du même auteur sont distingués par leur rang d’apparition. Lors d’une reprise sur une ancienne collection, les répétitions sans preuve de lecture distincte peuvent nécessiter une nouvelle extraction.
+
+
 **But :** garder la collection du chat à jour sans y penser.
 
 | Réglage | Usage |
@@ -716,7 +719,7 @@ Ouvert par **Action → Vectorize content**. **But :** lire un chat entier (ou u
 
 1. Dans **ChatHistory → Advanced**, règle **Extraction timeout (ms)**. Pour un modèle lent, essaie par exemple `120000` avec **Adaptive timeout ceiling (ms)** à `300000`. Le délai s’adapte à 1,5 fois la durée maximale des huit derniers appels EventBase réussis ou expirés du même fournisseur et modèle, entre ces deux bornes. Un plafond nul ou inférieur au délai fixe désactive cette adaptation.
 2. **Timed-out windows to split per run** limite le nombre de fenêtres à fractionner par exécution. La valeur par défaut `0` conserve les réessais habituels. Avec `1`, une première partie de plusieurs messages qui expire peut être réessayée en deux appels facturables. Chaque moitié doit réussir avant enregistrement. Aucun fractionnement récursif ou pendant l’attente d’une réponse RP. Une fois le quota épuisé, les autres fenêtres admissibles qui expirent restent inachevées.
-3. Ouvre **Action → Backend health → Check coverage**. La couverture mesure les messages lus dans la collection active, y compris les fenêtres sans événement. **Retry failed windows** propose de relire après confirmation les fenêtres en échec encore identifiables. Les passages ambigus ou modifiés sont laissés de côté. Les derniers messages peuvent aussi attendre la prochaine fenêtre complète.
+3. Ouvre **Action → Backend health → Check coverage**. La couverture mesure les messages lus dans la collection active, y compris les fenêtres sans événement. **Retry failed windows** propose de relire après confirmation les fenêtres en échec encore identifiables. Les passages ambigus ou modifiés sont laissés de côté. Les anciennes fenêtres en échec ne conservent pas leur ordre d’origine. Pour les reprendre, vérifie la plage dans **Vectorize Content** avant de la relire. Les derniers messages peuvent aussi attendre la prochaine fenêtre complète.
 4. **Model usage** regroupe les appels LLM de VectTauri par fournisseur et modèle et affiche les 100 derniers appels de la session, leur durée et leur résultat. Une réponse du fournisseur peut encore être rejetée à la validation. Le coût affiché couvre uniquement les montants communiqués. Les compteurs et l’historique disparaissent au rechargement ou avec **Reset counters**.
 
 ### Prévoir les appels et leur coût

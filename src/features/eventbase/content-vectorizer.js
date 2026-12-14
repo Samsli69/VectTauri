@@ -51,7 +51,7 @@ import {
 import { CHAT_TYPE_ID, contentVectorizerMarkup, cvId, cvPageId, loadedSourceMarkup } from './content-vectorizer-markup.js';
 import { checkCoverageTarget } from './extraction-coverage.js';
 import { runEventBaseOnOpenChat } from './eventbase-chat-sync.js';
-import { sourceMessageHashes } from './eventbase-message-hash.js';
+import { sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { describeReadingAgain, finishReadingAgain } from './eventbase-read-again.js';
 import { readAgainConfirmLines } from './eventbase-read-again-core.js';
 import {
@@ -881,18 +881,20 @@ export async function syncOpenChat() {
     // nothing here: Sync asks to read what the window record does not hold.
     const isTipPastChatEnd = status.state === 'vectorization-ahead';
     const messageCount = status.chatMessageCount ?? 0;
-    const readCount = status.vectorizationTip ?? getVectorizationTip(status.registryKey) ?? null;
+    const readCount = status.readMessageCount ?? status.vectorizationTip ?? getVectorizationTip(status.registryKey) ?? null;
     const unreadMessages = Math.max(0, messageCount - (readCount ?? 0));
     const unfinishedWindows = status.unfinishedWindowCount ?? 0;
     // Up to date is the AutoSync page's verdict: the last full window read and none failed. Messages past it wait for
     // the chat to go on, and a run now would read nothing.
-    if (!isTipPastChatEnd && (status.state === 'fully-vectorized' || (unreadMessages === 0 && unfinishedWindows === 0))) {
+    if (status.state === 'fully-vectorized') {
         await noticePopup(syncUpToDateLines({ readCount, messageCount }));
         return READ_OUTCOME.upToDate;
     }
     if (!hasLlmConfig()) return READ_OUTCOME.noModel;
     const question = readQuestionOf({
-        unreadLine: isTipPastChatEnd
+        unreadLine: !isTipPastChatEnd && !unreadMessages
+            ? { icon: 'fa-rotate', text: 'Check the chat for unread windows before the last recorded message.' }
+            : isTipPastChatEnd
             ? { icon: 'fa-rotate', text: 'This chat is shorter than what EventBase read, so the messages it has not read cannot be counted.' }
             : { icon: 'fa-rotate', text: 'Messages EventBase has not read:', name: String(unreadMessages) },
         failedWindowCount: unfinishedWindows,
@@ -913,6 +915,7 @@ export async function syncOpenChat() {
  */
 async function unreadOfStretch({ registryKey, windows, windowSize, messages, settings }) {
     await loadEventWindows(registryKey, settings);
+    messages = distinguishRepeats(messages);
     const hashesOf = ({ start, end }) => messages.slice(start, end + 1).map(sourceMessageHashes);
     const unfinished = getUnfinishedWindowFingerprints(registryKey, windowSize);
     const failedWindowCount = windows.filter(window => windowFingerprintsOf(hashesOf(window)).some(fingerprint => unfinished.has(fingerprint))).length;

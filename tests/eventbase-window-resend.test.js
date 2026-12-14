@@ -143,6 +143,46 @@ describe('window re-send', () => {
         vi.restoreAllMocks();
     });
 
+    it('checks earlier windows even when the last one and the tip are current', async () => {
+        const id = newChatUUID();
+        const messages = buildChat(4);
+        await manualRun(messages, id);
+        const complete = () => isChatFullyVectorized(messages, SETTINGS, collectionKeyOf(id), 2, 0);
+        expect(complete()).toBe(true);
+        messages[0].mes = 'A changed beginning';
+        expect(complete()).toBe(false);
+        state.sends.length = 0;
+        await manualRun(messages, id);
+        expect(state.sends).toEqual([0]);
+        expect(complete()).toBe(true);
+    });
+
+    it('extracts repeated turns once per occurrence and does not reread them', async () => {
+        const id = newChatUUID();
+        const messages = buildChat(2);
+        await manualRun(messages, id);
+        messages.push(...buildChat(2));
+        expect(isChatFullyVectorized(messages, SETTINGS, collectionKeyOf(id), 2, 0)).toBe(false);
+        await manualRun(messages, id);
+        await manualRun(messages, id);
+        expect(state.sends).toEqual([0, 2]);
+        expect(isChatFullyVectorized(messages, SETTINGS, collectionKeyOf(id), 2, 0)).toBe(true);
+    });
+
+    it('requires ordered evidence for targeted recovery and leaves legacy records for manual sync', async () => {
+        const { matchRecoveryWindows } = await import('../src/features/eventbase/recovery-windows.js');
+        const { markWindowUnfinished, readEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
+        const key = collectionKeyOf(newChatUUID());
+        const { setCollectionMeta } = await import('../src/features/collections/collection-metadata.js');
+        setCollectionMeta(key, { scope: 'chat' });
+        markWindowUnfinished([2, 1], key);
+        const failed = readEventBaseProgress(key).unfinishedWindows;
+        const match = (order, pending = failed) => matchRecoveryWindows(order.map(n => [String(n)]), pending, () => false);
+        expect(match([2, 1])).toHaveLength(1);
+        expect(match([1, 2])).toEqual([]);
+        expect(match([1, 2], ['1,2'])).toEqual([]);
+    });
+
     it('shares the split budget across parallel windows, without whole-window retries after a split or exhausted budget', async () => {
         const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
         const attempts = [];
@@ -199,7 +239,7 @@ describe('window re-send', () => {
         it('leaves repeated windows ambiguous and excludes messages covered by other runs', async () => {
             const { matchRecoveryWindows } = await import('../src/features/eventbase/recovery-windows.js');
             const hashes = ['1', '2', '1', '2', '3', '4'].map(hash => [hash]);
-            expect(matchRecoveryWindows(hashes, ['1,2', '3,4'], slice => slice[0][0] === '3')).toEqual([]);
+            expect(matchRecoveryWindows(hashes, ['v2:1,2', 'v2:3,4'], slice => slice[0][0] === '3')).toEqual([]);
         });
     });
 

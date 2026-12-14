@@ -2,7 +2,7 @@ import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
 import { storyMessages } from '../../shared/chat-messages.js';
 import { collectionInUse } from './eventbase-chat-collections.js';
-import { sourceMessageHashes } from './eventbase-message-hash.js';
+import { sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { countUnreadMessages, isWindowAlreadyExtracted, loadEventWindows, readEventBaseProgress } from './eventbase-store.js';
 import { matchRecoveryWindows } from './recovery-windows.js';
 
@@ -27,7 +27,7 @@ export async function extractionCoverage(settings) {
     checkCoverageTarget(settings, target);
     const progress = readEventBaseProgress(registryKey);
     if (!listing.isRead && progress.isTrimmed) throw new Error('Could not load EventBase coverage. Check the vector backend.');
-    const hashes = storyMessages().map(sourceMessageHashes);
+    const hashes = distinguishRepeats(storyMessages()).map(sourceMessageHashes);
     const unfinished = progress.unfinishedWindows ?? [];
     const windows = matchRecoveryWindows(hashes, unfinished, slice => isWindowAlreadyExtracted(slice, registryKey));
     return {

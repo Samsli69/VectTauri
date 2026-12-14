@@ -32,7 +32,7 @@ import { NOT_IN_USE_REASON, collectionInUse, noCollectionInUseText } from './eve
 import { vectorDatabaseOf } from './eventbase-search.js';
 import { ensureVectorizationTip, loadEventWindows, messageReadCheckAsItStands, messageReadCheckOf } from './eventbase-store.js';
 import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS } from '../../shared/timed-run.js';
-import { isMessageKnown, sourceMessageHashes } from './eventbase-message-hash.js';
+import { isMessageKnown, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { log } from '../../sillytavern/log.js';
@@ -139,7 +139,7 @@ function worldInfoScanFloor() {
  * @returns {boolean[]} For each of the chat's messages, in order
  */
 function chatMessagesInMemory(storyOrder, isMessageRead) {
-    const isStoryMessageRead = storyOrder.messages.map(message => isMessageKnown(sourceMessageHashes(message), isMessageRead));
+    const isStoryMessageRead = distinguishRepeats(storyOrder.messages).map(message => isMessageKnown(sourceMessageHashes(message), isMessageRead));
     return storyOrder.places.map(({ start, end }) => isStoryMessageRead.slice(start, end).every(Boolean));
 }
 

@@ -24,10 +24,10 @@ import { EventBaseFatalError, EventBaseExtractionError } from './eventbase-schem
 import { extractEvents, extractionCallQueue, extractionConnectionLabel } from './eventbase-extractor.js';
 import { eventSimilarityOf, vectorDatabaseOf } from './eventbase-search.js';
 import { readStoryLanguage } from './story-language.js';
-import { hashSourceMessage, sourceMessageHashes } from './eventbase-message-hash.js';
+import { hashSourceMessage, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { matchRecoveryWindows } from './recovery-windows.js';
 import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js';
-import { insertEvents, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
+import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatRetrievedMemories } from './eventbase-memory-block.js';
@@ -318,6 +318,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
 
     if (!messages?.length) return { eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 };
 
+    messages = distinguishRepeats(messages);
     // Every window of a run writes in the language read once from the story's latest messages.
     const storyLanguage = readStoryLanguage(messages, settings);
     log.verbose(`[EventBase] Story language: ${storyLanguage.isCjkStory ? 'CJK' : 'not CJK'}; the "${storyLanguage.promptMode}" extraction prompt (CJK tokenizer mode "${settings.cjk_tokenizer_mode || 'intl'}")`);
@@ -868,7 +869,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     function _recordUnfinishedWindow(win, wasTimedOut, tally) {
         markWindowUnfinished(win.msgs.map(hashSourceMessage), registryKey);
         if (splitAttempts.has(win)) return;
-        if (!windowFingerprintsOf(win.msgs.map(sourceMessageHashes)).some(fingerprint => unfinishedFingerprints.has(fingerprint))) {
+        if (!recovery && !windowFingerprintsOf(win.msgs.map(sourceMessageHashes)).some(fingerprint => unfinishedFingerprints.has(fingerprint))) {
             tally.windowsToResend.push({ win, wasTimedOut });
         }
     }
@@ -1676,7 +1677,7 @@ function _estimateProcessedLegacyChunks({ coveredMessages, totalMessages, totalC
 }
 
 /**
- * Returns true if the last complete window of the given messages has already been
+ * Returns true if every complete window in the active range has already been
  * extracted into the collection and no window is on its unfinished record. Uses the same
  * hash + window parameters as the main ingestion loop so the result is authoritative.
  *
@@ -1699,8 +1700,20 @@ export function isChatFullyVectorized(messages, settings, registryKey, windowSiz
         ? Math.max(0, Math.min(windowSize - 1, windowOverlapOverride))
         : Math.max(0, Math.min(windowSize - 1, settings.eventbase_window_overlap ?? 0));
     const step = windowSize - windowOverlap;
-    return getUnfinishedWindowFingerprints(registryKey, windowSize).size === 0
-        && isLastWindowExtracted(messages, windowSize, step, registryKey, sourceMessageHashes, firstWindowStart);
+    if (getUnfinishedWindowFingerprints(registryKey, windowSize).size) return false;
+    const numbered = distinguishRepeats(messages);
+    if (!isLastWindowExtracted(numbered, windowSize, step, registryKey, sourceMessageHashes, firstWindowStart)) return false;
+    // The tip can advance past an edit or a range that was never read. Check the
+    // prefix too, including messages before a shifted grid. Ignore the incomplete tail.
+    const lastStart = firstWindowStart + Math.floor((messages.length - firstWindowStart - windowSize) / step) * step;
+    const progress = readEventBaseProgress(registryKey);
+    const floor = progress.autoSyncFromHere && progress.autoSyncStartMarker % step === firstWindowStart
+        ? progress.autoSyncStartMarker : 0;
+    for (let start = floor; start < lastStart; start += windowSize) {
+        const part = numbered.slice(start, Math.min(start + windowSize, lastStart));
+        if (!isWindowAlreadyExtracted(part.map(sourceMessageHashes), registryKey)) return false;
+    }
+    return true;
 }
 
 /**
@@ -1799,6 +1812,9 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
 
     // A tip past the chat's end was read on a longer chat: messages were deleted, a summary replaced some, or the
     // events came from a longer copy of this chat. The page says so, as it cannot count what is read here.
+    const measuredCount = hasReadWindows(match.registryKey)
+        ? chatMessageCount - countUnreadMessages(distinguishRepeats(messages).map(sourceMessageHashes), match.registryKey)
+        : null;
     const isTipPastChatEnd = typeof vectorizationTip === 'number' && vectorizationTip > chatMessageCount;
     let state = fullyVectorized ? 'fully-vectorized' : 'partial';
     if (isTipPastChatEnd) state = 'vectorization-ahead';
@@ -1814,6 +1830,6 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
         unfinishedWindowCount: getUnfinishedWindowFingerprints(match.registryKey, getAutoSyncWindowSize(settings)).size,
         markerValue: typeof markerValue === 'number' ? markerValue : undefined,
         vectorizationTip: typeof vectorizationTip === 'number' ? vectorizationTip : undefined,
-        readMessageCount: typeof vectorizationTip === 'number' ? vectorizationTip : (typeof markerValue === 'number' ? markerValue : null),
+        readMessageCount: measuredCount ?? (typeof vectorizationTip === 'number' ? vectorizationTip : (typeof markerValue === 'number' ? markerValue : null)),
     };
 }

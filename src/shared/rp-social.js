@@ -33,7 +33,7 @@ function normalized(text) {
 function names(values) {
     const byName = new Map();
     if (Array.isArray(values)) {
-        for (const raw of values.slice(0, 20)) {
+        for (const raw of values.slice(0, 40)) {
             const name = normalized(raw);
             if (name && name.length <= 64 && !/[<>{}]/u.test(name)) byName.set(name.toLowerCase(), name);
         }
@@ -78,16 +78,22 @@ function changeLabel(history, key, feeling, event) {
 // A participant list alone says nothing about who knew a fact. Attribute only an
 // explicit grammatical subject, keeping a reported belief separate from a witness.
 function knowledge(event, cast) {
-    const claim = normalized(event.summary).toLowerCase();
-    if (claim.includes('?')) return null;
-    for (const [key, name] of cast) {
-        if (!claim.startsWith(key + ' ')) continue;
-        const predicate = claim.slice(key.length + 1);
-        if (/^(?:believes|thinks|croit|pense) /u.test(predicate)) return { name, kind: 'belief' };
-        if (/^(?:witnesses|witnessed|voit|a vu|assiste à) /u.test(predicate)) return { name, kind: 'witness' };
-        if (/^(?:learns|learned|apprend|a appris) /u.test(predicate)) return { name, kind: 'informed' };
+    const found = new Map();
+    if (typeof event.summary !== 'string' || /[“”"«»]/u.test(event.summary)) return [];
+    for (const sentence of event.summary.slice(0, 2000).split(/(?<=[.!?])\s+/u)) {
+        const claim = normalized(sentence).toLowerCase();
+        if (claim.includes('?')) continue;
+        for (const [key, name] of cast) {
+            if (!claim.startsWith(key + ' ')) continue;
+            const predicate = claim.slice(key.length + 1);
+            let kind;
+            if (/^(?:believes|thinks|croit|pense) /u.test(predicate)) kind = 'belief';
+            else if (/^(?:witnesses|witnessed|voit|a vu|assiste à) /u.test(predicate)) kind = 'witness';
+            else if (/^(?:learns|learned|apprend|a appris) /u.test(predicate)) kind = 'informed';
+            if (kind) found.set(JSON.stringify([key, kind]), { name, kind });
+        }
     }
-    return null;
+    return [...found.values()];
 }
 
 function asRecord(point) {
@@ -121,9 +127,10 @@ export function socialReport(events) {
             rows.push({ text: label + ' · Private information', name: `${known.length ? 'Informed · ' + known.join(', ') : 'Audience unknown'} · ${basis}` });
             continue;
         }
-        const holder = knowledge(event, cast);
-        if (holder || event.event_type === 'revelation' || ['belief', 'report'].includes(event.state_basis)) {
-            rows.push({ text: label + ' · ' + basis, name: holder ? holder.name + ' · ' + holder.kind : 'Knowledge holder uncertain' });
+        const holders = knowledge(event, cast);
+        for (const holder of holders) rows.push({ text: label + ' · ' + basis, name: holder.name + ' · ' + holder.kind });
+        if (!holders.length && (event.event_type === 'revelation' || ['belief', 'report'].includes(event.state_basis))) {
+            rows.push({ text: label + ' · ' + basis, name: 'Knowledge holder uncertain' });
         }
         if (cast.size !== 2 || event.characters.length !== 2) continue;
         const pair = relation(event, cast);
@@ -158,8 +165,11 @@ export function socialCue(point, history, current, disclosed = []) {
         const cue = first + (first.length + extra.length <= 125 ? extra : '') + ' Others need separate evidence.';
         return cue.length <= 160 ? cue : '';
     }
-    const holder = knowledge(event, cast);
-    if (holder) return holder.name + ' · ' + holder.kind + ' at the time; do not assume shared knowledge.';
+    const holders = knowledge(event, cast);
+    if (holders.length) {
+        const cue = holders.map(holder => holder.name + ' · ' + holder.kind).join(', ') + ' at the time; do not assume shared knowledge.';
+        return cue.length <= 160 ? cue : 'Multiple knowledge records. Check the event before assuming shared knowledge.';
+    }
     if (cast.size !== 2 || event.characters.length !== 2) return '';
     const pair = relation(event, cast);
     if (!pair) return '';
@@ -257,8 +267,8 @@ export function characterLedger(events) {
             }
             continue;
         }
-        const holder = knowledge(event, cast);
-        if (holder && holder.kind !== 'belief') note(holder.name, holder.kind, position);
+        const holders = knowledge(event, cast);
+        for (const holder of holders) if (holder.kind !== 'belief') note(holder.name, holder.kind, position);
     }
     return [...ledger.values()].sort((a, b) => a.person.localeCompare(b.person))
         .map(({ person, kind, positions }) => ({ text: person, name: kind + ' · msg ' + [...positions].join(', ') }));

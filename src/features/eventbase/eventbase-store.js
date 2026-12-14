@@ -150,7 +150,11 @@ function readMessageHashSetOf(windows) {
 }
 
 /** Whether every message of a window, by its fingerprint, is in a window read already, by isMessageRead. */
-const isFingerprintRead = (fingerprint, isMessageRead) => fingerprint.split(',').every(isMessageRead);
+// Successful window records remain order independent. A failed window needs
+// its exact order for targeted recovery. Legacy records can still be read manually.
+const failedHashes = fingerprint => fingerprint.replace(/^v2:/u, '').split(',');
+const failedKey = fingerprint => windowFingerprint(failedHashes(fingerprint));
+const isFingerprintRead = (fingerprint, isMessageRead) => failedHashes(fingerprint).every(isMessageRead);
 
 /**
  * Whether a message, by one of its hashes as a string (sourceMessageHashes), is in a window a collection has read: on
@@ -796,7 +800,7 @@ export function getAutoSyncMarker(registryKey) {
  * @param {string} registryKey - The collection's registry key ("backend:id")
  */
 export function clearAutoSyncMarker(registryKey) {
-    writeEventBaseProgress(registryKey, { autoSyncStartMarker: undefined });
+    writeEventBaseProgress(registryKey, { autoSyncStartMarker: undefined, autoSyncFromHere: undefined });
 }
 
 /**
@@ -871,7 +875,7 @@ export async function stampAutoSyncMarker(registryKey, settings, options = {}) {
 
     // Explicit "from now on" — skip the coverage scan entirely.
     if (options.floor === 'chatLength') {
-        writeEventBaseProgress(registryKey, { autoSyncStartMarker: chatLength });
+        writeEventBaseProgress(registryKey, { autoSyncStartMarker: chatLength, autoSyncFromHere: true });
         log.lifecycle(`[EventBase] AutoSyncMarker stamped (floor=chatLength): collection=${registryKey}, marker=${chatLength}`);
         return chatLength;
     }
@@ -894,7 +898,7 @@ export async function stampAutoSyncMarker(registryKey, settings, options = {}) {
     }
 
     const marker = maxEnd >= 0 ? maxEnd + 1 : chatLength;
-    writeEventBaseProgress(registryKey, { autoSyncStartMarker: marker });
+    writeEventBaseProgress(registryKey, { autoSyncStartMarker: marker, autoSyncFromHere: undefined });
     log.lifecycle(`[EventBase] AutoSyncMarker stamped: collection=${registryKey}, marker=${marker} (maxEnd=${maxEnd}, chatLength=${chatLength})`);
     return marker;
 }
@@ -1047,9 +1051,11 @@ export function markWindowExtracted(sourceHashes, registryKey) {
 export function markWindowUnfinished(sourceHashes, registryKey) {
     if (!registryKey || !sourceHashes?.length) return;
     const unfinished = readEventBaseProgress(registryKey).unfinishedWindows ?? [];
-    const fingerprint = windowFingerprint(sourceHashes);
+    const fingerprint = 'v2:' + sourceHashes.join(',');
     if (unfinished.includes(fingerprint)) return;
-    writeEventBaseProgress(registryKey, { unfinishedWindows: [...unfinished, fingerprint] });
+    const key = windowFingerprint(sourceHashes);
+    const kept = unfinished.filter(item => failedKey(item) !== key);
+    writeEventBaseProgress(registryKey, { unfinishedWindows: [...kept, fingerprint] });
 }
 
 /**
@@ -1063,7 +1069,7 @@ export function markWindowUnfinished(sourceHashes, registryKey) {
 export function getUnfinishedWindowFingerprints(registryKey, windowSize) {
     const unfinished = readEventBaseProgress(registryKey).unfinishedWindows;
     if (!Array.isArray(unfinished)) return new Set();
-    return new Set(unfinished.filter(fingerprint => fingerprint.split(',').length === windowSize));
+    return new Set(unfinished.filter(fingerprint => fingerprint.split(',').length === windowSize).map(failedKey));
 }
 
 /**
@@ -1077,7 +1083,7 @@ export function getUnfinishedWindowFingerprints(registryKey, windowSize) {
  */
 export function forgetUnfinishedWindowsNotInChat(registryKey, windowSize, chatFingerprints) {
     _keepUnfinishedWindows(registryKey, fingerprint =>
-        fingerprint.split(',').length !== windowSize || chatFingerprints.has(fingerprint));
+        fingerprint.split(',').length !== windowSize || chatFingerprints.has(failedKey(fingerprint)));
 }
 
 /**
