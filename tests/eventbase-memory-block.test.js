@@ -66,3 +66,55 @@ it('limits social cues to observed memories from the active branch and keeps cac
     sourceChat[0] = { ...message, mes: 'I doubt it.' };
     expect(draw({})).not.toContain('Reciprocity');
 });
+
+describe('RP recall after a rewind', () => {
+    const ownCollection = { collectionId: 'c', registryKey: 'qdrant:c' };
+    const sourceChat = Array.from({ length: 10 }, (_, hash) => ({ hash }));
+    const memory = i => ({
+        event_id: 'e' + i, _sortFrame: ownCollection.registryKey, text: 'Souvenir ' + i,
+        source_window_start: i, source_window_end: i, source_message_ids: [i],
+        source_message_hashes: [i], characters: ['Ana', 'Bo'], state_basis: 'observed',
+    });
+    const draw = (rows, extra = {}) => render({ events: rows, settings: {
+        eventbase_state_hints: true, eventbase_injection_format: 'densetext',
+    }, sourceChat, ownCollection, ...extra });
+
+    it('excludes a deleted tail after a newer read without deleting moved or foreign memories', () => {
+        const kept = { ...memory(2), read_started_at: 200 };
+        const gone = { ...memory(11), read_started_at: 100 };
+        const moved = { ...memory(12), source_message_hashes: [3] };
+        const other = { ...memory(13), _sortFrame: 'other' };
+        expect(draw([kept, gone, moved, other]).selectedEvents).toEqual([kept, moved, other]);
+        expect(draw([kept, gone], { storyArcShape: 'chain' }).includedCount).toBe(0);
+        const grown = [...sourceChat, { hash: 20 }, { hash: 21 }];
+        expect(draw([kept, gone], { sourceChat: grown }).selectedEvents).toEqual([kept]);
+        expect(draw([kept, gone], { sourceChat: [] }).includedCount).toBe(0);
+    });
+
+    it('keeps every private audience even without a basis or beyond four social hints', () => {
+        const rows = [1, 2, 3, 4, 5].map(i => ({ ...memory(i), informed_characters: ['Ana'] }));
+        expect(draw(rows).text.match(/Informed then: Ana/g)).toHaveLength(5);
+        expect(draw([{ ...rows[0], state_basis: undefined }]).text).toContain('Informed then: Ana');
+        expect(draw(rows, { settings }).text.match(/Informed then: Ana/g)).toHaveLength(5);
+    });
+
+    it('does not repeat recap or pinned memories just to add tier labels', () => {
+        const shared = { ...ownCollection, recapIds: ['e2'], pinnedIds: ['e3'], usedBytes: 50 };
+        const result = draw([memory(2), memory(3), memory(4)], { settings: { ...settings, eventbase_memory_tiers: true }, shared });
+        expect(result.selectedEvents).toEqual([memory(4)]);
+        expect(result.text).toContain('Memory: immediate');
+    });
+
+    it('recalls a local calendar day across midnight and ignores stale offsets after edits', async () => {
+        const { validateEvent } = await import('../src/features/eventbase/eventbase-schema.js');
+        const { sceneRecall } = await import('../src/features/eventbase/eventbase-scene-recall.js');
+        const { event } = validateEvent({ event_type: 'discovery', importance: 5, summary: 'They found the key.',
+            DateTime: '2026-03-10T00:30:00+02:00' });
+        const hit = query => sceneRecall({ candidates: [{ ...memory(2), ...event }], selected: [memory(0), memory(1)],
+            query, settings: { eventbase_date_recall: true }, ownCollectionKey: ownCollection.registryKey, collectionId: 'c', sourceChat });
+        expect(hit('2026-03-10')?.reason).toBe('date');
+        expect(hit('2026-03-09')).toBeNull();
+        event.DateTime = '2026-03-12T00:30:00Z';
+        expect(hit('2026-03-12')?.reason).toBe('date');
+    });
+});

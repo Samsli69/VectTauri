@@ -187,6 +187,10 @@ function storyStateCard() {
                 textarea({ id: 'VectFox_story_state_text', rows: 8 }),
                 hint({ text: 'This chat\'s note. Save keeps your edit; the next update starts from it.' }),
             ], { isSpan: true })}
+            <details class="vfx-span" id="VectFox_story_state_excluded" hidden>
+                <summary>Note excluded after a story change · never injected</summary>
+                <pre></pre>
+            </details>
             <div class="vfx-span">
                 ${buttonWithId({ id: 'VectFox_story_state_save', text: 'Save note', icon: 'fa-floppy-disk' })}
                 ${buttonWithId({ id: 'VectFox_story_state_undo', text: 'Undo last change', icon: 'fa-rotate-left' })}

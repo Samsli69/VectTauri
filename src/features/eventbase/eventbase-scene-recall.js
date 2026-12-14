@@ -48,7 +48,10 @@ export function sceneRecall({ candidates, selected, query, settings, ownCollecti
     for (const event of candidates) {
         if (event._sortFrame !== ownCollectionKey || !event.event_id || event.informed_characters?.length) continue;
         if (date) {
-            if (typeof event.DateTime !== 'string' || event.DateTime.split('T')[0] !== date) continue;
+            if (typeof event.DateTime !== 'string') continue;
+            const source = event.source_datetime;
+            const local = typeof source === 'string' && Date.parse(source) === Date.parse(event.DateTime);
+            if ((local ? source : event.DateTime).slice(0, 10) !== date) continue;
         } else {
             if (!event.open_threads?.length) continue;
             const [marked] = withThreadStatus([event], collectionId, ownCollectionKey, current);

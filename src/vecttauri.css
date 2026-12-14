@@ -45,3 +45,8 @@
 .vfx-ui [data-rp-dashboard] summary {
     cursor: pointer;
 }
+
+#VectFox_story_state_excluded pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

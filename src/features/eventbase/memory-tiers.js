@@ -1,8 +1,26 @@
-import { branchCheck } from './eventbase-message-hash.js';
+import { branchCheck, distinguishRepeats, sourceMessageHashes } from './eventbase-message-hash.js';
 
 export function currentMemory(messages, frames) {
     const current = branchCheck(messages);
     return event => Array.isArray(messages) && !!event?._sortFrame && frames.includes(event._sortFrame) && current(event);
+}
+
+// A newer re-read can make deletion order ambiguous. Keep the data in storage,
+// but withhold a missing tail even after new turns refill the old positions.
+// A shifted window (e.g. after a summary) still has evidence elsewhere.
+export function retainedMemory(messages, frames, current) {
+    let hashes;
+    return event => {
+        const { source_window_start: start, source_window_end: end, source_message_hashes: stored } = event;
+        if (!event._sortFrame || !frames.includes(event._sortFrame) ||
+            !Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) ||
+            !Array.isArray(stored) || !stored.length || stored.length !== end - start + 1) return true;
+        if (end < messages.length && (!Number.isFinite(event.read_started_at) || current(event))) return true;
+        hashes ??= new Set(distinguishRepeats(messages).flatMap(sourceMessageHashes));
+        if (end >= messages.length) return stored.some((hash, i) => start + i >= messages.length && hashes.has(String(hash)));
+        // A missing suffix following an intact prefix also invalidates a split window.
+        return hashes.has(String(stored.at(-1)));
+    };
 }
 
 export function memoryTier(event, length) {

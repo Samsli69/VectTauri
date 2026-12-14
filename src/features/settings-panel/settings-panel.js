@@ -1796,6 +1796,13 @@ function bindSettingsEvents(settings, callbacks) {
         const text = uuid ? story.getStoryStateText(uuid) : '';
         const $box = $('#VectFox_story_state_text');
         if (!$box.length) return;
+        const excluded = document.getElementById('VectFox_story_state_excluded');
+        if (excluded) {
+            const previous = uuid ? story.getStoryStateRecord(uuid).excludedText : '';
+            excluded.hidden = !previous;
+            excluded.open = false;
+            excluded.querySelector('pre').textContent = previous || '';
+        }
         $box.val(text);
         storyStateShownText = text;
         storyStateTextDirty = false;

@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
             run: (call, options = {}) => { mocks.queueCalls.push({ connection, options }); return call(); },
         }),
         notifyInvalidModel: vi.fn(),
+        live: null,
         chatUUID: { value: 'uuid-1' },
         log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), domain: vi.fn(), enabled: () => false, domainEnabled: () => false },
     };
@@ -46,6 +47,7 @@ vi.mock('../../../../extensions.js', () => ({ extension_settings: mocks.extensio
 vi.mock('../src/sillytavern/prompt-injection.js', () => ({ setExtensionPrompt: mocks.setExtensionPrompt }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: mocks.extensionSettings, saveSettingsDebounced: mocks.saveSettingsDebounced }));
 vi.mock('../../../../utils.js', () => ({ uuidv4: vi.fn(() => 'x') }));
+vi.mock('../src/shared/chat-messages.js', () => ({ storyMessages: () => mocks.live }));
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: () => mocks.chatUUID.value }));
 vi.mock('../src/shared/api-keys.js', () => ({ captureLegacyEmbeddingKeyCopies: vi.fn(() => []), getOpenRouterApiKey: vi.fn(() => 'key') }));
 vi.mock('../src/features/llm-provider/index.js', () => ({
@@ -64,7 +66,7 @@ vi.mock('../src/sillytavern/log.js', () => ({ log: mocks.log }));
 import {
     resolveStoryStateConfig, truncateAtLine, parseStoryStateReply, isSuspectShrink, buildStoryStateBlock,
     getStoryStateRecord, getStoryStateText, setStoryStateText, clearStoryState, undoStoryState,
-    updateStoryState, onExtractionRun, runStoryStateInjection,
+    updateStoryState, onExtractionRun, runStoryStateInjection, rewindStoryState,
     rebuildStoryState, takeBackfillChunk, estimateRebuildCalls, onFullIngestionRun,
 } from '../src/features/vecttauri/story-state.js';
 import { STORY_STATE_PROMPT_TAG } from '../src/shared/constants.js';
@@ -89,6 +91,7 @@ const BASE_SETTINGS = (over = {}) => ({
 beforeEach(() => {
     mocks.extensionSettings.vecttauri = {};
     mocks.chatUUID.value = 'uuid-1';
+    mocks.live = null;
     vi.clearAllMocks();
     mocks.postChatCompletion.mockReset();
     mocks.queueCalls.length = 0;
@@ -880,5 +883,125 @@ describe('record back-compatibility and the dedicated storyState call feature', 
         expect(call.feature).toBe('storystate');
         expect(mocks.queueCalls).toHaveLength(1);
         expect(mocks.queueCalls[0].connection).toMatchObject({ provider: 'openrouter', model: 'm/model' });
+    });
+});
+
+describe('Story State after cutting the end of a chat', () => {
+    const uuid = 'uuid-1';
+    const settings = BASE_SETTINGS();
+    const update = (length, text) => {
+        reply(text);
+        return updateStoryState({ uuid, messages: msgs(length), settings });
+    };
+
+    it('restores a verified previous note and resumes at its own cursor without replaying the deleted future', async () => {
+        await update(2, NOTE_A);
+        await update(6, NOTE_B);
+        mocks.live = msgs(3);
+        rewindStoryState(settings);
+        expect(getStoryStateRecord(uuid)).toMatchObject({ text: NOTE_A, coveredIdx: 2, prev: null, excludedText: NOTE_B });
+        expect(undoStoryState(uuid)).toBe(false);
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(2);
+        mocks.live = msgs(4);
+        await update(4, NOTE_A);
+        const prompt = mocks.postChatCompletion.mock.calls.at(-1)[0].messages[0].content;
+        expect(prompt).not.toContain('Find the key');
+        expect(prompt).toContain('message 2');
+        expect(prompt).not.toContain('message 0');
+    });
+
+    it('excludes a locked note even without auto-sync and never restores it just because the chat grows again', async () => {
+        await update(6, NOTE_B);
+        mocks.live = msgs(2);
+        const locked = BASE_SETTINGS({ story_state_locked: true });
+        rewindStoryState(locked);
+        mocks.live = msgs(8);
+        expect(runStoryStateInjection(locked).injected).toBe(false);
+        expect(getStoryStateRecord(uuid).excludedText).toBe(NOTE_B);
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(1);
+        clearStoryState(uuid);
+        expect(getStoryStateRecord(uuid).excludedText).toBeFalsy();
+    });
+
+    it('rejects a changed prefix and starts the next scheduled update without stale text', async () => {
+        await update(2, NOTE_A);
+        await update(6, NOTE_B);
+        mocks.live = msgs(4);
+        mocks.live[0].mes = 'Different branch';
+        expect(runStoryStateInjection(settings).injected).toBe(false);
+        reply(NOTE_A);
+        await onExtractionRun({ uuid, messages: mocks.live, windowsProcessed: 3, boundary: 4, settings });
+        const prompt = mocks.postChatCompletion.mock.calls.at(-1)[0].messages[0].content;
+        expect(prompt).toContain('Different branch');
+        expect(prompt).not.toContain('Find the key');
+        expect(prompt).not.toContain('Night, the tavern');
+    });
+
+    it('keeps an unaffected earlier note and drops a draft beyond the cut', async () => {
+        await update(2, NOTE_A);
+        reply(NOTE_B);
+        mocks.postChatCompletion.mockRejectedValueOnce(new Error('interrupted'));
+        await rebuildStoryState({ uuid, messages: msgs(42), settings });
+        expect(getStoryStateRecord(uuid).rebuildDraft.coveredIdx).toBe(30);
+        mocks.live = msgs(8);
+        rewindStoryState(settings);
+        expect(getStoryStateRecord(uuid)).toMatchObject({ text: NOTE_A, coveredIdx: 2, rebuildDraft: null });
+        expect(runStoryStateInjection(settings).injected).toBe(true);
+    });
+
+    it('invalidates an old positional note and only affects the chat that was cut', () => {
+        const store = mocks.extensionSettings.vecttauri;
+        store.story_state_by_chat = { [uuid]: { text: NOTE_B, coveredIdx: 7 }, other: { text: NOTE_A, coveredIdx: 7 } };
+        mocks.live = msgs(3);
+        rewindStoryState(settings);
+        expect(getStoryStateText(uuid)).toBe('');
+        expect(getStoryStateText('other')).toBe(NOTE_A);
+    });
+
+    it('protects a manually edited note from a swipe even if the message count stays the same', () => {
+        mocks.live = msgs(3);
+        setStoryStateText(uuid, NOTE_A);
+        mocks.live[2].mes = 'Another decision';
+        expect(runStoryStateInjection(settings).injected).toBe(false);
+        expect(getStoryStateRecord(uuid).excludedText).toBe(NOTE_A);
+    });
+
+    it('discards the running and queued walks and rejects late ingestion of the deleted text', async () => {
+        let finish;
+        mocks.postChatCompletion.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        const first = rebuildStoryState({ uuid, messages: msgs(5), settings });
+        const queued = updateStoryState({ uuid, messages: msgs(6), settings });
+        mocks.live = msgs(2);
+        rewindStoryState(settings);
+        expect(mocks.postChatCompletion.mock.calls[0][0].signal.aborted).toBe(true);
+        finish({ content: NOTE_B });
+        expect((await first).status).toBe('skipped');
+        expect((await queued).status).toBe('skipped');
+        await onExtractionRun({ uuid, messages: msgs(6), windowsProcessed: 4, boundary: 6, settings });
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(1);
+        expect(getStoryStateRecord(uuid)).toMatchObject({ text: '', pendingWindows: 0, rebuildDraft: null });
+    });
+
+    it.each([6, 8])('preserves a live note when a snapshot of %i turns has an outdated tail', async length => {
+        mocks.live = msgs(8);
+        setStoryStateText(uuid, NOTE_A);
+        const messages = msgs(length);
+        if (length === 8) messages[6].mes = 'old tail';
+        await onExtractionRun({ uuid, messages, windowsProcessed: 1, boundary: 4, settings });
+        expect(getStoryStateText(uuid)).toBe(NOTE_A);
+        expect(getStoryStateRecord(uuid).excludedText).toBeFalsy();
+    });
+
+    it('checks a queued update again before spending on an obsolete branch', async () => {
+        mocks.live = msgs(6);
+        let finish;
+        mocks.postChatCompletion.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        const first = rebuildStoryState({ uuid, messages: msgs(3), settings });
+        const queued = updateStoryState({ uuid, messages: msgs(6), settings });
+        mocks.live[5].mes = 'different ending';
+        finish({ content: NOTE_A });
+        await first;
+        expect((await queued).reason).toBe('rewound');
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(1);
     });
 });

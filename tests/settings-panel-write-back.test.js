@@ -27,6 +27,7 @@ const { panel, boot } = vi.hoisted(() => ({
     boot: { mountSettingsPanelThrows: false, saveSettingsRejects: false },
 }));
 
+vi.mock('../src/features/vecttauri/index.js', () => ({ rewindStoryState: vi.fn() }));
 vi.mock('../src/sillytavern/popup.js', () => ({ noticePopup: vi.fn() }));
 vi.mock('../src/sillytavern/settings.js', () => ({
     extension_settings: {},
@@ -46,7 +47,7 @@ vi.mock('../src/sillytavern/chat.js', () => ({
 }));
 vi.mock('../src/sillytavern/events.js', () => ({
     eventSource: { on: vi.fn() },
-    event_types: {},
+    event_types: { MESSAGE_DELETED: 'message_deleted' },
 }));
 vi.mock('../src/sillytavern/prompt-injection.js', () => ({
     extension_prompt_types: { IN_CHAT: 1 },
@@ -283,6 +284,32 @@ describe('settings panel write-back', () => {
 
         expect(extension_settings.vecttauri.embedding_provider).toBe('cohere');
         expect(extension_settings.vecttauri.source).toBeUndefined();
+    });
+
+    it('protects Story State immediately on a deletion even with the master switch off', async () => {
+        await loadPage({ enabled: false });
+        const { eventSource } = await import('../src/sillytavern/events.js');
+        const { rewindStoryState } = await import('../src/features/vecttauri/index.js');
+        for (const [type, handle] of eventSource.on.mock.calls) {
+            if (type === 'message_deleted') handle();
+        }
+        expect(rewindStoryState).toHaveBeenCalledWith(panel.settings);
+    });
+
+    it('enables continuity once, preserves mixed choices and respects a later opt-out', async () => {
+        await loadPage({ eventbase_memory_tiers: false, eventbase_consolidate_memories: false,
+            eventbase_thread_recall: true, eventbase_date_recall: false });
+        expect(panel.settings).toMatchObject({
+            eventbase_memory_tiers: true, eventbase_consolidate_memories: true,
+            eventbase_context_profile: true, eventbase_scene_budget: true,
+            eventbase_thread_recall: true, eventbase_date_recall: false,
+            eventbase_state_hints: true, eventbase_character_evolution: true,
+            eventbase_auto_backup: false, eventbase_branch_isolation: false,
+            eventbase_sensory_memory: false, eventbase_simple_profile_id: '',
+        });
+        await loadPage({ ...panel.settings, eventbase_memory_tiers: false, eventbase_consolidate_memories: false });
+        expect(panel.settings.eventbase_memory_tiers).toBe(false);
+        expect(panel.settings.eventbase_consolidate_memories).toBe(false);
     });
 
     it('forces native rerank off at start-up on an inherited install that saved it on, once', async () => {

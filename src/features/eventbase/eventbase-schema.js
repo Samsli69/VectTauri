@@ -331,12 +331,16 @@ export function validateEvent(raw) {
     const resolved = normalizeStringList(Array.isArray(raw.resolved_threads)
         ? raw.resolved_threads.filter(value => typeof value === 'string' && !openKeys.has(threadKey(value))) : []);
 
+    const DateTime = ensureDateTime(raw, errors);
+    const original = DateTime && (raw.DateTime ?? raw.dateTime ?? raw.datetime ?? raw.date_time).trim();
     const event = {
         event_type,
         ...(['observed', 'belief', 'report'].includes(raw.state_basis) ? { state_basis: raw.state_basis } : {}),
         importance,
         summary,
-        DateTime: ensureDateTime(raw, errors),
+        DateTime,
+        // Keep UTC for ordering and the source calendar day for narrative recall.
+        ...(original && original.slice(0, 10) !== DateTime.slice(0, 10) ? { source_datetime: original } : {}),
         // Verbatim in-story date/time, preserved exactly as written (any calendar/
         // format/language). Companion to the ISO DateTime above — NOT parsed. Single
         // line + capped to 100 code points so parseEmbedText round-trips it cleanly.

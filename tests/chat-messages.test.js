@@ -237,6 +237,7 @@ describe('the one read path', () => {
             'features/eventbase/scene-budget.js': ['storyMessages'],    // the scene the memory budget reads, in story order
             'features/diagnostics/rp-review.js': ['storyMessages'],
             'features/settings-panel/settings-panel.js': ['storyMessages'],
+            'features/vecttauri/story-state.js': ['storyMessages'], // verify the same prefix EventBase read
             // The chat as the model reads it: the search text among it, a reply's and a search's outside one.
             'features/diagnostics/query-tester.js': ['chatMessages'],
             'features/eventbase/agentic-retrieval.js': ['chatMessages'],

@@ -28,6 +28,8 @@
 
 import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
+import { storyMessages } from '../../shared/chat-messages.js';
+import { historyOf, matches } from './story-state-history.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
 import { CONNECTION_PROFILE_PROVIDER, STORY_STATE_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
@@ -182,11 +184,16 @@ export function buildStoryStateBlock(text) {
  * @property {'update'|'rebuild'} kind
  * @property {string} text            working note folded so far (never injected)
  * @property {number} coveredIdx      messages already folded into `text`
+ * @property {{end: number, fingerprint: number}} [anchor] source prefix at the checkpoint
  * @property {number} [done]          steps completed (rebuild resume / progress)
  *
  * @typedef {object} StoryStateRecord
  * @property {string} text            current note ('' = none)
  * @property {string|null} prev       previous version, for undo
+ * @property {{end: number, fingerprint: number}|null} [anchor] prefix behind the current note
+ * @property {{end: number, fingerprint: number}|null} [prevAnchor] prefix behind the undo note
+ * @property {number|null} [prevCoveredIdx] cursor restored with the undo note
+ * @property {string} [excludedText] last invalidated note, for manual review only
  * @property {number} updatedAt       ms epoch of the last change (0 = never)
  * @property {number|null} coveredIdx messages (filtered chat) already folded into the note
  * @property {number} pendingWindows  extraction windows since the last update
@@ -222,6 +229,10 @@ export function getStoryStateRecord(uuid) {
         prev: typeof raw.prev === 'string' ? raw.prev : null,
         updatedAt: Number(raw.updatedAt) || 0,
         coveredIdx: Number.isFinite(raw.coveredIdx) ? raw.coveredIdx : null,
+        anchor: raw.anchor ?? null,
+        prevAnchor: raw.prevAnchor ?? null,
+        prevCoveredIdx: raw.prevCoveredIdx ?? null,
+        excludedText: typeof raw.excludedText === 'string' ? raw.excludedText : '',
         pendingWindows: Number(raw.pendingWindows) || 0,
         // Legacy records predate these fields; they read as healthy / no draft.
         attempts: Number(raw.attempts) || 0,
@@ -236,6 +247,72 @@ function _saveRecord(uuid, record) {
     map[uuid] = record;
     saveSettingsDebounced();
     return true;
+}
+
+// A manual edit can describe more than the last automatic update covered.
+// Keep the evidence boundary independent of the incremental read cursor.
+function previousVersion(record) {
+    return { prev: record.text || null, prevAnchor: record.anchor, prevCoveredIdx: record.coveredIdx };
+}
+
+const rewindResult = () => ({ status: 'skipped', reason: 'rewound', message: 'Story changed. Discarded the outdated update.' });
+
+// A settled extraction snapshot can predate a perfectly valid manual note.
+function historyForRun(uuid, snapshot) {
+    return uuid === getChatUUID() ? storyMessages() ?? snapshot : snapshot;
+}
+
+function checkHistory(uuid, messages, deletion = false) {
+    if (!Array.isArray(messages)) return;
+    const record = getStoryStateRecord(uuid);
+    const beyondEnd = record.coveredIdx != null && record.coveredIdx > messages.length;
+    const stale = record.text && (record.anchor ? !matches(record.anchor, messages)
+        : beyondEnd || (deletion && record.coveredIdx == null));
+    const draft = record.rebuildDraft;
+    const staleDraft = draft && (draft.anchor ? !matches(draft.anchor, messages) : deletion || draft.coveredIdx > messages.length);
+    const running = _inFlight.get(uuid);
+    if (!stale && !staleDraft && !beyondEnd && !(deletion && running)) return;
+    if (deletion) running?.controller?.abort();
+
+    // A reply already in flight must fail the version guard, even with no committed note.
+    if (running?.queued) {
+        for (const resolve of running.queued.waiters) resolve(rewindResult());
+        running.queued = null;
+    }
+    const next = { ...record, rebuildDraft: null, updatedAt: Math.max(Date.now(), record.updatedAt + 1),
+        attempts: 0, nextRetryAt: 0, pendingWindows: 0 };
+    if (stale) {
+        const restore = record.prev && matches(record.prevAnchor, messages);
+        next.excludedText = record.text;
+        next.text = restore ? record.prev : '';
+        next.anchor = restore ? record.prevAnchor : null;
+        next.coveredIdx = restore ? record.prevCoveredIdx : null;
+        next.prev = next.prevAnchor = next.prevCoveredIdx = null;
+    } else if (next.coveredIdx > messages.length) {
+        next.coveredIdx = messages.length;
+    }
+    _saveRecord(uuid, next);
+    _notifyUpdated(uuid);
+}
+
+export function rewindStoryState(settings) {
+    const uuid = getChatUUID();
+    if (!uuid || (!_map(false)?.[uuid] && !_inFlight.has(uuid))) return;
+    try {
+        checkHistory(uuid, storyMessages(), true);
+        setExtensionPrompt(STORY_STATE_PROMPT_TAG, '', settings.position, settings.depth, false);
+    } catch (error) {
+        log.warn('[StoryState] Could not verify the note after deletion. Will retry before injection.', error);
+    }
+}
+
+// A completed EventBase job may still carry the pre-deletion array.
+function outdatedRun(uuid, messages, boundary) {
+    if (uuid !== getChatUUID() || !Array.isArray(messages)) return false;
+    const live = storyMessages();
+    if (!Array.isArray(live)) return false;
+    const end = Number.isFinite(boundary) ? Math.min(messages.length, boundary) : messages.length;
+    return end > live.length || !matches(historyOf(messages)(end), live);
 }
 
 /** @param {string} uuid @returns {string} the current note ('' when none) */
@@ -257,7 +334,8 @@ export function setStoryStateText(uuid, text, maxChars = DEFAULT_MAX_CHARS) {
     const next = truncateAtLine(String(text ?? '').replace(/\r\n?/g, '\n'), maxChars);
     if (next === rec.text) return next;
     // A hand edit invalidates any checkpointed draft built on the old note.
-    _saveRecord(uuid, { ...rec, prev: rec.text || rec.prev, text: next, updatedAt: Date.now(), rebuildDraft: null });
+    const anchor = uuid === getChatUUID() ? historyOf(storyMessages())() : null;
+    _saveRecord(uuid, { ...rec, ...(rec.text ? previousVersion(rec) : {}), anchor, text: next, updatedAt: Date.now(), rebuildDraft: null });
     return next;
 }
 
@@ -265,7 +343,7 @@ export function setStoryStateText(uuid, text, maxChars = DEFAULT_MAX_CHARS) {
 export function clearStoryState(uuid) {
     if (!uuid) return;
     const rec = getStoryStateRecord(uuid);
-    _saveRecord(uuid, { ...rec, text: '', prev: null, updatedAt: Date.now(), pendingWindows: 0, rebuildDraft: null });
+    _saveRecord(uuid, { ..._emptyRecord(), coveredIdx: rec.coveredIdx, updatedAt: Date.now() });
 }
 
 /**
@@ -276,7 +354,10 @@ export function clearStoryState(uuid) {
 export function undoStoryState(uuid) {
     const rec = getStoryStateRecord(uuid);
     if (rec.prev === null) return false;
-    _saveRecord(uuid, { ...rec, text: rec.prev, prev: null, updatedAt: Date.now(), rebuildDraft: null });
+    const live = uuid === getChatUUID() ? storyMessages() : null;
+    if (rec.prevAnchor && live && !matches(rec.prevAnchor, live)) return false;
+    _saveRecord(uuid, { ...rec, text: rec.prev, anchor: rec.prevAnchor, coveredIdx: rec.prevCoveredIdx,
+        prev: null, prevAnchor: null, prevCoveredIdx: null, updatedAt: Date.now(), rebuildDraft: null });
     return true;
 }
 
@@ -377,6 +458,11 @@ function _clearDraft(uuid) {
  */
 function _guardAfterStep({ uuid, before, rawSettings, signal, draft, what }) {
     const now = getStoryStateRecord(uuid);
+    const live = uuid === getChatUUID() ? storyMessages() : null;
+    if (live && !matches(draft.anchor, live)) {
+        _clearDraft(uuid);
+        return rewindResult();
+    }
     if (_editedSince(now, before)) {
         _clearDraft(uuid);
         return { status: 'skipped', reason: 'edited_during_update', message: `The note was edited during the ${what} — result discarded.` };
@@ -490,6 +576,7 @@ function _enqueueRun(kind, params) {
     if (!uuid) return Promise.resolve({ status: 'skipped', reason: 'no_chat', message: 'No chat is open.' });
     const entry = _inFlight.get(uuid);
     if (entry) {
+        if (outdatedRun(uuid, params.messages, params.boundary)) return Promise.resolve(rewindResult());
         let waiter;
         const promise = new Promise((resolve) => { waiter = resolve; });
         if (entry.queued) {
@@ -512,7 +599,13 @@ function _enqueueRun(kind, params) {
         while (current) {
             let result;
             try {
-                result = current.kind === 'rebuild' ? await _runRebuild(current.params) : await _runUpdate(current.params);
+                // Ordinary updates have no caller signal. Cancel their queue wait or
+                // request immediately on deletion. Preserve an explicit caller signal.
+                fresh.controller = current.params.signal ? null : new AbortController();
+                const run = fresh.controller ? { ...current.params, signal: fresh.controller.signal } : current.params;
+                // A queued snapshot can become obsolete while the preceding call runs.
+                if (outdatedRun(uuid, run.messages, current.kind === 'rebuild' ? undefined : run.boundary)) result = rewindResult();
+                else result = current.kind === 'rebuild' ? await _runRebuild(run) : await _runUpdate(run);
             } catch (err) {
                 const label = current.kind === 'rebuild' ? 'rebuild' : 'update';
                 log.warn(`[StoryState] ${label} crashed (state untouched):`, err);
@@ -556,6 +649,8 @@ async function _runUpdate({ uuid, messages, boundary, settings: rawSettings, sig
     const end = Math.max(0, Math.min(list.length, Number.isFinite(boundary) ? boundary : list.length));
 
     if (signal?.aborted) return _abortedResult('update');
+    const live = historyForRun(uuid, list);
+    checkHistory(uuid, live);
     const before = getStoryStateRecord(uuid);
     if (cfg.locked) return { status: 'skipped', reason: 'locked', message: 'Story State is locked — unlock it to allow updates.' };
     // Auto-updates honour the failure backoff; a manual "Update now" bypasses it.
@@ -564,6 +659,15 @@ async function _runUpdate({ uuid, messages, boundary, settings: rawSettings, sig
     }
     // Windows counted up to this run's start: success settles exactly this
     // snapshot (by delta), so windows counted by a concurrent run survive.
+    if (before.coveredIdx > end) {
+        // A shorter settled boundary alone is not a deletion. checkHistory already
+        // handled an actual rewind against the entire story.
+        return { status: 'skipped', reason: 'no_new_messages', message: 'No new settled messages.' };
+    }
+    const prefix = historyOf(live);
+    // Hand edits may refer to a turn still held back by AutoSync. An update
+    // based on that text must retain the longer evidence boundary.
+    const anchorAt = index => prefix(Math.max(index, before.anchor?.end ?? 0));
     const pendingSnapshot = before.pendingWindows;
 
     // Cursor: where the last update stopped — or where a checkpointed partial
@@ -591,7 +695,8 @@ async function _runUpdate({ uuid, messages, boundary, settings: rawSettings, sig
         _saveRecord(uuid, {
             ...now,
             text: finalText,
-            prev: before.text || null,
+            ...previousVersion(before),
+            anchor: anchorAt(end),
             updatedAt: Date.now(),
             coveredIdx: end,
             pendingWindows: _settledPending(now.pendingWindows, pendingSnapshot),
@@ -610,7 +715,7 @@ async function _runUpdate({ uuid, messages, boundary, settings: rawSettings, sig
         if (draft && cursor === end && typeof draft.text === 'string' && draft.text) {
             const guard = _guardAfterStep({
                 uuid, before, rawSettings, signal, what: 'update',
-                draft: { kind: 'update', text: draft.text, coveredIdx: end },
+                draft: { kind: 'update', text: draft.text, coveredIdx: end, anchor: anchorAt(end) },
             });
             if (guard) return guard;
             return commitWorking(draft.text);
@@ -627,18 +732,19 @@ async function _runUpdate({ uuid, messages, boundary, settings: rawSettings, sig
     let chunks = 0;
     while (cursor < end) {
         if (signal?.aborted) {
-            if (chunks > 0) _saveDraft(uuid, { kind: 'update', text: resultText, coveredIdx: cursor });
+            if (chunks > 0) _saveDraft(uuid, { kind: 'update', text: resultText, coveredIdx: cursor, anchor: anchorAt(cursor) });
             return _abortedResult('update');
         }
         const { text: formatted, next } = takeBackfillChunk(list, cursor, end);
         if (next <= cursor) break;
         if (!formatted) { cursor = next; continue; }
         if (chunks >= MAX_UPDATE_CHUNKS_PER_RUN) {
-            _saveDraft(uuid, { kind: 'update', text: resultText, coveredIdx: cursor });
+            _saveDraft(uuid, { kind: 'update', text: resultText, coveredIdx: cursor, anchor: anchorAt(cursor) });
             return { status: 'skipped', reason: 'partial', message: 'Story State update is partway through a large gap — it will resume on the next update.' };
         }
 
         const step = await _callAndParseStep({ previous: resultText, formatted, settings, cfg, signal });
+        if (_editedSince(getStoryStateRecord(uuid), before)) return { status: 'skipped', reason: 'edited_during_update', message: 'Story State changed during the call.' };
         if (step.kind === 'aborted') return _abortedResult('update');
         if (step.kind === 'failed') {
             _recordUpdateFailure(uuid);
@@ -662,7 +768,7 @@ async function _runUpdate({ uuid, messages, boundary, settings: rawSettings, sig
         // the call BEFORE paying for the next chunk; checkpoint this chunk.
         const guard = _guardAfterStep({
             uuid, before, rawSettings, signal, what: 'update',
-            draft: { kind: 'update', text: resultText, coveredIdx: cursor },
+            draft: { kind: 'update', text: resultText, coveredIdx: cursor, anchor: anchorAt(cursor) },
         });
         if (guard) return guard;
     }
@@ -743,10 +849,12 @@ async function _runRebuild({ uuid, messages, settings: rawSettings, onProgress, 
     if (cfg.locked) return { status: 'skipped', reason: 'locked', message: 'Story State is locked — unlock it to allow a rebuild.' };
 
     const list = Array.isArray(messages) ? messages : [];
+    checkHistory(uuid, historyForRun(uuid, list));
     const total = estimateRebuildCalls(list);
     if (total === 0) return { status: 'skipped', reason: 'no_new_messages', message: 'The chat has no readable messages to build a note from.' };
 
     const before = getStoryStateRecord(uuid);
+    const anchorAt = historyOf(list);
     const pendingSnapshot = before.pendingWindows;
     // Resume a checkpointed rebuild from its draft (never injected); a stale
     // draft past the end of this list is ignored and the walk restarts.
@@ -764,6 +872,7 @@ async function _runRebuild({ uuid, messages, settings: rawSettings, onProgress, 
         if (!formatted) { cursor = next; continue; }
 
         const step = await _callAndParseStep({ previous: working, formatted, settings, cfg, signal });
+        if (_editedSince(getStoryStateRecord(uuid), before)) return { status: 'skipped', reason: 'edited_during_update', message: 'Story State changed during the call.' };
         if (step.kind === 'aborted') return _abortedResult('rebuild');
         if (step.kind === 'failed') {
             const r = step.described;
@@ -784,7 +893,7 @@ async function _runRebuild({ uuid, messages, settings: rawSettings, onProgress, 
         // for the next step, and checkpoint this step for a resume.
         const guard = _guardAfterStep({
             uuid, before, rawSettings, signal, what: 'rebuild',
-            draft: { kind: 'rebuild', text: working, coveredIdx: cursor, done },
+            draft: { kind: 'rebuild', text: working, coveredIdx: cursor, anchor: anchorAt(cursor), done },
         });
         if (guard) return guard;
     }
@@ -793,7 +902,7 @@ async function _runRebuild({ uuid, messages, settings: rawSettings, onProgress, 
     // between runs clears the draft, see setStoryStateText) before committing.
     const finalGuard = _guardAfterStep({
         uuid, before, rawSettings, signal, what: 'rebuild',
-        draft: { kind: 'rebuild', text: working, coveredIdx: cursor, done },
+        draft: { kind: 'rebuild', text: working, coveredIdx: cursor, anchor: anchorAt(cursor), done },
     });
     if (finalGuard) return finalGuard;
 
@@ -801,7 +910,8 @@ async function _runRebuild({ uuid, messages, settings: rawSettings, onProgress, 
     _saveRecord(uuid, {
         ...now,
         text: working,
-        prev: before.text || null,
+        ...previousVersion(before),
+        anchor: anchorAt(),
         updatedAt: Date.now(),
         coveredIdx: list.length,
         pendingWindows: _settledPending(now.pendingWindows, pendingSnapshot),
@@ -861,6 +971,8 @@ export async function onExtractionRun({ uuid, messages, boundary, windowsProcess
         }
         if (cfg.locked) return { status: 'skipped', reason: 'locked', message: '' };
 
+        if (outdatedRun(uuid, messages, boundary)) return rewindResult();
+        checkHistory(uuid, historyForRun(uuid, messages));
         const rec = getStoryStateRecord(uuid);
         const pending = rec.pendingWindows + windowsProcessed;
         // Counted first, always: even a backed-off batch stays counted, it just
@@ -930,6 +1042,7 @@ export function runStoryStateInjection(settings) {
     try {
         const cfg = resolveStoryStateConfig(settings);
         const uuid = (cfg.enabled && isVectFoxEnabled(settings)) ? getChatUUID() : null;
+        if (uuid && _map(false)?.[uuid]) checkHistory(uuid, storyMessages());
         let note = uuid ? truncateAtLine(getStoryStateText(uuid), cfg.maxChars) : '';
         // A split scene budget cuts it further to its share, in UTF-8 bytes, with no floor.
         const share = settings._sceneBudget?.caps?.state;

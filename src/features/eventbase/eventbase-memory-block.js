@@ -1,5 +1,5 @@
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
-import { consolidateMemories, currentMemory, memoryDetails, memoryTier } from './memory-tiers.js';
+import { consolidateMemories, currentMemory, memoryDetails, memoryTier, retainedMemory } from './memory-tiers.js';
 import { branchCheck } from './eventbase-message-hash.js';
 import { changedSinceLabels } from './eventbase-subject-keys-core.js';
 import { evolutionFor, indexedSocialCue, knownCharacterNames, newestPositionOf, threadDisclosures, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
@@ -17,9 +17,10 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
     const current = branchCheck(sourceChat);
     const ownFrames = ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [];
     const verified = currentMemory(sourceChat, ownFrames);
-    if (settings.eventbase_branch_isolation) {
-        if (storyArcShape && !events.every(verified)) return { text: '', selectedEvents: [], includedCount: 0, requestedCount: events.length };
-        events = events.filter(verified);
+    if ((ownCollection && Array.isArray(sourceChat)) || settings.eventbase_branch_isolation) {
+        const eligible = settings.eventbase_branch_isolation ? verified : retainedMemory(sourceChat, ownFrames, current);
+        if (storyArcShape && !events.every(eligible)) return { text: '', selectedEvents: [], includedCount: 0, requestedCount: events.length };
+        if (!storyArcShape) events = events.filter(eligible);
     }
     if (!storyArcShape && settings.eventbase_consolidate_memories) events = consolidateMemories(events, verified);
     const changedSince = settings.eventbase_version_labels === false ? undefined : changedSinceLabels(
@@ -48,14 +49,11 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
             return { ...event, state_hints: [...(event.state_hints ?? []), cue] };
         });
     }
-    if (!storyArcShape && (settings.eventbase_memory_tiers || settings.eventbase_sensory_memory)) {
+    if (!storyArcShape && settings.eventbase_sensory_memory) {
         block = block.map(event => {
             if (!verified(event) || event.informed_characters?.length) return event;
             const hints = [...(event.state_hints ?? [])];
-            if (settings.eventbase_memory_tiers) hints.push('Memory: ' + memoryTier(event, sourceChat.length));
-            if (settings.eventbase_sensory_memory) {
-                for (const [field, text] of Object.entries(memoryDetails(event))) hints.push(field + ': ' + text);
-            }
+            for (const [field, text] of Object.entries(memoryDetails(event))) hints.push(field + ': ' + text);
             return { ...event, state_hints: hints };
         });
     }
@@ -94,6 +92,14 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
             marks.changedSince = subset(changedSince);
             marks.notPresent = subset(notPresent);
         }
+    }
+    if (settings.eventbase_memory_tiers) {
+        block = block.map(event => {
+            if (!verified(event) || event.informed_characters?.length) return event;
+            const hints = [...(event.state_hints ?? [])];
+            hints.push('Memory: ' + memoryTier(event, sourceChat.length));
+            return { ...event, state_hints: hints };
+        });
     }
     const full = formatEventsForInjectionDetailed(block, settings, marks);
     if ((!shared && settings.eventbase_adaptive_budget !== true) || !Number.isFinite(contextSize) || contextSize <= 0 || block.length < 2) {

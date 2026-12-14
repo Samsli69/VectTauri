@@ -6,16 +6,18 @@
 
 ---
 
+**Accès rapide** · [Configuration RP](#configuration-conseillée-pour-le-rp) · [Exemple 64k et 1M](#exemple-avec-64k-en-rp-et-1m-en-extraction) · [Canon et souvenirs](#répartir-le-canon-et-les-souvenirs) · [Dépannage](#faq-et-dépannage)
+
 ## Sommaire
 
 1. [Ce que fait VectTauri](#ce-que-fait-vecttauri)
 2. [Comment ça marche](#comment-ça-marche)
 3. [Installation dans TauriTavern](#installation-dans-tauritavern)
-4. [Premier démarrage, pas à pas](#premier-démarrage-pas-à-pas)
+4. [Premier démarrage, pas à pas](#premier-démarrage-pas-à-pas) · [Configurations RP](#configuration-conseillée-pour-le-rp)
 5. [L’interface](#linterface)
 6. [Page Action](#page-action)
 7. [Page Core](#page-core)
-8. [Page ChatHistory](#page-chathistory)
+8. [Page ChatHistory](#page-chathistory) · [Options actives](#mémoire-rp-et-tableau-de-bord) · [Sauvegardes et dépenses](#sauvegardes-et-dépenses)
 9. [Page AutoSync](#page-autosync)
 10. [Page WorldInfo : LoreBase et Entity-Lore](#page-worldinfo--lorebase-et-entity-lore)
 11. [Page RAG](#page-rag)
@@ -169,7 +171,7 @@ VectTauri s’appuie sur les **profils de connexion** de TauriTavern : un profil
 3. **Core → Embedding** : choisir le fournisseur ou **SillyTavern profile**, puis **Test connection**. Recommandé : `baai/bge-m3` ou `qwen/qwen3-embedding-8b` via OpenRouter (très bon marché, multilingue). C’est le modèle le plus important pour la qualité du rappel. **Ne changez plus de modèle** après la première vectorisation d’une collection.
 4. **Core → EventBase model** : choisir le profil du LLM qui écrit les événements, puis **Test connection**. Modèles rapides et économiques : `openai/gpt-4o-mini`, `google/gemini-3.1-flash-lite`. Réglez **Reasoning effort** selon ce que votre modèle accepte.
 5. **Core → Keywords → CJK tokenizer** : choisir la langue de l’histoire **avant** de vectoriser. Les événements sont toujours écrits dans la langue du chat ; ce réglage ne change que le découpage des mots-clés.
-6. **Action → Vectorize content → Chat → Vectorize** : construit la première collection. **Obligatoire** une fois par chat.
+6. **Action → Vectorize content → Chat → Vectorize** : construit la première collection. Pour un nouveau chat, **Auto-sync new chats** peut créer cette collection automatiquement.
 7. **AutoSync → Auto-sync this chat** : garde la collection à jour automatiquement. Sinon, **Action → Sync chat** à la main, ou `/vf-sync`. Avec **Auto-sync new chats** activé, un chat neuf n’a besoin ni de cette étape ni de l’étape 6.
 8. *(Optionnel)* **AutoSync → Summarizer Injection**, puis **Ghosting**.
 9. *(Optionnel)* **WorldInfo → LoreBase** et **Entity-Lore** (Qdrant requis).
@@ -181,7 +183,9 @@ Le reste fonctionne bien avec les valeurs par défaut.
 
 ### Mise à jour depuis une version antérieure
 
-Au **premier démarrage après une mise à jour**, VectTauri réimpose **une seule fois** cinq valeurs, pour mettre le prompt en accord avec le cache du fournisseur :
+**Continuité RP.** Cette version active huit options sur une installation neuve. Sur une ancienne installation, vérifie les [quatre paires de réglages](#mémoire-rp-et-tableau-de-bord) après la première ouverture. La mise à jour ne lance aucune revectorisation.
+
+Les installations plus anciennes peuvent aussi recevoir les migrations suivantes. Chaque migration est enregistrée et ne s’applique qu’une fois.
 
 | Réglage | Valeur imposée | Pourquoi |
 |---|---|---|
@@ -190,10 +194,71 @@ Au **premier démarrage après une mise à jour**, VectTauri réimpose **une seu
 | **Core → Injection → position** | `In chat` | Les blocs de VectTauri sont dans le chat. |
 | **Core → Injection → depth** | `2` | Le bloc garde le début du prompt stable d’un tour à l’autre, ce qui profite au cache de prompt. |
 | **ChatHistory → EventBase extraction prompt** | *(vide)* | L’extraction repart du prompt intégré du tokenizer CJK choisi, au lieu d’une copie enregistrée d’une version plus ancienne. |
+| **Re-rank in Qdrant** | Désactivé | Le classement local sert de référence pour les poids de recherche. |
 
 Les **interrupteurs** de Summarizer Injection et de Ghosting ne sont pas touchés : ils restent comme vous les aviez laissés. Une installation neuve n’a rien à appliquer, elle démarre sur ces mêmes valeurs.
 
 **Nettoyage des réglages morts :** au même démarrage, VectTauri efface huit réglages que les anciennes versions enregistraient et que plus rien ne lit — `agentic_filters_enabled`, `agentic_retrieval_candidates_to_show`, `chunking_strategy`, `batch_size`, `chunk_size`, `enabled_chats`, `summarize_timeout_ms` et `webllm_model`. Seuls ceux de VectTauri sont visés : le `enabled_chats` du Vector Storage de TauriTavern n’est pas touché.
+
+---
+
+## Configuration conseillée pour le RP
+
+Les libellés de ce guide sont ceux de l’interface anglaise. Pour passer en français, ouvre **ChatHistory → Roleplay memory → Interface · Langue**. La traduction est partielle. Le sélecteur **Advanced** dans la barre latérale révèle les réglages détaillés.
+
+### Trois modèles, trois réglages
+
+| Rôle | Où le régler | Exemple de départ |
+|---|---|---|
+| Modèle qui joue la scène | TauriTavern, connexion et paramètres de génération du chat | Fenêtre de 65 536 tokens, dont 4 096 réservés à la réponse |
+| Modèle qui écrit les souvenirs | **Core → EventBase model** | Profil d’extraction séparé, avec sa propre limite de contexte et de sortie |
+| Modèle qui retrouve les textes proches | **Core → Embedding** | Qwen3-Embedding-8B à 4 096 dimensions si c’est le format déjà utilisé par la collection |
+
+**Les 4 096 dimensions d’un vecteur ne consomment pas 4 096 tokens du chat.** La dimension influe sur le volume à stocker et à transférer. Le texte des souvenirs retenus consomme du contexte. Si Qwen retrouve bien les scènes recherchées, tu peux le conserver. Aucun embedding OpenAI n’est requis. Avant de changer de modèle, de fournisseur ou de dimension, exporte la collection et teste la nouvelle configuration sur une collection séparée.
+
+### Exemple avec 64k en RP et 1M en extraction
+
+1. **Vérifie la fenêtre RP après une réponse.** Avec les valeurs du tableau, TauriTavern dispose de 61 440 tokens d’entrée. Dans **Action → Diagnostics → Context**, choisis **Auto** pour lire la limite transmise par l’hôte. Le sélecteur manuel de ce panneau sert à simuler une autre fenêtre.
+2. **Laisse le profil automatique gérer les plafonds.** Pour 64k, les cibles hautes sont de 3 500 tokens pour EventBase, 6 000 pour LoreBase, 2 000 pour le résumé et 800 chacun pour Core Facts et Story State. Ces blocs peuvent être désactivés ou utiliser moins de place. Le budget de scène peut encore réduire le total. La fiche du personnage, les instructions, World Info et l’historique se partagent également l’entrée.
+3. **Configure l’extracteur séparément.** Si le fournisseur annonce 1 000 000 de tokens et que le catalogue ne le détecte pas, saisis `1000000` dans **EventBase context override**. Essaie `16000` dans **EventBase input target per call**. Cette cible découpe les grandes fenêtres entre messages. Elle ne fusionne pas de petites fenêtres pour atteindre 16 000 tokens.
+4. **Teste d’abord un extrait représentatif.** Dans **Action → Vectorize content**, sélectionne quelques échanges avec un dialogue, une promesse et un changement de scène. Examine **Estimate full read** avant de lancer une lecture payante. Vérifie les événements dans **Database Browser**, puis élargis la plage si les résumés sont fidèles.
+5. **Contrôle le rappel.** Pose une question sur la promesse dans **Action → Query Tester**. Après une vraie réponse, compare **ChatHistory → Last retrieval** et **Diagnostics → Context**. Le classement explique la sélection. Le rapport de contexte montre la place réellement occupée ou estimée par les blocs.
+
+Voir les [huit profils de contexte](#profils-automatiques), le [calcul du coût](#prévoir-les-appels-et-leur-coût) et la [reprise après interruption](#reprendre-une-extraction-interrompue).
+
+### Réglages selon la campagne
+
+Ces valeurs sont des points de départ à tester. Les profils enregistrables dans **ChatHistory → Memory profiles** ne couvrent que les préférences de recherche. Les réglages de fournisseur, d’extraction et de synchronisation se configurent séparément.
+
+| Priorité | Réglages de départ | Ce qu’il faut vérifier |
+|---|---|---|
+| Découvrir VectTauri | Standard, EventBase seul, 10 événements par réponse, synchronisation manuelle | Une requête ciblée retrouve un événement connu. |
+| Dialogues et évolution lente | 6 à 10 événements par réponse, indices d’état et évolution actifs, fenêtres de 2 messages | Vérifie la direction des sentiments et les changements temporaires dans **Review story**. |
+| Exploration avec un gros lorebook | Qdrant, 8 à 10 événements, LoreBase sur une sélection limitée | Vérifie que le lieu apparaît une fois et que le lore laisse de la place à l’historique. |
+| Longue campagne avec un extracteur coûteux | Essaie 4 messages par fenêtre sur une nouvelle collection et 2 tours par synchronisation si le résumé automatique le permet | Compare le nombre d’appels estimé et les faits retenus par fenêtre. Augmente le plafond de 3 événements si une scène dense perd des détails. |
+| Branche alternative | Commence par vérifier la collection active et les empreintes. Active **Strict branch isolation** si la branche reçoit des souvenirs étrangers. | Contrôle le rappel après un changement de branche. Le mode strict suspend notamment StoryArc et Story State. |
+
+### Répartir le canon et les souvenirs
+
+| Information | Emplacement conseillé | Exemple |
+|---|---|---|
+| Identité, personnalité de départ, règles de jeu | Fiche ou instructions du personnage | Arthas veut protéger son peuple. |
+| Règle du monde à rappeler à un déclencheur précis | World Info avec ses clés habituelles | Une règle particulière s’applique quand un rituel est nommé. |
+| Région, faction ou légende évoquée de multiples façons | Entrée sélectionnée dans [LoreBase](#lorebase) | Une ancienne cité est désignée par son surnom. |
+| Fait vécu et daté | EventBase | Une décision prise devant un témoin a rompu une alliance. |
+| Situation actuelle à maintenir | Story State, ou Core Facts pour un fait épinglé | Les anciens alliés se retrouvent pour négocier. |
+
+Garde les constantes, scripts et déclencheurs complexes dans World Info. Pour les entrées descriptives, commence par **WorldInfo → Choose entries → Tick suggested**, relis la sélection et active seulement les entrées utiles. Évite de vectoriser tout le livre dans deux systèmes à la fois. Si une même phrase revient dans le lore et un souvenir, consulte **EventBase and World Info** avant de modifier le texte source.
+
+**Exemple de changement de personnalité.** Si Arthas renonce à une conviction après une série de pertes, conserve sa personnalité initiale sur sa fiche. Vérifie dans **Review story** le déclencheur, la date et les témoins. Une décision sous contrainte ou un flashback ne suffit pas à établir une transformation durable. Si le comportement paraît incohérent, vérifie d’abord quels souvenirs ont atteint le modèle. La détection repose sur les faits extraits et peut manquer une nuance implicite.
+
+### Contrôles de routine
+
+- **Nouveau chat** — active **AutoSync → Auto-sync new chats** si tu acceptes les appels d’extraction automatiques. Une branche ou un checkpoint demande toujours de choisir sa mémoire.
+- **Après une modification ancienne** — ouvre **Backend health → Check coverage**. Un taux de 100 % peut masquer une fenêtre de transition ratée en cas de chevauchement. Vérifie aussi la liste des fenêtres et relis uniquement la plage nécessaire.
+- **Avant un import ou un changement d’embedding** — télécharge le JSON de la collection. Exporte séparément les lorebooks et leurs sélections. Une sauvegarde de collection ne contient pas tout le chat ni les réglages de TauriTavern.
+- **Avant une longue extraction** — consulte l’estimation, puis **Model usage** après quelques appels. Les coûts absents du rapport restent inconnus. Le [suivi des dépenses](#sauvegardes-et-dépenses) conserve les réserves dans le stockage local, indépendamment des statistiques de session.
+- **Pour comparer deux réglages** — utilise les mêmes questions et change une seule option à la fois. **Compare ranks** réordonne localement les candidats de la dernière trace. Une nouvelle recherche ou **Compare by meaning** peut utiliser des embeddings facturés.
 
 ---
 
@@ -342,7 +407,18 @@ Découpage des mots pour BM25 : défaut (Intl.Segmenter, adapté au chinois, au 
 
 ### Mémoire RP et tableau de bord
 
-Les nouvelles options sont désactivées par défaut. En bas de **ChatHistory → Roleplay memory**, le sélecteur **Interface · Langue** propose le français pour la navigation, les principaux réglages RP et une partie des diagnostics. Les noms de profils, les textes du chat et les instructions des modèles restent inchangés.
+Sur une nouvelle installation, les huit options ci-dessous sont actives. Chaque ligne représente une paire pour la mise à jour.
+
+| Objectif | Interrupteurs dans ChatHistory | Emplacement |
+|---|---|---|
+| Adapter la mémoire au contexte disponible | **Automatic context profile** et **Scene-based memory budget** | Advanced → EventBase retrieval |
+| Retrouver un engagement ou une date | **Recall open threads** et **Recall by date** | Advanced → EventBase retrieval |
+| Suivre un personnage dans le temps | **Character state hints** et **Character evolution** | Advanced → EventBase retrieval |
+| Prioriser les souvenirs et éviter les répétitions | **Memory tiers** et **Consolidate overlapping memories** | Roleplay memory |
+
+**Lors de la première mise à jour**, une paire dont les deux options étaient coupées sera activée, même si ce choix était volontaire. Les anciennes versions enregistraient aussi les valeurs par défaut. Si un interrupteur était déjà actif, les valeurs enregistrées de la paire sont conservées. Tu peux ensuite désactiver chaque option indépendamment. Ces choix survivent au redémarrage.
+
+La mémoire sensorielle, l’isolation stricte, la sauvegarde automatique, le profil secondaire et les plafonds de dépenses restent facultatifs. En bas de **ChatHistory → Roleplay memory**, le sélecteur **Interface · Langue** propose le français pour la navigation, les principaux réglages RP et une partie des diagnostics. Les noms de profils, les textes du chat et les instructions des modèles restent inchangés.
 
 - **Memory tiers** classe les souvenirs vérifiés selon leur âge en messages. Les seuils de la mémoire immédiate et récente sont de 12 et 120 messages. Un fait persistant ou d’importance 9 ou 10 reste permanent. Le classement réduit progressivement le poids des faits anciens peu pertinents lorsque la similarité est disponible. Les fils ouverts et les tournants psychologiques sont protégés.
 - **Consolidate overlapping memories** regroupe dans le contexte les copies observées identiques dont les fenêtres se chevauchent. La base reste intacte. Les révélations privées et les événements liés sont conservés.
@@ -357,9 +433,11 @@ Dans **Action → Diagnostics → Context → Review story**, sélectionne un pe
 
 **Back up now** enregistre une copie locale en clair de la collection EventBase active avec ses vecteurs disponibles. **Automatic local backup** actualise cette copie après une synchronisation, au maximum une fois par heure. Les exports vides ou signalés comme tronqués sont refusés. Une seule copie par compte et collection est conservée dans IndexedDB. Pour la garder hors de TauriTavern, utilise **Local backups → Download JSON**. Pour restaurer, ouvre **Action → Database Browser → Import a collection**, sélectionne le JSON et vérifie la destination avant toute confirmation de remplacement. Un changement de modèle peut nécessiter de recalculer les embeddings.
 
-**Model routing and spending** permet de choisir un profil secondaire compatible pour les extraits de deux messages au plus, sous le seuil de caractères choisi. Le modèle principal reste utilisé pour les extraits contenant un bloc de raisonnement ou certains indices de flashback, secret, révélation ou trahison en français ou en anglais. La détection repose sur des mots clés. L’estimation de coût utilise les tarifs du modèle principal.
+**Model routing and spending** permet de choisir un profil secondaire compatible pour les extraits de deux messages au plus, dans la limite de **Short excerpt limit** (1 000 caractères par défaut). Le profil secondaire reçoit le texte de ces extraits. Vérifie sa fenêtre, ses paramètres de génération et son tarif avant de le sélectionner. Le modèle principal reste utilisé pour les extraits contenant un bloc de raisonnement ou certains indices de flashback, secret, révélation ou trahison en français ou en anglais. La détection repose sur des mots clés. L’estimation de coût utilise les tarifs du modèle principal.
 
 Un plafond journalier ou mensuel positif active le suivi local des appels de génération de VectTauri, hors RP et embeddings. Définis une réserve par appel en USD. Chaque appel doit tenir dans les plafonds avant son départ. Le coût communiqué remplace la réserve et peut la dépasser. La réserve reste comptabilisée si le prix manque. Les compteurs utilisent UTC et sont propres au compte sur cet appareil. Si Web Locks ou le stockage nécessaire sont indisponibles, les appels soumis aux plafonds sont bloqués. Ces limites locales ne garantissent pas le montant de la facture du fournisseur.
+
+**Exemple de comptabilisation.** Avec **Daily limit** à `1`, **Monthly limit** à `15` et **Reserve per call** à `0.10` USD, un premier appel facturé 0,03 USD puis un second sans prix communiqué comptent pour 0,13 USD. Si le solde de la journée tombe à 0,08 USD, le prochain appel sera bloqué. Ces montants illustrent le calcul. Pour choisir ta réserve, mesure le coût de plusieurs fenêtres, y compris les plus longues. Laisse les deux plafonds à zéro pour désactiver le contrôle.
 
 ### EventBase extraction
 
@@ -372,6 +450,8 @@ Un plafond journalier ou mensuel positif active le suivi local des appels de gé
 | **Temperature** | 0,2 | Envoyée seulement si **Send temperature** est actif. |
 | **Max output tokens** | 2048 | À augmenter si l’extraction échoue faute de tokens (modèles qui raisonnent). |
 | **Extraction timeout (ms)** | 60000 | Durée maximale d’un appel de fenêtre. |
+| **Adaptive timeout ceiling (ms)** | 0 | Active le délai adaptatif si le plafond dépasse le délai fixe. |
+| **Timed-out windows to split per run** | 0 | Nombre de fenêtres expirées pouvant être reprises en deux appels chacune. |
 | **Wait for each batch** | Off | Plus lent mais plus sûr : chaque lot est stocké avant l’extraction du suivant. Off : extraction et insertion en pipeline (~35 % plus rapide). |
 
 ### EventBase retrieval
@@ -395,14 +475,14 @@ Le prompt intégré demande ces informations pendant l’extraction habituelle. 
 
 ### Options de continuité dans TauriTavern
 
-Dans **ChatHistory → Advanced**, plusieurs options sont désactivées par défaut. Elles utilisent les résultats de la recherche et les événements de la conversation active sans ajouter d’appel au modèle.
+Dans la vue **Advanced** de **ChatHistory**, le profil automatique, le budget par scène, les deux rappels, les indices d’état et l’évolution des personnages sont activés par défaut. Le partage entre blocs, les budgets partagé et adaptatif et la réduction des copies de lore restent facultatifs.
 
 | Option | Effet |
 |---|---|
 | **Shared memory budget** | Vise 15 % du contexte pour la mémoire. Réserve la place du lore préparé, du récapitulatif, des faits épinglés et de Story State avant d’ajuster les résultats EventBase. [Mesures et limites](docs/benchmark-rp-phase3.md). |
 | **Adaptive memory budget** | Vise 8 % du contexte pour le bloc de souvenirs retrouvés, avec une cible maximale de 3 500 tokens estimés. Le premier souvenir reste entier même s’il dépasse la cible. Les faits épinglés, les récapitulatifs et les chaînes StoryArc restent séparés. |
 | **Shorten exact lore copies** | Remplace un résumé EventBase identique à une entrée LoreBase par une référence à cette entrée dans le prompt envoyé. Désactivé par défaut. |
-| **Automatic context profile** | Choisit à chaque réponse le profil le plus proche de la limite d’entrée de TauriTavern et applique des plafonds temporaires par bloc. Désactivé par défaut. |
+| **Automatic context profile** | Choisit à chaque réponse le profil le plus proche de la limite d’entrée de TauriTavern et applique des plafonds temporaires par bloc. Activé par défaut. |
 | **Scene-based memory budget** | Dimensionne la mémoire selon la place que le prompt laisse vraiment (mesurée sur la réponse précédente du chat) et selon la scène : plus de place quand le joueur rappelle un fil ou une date, qu’un personnage revient, qu’un nouveau lieu apparaît ou en tête-à-tête (les souvenirs que partagent les deux personnages passent alors en priorité), moins quand la scène continue. L’historique garde toujours au moins 60 % de la place libre. |
 | **Split memory between blocks** | Avec le budget selon la scène, répartit la place entre souvenirs retrouvés, résumé, épingles, Story State et lore selon le type de scène. Une part ne fait que baisser le réglage de chaque bloc, jamais l’augmenter, et retire des éléments entiers. |
 | **Recall open threads** | Une question sur une dette ou une promesse peut réserver une place à un fil encore ouvert parmi les souvenirs déjà retrouvés. |
@@ -432,15 +512,15 @@ Après une réponse, ouvre **Action → Diagnostics → Context → Review story
 
 ### Évolution des personnages
 
-Active **ChatHistory → Advanced → Character evolution** pour les prochains événements. Sur une rupture de comportement, le modèle d’extraction peut relever le personnage, son comportement passé et nouveau, le déclencheur, sa motivation, ses convictions, un traumatisme ou un conflit intérieur. Il doit se limiter aux éléments explicites de la scène. Les changements durables et les rédemptions peuvent actualiser la dernière évolution connue. Les réactions temporaires, mensonges, contraintes et ruptures inexpliquées restent liés à leur scène. Une rupture sans cause connue ne déclenche aucune correction automatique.
+Vérifie **ChatHistory → Advanced → Character evolution** pour les prochains événements. Sur une rupture de comportement, le modèle d’extraction peut relever le personnage, son comportement passé et nouveau, le déclencheur, sa motivation, ses convictions, un traumatisme ou un conflit intérieur. Il doit se limiter aux éléments explicites de la scène. Les changements durables et les rédemptions peuvent actualiser la dernière évolution connue. Les réactions temporaires, mensonges, contraintes et ruptures inexpliquées restent liés à leur scène. Une rupture sans cause connue ne déclenche aucune correction automatique.
 
 Dans **Action → Diagnostics → Context → Review story**, consulte **Character evolution** et filtre par nom. Le champ de personnalité de la fiche active, quand il est disponible, sert de référence en lecture seule. La chronologie utilise les événements vérifiables de la branche active. Les événements privés, suppositions et récits rapportés sont exclus. Un retour à une date antérieure est signalé comme flashback possible. En l’absence de date, l’ordre du récit prévaut.
 
-Lorsqu’un souvenir pertinent est retenu, EventBase ou StoryArc peut y joindre un rappel pour deux personnages au maximum par bloc, de 430 caractères chacun au plus. L’option est désactivée par défaut. Elle augmente la taille du prompt intégré et éventuellement les tokens de sortie, sans appel dédié. Les anciennes extractions ne sont pas recalculées automatiquement. Une relecture volontaire de scènes importantes peut être payante. Les prompts personnalisés restent inchangés et doivent demander eux-mêmes les champs `state_basis` et `evolution`.
+Lorsqu’un souvenir pertinent est retenu, EventBase ou StoryArc peut y joindre un rappel pour deux personnages au maximum par bloc, de 430 caractères chacun au plus. L’option est activée par défaut. Elle augmente la taille du prompt intégré et éventuellement les tokens de sortie, sans appel dédié. Les anciennes extractions ne sont pas recalculées automatiquement. Une relecture volontaire de scènes importantes peut être payante. Les prompts personnalisés restent inchangés et doivent demander eux-mêmes les champs `state_basis` et `evolution`.
 
 ### Profils automatiques
 
-Active **ChatHistory → Advanced → Automatic context profile**. Une limite d’entrée de 61 440 tokens sélectionne le profil 64k. Le calcul utilise la limite d’entrée disponible, donc une grande réserve de sortie peut faire passer au profil inférieur. À distance égale, le plus petit profil gagne. Sous 8k les plafonds diminuent proportionnellement.
+Le réglage **ChatHistory → Advanced → Automatic context profile** est actif par défaut. Une limite d’entrée de 61 440 tokens sélectionne le profil 64k. Le calcul utilise la limite d’entrée disponible, donc une grande réserve de sortie peut faire passer au profil inférieur. À distance égale, le plus petit profil gagne. Sous 8k les plafonds diminuent proportionnellement.
 
 | Profil | EventBase | LoreBase | Résumé | Core Facts | Story State |
 |---|---:|---:|---:|---:|---:|
@@ -489,7 +569,7 @@ Après une réponse, ouvre **Action → Diagnostics → Context**. Chaque barre 
 - **Host breakdown** reprend les données disponibles pour la dernière génération. Un tiret indique une valeur indisponible. Les valeurs précédées de ≈ sont estimées à trois octets UTF-8 par token. Cette approximation dépend de la langue et du tokenizer.
 - **VectTauri before World Info scan** détaille les blocs préparés avant le traitement final par l’hôte. LoreBase peut déjà figurer dans World Info et les souvenirs dans l’historique. N’ajoute pas ces chiffres au total du prompt.
 
-Si le prompt dépasse la limite, compare d’abord le poids du lore et des souvenirs. Pour alléger le lore, ajuste **WorldInfo → Lore budget**. Pour réduire les souvenirs, ouvre **ChatHistory → Advanced** et essaie **Shared memory budget** ou **Adaptive memory budget**. Les cibles affichées restent indicatives, même lorsque ces options sont désactivées.
+Si le prompt dépasse la limite, compare d’abord le poids du lore et des souvenirs. Pour alléger le lore, ajuste **WorldInfo → Lore budget**. Pour réduire les souvenirs, baisse **ChatHistory → Events per reply**. Si tu désactives le profil automatique et le budget par scène, tu peux essayer **Shared memory budget** ou **Adaptive memory budget**. Les cibles affichées restent indicatives, même lorsque ces options sont désactivées.
 
 ### EventBase re-rank weights
 
@@ -906,8 +986,8 @@ Un modèle de raisonnement n’est obligatoire pour aucun module. L’extraction
 
 **Core → EventBase model → Reasoning effort** remplace l’ancien interrupteur *Turn off model thinking* :
 
-- **None** (coupe le raisonnement), **Minimal**, **Low**, ou **Model default** (paramètre omis) ;
-- pour les modèles qui refusent `none` et `minimal`, comme NanoGPT DeepSeek V4.1 Flash, choisir **Low** ou **Model default** ;
+- **None** (demande au fournisseur de désactiver le raisonnement), **Minimal**, **Low**, ou **Model default** (paramètre omis) ;
+- si le fournisseur refuse `none` et `minimal`, essayer **Low** ou **Model default** ;
 - tant que le menu n’a pas été changé, l’ancien réglage `should_disable_thinking` s’applique (`none` ou `minimal`) ;
 - le choix s’applique aussi au modèle de liens StoryArc.
 
@@ -938,10 +1018,20 @@ Carte **ChatHistory → Story State** :
 | **Save note** | Enregistre la note modifiée ; la prochaine mise à jour part d’elle. |
 | **Undo last change** | Revient à la version d’avant la dernière mise à jour ou le dernier enregistrement. |
 | **Update now** | Met à jour tout de suite. |
-| **Rebuild from whole chat** | Reconstruit la note depuis tout le chat. Une vectorisation manuelle complète du chat la reconstruit aussi. |
-| **Clear note** | Efface la note. |
+| **Rebuild from whole chat** | Reconstruit la note depuis tout le chat. Une lecture manuelle complète peut aussi créer la note si elle est absente, active et déverrouillée. |
+| **Clear note** | Efface la note, sa version précédente et la dernière note écartée. |
 
 Couper **Use Story State** ou le master switch retire le bloc `<VectTauriStoryState>` du prompt dès le tour suivant.
+
+#### Retour à un ancien point du récit
+
+Si tu supprimes la fin du chat, VectTauri vérifie la note **Story State** sans attendre AutoSync. Les nouvelles notes et leurs brouillons gardent une empreinte des messages qui les ont alimentés. Un changement du texte à longueur égale, par exemple un swipe, est aussi vérifié avant l’injection. Les anciennes notes sans empreinte ne disposent que de leur position de lecture si elle est connue.
+
+- Si la note correspond encore aux messages conservés, elle reste utilisable.
+- Si elle décrit la suite supprimée, VectTauri restaure la version précédente uniquement si son empreinte correspond. Sinon, le bloc reste vide. La dernière note écartée reste consultable dans **ChatHistory → Story State → Note excluded after a story change**. Le verrou protège contre les réécritures automatiques, mais une note incompatible reste exclue du prompt.
+- La suppression ne commande aucun appel Story State. La prochaine mise à jour programmée reprend depuis la version valide ou repart du début. Pour régénérer immédiatement la note, déverrouille-la et utilise **Rebuild from whole chat**. Une longue histoire peut nécessiter plusieurs appels facturés.
+
+Ce contrôle ne purge pas les vecteurs à lui seul. Pour le nettoyage EventBase, garde **Auto-sync this chat** actif. Si la conversation est devenue plus courte que la partie déjà lue, EventBase vérifie la coupure avant de supprimer les événements concernés, leurs épingles et les liens correspondants. En cas de doute, vérifie la collection dans **Database Browser** avant de continuer.
 
 ### Core Facts
 
@@ -961,9 +1051,9 @@ Couper **Use Story State** ou le master switch retire le bloc `<VectTauriStorySt
 
 - la requête utilisée ;
 - le backend et le mode de re-rank ;
-- les événements injectés ;
+- les événements retenus par la recherche avant les éventuelles réductions de budget ;
 - les événements écartés et la raison du rejet ;
-- pour chaque événement, les composantes du score : similarité, importance, persistance, fraîcheur, bonus d’ancre et la formule appliquée.
+- pour chaque événement, les composantes du score : similarité, importance, persistance, fraîcheur, bonus d’ancre, bonus de duo, décote liée à l’âge et formule appliquée selon le mode de classement.
 
 La trace est rangée sous l’identifiant du chat (son UUID), et relue sous le même. L’inspecteur est actif tant que `eventbase_inspector_enabled` n’est pas `false`.
 
@@ -1024,11 +1114,23 @@ Ouvrez d’abord un chat (pas l’accueil). Dans le Database Browser, la ligne d
 **Qu’est-ce que l’IA retrouverait pour ce message ?**
 **Action → Query Tester** : tapez le message, sans rien envoyer au chat. Pour la dernière vraie réponse : **ChatHistory → Last retrieval**.
 
-**Timeouts ou erreurs `500` pendant la vectorisation**
+**EventBase a consommé 2 048 tokens sans réponse, malgré Reasoning effort sur None**
+
+Vérifie le profil d’extraction et la limite de sortie que le fournisseur accepte. Dans **ChatHistory → Advanced**, essaie **Max output tokens** à `4096`, puis `8192` si nécessaire et compatible. Teste sur une fenêtre et vérifie le coût. Si le modèle consomme encore toute la sortie en raisonnement, essaie un extracteur qui répond directement. Une fenêtre d’entrée de 1M ne résout pas une sortie coupée.
+
+**Une fenêtre EventBase expire mais d’autres événements ont été extraits**
+
+Vérifie d’abord **Backend health → Check coverage**. Si les appels prennent environ 99 secondes, teste un délai de `120000` ms et un plafond adaptatif de `300000` ms. Reprends les fenêtres concernées avec **Retry failed windows**. Le [fractionnement](#reprendre-une-extraction-interrompue) peut ajouter des appels payants.
+
+**Le plafond local bloque les appels**
+
+Dans **ChatHistory → Model routing and spending**, utilise **Check limits and usage**. Vérifie la réserve par appel, le solde journalier et mensuel en UTC et la disponibilité de Web Locks. **Reset counters** dans les diagnostics efface les statistiques de session. Les réserves locales restent comptabilisées.
+
+**Timeouts ou erreurs `500` sur les lots d’embeddings**
 Décochez **Core → Embedding → Group embedding calls** et relancez : une requête par texte contourne un fournisseur instable. Laissez **Hedge slow calls** actif.
 
 **La vectorisation d’un long chat est lente**
-Augmentez **Windows at once** dans Vectorize Content, et mettez **Core → Embedding → Max calls** à `0` (ou plus haut) si votre fournisseur le permet. Qdrant local est plus rapide que Standard.
+Consulte **Model usage** pour identifier les appels lents. Si le fournisseur accepte davantage de requêtes simultanées et que les appels réussissent, augmente progressivement **Windows at once**. En cas de limitation de débit, réduis la concurrence et respecte les quotas du fournisseur.
 
 **« Unsupported value: 'temperature' » ou « Bad Request » à chaque appel**
 Coupez **Send temperature**, activez **Use max_completion_tokens** si le modèle le demande, et essayez un autre **Reasoning effort** (Low ou Model default).
@@ -1037,7 +1139,7 @@ Coupez **Send temperature**, activez **Use max_completion_tokens** si le modèle
 Non. Choisissez-les avant la première vectorisation. Un changement impose de revectoriser la collection. Depuis le 12/12/2026, une recherche ignore les vecteurs faits par un autre modèle d’embedding que celui avec lequel elle cherche, même de même taille, au lieu de les noter avec des scores absurdes. Le modèle compte avec son fournisseur : le même modèle passé d’OpenRouter à un profil Custom compte comme un autre modèle. Après un tel changement, la mémoire trouve donc moins d’événements (aucun si toute la collection vient de l’ancien modèle) tant que la collection n’est pas revectorisée. Les vecteurs qui ne disent pas quel modèle les a faits (collections plus anciennes) sont encore utilisés.
 
 **Comment configurer NanoGPT ?**
-Deux profils Custom dans TauriTavern : embedding sur `https://nano-gpt.com/api/v1/embeddings` (chemin complet) avec `Qwen/Qwen3-Embedding-8B`, modèle EventBase sur `https://nano-gpt.com/api/v1`. Activez « Enable paid models on API » dans votre compte NanoGPT. Collez la clé une fois dans la boîte vLLM de VectTauri pour les embeddings. Pour DeepSeek V4.1 Flash, **Reasoning effort** sur Low ou Model default.
+Deux profils Custom dans TauriTavern : embedding sur `https://nano-gpt.com/api/v1/embeddings` (chemin complet) avec `Qwen/Qwen3-Embedding-8B`, modèle EventBase sur `https://nano-gpt.com/api/v1`. Activez « Enable paid models on API » dans votre compte NanoGPT. Collez la clé une fois dans la boîte vLLM de VectTauri pour les embeddings. Si le profil DeepSeek refuse **None**, teste **Model default** ou **Low** selon les paramètres acceptés.
 
 **Comment supprimer une collection proprement ?**
 Toujours depuis le **Database Browser** (corbeille sur la ligne). Jamais à la main dans Qdrant ou dans les réglages.
@@ -1094,16 +1196,24 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 npm test
 ```
 
-Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat observé (12/12/2026, après la fusion de la PR #1) :
+Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat local observé le 14/12/2026 avec les réglages de continuité et la gestion des retours en arrière dans Story State.
 
 ```text
-316 fichiers de tests passés, 1 ignoré
-4891 tests passés, 6 ignorés
+341 fichiers de tests passés, 1 ignoré
+5406 tests passés, 6 ignorés
 ```
 
 Les contrôles `host-imports` et `profile-request-signal` demandent un checkout SillyTavern (variable `ST_ROOT`, ou un dossier voisin). En local, sans lui, ils sont ignorés avec un avertissement visible ; avec `CI=true`, ils échouent. La CI GitHub ([.github/workflows/phase0-ci.yml](.github/workflows/phase0-ci.yml)) lance `npm test` contre un SillyTavern épinglé (1.19.1), puis `npm run test:coverage`, qui échoue sous des planchers de couverture (lignes 78 %, instructions 67 %, branches 60 %, fonctions 69 %, hors `src/vendor/`). Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.
 
-Ces contrôles tournent sous Node : ils ne remplacent pas un essai dans TauriTavern (les tests Playwright demandent une instance TauriTavern en marche).
+Les scénarios RP suivants utilisent des données de test et peuvent tourner sans chat réel. Le scénario long vérifie sept éléments de continuité jusqu’à 12 000 messages. Les deux navigateurs vérifient notamment le budget et la sauvegarde locale. WebKitGTK demande un environnement graphique et les bibliothèques WebKitGTK. Chromium utilise Playwright.
+
+```bash
+npm run test:rp:long
+npm run test:rp:webkit
+npm run test:rp:chromium
+```
+
+Ces essais ne valident pas la connexion à un fournisseur réel dans TauriTavern. Lors du dernier contrôle local, les deux vérifications dépendant de `ST_ROOT` ont été ignorées. Voir le [banc d’essai RP](docs/benchmark-rp-phase3.md) et le [rapport sur les diagnostics RP](docs/audit-rp-phases9-15.md).
 
 Qdrant local a également été validé avec un cycle création → insertion → recherche → suppression sur une collection temporaire.
 
@@ -1140,6 +1250,12 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `9cf85a31` | Portage de VectFox **4.1.12** à **4.1.19** et de Similharity **4.0.5** : file d’appels équitable par connexion (les appels d’une réponse d’abord), Gemini Decision pour Jev, toasts des pannes Qdrant. |
 | *(port 4.1.27)* | Portage de VectFox **4.1.20** à **4.1.27** : Stop n’envoie plus aucun appel en attente (liens StoryArc, clés LoreBase, Entity-Lore), panneau Entity-Lore qui compte les noms restants, note de Jev dans la file de son profil, branche ou checkpoint annoncé comme une nouvelle histoire (carte AutoSync, toast, question avant la première lecture, Cancel par défaut), import et fork par l’insertion du backend qui gardent vecteurs, données et hash exportés. Adapté à VectTauri : liens StoryArc toujours par lots de 5, un seul toast de modèle invalide par lot, vecteurs copiés transmis à TauriTavern par le transport intégré, **Auto-sync new chats** sans effet dans une branche. |
 | `e1a6e13d` (PR #1) | Correctifs de l’audit du 12/12/2026 (« Phase 0 + Lot A ») : **Re-rank in Qdrant** off par défaut (il ne classe pas comme VectTauri à poids égaux) ; BM25 qui compte enfin les répétitions d’un mot, et mot absent du corpus qui garde un poids ; poids corrigés quand Standard ne renvoie pas de score ; changement d’hôte, de port ou d’URL Qdrant appliqué tout de suite ; aucune collection retirée sur une erreur 5xx passagère ; vecteurs d’un autre modèle d’embedding ignorés à la recherche ; import qui remplace une collection restaurable et export tronqué signalé ; Jieba classique fourni avec l’extension (plus de CDN) ; anciennes clés Custom / Electron Hub déplacées vers le stockage des secrets ; confirmation pour `/vf-search` et `/vf-enable` ; délai de 60 s sur les lectures de collections ; Agent Mode ne paie plus son planificateur sans collection à interroger ; CI GitHub avec SillyTavern et planchers de couverture. Sans rapport avec la « Phase 0 » de `de0d3630..8544a694`. |
+| `3b3d8272`, `e35df879`, `b84dcaeb` | Profils de contexte, mesures par bloc, doublons et conflits de canon, suggestions LoreBase et budgets par scène. |
+| `7aa4deca`, `61fcb41b` | Diagnostics RP, édition des relations, profils jusqu’à 1M, estimation du coût et découpage selon les tokens. |
+| `5db0c9ae`, `997c6d4f`, `c6eab6d3` | Démarrage automatique, reprise des lectures, suivi des appels et de la couverture, profils par personnage et univers. |
+| `a37afe23`, `f60a82c3` | Flashbacks, fenêtres chevauchantes, empreintes des messages et évolution des personnages par branche. |
+| `cb78c137` | Tableau de bord, niveaux de mémoire, consolidation, isolation, détails sensoriels, routage, plafonds locaux, sauvegardes, comparaison de classements et français partiel. |
+| Réglages de continuité | Activation des huit options recommandées et migration unique par paire. |
 
 ---
 

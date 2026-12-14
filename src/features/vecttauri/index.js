@@ -7,6 +7,7 @@ export {
     onExtractionRun,
     onFullIngestionRun,
     rebuildStoryState,
+    rewindStoryState,
     resolveStoryStateConfig,
     runStoryStateInjection,
     setStoryStateText,

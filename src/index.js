@@ -58,6 +58,7 @@ import {
     AGENTIC_MAX_TOKENS_DEFAULT,
     STORY_ARC_MAX_TOKENS_DEFAULT,
 } from './shared/constants.js';
+import { rewindStoryState } from './features/vecttauri/index.js';
 import { setMessageSource } from './shared/chat-messages.js';
 import { isVectFoxEnabled } from './shared/feature-gate.js';
 import { followGenerations } from './shared/last-generation.js';
@@ -364,16 +365,17 @@ const defaultSettings = {
     eventbase_shared_budget: false,
     eventbase_adaptive_budget: false,
     eventbase_compress_lore: false,
-    eventbase_context_profile: false,
-    eventbase_scene_budget: false,                // Size memory by the room the prompt leaves and by the scene (scene-budget-core.js)
+    eventbase_context_profile: true,
+    eventbase_scene_budget: true,                // Size memory by the room the prompt leaves and by the scene (scene-budget-core.js)
     eventbase_block_allocation: false,            // Share the scene budget between the memory blocks; needs eventbase_scene_budget
-    eventbase_thread_recall: false,
-    eventbase_date_recall: false,
-    eventbase_state_hints: false,
-    eventbase_character_evolution: false,
+    eventbase_thread_recall: true,
+    eventbase_date_recall: true,
+    eventbase_state_hints: true,
+    eventbase_character_evolution: true,
     ui_language: 'en',
-    eventbase_memory_tiers: false,
-    eventbase_consolidate_memories: false,
+    rp_continuity_defaults_v1: true,
+    eventbase_memory_tiers: true,
+    eventbase_consolidate_memories: true,
     eventbase_sensory_memory: false,
     eventbase_branch_isolation: false,
     eventbase_auto_backup: false,
@@ -773,10 +775,26 @@ jQuery(async () => {
         // existing install with no record applies every push. See src/app/settings-migration-forced-values.js.
         ['apply-forced-setting-values', async () => {
             const _forcedValues = migration_apply_forced_setting_values(extension_settings.vecttauri);
+            // Old releases persisted every switch as false. Only upgrade untouched-looking
+            // groups, once. A later opt-out (including switching everything off) must stick.
+            const saved = extension_settings.vecttauri;
+            const upgradeContinuity = saved.rp_continuity_defaults_v1 !== true;
+            if (upgradeContinuity) {
+                for (const group of [
+                    ['eventbase_context_profile', 'eventbase_scene_budget'],
+                    ['eventbase_thread_recall', 'eventbase_date_recall'],
+                    ['eventbase_state_hints', 'eventbase_character_evolution'],
+                    ['eventbase_memory_tiers', 'eventbase_consolidate_memories'],
+                ]) {
+                    if (group.some(key => saved[key] === true)) continue;
+                    for (const key of group) saved[key] = defaultSettings[key];
+                }
+                saved.rp_continuity_defaults_v1 = true;
+            }
             if (_forcedValues.migrated > 0) {
                 log.lifecycle(`VectFox: Applied ${_forcedValues.migrated} forced setting value(s) (${_forcedValues.ids.join(', ')}), changing ${_forcedValues.keys.length ? _forcedValues.keys.join(', ') : 'no saved value'}`);
-                await saveSettingsNow();
             }
+            if (_forcedValues.migrated > 0 || upgradeContinuity) await saveSettingsNow();
         }],
 
         // Capture the plaintext key copies before the migration below deletes the fields: the Qdrant
@@ -898,6 +916,8 @@ jQuery(async () => {
             };
             eventSource.on(event_types.GENERATION_ENDED, length => finishContextReport(length, itemizedPrompts));
             eventSource.on(event_types.CHAT_CHANGED, clearContextReport);
+            // Invalidate before debounced AutoSync, including when that chat is not syncing.
+            eventSource.on(event_types.MESSAGE_DELETED, () => rewindStoryState(settings));
             eventSource.on(event_types.MESSAGE_DELETED, trigger('MESSAGE_DELETED'));
             // Before the debounce, so a new chat's first message is known however the run is named (eventbase-chat-sync.js).
             if (event_types.CHAT_CREATED) eventSource.on(event_types.CHAT_CREATED, noteChatCreated);
