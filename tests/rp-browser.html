@@ -140,7 +140,7 @@ try {
     if (batches !== 1 || comparison[0]?.text !== 'Event #1 · World Info line 2'
         || !comparison[0].name.includes('1.000')) throw new Error('Semantic match mismatch');
     // The import worker parses off the main thread in a real browser.
-    const importWorker = new Worker('/src/features/collections/import-file-worker.js', { type: 'module' });
+    const importWorker = new Worker(new URL('../src/features/collections/import-file-worker.js', location.href), { type: 'module' });
     const workerParsed = await new Promise((resolve, reject) => {
         importWorker.onmessage = event => resolve(event.data);
         importWorker.onerror = event => reject(new Error('Import worker failed: ' + (event.message || 'load error')));
