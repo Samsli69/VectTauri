@@ -2210,6 +2210,9 @@ function bindSettingsEvents(settings, callbacks) {
     // Insert batch size: items per embedding request (vector-api.js insertVectorItems)
     bindNumberSetting(settings, { id: 'VectFox_insert_batch_size', key: 'insert_batch_size', initial: settings.insert_batch_size || 50, isInteger: true });
 
+    // Built-in backend: collections whose chunk records stay in the in-memory cache (builtin-similharity.js clamps 1..16)
+    bindNumberSetting(settings, { id: 'VectFox_builtin_collection_cache_max', key: 'builtin_collection_cache_max', initial: settings.builtin_collection_cache_max ?? 4, isInteger: true });
+
     // Minimum chat length before injection starts
     bindNumberSetting(settings, { id: 'VectFox_min_chat_length', key: 'min_chat_length', initial: settings.min_chat_length ?? 0, isInteger: true });
 

@@ -29,6 +29,7 @@ import {
     storeGetJson,
     storeDeleteJson,
     storeListKeys,
+    storeDropNamespace,
     resetBuiltinStoreProbe,
 } from '../src/features/vector-backend/builtin-store.js';
 
@@ -140,5 +141,38 @@ describe('settings fallback persistence and Tauri split-brain guard', () => {
         await storeSetJson('chunkmeta::col', 'hash1', { text: 'x' });
         expect(store.setJson).toHaveBeenCalledTimes(1);
         await expect(storeGetJson('chunkmeta::col', 'hash1')).resolves.toEqual({ text: 'x' });
+    });
+});
+
+describe('storeDropNamespace batching', () => {
+    it('deletes 200 keys in parallel slices and empties the namespace', async () => {
+        const data = new Map();
+        let inFlight = 0;
+        let max = 0;
+        const store = {
+            setJson: async ({ namespace, key, value }) => { data.set(`${namespace}/${key}`, value); },
+            getJson: async ({ namespace, key }) => data.get(`${namespace}/${key}`) ?? null,
+            deleteJson: async ({ namespace, key }) => {
+                inFlight += 1;
+                max = Math.max(max, inFlight);
+                try {
+                    await new Promise(resolve => setTimeout(resolve, 1));
+                    data.delete(`${namespace}/${key}`);
+                } finally {
+                    inFlight -= 1;
+                }
+            },
+            listKeys: async ({ namespace }) => [...data.keys()]
+                .filter(k => k.startsWith(`${namespace}/`))
+                .map(k => k.slice(namespace.length + 1)),
+        };
+        vi.stubGlobal('window', { __TAURITAVERN__: { api: { extension: { store } } } });
+
+        for (let i = 0; i < 200; i++) await storeSetJson('chunkmeta::col', `h${i}`, { n: i });
+
+        await storeDropNamespace('chunkmeta::col');
+
+        expect(max).toBeGreaterThanOrEqual(8);
+        await expect(storeListKeys('chunkmeta::col')).resolves.toEqual([]);
     });
 });

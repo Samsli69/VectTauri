@@ -1376,6 +1376,15 @@ describe('builtin shim batched record loads', () => {
 
     const resetTracking = () => { tracking.inFlight = 0; tracking.max = 0; tracking.calls = 0; };
 
+    const seedOne = async (collectionId) => {
+        const r = await post(`${H}/chunks/insert`, {
+            collectionId, source: 'transformers', model: 'm',
+            items: [{ hash: 'x1', text: `in ${collectionId}`, index: 0, vector: [1], metadata: {} }],
+        });
+        expect((await r.json()).inserted).toBe(1);
+    };
+    const listCol = async (collectionId) => (await (await post(`${H}/chunks/list`, { collectionId })).json());
+
     beforeEach(() => {
         resetBuiltinStoreProbe();
         realFetch = globalThis.fetch;
@@ -1387,6 +1396,7 @@ describe('builtin shim batched record loads', () => {
         globalThis.fetch = realFetch;
         vi.unstubAllGlobals();
         resetBuiltinStoreProbe();
+        delete extension_settings.vecttauri.builtin_collection_cache_max;
     });
 
     it('loads a 200-chunk collection through chunks/list in parallel slices, sorted as before', async () => {
@@ -1515,5 +1525,127 @@ describe('builtin shim batched record loads', () => {
         const data = await (await post(`${H}/chunks/list`, { collectionId: COL })).json();
         expect(data.items).toHaveLength(1);
         expect(data.items[0].metadata).toMatchObject({ keep: 1, fresh: 2, embeddingModel: 'orig-model', embeddingSource: 'orig-src' });
+    });
+
+    it('bounds the collection cache: loading A, B, C with max 2 evicts A, B stays cached', async () => {
+        extension_settings.vecttauri.builtin_collection_cache_max = 2;
+        await seedOne('lru_a');
+        await seedOne('lru_b');
+        await seedOne('lru_c');
+        await listCol('lru_a');
+        await listCol('lru_b');
+        await listCol('lru_c');
+
+        resetTracking();
+        await listCol('lru_b');
+        expect(tracking.calls).toBe(0); // B still cached: no store reads
+
+        resetTracking();
+        await listCol('lru_a');
+        expect(tracking.calls).toBeGreaterThan(0); // A was evicted: re-reads the store
+    });
+
+    it('touching a cached collection protects it from eviction (LRU order)', async () => {
+        extension_settings.vecttauri.builtin_collection_cache_max = 2;
+        await seedOne('lru_a');
+        await seedOne('lru_b');
+        await seedOne('lru_c');
+        await listCol('lru_b');
+        await listCol('lru_a');
+        await listCol('lru_b'); // touch B: now most-recently used
+        await listCol('lru_c'); // evicts the oldest — A, not B
+
+        resetTracking();
+        await listCol('lru_b');
+        expect(tracking.calls).toBe(0);
+
+        resetTracking();
+        await listCol('lru_a');
+        expect(tracking.calls).toBeGreaterThan(0);
+    });
+
+    it('clamps builtin_collection_cache_max to 1..16 and falls back to 4 on garbage', async () => {
+        const setMax = (v) => {
+            extension_settings.vecttauri.builtin_collection_cache_max = v;
+            resetBuiltinStoreProbe(); // clears the cache via the epoch
+        };
+        await seedOne('lru_a');
+        await seedOne('lru_b');
+        await seedOne('lru_c');
+        await seedOne('lru_d');
+        await seedOne('lru_e');
+
+        for (const v of [0, -3]) { // both clamp to 1: loading B evicts A
+            setMax(v);
+            await listCol('lru_a');
+            await listCol('lru_b');
+            resetTracking();
+            await listCol('lru_a');
+            expect(tracking.calls, `max=${v}`).toBeGreaterThan(0);
+        }
+
+        setMax(999); // clamps to 16: nothing evicted
+        await listCol('lru_a');
+        await listCol('lru_b');
+        await listCol('lru_c');
+        resetTracking();
+        await listCol('lru_a');
+        await listCol('lru_b');
+        await listCol('lru_c');
+        expect(tracking.calls).toBe(0);
+
+        setMax('junk'); // falls back to the default 4
+        await listCol('lru_a');
+        await listCol('lru_b');
+        await listCol('lru_c');
+        await listCol('lru_d');
+        resetTracking();
+        await listCol('lru_d');
+        expect(tracking.calls).toBe(0); // four fit under the default
+        await listCol('lru_e'); // fifth evicts A, the oldest
+        resetTracking();
+        await listCol('lru_a');
+        expect(tracking.calls).toBeGreaterThan(0);
+    });
+
+    it('losing a cache entry to eviction does not lose a still-queued insert', async () => {
+        extension_settings.vecttauri.builtin_collection_cache_max = 1;
+        await seedOne('lru_x');
+        await seedOne('lru_y');
+        await listCol('lru_x'); // caches X
+
+        // Hold the first insert's native call open, so the second insert queues behind it.
+        const stubbedFetch = globalThis.fetch;
+        let releaseInsert;
+        let insertEntered = false;
+        globalThis.fetch = async (url) => {
+            if (String(url).includes('/api/vector/insert') && !insertEntered) {
+                insertEntered = true;
+                await new Promise(resolve => { releaseInsert = resolve; });
+            }
+            return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        };
+        try {
+            const slow = post(`${H}/chunks/insert`, {
+                collectionId: 'lru_x', source: 'transformers', model: 'm',
+                items: [{ hash: 'x2', text: 'slow', index: 1, vector: [1], metadata: {} }],
+            });
+            await vi.waitFor(() => expect(insertEntered).toBe(true));
+            const queued = post(`${H}/chunks/insert`, {
+                collectionId: 'lru_x', source: 'transformers', model: 'm',
+                items: [{ hash: 'x3', text: 'queued', index: 2, vector: [1], metadata: {} }],
+            });
+
+            await listCol('lru_y'); // caching Y (max 1) evicts X while its inserts are in flight
+
+            releaseInsert();
+            expect((await slow).ok).toBe(true);
+            expect((await queued).ok).toBe(true);
+        } finally {
+            globalThis.fetch = stubbedFetch;
+        }
+
+        const data = await listCol('lru_x');
+        expect(data.items.map(i => i.text)).toEqual(['in lru_x', 'slow', 'queued']);
     });
 });

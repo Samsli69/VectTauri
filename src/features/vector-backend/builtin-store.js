@@ -295,10 +295,7 @@ export async function storeDropNamespace(namespace) {
     // namespace themselves, and pre-sanitizing would double-encode (%3a → %253a)
     // and read/delete a namespace that was never written.
     const encodedKeys = await storeListKeys(namespace);
-    for (const encoded of encodedKeys) {
-        const rawKey = unescapeStoreComponent(encoded);
-        await storeDeleteJson(namespace, rawKey);
-    }
+    await parallelInSlices(encodedKeys, STORE_SLICE_SIZE, encoded => storeDeleteJson(namespace, unescapeStoreComponent(encoded)));
 }
 
 /** At most this many store reads in flight at once when batching record loads. */

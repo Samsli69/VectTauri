@@ -35,7 +35,7 @@ const WIRED_IDS = [
     'VectFox_vllm_alt_endpoint_row', 'VectFox_vllm_alt_endpoint_url',
     'VectFox_vllm_model', 'VectFox_vllm_api_key', 'VectFox_vllm_api_key_clear', 'VectFox_openrouter_model', 'VectFox_openrouter_model_choose',
     'VectFox_openrouter_model_list', 'VectFox_openrouter_apikey', 'VectFox_openrouter_apikey_clear', 'VectFox_rate_limit_calls', 'VectFox_rate_limit_interval',
-    'VectFox_insert_batch_size', 'VectFox_vector_hedge_enabled', 'VectFox_summarize_provider', 'VectFox_summarize_settings',
+    'VectFox_insert_batch_size', 'VectFox_builtin_collection_cache_max', 'VectFox_vector_hedge_enabled', 'VectFox_summarize_provider', 'VectFox_summarize_settings',
     'VectFox_summarize_openrouter_row', 'VectFox_summarize_openrouter_apikey', 'VectFox_summarize_openrouter_apikey_clear', 'VectFox_summarize_vllm_url_row',
     'VectFox_summarize_vllm_url', 'VectFox_summarize_vllm_apikey', 'VectFox_summarize_vllm_apikey_clear', 'VectFox_summarize_model',
     'VectFox_summarize_model_choose', 'VectFox_summarize_model_list', 'VectFox_generation_rate_limit_calls', 'VectFox_generation_rate_limit_interval',
@@ -73,7 +73,7 @@ describe('Core page markup', () => {
     it("shows the rate limits, the insert batch size, Hedge slow calls and every retrieval setting but the toasts (VectTauri's Search pieces among them) only in the Advanced view", () => {
         const advanced = [...document.querySelectorAll('.is-advanced')].map(box => box.querySelector('input[id]').id);
         expect(advanced).toEqual([
-            'VectFox_rate_limit_calls', 'VectFox_insert_batch_size', 'VectFox_vector_hedge_enabled', 'VectFox_generation_rate_limit_calls',
+            'VectFox_rate_limit_calls', 'VectFox_insert_batch_size', 'VectFox_builtin_collection_cache_max', 'VectFox_vector_hedge_enabled', 'VectFox_generation_rate_limit_calls',
             'VectFox_should_search_eventbase_on_reply', 'VectFox_query_depth', 'VectFox_min_chat_length', 'VectFox_eventbase_max_search_pieces', 'VectFox_deduplication_depth', 'VectFox_eventbase_dedup_window_gap', 'VectFox_eventbase_anchor_boost', 'VectFox_eventbase_event_variety', 'VectFox_eventbase_reuse_search_on_swipe',
             'VectFox_retrieval_timeout_ms', 'VectFox_eventbase_native_rerank',
         ]);
@@ -105,6 +105,24 @@ describe('Core page markup', () => {
         expect(batchSize.querySelector('.vfx-detail').textContent).toBe('Lower it when a provider struggles.');
     });
 
+    it('puts the built-in collection cache size in the Embedding card, bound to its setting like the other number boxes', () => {
+        expect(cardTitleOf('VectFox_builtin_collection_cache_max')).toBe('Embedding');
+        const box = document.getElementById('VectFox_builtin_collection_cache_max').closest('.vfx-field');
+        expect(box.querySelector('label[for="VectFox_builtin_collection_cache_max"]')).not.toBeNull();
+        expect(box.querySelector('.vfx-hint')).not.toBeNull();
+
+        vi.stubGlobal('$', $);
+        const settings = { builtin_collection_cache_max: 4 };
+        host.extensionSettings.vecttauri = settings;
+        bindNumberSetting(settings, { id: 'VectFox_builtin_collection_cache_max', key: 'builtin_collection_cache_max', initial: settings.builtin_collection_cache_max, isInteger: true });
+        expect($('#VectFox_builtin_collection_cache_max').val()).toBe('4');
+        $('#VectFox_builtin_collection_cache_max').val('7').trigger('input');
+        expect(settings.builtin_collection_cache_max).toBe(7);
+        $('#VectFox_builtin_collection_cache_max').val('99').trigger('input');
+        expect(settings.builtin_collection_cache_max).toBe(16); // held to the box's max (the 1..16 clamp)
+        vi.unstubAllGlobals();
+    });
+
     it('puts Search memory on each reply first in the Retrieval card, a switch across the card', () => {
         const row = document.getElementById('VectFox_should_search_eventbase_on_reply').closest('.vfx-span');
         expect(cardTitleOf('VectFox_should_search_eventbase_on_reply')).toBe('Retrieval');
@@ -114,7 +132,7 @@ describe('Core page markup', () => {
 
     it('pairs a slider with each short-range number box, on the same limits', () => {
         const ranges = [...document.querySelectorAll('.vfx-range[data-vfx-slider-for]')];
-        expect(ranges.map(range => range.dataset.vfxSliderFor)).toEqual(['VectFox_insert_batch_size', 'VectFox_query_depth', 'VectFox_eventbase_anchor_boost', 'VectFox_eventbase_event_variety',
+        expect(ranges.map(range => range.dataset.vfxSliderFor)).toEqual(['VectFox_insert_batch_size', 'VectFox_builtin_collection_cache_max', 'VectFox_query_depth', 'VectFox_eventbase_anchor_boost', 'VectFox_eventbase_event_variety',
             'VectFox_hybrid_vector_weight', 'VectFox_hybrid_text_weight']);
         for (const range of ranges) {
             const box = document.getElementById(range.dataset.vfxSliderFor);

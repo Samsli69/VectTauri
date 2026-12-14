@@ -134,6 +134,12 @@ function embeddingCard() {
                 hint({ text: 'Texts per embedding request. Local servers always send one.' }),
                 detail({ text: 'Lower it when a provider struggles.' }),
             ], { isAdvanced: true })}
+            ${field([
+                fieldLabel({ text: 'Cached collections', forId: 'VectFox_builtin_collection_cache_max', hasHelp: true }),
+                sliderNumber({ id: 'VectFox_builtin_collection_cache_max', min: 1, max: 16, step: 1, title: 'Cached collections' }),
+                hint({ text: 'Collections whose chunk records the built-in backend keeps in memory. Higher is faster and uses more memory.' }),
+                detail({ text: 'Lower it when memory is tight.' }),
+            ], { isAdvanced: true })}
             ${switchRow({ id: 'VectFox_vector_hedge_enabled', title: 'Hedge slow calls', description: 'Resends a call silent for 15 s, first answer wins. Only OpenRouter, vLLM, Custom profiles.', isAdvanced: true })}
         </div>
     </section>`;

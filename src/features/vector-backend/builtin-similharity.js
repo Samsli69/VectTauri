@@ -15,6 +15,7 @@
 
 import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { log } from '../../sillytavern/log.js';
+import { extension_settings } from '../../sillytavern/settings.js';
 import { getOverfetchAmount } from '../keyword-search/index.js';
 import { readResponseBody, redactKeyMaterial } from '../../shared/server-error-text.js';
 import { scanBuiltinQdrantCollections, handleBuiltinQdrant } from './builtin-qdrant.js';
@@ -100,7 +101,16 @@ function chunkNamespace(collectionId) {
 
 // Per-collection in-memory record cache so repeated list/query/stats calls
 // do not re-read every chunkmeta::* key from extension_settings/localStorage.
+// shortcut: the bound counts collections, not bytes; upgrade to byte accounting if heap reports trace it.
 const _collectionCache = new Map(); // bareCollectionId -> Map<string, object>
+
+/** How many collections the record cache may hold: the setting clamped to 1..16, default 4. */
+function maxCachedCollections() {
+    const raw = Number(extension_settings?.vecttauri?.builtin_collection_cache_max);
+    if (!Number.isFinite(raw)) return 4;
+    return Math.min(16, Math.max(1, Math.floor(raw)));
+}
+
 const _collectionMutationGen = new Map(); // bareCollectionId -> number
 // Counts every whole-cache invalidation (purge-all). A read that started
 // before one must not be cached, and resetting the per-collection counters
@@ -127,7 +137,12 @@ async function loadCollectionRecordMap(collectionId) {
     syncCacheEpoch();
     const id = bareCollectionId(collectionId);
     const cached = _collectionCache.get(id);
-    if (cached) return cached;
+    if (cached) {
+        // Touch: Map order is LRU order, so re-inserting marks it most-recently used.
+        _collectionCache.delete(id);
+        _collectionCache.set(id, cached);
+        return cached;
+    }
 
     const genAtStart = _collectionMutationGen.get(id) || 0;
     const purgeAllGenAtStart = _purgeAllGen;
@@ -146,6 +161,12 @@ async function loadCollectionRecordMap(collectionId) {
         && _purgeAllGen === purgeAllGenAtStart
         && _collectionCacheEpoch === getBuiltinStoreEpoch()) {
         _collectionCache.set(id, map);
+        // Bound the cache: evict least-recently used collections. The generation
+        // counters in _collectionMutationGen are never evicted — correctness needs them.
+        const max = maxCachedCollections();
+        while (_collectionCache.size > max) {
+            _collectionCache.delete(_collectionCache.keys().next().value);
+        }
     }
     return map;
 }
@@ -441,7 +462,7 @@ async function handleInsert(body, { signal = null } = {}) {
             // slices can never race two writes for the same key.
             const deduped = [...new Map(itemsWithVectors.map(it => [String(it.hash), it])).values()];
             const written = await parallelInSlices(deduped, STORE_SLICE_SIZE, async it => {
-                const cached = _collectionCache.get(collectionId)?.get(String(it.hash));
+                const cached = _collectionCache.get(bareCollectionId(collectionId))?.get(String(it.hash));
                 const existing = (cached ?? await storeGetJson(ns, it.hash)) ?? {};
                 const nextText = it.text || '';
                 const vector = Array.isArray(it.vector)

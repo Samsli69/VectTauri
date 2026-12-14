@@ -145,6 +145,7 @@ const defaultSettings = {
     // the OpenRouter key below). Reader: fetchQdrantApiKeyPresence in src/shared/api-keys.js.
     qdrant_use_cloud: false,
     qdrant_multitenancy: false, // Use single collection with content_type field instead of separate collections
+    builtin_collection_cache_max: 4, // Built-in backend: collections whose chunk records stay in the in-memory cache (clamped 1..16 at read)
     embedding_ollama_url: '',
     embedding_ollama_url_override: false,
     // No Ollama key: SillyTavern has no Ollama secret and sends no Ollama auth header.
