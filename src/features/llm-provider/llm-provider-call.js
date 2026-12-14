@@ -46,7 +46,7 @@ import { getModelConfigErrorMessage } from '../../shared/model-http-errors.js';
 import { describeUpstreamRejectionCauses, isConnectionError, notifyConnectionError, notifyUpstreamRejection } from '../../shared/model-config-notifier.js';
 import { log } from '../../sillytavern/log.js';
 import { completionCutReason, completionFinishReason, describeNoTextAnswer } from './completion-finish.js';
-import { classifyConnectionProfileFailure, connectionProfileProblem, connectionProfileRequestShape, isProviderServerFailure } from './connection-profile-core.js';
+import { classifyConnectionProfileFailure, connectionProfileProblem, connectionProfileRequestShape, customIncludeBody, isProviderServerFailure } from './connection-profile-core.js';
 import {
     LLM_CALL_CONNECTIONS, LLM_CALL_FEATURES, LLM_CALL_OUTCOMES, isLlmCallFeature, outcomeOfFailedCall, ownRequestSignal,
     reportLlmCallFinished,
@@ -497,7 +497,7 @@ async function _postOnManualConnection({
             custom_url: vllmUrl,
             ...body,
             ...(reasoningEffort
-                ? { custom_include_body: JSON.stringify({ reasoning_effort: reasoningEffort }) }
+                ? { custom_include_body: customIncludeBody(reasoningEffort, model) }
                 : {}),
         }
         : { chat_completion_source: 'openrouter', ...body };
@@ -631,7 +631,7 @@ async function _postOnConnectionProfile({
     const { profile, api, source, storesKey } = check;
     const label = `profile "${profile.name}"`;
     const model = profile.model || '(the server\'s)';
-    const request = connectionProfileRequestShape({ api, source, maxTokens, temperature, sendTemperature, tokenLimitParameter, reasoningEffort, responseFormat });
+    const request = connectionProfileRequestShape({ api, source, model: profile.model || '', maxTokens, temperature, sendTemperature, tokenLimitParameter, reasoningEffort, responseFormat });
 
     sending.breaker = _circuitGate(
         `profile ${connectionProfileId}|${String(profile.model ?? '').trim()}`,

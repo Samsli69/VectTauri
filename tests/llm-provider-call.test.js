@@ -216,6 +216,15 @@ describe('postChatCompletion — request body', () => {
         expect(JSON.parse(sent.custom_include_body)).toEqual({ reasoning_effort: 'none' });
     });
 
+    it('adds the native thinking switch for a DeepSeek model on the vLLM/custom route when the effort is none', async () => {
+        const fetchMock = vi.fn(async () => okResponse());
+        vi.stubGlobal('fetch', fetchMock);
+        await postChatCompletion(baseArgs({ provider: 'vllm', vllmUrl: 'http://localhost:8000/v1', model: 'deepseek/deepseek-v4.1-flash-1017', reasoningEffort: 'none' }));
+        expect(JSON.parse(JSON.parse(fetchMock.mock.calls[0][1].body).custom_include_body)).toEqual({ reasoning_effort: 'none', thinking: { type: 'disabled' } });
+        await postChatCompletion(baseArgs({ provider: 'vllm', vllmUrl: 'http://localhost:8000/v1', model: 'deepseek/deepseek-v4.1-flash-1017', reasoningEffort: 'low' }));
+        expect(JSON.parse(JSON.parse(fetchMock.mock.calls[1][1].body).custom_include_body)).toEqual({ reasoning_effort: 'low' });
+    });
+
     it('sends custom_include_body only on the vLLM/custom route with an effort resolved', async () => {
         const fetchMock = vi.fn(async () => okResponse());
         vi.stubGlobal('fetch', fetchMock);

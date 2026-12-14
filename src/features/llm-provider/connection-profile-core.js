@@ -72,6 +72,7 @@ export function resolveConnectionProfileId(settings, consumer) {
  * @param {object} request
  * @param {'chat'|'text'} request.api - From the wrapper's connectionProfileApi
  * @param {string|null} [request.source] - From the wrapper's connectionProfileSource: `custom` for a Custom source
+ * @param {string} [request.model] - The profile's model id; a DeepSeek id adds its native thinking switch (see customIncludeBody)
  * @param {number} request.maxTokens
  * @param {number} request.temperature
  * @param {boolean} request.sendTemperature
@@ -80,14 +81,31 @@ export function resolveConnectionProfileId(settings, consumer) {
  * @param {object|null} request.responseFormat
  * @returns {{maxTokens: number|undefined, overridePayload: object}}
  */
-export function connectionProfileRequestShape({ api, source = null, maxTokens, temperature, sendTemperature, tokenLimitParameter, reasoningEffort, responseFormat }) {
+/**
+ * The `custom_include_body` string a Custom route merges upstream: the reasoning effort, plus DeepSeek's native
+ * thinking switch when the effort is `none` — DeepSeek endpoints ignore `reasoning_effort` and would otherwise
+ * spend the whole token budget thinking (extraction timeouts, answers cut at `length` with reasoning never
+ * returned). Null when no effort was resolved, so callers send nothing.
+ * @param {string|null} reasoningEffort
+ * @param {string} [model]
+ * @returns {string|null}
+ */
+export function customIncludeBody(reasoningEffort, model = '') {
+    if (!reasoningEffort) return null;
+    return JSON.stringify({
+        reasoning_effort: reasoningEffort,
+        ...(reasoningEffort === 'none' && /deepseek/i.test(String(model ?? '')) ? { thinking: { type: 'disabled' } } : {}),
+    });
+}
+
+export function connectionProfileRequestShape({ api, source = null, model = '', maxTokens, temperature, sendTemperature, tokenLimitParameter, reasoningEffort, responseFormat }) {
     const isCompletionTokenLimit = api === 'chat' && tokenLimitParameter === 'max_completion_tokens';
     const wanted = {
         ...(sendTemperature ? { temperature } : {}),
         ...(isCompletionTokenLimit ? { max_completion_tokens: maxTokens } : {}),
         ...(api === 'text' ? { num_predict: maxTokens, n_predict: maxTokens } : {}),
         ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-        ...(reasoningEffort && source === 'custom' ? { custom_include_body: JSON.stringify({ reasoning_effort: reasoningEffort }) } : {}),
+        ...(reasoningEffort && source === 'custom' ? { custom_include_body: customIncludeBody(reasoningEffort, model) } : {}),
         ...(responseFormat ? { response_format: responseFormat } : {}),
     };
     const allowed = CONNECTION_PROFILE_OVERRIDE_KEYS[api] ?? [];
