@@ -301,6 +301,28 @@ export async function storeDropNamespace(namespace) {
     }
 }
 
+/** At most this many store reads in flight at once when batching record loads. */
+export const STORE_SLICE_SIZE = 32;
+
+/**
+ * Runs `fn` over `values` in consecutive slices of at most `limit`, waiting for
+ * a slice to settle before starting the next. Results keep input order.
+ * @param {Array} values
+ * @param {number} limit
+ * @param {(value: *, index: number) => Promise<*>} fn
+ * @returns {Promise<Array>}
+ */
+export async function parallelInSlices(values, limit, fn) {
+    const results = new Array(values.length);
+    const size = Math.max(1, Math.floor(Number(limit)) || 1);
+    for (let start = 0; start < values.length; start += size) {
+        const slice = values.slice(start, start + size);
+        const settled = await Promise.all(slice.map((value, i) => fn(value, start + i)));
+        for (let i = 0; i < settled.length; i++) results[start + i] = settled[i];
+    }
+    return results;
+}
+
 // ---------------------------------------------------------------------------
 // Global (cross-chat) storage — settings-backed everywhere
 // ---------------------------------------------------------------------------

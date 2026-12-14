@@ -1321,3 +1321,122 @@ describe('builtin shim Standard retrieval', () => {
         expect((await response.json()).error).toMatch(/no vectors/i);
     });
 });
+
+describe('builtin shim batched record loads', () => {
+    const COL = 'similharity_batched';
+    let realFetch;
+    let tracking;
+
+    const hashOf = (i) => `h${String(i).padStart(3, '0')}`;
+    const expectedHashes = Array.from({ length: 200 }, (_, i) => hashOf(i));
+
+    // A TT store whose reads wait a macrotask and record the peak number in
+    // flight, so a parallel (sliced) load is observable next to a sequential one.
+    // `holdNextRead` parks the next read until released, holding a load open
+    // deterministically while a write lands.
+    function delayedStore() {
+        const data = new Map();
+        tracking = { inFlight: 0, max: 0, calls: 0, holdNextRead: false, onHeldRead: null, releaseRead: null };
+        const slot = (ns) => { if (!data.has(ns)) data.set(ns, new Map()); return data.get(ns); };
+        const read = async (produce) => {
+            tracking.inFlight += 1;
+            tracking.calls += 1;
+            tracking.max = Math.max(tracking.max, tracking.inFlight);
+            try {
+                if (tracking.holdNextRead) {
+                    tracking.holdNextRead = false;
+                    tracking.onHeldRead?.();
+                    await new Promise(resolve => { tracking.releaseRead = resolve; });
+                }
+                await new Promise(resolve => setTimeout(resolve, 1));
+                return produce();
+            } finally {
+                tracking.inFlight -= 1;
+            }
+        };
+        return {
+            setJson: async ({ namespace, key, value }) => { slot(namespace).set(key, value); },
+            getJson: async ({ namespace, key }) => read(() => slot(namespace).get(key) ?? null),
+            tryGetJson: async ({ namespace, key }) => read(() => {
+                const ns = slot(namespace);
+                return ns.has(key) ? { found: true, value: ns.get(key) } : { found: false };
+            }),
+            deleteJson: async ({ namespace, key }) => { slot(namespace).delete(key); },
+            listKeys: async ({ namespace }) => Array.from(slot(namespace).keys()),
+        };
+    }
+
+    async function seed200() {
+        const r = await post(`${H}/chunks/insert`, {
+            collectionId: COL, source: 'transformers', model: 'm',
+            items: expectedHashes.map((hash, i) => ({ hash, text: `chunk ${i}`, index: i, vector: [1, 0], metadata: {} })),
+        });
+        expect((await r.json()).inserted).toBe(200);
+    }
+
+    const resetTracking = () => { tracking.inFlight = 0; tracking.max = 0; tracking.calls = 0; };
+
+    beforeEach(() => {
+        resetBuiltinStoreProbe();
+        realFetch = globalThis.fetch;
+        globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
+        vi.stubGlobal('window', { __TAURITAVERN__: { api: { extension: { store: delayedStore() } } } });
+    });
+
+    afterEach(() => {
+        globalThis.fetch = realFetch;
+        vi.unstubAllGlobals();
+        resetBuiltinStoreProbe();
+    });
+
+    it('loads a 200-chunk collection through chunks/list in parallel slices, sorted as before', async () => {
+        await seed200();
+        resetTracking();
+
+        const data = await (await post(`${H}/chunks/list`, { collectionId: COL })).json();
+
+        expect(data.success).toBe(true);
+        expect(data.items.map(i => i.hash)).toEqual(expectedHashes);
+        expect(tracking.max).toBeGreaterThanOrEqual(8);
+    });
+
+    it('does not cache a load a write landed during, and still completes it', async () => {
+        await seed200();
+        resetTracking();
+
+        let readHeldResolve;
+        const readHeld = new Promise(resolve => { readHeldResolve = resolve; });
+        tracking.onHeldRead = readHeldResolve;
+        tracking.holdNextRead = true;
+        const first = post(`${H}/chunks/list`, { collectionId: COL });
+        await readHeld;
+
+        // A write lands while the load is held open.
+        await post(`${H}/chunks/insert`, {
+            collectionId: COL, source: 'transformers', model: 'm',
+            items: [{ hash: 'h200', text: 'chunk 200', index: 200, vector: [1, 0], metadata: {} }],
+        });
+        tracking.releaseRead();
+
+        const firstData = await (await first).json();
+        expect(firstData.items).toHaveLength(200);
+
+        resetTracking();
+        const second = await (await post(`${H}/chunks/list`, { collectionId: COL })).json();
+        // The interrupted load was not cached: this list re-reads the store and sees the write.
+        expect(tracking.calls).toBeGreaterThan(0);
+        expect(second.items.map(i => i.hash)).toEqual([...expectedHashes, 'h200']);
+    });
+
+    it('fetches explicitly requested hashes in parallel slices on a cold cache, in request order', async () => {
+        await seed200();
+        resetTracking();
+
+        const requested = [...expectedHashes].reverse();
+        const data = await (await post(`${H}/chunks/list`, { collectionId: COL, hashes: requested })).json();
+
+        expect(data.items.map(i => i.hash)).toEqual(requested);
+        expect(data.items[0].text).toBe('chunk 199');
+        expect(tracking.max).toBeGreaterThanOrEqual(8);
+    });
+});

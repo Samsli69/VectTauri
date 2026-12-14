@@ -39,6 +39,8 @@ import {
     globalDeleteJson,
     globalListKeys,
     getBuiltinStoreEpoch,
+    STORE_SLICE_SIZE,
+    parallelInSlices,
 } from './builtin-store.js';
 
 // HTTP contract level implemented by this shim, not the Node plugin's package version.
@@ -132,11 +134,11 @@ async function loadCollectionRecordMap(collectionId) {
     const ns = chunkNamespace(id);
     const keys = await storeListKeys(ns);
     const sorted = keys.slice().sort();
+    const records = await parallelInSlices(sorted, STORE_SLICE_SIZE, hash => storeGetJson(ns, hash));
     const map = new Map();
-    for (const hash of sorted) {
-        const rec = await storeGetJson(ns, hash);
-        if (rec) {
-            map.set(String(hash), rec);
+    for (let i = 0; i < sorted.length; i++) {
+        if (records[i]) {
+            map.set(String(sorted[i]), records[i]);
         }
     }
     syncCacheEpoch();
@@ -498,13 +500,19 @@ async function handleList(body) {
 
         if (requestedHashes !== null) {
             const seen = new Set();
-            const cachedMap = _collectionCache.get(collectionId);
+            const keys = [];
             for (const rawHash of requestedHashes) {
                 const key = String(rawHash);
                 if (seen.has(key)) continue;
                 seen.add(key);
-                const rec = cachedMap ? cachedMap.get(key) : await storeGetJson(ns, key);
-                if (rec) records.push([key, rec]);
+                keys.push(key);
+            }
+            const cachedMap = _collectionCache.get(collectionId);
+            const fetched = cachedMap
+                ? keys.map(key => cachedMap.get(key))
+                : await parallelInSlices(keys, STORE_SLICE_SIZE, key => storeGetJson(ns, key));
+            for (let i = 0; i < keys.length; i++) {
+                if (fetched[i]) records.push([keys[i], fetched[i]]);
             }
         } else {
             const recMap = await loadCollectionRecordMap(collectionId);
