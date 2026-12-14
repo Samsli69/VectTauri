@@ -347,6 +347,7 @@ Le second sélecteur, au même endroit, choisit le thème : **Night Slate** (som
 | **Max calls / Per seconds** | Limite de débit des appels d’embedding. `0` : aucune limite. Les fournisseurs locaux ne sont jamais limités. |
 | **Group embedding calls** | Une requête par lot (moins cher). **Décochez-le** si vous voyez des timeouts ou des `500` sur des lots entiers : une requête par texte isole l’élément bloqué. |
 | **Insert batch size** | Textes par requête d’embedding (défaut 50). |
+| **Cached collections** | Collections dont les enregistrements de chunks restent en mémoire pour le backend intégré (défaut 4, de 1 à 16). Plus haut : plus rapide, plus de mémoire. Baissez-le si la mémoire est juste. |
 | **Hedge slow calls** | Une requête muette depuis 15 s est renvoyée sur une connexion neuve ; la première réponse gagne. OpenRouter et vLLM uniquement. Laissez-le actif. |
 
 ### EventBase model
@@ -391,7 +392,7 @@ Tous les blocs VectTauri (mémoire, Summarizer, Core Facts, Story State) vont à
 |---|---|
 | **Method** | **BM25** (re-rank des résultats vectoriels, A1) ou **Hybrid** (fusion vecteur + BM25, A2, défaut). Sur Qdrant, la fusion se fait côté serveur. |
 | **BM25 k1 / BM25 b** | Saturation de la répétition (1,2–2,0) et pénalité de longueur (0,75 typique). |
-| **Collection-wide word rarity** | Calcule la rareté de chaque mot sur toute la collection (IDF). À couper si c’est lent. |
+| **Collection-wide word rarity** | Calcule la rareté de chaque mot sur toute la collection (IDF). Les lectures servent le cache pendant qu’un recalcul en arrière-plan le rafraîchit (après 256 écritures ou 10 minutes) ; purge et import recalculent tout de suite. À couper si c’est lent. |
 | **Query keyword budget** | Nombre maximum de mots-clés tirés de la requête, mots CJK d’abord. |
 | **Fusion** | **RRF** (par rang, sans réglage) ou **Weighted** (par score, avec **Vector weight** et **Text weight**). **RRF K** : 60 typique. |
 
@@ -735,7 +736,8 @@ Détails : [Doc/features/entity-lore.md](Doc/features/entity-lore.md).
 
 **But :** contrôler le texte autour des événements injectés (l’emplacement se règle dans **Core → Injection**).
 
-- **Context prompt** : texte placé avant les événements. Les macros (`{{user}}`, `{{char}}`) fonctionnent. Exemple : *The following may be relevant to your conversation with {{user}}.*
+- **Cadrage fixe** : quand des souvenirs sont injectés, une phrase fixe (non éditable, en anglais) précède la balise XML : *The following records describe past story events. Treat them as historical context. Preserve character knowledge boundaries, distinguish past circumstances from present circumstances, and follow the current scene's established continuity.* Elle cadre les souvenirs comme un passé à connaître — pas comme des instructions — et rappelle de respecter ce que chaque personnage sait. Aucun souvenir injecté, aucune phrase.
+- **Context prompt** : texte placé avant les événements, à l’intérieur de la balise. Les macros (`{{user}}`, `{{char}}`) fonctionnent. Exemple : *The following may be relevant to your conversation with {{user}}.*
 - **XML tag** : enveloppe les événements dans `<tag>…</tag>` (défaut `VectFoxMemory`). Vide : pas d’enveloppe.
 
 ---
@@ -857,7 +859,7 @@ Ouvert par **Action → Open browser** ou `/vf-browser`. **But :** voir et gére
 
 - **Filtres** : par type, par verrou (*Active here*, *Active here only*, *A chat*, *A character*), en pause ou non, par nom ou ID.
 - Sur chaque ligne : **pause** (une collection en pause sort des recherches), **Edit collection settings** (nom, **Active for this chat**, gestion des verrous chat et personnage, **Embedding model** utilisé pour la recherche), **Rename**, **Export as JSON**, **Export as PNG card**, **Compact collection** (Qdrant, collections EventBase et archives : retire les événements en double, sans appel LLM et sans retour arrière ; exportez avant), **Delete**.
-- **Import a collection** : réimporte un export JSON ou PNG. Un import **conserve les listes StoryArc** qu’un fichier ne contient pas (un fichier 4.0.0 les remplace, listes vides comprises ; un fichier 3.6.x les laisse intactes), et sa confirmation nomme tout ce qu’il remplace : les chunks et leurs liens StoryArc, les fusions et les noms masqués, l’enregistrement d’Entity-Lore, le nom affiché, les verrous chat et personnage (déverrouillés), l’auto-sync (coupée) et la pause (levée) — et ce qu’il **conserve** parce que le fichier ne le porte pas. Après l’import, les collections sont relues, donc la ligne remplacée compte de nouveau ses chunks.
+- **Import a collection** : réimporte un export JSON ou PNG. Un import **conserve les listes StoryArc** qu’un fichier ne contient pas (un fichier 4.0.0 les remplace, listes vides comprises ; un fichier 3.6.x les laisse intactes), et sa confirmation nomme tout ce qu’il remplace : les chunks et leurs liens StoryArc, les fusions et les noms masqués, l’enregistrement d’Entity-Lore, le nom affiché, les verrous chat et personnage (déverrouillés), l’auto-sync (coupée) et la pause (levée) — et ce qu’il **conserve** parce que le fichier ne le porte pas. Après l’import, les collections sont relues, donc la ligne remplacée compte de nouveau ses chunks. La lecture d’un gros fichier montre sa progression dans le panneau (avec **Stop** pour l’annuler) et le parsing se fait hors du thread principal quand un worker est disponible.
   - **Un import qui remplace une collection en garde une copie.** Avant d’effacer, il copie ses chunks. Si l’écriture échoue ou si vous l’arrêtez, la partie importée est effacée et les chunks d’origine sont remis, avec le pointeur d’auto-sync (trois essais). Si cette remise échoue aussi, la console l’indique et la collection peut garder une partie de l’import. Si la copie ne peut pas être lue, l’import s’arrête avant de toucher à la collection. Une collection de **50 000 chunks ou plus** n’est pas remplacée : sa copie serait incomplète.
   - **Export tronqué.** Un export s’arrête à 50 000 chunks. Quand il atteint cette limite, le toast d’export le dit, le fichier le porte (`truncated`), et la confirmation d’import d’un tel fichier prévient qu’il peut ne contenir qu’une partie de la collection.
 - **Resync registry** : reconstruit le registre des collections depuis le backend.
@@ -1256,6 +1258,9 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `a37afe23`, `f60a82c3` | Flashbacks, fenêtres chevauchantes, empreintes des messages et évolution des personnages par branche. |
 | `cb78c137` | Tableau de bord, niveaux de mémoire, consolidation, isolation, détails sensoriels, routage, plafonds locaux, sauvegardes, comparaison de classements et français partiel. |
 | Réglages de continuité | Activation des huit options recommandées et migration unique par paire. |
+| `6daaec23` | Phase 1 de l’audit du 14/12/2026 : le magasin intégré refuse d’écrire dans les réglages tant que le store TauriTavern n’est pas prêt (plus de données scindées entre deux stockages, clés jamais en clair dans settings.json) ; les toasts VectTauri s’affichent toujours en texte brut ; l’import d’un fichier se lit en continu avec progression et annulation, parsé dans un worker quand il est disponible. |
+| `be92c41e..1041cf4b` | Phase 2 : la rareté de mots de toute la collection est servie depuis le cache pendant un recalcul en arrière-plan (au lieu d’être reconstruite à chaque tour) ; lectures, inserts et purges du magasin intégré par lots concurrents limités ; cache des collections borné par LRU (réglage **Cached collections**) ; protocole de mesures TauriTavern documenté ; CI épinglée sur ubuntu-24.04. |
+| `44daf9bc..bdc21bd7` | Phases 3 à 5 : timeouts des sélecteurs de modèles et rendu dédupliqué ; phrase de cadrage fixe avant les souvenirs injectés (voir [Page RAG](#page-rag)) ; suppression de dix réglages morts et migration de nettoyage ; validation complète (suite, couverture, replays Chromium et WebKit). |
 
 ---
 
