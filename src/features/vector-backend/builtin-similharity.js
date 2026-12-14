@@ -436,9 +436,13 @@ async function handleInsert(body, { signal = null } = {}) {
                     .map(item => String(item.hash)),
             );
             const ns = chunkNamespace(collectionId);
-            const seenModels = [];
-            for (const it of itemsWithVectors) {
-                const existing = (await storeGetJson(ns, it.hash)) ?? {};
+            syncCacheEpoch();
+            // One write per hash: a repeated hash keeps its LAST item, so parallel
+            // slices can never race two writes for the same key.
+            const deduped = [...new Map(itemsWithVectors.map(it => [String(it.hash), it])).values()];
+            const written = await parallelInSlices(deduped, STORE_SLICE_SIZE, async it => {
+                const cached = _collectionCache.get(collectionId)?.get(String(it.hash));
+                const existing = (cached ?? await storeGetJson(ns, it.hash)) ?? {};
                 const nextText = it.text || '';
                 const vector = Array.isArray(it.vector)
                     ? it.vector
@@ -459,12 +463,13 @@ async function handleInsert(body, { signal = null } = {}) {
                     vector,
                     metadata,
                 };
-                if (typeof metadata.embeddingModel === 'string' && metadata.embeddingModel) {
-                    seenModels.push({ source: metadata.embeddingSource || '', model: metadata.embeddingModel });
-                }
                 await storeSetJson(ns, it.hash, record);
                 cacheUpsertRecord(collectionId, it.hash, record);
-            }
+                return typeof metadata.embeddingModel === 'string' && metadata.embeddingModel
+                    ? { source: metadata.embeddingSource || '', model: metadata.embeddingModel }
+                    : null;
+            });
+            const seenModels = written.filter(Boolean);
 
             await updateRegistryOnInsert(collectionId, model, source, seenModels);
         });

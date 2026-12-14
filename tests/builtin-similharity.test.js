@@ -1439,4 +1439,81 @@ describe('builtin shim batched record loads', () => {
         expect(data.items[0].text).toBe('chunk 199');
         expect(tracking.max).toBeGreaterThanOrEqual(8);
     });
+
+    it('batches a 200-item insert: parallel store reads, merged metadata, fill-only poinçon kept', async () => {
+        await seed200();
+        resetTracking();
+
+        const r = await post(`${H}/chunks/insert`, {
+            collectionId: COL, source: 'transformers', model: 'other-model',
+            items: expectedHashes.map((hash, i) => ({ hash, text: `updated ${i}`, index: i, vector: [1, 0], metadata: { fresh: true } })),
+        });
+        expect((await r.json()).inserted).toBe(200);
+        expect(tracking.max).toBeGreaterThanOrEqual(8);
+
+        const data = await (await post(`${H}/chunks/list`, { collectionId: COL })).json();
+        expect(data.items).toHaveLength(200);
+        expect(data.items[0]).toMatchObject({ hash: 'h000', text: 'updated 0' });
+        expect(data.items[0].metadata).toMatchObject({ embeddingModel: 'm', fresh: true });
+        // Carried-vector items keep their own poinçon; the body's model only fills gaps.
+        expect(data.items.every(i => i.metadata.embeddingModel === 'm')).toBe(true);
+    });
+
+    it('stores the last item when one batch repeats a hash (String-keyed)', async () => {
+        const r = await post(`${H}/chunks/insert`, {
+            collectionId: COL, source: 'transformers', model: 'm',
+            items: [
+                { hash: 42, text: 'first', index: 0, vector: [1, 0], metadata: {} },
+                { hash: '42', text: 'second', index: 0, vector: [1, 0], metadata: {} },
+            ],
+        });
+        expect((await r.json()).inserted).toBe(2);
+
+        const data = await (await post(`${H}/chunks/list`, { collectionId: COL })).json();
+        expect(data.items).toHaveLength(1);
+        expect(data.items[0].text).toBe('second');
+    });
+
+    it('reads existing records from the warm cache on insert, issuing no store reads', async () => {
+        await post(`${H}/chunks/insert`, {
+            collectionId: COL, source: 'transformers', model: 'm',
+            items: [
+                { hash: 'w1', text: 'one', index: 0, vector: [1], metadata: { keep: 'yes' } },
+                { hash: 'w2', text: 'two', index: 1, vector: [1], metadata: { keep: 'yes' } },
+            ],
+        });
+        await post(`${H}/chunks/list`, { collectionId: COL }); // warms the record cache
+        resetTracking();
+
+        await post(`${H}/chunks/insert`, {
+            collectionId: COL, source: 'transformers', model: 'm',
+            items: [
+                { hash: 'w1', text: 'one v2', index: 0, vector: [1], metadata: { fresh: 1 } },
+                { hash: 'w2', text: 'two v2', index: 1, vector: [1], metadata: { fresh: 1 } },
+            ],
+        });
+        expect(tracking.calls).toBe(0);
+
+        const data = await (await post(`${H}/chunks/list`, { collectionId: COL })).json();
+        expect(data.items.map(i => i.text)).toEqual(['one v2', 'two v2']);
+        expect(data.items[0].metadata).toMatchObject({ keep: 'yes', fresh: 1 });
+    });
+
+    it('merges pre-existing store metadata on a cold-cache insert', async () => {
+        await post(`${H}/chunks/insert`, {
+            collectionId: COL, source: 'transformers', model: 'm',
+            items: [{ hash: 'c1', text: 'orig', index: 0, vector: [1, 0], metadata: { keep: 1, embeddingModel: 'orig-model', embeddingSource: 'orig-src' } }],
+        });
+        resetTracking();
+
+        await post(`${H}/chunks/insert`, {
+            collectionId: COL, source: 'transformers', model: 'new-model',
+            items: [{ hash: 'c1', text: 'orig', index: 0, vector: [1, 0], metadata: { fresh: 2 } }],
+        });
+        expect(tracking.calls).toBeGreaterThan(0); // cache cold: existing record read from the store
+
+        const data = await (await post(`${H}/chunks/list`, { collectionId: COL })).json();
+        expect(data.items).toHaveLength(1);
+        expect(data.items[0].metadata).toMatchObject({ keep: 1, fresh: 2, embeddingModel: 'orig-model', embeddingSource: 'orig-src' });
+    });
 });
