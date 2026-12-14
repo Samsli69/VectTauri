@@ -94,6 +94,7 @@ const _getOpenRouterApiKey = getOpenRouterApiKey;
 function _mapEventBaseError(e, windowIndex) {
     if (!(e instanceof LlmCallError)) return /** @type {Error} */ (e);
     switch (e.kind) {
+        case 'budget': return new EventBaseFatalError(e.message, 'spending_limit');
         case 'auth': return new EventBaseFatalError(e.message, 'invalid_api_key');
         case 'model_config': return new EventBaseFatalError(e.message, 'invalid_model_config');
         case 'connection': return new EventBaseFatalError(e.message, 'connection_failed');
@@ -536,6 +537,7 @@ function buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, 
         shouldGiveNotice ? STORY_LANGUAGE_NOTICE.afterExcerpt : '',
         settings.eventbase_state_hints === true,
         settings.eventbase_character_evolution === true,
+        settings.eventbase_sensory_memory === true,
     );
     if (languageHint) {
         basePrompt = `DETECTED EXCERPT LANGUAGE: ${languageHint}. You MUST write ALL string fields in that language — no exceptions.\n\n${basePrompt}`;
@@ -548,11 +550,22 @@ function buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, 
     return { prompt, excerptText, excerptScript, maxCount, msgRange };
 }
 
+// Only route short exchanges. Excerpts carrying reasoning or obvious continuity
+// changes keep the main connection. Never fall back silently between profiles.
+function extractionRoute(settings, messages, excerpt) {
+    const id = settings.eventbase_simple_profile_id?.trim();
+    if (!id || messages.length > 2 || excerpt.length > Math.max(100, Math.min(8000, settings.eventbase_simple_max_chars || 1000))) return settings;
+    if (excerpt.includes('[REASONING') || /flashback|contradict|betray|trahi|révél|reveal|secret|retour en arrière/iu.test(excerpt)) return settings;
+    if (settings.chat_provider?.toLowerCase() === CONNECTION_PROFILE_PROVIDER && settings.chat_connection_profile_id === id) return settings;
+    return { ...settings, chat_provider: CONNECTION_PROFILE_PROVIDER, chat_connection_profile_id: id };
+}
+
 async function extractPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex, signal }) {
     const part = buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex });
     if (!part) return [];
     const { prompt, excerptText, excerptScript, maxCount, msgRange } = part;
-    const provider = (settings.chat_provider || 'openrouter').toLowerCase();
+    const route = extractionRoute(settings, messages, excerptText);
+    const provider = (route.chat_provider || 'openrouter').toLowerCase();
 
     // scene_time diagnostic: confirm the ACTIVE prompt actually carries the new
     // Rule 4 + scene_time field. If usingCustom=true and hasRule4=false, a saved
@@ -565,7 +578,8 @@ async function extractPart({ messages, windowStart, windowEnd, settings, storyLa
 
     log.verbose(`[EventBase] Extracting events — window=${windowIndex} ${msgRange}, provider=${provider}, messages=${messages.length}`);
 
-    const rawReply = await _callOfChosenProvider(settings)(prompt, settings, windowIndex, signal);
+    const call = () => _callOfChosenProvider(route)(prompt, route, windowIndex, signal);
+    const rawReply = route === settings ? await call() : await extractionCallQueue(route).run(call, { signal });
 
     log.domain('raw_llm', 'trace', `[EventBase] Raw LLM reply (window=${windowIndex} ${msgRange}):`, rawReply.slice(0, 500));
 

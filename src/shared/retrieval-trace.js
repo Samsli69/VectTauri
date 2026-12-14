@@ -116,6 +116,7 @@ export function buildRetrievalTrace(input) {
                 summary: _trunc(e.summary || e.text, MAX_SUMMARY_CHARS),
                 eventType: e.event_type ? _trunc(e.event_type, 40) : null,
                 importance: _num(e.importance, 1),
+                position: Number.isSafeInteger(e.source_window_end) ? e.source_window_end : null,
                 rank,
                 status,
                 // Raw similarity as reported by the backend (null when it reports none).

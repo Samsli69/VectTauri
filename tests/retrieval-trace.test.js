@@ -261,3 +261,16 @@ describe('retrieval inspector rows', () => {
         expect(html).not.toContain('Below top-K');
     });
 });
+
+it('simulates known similarities before applying the display filter without rewriting the trace', () => {
+    const candidates = [
+        { rank: 1, status: 'injected', cosine: 0.4, summary: 'A' },
+        { rank: 2, status: 'below_top_k', cosine: 0.7, summary: 'B' },
+        { rank: 3, status: 'deduped', cosine: 1, summary: 'C' },
+        { rank: 4, status: 'injected', cosine: null, summary: 'D' },
+    ];
+    const html = renderTraceRows({ candidates }, { strategy: 'cosine', onlyDropped: true });
+    expect(html).toContain('2 → 1');
+    expect(html).not.toContain('3 →');
+    expect(candidates[0].rank).toBe(1);
+});

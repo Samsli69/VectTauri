@@ -29,6 +29,7 @@
  * ============================================================================
  */
 
+import { reserveModelCall } from './model-spending.js';
 import { getRequestHeaders } from '../../sillytavern/requests.js';
 import {
     connectionProfileApi,
@@ -407,7 +408,13 @@ export async function postChatCompletion({
     // What the route sent, filled in as it sends: the connection the request left on, the tokens and finish of any
     // reply read, and the breaker gate the call was sent through (null until the gate lets it send).
     const sending = { route: null, sentAt: 0, usage: null, finishReason: null, cutReason: null, breaker: null };
+    let settle;
     try {
+        const reservation = reserveModelCall(signal);
+        if (reservation) {
+            settle = await reservation;
+            signal?.throwIfAborted();
+        }
         const result = provider === CONNECTION_PROFILE_PROVIDER
             ? await _postOnConnectionProfile({
                 feature, messages, maxTokens, temperature, timeoutMs, responseFormat, contextLabel,
@@ -423,9 +430,12 @@ export async function postChatCompletion({
         _reportSentCall(feature, sending, LLM_CALL_OUTCOMES.ok);
         return result;
     } catch (error) {
+        if (error?.kind === 'budget') throw new LlmCallError(error.message, { kind: 'budget', provider });
         _circuitRecord(sending.breaker, error);
         _reportSentCall(feature, sending, outcomeOfFailedCall(error, signal));
         throw error;
+    } finally {
+        if (settle) await settle(sending.route ? sending.costUsd : 0);
     }
 }
 

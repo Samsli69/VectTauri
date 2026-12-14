@@ -52,7 +52,7 @@ import { log } from '../../sillytavern/log.js';
 export async function runSummarizerInjection(settings, inUse, run) {
     const clear = () => setExtensionPrompt(SUMMARIZER_PROMPT_TAG, '', settings.position, settings.depth, false);
 
-    if (!settings?.summarizer_injection_enabled) { clear(); return { injected: 0 }; }
+    if (settings?.eventbase_branch_isolation || !settings?.summarizer_injection_enabled) { clear(); return { injected: 0 }; }
 
     const { text, count, eventIds } = await buildSummarizerInjection(settings, inUse, run);
     if (!run.isCurrent()) {
@@ -149,7 +149,7 @@ function chatMessagesInMemory(storyOrder, isMessageRead) {
  * @returns {boolean}
  */
 export function isGhostingOn(settings) {
-    return Boolean(settings?.eventbase_ghost_enabled && settings?.summarizer_injection_enabled);
+    return Boolean(!settings?.eventbase_branch_isolation && settings?.eventbase_ghost_enabled && settings?.summarizer_injection_enabled);
 }
 
 /**

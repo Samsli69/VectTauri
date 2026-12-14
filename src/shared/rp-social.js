@@ -105,6 +105,26 @@ function asRecord(point) {
     return typeof frame === 'string' ? { ...event, summary, frame } : null;
 }
 
+// Keep co-presence distinct from explicit knowledge and withhold private content.
+export function graphEvidence(point) {
+    const event = asRecord(point);
+    if (!event) return null;
+    const cast = names(event.characters);
+    const observed = event.state_basis === 'observed';
+    if (event.informed_characters?.length) {
+        const audience = observed || event.state_basis === 'edited' ? names(event.informed_characters) : new Map();
+        const people = [...audience].filter(([key]) => cast.has(key)).map(([, name]) => ({ name, kind: 'informed' }));
+        return { people, summary: 'Private disclosure', private: true };
+    }
+    const feeling = observed && cast.size === 2 ? relation(event, cast) : null;
+    const pair = feeling && { from: cast.get(feeling.from), to: cast.get(feeling.to), label: feeling.feeling };
+    const people = observed ? knowledge(event, cast) : [];
+    for (const name of cast.values()) {
+        if (!people.some(person => person.name === name)) people.push({ name, kind: 'mentioned' });
+    }
+    return { people, pair, summary: normalized(event.summary) || String(event.summary ?? '').slice(0, 2000) };
+}
+
 /**
  * Local evidence for diagnostics, bounded to one selection. Supply events from the current branch.
  * Position is conversation order. A private disclosure names only the recorded audience, never the secret.

@@ -94,6 +94,8 @@ export function describeLlmSetupProblem(feature, reason, problem = '') {
  */
 export async function retrieveEventsForTurn(params) {
     const { settings } = params;
+    // The planner and StoryArc can read unverified evidence before final selection.
+    if (settings?.eventbase_branch_isolation) return retrieveEvents(params);
     if (isStoryArcActive(settings)) {
         return _retrieveWithStoryArc(params);
     }

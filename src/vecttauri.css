@@ -22,3 +22,26 @@
     white-space: pre-line;
     overflow-wrap: anywhere;
 }
+
+.vfx-ui [data-rp-dashboard]:not(:empty) {
+    display: grid;
+    gap: .6rem;
+    padding-block: .8rem;
+    overflow-wrap: anywhere;
+}
+
+.vfx-ui .vfx-btn.vfx-rp-edge {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: .5rem;
+    white-space: normal;
+    height: auto;
+}
+
+.vfx-ui .vfx-rp-edge small {
+    color: var(--vfx-accent);
+}
+
+.vfx-ui [data-rp-dashboard] summary {
+    cursor: pointer;
+}

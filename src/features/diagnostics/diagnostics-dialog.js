@@ -1,3 +1,4 @@
+import { localizePanel } from '../../shared/rp-locale.js';
 /**
  * ============================================================================
  * VectFox DIAGNOSTICS DIALOG
@@ -68,6 +69,7 @@ export async function openDiagnostics(pageName = 'checks') {
     template.innerHTML = diagnosticsMarkup(page);
     const root = template.content.firstElementChild;
     dialog = { root, page: null, results: null, filter: 'all', healthTimer: null, historyPage: 0, isRunning: false, isQuerying: false };
+    if (extension_settings.vecttauri?.ui_language === 'fr') localizePanel(root, 'fr');
     bindGeneBehaviours(root);
     bindDialog(root);
     const stopReview = bindReview(root, extension_settings.vecttauri);

@@ -95,7 +95,7 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
     setPurgedCollectionListener: vi.fn(),
 }));
 vi.mock('../src/features/llm-provider/index.js', () => ({
-    setLlmCallFinishedListener: vi.fn(),
+    configureSpending: vi.fn(), setLlmCallFinishedListener: vi.fn(),
     setOwnRequestMarker: vi.fn(),
 }));
 vi.mock('../src/shared/api-keys.js', () => ({

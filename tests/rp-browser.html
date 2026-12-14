@@ -4,6 +4,16 @@
 <main id="VectFox_settings"></main>
 <script type="module">
 try {
+    const { saveBackup, listBackups, deleteBackup } = await import('../src/features/settings-panel/local-backups.js');
+    const account = 'test-fixture';
+    const sample = { collection: { name: 'Test' }, chunks: [{ text: 'Memory' }] };
+    const options = { account, key: 'test-fixture', exportData: () => sample, current: () => true };
+    if (!await saveBackup(options) || await saveBackup({ ...options, automatic: true })) throw new Error('Backup throttle');
+    if ((await listBackups('other')).length) throw new Error('Backup scope');
+    const [backup] = await listBackups(account);
+    if (JSON.parse(new TextDecoder().decode(backup.bytes)).chunks[0].text !== 'Memory') throw new Error('Backup content');
+    await deleteBackup(backup.key);
+    if ((await listBackups(account)).length) throw new Error('Backup removal');
     const { chatHistoryPageMarkup } = await import('../src/features/settings-panel/chathistory-page-markup.js');
     const { formatRetrievedMemories } = await import('../src/features/eventbase/eventbase-memory-block.js');
     const { indexCollectionEvents } = await import('../src/features/eventbase/eventbase-subject-index.js');

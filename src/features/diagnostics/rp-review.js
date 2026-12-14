@@ -1,3 +1,4 @@
+import { mountDashboard } from './rp-dashboard.js';
 import { contextUsage, observeReview, reviewSample } from '../../shared/context-report.js';
 import { button, field, grid, input, notice, resultList, stack } from '../../shared/gui-dna/gui-dna-core.js';
 import { mountAudience, sameDisclosure } from './rp-audience.js';
@@ -21,6 +22,7 @@ export function reviewMarkup() {
         notice({ text: 'Compare by meaning sends up to 8 memories and 16 World Info passages to your embedding provider. Charges may apply.' }),
         control(['semantic', 'Compare by meaning', 'fa-brain']),
         input({ id: 'vectfox_review_filter', title: 'Search review', placeholder: 'Filter by name, event or date' }),
+        '<div data-rp-dashboard></div>',
         '<div data-rp-audience></div>',
         '<div data-rp-results aria-live="polite"></div>',
     ]);
@@ -34,7 +36,7 @@ export function storyReview(records, messages, current, world, onRecent, card) {
     const evolution = new EvolutionHistory();
     for (const event of verified) evolution.add(event);
     const recent = verified.slice(-100);
-    onRecent?.(recent);
+    onRecent?.(recent, verified);
     const { timeline, threads } = timelineReport(recent, world);
     return [
         ['Current branch', [{ text: 'Verified events', name: `${verified.length} / ${records.length}` },
@@ -70,7 +72,7 @@ async function reviewStory(settings, world, signal, edit) {
         const personality = character?.data?.personality || character?.personality;
         if (typeof personality === 'string') card = { name: character.name, personality };
     }
-    return storyReview(records, storyMessages(), branchCheck, world, rows => edit(rows, save), card);
+    return storyReview(records, storyMessages(), branchCheck, world, (rows, verified) => edit(rows, save, verified), card);
 }
 
 async function reviewTokens(sample, signal) {
@@ -130,6 +132,7 @@ export function bindReview(root, settings) {
     function clear() {
         job?.abort();
         sections = [];
+        root.querySelector('[data-rp-dashboard]')?.replaceChildren();
         audience.replaceChildren();
         filter.value = '';
         output.textContent = '';
@@ -144,11 +147,16 @@ export function bindReview(root, settings) {
         const { signal } = job;
         output.textContent = 'Reading…';
         try {
-            const edit = (rows, save) => mountAudience(audience, rows, save, message => {
+            const editAudience = (rows, save) => mountAudience(audience, rows, save, message => {
                 if (signal.aborted) return;
                 clear();
                 output.textContent = message;
             });
+            const edit = (rows, save, verified) => {
+                if (signal.aborted) return;
+                mountDashboard(root, verified, settings?.ui_language);
+                editAudience(rows, save);
+            };
             const result = await runReview(key, settings, signal, edit);
             if (signal.aborted) return;
             sections = result;

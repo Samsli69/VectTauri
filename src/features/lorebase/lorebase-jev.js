@@ -11,7 +11,7 @@ import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { CONNECTION_PROFILE_PROVIDER } from '../../shared/constants.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import {
-    LLM_CALL_CONNECTIONS, LLM_CALL_FEATURES, LLM_CALL_OUTCOMES, outcomeOfFailedCall, ownRequestSignal, reportLlmCallFinished,
+    LLM_CALL_CONNECTIONS, LLM_CALL_FEATURES, LLM_CALL_OUTCOMES, outcomeOfFailedCall, ownRequestSignal, reportLlmCallFinished, reserveModelCall,
 } from '../llm-provider/index.js';
 import { connectionConsequence } from './lorebase-connection.js';
 import { INPUT_FILTER_REFUSAL, inputFilterReasonOf } from './lorebase-jev-core.js';
@@ -62,6 +62,13 @@ export function resolveJevConnection(settings) {
  *   filter blocked the request; a TimeoutError when it has not answered in time; or the caller's signal's reason
  */
 export async function askJev(jev, state, questions, { signal = null } = {}) {
+    signal?.throwIfAborted();
+    const reservation = reserveModelCall(signal);
+    const settle = reservation && await reservation;
+    if (settle && signal?.aborted) {
+        await settle(0);
+        signal.throwIfAborted();
+    }
     const sentAt = performance.now();
     const report = (outcome, usage, usd) => reportLlmCallFinished({
         feature: LLM_CALL_FEATURES.loreBase,
@@ -92,6 +99,8 @@ export async function askJev(jev, state, questions, { signal = null } = {}) {
     } catch (error) {
         report(outcomeOfFailedCall(error, signal), null);
         throw error;
+    } finally {
+        if (settle) await settle(answer?.usd);
     }
     const usage = Number.isFinite(answer?.inputTokens)
         ? { prompt_tokens: answer.inputTokens, completion_tokens: null, total_tokens: null, cached_tokens: null }

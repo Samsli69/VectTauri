@@ -17,7 +17,9 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
         scanOutsideStrings: parser.scanOutsideStrings,
         LlmCallError: parser.LlmCallError,
         resolveModelParameterStyle: () => ({}),
-        postChatCompletion: vi.fn(async ({ messages }) => {
+        modelCallQueueOf: () => ({ run: call => call() }),
+        postChatCompletion: vi.fn(async ({ messages, connectionProfileId }) => {
+            sent.profile = connectionProfileId;
             sent.prompts.push(messages[0].content);
             return { content: sent.reply, finishReason: 'stop' };
         }),
@@ -50,6 +52,14 @@ describe('the per-window event cap', () => {
     beforeEach(() => {
         sent.prompts.length = 0;
         sent.reply = '[]';
+    });
+
+    it('routes simple excerpts to the secondary profile and keeps revelations on the main model', async () => {
+        const settings = { eventbase_simple_profile_id: 'small', chat_provider: 'openrouter', chat_model: 'big' };
+        await extract(settings);
+        expect(sent.profile).toBe('small');
+        await extractEvents({ messages: [{ name: 'Ana', mes: 'Je lui révèle mon secret.' }], windowStart: 0, windowEnd: 0, settings });
+        expect(sent.profile).toBeUndefined();
     });
 
     it('asks for at most 3 events when the setting is missing', async () => {

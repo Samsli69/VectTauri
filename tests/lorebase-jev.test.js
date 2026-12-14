@@ -16,7 +16,10 @@ vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn
 vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json', 'X-CSRF-Token': 'session' }) }));
 vi.mock('../src/features/lorebase/lorebase-connection.js', () => ({ connectionConsequence: (...args) => host.connectionConsequence(...args) }));
 // The real report of finished calls, which is all of the barrel this file reaches.
-vi.mock('../src/features/llm-provider/index.js', () => vi.importActual('../src/features/llm-provider/llm-call-report.js'));
+vi.mock('../src/features/llm-provider/index.js', async () => ({
+    ...await vi.importActual('../src/features/llm-provider/llm-call-report.js'),
+    ...await vi.importActual('../src/features/llm-provider/model-spending.js'),
+}));
 
 const { askJev, resolveJevConnection, testJevConnection } = await import('../src/features/lorebase/lorebase-jev.js');
 const { setLlmCallFinishedListener, setOwnRequestMarker } = await import('../src/features/llm-provider/llm-call-report.js');

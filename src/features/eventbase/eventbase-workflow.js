@@ -1313,6 +1313,9 @@ function searchedCollectionsOf(settings, { chatUUID = null, inUse = null } = {})
     const uuid = chatUUID || getChatUUID();
     const ownInUse = (inUse ?? collectionInUse(settings, { chatUUID: uuid })).collection;
     const ownCollection = ownInUse && !ownInUse.isPaused ? ownInUse : null;
+    if (settings.eventbase_branch_isolation) {
+        return { uuid, ownCollection, otherChatsCollections: [], lockedLiveCollections: ownCollection ? [ownCollection] : [], archiveCollections: [] };
+    }
     const shared = sharedCollectionsLockedHere({ chatUUID: uuid, chatId: getCurrentChatId() });
     const otherChatsCollections = shared.otherChats.filter(collection => !collection.isPaused);
     return {

@@ -83,7 +83,7 @@ const _clamp = (value, min, max, fallback) => {
  */
 export function resolveStoryStateConfig(settings) {
     return {
-        enabled: settings?.story_state_enabled === true,
+        enabled: settings?.story_state_enabled === true && !settings?.eventbase_branch_isolation,
         locked: settings?.story_state_locked === true,
         updateEvery: _clamp(settings?.story_state_update_every, 1, 20, DEFAULT_UPDATE_EVERY),
         maxTokens: _clamp(settings?.story_state_max_tokens, 100, 4000, DEFAULT_MAX_TOKENS),

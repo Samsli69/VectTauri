@@ -340,6 +340,27 @@ Découpage des mots pour BM25 : défaut (Intl.Segmenter, adapté au chinois, au 
 
 ## Page ChatHistory
 
+### Mémoire RP et tableau de bord
+
+Les nouvelles options sont désactivées par défaut. En bas de **ChatHistory → Roleplay memory**, le sélecteur **Interface · Langue** propose le français pour la navigation, les principaux réglages RP et une partie des diagnostics. Les noms de profils, les textes du chat et les instructions des modèles restent inchangés.
+
+- **Memory tiers** classe les souvenirs vérifiés selon leur âge en messages. Les seuils de la mémoire immédiate et récente sont de 12 et 120 messages. Un fait persistant ou d’importance 9 ou 10 reste permanent. Le classement réduit progressivement le poids des faits anciens peu pertinents lorsque la similarité est disponible. Les fils ouverts et les tournants psychologiques sont protégés.
+- **Consolidate overlapping memories** regroupe dans le contexte les copies observées identiques dont les fenêtres se chevauchent. La base reste intacte. Les révélations privées et les événements liés sont conservés.
+- **Sensory memory** ajoute au prompt d’extraction intégré les sensations et habitudes explicitement observées. Seuls les nouveaux événements en bénéficient. Le rappel ordinaire peut les inclure dans les indices d’état.
+- **Strict branch isolation** réserve la recherche au chat actif et vérifie les empreintes des messages. Une collection sans ces données peut ne rien rappeler. Cette option suspend le routage StoryArc et Agent Mode pour la recherche, les résumés, le masquage des anciens messages, les faits épinglés et Story State. Elle ne modifie ni le chat ni les règles de World Info.
+
+Dans **Action → Diagnostics → Context → Review story**, sélectionne un personnage, un lieu ou un objet puis déplace le curseur pour remonter le récit. Le tableau utilise les événements vérifiés de la collection active et affiche les 20 derniers résultats de la sélection. Les liens entre noms et objets indiquent une mention commune. Ils ne prouvent ni possession ni connaissance. Les révélations privées y restent masquées. Un clic sur une relation explicite charge le duo dans l’éditeur de Story State. Enregistre uniquement après avoir vérifié le sens de la relation. Les fils et conséquences utilisent les faits observés, les liens de causalité enregistrés et les correspondances textuelles signalées comme possibles.
+
+**ChatHistory → Last retrieval → Compare ranks** simule un classement par similarité, importance ou position sur les candidats admissibles de la dernière trace disponible. Les scores et statuts d’origine restent visibles. Les lignes sans valeur comparable sont exclues. Les positions sont propres à chaque chat. Cette simulation locale ne déclenche aucun appel.
+
+### Sauvegardes et dépenses
+
+**Back up now** enregistre une copie locale en clair de la collection EventBase active avec ses vecteurs disponibles. **Automatic local backup** actualise cette copie après une synchronisation, au maximum une fois par heure. Les exports vides ou signalés comme tronqués sont refusés. Une seule copie par compte et collection est conservée dans IndexedDB. Pour la garder hors de TauriTavern, utilise **Local backups → Download JSON**. Pour restaurer, ouvre **Action → Database Browser → Import a collection**, sélectionne le JSON et vérifie la destination avant toute confirmation de remplacement. Un changement de modèle peut nécessiter de recalculer les embeddings.
+
+**Model routing and spending** permet de choisir un profil secondaire compatible pour les extraits de deux messages au plus, sous le seuil de caractères choisi. Le modèle principal reste utilisé pour les extraits contenant un bloc de raisonnement ou certains indices de flashback, secret, révélation ou trahison en français ou en anglais. La détection repose sur des mots clés. L’estimation de coût utilise les tarifs du modèle principal.
+
+Un plafond journalier ou mensuel positif active le suivi local des appels de génération de VectTauri, hors RP et embeddings. Définis une réserve par appel en USD. Chaque appel doit tenir dans les plafonds avant son départ. Le coût communiqué remplace la réserve et peut la dépasser. La réserve reste comptabilisée si le prix manque. Les compteurs utilisent UTC et sont propres au compte sur cet appareil. Si Web Locks ou le stockage nécessaire sont indisponibles, les appels soumis aux plafonds sont bloqués. Ces limites locales ne garantissent pas le montant de la facture du fournisseur.
+
 ### EventBase extraction
 
 **But :** régler comment le modèle EventBase transforme chaque fenêtre en événements.

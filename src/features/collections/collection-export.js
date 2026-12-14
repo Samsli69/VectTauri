@@ -238,8 +238,8 @@ function exportedEventBaseProgress(progress, chunks) {
  * @returns {Promise<object>} Export data object
  */
 export async function exportCollection(collectionId, settings, collectionInfo = {}) {
-    progressTracker.show('Exporting Collection', 3, 'Steps');
-    progressTracker.updateCurrentItem(collectionId);
+    if (!collectionInfo.quiet) progressTracker.show('Exporting Collection', 3, 'Steps');
+    if (!collectionInfo.quiet) progressTracker.updateCurrentItem(collectionId);
 
     // Use collection-specific settings if provided (for multi-backend support).
     // Note: model is NOT set here as a flat key — it's looked up via
@@ -253,13 +253,13 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
 
     try {
         // Step 1: Get collection metadata
-        progressTracker.updateProgress(1, 'Loading metadata...');
+        if (!collectionInfo.quiet) progressTracker.updateProgress(1, 'Loading metadata...');
         // Metadata (display name, StoryArc's lists, …) lives under the
         // registry-key form; callers pass the bare ID.
         const collectionMeta = getCollectionMeta(buildRegistryKey(collectionId, exportSettings));
 
         // Step 2: Get all chunks WITH vectors
-        progressTracker.updateProgress(2, 'Loading chunks and vectors...');
+        if (!collectionInfo.quiet) progressTracker.updateProgress(2, 'Loading chunks and vectors...');
         const chunks = await fetchPortableChunks(collectionId, exportSettings);
         // At the limit the read may have stopped short of the whole collection: say so on the file and to the
         // user, rather than presenting a partial export as complete.
@@ -268,10 +268,10 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
             log.warn(`VectFox Export: ${collectionId} reached the ${EXPORT_CHUNK_LIMIT}-chunk export limit, so this export may be truncated and missing chunks beyond the limit.`);
         }
 
-        progressTracker.updateChunks(chunks.length);
+        if (!collectionInfo.quiet) progressTracker.updateChunks(chunks.length);
 
         // Step 3: Build export object
-        progressTracker.updateProgress(3, 'Building export...');
+        if (!collectionInfo.quiet) progressTracker.updateProgress(3, 'Building export...');
 
         // Get vector dimension from first chunk that has a vector
         const sampleVector = chunks.find(c => c.vector)?.vector;
@@ -362,12 +362,12 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
             },
         };
 
-        progressTracker.complete(true, `Exported ${chunks.length} chunks${truncated ? ' (truncated at the export limit)' : ''}`);
+        if (!collectionInfo.quiet) progressTracker.complete(true, `Exported ${chunks.length} chunks${truncated ? ' (truncated at the export limit)' : ''}`);
         return exportData;
 
     } catch (error) {
-        progressTracker.addError(error.message);
-        progressTracker.complete(false, 'Export failed');
+        if (!collectionInfo.quiet) progressTracker.addError(error.message);
+        if (!collectionInfo.quiet) progressTracker.complete(false, 'Export failed');
         throw error;
     }
 }
@@ -397,7 +397,7 @@ export function downloadExport(exportData, filename = null) {
 
     const finalFilename = sanitized + EXPORT_FILE_EXTENSION;
 
-    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const blob = exportData instanceof Blob ? exportData : new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
 
     const a = document.createElement('a');

@@ -19,7 +19,7 @@ import { lastGenerationPastCommands } from './shared/last-generation.js';
 import { extension_prompts, extension_prompt_types } from './sillytavern/prompt-injection.js';
 import { debounce, debounce_timeout } from './sillytavern/extension-runtime.js';
 import { extension_settings } from './sillytavern/settings.js';
-import { accountPersonaNames } from './sillytavern/user.js';
+import { accountPersonaNames, getCurrentUserHandle } from './sillytavern/user.js';
 
 // VectFox modules - Core
 import {
@@ -36,7 +36,7 @@ import {
     planSceneBudget, refreshWorldInfoEntryDepthCache, runAutoSync, runEventBaseReplyStep, setEventBaseListeners,
     setMemoryCutWarning, windowsReadForExport, withSceneBudget,
 } from './features/eventbase/index.js';
-import { setLlmCallFinishedListener, setOwnRequestMarker } from './features/llm-provider/index.js';
+import { configureSpending, setLlmCallFinishedListener, setOwnRequestMarker } from './features/llm-provider/index.js';
 import { KEY_SLOTS, noticeQdrantFailure, rememberBuiltinKey, setInsertedCollectionRegistrar, setPurgedCollectionListener } from './features/vector-backend/index.js';
 import { captureLegacyEmbeddingKeyCopies, migrateLegacyApiKeys } from './shared/api-keys.js';
 import { setFailedReplyListener } from './shared/server-error-text.js';
@@ -371,6 +371,17 @@ const defaultSettings = {
     eventbase_date_recall: false,
     eventbase_state_hints: false,
     eventbase_character_evolution: false,
+    ui_language: 'en',
+    eventbase_memory_tiers: false,
+    eventbase_consolidate_memories: false,
+    eventbase_sensory_memory: false,
+    eventbase_branch_isolation: false,
+    eventbase_auto_backup: false,
+    llm_daily_limit_usd: 0,
+    llm_monthly_limit_usd: 0,
+    llm_call_reserve_usd: 0,
+    eventbase_simple_profile_id: '',
+    eventbase_simple_max_chars: 1000,
     eventbase_version_labels: true,               // Mark an injected event a later one about the same people or item may have outdated
     eventbase_presence_hints: true,               // Mark the characters present in the scene now that an injected event does not name
     eventbase_retrieval_filters_enabled: true,
@@ -511,6 +522,7 @@ const defaultSettings = {
 
 // Runtime settings: the defaults until start-up makes this extension_settings.vecttauri itself.
 let settings = { ...defaultSettings };
+configureSpending(() => settings, () => getCurrentUserHandle());
 
 // Most recent SillyTavern event that triggered the debounced chat-event handler.
 // Read by auto-sync to suppress its popup on MESSAGE_SENT (so the

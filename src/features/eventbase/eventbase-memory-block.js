@@ -1,4 +1,5 @@
 import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './eventbase-injection.js';
+import { consolidateMemories, currentMemory, memoryDetails, memoryTier } from './memory-tiers.js';
 import { branchCheck } from './eventbase-message-hash.js';
 import { changedSinceLabels } from './eventbase-subject-keys-core.js';
 import { evolutionFor, indexedSocialCue, knownCharacterNames, newestPositionOf, threadDisclosures, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
@@ -15,6 +16,12 @@ import { retrievalLimits } from '../../shared/scene-budget-core.js';
 export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared, topSimilarity = null }) {
     const current = branchCheck(sourceChat);
     const ownFrames = ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [];
+    const verified = currentMemory(sourceChat, ownFrames);
+    if (settings.eventbase_branch_isolation) {
+        if (storyArcShape && !events.every(verified)) return { text: '', selectedEvents: [], includedCount: 0, requestedCount: events.length };
+        events = events.filter(verified);
+    }
+    if (!storyArcShape && settings.eventbase_consolidate_memories) events = consolidateMemories(events, verified);
     const changedSince = settings.eventbase_version_labels === false ? undefined : changedSinceLabels(
         events,
         key => (ownCollection ? newestPositionOf(ownCollection.collectionId, key, current) : null),
@@ -39,6 +46,17 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
             if (!cue) return event;
             added++;
             return { ...event, state_hints: [...(event.state_hints ?? []), cue] };
+        });
+    }
+    if (!storyArcShape && (settings.eventbase_memory_tiers || settings.eventbase_sensory_memory)) {
+        block = block.map(event => {
+            if (!verified(event) || event.informed_characters?.length) return event;
+            const hints = [...(event.state_hints ?? [])];
+            if (settings.eventbase_memory_tiers) hints.push('Memory: ' + memoryTier(event, sourceChat.length));
+            if (settings.eventbase_sensory_memory) {
+                for (const [field, text] of Object.entries(memoryDetails(event))) hints.push(field + ': ' + text);
+            }
+            return { ...event, state_hints: hints };
         });
     }
     if (ownCollection && settings.eventbase_character_evolution === true && Array.isArray(sourceChat)) {

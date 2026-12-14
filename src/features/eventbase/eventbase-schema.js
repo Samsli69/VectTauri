@@ -1,3 +1,4 @@
+import { memoryDetails } from './memory-tiers.js';
 import { evolutionOf } from '../../shared/character-evolution.js';
 /**
  * ============================================================================
@@ -358,6 +359,7 @@ export function validateEvent(raw) {
 
     const evolution = evolutionOf({ ...event, evolution: raw.evolution });
     if (evolution) event.evolution = evolution;
+    Object.assign(event, memoryDetails(raw));
     return { ok: true, errors, event };
 }
 
@@ -455,10 +457,13 @@ export function parseEmbedText(text) {
  * @param {boolean} [evolution] - Include witnessed character turning points in the built-in prompt.
  * @returns {string}
  */
-export function buildExtractionPrompt(text, maxCount, customPrompt = '', mode = 'intl', storyLanguageNotice = '', stateHints = false, evolution = false) {
-    const template = (customPrompt && customPrompt.trim())
+export function buildExtractionPrompt(text, maxCount, customPrompt = '', mode = 'intl', storyLanguageNotice = '', stateHints = false, evolution = false, sensory = false) {
+    let template = (customPrompt && customPrompt.trim())
         ? customPrompt
-        : getEventBaseExtractionPrompt(mode, stateHints || evolution, evolution);
+        : getEventBaseExtractionPrompt(mode, stateHints || evolution || sensory, evolution);
+    if (sensory && !customPrompt?.trim()) {
+        template = template.replace('- result: outcome', '- sensory_detail and habit: optional short strings in the excerpt language, at most 160 characters each. Use state_basis "observed" only for directly shown sensations or explicitly recurring habits. Never include private disclosures or infer habits from isolated actions.\n- result: outcome');
+    }
     return template
         .replace(/\{\{maxCount\}\}/g, String(maxCount))
         .replace(/\{\{storyLanguageNotice\}\}/g, storyLanguageNotice ? `${storyLanguageNotice} ` : '')

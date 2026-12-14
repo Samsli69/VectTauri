@@ -48,6 +48,23 @@ function locate(text, from, to) {
     return { lines, index, section: headings[0], note };
 }
 
+const control = (form, field) => form.querySelector('#vectfox_relation_' + field);
+const tell = (form, message) => { form.querySelector('[data-rp-message]').textContent = message; };
+
+export function openRelationship(root, { from, to }) {
+    const form = root.querySelector('[data-rp-editor]');
+    if (!form) return;
+    form.scrollIntoView?.({ block: 'nearest' });
+    const note = control(form, 'note');
+    if (!note.disabled && note.value !== note.defaultValue) {
+        tell(form, 'Finish the pending edit before loading another relationship.');
+        return;
+    }
+    control(form, 'from').value = from;
+    control(form, 'to').value = to;
+    form.querySelector('[data-rp-edit="load"]').click();
+}
+
 function changedText(loaded, note) {
     const { lines, index, section, from, to } = loaded;
     const updated = [...lines];
@@ -62,8 +79,6 @@ function changedText(loaded, note) {
 export function bindEditor(root, settings) {
     let loaded = null;
     let revision = 0;
-    const control = (form, field) => form.querySelector('#vectfox_relation_' + field);
-    const tell = (form, message) => { form.querySelector('[data-rp-message]').textContent = message; };
     const reset = (form) => {
         revision++;
         loaded = null;
@@ -102,6 +117,7 @@ export function bindEditor(root, settings) {
                 const row = locate(record.text, from, to);
                 if (!row) return tell(form, 'Check duplicate sections or relationship lines in Story State.');
                 loaded = { ...row, from, to, uuid, text: record.text, updatedAt: record.updatedAt };
+                box.defaultValue = row.note;
                 box.value = row.note;
                 box.disabled = false;
                 form.querySelector('[data-rp-edit="save"]').disabled = false;

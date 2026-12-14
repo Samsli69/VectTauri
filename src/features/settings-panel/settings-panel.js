@@ -28,6 +28,7 @@ import {
     showNoCollectionInUse, showStoryArcPage, storyArcPageMarkup, storyLinkPill, storyLinkStatusMarkup, wireStoryArcPage,
 } from '../eventbase/index.js';
 import { getHealthPillHtml, refreshHealthPill } from '../diagnostics/index.js';
+import { bindRpOptions, rpOptionsMarkup } from './rp-options.js';
 import { editMemoryProfiles } from './memory-profiles.js';
 import { keyCallsAtOnceOf } from '../lorebase/index.js';
 import { PANEL_TABS, panelNavMarkup, panelPageMarkup, vectfoxOffNoticeMarkup } from './panel-shell-markup.js';
@@ -90,7 +91,7 @@ function panelMarkup() {
         panelPageMarkup('worldinfo', worldInfoPageMarkup()),
         panelPageMarkup('autosync', autoSyncPageMarkup()),
         panelPageMarkup('action', actionPageMarkup(), { status: `${masterSwitchPillsMarkup()}${getHealthPillHtml()}` }),
-        panelPageMarkup('chathistory', chatHistoryPageMarkup()),
+        panelPageMarkup('chathistory', chatHistoryPageMarkup() + rpOptionsMarkup()),
         storyArcPageMarkup({ notice: vectfoxOffNoticeMarkup() }),
         panelPageMarkup('agentmode', agentModePageMarkup()),
         panelPageMarkup('publicapi', publicApiPageMarkup()),
@@ -119,6 +120,7 @@ export function mountSettingsPanel(containerId, settings, callbacks) {
     $(`#${containerId}`).append(drawerLauncherMarkup(panelMarkup()));
 
     bindSettingsEvents(settings, callbacks);
+    bindRpOptions(settings);
 
     // The shell: the rail, the theme switch, and the dialog the panel opens in
     wireSettingsPanel(panelTabsWithHooks(), settings);

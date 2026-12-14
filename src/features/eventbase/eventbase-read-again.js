@@ -109,7 +109,8 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
         .map(message => `${message.name || ''}: ${cleanText(String(message.mes || ''))}`)
         .join('\n\n');
     const [promptTokens, stretchTextTokens] = await Promise.all([
-        _tokensOf(buildExtractionPrompt('', settings.eventbase_max_events_per_window || 3, settings.eventbase_custom_prompt || '', storyLanguage.promptMode)),
+        _tokensOf(buildExtractionPrompt('', settings.eventbase_max_events_per_window || 3, settings.eventbase_custom_prompt || '', storyLanguage.promptMode,
+            '', settings.eventbase_state_hints, settings.eventbase_character_evolution, settings.eventbase_sensory_memory)),
         _tokensOf(stretchText),
     ]);
     const inputTokens = promptTokens === null || stretchTextTokens === null

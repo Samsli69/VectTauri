@@ -17,6 +17,7 @@
  * ============================================================================
  */
 
+import { currentMemory, memoryDiscount } from './memory-tiers.js';
 import { getQueryVector, getBackendForCollection, getBackend } from '../vector-backend/index.js';
 import { embeddingProviderLabel, searchPieces } from '../embedding/index.js';
 import { getCurrentChatId } from '../../sillytavern/chat.js';
@@ -160,7 +161,10 @@ function _resolveAnchorBoostAmount(settings) {
  * compare-mode JS pipeline can use it without duplicating the substring logic.
  */
 /** A one-on-one's pair bonus among a trace's score parts, where it added any. */
-const pairPart = event => (event._pairBoost > 0 ? { pair: event._pairBoost } : {});
+const adjustments = event => ({
+            ...(event._pairBoost > 0 ? { pair: event._pairBoost } : {}),
+            ...(event._ageDiscount > 0 ? { age: event._ageDiscount } : {}),
+        });
 
 function _anchorBoostFor(meta, anchorText, anchorAmount) {
     if (!(anchorAmount > 0) || !anchorText) return 0;
@@ -893,6 +897,11 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
         allCandidates = rawCandidates;
     }
 
+    if (settings.eventbase_branch_isolation) {
+        const frames = ownCollectionKey ? [ownCollectionKey, parseRegistryKey(ownCollectionKey).collectionId] : [];
+        allCandidates = allCandidates.filter(currentMemory(sourceChat, frames));
+    }
+
     // 3. Filter by minimum importance — server already filtered _rerankApplied
     // candidates via the outer range filter in the formula query, so they pass
     // through unconditionally. Non-rerank candidates (archive events or fallback
@@ -965,6 +974,15 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
         return { ...meta, _finalScore: finalScore, _anchorBoost: anchorBoost, _pairBoost: pairBonus, _recency: recencyBonus };
     });
 
+    if (ownCollectionKey && settings.eventbase_memory_tiers && Array.isArray(sourceChat)) {
+        const verified = currentMemory(sourceChat, [ownCollectionKey, parseRegistryKey(ownCollectionKey).collectionId]);
+        for (const event of scored) {
+            if (!verified(event)) continue;
+            const similarity = event._rerankApplied && !Number.isFinite(event.vectorScore) ? 1 : eventSimilarityOf(event);
+            event._ageDiscount = memoryDiscount(event, sourceChat.length, similarity);
+            event._finalScore -= event._ageDiscount;
+        }
+    }
     scored.sort((a, b) => b._finalScore - a._finalScore);
 
     // 5. Duplicate suppression (isDuplicateEvent). StoryArc merges resolve aliases for the
@@ -991,7 +1009,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
     // 7. Deduplicate against pinned Core Facts when enabled, then trim to top-K.
     let dedupedAgainstCore = contextDedupedEvents;
     let coreFactsRead = [];
-    if (settings?.eventbase_core_facts_max > 0 && liveCollectionIds?.length) {
+    if (!settings.eventbase_branch_isolation && settings?.eventbase_core_facts_max > 0 && liveCollectionIds?.length) {
         const { fetchCoreFacts } = await import('../vecttauri/index.js');
         const coreCollections = liveCollectionIds.map(registryKey => ({
             registryKey,
@@ -1038,7 +1056,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
         recordRetrievalTrace(traceChatKey, buildRetrievalTrace({
             queryText: keywordQuery || searchText,
             backend: settings.vector_backend,
-            rejected: rawCandidates.filter(event => !importanceFiltered.includes(event)),
+            rejected: (settings.eventbase_branch_isolation ? allCandidates : rawCandidates).filter(event => !importanceFiltered.includes(event)),
             scored,
             deduped: dedupedEvents,
             contextDeduped: contextDedupedEvents,
@@ -1050,7 +1068,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
                 ? {
                     formula: event._formulaScore ?? event.score ?? null,
                     anchor: event._anchorBoost ?? null,
-                    ...pairPart(event),
+                    ...adjustments(event),
                 }
                 : {
                     cosine: event.vectorScore ?? event.score ?? null,
@@ -1058,7 +1076,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
                     persist: event.should_persist === true ? 1 : 0,
                     recency: event._recency ?? null,
                     anchor: event._anchorBoost ?? null,
-                    ...pairPart(event),
+                    ...adjustments(event),
                 }])),
         }));
     }

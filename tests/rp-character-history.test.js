@@ -119,3 +119,15 @@ it('keeps the most recent chronological change across a flashback and a return t
     expect(prompt(now)).not.toContain('Prior evidence at msg 3');
     expect(prompt(start)).toContain('Later evidence at msg 4: Distrust');
 });
+
+it('isolates verified memories, including sensory details, without changing stored events', () => {
+    const event = observed(1, 'On the quay.', { habit: 'Taps twice', sensory_detail: 'Cold fog' });
+    const settings = { eventbase_memory_tiers: true, eventbase_sensory_memory: true, eventbase_consolidate_memories: true, eventbase_branch_isolation: true };
+    const events = [event, { ...event, event_id: 'copy' }, observed(2, 'Other chat', { _sortFrame: 'else' }), observed(3, 'Edited', { source_message_hashes: ['bad'] })];
+    const result = formatRetrievedMemories({ events, sourceChat: chat, settings, ownCollection });
+    expect(result.selectedEvents).toEqual([event]);
+    expect(result.text).toContain('Cold fog');
+    expect(result.text).toContain('immediate');
+    expect(event.state_hints).toBeUndefined();
+    expect(formatRetrievedMemories({ events, settings, ownCollection }).selectedEvents).toEqual([]);
+});

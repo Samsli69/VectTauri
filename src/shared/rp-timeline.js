@@ -92,8 +92,10 @@ function followUps(rows) {
     const closed = new Map();
     const results = new Map();
     const links = [];
+    const byId = new Map();
     for (const row of rows) {
         const { event, msg, when, summary } = row;
+        if (event.informed_characters?.length) continue;
         const labels = threadLabels(event.open_threads);
         for (const id of threadLabels(event.resolved_threads).keys()) {
             const prior = open.get(id);
@@ -107,31 +109,39 @@ function followUps(rows) {
             if (closure && closure.msg < msg && earlier(row, closure)) continue;
             if (prior && earlier(row, prior)) continue;
             const action = prior?.action ?? suggestion(event.event_type);
-            open.set(id, { msg, time: row.time, action, line: { text: action + ' · ' + when, name: label } });
+            open.set(id, { event, msg, time: row.time, action, line: { text: action + ' · ' + when, name: label } });
         }
         // Unlabelled old oaths have no verifiable closure status.
         if (event.event_type === 'promise_or_oath' && summary && !labels.size && !event.resolved_threads?.length) {
-            links.push({ text: 'Verify promise · ' + when, name: summary });
+            links.push({ event, line: { text: 'Verify promise · ' + when, name: summary } });
         }
         const cause = short(event.cause);
         const result = short(event.result);
         const source = results.get(key(cause));
-        if (source && source.msg < msg && !earlier(row, source) && (result || summary)) {
-            links.push({ text: `Possible consequence · msg ${source.msg} → msg ${msg}`, name: cause + ' → ' + (result || summary) });
+        const linked = new Set();
+        for (const link of Array.isArray(event.story_links) ? event.story_links : []) {
+            const prior = byId.get(link?.event_id);
+            if (link?.type !== 'caused_by' || !prior || linked.has(prior) || prior.msg >= msg || earlier(row, prior)) continue;
+            linked.add(prior);
+            links.push({ event, source: prior.event, line: {
+                text: `StoryArc · msg ${prior.msg} → msg ${msg}`, name: result || summary || 'Linked consequence',
+            } });
         }
+        if (source && !linked.has(source) && source.msg < msg && !earlier(row, source) && (result || summary)) {
+            links.push({ event, source: source.event, line: {
+                text: `Possible consequence · msg ${source.msg} → msg ${msg}`, name: cause + ' → ' + (result || summary),
+            } });
+        }
+        if (event.event_id) byId.set(event.event_id, row);
         if (result.length >= 16) results.set(key(result), row);
     }
-    const pending = [...open.values()].sort((a, b) => a.msg - b.msg).map(entry => entry.line);
-    return [...pending.slice(0, 12), ...links.slice(-6)];
+    const pending = [...open.values()].sort((a, b) => a.msg - b.msg);
+    return { pending, links };
 }
 
-/**
- * Current branch only, in message order. The caller supplies one collection, at most the last 100 records
- * are considered. No time, owner, or resolution is inferred from silence or the order of tied windows.
- */
-export function timelineReport(events, world = '') {
+function timelineRows(events) {
     const rows = [];
-    for (const event of Array.isArray(events) ? events.slice(-100) : []) {
+    for (const event of events) {
         const msg = event?.source_window_end;
         if (!Number.isSafeInteger(msg) || msg < 0 || ['belief', 'report', 'edited'].includes(event.state_basis)) continue;
         const date = short(event.DateTime, 40);
@@ -141,12 +151,22 @@ export function timelineReport(events, world = '') {
         const summary = short(event.summary) || (typeof event.text === 'string' ? short(eventSummaryFromText(event.text.slice(0, 4000))) : '');
         rows.push({ msg, time, when, event, summary, change: changeOf(event, summary) });
     }
-    rows.sort((a, b) => a.msg - b.msg);
+    return rows.sort((a, b) => a.msg - b.msg);
+}
+
+// Dashboard callers supply the entire verified branch.
+export function branchFollowUps(events) {
+    return followUps(timelineRows(events.filter(event => event.state_basis === 'observed')));
+}
+
+export function timelineReport(events, world = '') {
+    const rows = timelineRows(Array.isArray(events) ? events.slice(-100) : []);
     const changes = rows.filter(row => row.change);
     const lore = typeof world === 'string' ? world : '';
     const canon = changes.length ? canonOf(lore) : new Map();
     const conflicts = new Set(loreConflicts(changes.map(row => row.change.claim), lore).map(hit => hit.rank));
     const previous = new Map();
     const timeline = changes.map((row, i) => stateLine(row, previous, canon, conflicts.has(i + 1))).slice(-16);
-    return { timeline, threads: followUps(rows) };
+    const { pending, links } = followUps(rows);
+    return { timeline, threads: [...pending.slice(0, 12), ...links.slice(-6)].map(record => record.line) };
 }

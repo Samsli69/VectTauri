@@ -242,7 +242,7 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
             sourceName: 'recent event summaries',
             timeLimitMs: retrievalTimeoutMs,
         });
-        const coreFactsInjection = settings.eventbase_core_facts_max > 0 || settings.story_state_enabled === true
+        const coreFactsInjection = !settings.eventbase_branch_isolation && (settings.eventbase_core_facts_max > 0 || settings.story_state_enabled === true)
             ? runWithinTimeLimit(run => injectCoreFactsAndStoryState(settings, inUse, run), {
                 name: 'Core Facts read',
                 contextLabel: 'Core Facts',
@@ -255,7 +255,7 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
 
         // Takes the oldest messages EventBase had read out of this prompt only, after the search text was read.
         try {
-            applyGhosting(chat, settings, inUse, isMessageRead);
+            if (!settings.eventbase_branch_isolation) applyGhosting(chat, settings, inUse, isMessageRead);
         } catch (error) {
             log.error('VectFox Ghost: taking messages out of the prompt failed (non-fatal):', error);
         }

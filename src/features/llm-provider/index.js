@@ -39,3 +39,4 @@ export {
     resolveModelParameterStyle,
     scanOutsideStrings,
 } from './llm-provider-call.js';
+export { configureSpending, reserveModelCall, spendingSummary } from './model-spending.js';
