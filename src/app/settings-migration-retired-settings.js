@@ -38,6 +38,23 @@ export const RETIRED_SETTING_KEYS = Object.freeze([
     'summarize_timeout_ms',
     // The WebLLM embedding provider is gone: no Provider option offers it.
     'webllm_model',
+    // The commented-out cloud embedding providers are gone, and with them their model fields and panel
+    // boxes: nothing read them (a profile, OpenRouter, Ollama, vLLM or the live `embedding_electronhub_model`
+    // supply the model instead).
+    'togetherai_model',
+    'openai_model',
+    'electronhub_model',
+    'cohere_model',
+    'google_model',
+    // Nothing read the summarize prompt template: extraction uses the built-in prompt or
+    // `eventbase_custom_prompt`.
+    'summarize_prompt',
+    // Nothing read the retrieval-filters switch.
+    'eventbase_retrieval_filters_enabled',
+    // Nothing read these debug flags: src/sillytavern/log.js gates on `debug_verbosity` and `debug_domain`.
+    'eventbase_debug_logging',
+    'eventbase_raw_llm_debug',
+    'debug_vectorizing_log',
 ]);
 
 /** The log domains of `debug_domain` nothing reads any more, each with what replaced it. */

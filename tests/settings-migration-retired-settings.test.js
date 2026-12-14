@@ -20,6 +20,8 @@ import {
 } from '../src/app/settings-migration-retired-settings.js';
 
 const settingsThatStay = () => ({
+    // Ends in a retired name but is a different, live key (builtin-embedding.js reads it).
+    embedding_electronhub_model: 'text-embedding-3-small',
     eventbase_compare_rerank_verbose: true,
     eventbase_native_rerank: true,
     debug_domain: { rerank: true },
@@ -44,6 +46,18 @@ const savedWithTheKeys = () => ({
     enabled_chats: true,
     summarize_timeout_ms: 30000,
     webllm_model: '',
+    // The dead provider model fields, debug flags, retrieval-filter switch and summarize prompt,
+    // at the values the defaults in src/index.js saved.
+    togetherai_model: 'togethercomputer/m2-bert-80M-32k-retrieval',
+    openai_model: 'text-embedding-ada-002',
+    electronhub_model: 'text-embedding-3-small',
+    cohere_model: 'embed-english-v3.0',
+    google_model: 'text-embedding-005',
+    summarize_prompt: '',
+    eventbase_retrieval_filters_enabled: true,
+    eventbase_debug_logging: false,
+    eventbase_raw_llm_debug: false,
+    debug_vectorizing_log: false,
     ...settingsThatStay(),
     // The Route rules switch's log domain, beside one that stays, as released VectFox 4.1.13 saved it.
     debug_domain: { ...settingsThatStay().debug_domain, story_arc: false },
@@ -55,7 +69,7 @@ describe('migration_remove_retired_settings', () => {
         const result = migration_remove_retired_settings(settings);
 
         expect(result).toEqual({
-            migrated: 11,
+            migrated: 21,
             keys: [
                 'eventbase_compare_rerank',
                 'vector_group_embedding_call',
@@ -67,6 +81,16 @@ describe('migration_remove_retired_settings', () => {
                 'enabled_chats',
                 'summarize_timeout_ms',
                 'webllm_model',
+                'togetherai_model',
+                'openai_model',
+                'electronhub_model',
+                'cohere_model',
+                'google_model',
+                'summarize_prompt',
+                'eventbase_retrieval_filters_enabled',
+                'eventbase_debug_logging',
+                'eventbase_raw_llm_debug',
+                'debug_vectorizing_log',
                 'debug_domain.story_arc',
             ],
         });

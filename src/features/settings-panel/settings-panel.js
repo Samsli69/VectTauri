@@ -1628,15 +1628,6 @@ function bindSettingsEvents(settings, callbacks) {
 
     // Provider-specific settings
 
-    // ElectronHub model
-    $('#VectFox_electronhub_model')
-        .val(settings.electronhub_model)
-        .on('change', function() {
-            settings.electronhub_model = String($(this).val());
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
-
     // Ollama alternative endpoint
     $('#VectFox_ollama_use_alt_endpoint')
         .prop('checked', settings.embedding_ollama_url_override)
@@ -1986,33 +1977,6 @@ function bindSettingsEvents(settings, callbacks) {
 
     // ── End EventBase settings ───────────────────────────────────────────────
 
-    // OpenAI model
-    $('#VectFox_openai_model')
-        .val(settings.openai_model)
-        .on('change', function() {
-            settings.openai_model = String($(this).val());
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
-
-    // Cohere model
-    $('#VectFox_cohere_model')
-        .val(settings.cohere_model)
-        .on('change', function() {
-            settings.cohere_model = String($(this).val());
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
-
-    // TogetherAI model
-    $('#VectFox_togetherai_model')
-        .val(settings.togetherai_model)
-        .on('change', function() {
-            settings.togetherai_model = String($(this).val());
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
-
     // vLLM model
     $('#VectFox_vllm_model')
         .val(settings.embedding_vllm_model)
@@ -2037,15 +2001,6 @@ function bindSettingsEvents(settings, callbacks) {
     updateVllmKeyDisplay();
     $(document).on('vectfox:vllm-key-changed', updateVllmKeyDisplay);
     wireKeyBox('#VectFox_vllm_api_key', VLLM_KEY_BOX);
-
-    // Google model
-    $('#VectFox_google_model')
-        .val(settings.google_model)
-        .on('change', function() {
-            settings.google_model = String($(this).val());
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
 
     // OpenRouter model
     $('#VectFox_openrouter_model')

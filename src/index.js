@@ -163,15 +163,11 @@ const defaultSettings = {
 
     // VEC-6: Batch insert optimization
     insert_batch_size: 50, // Texts per embedding request while inserting (insertVectorItems)
-    togetherai_model: 'togethercomputer/m2-bert-80M-32k-retrieval',
-    openai_model: 'text-embedding-ada-002',
-    electronhub_model: 'text-embedding-3-small',
     embedding_openrouter_model: 'openai/text-embedding-3-large',
     // OpenRouter key: SillyTavern's shared SECRET_KEYS.OPENROUTER slot, not a setting. Reader:
     // getOpenRouterApiKey in src/shared/api-keys.js. No key field may be declared in these defaults:
     // start-up merges them into the store after migrateLegacyApiKeys() runs, which would write a
     // declared empty field back after that deletes it.
-    cohere_model: 'embed-english-v3.0',
     embedding_ollama_model: 'mxbai-embed-large',
     ollama_keep: false,
     embedding_vllm_model: '',
@@ -180,7 +176,6 @@ const defaultSettings = {
     // vector handler). Not a setting; migrateLegacyApiKeys() moves a plaintext vllm_api_key into both
     // slots. Reader: getCustomApiKey in src/shared/api-keys.js (presence and masked value only; the key
     // stays server-side).
-    google_model: 'text-embedding-005',
 
     // Chat vectorization
     depth: 2,
@@ -240,7 +235,6 @@ const defaultSettings = {
     // Readers: src/shared/api-keys.js.
     chat_model: '',              // Model ID for summarization (e.g. 'google/gemini-flash-1.5-8b')
     chat_vllm_url: '',           // vLLM base URL for summarization (e.g. 'http://127.0.0.1:8000')
-    summarize_prompt: '',             // Custom prompt template (empty = use built-in default)
 
     // Chat-completion request shape — applies to EVERY LLM feature (summarizer,
     // EventBase extraction, Agent Mode, StoryArc, LoreBase), because one install talks
@@ -387,7 +381,6 @@ const defaultSettings = {
     eventbase_simple_max_chars: 1000,
     eventbase_version_labels: true,               // Mark an injected event a later one about the same people or item may have outdated
     eventbase_presence_hints: true,               // Mark the characters present in the scene now that an injected event does not name
-    eventbase_retrieval_filters_enabled: true,
     eventbase_auto_sync_new_chats: false,         // A new chat (host creation event or short chat, no collection) gets its collection, auto-sync on, at the user's first message
     eventbase_autosync_popup: true,               // Show popup toast when auto-sync extraction runs
     autosync_show_progress_modal: false,          // Show progress modal popup during auto-sync (default: silent)
@@ -407,15 +400,9 @@ const defaultSettings = {
         agent: false,       // agent-mode planner / per-query hits
         rerank: false,      // native vs JS re-rank comparison
     },
-    // eventbase_debug_logging, eventbase_raw_llm_debug and debug_vectorizing_log
-    // are read by nothing: src/sillytavern/log.js gates on debug_verbosity and
-    // debug_domain only.
-    eventbase_debug_logging: false,
-    eventbase_raw_llm_debug: false,
     vector_hedge_after_ms: 15000,                // 0 = hedge disabled. Default 15000 (15s) fires a duplicate request when an embedding POST hasn't returned by the threshold; race-first-wins. Helps multi-upstream gateways (OpenRouter, SiliconFlow via vllm slot) recover from connection-level routing stalls in seconds instead of 120s. Skipped for local providers (ollama/transformers/llamacpp/koboldcpp). See InternalProject/Vectfox/plans/executed/embedding-resilience-hedge-and-diagnostics.md §6.
     eventbase_disable_pipeline: false,           // false = pipelined extract↔insert (default, ~35% faster). true = serial (each batch finishes embedding before the next starts extracting; safer on slower vector DB backends). Read-site (eventbase-workflow.js) treats anything except explicit true as pipelined.
     eventbase_debug_qdrant_backend: false,
-    debug_vectorizing_log: false,
     eventbase_custom_prompt: '',                  // Custom extraction prompt (empty = use built-in default)
     // Re-rank weights (sum is normalized to 1.0 at runtime)
     eventbase_rerank_w_cosine: 0.55,
