@@ -500,7 +500,9 @@ async function ensureCollection(collectionId, vectorSize, nativeSparse, options 
     } catch (error) {
         if (!isAlreadyExistsError(error)) throw error;
     }
-    await createPayloadIndexes(resolved, options);
+    // Waited: the seeding scroll that follows (takeNumbers) orders by change_number, which Qdrant answers
+    // 400 "No range index" while the index build is still running.
+    await createPayloadIndexes(resolved, { ...options, wait: true });
     return null;
 }
 
@@ -1530,7 +1532,8 @@ async function prepareChanges(collectionId, options = {}) {
     await ensureChangeLog(options);
     const key = `${baseUrl}\u0000${parseCollectionName(collectionId)}`;
     if (!checkedChangeCollections.has(key)) {
-        await createPayloadIndexes(collectionId, options);
+        // Waited for the same reason as in ensureCollection: byNumber orders by change_number right after this.
+        await createPayloadIndexes(collectionId, { ...options, wait: true });
     }
 }
 

@@ -1552,6 +1552,63 @@ describe('builtin Qdrant payload indexes Qdrant refuses', () => {
     });
 });
 
+describe('builtin Qdrant payload index readiness', () => {
+    // Qdrant builds a payload index asynchronously unless the PUT carries ?wait=true: an order_by scroll on the
+    // field answers 400 "No range index" until the build lands, which is exactly the first-insert failure a fresh
+    // vf_test_* collection hit in Diagnostics. This handler makes change_number ready only on a waited PUT.
+    const changeNumberReadyWhenWaited = collection => {
+        let ready = false;
+        return call => {
+            if (call.path === `/collections/${collection}/index` && call.method === 'PUT'
+                && call.body?.field_name === 'change_number') {
+                if (call.search.includes('wait=true')) ready = true;
+                return json({ result: true });
+            }
+            if (call.path === `/collections/${collection}/points/scroll` && call.method === 'POST'
+                && call.body?.order_by?.key === 'change_number' && !ready) {
+                return json({ status: { error: 'Wrong input: No range index for `order_by` key: `change_number`. Please create one to use `order_by`.' } }, 400);
+            }
+            return null;
+        };
+    };
+
+    it('waits for the change_number payload index on a new collection before seeding, so its first insert succeeds', async () => {
+        mockQdrant(changeNumberReadyWhenWaited('vf_wait_new'));
+        await initializeLocal();
+
+        const inserted = await post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'vf_wait_new', source: 'custom',
+            items: [{ hash: 1, text: 'x', vector: [1, 0] }],
+        });
+        expect(inserted.ok).toBe(true);
+
+        const purged = await post(`${H}/chunks/purge`, { backend: 'qdrant', collectionId: 'vf_wait_new' });
+        expect(purged.ok).toBe(true);
+    });
+
+    it('waits for the change_number payload index on an existing collection at first seeding, so its first insert succeeds', async () => {
+        let exists = false;
+        const readyWhenWaited = changeNumberReadyWhenWaited('vf_wait_existing');
+        mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: exists ? [{ name: 'vf_wait_existing' }] : [] } });
+            }
+            if (call.path === '/collections/vf_wait_existing' && call.method === 'GET') {
+                return json({ result: { config: { params: { vectors: { size: 2 } } }, payload_schema: {} } });
+            }
+            return readyWhenWaited(call);
+        });
+        await initializeLocal();
+        exists = true;
+
+        const inserted = await post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'vf_wait_existing', source: 'custom',
+            items: [{ hash: 1, text: 'x', vector: [1, 0] }],
+        });
+        expect(inserted.ok).toBe(true);
+    });
+});
+
 describe('builtin Qdrant LoreBase key IDs without crypto.subtle', () => {
     it('gives an entry the same key point ID where the WebView has no crypto.subtle (plain http on a LAN address)', async () => {
         const calls = mockQdrant();
