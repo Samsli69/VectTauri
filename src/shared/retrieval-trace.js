@@ -12,6 +12,11 @@
  *  - Pure + defensive: buildRetrievalTrace never throws (returns null) and never
  *    mutates the retrieval pipeline's objects — retrieval results are identical
  *    with the inspector on or off.
+ *  - A search's trace is provisional: it shows the search's top-K before the memory
+ *    block trims it. `recordRetrievalTrace` gives it a token and
+ *    `finalizeRetrievalTrace` overlays what was actually injected (events, bytes,
+ *    shared-budget finalize and budget drops), only while that trace is still the
+ *    current one for its chat.
  * ============================================================================
  */
 
@@ -20,6 +25,10 @@ import { extension_settings } from '../sillytavern/settings.js';
 export const MAX_CANDIDATES = 60;
 export const MAX_SUMMARY_CHARS = 160;
 export const MAX_QUERY_CHARS = 300;
+/** Cap on the key lists a finalization may add to a trace (injected events, dropped events). */
+export const MAX_FINAL_KEYS = 100;
+/** Cap on a finalization's note. */
+export const MAX_TRACE_NOTE_CHARS = 160;
 const MAX_CHATS = 10;
 
 /** Statuses a candidate can end in. Only reasons the pipeline actually computes. */
@@ -34,6 +43,10 @@ export const TRACE_STATUS = Object.freeze({
     // Within top-K, but Event variety gave its seat to an event of another type.
     CEDED_TO_VARIETY: 'ceded_to_variety',
     CEDED_TO_RECALL: 'ceded_to_recall',
+    // Kept by the search's top-K, then left out when formatting or the budget trimmed the block.
+    TRIMMED_BY_BUDGET: 'trimmed_by_budget',
+    // Kept by the pre-search, then left out because the StoryArc block replaced its events.
+    REPLACED_BY_STORY_ARC: 'replaced_by_story_arc',
 });
 
 /** Hover text for the statuses whose reason the label alone does not tell. */
@@ -42,6 +55,8 @@ const STATUS_NOTES = Object.freeze({
     [TRACE_STATUS.ALREADY_CORE_FACT]: 'pinned, so the Core Facts block already shows it',
     [TRACE_STATUS.CEDED_TO_RECALL]: 'the last seat went to a matching pending thread or story date',
     [TRACE_STATUS.CEDED_TO_VARIETY]: 'scored within top-K, but Event variety gave its seat to an event of another type',
+    [TRACE_STATUS.TRIMMED_BY_BUDGET]: 'kept by the search, then dropped when formatting or the budget trimmed the block',
+    [TRACE_STATUS.REPLACED_BY_STORY_ARC]: 'the StoryArc block replaced the pre-search events for this reply',
 });
 
 /** @param {object} [settings] */
@@ -65,11 +80,24 @@ function _keyOf(e) {
     return e?.event_id ?? e?._hash ?? null;
 }
 
+/** An event key as a comparable string; '' for a missing or unusable key. */
+function _keyString(key) {
+    if (typeof key === 'string') return key.trim();
+    if (typeof key === 'number' && Number.isFinite(key)) return String(key);
+    return '';
+}
+
+function _boundedCount(value, fallback) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
+    return Math.min(Math.floor(value), 1000000);
+}
+
 /**
  * Build the trace for one retrieveEvents run.
  *
  * Stage arrays hold the SAME object references flowing through the pipeline, so
- * membership is decided by identity (Set) — no re-scoring, no mutation.
+ * membership is decided by identity (Set) — no re-scoring, no mutation. The trace
+ * is provisional until finalizeRetrievalTrace overlays the actual injection.
  *
  * @param {object} input
  * @param {string} [input.queryText]        - keywordQuery || searchText
@@ -81,7 +109,7 @@ function _keyOf(e) {
  * @param {object[]} [input.coreDeduped]    - survivors of the Core Facts dedup (omitted: none left out)
  * @param {object[]} [input.ceded]          - top-K events that gave their seat to Event variety
  * @param {object|null} [input.displaced] - last event replaced by scene recall
- * @param {object[]} input.final            - top-K slice (injected)
+ * @param {object[]} input.final            - top-K slice (injected by the search)
  * @param {Map<object, object>|WeakMap<object, object>} [input.components] - per-scored-object score components
  * @returns {object|null} trace, or null on malformed input
  */
@@ -144,10 +172,87 @@ export function buildRetrievalTrace(input) {
             truncated: rows.length > MAX_CANDIDATES,
             injectedCount: final.length,
             candidates: rows.slice(0, MAX_CANDIDATES),
+            // Final injection fields: set by finalizeRetrievalTrace once formatting and the
+            // optional shared-budget finalize have decided the block.
+            finalized: false,
+            injectedBytes: null,
+            sharedBudgetFinalized: false,
+            finalInjectedKeys: [],
+            budgetDroppedCount: 0,
+            budgetDroppedKeys: [],
         };
     } catch {
         return null;
     }
+}
+
+/**
+ * Overlay a final block onto a current trace. A row previously marked injected whose
+ * event is not in `injectedEventIds` becomes `droppedStatus` with `droppedNote`; the
+ * trace's counts, byte size and key lists are clamped and capped. Never throws.
+ *
+ * @param {object} trace - The current trace object for a chat
+ * @param {object} overlay
+ * @param {unknown[]} [overlay.injectedEventIds] - Keys of the events actually injected (event_id, else hash)
+ * @param {number} [overlay.injectedCount] - Actual events in the block (defaults to the key list's length)
+ * @param {number} [overlay.injectedBytes] - UTF-8 bytes of the complete block, framing included
+ * @param {boolean} [overlay.sharedBudgetFinalized] - Whether the shared-budget finalize produced the block
+ * @param {unknown[]} [overlay.droppedEventKeys] - Keys of events kept by the search and left out of the block
+ * @param {number} [overlay.droppedCount] - Actual number dropped (defaults to the key list's length)
+ * @param {string} [overlay.droppedStatus] - TRIMMED_BY_BUDGET (default) or REPLACED_BY_STORY_ARC
+ * @param {string} [overlay.droppedNote] - Hover note for dropped rows; the status's default note when absent
+ * @returns {boolean} Whether the overlay was applied
+ */
+function _applyFinalization(trace, overlay) {
+    const droppedStatus = overlay.droppedStatus === TRACE_STATUS.REPLACED_BY_STORY_ARC
+        ? TRACE_STATUS.REPLACED_BY_STORY_ARC
+        : TRACE_STATUS.TRIMMED_BY_BUDGET;
+    const droppedNote = typeof overlay.droppedNote === 'string' && overlay.droppedNote.trim()
+        ? _trunc(overlay.droppedNote, MAX_TRACE_NOTE_CHARS)
+        : STATUS_NOTES[droppedStatus];
+    const finalKeys = [];
+    const finalSet = new Set();
+    for (const raw of Array.isArray(overlay.injectedEventIds) ? overlay.injectedEventIds : []) {
+        const key = _keyString(raw);
+        if (!key || finalSet.has(key)) continue;
+        finalSet.add(key);
+        finalKeys.push(key);
+        if (finalKeys.length >= MAX_FINAL_KEYS) break;
+    }
+    const rows = Array.isArray(trace.candidates) ? trace.candidates : [];
+    let transitioned = 0;
+    const transitionedKeys = [];
+    for (const row of rows) {
+        if (!row || row.status !== TRACE_STATUS.INJECTED) continue;
+        const rowKey = _keyString(row.key);
+        if (rowKey && finalSet.has(rowKey)) continue;
+        row.status = droppedStatus;
+        row.note = droppedNote;
+        transitioned++;
+        if (rowKey && !transitionedKeys.includes(rowKey) && transitionedKeys.length < MAX_FINAL_KEYS) transitionedKeys.push(rowKey);
+    }
+    const hasProvidedDropped = Array.isArray(overlay.droppedEventKeys);
+    const droppedKeys = [];
+    const droppedSeen = new Set();
+    for (const raw of hasProvidedDropped ? overlay.droppedEventKeys : transitionedKeys) {
+        const key = _keyString(raw);
+        if (!key || droppedSeen.has(key)) continue;
+        droppedSeen.add(key);
+        droppedKeys.push(key);
+        if (droppedKeys.length >= MAX_FINAL_KEYS) break;
+    }
+    const droppedCount = hasProvidedDropped
+        ? _boundedCount(overlay.droppedCount, droppedKeys.length)
+        : transitioned;
+    const budgetDropped = droppedStatus === TRACE_STATUS.TRIMMED_BY_BUDGET;
+    trace.finalized = true;
+    trace.injectedCount = _boundedCount(overlay.injectedCount, finalKeys.length);
+    trace.injectedBytes = _boundedCount(overlay.injectedBytes, 0);
+    trace.sharedBudgetFinalized = overlay.sharedBudgetFinalized === true;
+    trace.finalInjectedKeys = finalKeys;
+    trace.budgetDroppedCount = budgetDropped ? droppedCount : 0;
+    trace.budgetDroppedKeys = budgetDropped ? droppedKeys : [];
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -155,16 +260,68 @@ export function buildRetrievalTrace(input) {
 // ---------------------------------------------------------------------------
 
 const _traces = new Map();
+const _tokens = new Map();
+let _tokenSequence = 0;
 
-/** Record the latest trace for a chat. Never throws. */
+function _newTraceToken() {
+    _tokenSequence = (_tokenSequence + 1) % 0x7fffffff;
+    return `rt_${Date.now().toString(36)}_${_tokenSequence.toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Record the latest trace for a chat and give it a token for a later safe finalization.
+ * The token is also attached to the trace as a non-enumerable `token` property where the
+ * trace allows it. Never throws.
+ *
+ * @param {unknown} chatId
+ * @param {object} trace
+ * @returns {string|null} The trace's token, or null when nothing was recorded
+ */
 export function recordRetrievalTrace(chatId, trace) {
     try {
-        if (!trace) return;
+        if (!trace || typeof trace !== 'object' || Array.isArray(trace)) return null;
         const key = String(chatId ?? '');
+        const token = _newTraceToken();
         _traces.delete(key);            // re-insert to keep Map order = recency
         _traces.set(key, trace);
-        while (_traces.size > MAX_CHATS) _traces.delete(_traces.keys().next().value);
-    } catch { /* never throw into the generation path */ }
+        _tokens.set(key, token);
+        try {
+            Object.defineProperty(trace, 'token', { value: token, enumerable: false, configurable: true, writable: true });
+        } catch {
+            // A frozen trace still has its token in _tokens, which is what finalization checks.
+        }
+        while (_traces.size > MAX_CHATS) {
+            const oldest = _traces.keys().next().value;
+            _traces.delete(oldest);
+            _tokens.delete(oldest);
+        }
+        return token;
+    } catch {
+        return null; /* never throw into the generation path */
+    }
+}
+
+/**
+ * Overlay the final injected block on a chat's trace, only when `token` still identifies
+ * that chat's current trace. A replaced trace, a different chat and malformed input all
+ * answer false without changing anything. Never throws.
+ *
+ * @param {unknown} chatId
+ * @param {unknown} token - From recordRetrievalTrace
+ * @param {object} overlay - See _applyFinalization
+ * @returns {boolean} Whether the overlay was applied
+ */
+export function finalizeRetrievalTrace(chatId, token, overlay) {
+    try {
+        if (typeof token !== 'string' || !token || !overlay || typeof overlay !== 'object') return false;
+        const key = String(chatId ?? '');
+        const trace = _traces.get(key);
+        if (!trace || _tokens.get(key) !== token) return false;
+        if (Object.isFrozen(trace)) return false;
+        return _applyFinalization(trace, overlay);
+    } catch {
+        return false;
+    }
 }
 
 /** @returns {object|null} */
@@ -175,4 +332,5 @@ export function getLastRetrievalTrace(chatId) {
 /** @internal Resets module state between tests. */
 export function clearRetrievalTraces() {
     _traces.clear();
+    _tokens.clear();
 }

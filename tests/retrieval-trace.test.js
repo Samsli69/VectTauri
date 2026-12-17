@@ -46,7 +46,8 @@ vi.mock('../../../../textgen-settings.js', () => ({}));
 
 import {
     buildRetrievalTrace, recordRetrievalTrace, getLastRetrievalTrace, clearRetrievalTraces,
-    isInspectorEnabled, MAX_CANDIDATES, MAX_SUMMARY_CHARS, TRACE_STATUS,
+    finalizeRetrievalTrace, isInspectorEnabled, MAX_CANDIDATES, MAX_FINAL_KEYS, MAX_SUMMARY_CHARS,
+    MAX_TRACE_NOTE_CHARS, TRACE_STATUS,
 } from '../src/shared/retrieval-trace.js';
 import { retrieveEvents } from '../src/features/eventbase/eventbase-retrieval.js';
 import { renderTraceRows } from '../src/features/vecttauri/retrieval-inspector.js';
@@ -178,6 +179,183 @@ describe('trace store and setting', () => {
     });
 });
 
+describe('finalization token and overlay', () => {
+    beforeEach(() => clearRetrievalTraces());
+
+    const traceOf = (final, extra = {}) => {
+        const scored = [ev(1), ev(2), ev(3)];
+        return buildRetrievalTrace({
+            rejected: [], scored, deduped: scored, contextDeduped: scored, final: final ?? [scored[0], scored[1]], ...extra,
+        });
+    };
+
+    it('makes the trace provisional, then overlays the injected events, bytes and budget drops once', () => {
+        const trace = traceOf();
+        expect(trace).toMatchObject({
+            finalized: false, injectedBytes: null, sharedBudgetFinalized: false,
+            finalInjectedKeys: [], budgetDroppedCount: 0, budgetDroppedKeys: [],
+        });
+        const token = recordRetrievalTrace('chat-a', trace);
+        expect(typeof token).toBe('string');
+        expect(trace.token).toBe(token);
+        expect(trace.finalized).toBe(false);
+
+        expect(finalizeRetrievalTrace('chat-a', token, {
+            injectedEventIds: ['e1'],
+            injectedCount: 1,
+            injectedBytes: 1234,
+            sharedBudgetFinalized: true,
+            droppedEventKeys: ['e2'],
+            droppedCount: 1,
+        })).toBe(true);
+        expect(trace).toMatchObject({
+            finalized: true,
+            injectedCount: 1,
+            injectedBytes: 1234,
+            sharedBudgetFinalized: true,
+            finalInjectedKeys: ['e1'],
+            budgetDroppedCount: 1,
+            budgetDroppedKeys: ['e2'],
+        });
+        const by = Object.fromEntries(trace.candidates.map(row => [row.key, row]));
+        expect(by.e1.status).toBe(TRACE_STATUS.INJECTED);
+        expect(by.e2.status).toBe(TRACE_STATUS.TRIMMED_BY_BUDGET);
+        expect(by.e2.note).toMatch(/budget trimmed/);
+        expect(by.e3.status).toBe(TRACE_STATUS.BELOW_TOP_K);
+    });
+
+    it('refuses a wrong token, a wrong chat, a malformed overlay and a cleared store without touching the trace', () => {
+        const trace = traceOf();
+        const token = recordRetrievalTrace('chat-a', trace);
+        expect(finalizeRetrievalTrace('chat-a', 'not-the-token', { injectedEventIds: ['e3'] })).toBe(false);
+        expect(finalizeRetrievalTrace('chat-b', token, { injectedEventIds: ['e3'] })).toBe(false);
+        expect(finalizeRetrievalTrace('chat-a', token, null)).toBe(false);
+        expect(finalizeRetrievalTrace('chat-a', null, { injectedEventIds: [] })).toBe(false);
+        expect(finalizeRetrievalTrace('chat-a', token, { injectedEventIds: ['e3'], injectedCount: Number.NaN, injectedBytes: -5 })).toBe(true);
+        expect(trace.injectedCount).toBe(1);
+        expect(trace.injectedBytes).toBe(0);
+        clearRetrievalTraces();
+        expect(finalizeRetrievalTrace('chat-a', token, { injectedEventIds: [] })).toBe(false);
+    });
+
+    it('never overwrites a trace a newer search replaced', () => {
+        const oldTrace = traceOf();
+        const oldToken = recordRetrievalTrace('chat-a', oldTrace);
+        const newer = traceOf([]);
+        const newToken = recordRetrievalTrace('chat-a', newer);
+        expect(newToken).not.toBe(oldToken);
+        expect(finalizeRetrievalTrace('chat-a', oldToken, { injectedEventIds: ['e3'], injectedBytes: 99 })).toBe(false);
+        expect(newer.finalized).toBe(false);
+        expect(newer.injectedBytes).toBeNull();
+        expect(finalizeRetrievalTrace('chat-a', newToken, { injectedEventIds: [], injectedCount: 0, injectedBytes: 0 })).toBe(true);
+        expect(newer.finalized).toBe(true);
+        expect(oldTrace.finalized).toBe(false);
+    });
+
+    it('marks pre-search rows replaced by StoryArc without calling them budget drops', () => {
+        const trace = traceOf();
+        const token = recordRetrievalTrace('chat-a', trace);
+        expect(finalizeRetrievalTrace('chat-a', token, {
+            injectedEventIds: ['arc-1'],
+            injectedCount: 1,
+            injectedBytes: 80,
+            droppedStatus: TRACE_STATUS.REPLACED_BY_STORY_ARC,
+            droppedEventKeys: [],
+            droppedCount: 0,
+        })).toBe(true);
+        const by = Object.fromEntries(trace.candidates.map(row => [row.key, row]));
+        expect(by.e1.status).toBe(TRACE_STATUS.REPLACED_BY_STORY_ARC);
+        expect(by.e2.status).toBe(TRACE_STATUS.REPLACED_BY_STORY_ARC);
+        expect(by.e1.note).toMatch(/StoryArc block replaced/);
+        expect(trace.budgetDroppedCount).toBe(0);
+        expect(trace.budgetDroppedKeys).toEqual([]);
+        expect(trace.finalInjectedKeys).toEqual(['arc-1']);
+    });
+
+    it('caps key lists, never grows candidates and clamps notes and counts', () => {
+        const many = Array.from({ length: MAX_CANDIDATES + 20 }, (_, i) => ev(i));
+        const trace = buildRetrievalTrace({
+            queryText: 'q', rejected: [], scored: many, deduped: many, contextDeduped: many, final: many,
+        });
+        expect(trace.candidates).toHaveLength(MAX_CANDIDATES);
+        expect(trace.truncated).toBe(true);
+        const token = recordRetrievalTrace('chat-cap', trace);
+        const finalKeys = Array.from({ length: MAX_FINAL_KEYS + 50 }, (_, i) => `final-${i}`);
+        const droppedKeys = Array.from({ length: MAX_FINAL_KEYS + 50 }, (_, i) => `dropped-${i}`);
+        expect(finalizeRetrievalTrace('chat-cap', token, {
+            injectedEventIds: finalKeys,
+            injectedCount: finalKeys.length,
+            injectedBytes: 100000,
+            droppedEventKeys: droppedKeys,
+            droppedCount: droppedKeys.length,
+            droppedNote: 'x'.repeat(500),
+        })).toBe(true);
+        expect(trace.candidates).toHaveLength(MAX_CANDIDATES);
+        expect(trace.finalInjectedKeys).toHaveLength(MAX_FINAL_KEYS);
+        expect(trace.budgetDroppedKeys).toHaveLength(MAX_FINAL_KEYS);
+        expect(trace.budgetDroppedCount).toBe(droppedKeys.length);
+        expect(trace.injectedCount).toBe(finalKeys.length);
+        expect(trace.injectedBytes).toBe(100000);
+        const dropped = trace.candidates.find(row => row.status === TRACE_STATUS.TRIMMED_BY_BUDGET);
+        expect(dropped.note.length).toBeLessThanOrEqual(MAX_TRACE_NOTE_CHARS);
+        expect(trace.candidates.every(row => row.status === TRACE_STATUS.TRIMMED_BY_BUDGET)).toBe(true);
+    });
+
+    it('does not throw on a frozen trace; its token still lives in the store', () => {
+        const trace = Object.freeze(traceOf());
+        const token = recordRetrievalTrace('chat-frozen', trace);
+        expect(typeof token).toBe('string');
+        expect(() => finalizeRetrievalTrace('chat-frozen', token, { injectedEventIds: ['e1'] })).not.toThrow();
+        expect(finalizeRetrievalTrace('chat-frozen', token, { injectedEventIds: ['e1'] })).toBe(false);
+    });
+
+    it('handles numeric hash keys, unusable keys, duplicates and malformed overlays without throwing', () => {
+        // Rows keyed by a numeric _hash and a row with no usable key at all.
+        const numeric = [
+            { _hash: 42, summary: 'numeric kept', importance: 5, _finalScore: 1 },
+            { _hash: 43, summary: 'numeric dropped', importance: 5, _finalScore: 0.9 },
+            { summary: 'no key', importance: 5, _finalScore: 0.8 },
+        ];
+        const trace = buildRetrievalTrace({
+            rejected: [], scored: numeric, deduped: numeric, contextDeduped: numeric, final: numeric,
+        });
+        const token = recordRetrievalTrace('chat-keys', trace);
+        expect(finalizeRetrievalTrace('chat-keys', token, {
+            injectedEventIds: [42, 42, {}, null, '  ', '42'],
+            injectedCount: 1,
+            injectedBytes: 10,
+            droppedEventKeys: [43, 43, null, {}],
+            droppedCount: 1,
+            droppedNote: '   ',
+        })).toBe(true);
+        expect(trace.finalInjectedKeys).toEqual(['42']);
+        expect(trace.budgetDroppedKeys).toEqual(['43']);
+        expect(trace.candidates.map(row => row.status)).toEqual([
+            TRACE_STATUS.INJECTED, TRACE_STATUS.TRIMMED_BY_BUDGET, TRACE_STATUS.TRIMMED_BY_BUDGET,
+        ]);
+        expect(trace.candidates[1].note).toMatch(/budget trimmed/);
+
+        // Overlays without key arrays, and a trace whose candidates are not an array.
+        const noArrays = traceOf();
+        const noArraysToken = recordRetrievalTrace('chat-no-arrays', noArrays);
+        expect(finalizeRetrievalTrace('chat-no-arrays', noArraysToken, { injectedEventIds: null, droppedEventKeys: null })).toBe(true);
+        expect(noArrays.finalInjectedKeys).toEqual([]);
+        expect(noArrays.budgetDroppedKeys).toEqual(['e1', 'e2']);
+        expect(noArrays.budgetDroppedCount).toBe(2);
+        const odd = { candidates: null, injectedCount: 0 };
+        const oddToken = recordRetrievalTrace('chat-odd', odd);
+        expect(finalizeRetrievalTrace('chat-odd', oddToken, {})).toBe(true);
+        expect(odd.finalized).toBe(true);
+        expect(odd.finalInjectedKeys).toEqual([]);
+
+        // Malformed inputs aimed at the outer guards: a throwing chat key, and an overlay whose getter throws.
+        const badChat = { toString() { throw new Error('boom'); } };
+        expect(recordRetrievalTrace(badChat, traceOf())).toBeNull();
+        const throwingOverlay = { get injectedEventIds() { throw new Error('boom'); } };
+        expect(finalizeRetrievalTrace('chat-odd', oddToken, throwingOverlay)).toBe(false);
+    });
+});
+
 describe('retrieveEvents integration', () => {
     const CHAT = 'chat-inspector';
     const run = (settings) => retrieveEvents({
@@ -222,6 +400,28 @@ describe('retrieveEvents integration', () => {
         expect(byKey.evt_3).toBe('below_top_k');
         expect(byKey.evt_4).toBe('below_min_importance');
         expect(trace.candidates[0].components).toHaveProperty('cosine');
+        expect(trace.finalized).toBe(false);
+        expect(trace.injectedBytes).toBeNull();
+    });
+
+    it('exposes the trace token and chat key to the caller in debug when the inspector is on', async () => {
+        const result = await run({});
+        const trace = getLastRetrievalTrace(CHAT);
+        expect(typeof result.debug.traceToken).toBe('string');
+        expect(result.debug.traceToken).toBe(trace.token);
+        expect(result.debug.traceChatKey).toBe(CHAT);
+        expect(finalizeRetrievalTrace(result.debug.traceChatKey, result.debug.traceToken, {
+            injectedEventIds: ['evt_1'], injectedCount: 1, injectedBytes: 50,
+        })).toBe(true);
+        expect(trace.finalized).toBe(true);
+        expect(trace.injectedCount).toBe(1);
+        const byKey = Object.fromEntries(trace.candidates.map(c => [c.key, c.status]));
+        expect(byKey.evt_1).toBe('injected');
+        expect(byKey.evt_2).toBe('trimmed_by_budget');
+
+        const off = await run({ eventbase_inspector_enabled: false });
+        expect(off.debug.traceToken).toBeUndefined();
+        expect(off.debug.traceChatKey).toBeUndefined();
     });
 
     /** Two events of one type ahead of a third of another type, scores close enough for variety to reorder them. */

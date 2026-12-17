@@ -44,6 +44,7 @@ export {
     clearCachesForDeletedOrImportedCollection,
     countWindowsBehind,
     ensureEventBaseIndexes,
+    getDeletedTailRefusal,
     getVectorizationTip,
     loadEventWindows,
     readEventBaseProgress,

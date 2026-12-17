@@ -38,11 +38,16 @@ vi.mock('../src/features/embedding/index.js', () => ({
     resolveEmbeddingProfile: () => host.embeddingProfile,
     resolveProviderApiUrl: () => 'http://localhost:11434',
 }));
-vi.mock('../src/features/vector-backend/index.js', () => ({
-    clearCollectionMetadataCache: vi.fn(),
-    getBackendMetrics: () => host.metrics,
-    probeBackendHealth: vi.fn(async () => {}),
-}));
+vi.mock('../src/features/vector-backend/index.js', async () => {
+    const usage = await vi.importActual('../src/features/vector-backend/embedding-usage.js');
+    return {
+        clearCollectionMetadataCache: vi.fn(),
+        getBackendMetrics: () => host.metrics,
+        probeBackendHealth: vi.fn(async () => {}),
+        embeddingDiagnosticsSnapshot: usage.embeddingDiagnosticsSnapshot,
+        resetEmbeddingDiagnostics: usage.resetEmbeddingDiagnostics,
+    };
+});
 vi.mock('../src/features/diagnostics/diagnostics-runner.js', () => ({
     runDiagnostics: vi.fn(async () => {
         console.error('a check broke <b>loudly</b>');
@@ -59,6 +64,8 @@ const { openDiagnostics } = await import('../src/features/diagnostics/diagnostic
 const { diagnosticsReportText, dialogResults, storedUrl, storedValue } = await import('../src/features/diagnostics/diagnostics-dialog-core.js');
 const { runDiagnostics } = await import('../src/features/diagnostics/diagnostics-runner.js');
 const { probeBackendHealth } = await import('../src/features/vector-backend/index.js');
+const { recordEmbeddingProviderCall, resetEmbeddingDiagnostics } = await import('../src/features/vector-backend/embedding-usage.js');
+const { clearEmbeddingCache } = await import('../src/features/vector-backend/embedding-cache.js');
 
 const $id = id => document.getElementById(id);
 const part = name => document.querySelector(`[data-diag-part="${name}"]`);
@@ -89,6 +96,8 @@ beforeEach(async () => {
     await closeDialog();
     vi.stubGlobal('$', $);
     vi.clearAllMocks();
+    clearEmbeddingCache();
+    resetEmbeddingDiagnostics();
     host.root.vecttauri = { vector_backend: 'qdrant', qdrant_use_cloud: false, qdrant_host: 'qdrant', qdrant_port: 6333, embedding_provider: 'openrouter', openrouter_model: 'baai/bge-m3', query: 2, eventbase_score_threshold: 0 };
     host.runner = structuredClone(RUNNER_RESULTS);
     host.embeddingProfile = null;
@@ -257,6 +266,58 @@ describe('the Diagnostics dialog', () => {
         click('reset-usage');
         expect(part('usage').textContent).toContain('No model calls');
         expect(probeBackendHealth.mock.calls).toHaveLength(probes);
+    });
+
+    it('renders every embedding call and cache counter from a snapshot, with sources as plain text', async () => {
+        const { embeddingUsageMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
+        const snapshot = {
+            provider: {
+                calls: 3, texts: 5, failures: 1, averageMs: 12, lastMs: 4,
+                sources: [{ source: 'openrouter', calls: 3, texts: 5, failures: 1 }],
+            },
+            cache: { size: 2, max: 256, inFlight: 1, requested: 7, hits: 3, shared: 1, misses: 2, bypassed: 1, evictions: 4 },
+        };
+        document.body.innerHTML = `<div data-diag-part="embedding-snapshot">${embeddingUsageMarkup(snapshot)}</div>`;
+        const text = part('embedding-snapshot').textContent;
+        for (const expected of [
+            'Embedding calls & cache',
+            'Requests: 3', 'Texts sent: 5', 'Failures: 1', 'Average duration: 12 ms', 'Last duration: 4 ms',
+            '3 calls · 5 texts · 1 failed',
+            'Texts requested: 7', 'Hits: 3', 'Shared in-flight: 1', 'Misses (new flights): 2',
+            'Bypassed (no digest): 1', 'Evictions: 4', 'Entries: 2 / 256', 'In flight: 1',
+            'host-side excluded',
+        ]) {
+            expect(text).toContain(expected);
+        }
+        expect(part('embedding-snapshot').querySelector('[data-diag-action="reset-embedding-usage"]').disabled).toBe(false);
+    });
+
+    it('shows live embedding counters in Backend health, refreshes them with the health timer, and resets them without probing', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        recordEmbeddingProviderCall({ source: 'openrouter', texts: 2, durationMs: 10, ok: true });
+        recordEmbeddingProviderCall({ source: 'openrouter', texts: 1, durationMs: 30, ok: false });
+        recordEmbeddingProviderCall({ source: '<b>evil</b>', texts: 1, durationMs: 5, ok: true });
+        void openDiagnostics('health');
+        await vi.waitFor(() => expect(part('embedding-usage').textContent).toContain('Embedding calls & cache'));
+        const card = part('embedding-usage');
+        expect(card.textContent).toContain('Requests: 3');
+        expect(card.textContent).toContain('Texts sent: 4');
+        expect(card.textContent).toContain('Failures: 1');
+        expect(card.textContent).toContain('Average duration: 15 ms');
+        expect(card.textContent).toContain('Last duration: 5 ms');
+        expect(card.textContent).toContain('2 calls · 3 texts · 1 failed');
+        expect(card.textContent).toContain('b_evil_b');
+        expect(card.querySelector('b')).toBeNull();
+
+        const probes = probeBackendHealth.mock.calls.length;
+        click('reset-embedding-usage');
+        expect(card.textContent).toContain('No embedding requests or cache lookups yet.');
+        expect(probeBackendHealth.mock.calls).toHaveLength(probes);
+
+        // The health timer redraws the card with new counters while Backend health stays open.
+        recordEmbeddingProviderCall({ source: 'ollama', texts: 1, durationMs: 7, ok: true });
+        vi.advanceTimersByTime(5000);
+        expect(card.textContent).toContain('Requests: 1');
     });
 
     it('probes the backend every 5 seconds while Backend health shows, and stops when it hides', async () => {

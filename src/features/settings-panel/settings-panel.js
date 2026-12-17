@@ -278,7 +278,7 @@ export async function refreshAutoSyncCheckbox(settings) {
     const $checkbox = $('#VectFox_autosync_enabled');
     const $status = $('#VectFox_autosync_status');
 
-    const { branchParentChatId, chatOwnCollections, getChatAutoSyncStatus, newChatStartStatus } = await import('../eventbase/index.js');
+    const { branchParentChatId, chatOwnCollections, getChatAutoSyncStatus, getDeletedTailRefusal, newChatStartStatus } = await import('../eventbase/index.js');
 
     // While VectFox is disabled this refresh only reads cached state: no backend call,
     // no diagnostics. It still runs so the checkbox matches the current chat — the
@@ -287,6 +287,8 @@ export async function refreshAutoSyncCheckbox(settings) {
     const isVectFoxOn = isVectFoxEnabled(settings);
     const status = await getChatAutoSyncStatus(settings, { shouldProbeBackend: isVectFoxOn });
     const startStatus = isVectFoxOn ? newChatStartStatus(status.registryKey ?? null) : null;
+    // Why the last end-of-chat purge was refused, while it still applies to the collection in use in this chat.
+    const deletedTailRefusal = status.registryKey ? getDeletedTailRefusal(status.registryKey) : null;
     // Collection in use here, over the chat's own collections (§1.2 of vectfox-multi-collection-per-chat.md), the one in
     // use chosen as the route gives it: a status with a collection in use carries its registry key.
     $('#VectFox_autosync_collection').html(autoSyncCollectionMarkup(
@@ -299,7 +301,7 @@ export async function refreshAutoSyncCheckbox(settings) {
     if (status.state === 'no-chat' || status.state === 'no-collection' || status.state === 'none-locked') {
         $checkbox.prop('checked', false);
         const branchOf = status.state === 'no-collection' ? branchParentChatId() : null;
-        $status.html(autoSyncStatusMarkup({ state: status.state, isVectFoxOn, noneInUseText: status.noneInUseText, branchOf,
+        $status.html(autoSyncStatusMarkup({ state: status.state, isVectFoxOn, noneInUseText: status.noneInUseText, branchOf, deletedTailRefusal,
             startStatus: settings.eventbase_auto_sync_new_chats ? startStatus ?? 'Waiting for your first message in a new chat.' : null }));
         return;
     }
@@ -325,6 +327,7 @@ export async function refreshAutoSyncCheckbox(settings) {
         vectorizedCount,
         isLatestTurnSettling: isVectFoxOn && status.state === 'fully-vectorized' && settleGap > 0,
         unfinishedWindowCount: status.unfinishedWindowCount,
+        deletedTailRefusal,
     }));
 }
 

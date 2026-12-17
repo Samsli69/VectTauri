@@ -34,6 +34,7 @@ import { formatRetrievedMemories, MEMORY_FRAMING } from './eventbase-memory-bloc
 import { readEntityMerges } from './story-arc-entities.js';
 import { accountPersonaNames } from '../../sillytavern/personas.js';
 import { keepSearch, reusableSearch, reuseEpoch, searchReuseKey } from '../../shared/eventbase-search-reuse.js';
+import { TRACE_STATUS, finalizeRetrievalTrace } from '../../shared/retrieval-trace.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { isExtractionTimeout } from '../../shared/extraction-timeout.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
@@ -1331,6 +1332,26 @@ function searchedCollectionsOf(settings, { chatUUID = null, inUse = null } = {})
 /** How many of the scene's last messages the presence hints read for who is present now. */
 const PRESENCE_MESSAGE_COUNT = 4;
 
+/** An event's key in the retrieval trace: its event_id, else its vector hash, as a trimmed string. */
+function _traceEventKey(event) {
+    if (event?.event_id != null) return String(event.event_id).trim();
+    if (event?._hash != null) return String(event._hash).trim();
+    return '';
+}
+
+/** The distinct trace keys of a list of events, in order. */
+function _traceEventKeys(events) {
+    const keys = [];
+    const seen = new Set();
+    for (const event of events ?? []) {
+        const key = _traceEventKey(event);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        keys.push(key);
+    }
+    return keys;
+}
+
 /**
  * A preview's answer: what it found laid over nothing found, with how many collections it searched.
  * @param {{lockedLiveCollections: object[], archiveCollections: object[]}} searched - From searchedCollectionsOf
@@ -1484,6 +1505,37 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         return;
     }
     const { events, debug, storyArcShape, storyArcEntityNames } = turnSearch;
+    // The search recorded a provisional retrieval trace and put its token in debug (Agent
+    // Mode and StoryArc spread their pre-search's debug, so it survives both). It is
+    // finalized once the block this turn actually injects is known, and only while that
+    // trace is still the chat's current one; the trace module checks the token.
+    const traceToken = typeof debug?.traceToken === 'string' && debug.traceToken ? debug.traceToken : null;
+    const traceChatKey = typeof debug?.traceChatKey === 'string' ? debug.traceChatKey : null;
+    const traceEncoder = traceToken ? new TextEncoder() : null;
+    /**
+     * Overlay the events, complete block bytes and dropped events of this turn on the
+     * search's trace. A chat that changed since the search leaves the trace alone.
+     * @param {object[]} selectedEvents - Events in the final block, as the formatter returned them
+     * @param {string} blockText - The complete block: framing, RAG context, XML tags and events
+     * @param {{sharedBudgetFinalized?: boolean, storyArc?: boolean}} [options]
+     */
+    const finalizeTrace = (selectedEvents, blockText, { sharedBudgetFinalized = false, storyArc = false } = {}) => {
+        if (!traceToken || traceChatKey === null) return;
+        const currentChatKey = String(getChatUUID() || getCurrentChatId() || '');
+        if (currentChatKey !== traceChatKey) return;
+        const selected = Array.isArray(selectedEvents) ? selectedEvents : [];
+        const selectedSet = new Set(selected);
+        const droppedEvents = (events ?? []).filter(event => !selectedSet.has(event));
+        finalizeRetrievalTrace(currentChatKey, traceToken, {
+            injectedEventIds: _traceEventKeys(selected),
+            injectedCount: selected.length,
+            injectedBytes: traceEncoder.encode(typeof blockText === 'string' ? blockText : '').length,
+            sharedBudgetFinalized,
+            droppedEventKeys: _traceEventKeys(droppedEvents),
+            droppedCount: droppedEvents.length,
+            ...(storyArc ? { droppedStatus: TRACE_STATUS.REPLACED_BY_STORY_ARC } : {}),
+        });
+    };
 
     log.trace('[EventBase] Retrieval debug:', debug);
     // A search that failed on its setup, such as a deleted embedding profile, fails every turn until the user fixes it,
@@ -1513,6 +1565,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             if (rawCount > 0) toast.info(`EventBase: ${rawCount} event(s) already in context`, 'VectFox Retrieval');
             else if (!hasFailedSearch) toast.info('EventBase: no events matched', 'VectFox Retrieval');
         }
+        finalizeTrace([], '');
         if (dryRun) return previewOf({ failureMessage });
         setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
         return;
@@ -1545,6 +1598,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     const injectedCount = injectionResult.includedCount;
     if (!injectionText) {
         log.verbose('[EventBase] Injection text empty after formatting');
+        finalizeTrace(Array.isArray(injectionResult.selectedEvents) ? injectionResult.selectedEvents : [], '', { storyArc: Boolean(storyArcShape) });
         if (dryRun) return previewOf({ failureMessage });
         setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
         return;
@@ -1569,6 +1623,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
 
     // Dry-run: return text without touching the extension prompt slot
     if (dryRun) {
+        finalizeTrace(injectionResult.selectedEvents, injectionText, { storyArc: Boolean(storyArcShape) });
         return previewOf({ injectionText, eventCount: injectedCount, events: injectionResult.selectedEvents, failureMessage, storyArc: debug?.storyArc ?? null });
     }
 
@@ -1577,6 +1632,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
 
     // Inject using the same slot mechanism as legacy chunks
     setExtensionPrompt(EVENTBASE_PROMPT_TAG, injectionText, settings.position, settings.depth, false);
+    if (!finalizeBudget) finalizeTrace(injectionResult.selectedEvents, injectionText, { storyArc: Boolean(storyArcShape) });
 
     if (finalizeBudget) {
         const slot = extension_prompts[EVENTBASE_PROMPT_TAG];
@@ -1590,6 +1646,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             const result = formatRetrievedMemories({ ...memoryInput, shared: { ...prepared, usedBytes } });
             const finalText = result.text ? prefix + result.text + suffix : '';
             if (finalText !== injectionText) setExtensionPrompt(EVENTBASE_PROMPT_TAG, finalText, settings.position, settings.depth, false);
+            finalizeTrace(result.selectedEvents, finalText, { sharedBudgetFinalized: true });
             onSelected?.(result.selectedEvents);
             if (isInjectedToastShown) toast.success(`EventBase: ${result.includedCount} event(s) injected`, 'VectFox Retrieval');
             log.domain('injection', 'trace', `[EventBase] Shared budget: ${usedBytes} bytes reserved, ${result.includedCount}/${events.length} retrieved events included`);

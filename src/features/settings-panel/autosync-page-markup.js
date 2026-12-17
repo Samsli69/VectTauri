@@ -169,19 +169,25 @@ export function autoSyncCollectionMarkup(collections, inUseKey = null) {
  * @param {string} [status.noneInUseText] - With collections and none in use: why EventBase reads and writes nothing here
  * @param {string|null} [status.branchOf] - With no collection: the chat this one was branched from, as a branch or a
  *   checkpoint is a new story to VectFox (branchParentChatId)
+ * @param {{reason: string, tip: number, chatLength: number}|null} [deletedTailRefusal] - Why the last end-of-chat
+ *   purge was refused, from getDeletedTailRefusal, while it still applies
  * @returns {string}
  */
-export function autoSyncStatusMarkup({ state, isVectFoxOn, isOnForChat = false, chatMessageCount = null, vectorizedCount = null, isLatestTurnSettling = false, unfinishedWindowCount = 0, noneInUseText = '', branchOf = null, startStatus = null }) {
+export function autoSyncStatusMarkup({ state, isVectFoxOn, isOnForChat = false, chatMessageCount = null, vectorizedCount = null, isLatestTurnSettling = false, unfinishedWindowCount = 0, noneInUseText = '', branchOf = null, startStatus = null, deletedTailRefusal = null }) {
+    const refusalLine = deletedTailRefusal
+        ? { status: 'warning', text: 'Memories of messages deleted at the end of this chat were kept: the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.' }
+        : null;
     if (isVectFoxOn && !isOnForChat && !branchOf && startStatus && !['no-chat', 'none-locked'].includes(state)) {
-        return resultList({ lines: [{ status: 'warning', text: startStatus }] });
+        return resultList({ lines: [{ status: 'warning', text: startStatus }, refusalLine].filter(Boolean) });
     }
     if (isVectFoxOn && isOnForChat && state === 'vectorization-ahead') {
         return resultList({ lines: [
             { status: 'warning', text: 'This chat is shorter than what EventBase read.' },
             { name: `Chat: ${chatMessageCount} messages · read: ${vectorizedCount} messages` },
             { name: `Messages were deleted, a summary replaced some, or the events came from a longer copy of this chat. Auto-sync goes on with the chat's new messages, and ghosting takes out only messages EventBase has read. Sync chat on the Action page reads what EventBase has not read.` },
-        ] });
+            refusalLine,
+        ].filter(Boolean) });
     }
     const line = stateLine({ state, isVectFoxOn, isOnForChat, unfinishedWindowCount, noneInUseText, branchOf });
-    return resultList({ lines: [line, countsLine({ chatMessageCount, vectorizedCount, isLatestTurnSettling })] });
+    return resultList({ lines: [line, countsLine({ chatMessageCount, vectorizedCount, isLatestTurnSettling }), refusalLine].filter(Boolean) });
 }

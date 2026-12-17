@@ -20,7 +20,7 @@ vi.mock('../src/features/vector-backend/backend-registry.js', () => ({
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => () => {} }) }));
 
 const { getQueryVector, getQueryVectors } = await import('../src/features/vector-backend/vector-api.js');
-const { clearEmbeddingCache } = await import('../src/features/vector-backend/embedding-cache.js');
+const { clearEmbeddingCache, embeddingCacheStats } = await import('../src/features/vector-backend/embedding-cache.js');
 const { getBackendForCollection } = await import('../src/features/vector-backend/backend-registry.js');
 
 const SETTINGS = { embedding_provider: 'openrouter', embedding_openrouter_model: 'embed-model-a' };
@@ -39,6 +39,7 @@ describe('getQueryVector', () => {
 
         expect(backend.embedQuery).toHaveBeenCalledTimes(1);
         expect(regenerate).toEqual(swipe);
+        expect(embeddingCacheStats()).toMatchObject({ requested: 2, hits: 1, misses: 1, shared: 0 });
     });
 
     it('treats another text, model or provider as a miss', async () => {

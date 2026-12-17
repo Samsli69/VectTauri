@@ -20,6 +20,15 @@
  * rejects only A and aborts the underlying request only when every active
  * subscriber has cancelled. The cache is a small LRU: EMBEDDING_CACHE_MAX_ENTRIES
  * entries, the least recently used evicted first.
+ *
+ * Session counters for Diagnostics, reset by clearEmbeddingCache() and
+ * resetEmbeddingCacheCounters(), count texts, not calls: `requested` texts
+ * entering the cache, `hits` served from it, `shared` texts that joined an
+ * in-flight request (another caller's or an earlier duplicate in the same
+ * batch), `misses` texts that started a new flight, `bypassed` texts embedded
+ * with no digest (no SubtleCrypto), and `evictions` cache entries dropped at the
+ * LRU bound. A text with no digest is the only bypass these counters see: a
+ * caller that skips the cache (`skipCache`) never enters this module.
  * ============================================================================
  */
 
@@ -36,6 +45,9 @@ const dimensions = new Map();
 
 /** Provider, model, endpoint and text digest -> in-flight single-flight entry. */
 const inFlight = new Map();
+
+/** Session counters for Diagnostics; no text, key or secret ever enters them. */
+const counters = { requested: 0, hits: 0, shared: 0, misses: 0, bypassed: 0, evictions: 0 };
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -96,26 +108,53 @@ function keep(provider, model, endpoint, textHash, vector) {
     while (vectors.size > EMBEDDING_CACHE_MAX_ENTRIES) {
         const oldest = vectors.keys().next().value;
         vectors.delete(oldest);
+        counters.evictions += 1;
     }
 }
 
 /**
- * The cache's size and bound, for the settings panel's clear and for tests.
- * @returns {{size: number, max: number, inFlight: number}}
+ * The cache's size, bound and session counters, for Diagnostics and tests. Counters are per text: every text entering
+ * the cache ends in one of `hits`, `shared`, `misses` or `bypassed`, so those four add up to `requested`.
+ * @returns {{size: number, max: number, inFlight: number, requested: number, hits: number, shared: number,
+ *   misses: number, bypassed: number, evictions: number}}
  */
 export function embeddingCacheStats() {
-    return { size: vectors.size, max: EMBEDDING_CACHE_MAX_ENTRIES, inFlight: inFlight.size };
+    return {
+        size: vectors.size,
+        max: EMBEDDING_CACHE_MAX_ENTRIES,
+        inFlight: inFlight.size,
+        requested: counters.requested,
+        hits: counters.hits,
+        shared: counters.shared,
+        misses: counters.misses,
+        bypassed: counters.bypassed,
+        evictions: counters.evictions,
+    };
+}
+
+/**
+ * Zero the cache's session counters without touching cached vectors, known dimensions or flights in progress.
+ */
+export function resetEmbeddingCacheCounters() {
+    counters.requested = 0;
+    counters.hits = 0;
+    counters.shared = 0;
+    counters.misses = 0;
+    counters.bypassed = 0;
+    counters.evictions = 0;
 }
 
 /**
  * Forget every cached vector, every known dimension, and every in-flight entry. A provider change or an index rebuilt
- * with another model calls this; the requests already sent still settle for their callers.
+ * with another model calls this; the requests already sent still settle for their callers. The session counters are
+ * reset with the vectors, so "since load or reset" starts again here.
  */
 export function clearEmbeddingCache() {
     const before = embeddingCacheStats();
     vectors.clear();
     dimensions.clear();
     inFlight.clear();
+    resetEmbeddingCacheCounters();
     log.verbose(`[EmbeddingCache] cleared ${before.size} vector(s) and ${before.inFlight} in-flight request(s)`);
 }
 
@@ -180,7 +219,11 @@ export async function embeddingsFromCacheOr(texts, { provider, model, endpoint =
     if (signal?.aborted) throw createAbortError();
 
     // No digest, no exact key: embed everything now rather than key by something that could collide.
-    if (hashes.some(hash => !hash)) return embedMissing(texts, signal || undefined);
+    if (hashes.some(hash => !hash)) {
+        counters.requested += texts.length;
+        counters.bypassed += texts.length;
+        return embedMissing(texts, signal || undefined);
+    }
 
     const knownDimension = dimensions.get(modelKey(provider, model, endpoint));
     const missing = new Map(); // textHash -> text
@@ -191,9 +234,13 @@ export async function embeddingsFromCacheOr(texts, { provider, model, endpoint =
 
     const waiting = texts.map((text, index) => {
         const textHash = hashes[index];
+        counters.requested += 1;
         if (knownDimension !== undefined) {
             const hit = take(embeddingCacheKey(provider, model, knownDimension, textHash, endpoint));
-            if (hit !== undefined) return Promise.resolve(hit);
+            if (hit !== undefined) {
+                counters.hits += 1;
+                return Promise.resolve(hit);
+            }
         }
 
         const key = flightKey(provider, model, endpoint, textHash);
@@ -208,6 +255,9 @@ export async function embeddingsFromCacheOr(texts, { provider, model, endpoint =
             flights.set(textHash, flightEntry);
             missing.set(textHash, text);
             inFlight.set(key, flightEntry);
+            counters.misses += 1;
+        } else {
+            counters.shared += 1;
         }
 
         ownSubscribersPerFlight.set(flightEntry, (ownSubscribersPerFlight.get(flightEntry) || 0) + 1);

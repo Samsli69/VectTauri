@@ -22,6 +22,7 @@ export {
 } from './backend-registry.js';
 export { clearCorpusStatsCache } from './corpus-stats.js';
 export { clearEmbeddingCache } from './embedding-cache.js';
+export { embeddingDiagnosticsSnapshot, resetEmbeddingDiagnostics } from './embedding-usage.js';
 export { reciprocalRankFusion, weightedCombination } from './hybrid-search.js';
 export { setInsertedCollectionRegistrar } from './qdrant.js';
 export { clearCollectionMetadataCache } from './tokenizer-lock.js';

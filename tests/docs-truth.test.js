@@ -3,9 +3,10 @@
  *
  * Pure filesystem checks, no imports of the extension: README and the living docs must keep naming the
  * current EventBase schema, the retired collections deletion, the real defaults and coverage floors, the
- * AGPL-3.0 license, Recall Lab and the destructive/paid actions users can trigger. The Phase 0 final
- * counters (352 files, 5 560 tests) are pinned to the folder and to the docs; the test locks them so a
- * later test addition or run has to update the docs, the roadmap and this contract together.
+ * AGPL-3.0 license, Recall Lab, the Phase 1A provenance/refusal/embedding contracts and the destructive/paid
+ * actions users can trigger. The final Phase 1A counters (357 files, 5 613 tests) are pinned to the folder
+ * and to the docs; the test locks them so a later test addition or run has to update the docs, the roadmap
+ * and this contract together.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -122,6 +123,12 @@ describe('Retired options and stale UI claims', () => {
         expect(actionToolsDoc).not.toMatch(/\b4 tools\b/);
         expect(actionToolsDoc).toMatch(/## Recall Lab/);
         expect(actionToolsDoc).toMatch(/\[Recall Lab\]\(recall-lab\.md\)/);
+        expect(actionToolsDoc).toMatch(/## Embedding calls & cache/);
+        expect(actionToolsDoc).toMatch(/5 seconds/);
+        expect(actionToolsDoc).toMatch(/no USD cost/);
+        expect(actionToolsDoc).toMatch(/batch-embeddings/);
+        expect(actionToolsDoc).toMatch(/not been validated on a real host/);
+        expect(actionToolsDoc).toMatch(/no text, prompt, URL, model, key or error message/);
     });
 });
 
@@ -163,13 +170,19 @@ describe('EventBase default settings documentation', () => {
 });
 
 describe('Deleted messages documentation', () => {
-    it('README describes immediate end-of-chat cleanup, snapshot, before-reply check and refused cases', () => {
+    it('README describes immediate end-of-chat cleanup, the AutoSync refusal warning and refused cases', () => {
         expect(readme).toMatch(/dès que tu supprimes la fin du chat/i);
         expect(readme).toMatch(/avec ou sans \*\*Auto-sync this chat\*\*/);
         expect(readme).toMatch(/copie du chat au moment de la suppression/);
         expect(readme).toMatch(/Avant chaque réponse, VectTauri vérifie aussi la coupure avant de lancer la recherche/);
         expect(readme).toMatch(/Suppression au milieu du chat ou résumé/);
-        expect(readme).toMatch(/refus n[’']apparaît pour l[’']instant que dans les journaux/);
+        expect(readme).toMatch(/Memories of messages deleted at the end of this chat were kept: the automatic purge was refused because the kept story moved or a summary replaced messages\. Review or delete those events in the Database Browser so they are not recalled\./);
+        expect(readme).toMatch(/getDeletedTailRefusal/);
+        expect(readme).toMatch(/page \*\*AutoSync\*\* affiche désormais aussi un avertissement/);
+        expect(readme).toMatch(/`\/vf-status` reste inchangé/);
+        expect(readme).toMatch(/visibilité par événement dans le Database Browser reste à faire/);
+        expect(readme).not.toMatch(/n[’']apparaît pour l[’']instant que dans les journaux/);
+        expect(readme).not.toMatch(/visibilité dans l[’']interface est prévue en Phase 1/);
         expect(readme).not.toMatch(/Pour le nettoyage EventBase, garde \*\*Auto-sync this chat\*\* actif/);
     });
 
@@ -179,7 +192,11 @@ describe('Deleted messages documentation', () => {
         expect(autoSyncDoc).toMatch(/MESSAGE_DELETED/);
         expect(autoSyncDoc).toMatch(/regrows the chat does not hide the cut/);
         expect(autoSyncDoc).not.toMatch(/grows back over before the next auto-sync run/);
-        expect(autoSyncDoc).toMatch(/logged only at Verbose for now/);
+        expect(autoSyncDoc).not.toMatch(/logged only at Verbose for now/);
+        expect(autoSyncDoc).toMatch(/getDeletedTailRefusal/);
+        expect(autoSyncDoc).toMatch(/Memories of messages deleted at the end of this chat were kept/);
+        expect(autoSyncDoc).toMatch(/clearWindowCache/);
+        expect(autoSyncDoc).toMatch(/\/vf-status/);
     });
 });
 
@@ -194,11 +211,13 @@ describe('Verification section and repository facts', () => {
             expect(readme, `README ${label} floor disagrees with vitest.config.js (${floor})`).toMatch(new RegExp(`${label}\\s+${floor}\\s*%`, 'i'));
         }
         for (const text of [readme, roadmap]) {
-            expect(text).toMatch(/lignes 84,82 %/);
-            expect(text).toMatch(/branches 79,60 %/);
-            expect(text).toMatch(/fonctions 89,82 %/);
+            expect(text).toMatch(/lignes 85,02 %/);
+            expect(text).toMatch(/instructions 84,36 %/);
+            expect(text).toMatch(/branches 79,76 %/);
+            expect(text).toMatch(/fonctions 89,91 %/);
             expect(text).toMatch(/48 modules critiques/);
             expect(text).toMatch(/10 modules UI\/mountless/);
+            expect(text).toMatch(/retrieval-trace\.js/);
         }
         const floorsSource = read('tools/check-coverage-floors.mjs');
         const floorsBlock = /export const FLOORS = \[([\s\S]*?)\n\];/.exec(floorsSource)?.[1] ?? '';
@@ -218,18 +237,20 @@ describe('Verification section and repository facts', () => {
         expect(read('.nvmrc').trim()).toBe('24');
     });
 
-    it('pins the final Phase 0 counters to the folder and carries no stale counters', () => {
+    it('pins the final counters to the folder and carries no stale counters', () => {
         const count = testFiles().length;
-        expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(352);
-        expect(readme).toMatch(/351 fichiers de tests passés, 1 ignoré \(352\)/);
-        expect(readme).toMatch(/5 554 tests passés, 6 ignorés \(5 560\)/);
-        expect(roadmap).toMatch(/351 fichiers passés \+ 1 ignoré \(352\)/);
-        expect(roadmap).toMatch(/5 554 tests passés \+ 6 ignorés \(5 560\)/);
+        expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(357);
+        expect(readme).toMatch(/356 fichiers de tests passés, 1 ignoré \(357\)/);
+        expect(readme).toMatch(/5 607 tests passés, 6 ignorés \(5 613\)/);
+        expect(roadmap).toMatch(/356 fichiers passés \+ 1 ignoré \(357\)/);
+        expect(roadmap).toMatch(/5 607 tests passés \+ 6 ignorés \(5 613\)/);
         expect(readme).toMatch(/La sortie de `npm test` fait foi/);
         expect(readme).not.toMatch(/341 fichiers de tests/);
         expect(readme).not.toMatch(/5406 tests/);
+        expect(readme).not.toMatch(/351 fichiers de tests|5 554 tests|5 560 tests/);
         expect(roadmap).not.toMatch(/5 400 tests/);
         expect(roadmap).not.toMatch(/345 fichiers/);
+        expect(roadmap).not.toMatch(/351 fichiers passés|5 554 tests|5 560 tests/);
         expect(readme).not.toMatch(/à compléter par le Lead/i);
         expect(roadmap).not.toMatch(/à compléter par le Lead/i);
     });
@@ -242,13 +263,30 @@ describe('Verification section and repository facts', () => {
 });
 
 describe('User-facing safety and onboarding facts', () => {
-    it('README documents Recall Lab and the full Purge everything scope and Production tests risk', () => {
+    it('README documents Recall Lab, embedding counters, dedup raw similarity and safety scope', () => {
         expect(readme).toMatch(/### Recall Lab/);
         expect(readme).toMatch(/\[Doc\/features\/recall-lab\.md\]\(Doc\/features\/recall-lab\.md\)/);
         expect(readme).toMatch(/Open Recall Lab/);
         expect(readme).toMatch(/Agent Mode et Story Arc forcés off/);
         expect(readme).toMatch(/embeddings de requête peuvent être envoyés/);
         expect(readme).toMatch(/aucune écriture dans EventBase ou Qdrant/);
+        expect(readme).toMatch(/### Embedding calls & cache/);
+        expect(readme).toMatch(/Diagnostics → Backend health/);
+        expect(readme).toMatch(/rafraîchie toutes les 5 s/);
+        expect(readme).toMatch(/Reset counters/);
+        expect(readme).toMatch(/pas de coût en USD/i);
+        expect(readme).toMatch(/côté hôte/);
+        expect(readme).toMatch(/batch-embeddings/);
+        expect(readme).toMatch(/compteurs sont de \*\*session\*\*, non persistés/);
+        expect(readme).toMatch(/dédoublonnage n[’']a pas été validé sur un hôte réel/);
+        expect(readme).toMatch(/Aucun texte, prompt, URL, modèle, clé ni message d[’']erreur/);
+        const dedupRow = readme.split('\n').find(line => line.includes('**Dedup window gap**')) ?? '';
+        expect(dedupRow).toMatch(/similarité brute/);
+        expect(dedupRow).toMatch(/vectorScore/);
+        expect(dedupRow).toMatch(/0,75/);
+        expect(dedupRow).toMatch(/jamais un score fusionné/);
+        expect(dedupRow).toMatch(/bonus d[’']ancre/);
+        expect(dedupRow).toMatch(/natif\/formule/);
         expect(readme).toMatch(/Purge everything[^\n]*tout le dossier de vecteurs local de SillyTavern/);
         expect(readme).toMatch(/Vector Storage de TauriTavern/);
         expect(readme).toMatch(/Qdrant conserve ses données/);
@@ -279,17 +317,102 @@ describe('User-facing safety and onboarding facts', () => {
 });
 
 describe('Roadmap truth guards', () => {
-    it('uses the corrected commit and schema facts and keeps the Phase 0 section', () => {
-        expect(roadmap).toMatch(/1 984 commits/);
+    it('pins the Phase 0 commit/CI and the Phase 1A trace, refusal, embedding and dedup contracts', () => {
+        expect(roadmap).toMatch(/1 985 commits/);
+        expect(roadmap).not.toMatch(/1 984 commits/);
         expect(roadmap).not.toMatch(/1 979 commits/);
+        expect(roadmap).toMatch(/c68a483c/);
+        expect(roadmap).toMatch(/origin\/main/);
+        expect(roadmap).toMatch(/50160342483/);
+        expect(roadmap).toMatch(/phase0.*webkit-replay|phase0`? et `?webkit-replay/);
         expect(roadmap).toMatch(/schéma 1\.6/);
         expect(roadmap).toMatch(/### 1\.8 Phase 0 — 17\/12\/2026/);
+        expect(roadmap).toMatch(/### 1\.9 Phase 1A — 17\/12\/2026 \(provenance, refus visible, cache\/coûts embeddings\)/);
         expect(roadmap).toMatch(/tests\/docs-truth\.test\.js/);
         expect(roadmap).toMatch(/42 questions, 34 événements/);
         expect(roadmap).toMatch(/Recall Lab/);
         expect(roadmap).toMatch(/pas encore de mesure réelle sur Qdrant\/LLM/i);
-        expect(roadmap).toMatch(/pas encore exécuté sur GitHub/i);
-        expect(roadmap).toMatch(/aucun commit Phase 0 n'est créé/i);
+        expect(roadmap).not.toMatch(/pas encore exécuté sur GitHub/i);
+        expect(roadmap).not.toMatch(/Aucun commit Phase 0 n'est créé/i);
+        expect(roadmap).not.toMatch(/Les travaux de la \*\*Phase 0 du 17\/12\/2026\*\* sont dans le worktree, non commités/);
+        expect(roadmap).not.toMatch(/Workflow CI Phase 0 pas encore exécuté/);
+        expect(roadmap).not.toMatch(/n'a pas encore tourné sur GitHub/i);
+        expect(roadmap).toMatch(/prochain push/);
+        expect(readme).toMatch(/50160342483/);
+        expect(readme).toMatch(/c68a483c/);
+        expect(readme).toMatch(/phase0`? et `?webkit-replay/);
+        expect(readme).toMatch(/prochain push/);
+        expect(readme).not.toMatch(/pas encore tourné sur GitHub/);
+
+        // Last retrieval: provisional search trace, finalized block, bytes, budget state and new statuses.
+        const lastRetrieval = sectionOf(readme, '### Last retrieval');
+        expect(lastRetrieval).not.toMatch(/avant les éventuelles réductions de budget/);
+        expect(lastRetrieval).toMatch(/provisoire/);
+        expect(lastRetrieval).toMatch(/finalisée/);
+        expect(lastRetrieval).toMatch(/octets UTF-8 du bloc complet/);
+        expect(lastRetrieval).toMatch(/shared budget finalized/);
+        expect(lastRetrieval).toMatch(/shared budget not used/);
+        expect(lastRetrieval).toMatch(/Dropped by budget/);
+        expect(lastRetrieval).toMatch(/Trimmed by formatting or budget/);
+        expect(lastRetrieval).toMatch(/trimmed_by_budget/);
+        expect(lastRetrieval).toMatch(/Replaced by StoryArc/);
+        expect(lastRetrieval).toMatch(/replaced_by_story_arc/);
+        expect(lastRetrieval).toMatch(/finalize\(\)/);
+        expect(lastRetrieval).toMatch(/Agent Mode/);
+        expect(lastRetrieval).toMatch(/StoryArc/);
+        const traceSource = read('src/shared/retrieval-trace.js');
+        expect(traceSource).toMatch(/TRIMMED_BY_BUDGET: 'trimmed_by_budget'/);
+        expect(traceSource).toMatch(/REPLACED_BY_STORY_ARC: 'replaced_by_story_arc'/);
+        expect(traceSource).toMatch(/export function finalizeRetrievalTrace/);
+        const inspectorSource = read('src/features/vecttauri/retrieval-inspector.js');
+        expect(inspectorSource).toContain("'Trimmed by formatting or budget'");
+        expect(inspectorSource).toContain("'Replaced by StoryArc'");
+        expect(roadmap).toMatch(/Trace finale Last retrieval/);
+        expect(roadmap).toMatch(/trimmed_by_budget/);
+        expect(roadmap).toMatch(/replaced_by_story_arc/);
+
+        // Dedup reads raw similarity, while the rest of the RRF/recall issue stays open.
+        expect(roadmap).toMatch(/Dédup : similarité brute \(corrigé Phase 1A/);
+        expect(roadmap).toMatch(/eventSimilarityOf/);
+        expect(roadmap).toMatch(/RRF/);
+        expect(roadmap).not.toMatch(/^- \*\*Scores incomparables entre voies\*\* dans les déduplications/m);
+        const retrievalSource = read('src/features/eventbase/eventbase-retrieval.js');
+        expect(retrievalSource).toMatch(/eventSimilarityOf\(candidate\)/);
+        expect(retrievalSource).toMatch(/const DUPLICATE_SCORE_OVERRIDE = 0\.75/);
+
+        // AutoSync refusal warning, its store accessor and the unchanged /vf-status.
+        const warning = 'Memories of messages deleted at the end of this chat were kept: the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.';
+        expect(readme).toContain(warning);
+        expect(autoSyncDoc).toContain(warning);
+        expect(roadmap).toContain(warning);
+        expect(roadmap).toMatch(/getDeletedTailRefusal/);
+        expect(roadmap).toMatch(/\/vf-status/);
+        expect(roadmap).toMatch(/visibilité par événement/);
+        expect(roadmap).not.toMatch(/refus n'apparaît qu'en journal Verbose ; sa visibilité dans l'interface est renvoyée en Phase 1/);
+        expect(roadmap).not.toMatch(/visibilité UI du refus est renvoyée en Phase 1/);
+        expect(read('src/features/eventbase/eventbase-store.js')).toMatch(/export function getDeletedTailRefusal/);
+        expect(read('src/features/settings-panel/autosync-page-markup.js')).toContain('Memories of messages deleted at the end of this chat were kept');
+
+        // Embedding calls & cache: card, refresh, reset and the documented limits.
+        const embeddingSection = sectionOf(readme, '### Embedding calls & cache');
+        expect(embeddingSection).toMatch(/5 s/);
+        expect(embeddingSection).toMatch(/Reset counters/);
+        expect(embeddingSection).toMatch(/Provider requests/);
+        expect(embeddingSection).toMatch(/Exact embedding cache/);
+        expect(embeddingSection).toMatch(/pas de coût en USD/i);
+        expect(embeddingSection).toMatch(/côté hôte/);
+        expect(embeddingSection).toMatch(/batch-embeddings/);
+        expect(embeddingSection).toMatch(/session/);
+        expect(embeddingSection).toMatch(/n[’']a pas été validé sur un hôte réel/);
+        expect(embeddingSection).toMatch(/Aucun texte, prompt, URL, modèle, clé ni message d[’']erreur/);
+        expect(read('src/features/vector-backend/embedding-usage.js')).toMatch(/embeddingDiagnosticsSnapshot/);
+        expect(read('src/features/diagnostics/diagnostics-dialog-markup.js')).toContain('Embedding calls & cache');
+        expect(actionToolsDoc).toMatch(/## Embedding calls & cache/);
+        expect(roadmap).toMatch(/Embedding calls & cache/);
+        expect(roadmap).toMatch(/embedding-usage\.js/);
+        expect(roadmap).toMatch(/non validé sur hôte réel/);
+        expect(roadmap).not.toMatch(/les embeddings restent hors comptabilité, Jev sans tokens de complétion\./);
+
         expect(recallLabDoc).toMatch(/^# Recall Lab/m);
         expect(recallLabDoc).toMatch(/^## Dataset JSON, version 1/m);
         expect(recallLabDoc).toMatch(/Recall@K/);
@@ -304,11 +427,8 @@ describe('Roadmap truth guards', () => {
         expect(recallLabDoc).toMatch(/shared budget/i);
         expect(recallLabDoc).toMatch(/locked/i);
         expect(recallLabDoc).toMatch(/jsdom/);
-        expect(readme).toMatch(/pas encore tourné sur GitHub/);
-        expect(readme).toMatch(/à valider au prochain push/);
         expect(readme).toMatch(/npm audit --omit=dev/);
         expect(readme).toMatch(/webkit-replay/);
-        expect(readme).not.toMatch(/CI (?:est )?verte/i);
     });
 
     it('does not resurrect the retired documentation debt as open', () => {

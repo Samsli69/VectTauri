@@ -497,14 +497,12 @@ export async function searchArchiveEvents(archiveCollections, searchText, topK, 
 }
 
 /**
- * A candidate's similarity at or above this says it is a distinct event. Most Qdrant RRF
- * scores land in 0.2-0.6, so crossing it means the query and the event are tightly aligned.
+ * A candidate's raw similarity at or above this says it is a distinct event. Most Qdrant
+ * RRF scores land in 0.2-0.6, so crossing it means the query and the event are tightly aligned.
+ * It is read through eventSimilarityOf (vectorScore first, score only as a fallback), never
+ * from a fused blend or a formula score: on A1/A2 the blended `.score` passes 0.75 routinely.
  */
 const DUPLICATE_SCORE_OVERRIDE = 0.75;
-
-const _candidateSimScore = (candidate) =>
-    typeof candidate.score === 'number' ? candidate.score :
-    typeof candidate.vectorScore === 'number' ? candidate.vectorScore : 0;
 
 /**
  * Events this many messages apart or more count as distinct. `eventbase_dedup_window_gap`
@@ -530,8 +528,10 @@ function _duplicateWindowGap(settings) {
  *   (c) source windows closer than the gap, since the same cast and type far apart are two
  *       scenes. When either event has no source_window_end, the distance cannot be checked,
  *       so this counts as close;
- *   (d) on the JS path, a similarity below DUPLICATE_SCORE_OVERRIDE: real duplicates share
- *       scores with their winner, so one that matches the query this well is likely a
+ *   (d) on the JS path, a RAW similarity below DUPLICATE_SCORE_OVERRIDE: eventSimilarityOf
+ *       (vectorScore first, `.score` only when no vectorScore is present) — a fused blend
+ *       stored in `.score` never lets a duplicate escape. Real duplicates share raw
+ *       similarities with their winner, so one that matches the query this well is likely a
  *       distinct event of a similar shape. A formula-scored event is left out, because its
  *       `score` is a weighted sum that routinely passes 0.75, which would let duplicates
  *       fill every seat.
@@ -557,7 +557,7 @@ export function isDuplicateEvent(candidate, accepted, settings, entityMerges = n
     if (hasTiming && Math.abs(acceptedEnd - candidateEnd) >= _duplicateWindowGap(settings)) return false;
 
     if (!candidate._rerankApplied && !accepted._rerankApplied) {
-        const similarity = _candidateSimScore(candidate);
+        const similarity = eventSimilarityOf(candidate);
         if (similarity >= DUPLICATE_SCORE_OVERRIDE) {
             log.verbose(`[EventBase] Dedup: "${candidate.event_type}" ESCAPED dedup via score override (sim=${similarity.toFixed(3)} >= ${DUPLICATE_SCORE_OVERRIDE}, windows ${hasTiming ? Math.abs(acceptedEnd - candidateEnd) + ' msgs' : '?'} apart)`);
             return false;
@@ -995,7 +995,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
             dedupedEvents.push(candidate);
         } else if (log.enabled('verbose')) {
             const hasTiming = typeof repeated.source_window_end === 'number' && typeof candidate.source_window_end === 'number';
-            log.verbose(`[EventBase] Dedup: "${candidate.event_type}" suppressed (sim=${_candidateSimScore(candidate).toFixed(3)}${candidate._rerankApplied ? ' [formula]' : ''}, ${hasTiming ? `windows ${Math.abs(repeated.source_window_end - candidate.source_window_end)} msgs apart` : 'no timing info'})`);
+            log.verbose(`[EventBase] Dedup: "${candidate.event_type}" suppressed (sim=${eventSimilarityOf(candidate).toFixed(3)}${candidate._rerankApplied ? ' [formula]' : ''}, ${hasTiming ? `windows ${Math.abs(repeated.source_window_end - candidate.source_window_end)} msgs apart` : 'no timing info'})`);
         }
     }
 
@@ -1051,9 +1051,11 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
 
     log.lifecycle(`[EventBase] Final events after dedup + trim: ${finalEvents.length}`);
 
+    let traceToken = null;
+    let traceChatKey = null;
     if (isInspectorEnabled(settings)) {
-        const traceChatKey = getChatUUID() || getCurrentChatId() || '';
-        recordRetrievalTrace(traceChatKey, buildRetrievalTrace({
+        traceChatKey = String(getChatUUID() || getCurrentChatId() || '');
+        traceToken = recordRetrievalTrace(traceChatKey, buildRetrievalTrace({
             queryText: keywordQuery || searchText,
             backend: settings.vector_backend,
             rejected: (settings.eventbase_branch_isolation ? allCandidates : rawCandidates).filter(event => !importanceFiltered.includes(event)),
@@ -1079,6 +1081,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
                     ...adjustments(event),
                 }])),
         }));
+        if (!traceToken) traceChatKey = null;
     }
     if (log.enabled('verbose')) {
         finalEvents.forEach((e, i) => {
@@ -1108,6 +1111,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
             afterDedup: dedupedEvents.length,
             afterContextDedup: contextDedupedEvents.length,
             finalCount: finalEvents.length,
+            ...(traceToken ? { traceToken, traceChatKey } : {}),
             ...(recall ? { sceneRecall: { reason: recall.reason, promoted: Boolean(displaced) } } : {}),
             weights,
         },

@@ -21,6 +21,7 @@ import { log } from '../../sillytavern/log.js';
 import { bindGeneBehaviours, scrollPageToTop, setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { getModelField, getModelFromSettings, getProviderConfig, resolveEmbeddingProfile, resolveProviderApiUrl } from '../embedding/index.js';
 import { llmUsageSnapshot, recentLlmCalls, usageByModel, resetLlmUsage } from '../llm-provider/index.js';
+import { embeddingDiagnosticsSnapshot, resetEmbeddingDiagnostics } from '../vector-backend/index.js';
 import { backendHealthView, probeCurrentBackend } from './backend-health.js';
 import { runQueryTest } from './query-tester.js';
 import { dialogResults, diagnosticsReportText, queryOutcome, storedUrl, storedValue } from './diagnostics-dialog-core.js';
@@ -34,6 +35,7 @@ import {
     healthMarkup,
     healthPillsMarkup,
     usageMarkup,
+    embeddingUsageMarkup,
     coverageMarkup,
     contextMarkup,
     queryResultsMarkup,
@@ -133,6 +135,9 @@ function bindDialog(root) {
                 dialog.historyPage = 0;
                 resetLlmUsage();
                 return renderUsage();
+            case 'reset-embedding-usage':
+                resetEmbeddingDiagnostics();
+                return renderEmbeddingUsage();
             case 'refresh-health': return void refreshHealth();
             case 'query': return void runQuery();
             default: return undefined;
@@ -266,6 +271,10 @@ function renderUsage() {
     partOf('usage').innerHTML = usageMarkup(llmUsageSnapshot(), usageByModel(), recentLlmCalls(), dialog.historyPage);
 }
 
+function renderEmbeddingUsage() {
+    partOf('embedding-usage').innerHTML = embeddingUsageMarkup(embeddingDiagnosticsSnapshot());
+}
+
 async function checkCoverage(retry) {
     const current = dialog;
     if (current.checking || (retry && !current.coverage)) return;
@@ -296,6 +305,7 @@ async function checkCoverage(retry) {
 
 async function refreshHealth() {
     renderUsage();
+    renderEmbeddingUsage();
     try {
         await probeCurrentBackend();
     } catch (error) {

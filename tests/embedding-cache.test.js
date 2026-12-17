@@ -1,6 +1,7 @@
 /**
  * The exact embedding cache: one vector per text, provider, model and dimension; concurrent requests share one call;
- * the LRU stays at its bound; clearing forgets everything.
+ * the LRU stays at its bound; clearing forgets everything; session counters count texts (requested, hits, shared,
+ * misses, bypassed, evictions) and reset cleanly.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,6 +17,7 @@ import {
     embeddingFromCacheOr,
     embeddingsFromCacheOr,
     hashEmbeddingText,
+    resetEmbeddingCacheCounters,
 } from '../src/features/vector-backend/embedding-cache.js';
 
 const IDENTITY = { provider: 'openrouter', model: 'embed-model' };
@@ -132,6 +134,7 @@ describe('embeddingsFromCacheOr', () => {
 
         expect(first).toEqual([[1, 1]]);
         expect(second).toEqual([[2, 2]]);
+        expect(embeddingCacheStats()).toMatchObject({ requested: 2, hits: 0, shared: 0, misses: 2, bypassed: 0 });
     });
 
     it('stays at its bound, evicting the least recently used entry', async () => {
@@ -147,6 +150,12 @@ describe('embeddingsFromCacheOr', () => {
             size: EMBEDDING_CACHE_MAX_ENTRIES,
             max: EMBEDDING_CACHE_MAX_ENTRIES,
             inFlight: 0,
+            requested: total,
+            hits: 0,
+            shared: 0,
+            misses: total,
+            bypassed: 0,
+            evictions: 5,
         });
 
         // The oldest five left the cache: text 0 is embedded again.
@@ -156,5 +165,58 @@ describe('embeddingsFromCacheOr', () => {
         // The newest is still here.
         await embeddingsFromCacheOr([`text ${total - 1}`], IDENTITY, embed);
         expect(calls).toBe(total + 1);
+        expect(embeddingCacheStats()).toMatchObject({ requested: total + 2, hits: 1, misses: total + 1, evictions: 6 });
+    });
+});
+
+describe('cache counters', () => {
+    it('counts each text once as a hit, shared in-flight join, miss or bypass', async () => {
+        const embed = vi.fn(async texts => texts.map(text => [text.length]));
+        await embeddingsFromCacheOr(['same', 'same', 'other'], IDENTITY, embed);
+        expect(embeddingCacheStats()).toMatchObject({
+            requested: 3, hits: 0, shared: 1, misses: 2, bypassed: 0, evictions: 0, size: 2,
+        });
+
+        await embeddingsFromCacheOr(['same', 'other'], IDENTITY, embed);
+        const stats = embeddingCacheStats();
+        expect(stats).toMatchObject({ requested: 5, hits: 2, shared: 1, misses: 2, bypassed: 0 });
+        expect(stats.hits + stats.shared + stats.misses + stats.bypassed).toBe(stats.requested);
+        expect(embed).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts a text with no digest as bypassed, never as a miss', async () => {
+        vi.stubGlobal('crypto', {});
+        try {
+            // embeddingFromCacheOr hands its embed callback the batch signal, not texts: this callback returns one vector.
+            const embed = vi.fn(async () => [1, 2]);
+            await expect(embeddingFromCacheOr('no digest here', IDENTITY, embed)).resolves.toEqual([1, 2]);
+            await expect(embeddingFromCacheOr('no digest here', IDENTITY, embed)).resolves.toEqual([1, 2]);
+            expect(embeddingCacheStats()).toMatchObject({
+                size: 0, requested: 2, hits: 0, shared: 0, misses: 0, bypassed: 2, evictions: 0,
+            });
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('resets its counters on request without dropping cached vectors, and with a full clear', async () => {
+        const embed = vi.fn(async () => [1, 2]);
+        await embeddingFromCacheOr('hello', IDENTITY, embed);
+        await embeddingFromCacheOr('hello', IDENTITY, embed);
+        expect(embeddingCacheStats()).toMatchObject({ size: 1, requested: 2, hits: 1, misses: 1 });
+
+        resetEmbeddingCacheCounters();
+        expect(embeddingCacheStats()).toMatchObject({
+            size: 1, requested: 0, hits: 0, shared: 0, misses: 0, bypassed: 0, evictions: 0,
+        });
+        // The warm entry is still served, counted as the first hit since the reset.
+        await embeddingFromCacheOr('hello', IDENTITY, embed);
+        expect(embed).toHaveBeenCalledTimes(1);
+        expect(embeddingCacheStats()).toMatchObject({ requested: 1, hits: 1, misses: 0 });
+
+        clearEmbeddingCache();
+        expect(embeddingCacheStats()).toMatchObject({
+            size: 0, requested: 0, hits: 0, shared: 0, misses: 0, bypassed: 0, evictions: 0,
+        });
     });
 });

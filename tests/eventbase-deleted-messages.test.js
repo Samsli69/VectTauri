@@ -106,7 +106,7 @@ vi.mock('../../../../utils.js', () => ({}));
 
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
 const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
-const { clearExtractionCaches, getVectorizationTip, readEventBaseProgress, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
+const { clearExtractionCaches, getDeletedTailRefusal, getVectorizationTip, readEventBaseProgress, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
 const { getPinnedHashes, setEventsPinned } = await import('../src/features/collections/eventbase-pins.js');
 const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
@@ -258,15 +258,27 @@ describe('auto-sync on a chat whose end was deleted', () => {
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         // A refused check changes nothing: the tip stays past the chat's end.
         expect(getVectorizationTip(key(chatUUID))).toBe(12);
+        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7 });
         state.listChunks.mockClear();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         expect(state.listChunks).not.toHaveBeenCalled();
         expect(deleteVectorItems).not.toHaveBeenCalled();
         // A reset clears the remembered refusal, so the next run checks the collection again.
         clearExtractionCaches(key(chatUUID));
+        expect(getDeletedTailRefusal(key(chatUUID))).toBeNull();
         state.listChunks.mockClear();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         expect(state.listChunks).toHaveBeenCalled();
+    });
+
+    it('reports a refused end-of-chat purge until a later check passes', async () => {
+        const chatUUID = await chatReadTo11();
+        await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
+        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7 });
+        await autoSync(story(0, 5), chatUUID);
+        expect(getDeletedTailRefusal(key(chatUUID))).toBeNull();
+        expect(state.points.length).toBeGreaterThan(0);
+        expect(state.points.every(point => point.metadata.source_window_end < 6)).toBe(true);
     });
 
     it('keeps reading when the collection cannot be listed', async () => {

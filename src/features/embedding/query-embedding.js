@@ -13,6 +13,13 @@
  *
  * A text over the provider's piece size is still embedded, with a console warning naming its size: every search that
  * embeds a person's or a chat's text cuts it with searchPieces first, so the warning names one that did not.
+ *
+ * Provider requests are counted for Diagnostics through the embedding usage bridge (embedding-usage.js in the
+ * vector-backend feature), one count per request actually sent — a retry is a second request and counts again. In
+ * TauriTavern the built-in shim answers these routes inside the WebView and embeds through builtin-embedding.js, whose
+ * real provider request is counted there; the bridge ignores this outer report while the built-in host runs, so one
+ * provider request is never counted twice. The bridge is a Symbol.for recorder because this feature cannot import
+ * vector-backend without a feature cycle; vector-backend's index installs it when the extension loads.
  */
 
 import { getRequestHeaders } from '../../sillytavern/requests.js';
@@ -23,6 +30,30 @@ import { log } from '../../sillytavern/log.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { searchTokens } from './search-pieces-core.js';
 import { searchPieceTokensOf } from './search-pieces.js';
+
+/** The Symbol.for key embedding-usage.js installs its recorder under (same literal there). */
+const USAGE_BRIDGE = Symbol.for('vecttauri.embedding-usage.v1');
+
+const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * Tell Diagnostics' embedding usage counters that one plugin-route request was sent. Missing bridge (a test importing
+ * this file alone) and a throwing bridge never fail an embedding.
+ * @param {{source: string, texts: number, durationMs: number, ok: boolean}} call
+ */
+function reportProviderRequest(call) {
+    try {
+        globalThis[USAGE_BRIDGE]?.recordPluginProviderRequest?.(call);
+    } catch (error) {
+        log.warn('VectFox: embedding usage counters failed:', error);
+    }
+}
+
+/** How many texts a request body carries: one for get-embedding, each for batch-embeddings. */
+function textCountOf(texts) {
+    if (Array.isArray(texts?.texts)) return texts.texts.length;
+    return texts?.text == null ? 0 : 1;
+}
 
 /**
  * Send an embedding request to a Similharity route, with the settings' source and model and the backend's provider
@@ -37,18 +68,27 @@ import { searchPieceTokensOf } from './search-pieces.js';
  */
 async function postEmbeddingRequest(route, texts, settings, providerParams, signal) {
     const source = settings.embedding_provider || 'transformers';
-    const response = await fetch(`/api/plugins/similharity/${route}`, {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ ...texts, source, model: getModelFromSettings(settings), ...providerParams }),
-        signal,
-    });
-    if (!response.ok) {
-        const errorBody = await readErrorBody(response, '(no body)');
-        throwIfEmbeddingConfigError(settings, { status: response.status, responseText: errorBody });
-        throw new Error(`Query embedding via '${source}' failed: ${response.status} ${response.statusText} - ${errorBody.slice(0, 300)}`);
+    const startedAt = nowMs();
+    let ok = false;
+    try {
+        const response = await fetch(`/api/plugins/similharity/${route}`, {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ ...texts, source, model: getModelFromSettings(settings), ...providerParams }),
+            signal,
+        });
+        if (!response.ok) {
+            const errorBody = await readErrorBody(response, '(no body)');
+            throwIfEmbeddingConfigError(settings, { status: response.status, responseText: errorBody });
+            throw new Error(`Query embedding via '${source}' failed: ${response.status} ${response.statusText} - ${errorBody.slice(0, 300)}`);
+        }
+        const data = await response.json();
+        ok = true;
+        return data;
+    } finally {
+        // Every request that was sent counts, its retries too; a failure (HTTP, network, unreadable answer) counts one.
+        reportProviderRequest({ source, texts: textCountOf(texts), durationMs: nowMs() - startedAt, ok });
     }
-    return response.json();
 }
 
 /**

@@ -38,7 +38,7 @@ export const DIAGNOSTICS_ROOT_ID = 'vectfox_diagnostics';
 /** The dialog's pages, in the top bar's order. */
 export const DIAGNOSTICS_PAGES = Object.freeze([
     { name: 'checks', icon: 'fa-stethoscope', title: 'Checks', subtitle: 'Checks every part of the setup and lists what passes, warns or fails.' },
-    { name: 'health', icon: 'fa-heart-pulse', title: 'Backend health', subtitle: 'Vector backend health and model usage in this session.' },
+    { name: 'health', icon: 'fa-heart-pulse', title: 'Backend health', subtitle: 'Vector backend health, embedding calls and cache, and model usage in this session.' },
     { name: 'context', icon: 'fa-chart-pie', title: 'Context', subtitle: 'Last reply in this chat and a simulator for your next context window.' },
     { name: 'query', icon: 'fa-magnifying-glass', title: 'Query Tester', subtitle: 'What EventBase would inject for a message. Nothing is sent.' },
 ]);
@@ -148,7 +148,7 @@ function healthPage() {
         actions: button({ text: 'Check coverage', icon: 'fa-magnifying-glass', data: action('check-coverage') }),
         body: `<div ${part('coverage')}></div><p class="vfx-hint" ${part('coverage-state')} role="status"></p>`,
     });
-    return diagnosticsPage('health', coverage + `<div ${part('health')}></div><div ${part('usage')}></div>`, status);
+    return diagnosticsPage('health', coverage + `<div ${part('health')}></div><div ${part('embedding-usage')}></div><div ${part('usage')}></div>`, status);
 }
 
 export function coverageMarkup({ read, total, windows, name, unmatched, incomplete }) {
@@ -168,6 +168,70 @@ export function coverageMarkup({ read, total, windows, name, unmatched, incomple
 }
 
 const FEATURE_NAMES = { eventbase: 'EventBase', lorebase: 'LoreBase', storyarc: 'StoryArc', storystate: 'Story State', agent: 'Agent Mode' };
+
+const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+const durationText = value => (value == null ? '—' : `${Number(value)} ms`);
+
+/**
+ * The Embedding calls & cache card: provider requests counted for Diagnostics (calls, texts, failures, average and
+ * last duration, by source) and the exact embedding cache's bounds and session counters. Snapshot from
+ * embedding-usage.js's embeddingDiagnosticsSnapshot; no text, URL, model, key or cost is shown.
+ * @param {{provider?: object, cache?: object}} [snapshot]
+ * @returns {string}
+ */
+export function embeddingUsageMarkup(snapshot = {}) {
+    const provider = snapshot.provider ?? {};
+    const cache = snapshot.cache ?? {};
+    const calls = Number(provider.calls) || 0;
+    const texts = Number(provider.texts) || 0;
+    const failures = Number(provider.failures) || 0;
+    const requested = Number(cache.requested) || 0;
+    const evictions = Number(cache.evictions) || 0;
+    const size = Number(cache.size) || 0;
+    const hasCounters = calls > 0 || requested > 0 || evictions > 0;
+    const hasActivity = hasCounters || size > 0;
+    const sourceLines = (Array.isArray(provider.sources) ? provider.sources : [])
+        .filter(row => row && Number(row.calls) > 0)
+        .map(row => {
+            const rowCalls = Number(row.calls) || 0;
+            const rowTexts = Number(row.texts) || 0;
+            const rowFailures = Number(row.failures) || 0;
+            return {
+                text: String(row.source ?? 'unknown'),
+                name: `${plural(rowCalls, 'call', 'calls')} · ${plural(rowTexts, 'text', 'texts')}`
+                    + (rowFailures > 0 ? ` · ${rowFailures} failed` : ''),
+            };
+        });
+    const body = hasActivity
+        ? grid([
+            field([resultList({ heading: { text: 'Provider requests' }, lines: [
+                { text: 'Requests', name: String(calls) },
+                { text: 'Texts sent', name: String(texts) },
+                { text: 'Failures', name: String(failures) },
+                { text: 'Average duration', name: durationText(provider.averageMs) },
+                { text: 'Last duration', name: durationText(provider.lastMs) },
+            ] })]),
+            field([resultList({ heading: { text: 'By source' }, lines: sourceLines.length ? sourceLines : [{ text: 'No provider requests yet', name: '—' }] })]),
+            field([resultList({ heading: { text: 'Exact embedding cache' }, lines: [
+                { text: 'Texts requested', name: String(requested) },
+                { text: 'Hits', name: String(Number(cache.hits) || 0) },
+                { text: 'Shared in-flight', name: String(Number(cache.shared) || 0) },
+                { text: 'Misses (new flights)', name: String(Number(cache.misses) || 0) },
+                { text: 'Bypassed (no digest)', name: String(Number(cache.bypassed) || 0) },
+                { text: 'Evictions', name: String(evictions) },
+                { text: 'Entries', name: `${size} / ${Number(cache.max) || 0}` },
+                { text: 'In flight', name: String(Number(cache.inFlight) || 0) },
+            ] })]),
+        ])
+        : emptyState({ icon: 'fa-chart-simple', text: 'No embedding requests or cache lookups yet.' });
+    return card({
+        icon: 'fa-chart-simple',
+        title: 'Embedding calls & cache',
+        description: 'Provider embedding requests and cache counters since load or reset; host-side excluded.',
+        actions: button({ text: 'Reset counters', icon: 'fa-rotate-left', data: action('reset-embedding-usage'), isDisabled: !hasCounters }),
+        body,
+    });
+}
 
 function usageField(title, row) {
     const number = value => String(value ?? '—');

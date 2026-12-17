@@ -665,9 +665,28 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
 // chat's length moves, so a chat that stays as it is reads its collection once.
 const _deletedMessagesRefused = new Map();
 
+// The reason of the last refused end-of-chat purge, by registry key, with the check it belongs to. Kept beside the
+// cache above so the AutoSync page can tell the user that old memories of a removed end were left in place, instead
+// of that refusal living only in the Verbose log.
+const _deletedTailRefusals = new Map();
+
+/**
+ * The last refused end-of-chat purge for a collection, while it is still the pending check: the events of messages
+ * deleted at the end of the chat were kept because the kept story moved or a summary replaced some messages.
+ * Cleared by a later successful check, a reset, a delete or an import.
+ *
+ * @param {string} registryKey - The collection's registry key ("backend:id")
+ * @returns {{reason: 'nothing-kept'|'story-moved'|'moved-at-the-cut', tip: number, chatLength: number}|null}
+ */
+export function getDeletedTailRefusal(registryKey) {
+    const refusal = _deletedTailRefusals.get(registryKey);
+    return refusal ? { ...refusal } : null;
+}
+
 /** Forget a refused end-deletion check, as its collection is reset, emptied, deleted or imported. */
 function forgetDeletedTailRefusal(registryKey) {
     _deletedMessagesRefused.delete(registryKey);
+    _deletedTailRefusals.delete(registryKey);
 }
 
 /**
@@ -701,7 +720,12 @@ function forgetDeletedTailRefusal(registryKey) {
 export async function removeEventsOfDeletedMessages(registryKey, messages, settings, { chatUUID = null } = {}) {
     try {
         const tip = getVectorizationTip(registryKey);
-        if (typeof tip !== 'number' || tip <= messages.length) return 0;
+        if (typeof tip !== 'number') return 0;
+        if (tip <= messages.length) {
+            // The chat is not shorter than what EventBase read: any earlier end-deletion refusal is stale.
+            forgetDeletedTailRefusal(registryKey);
+            return 0;
+        }
         const checkKey = `${tip}:${messages.length}`;
         if (_deletedMessagesRefused.get(registryKey) === checkKey) return 0;
 
@@ -723,8 +747,11 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
         if (refusal) {
             log.verbose(`[EventBase] Removed no event of ${collectionId} for the chat's shorter end (${refusal})`);
             _deletedMessagesRefused.set(registryKey, checkKey);
+            _deletedTailRefusals.set(registryKey, { reason: refusal, tip, chatLength: messages.length });
             return 0;
         }
+        // This check was not refused: an older refusal no longer describes the collection.
+        _deletedTailRefusals.delete(registryKey);
 
         if (removedEvents.length > 0) {
             try {

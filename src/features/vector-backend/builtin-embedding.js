@@ -13,6 +13,7 @@ import { readResponseBody } from '../../shared/server-error-text.js';
 import { KEY_SLOTS, resolveBuiltinKey } from './builtin-credentials.js';
 import { assertSendableHeaders, sanitizeEmbeddingError, serverFailureText } from './builtin-safety.js';
 import { embeddingsFromCacheOr } from './embedding-cache.js';
+import { recordEmbeddingProviderCall } from './embedding-usage.js';
 import { CLIENT_SIDE_SOURCES } from '../../shared/embedding-sources.js';
 
 export { CLIENT_SIDE_SOURCES };
@@ -76,29 +77,53 @@ function assertValidUrl(endpoint, rawUrl, label) {
     }
 }
 
-async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix, extraHeaders = {}, signal = null) {
+/** Monotonic milliseconds for a request's duration; Date.now() only where performance is absent. */
+const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * One provider HTTP request, counted in the embedding usage counters: `call` names the source and how many texts the
+ * request carries. A request the WebView refuses before sending (a bad header) is not a provider request and is not
+ * counted. Success means the provider answered 2xx with readable JSON; the caller's own shape check follows.
+ * @param {string} endpoint
+ * @param {object} payload
+ * @param {string} headerLabel
+ * @param {string} errorPrefix
+ * @param {object} [extraHeaders]
+ * @param {AbortSignal|null} [signal]
+ * @param {{source?: string, texts?: number}|null} [call]
+ * @returns {Promise<object|null>}
+ */
+async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix, extraHeaders = {}, signal = null, call = null) {
     const headers = { 'Content-Type': 'application/json', ...extraHeaders };
     assertSendableHeaders(headers, headerLabel);
-    const response = await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-        redirect: 'error',
-        signal: signal || undefined,
-    });
-    const raw = await readResponseBody(response);
-    if (!response.ok) {
-        const summary = serverFailureText({ status: response.status, statusText: response.statusText, reply: raw });
-        throw Object.assign(new Error(`${errorPrefix}${summary}`), { status: 502 });
-    }
+    const startedAt = nowMs();
+    let ok = false;
     try {
-        return raw ? JSON.parse(raw) : null;
-    } catch {
-        return null;
+        const response = await fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+            redirect: 'error',
+            signal: signal || undefined,
+        });
+        const raw = await readResponseBody(response);
+        if (!response.ok) {
+            const summary = serverFailureText({ status: response.status, statusText: response.statusText, reply: raw });
+            throw Object.assign(new Error(`${errorPrefix}${summary}`), { status: 502 });
+        }
+        try {
+            const parsed = raw ? JSON.parse(raw) : null;
+            ok = parsed !== null;
+            return parsed;
+        } catch {
+            return null;
+        }
+    } finally {
+        if (call) recordEmbeddingProviderCall({ ...call, durationMs: nowMs() - startedAt, ok });
     }
 }
 
-async function fetchOpenAiBatch(endpoint, texts, model, label, extraHeaders = {}, signal = null) {
+async function fetchOpenAiBatch(endpoint, texts, model, label, extraHeaders = {}, signal = null, source = '') {
     const embeddings = [];
     for (let start = 0; start < texts.length; start += OPENAI_BATCH_LIMIT) {
         const input = texts.slice(start, start + OPENAI_BATCH_LIMIT);
@@ -109,6 +134,7 @@ async function fetchOpenAiBatch(endpoint, texts, model, label, extraHeaders = {}
             `${label} embedding: `,
             extraHeaders,
             signal,
+            { source: source || label, texts: input.length },
         );
         if (!Array.isArray(data?.data)) {
             throw Object.assign(new Error(`${label} embedding: the server's reply holds no data array.`), { status: 502 });
@@ -125,16 +151,16 @@ async function fetchOpenAiBatch(endpoint, texts, model, label, extraHeaders = {}
     return embeddings;
 }
 
-async function fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, extraHeaders = {}, signal = null) {
+async function fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, extraHeaders = {}, signal = null, source = '') {
     const headers = { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...extraHeaders };
     try {
-        return await fetchOpenAiBatch(endpoint, texts, model, label, headers, signal);
+        return await fetchOpenAiBatch(endpoint, texts, model, label, headers, signal, source);
     } catch (error) {
         throw sanitizeEmbeddingError(error);
     }
 }
 
-async function fetchOllamaBatch(endpoint, texts, model, keep, signal = null) {
+async function fetchOllamaBatch(endpoint, texts, model, keep, signal = null, source = 'ollama') {
     const embeddings = [];
     for (const prompt of texts) {
         const data = await postEmbeddingJson(
@@ -144,6 +170,7 @@ async function fetchOllamaBatch(endpoint, texts, model, keep, signal = null) {
             'Ollama: Failed to get vector: ',
             {},
             signal,
+            { source: source || 'ollama', texts: 1 },
         );
         if (!Array.isArray(data?.embedding) || data.embedding.length === 0) {
             throw Object.assign(new Error('Ollama: API response missing embedding array'), { status: 502 });
@@ -264,7 +291,7 @@ async function embedUncachedInWebView(texts, body = {}) {
         // Custom endpoint with body.apiUrl (e.g. local or OpenAI-compatible server on a profile such as NanoGPT).
         if (!hasStoredKey && source === 'custom' && rawApiUrl) {
             const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(rawApiUrl, source), rawApiUrl, label);
-            return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, slotKey, {}, signal);
+            return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, slotKey, {}, signal, source);
         }
 
         // Electron Hub has a fixed root that a saved URL may override; Custom has none.
@@ -285,7 +312,7 @@ async function embedUncachedInWebView(texts, body = {}) {
             throw Object.assign(new Error(`${label} embedding: the API key is not set.`), { status: 400 });
         }
         const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(apiUrl, source), apiUrl, label);
-        return fetchAuthorizedOpenAiBatch(endpoint, texts, effectiveModel, label, key, {}, signal);
+        return fetchAuthorizedOpenAiBatch(endpoint, texts, effectiveModel, label, key, {}, signal, source);
     }
 
     if (OPENAI_STYLE_SOURCES.has(source)) {
@@ -298,7 +325,7 @@ async function embedUncachedInWebView(texts, body = {}) {
             ? (await resolveBuiltinKey(KEY_SLOTS.vllm, { secretId: body?.secret_id }))
                 || (await resolveBuiltinKey(KEY_SLOTS.custom, { secretId: body?.secret_id }))
             : '';
-        return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, {}, signal);
+        return fetchAuthorizedOpenAiBatch(endpoint, texts, model, label, key, {}, signal, source);
     }
 
     if (source === 'openrouter') {
@@ -321,13 +348,14 @@ async function embedUncachedInWebView(texts, body = {}) {
             key,
             { 'X-Title': 'VectTauri' },
             signal,
+            source,
         );
     }
 
     // Ollama
     const apiUrl = rawApiUrl || 'http://127.0.0.1:11434';
     const endpoint = assertValidUrl(normalizeEmbeddingsEndpoint(apiUrl, 'ollama'), apiUrl, label);
-    return fetchOllamaBatch(endpoint, texts, model, !!body?.keep, signal);
+    return fetchOllamaBatch(endpoint, texts, model, !!body?.keep, signal, source);
 }
 
 /**

@@ -34,11 +34,11 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
  */
 export const FLOORS = [
     // Retrieval & EventBase — measured lines / branches on 2026-12-17.
-    { file: 'src/features/eventbase/eventbase-retrieval.js', lines: 75, branches: 69 },       // 77.6 / 71.3
+    { file: 'src/features/eventbase/eventbase-retrieval.js', lines: 75, branches: 69 },       // 79.8 / 74.2
     { file: 'src/features/eventbase/eventbase-memory-block.js', lines: 96, branches: 88 },    // 98.9 / 90.8
     { file: 'src/features/eventbase/agentic-retrieval.js', lines: 85, branches: 72 },         // 87.6 / 74.9
-    { file: 'src/features/eventbase/eventbase-store.js', lines: 85, branches: 72 },           // 87.9 / 74.8
-    { file: 'src/features/eventbase/eventbase-workflow.js', lines: 88, branches: 82 },        // 90.2 / 84.9
+    { file: 'src/features/eventbase/eventbase-store.js', lines: 85, branches: 72 },           // 88.3 / 75.7
+    { file: 'src/features/eventbase/eventbase-workflow.js', lines: 88, branches: 82 },        // 90.2 / 84.0
     { file: 'src/features/eventbase/eventbase-reply.js', lines: 91, branches: 88 },           // 93.6 / 90.7
     { file: 'src/features/eventbase/eventbase-chat-sync.js', lines: 84, branches: 79 },       // 86.5 / 81.4
     { file: 'src/features/eventbase/eventbase-deleted-messages-core.js', lines: 98, branches: 92 }, // 100.0 / 94.9

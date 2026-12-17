@@ -314,12 +314,21 @@ Le second sélecteur, au même endroit, choisit le thème : **Dark** (sombre, th
 | Outil | Usage |
 |---|---|
 | **Diagnostics** | Vérifie chaque partie de la configuration et liste ce qui passe, avertit ou échoue. Premier réflexe en cas de problème. |
-| **Backend health** | Compteurs en direct du backend vectoriel. |
+| **Backend health** | Compteurs en direct du backend vectoriel, carte **Embedding calls & cache** (requêtes fournisseur et cache exact, rafraîchie toutes les 5 s, **Reset counters**) et **Model usage**. |
 | **Query Tester** | Tapez un message : affiche ce qu’EventBase injecterait, ou pourquoi il ne trouve rien. Rien n’est envoyé. Idéal pour régler les seuils. |
 | **Recall Lab** | Lance un jeu de questions étiquetées dans la vraie recherche EventBase (dry-run) et compare deux profils de réglages. |
 | **Summarizer preview** | Affiche le bloc Summarizer qui serait injecté ce tour-ci, sans l’injecter. |
 
-**Production tests.** Dans **Diagnostics → Checks**, la case **Production tests** lance en plus de vrais appels d’embedding, écritures et recherches dans des collections `vf_test_*` temporaires de votre backend réel. Ces appels peuvent être facturés par votre fournisseur, et une collection peut rester dans Qdrant si son nettoyage échoue (le balayage de fin de run tente de la supprimer ; les collections préexistantes ne sont pas touchées). À n’activer que pour un diagnostic ciblé.
+**Production tests.** Dans **Diagnostics → Checks**, la case **Production tests** lance en plus de vrais appels d'embedding, écritures et recherches dans des collections `vf_test_*` temporaires de votre backend réel. Ces appels peuvent être facturés par votre fournisseur, et une collection peut rester dans Qdrant si son nettoyage échoue (le balayage de fin de run tente de la supprimer ; les collections préexistantes ne sont pas touchées). À n'activer que pour un diagnostic ciblé.
+
+### Embedding calls & cache
+
+Dans **Diagnostics → Backend health**, la carte **Embedding calls & cache** (rafraîchie toutes les 5 s, bouton **Reset counters**) montre, depuis le chargement ou le dernier reset :
+
+- **Provider requests** : requêtes d'embedding comptées (`Requests`), textes portés (`Texts sent`), échecs (`Failures`), durée moyenne et dernière durée (`Average duration`, `Last duration`), et le détail **par source** (par exemple `openrouter`, `custom`, `ollama` ; libellés assainis, 16 lignes au plus, surplus dans `other`) ;
+- **Exact embedding cache** : textes demandés (`Texts requested`), hits, requêtes rejointes en vol (`Shared in-flight`), nouveaux appels (`Misses (new flights)`), contournements sans empreinte (`Bypassed (no digest)`), évictions LRU (`Evictions`), entrées / maximum (`Entries`, 256 au plus) et appels en vol (`In flight`).
+
+**Limites.** Pas de coût en USD : les embeddings restent hors du ledger de dépenses et **Model usage** ne couvre que les appels de génération. Les appels d'embedding **côté hôte** ne sont pas comptés (Standard avec un embedding hébergé, insertions côté hôte ou plugin). Hors TauriTavern, un appel du plugin à `batch-embeddings` compte pour **une** requête HTTP, quel que soit le nombre de textes qu'elle porte ; sous TauriTavern, le shim WebView compte les requêtes fournisseur réelles (les lots OpenAI sont envoyés par 32 textes, une requête par lot ; Ollama = une requête par texte) et le rapport du plugin est ignoré pour éviter le double comptage — ce dédoublonnage n'a pas été validé sur un hôte réel. Les compteurs sont de **session**, non persistés : ils repartent au rechargement, au reset, ou quand le cache est vidé (`Reset counters` remet les compteurs à zéro sans jeter les vecteurs en cache). Les requêtes `skipCache` (insertions) comptent comme appels fournisseur mais pas comme consultations du cache. Aucun texte, prompt, URL, modèle, clé ni message d'erreur n'est conservé dans les compteurs.
 
 ### Recall Lab
 
@@ -369,6 +378,8 @@ Le schéma JSON v1, les définitions des métriques, la fixture RP (42 questions
 | **Cached collections** | Collections dont les enregistrements de chunks restent en mémoire pour le backend intégré (défaut 4, de 1 à 16). Plus haut : plus rapide, plus de mémoire. Baissez-le si la mémoire est juste. |
 | **Hedge slow calls** | Une requête muette depuis 15 s est renvoyée sur une connexion neuve ; la première réponse gagne. OpenRouter, vLLM et les profils Custom (les fournisseurs locaux ne sont jamais doublés). Laissez-le actif. |
 
+**Cache et compteurs :** le cache exact d'embeddings garde jusqu'à 256 entrées (LRU, clé fournisseur + modèle + endpoint + dimension + empreinte du texte) ; les requêtes fournisseur et les compteurs du cache (hits, partages en vol, misses, évictions, entrées) sont visibles dans **Action → Backend health → Embedding calls & cache** (voir [Page Action](#page-action)). Les compteurs sont de session et sans coût USD.
+
 ### EventBase model
 
 **But :** le LLM qui écrit les événements (et dont Agent Mode peut hériter).
@@ -389,7 +400,7 @@ Le schéma JSON v1, les définitions des métriques, la fixture RP (42 questions
 | **Query depth** | Nombre de messages récents qui forment le texte de recherche (défaut 2). |
 | **Start after** | Nombre de messages avant que la mémoire soit injectée. `0` : dès le premier. |
 | **Skip visible events** | Écarte les événements des N derniers messages, que l’IA lit encore. `0` (défaut) est le bon choix dans la plupart des cas. |
-| **Dedup window gap** | Des événements semblables (même type, même distribution) à moins de N messages d’écart comptent pour un. Défaut 10. |
+| **Dedup window gap** | Des événements semblables (même type, même distribution) à moins de N messages d’écart comptent pour un. Défaut 10. L’échappement par similarité ≥ 0,75 lit la **similarité brute** (`vectorScore`, repli `score`), jamais un score fusionné, une formule ni un bonus d’ancre ; les paires en re-rank natif/formule gardent la règle existante. |
 | **Anchor boost** | Bonus pour un événement dont un mot-clé figure dans votre dernier message (défaut 0,20). |
 | **Search pieces** | Nombre maximum de morceaux dans lesquels un long message est cherché (défaut 4, de 1 à 16). Au-delà, les premiers et les derniers sont gardés, ceux du milieu tombent. Chaque morceau coûte un embedding. |
 | **Retrieval timeout (ms)** | Combien de temps un tour attend la mémoire avant de partir sans elle. |
@@ -624,7 +635,7 @@ Le statut vérifie toutes les fenêtres complètes de la plage suivie. **Keep up
 | **Toast on extraction** | Toast à chaque nouvelle fenêtre. |
 | **Progress window** | Affiche la progression pendant l’auto-sync. |
 
-La ligne d’état indique : pas de chat ouvert, pas encore vectorisé, en pause (VectTauri éteint), désactivé pour ce chat, à jour, en retard, ou chat plus court que ce qu’EventBase a lu. Le dernier tour attend d’être stabilisé avant lecture (pour ne pas lire une réponse qu’on va encore *swiper*) : avec Ghosting actif, c’est la réponse elle-même qui attend cette lecture avant de composer son prompt (voir [Ghosting](#ghosting)). Après une suppression en fin de chat, les événements des messages supprimés sont nettoyés dès la suppression, avec ou sans auto-sync (voir [Retour à un ancien point du récit](#retour-à-un-ancien-point-du-récit)).
+La ligne d’état indique : pas de chat ouvert, pas encore vectorisé, en pause (VectTauri éteint), désactivé pour ce chat, à jour, en retard, ou chat plus court que ce qu’EventBase a lu. Le dernier tour attend d’être stabilisé avant lecture (pour ne pas lire une réponse qu’on va encore *swiper*) : avec Ghosting actif, c’est la réponse elle-même qui attend cette lecture avant de composer son prompt (voir [Ghosting](#ghosting)). Après une suppression en fin de chat, les événements des messages supprimés sont nettoyés dès la suppression, avec ou sans auto-sync (voir [Retour à un ancien point du récit](#retour-à-un-ancien-point-du-récit)). Si le nettoyage est refusé (suppression au milieu du chat ou résumé qui remplace des messages), la page AutoSync affiche un avertissement tant que le refus s’applique (voir [Retour à un ancien point du récit](#retour-à-un-ancien-point-du-récit)).
 
 **Collection in use here** : la collection qu’EventBase lit et écrit dans ce chat, quand plusieurs sont verrouillées dessus. Les autres restent intactes.
 
@@ -1054,7 +1065,7 @@ Si tu supprimes la fin du chat, VectTauri vérifie la note **Story State** sans 
 
 Ce contrôle ne purge pas les vecteurs à lui seul. **Suppression en fin de chat :** dès que tu supprimes la fin du chat (VectTauri activé et collection en usage), VectTauri lance le nettoyage des événements des messages supprimés, avec ou sans **Auto-sync this chat**. Le retrait des épingles et des liens StoryArc suit. Le nettoyage s’appuie sur une copie du chat au moment de la suppression : même si tu renvoies aussitôt des messages, il juge la coupure sur cette copie. Avant chaque réponse, VectTauri vérifie aussi la coupure avant de lancer la recherche (dans la limite du **Retrieval timeout**), pour qu’une réponse juste après un renvoi ne retrouve pas les souvenirs supprimés.
 
-**Suppression au milieu du chat ou résumé :** ces cas ne sont pas nettoyés automatiquement. VectTauri refuse de supprimer des événements quand les messages conservés se sont déplacés (suppression au milieu) ou quand un résumé a remplacé des messages, pour ne pas effacer un souvenir encore valable ; le refus n’apparaît pour l’instant que dans les journaux (**Action → Console verbosity**). Sa visibilité dans l’interface est prévue en Phase 1. Les événements concernés restent visibles dans le **Database Browser** ; tu peux les corriger ou les supprimer à la main. En cas de doute, vérifie la collection avant de continuer.
+**Suppression au milieu du chat ou résumé :** ces cas ne sont pas nettoyés automatiquement. VectTauri refuse de supprimer des événements quand les messages conservés se sont déplacés (suppression au milieu) ou quand un résumé a remplacé des messages, pour ne pas effacer un souvenir encore valable. Le refus reste journalisé en Verbose (**Action → Console verbosity**), mais la page **AutoSync** affiche désormais aussi un avertissement tant qu’il s’applique : « Memories of messages deleted at the end of this chat were kept: the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled. » L’état exposé par `getDeletedTailRefusal` est effacé par une vérification ultérieure qui n’est plus refusée, un reset, une suppression/import, ou quand le chat n’est plus plus court que le tip ; `/vf-status` reste inchangé. La visibilité par événement dans le Database Browser reste à faire : en attendant, les événements concernés y restent visibles, tu peux les corriger ou les supprimer à la main. En cas de doute, vérifie la collection avant de continuer.
 
 ### Core Facts
 
@@ -1074,11 +1085,13 @@ Ce contrôle ne purge pas les vecteurs à lui seul. **Suppression en fin de chat
 
 - la requête utilisée ;
 - le backend et le mode de re-rank ;
-- les événements retenus par la recherche avant les éventuelles réductions de budget ;
-- les événements écartés et la raison du rejet ;
+- le résultat **final** de la dernière recherche : nombre d’événements réellement injectés, **octets UTF-8 du bloc complet** (phrase de cadrage, contexte RAG, balise XML, événements), et si le budget partagé a finalisé le bloc (`shared budget finalized`) ou non (`shared budget not used`), avec le nombre d’événements écartés par le formatage ou le budget (`N dropped by budget`) et leurs clés (`Dropped by budget: …`) ;
+- les événements écartés et la raison du rejet : les statuts existants (sous le top-K, sous l’importance minimale, doublon, déjà dans le contexte, déjà en Core Facts, siège cédé à un rappel ou à la variété) sont conservés, et deux nouveaux statuts couvrent la suite : **Trimmed by formatting or budget** (`trimmed_by_budget`) pour un événement retenu par la recherche puis retiré au formatage ou par le budget, et **Replaced by StoryArc** (`replaced_by_story_arc`) pour un événement de pré-recherche remplacé par le bloc StoryArc ;
 - pour chaque événement, les composantes du score : similarité, importance, persistance, fraîcheur, bonus d’ancre, bonus de duo, décote liée à l’âge et formule appliquée selon le mode de classement.
 
-La trace est rangée sous l’identifiant du chat (son UUID), et relue sous le même. L’inspecteur est actif tant que `eventbase_inspector_enabled` n’est pas `false`.
+La trace est d’abord **provisoire** (elle montre le top-K de la recherche, avant formatage/budget : `before formatting/budget`), puis **finalisée** dès que le bloc que la réponse ou l’aperçu (dry-run, Query Tester, Recall Lab) injecte réellement est connu. Elle est rangée sous l’identifiant du chat (son UUID), et relue sous le même ; une finalisation tardive n’écrase ni un chat changé ni une trace remplacée par une recherche plus récente.
+
+**Limites.** La trace reste provisoire tant que `finalize()` n’a pas tourné (par exemple un prompt remplacé ou un chat changé pendant la préparation du budget partagé). En Agent Mode ou StoryArc, les événements ajoutés après la pré-recherche n’ont pas de ligne de candidat, mais le compte, les octets et les clés finales sont exacts ; StoryArc marque les lignes de pré-recherche qu’il remplace. L’inspecteur est actif tant que `eventbase_inspector_enabled` n’est pas `false`.
 
 ---
 
@@ -1112,8 +1125,9 @@ Avant de mettre à jour depuis une version antérieure, exporte ce que tu veux c
 
 ## Limites actuelles
 
-- **Suppressions en milieu de chat et résumés** : seuls les événements des messages supprimés en fin de chat sont nettoyés automatiquement (dès la suppression, avec ou sans auto-sync). Une suppression au milieu du chat ou un résumé qui remplace des messages n’effacent pas les événements correspondants ; le refus est seulement journalisé pour l’instant, sa visibilité UI étant renvoyée à la Phase 1 (voir [Retour à un ancien point du récit](#retour-à-un-ancien-point-du-récit)).
-- **Recall Lab** : mesure le bloc EventBase seul en dry-run (LoreBase, Summarizer, Core Facts, Story State et StoryArc sont hors mesure, le budget partagé n’est pas finalisé) ; pas de mesure réelle Qdrant/LLM dans les tests Phase 0, seulement la fixture synthétique et des raccords simulés (voir [Recall Lab](Doc/features/recall-lab.md)).
+- **Suppressions en milieu de chat et résumés** : seuls les événements des messages supprimés en fin de chat sont nettoyés automatiquement (dès la suppression, avec ou sans auto-sync). Une suppression au milieu du chat ou un résumé qui remplace des messages n’effacent pas les événements correspondants ; le refus est journalisé en Verbose et la page **AutoSync** affiche désormais un avertissement (effacé par une vérification non refusée, un reset, une suppression/import, ou quand le chat n’est plus plus court que le tip) ; `/vf-status` l’ignore et la visibilité par événement dans le Database Browser reste à faire (voir [Retour à un ancien point du récit](#retour-à-un-ancien-point-du-récit)).
+- **Recall Lab** : mesure le bloc EventBase seul en dry-run (LoreBase, Summarizer, Core Facts, Story State et StoryArc sont hors mesure, le budget partagé n’est pas finalisé) ; aucune mesure réelle Qdrant/LLM à ce jour, seulement la fixture synthétique et des raccords simulés (voir [Recall Lab](Doc/features/recall-lab.md)).
+- **Compteurs d’embeddings** : la carte **Embedding calls & cache** est de session (non persistée), sans coût USD (embeddings hors ledger), les appels côté hôte sont exclus, un `batch-embeddings` du plugin hors TauriTavern compte pour une requête, le dédoublonnage TauriTavern (shim WebView vs rapport du plugin) n’est pas validé sur hôte réel, et aucun texte, secret ni message d’erreur n’est stocké (voir [Embedding calls & cache](#embedding-calls--cache)).
 - **Production tests** : l’option de **Diagnostics → Checks** écrit dans de vraies collections `vf_test_*` et consomme de vrais appels d’embedding ; à réserver aux diagnostics ciblés (voir [Page Action](#page-action)).
 - **Qdrant Cloud** fonctionne avec la clé collée dans **Core → API key** (voir [Vector backend](#vector-backend)). Une clé enregistrée par une ancienne version dans les réglages est recopiée dans le store de VectTauri au démarrage ; une clé déjà déplacée dans les secrets de TauriTavern doit être recollée une fois. Si le cluster refuse l’origine du WebView et que l’hôte n’expose pas de `fetch` HTTP natif, l’appel échoue.
 - **LoreBase Fast and Cheap [Jev]** fonctionne sur un profil OpenRouter ou Custom. Sous TauriTavern, collez la clé dans **Jev API key** : la clé du profil reste cachée par l’hôte.
@@ -1209,7 +1223,7 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/features/entity-lore.md](Doc/features/entity-lore.md) | Entity-Lore : contenu, déclenchement, appels LLM. |
 | [Doc/features/story-arc.md](Doc/features/story-arc.md) | StoryArc : onglets, liens, entités, blocs. |
 | [Doc/features/recall-lab.md](Doc/features/recall-lab.md) | Recall Lab : où, ce qui est mesuré, schéma JSON v1, métriques, A/B, fixture et limites. |
-| [Doc/features/action-page-tools.md](Doc/features/action-page-tools.md) | Les outils de la page Action : Database Browser, Text Cleaning, Query Tester, Recall Lab, aperçu du résumé. |
+| [Doc/features/action-page-tools.md](Doc/features/action-page-tools.md) | Les outils de la page Action : Database Browser, Text Cleaning, Query Tester, Recall Lab, Embedding calls & cache (Backend health), aperçu du résumé. |
 | [Doc/getting-started/types-of-memory.md](Doc/getting-started/types-of-memory.md) | Les quatre mémoires de TauriTavern, et ce que VectTauri y ajoute. |
 | [Doc/getting-started/writing-lorebook-entries.md](Doc/getting-started/writing-lorebook-entries.md) | Écrire des entrées de lorebook que LoreBase et Entity-Lore pourront utiliser. |
 | [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) | Historique consolidé du projet : ce qui a été fait, bugs restants, suggestions, mesures passées et protocole TauriTavern en attente. |
@@ -1221,7 +1235,7 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 
 ### Vérification
 
-Prérequis : **Node ≥ 24** (`.nvmrc` = 24, `engines.node >= 24` dans `package.json`), puis `npm ci`.
+Prérequis : **Node ≥ 24** (`.nvmrc` = 24, `engines.node >= 24` dans `package.json`) ; la suite est validée sous **Node 24.12.0 et Node 26.15.1**. Puis `npm ci`.
 
 ```bash
 npm ci
@@ -1230,16 +1244,16 @@ npm test
 
 Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports, les contrôles hôte et la suite Vitest. **La sortie de `npm test` fait foi.**
 
-Dernier relevé complet le 17/12/2026, sous **Node 24.12.0 et Node 26.15.1** (exit 0, ~22–23 s) :
+Dernier relevé complet le 17/12/2026 (Node 24.12.0) :
 
 ```text
-351 fichiers de tests passés, 1 ignoré (352)
-5 554 tests passés, 6 ignorés (5 560)
+356 fichiers de tests passés, 1 ignoré (357)
+5 607 tests passés, 6 ignorés (5 613)
 ```
 
-Couverture finale (`npm run test:coverage`, Node 24.12.0) : **lignes 84,82 %, branches 79,60 %, fonctions 89,82 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*` — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 17/12.
+Couverture finale (`npm run test:coverage`, Node 24.12.0) : **lignes 85,02 %, instructions 84,36 %, branches 79,76 %, fonctions 89,91 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 17/12.
 
-Les contrôles `host-imports` et `profile-request-signal` demandent un checkout SillyTavern (variable `ST_ROOT`, ou un dossier voisin). En local, sans lui, ils sont ignorés avec un avertissement visible ; avec `CI=true`, ils échouent. La CI GitHub ([.github/workflows/phase0-ci.yml](.github/workflows/phase0-ci.yml)) lance `npm test` contre un SillyTavern épinglé (1.19.1), `npm audit --omit=dev --audit-level=high`, la couverture et les planchers par module, puis le replay Chromium ; un job `webkit-replay` expérimental (headless Xvfb, `continue-on-error`) est ajouté et la suite e2e reste commentée/planifiée. **Ce workflow n’a pas encore tourné sur GitHub pour ce commit (worktree non commité) : il est à valider au prochain push.** Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.
+Les contrôles `host-imports` et `profile-request-signal` demandent un checkout SillyTavern (variable `ST_ROOT`, ou un dossier voisin). En local, sans lui, ils sont ignorés avec un avertissement visible ; avec `CI=true`, ils échouent. La CI GitHub ([.github/workflows/phase0-ci.yml](.github/workflows/phase0-ci.yml)) lance `npm test` contre un SillyTavern épinglé (1.19.1), `npm audit --omit=dev --audit-level=high`, la couverture et les planchers par module, puis le replay Chromium ; le job `webkit-replay` (headless Xvfb, expérimental/non bloquant dans le workflow) a tourné vert. **La Phase 0 est poussée (`c68a483c`) et son run `50160342483` est vert sur `phase0` et `webkit-replay`.** La Phase 1A n’est pas encore commitée : le workflow est inchangé et sera à valider au prochain push ; la suite e2e reste commentée/planifiée. Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.
 
 Les scénarios RP suivants utilisent des données de test et peuvent tourner sans chat réel. Le scénario long vérifie sept éléments de continuité jusqu’à 12 000 messages. Les deux navigateurs vérifient notamment le budget et la sauvegarde locale. WebKitGTK demande un environnement graphique et les bibliothèques WebKitGTK. Chromium utilise Playwright.
 
@@ -1296,6 +1310,9 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `be92c41e..1041cf4b` | Phase 2 : la rareté de mots de toute la collection est servie depuis le cache pendant un recalcul en arrière-plan (au lieu d’être reconstruite à chaque tour) ; lectures, inserts et purges du magasin intégré par lots concurrents limités ; cache des collections borné par LRU (réglage **Cached collections**) ; protocole de mesures TauriTavern documenté ; CI épinglée sur ubuntu-24.04. |
 | `44daf9bc..bdc21bd7` | Phases 3 à 5 : timeouts des sélecteurs de modèles et rendu dédupliqué ; phrase de cadrage fixe avant les souvenirs injectés (voir [Page RAG](#page-rag)) ; suppression de dix réglages morts et migration de nettoyage ; validation complète (suite, couverture, replays Chromium et WebKit). |
 | `0cfff8db..29a1f599` | Correctifs du 15/12 : raisonnement DeepSeek sur les routes Custom (NanoGPT) ; attente de l’index `change_number` avant le démarrage des compteurs Qdrant sur une nouvelle collection. |
+| `c68a483c` | Phase 0 du 17/12/2026 : Recall Lab v0 (**Action → Checks**), verrou de base Node 24 / planchers de couverture, correctif de suppression en fin de chat (snapshot par collection, file sérialisée), contrat de vérité documentaire (`tests/docs-truth.test.js`) ; CI GitHub verte (`phase0` + `webkit-replay`, run 50160342483). |
+
+**Phase 1A (17/12/2026, dans le worktree et non commitée à ce stade) :** trace finale Last retrieval, refus de purge visible sur la page AutoSync, compteurs d’embeddings et de cache dans Backend health, dédup par similarité brute — détail dans [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) §1.9.
 
 ---
 

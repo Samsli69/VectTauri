@@ -23,6 +23,7 @@ import {
     embedTextsInWebView,
 } from '../src/features/vector-backend/builtin-embedding.js';
 import { clearEmbeddingCache } from '../src/features/vector-backend/embedding-cache.js';
+import { embeddingDiagnosticsSnapshot, resetEmbeddingDiagnostics } from '../src/features/vector-backend/embedding-usage.js';
 import { KEY_SLOTS, rememberBuiltinKey } from '../src/features/vector-backend/builtin-credentials.js';
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
 
@@ -31,6 +32,7 @@ describe('builtin-embedding (OpenRouter)', () => {
 
     beforeEach(() => {
         clearEmbeddingCache();
+        resetEmbeddingDiagnostics();
         resetBuiltinStoreProbe();
         extension_settings.vecttauri = {};
         vi.unstubAllGlobals();
@@ -350,5 +352,76 @@ describe('builtin-embedding (OpenRouter)', () => {
 
         expect(calls).toHaveLength(3);
         expect(otherModel).toEqual([[3]]);
+    });
+
+    it('counts one provider request per batch, texts sent, source and duration, and a cache hit as no call', async () => {
+        globalThis.fetch = vi.fn(async (_url, init) => {
+            const input = JSON.parse(init.body).input;
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ data: input.map((_, index) => ({ index, embedding: [1] })) }),
+            };
+        });
+        const body = { source: 'custom', apiUrl: 'http://127.0.0.1:8099/v1', model: 'count-embed' };
+
+        await embedTextsInWebView(['one', 'two'], body);
+        expect(embeddingDiagnosticsSnapshot()).toMatchObject({
+            provider: {
+                calls: 1, texts: 2, failures: 0,
+                sources: [{ source: 'custom', calls: 1, texts: 2, failures: 0 }],
+            },
+            cache: { requested: 2, misses: 2, hits: 0 },
+        });
+
+        await embedTextsInWebView(['one', 'two'], body);
+        const afterHit = embeddingDiagnosticsSnapshot();
+        expect(afterHit.provider.calls).toBe(1);
+        expect(afterHit.provider.averageMs).toBeGreaterThanOrEqual(0);
+        expect(afterHit.provider.lastMs).toBeGreaterThanOrEqual(0);
+        expect(afterHit.cache).toMatchObject({ requested: 4, hits: 2, misses: 2 });
+
+        await embedTextsInWebView(['three'], body);
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({ calls: 2, texts: 3 });
+    });
+
+    it('counts each OpenAI batch request separately and a provider HTTP failure as a failure', async () => {
+        globalThis.fetch = vi.fn(async (_url, init) => {
+            const input = JSON.parse(init.body).input;
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ data: input.map((_, index) => ({ index, embedding: [1] })) }),
+            };
+        });
+        const body = { source: 'custom', apiUrl: 'http://127.0.0.1:8099/v1', model: 'count-embed' };
+
+        await embedTextsInWebView(Array.from({ length: 35 }, (_, index) => `text-${index}`), body);
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({ calls: 2, texts: 35, failures: 0 });
+
+        globalThis.fetch = vi.fn(async () => ({
+            ok: false, status: 500, statusText: 'Internal Server Error', text: async () => 'provider exploded',
+        }));
+        await expect(embedTextsInWebView(['failing text'], body)).rejects.toMatchObject({ status: 502 });
+        const afterFailure = embeddingDiagnosticsSnapshot().provider;
+        expect(afterFailure).toMatchObject({ calls: 3, texts: 36, failures: 1 });
+        expect(afterFailure.sources[0]).toEqual({ source: 'custom', calls: 3, texts: 36, failures: 1 });
+    });
+
+    it('counts skipCache ingestion requests, and count no provider call when the request never leaves', async () => {
+        globalThis.fetch = vi.fn(async () => ({
+            ok: true, status: 200, text: async () => JSON.stringify({ data: [{ index: 0, embedding: [1] }] }),
+        }));
+        const body = { source: 'custom', apiUrl: 'http://127.0.0.1:8099/v1', model: 'count-embed' };
+
+        await embedTextsInWebView(['ingested text'], { ...body, skipCache: true });
+        const snapshot = embeddingDiagnosticsSnapshot();
+        expect(snapshot.provider).toMatchObject({ calls: 1, texts: 1, failures: 0 });
+        expect(snapshot.cache).toMatchObject({ requested: 0, misses: 0, hits: 0, bypassed: 0 });
+
+        // No URL: the embedder refuses before sending, so no provider request is counted.
+        await expect(embedTextsInWebView(['never sent'], { source: 'custom', model: 'count-embed' }))
+            .rejects.toMatchObject({ status: 400 });
+        expect(embeddingDiagnosticsSnapshot().provider.calls).toBe(1);
     });
 });

@@ -17,10 +17,40 @@ const STATUS_LABELS = {
     already_core_fact: 'Already a Core Fact',
     ceded_to_recall: 'Gave its seat to a matching thread or story date',
     ceded_to_variety: 'Gave its seat to another event type (Event variety)',
+    trimmed_by_budget: 'Trimmed by formatting or budget',
+    replaced_by_story_arc: 'Replaced by StoryArc',
 };
 
 const esc = (value) => escapeHtml(String(value ?? ''));
 const fmt = (value, digits = 3) => (typeof value === 'number' ? value.toFixed(digits) : '—');
+
+function bytesText(value) {
+    return typeof value === 'number' && Number.isFinite(value)
+        ? `${Math.max(0, Math.round(value)).toLocaleString('en-US')} B`
+        : '—';
+}
+
+/**
+ * One line for the popup's meta area: what the search injected and, once the trace was
+ * finalized after formatting and the optional shared-budget finalize, the real injected
+ * count, the final block's UTF-8 bytes, whether the shared budget produced it and how many
+ * events the formatting/budget left out. A provisional trace says so.
+ *
+ * @param {object|null} trace
+ * @returns {string}
+ */
+export function traceResultLine(trace) {
+    if (!trace || typeof trace !== 'object') return '';
+    const counted = `${trace.injectedCount ?? 0} injected of ${trace.totalCandidates ?? 0} candidate(s)${trace.truncated ? ' (list capped)' : ''}`;
+    if (trace.finalized !== true) return `${counted} · before formatting/budget`;
+    const dropped = Number.isFinite(trace.budgetDroppedCount) ? trace.budgetDroppedCount : 0;
+    return [
+        counted,
+        `${bytesText(trace.injectedBytes)} final block`,
+        trace.sharedBudgetFinalized === true ? 'shared budget finalized' : 'shared budget not used',
+        ...(dropped > 0 ? [`${dropped} dropped by budget`] : []),
+    ].join(' · ');
+}
 
 function componentsText(components) {
     if (!components) return '—';
@@ -79,7 +109,8 @@ export async function openRetrievalInspector() {
     const root = document.createElement('div');
     root.className = 'vfx-trace';
     root.innerHTML = `<h3 class="vfx-trace-title">Last retrieval</h3>
-        <p class="vfx-trace-meta">${when} · backend <strong>${esc(trace.backend)}</strong> · ${esc(mode)}${trace.agentic ? ' · agentic' : ''} · <strong>${trace.injectedCount}</strong> injected of ${trace.totalCandidates} candidate(s)${trace.truncated ? ' (list capped)' : ''}</p>
+        <p class="vfx-trace-meta">${when} · backend <strong>${esc(trace.backend)}</strong> · ${esc(mode)}${trace.agentic ? ' · agentic' : ''} · ${esc(traceResultLine(trace))}</p>
+        ${Array.isArray(trace.budgetDroppedKeys) && trace.budgetDroppedKeys.length ? `<p class="vfx-hint">Dropped by budget: ${esc(trace.budgetDroppedKeys.join(', '))}</p>` : ''}
         <p class="vfx-trace-meta">Query: <em>${esc(trace.query) || '(empty)'}</em></p>
         <div class="vfx-trace-filters">
             <input type="text" class="vfx-input vfx-trace-filter" data-role="filter" placeholder="Filter by text / event id" />

@@ -193,6 +193,16 @@ describe('autoSyncStatusMarkup', () => {
         ]);
     });
 
+    it('warns that memories of a deleted end were kept when the automatic purge was refused', () => {
+        const refusal = { reason: 'story-moved', tip: 12, chatLength: 7 };
+        const warning = 'Memories of messages deleted at the end of this chat were kept: the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.';
+        expect(linesOf({ ...live, state: 'vectorization-ahead', vectorizedCount: 52, deletedTailRefusal: refusal }).at(-1))
+            .toEqual({ tone: 'warning', text: warning });
+        expect(linesOf({ ...live, state: 'partial', deletedTailRefusal: refusal }).at(-1))
+            .toEqual({ tone: 'warning', text: warning });
+        expect(linesOf({ ...live, state: 'fully-vectorized', deletedTailRefusal: null }).some(line => line.text === warning)).toBe(false);
+    });
+
     it('gives the state line an icon and the counts none', () => {
         document.body.innerHTML = autoSyncStatusMarkup({ ...live, state: 'fully-vectorized' });
         const lines = [...document.querySelectorAll('.vfx-result-line')];
