@@ -149,4 +149,22 @@ describe('findEventsOfDeletedMessages', () => {
         expect(result.removedEvents.map(event => event.event_id)).toEqual(['e2-3']);
         expect(result.refusal).toBeNull();
     });
+
+    it('keeps an event the live chat holds at its places after a regrowth, and removes the deleted end\'s one', () => {
+        const kept = windowsOfTwo(0, 1);
+        const old = { ...ev(2, 3, hashesOf(2, 3), 2), event_id: 'old' };
+        const fresh = { ...ev(2, 3, ['n2', 'n3'], 5), event_id: 'fresh' };
+        const live = [...story(2), ['n2'], ['n3']];
+        const result = findEventsOfDeletedMessages([...kept, old, fresh], story(2), { liveStoryHashes: live });
+        expect(result.removedEvents.map(event => event.event_id)).toEqual(['old']);
+        expect(result.refusal).toBeNull();
+    });
+
+    it('keeps an event whose message was sent again verbatim instead of guessing it was deleted', () => {
+        const old = ev(2, 3, hashesOf(2, 3), 2);
+        const live = [...story(2), ['h2'], ['h3']];
+        const result = findEventsOfDeletedMessages([...windowsOfTwo(0, 1), old], story(2), { liveStoryHashes: live });
+        expect(result.removedEvents).toEqual([]);
+        expect(result.refusal).toBeNull();
+    });
 });

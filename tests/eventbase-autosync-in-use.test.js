@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     ownCollections: [],
     branchParent: null,
     startNewChatAutoSync: vi.fn(() => null),
+    removeEventsOfDeletedMessages: vi.fn(async () => 0),
     log: { error: vi.fn(), warn: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), enabled: () => false },
 }));
 
@@ -45,6 +46,7 @@ vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
     pauseCollectionAutoSync: mocks.pauseCollectionAutoSync,
     findEventBaseCollectionsForChat: vi.fn(() => mocks.ownCollections),
+    removeEventsOfDeletedMessages: mocks.removeEventsOfDeletedMessages,
 }));
 vi.mock('../src/features/eventbase/new-chat-auto-sync.js', () => ({ startNewChatAutoSync: mocks.startNewChatAutoSync }));
 vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
@@ -52,7 +54,7 @@ vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
     SLOW_EXTRACTION_ADVICE: 'Pick a faster EventBase model, or raise Retrieval timeout (Advanced view), on the Core page.',
 }));
 
-const { noteChatCreated, resetNewChatStart, newChatStartStatus, noteUserMessageSent, runAutoSync, runAutoSyncBeforeReply } = await import('../src/features/eventbase/eventbase-chat-sync.js');
+const { noteChatCreated, resetNewChatStart, newChatStartStatus, noteUserMessageSent, noteMessagesDeleted, purgeDeletedTailEventsBeforeReply, runAutoSync, runAutoSyncBeforeReply } = await import('../src/features/eventbase/eventbase-chat-sync.js');
 const { collectionInUse } = await import('../src/features/eventbase/eventbase-chat-collections.js');
 const { getChatUUID } = await import('../src/shared/collection-ids.js');
 const { isBackendAvailable, probeBackendHealth } = await import('../src/features/vector-backend/index.js');
@@ -64,6 +66,8 @@ const LATER = collection('qdrant:vf_eventbase_later', false);
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.removeEventsOfDeletedMessages.mockReset();
+    mocks.removeEventsOfDeletedMessages.mockImplementation(async () => 0);
     mocks.ownCollections = [];
     mocks.startNewChatAutoSync.mockImplementation(() => null);
     mocks.chat.splice(0, mocks.chat.length, { mes: 'The gate is shut.' }, { mes: 'Open it.' });
@@ -84,6 +88,122 @@ describe('the messages auto-sync reads', () => {
             setMessageSource(null);
         }
         expect(mocks.runEventBaseIngestion.mock.calls[0][0].messages).toEqual([...kept, { mes: 'It opens.' }]);
+    });
+});
+
+describe('messages deleted at the end of the chat', () => {
+    it('purges against the chat as it was at the deletion, even once the resend has regrown it past the old end', async () => {
+        const inUse = { collection: FIRST, reason: null, collections: [FIRST], lockedElsewhere: [] };
+        mocks.inUse = inUse;
+        mocks.chat.splice(0, mocks.chat.length,
+            { mes: 'one' }, { mes: 'two' }, { mes: 'three' }, { mes: 'four' }, { mes: 'old five' }, { mes: 'old six' });
+        let endPurge;
+        mocks.removeEventsOfDeletedMessages.mockImplementationOnce(() => new Promise((resolve) => {
+            endPurge = resolve;
+        }));
+
+        // The deletion: the chat ends at "four". The purge starts against that snapshot and stays in flight...
+        mocks.chat.splice(4);
+        noteMessagesDeleted(SETTINGS);
+        // ...while the user resends and the chat regrows past its old end with a different route.
+        mocks.chat.push({ mes: 'new five' }, { mes: 'new six' }, { mes: 'new seven' });
+        const beforeReply = purgeDeletedTailEventsBeforeReply(SETTINGS, inUse);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(mocks.removeEventsOfDeletedMessages).toHaveBeenCalledTimes(1);
+        const [, snapshot] = mocks.removeEventsOfDeletedMessages.mock.calls[0];
+        expect(snapshot.map(message => message.mes)).toEqual(['one', 'two', 'three', 'four']);
+
+        endPurge(2);
+        await beforeReply;
+    });
+
+    it('purges on a deletion even while auto-sync is off for the collection, and not when no collection is in use', async () => {
+        mocks.inUse = { collection: LATER, reason: null, collections: [LATER], lockedElsewhere: [] };
+        await noteMessagesDeleted(SETTINGS);
+        expect(mocks.removeEventsOfDeletedMessages).toHaveBeenCalledWith(LATER.registryKey, expect.any(Array), SETTINGS, { chatUUID: 'uuid-1' });
+
+        mocks.inUse = { collection: null, reason: 'none-locked', collections: [], lockedElsewhere: [] };
+        mocks.removeEventsOfDeletedMessages.mockClear();
+        await purgeDeletedTailEventsBeforeReply(SETTINGS, mocks.inUse);
+        expect(mocks.removeEventsOfDeletedMessages).not.toHaveBeenCalled();
+    });
+
+    it('before a reply with no deletion noted, purges against the open chat when a collection is in use', async () => {
+        mocks.inUse = { collection: FIRST, reason: null, collections: [FIRST], lockedElsewhere: [] };
+        await purgeDeletedTailEventsBeforeReply(SETTINGS, mocks.inUse);
+        expect(mocks.removeEventsOfDeletedMessages).toHaveBeenCalledWith(FIRST.registryKey,
+            [{ mes: 'The gate is shut.' }, { mes: 'Open it.' }], SETTINGS, { chatUUID: 'uuid-1' });
+    });
+
+    it('keeps the deletion-time snapshot even when the host rewrites its messages while the purge waits', async () => {
+        const inUse = { collection: FIRST, reason: null, collections: [FIRST], lockedElsewhere: [] };
+        mocks.inUse = inUse;
+        mocks.chat.splice(0, mocks.chat.length, { mes: 'one' }, { mes: 'two' }, { mes: 'three' });
+        let endPurge;
+        mocks.removeEventsOfDeletedMessages.mockImplementationOnce(() => new Promise((resolve) => {
+            endPurge = resolve;
+        }));
+        const purge = noteMessagesDeleted(SETTINGS);
+        // An edit, swipe or host cleanup changes the message objects in place after the deletion was taken.
+        mocks.chat[0].mes = 'one, rewritten by another extension';
+        mocks.chat.push({ mes: 'new after deletion' });
+        const snapshot = mocks.removeEventsOfDeletedMessages.mock.calls[0][1];
+        expect(snapshot.map(message => message.mes)).toEqual(['one', 'two', 'three']);
+        expect(snapshot[0].mes).toBe('one');
+        endPurge(0);
+        await purge;
+    });
+
+    it('bounds the wait before a reply and lets the purge finish in the background', async () => {
+        const inUse = { collection: FIRST, reason: null, collections: [FIRST], lockedElsewhere: [] };
+        mocks.inUse = inUse;
+        let endPurge;
+        mocks.removeEventsOfDeletedMessages.mockImplementationOnce(() => new Promise((resolve) => {
+            endPurge = resolve;
+        }));
+        const purge = noteMessagesDeleted(SETTINGS);
+        const started = Date.now();
+        await purgeDeletedTailEventsBeforeReply(SETTINGS, inUse, 25);
+        expect(Date.now() - started).toBeLessThan(1000);
+        // The purge was still in flight when the reply went on; it finishes in the background.
+        expect(mocks.log.warn).toHaveBeenCalledWith(expect.stringContaining('still runs after the Reply timeout'));
+        endPurge(0);
+        await purge;
+    });
+
+    it('keeps another collection\'s snapshot while one purge waits, and neither waits on a run that waits for the purge', async () => {
+        const inUse = { ...FIRST, isAutoSyncOn: true };
+        mocks.inUse = { collection: inUse, reason: null, collections: [inUse], lockedElsewhere: [] };
+        let endFirst;
+        mocks.removeEventsOfDeletedMessages.mockImplementationOnce(() => new Promise((resolve) => {
+            endFirst = resolve;
+        }));
+        const purge = noteMessagesDeleted(SETTINGS);
+        const running = runAutoSync(SETTINGS, 'MESSAGE_RECEIVED');
+        // A second deletion while the first purge runs and the run waits for it: the second snapshot must not await
+        // the run (it would deadlock), and must not be lost either.
+        mocks.chat.push({ mes: 'three' });
+        noteMessagesDeleted(SETTINGS);
+        endFirst(0);
+        await purge;
+        await running;
+        expect(mocks.removeEventsOfDeletedMessages).toHaveBeenCalledTimes(2);
+        expect(mocks.runEventBaseIngestion).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a second collection\'s deletion while a purge for another collection is running', async () => {
+        mocks.inUse = { collection: FIRST, reason: null, collections: [FIRST], lockedElsewhere: [] };
+        let endFirst;
+        mocks.removeEventsOfDeletedMessages.mockImplementationOnce(() => new Promise((resolve) => {
+            endFirst = resolve;
+        }));
+        const purge = noteMessagesDeleted(SETTINGS);
+        mocks.inUse = { collection: LATER, reason: null, collections: [LATER], lockedElsewhere: [] };
+        noteMessagesDeleted(SETTINGS);
+        endFirst(0);
+        await purge;
+        expect(mocks.removeEventsOfDeletedMessages.mock.calls.map(call => call[0])).toEqual([FIRST.registryKey, LATER.registryKey]);
     });
 });
 
@@ -555,4 +675,3 @@ describe('one auto-sync run at a time', () => {
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();
     });
 });
-

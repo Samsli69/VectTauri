@@ -14,7 +14,7 @@ import { progressTracker } from '../../shared/progress-tracker.js';
 import { describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { isBackendAvailable, probeBackendHealth } from '../vector-backend/index.js';
 import { branchParentChatId, collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
-import { findEventBaseCollectionsForChat, pauseCollectionAutoSync } from './eventbase-store.js';
+import { findEventBaseCollectionsForChat, pauseCollectionAutoSync, removeEventsOfDeletedMessages } from './eventbase-store.js';
 import { checkCoverageTarget } from './extraction-coverage.js';
 import { startNewChatAutoSync } from './new-chat-auto-sync.js';
 import { isNewChatForAutoSync } from './new-chat-auto-sync-core.js';
@@ -91,6 +91,163 @@ export function noteUserMessageSent(settings) {
     pendingStart = { chatId, uuid, createdHere, messageCount: storyMessages().length, sent: true, attempts: 0 };
 }
 
+/**
+ * The chat as it was when its end was deleted, still owing a purge, by collection registry key, and the single purge
+ * loop running over such snapshots. The snapshot matters: once the user resends, the new messages sit where the
+ * deleted ones were, so a purge judged on the regrown chat sees a moved story and removes nothing
+ * (findEventsOfDeletedMessages). Its messages are copied, so an edit to the host chat while the purge waits cannot
+ * rewrite the snapshot's hashes. A second deletion for the same collection replaces the pending snapshot; another
+ * collection's snapshot waits its turn instead of being lost.
+ * @type {Map<string, {registryKey: string, messages: object[], settings: object, chatUUID: string|null, priorAutoSync: Promise<void>|null}>}
+ */
+const pendingDeletedTailSnapshots = new Map();
+let deletedTailPurgeRunning = null;
+
+/**
+ * The auto-sync run going on, which any auto-sync asked for meanwhile joins, so two runs never read the chat at once:
+ * its end, and its timed run when it runs before a reply. `awaitsDeletedPurges` is true while the run is waiting for
+ * the deletion purge loop before its first read; a snapshot purge never waits for a run in that state, so the two
+ * cannot wait on each other.
+ * @type {{ending: Promise<void>, run: import('../../shared/timed-run.js').TimedRun|null, awaitsDeletedPurges: boolean}|null}
+ */
+let autoSyncRunGoingOn = null;
+let recoveringCollection = null;
+
+/** A message as the snapshot keeps it: what its hash reads (name, words, a source-given hash), and nothing mutable. */
+function snapshotMessageOf(message) {
+    return {
+        name: message?.name ?? '',
+        mes: String(message?.mes ?? ''),
+        is_user: message?.is_user === true,
+        is_system: message?.is_system === true,
+        ...(message?.hash != null ? { hash: message.hash } : {}),
+    };
+}
+
+/**
+ * Starts the purge loop unless one is already going: it drains every pending snapshot as the latest for its
+ * collection, waiting first for an auto-sync run that had already started reading when the messages were deleted, so
+ * a run cannot store the deleted end's events after the purge looked. A snapshot that is replaced while the loop waits
+ * is skipped in favour of the newer one.
+ * @returns {Promise<void>}
+ */
+function startDeletedTailPurge() {
+    if (deletedTailPurgeRunning) return deletedTailPurgeRunning;
+    const running = (async () => {
+        try {
+            while (pendingDeletedTailSnapshots.size) {
+                const next = pendingDeletedTailSnapshots.entries().next().value;
+                if (!next) break;
+                const [registryKey, snapshot] = next;
+                if (snapshot.priorAutoSync) {
+                    try {
+                        await snapshot.priorAutoSync;
+                    } catch (_earlierRunFailed) {
+                        // Its own caller logged the run's failure; the snapshot still owes its purge.
+                    }
+                    // The collection was deleted again while the earlier run ended: only the latest snapshot purges.
+                    if (pendingDeletedTailSnapshots.get(registryKey) !== snapshot) continue;
+                }
+                pendingDeletedTailSnapshots.delete(registryKey);
+                try {
+                    await removeEventsOfDeletedMessages(snapshot.registryKey, snapshot.messages, snapshot.settings, { chatUUID: snapshot.chatUUID });
+                } catch (error) {
+                    log.warn('[AutoSync] Could not remove the events of messages deleted at the end of the chat, so they stay:', error);
+                }
+            }
+        } finally {
+            if (deletedTailPurgeRunning === running) deletedTailPurgeRunning = null;
+        }
+    })();
+    deletedTailPurgeRunning = running;
+    return running;
+}
+
+/** Wait until every deletion purge noted so far has finished, without joining a run that waits for us (no such cycle). */
+async function waitForDeletedTailPurges() {
+    while (deletedTailPurgeRunning) {
+        try {
+            await deletedTailPurgeRunning;
+        } catch (error) {
+            log.warn('[AutoSync] The deletion purge ended before it could be waited for:', error);
+            break;
+        }
+    }
+}
+
+/**
+ * A message was deleted: take the chat as it now stands and purge the events of the deleted end against that
+ * snapshot, one purge at a time, the latest snapshot winning while one runs. Cleanup only (a backend read and
+ * delete, no model call), so it runs whether or not auto-sync reads new messages for this collection; no
+ * collection in use, nothing to purge. A middle deletion reaches the same purge and is refused there, as before.
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<void>|null} The purge loop going on, for whoever must wait for it before searching
+ */
+export function noteMessagesDeleted(settings) {
+    if (!isVectFoxEnabled(settings)) return deletedTailPurgeRunning;
+    let active;
+    try {
+        active = collectionInUse(settings).collection;
+    } catch (error) {
+        log.warn('[AutoSync] Could not tell which collection a deletion purges, so its events stay:', error);
+        return deletedTailPurgeRunning;
+    }
+    if (!active) return deletedTailPurgeRunning;
+    pendingDeletedTailSnapshots.set(active.registryKey, {
+        registryKey: active.registryKey,
+        messages: storyMessages().map(snapshotMessageOf),
+        settings,
+        chatUUID: getChatUUID() ?? null,
+        // A run already past its wait before reading may still write events; wait for it before purging. A run created
+        // after this deletion (or still waiting for a purge) waits for us instead, so it is never awaited here.
+        priorAutoSync: autoSyncRunGoingOn && !autoSyncRunGoingOn.awaitsDeletedPurges ? autoSyncRunGoingOn.ending : null,
+    });
+    return startDeletedTailPurge();
+}
+
+/**
+ * Before a reply searches: finish a deletion purge still going on (judged on its deletion-time snapshot), then
+ * purge against the open chat once, for a deletion no snapshot caught (deleted while VectFox was off, say). The
+ * purge itself exits at once while the chat is no longer shorter than what EventBase read, so settled replies pay
+ * only the snapshot check. The wait is bounded by the Retrieval timeout when one is given: a purge still running then
+ * finishes in the background and the reply goes on without waiting for it. Never rejects.
+ * @param {object} settings - VectFox settings
+ * @param {ReturnType<typeof collectionInUse>} inUse - The chat's collection in use, as the reply step resolved it
+ * @param {number|null} [timeLimitMs] - The reply's Retrieval timeout; null/0 waits for the purge with no limit
+ * @returns {Promise<void>}
+ */
+export async function purgeDeletedTailEventsBeforeReply(settings, inUse, timeLimitMs = null) {
+    const work = (async () => {
+        try {
+            for (;;) {
+                await waitForDeletedTailPurges();
+                const active = inUse?.collection;
+                if (!active) return;
+                await removeEventsOfDeletedMessages(active.registryKey, storyMessages(), settings, { chatUUID: getChatUUID() ?? null });
+                if (!deletedTailPurgeRunning) return;
+            }
+        } catch (error) {
+            log.warn('[AutoSync] Could not remove the events of messages deleted at the end of the chat before the reply, so the reply goes on:', error);
+        }
+    })();
+    if (!Number.isFinite(timeLimitMs) || timeLimitMs <= 0) {
+        await work;
+        return;
+    }
+    let timer;
+    const limit = new Promise(resolve => {
+        timer = setTimeout(() => resolve('limit'), timeLimitMs);
+    });
+    try {
+        const outcome = await Promise.race([work.then(() => 'finished'), limit]);
+        if (outcome === 'limit') {
+            log.warn(`[AutoSync] The purge of events of deleted messages still runs after the Reply timeout (${Math.round(timeLimitMs)} ms); the reply goes on and it finishes in the background.`);
+        }
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 function eligible(request, settings) {
     return pendingStart === request && getCurrentChatId() === request.chatId && getChatUUID() === request.uuid
         && isVectFoxEnabled(settings) && isNewChatForAutoSync({
@@ -121,14 +278,6 @@ function retryStart(request, settings, backendName, available) {
         }
     }, delay);
 }
-
-/**
- * The auto-sync run going on, which any auto-sync asked for meanwhile joins, so two runs never read the chat at once:
- * its end, and its timed run when it runs before a reply.
- * @type {{ending: Promise<void>, run: import('../../shared/timed-run.js').TimedRun|null}|null}
- */
-let autoSyncRunGoingOn = null;
-let recoveringCollection = null;
 
 /**
  * Auto-sync: runs EventBase over the open chat's new windows when the chat's collection in use (collectionInUse) has
@@ -301,6 +450,7 @@ export function runAutoSync(settings, triggerEvent = null, { run = null } = {}) 
         }
         return goingOn.ending;
     }
+    const record = { ending: null, run, awaitsDeletedPurges: true };
     const ending = (async () => {
         if (goingOn) {
             try {
@@ -310,11 +460,16 @@ export function runAutoSync(settings, triggerEvent = null, { run = null } = {}) 
                 // logged that late failure.
             }
         }
+        // A deletion purge noted before this run started finishes before the run reads the chat; no snapshot waits for
+        // this run while it is in this wait, so a second deletion noted meanwhile cannot deadlock the two.
+        await waitForDeletedTailPurges();
+        record.awaitsDeletedPurges = false;
         await synchronizeChat(settings, triggerEvent, run);
     })().finally(() => {
         if (autoSyncRunGoingOn?.ending === ending) autoSyncRunGoingOn = null;
     });
-    autoSyncRunGoingOn = { ending, run };
+    record.ending = ending;
+    autoSyncRunGoingOn = record;
     return ending;
 }
 

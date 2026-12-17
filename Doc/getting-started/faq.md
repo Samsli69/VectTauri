@@ -47,9 +47,29 @@ ALWAYS in VectTauri's **Database Browser**: the **Action** page, then **Open bro
 
 Never delete a collection in Qdrant's web page, or by editing TauriTavern's `settings.json`. Either one leaves VectTauri's records behind, and that causes sync conflicts, "collection not found" errors and other strange things later.
 
+### Which backend does a new install use?
+
+A new install ships with **Qdrant** selected as its vector backend, so it expects a Qdrant server at `127.0.0.1:6333` unless you change it. If you have no Qdrant server yet, pick **Standard** on the **Core** page: it is the simplest way to start and needs nothing extra. Qdrant stays recommended for long stories and is required by StoryArc, LoreBase, Entity-Lore and Agent Mode. Switching backends later means vectorizing your chats again for the new backend.
+
+### What happens to memories when I delete messages?
+
+Messages deleted at the **end** of the chat have their EventBase events removed as soon as you delete them, whether **Auto-sync this chat** is on or off, and the check runs again before a reply searches, so the reply right after a resend does not retrieve them. A deletion in the **middle** of the chat, or a summary that replaces messages, is not cleaned automatically: VectTauri refuses to remove those events because the kept messages moved or a summary's events must stay. Those events remain in the **Database Browser**, where you can edit or delete them by hand. For now, refusals are only written to the console (**Action → Console verbosity**).
+
+### What does "Purge everything" delete?
+
+**Purge everything** deletes SillyTavern's whole local vectors folder, including TauriTavern's own Vector Storage collections, then resets every VectTauri setting except the master switch. A **Qdrant server keeps its data**. The page reloads the defaults; export anything you want to keep first.
+
+### What do "Production tests" do?
+
+**Production tests**, in **Diagnostics → Checks**, run live embedding calls, writes and searches in temporary `vf_test_*` collections on your real backend. They can cost money at your embedding provider, and a temporary collection can stay in Qdrant if its cleanup fails; the end-of-run sweep tries to remove collections the run created, and never touches ones that already existed. Turn the option on only for a targeted diagnosis.
+
 ### My lorebook vectors from VectHare or an older VectTauri don't work anymore. Why?
 
-LoreBase is built from the ground up, and those old vectors can't work with it. So VectTauri deletes those old lorebook collections once, at start, and tells you which books they came from. Until you set those books up in LoreBase, they keep working as plain TauriTavern lorebooks, with their keys. [LoreBase](../features/lorebase.md#before-you-turn-it-on) shows how to set them up.
+LoreBase is built from the ground up, and those old vectors can't work with it. So at startup VectTauri deletes those old `vf_lorebook_*` collections, tells you which books they came from, and moves their chat and character locks to the book's first LoreBase selection. Until you set those books up in LoreBase, they keep working as plain TauriTavern lorebooks, with their keys. [LoreBase](../features/lorebase.md#before-you-turn-it-on) shows how to set them up. Export the books themselves before updating if you want a copy; the deleted vectors are not needed by LoreBase.
+
+### Why did my old character or document collections disappear?
+
+Vectorize Content now reads only chats, so at startup VectTauri deletes the collections the old versions made from character cards, documents, web pages, wikis and YouTube (the `vf_character_*`, `vf_document_*` and retired content types), with a notice. Chat memory is untouched. Importing an export of one of those retired collections is refused.
 
 ### Where did the "scene" settings go? VectHare had them.
 

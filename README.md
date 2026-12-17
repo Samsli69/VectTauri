@@ -53,7 +53,7 @@ Un événement ressemble à ceci :
 ```text
 event_type:     item_acquired
 importance:     6
-text:           Tav et Astarion achètent une armure à la Porte de Baldur. Astarion se moque des prix.
+summary:        Tav et Astarion achètent une armure à la Porte de Baldur. Astarion se moque des prix.
                 Tav achète un plastron de cuir pour 80 po.
 DateTime:       1492-08-15T14:00:00
 cause:          Tav avait besoin d’une meilleure armure avant l’expédition
@@ -68,10 +68,17 @@ open_threads:   [préparation de l’expédition]
 should_persist: false
 ```
 
-**Champs d’un événement (schéma 1.4) :**
+**Champs d’un événement (schéma 1.6) :**
+
+Le schéma courant est **1.6** : la version 1.4 a remplacé `factions` par `concepts` et `sub_tags` ; la 1.5 ajoute `informed_characters` et `resolved_threads` ; la 1.6 ajoute `state_basis`. `evolution`, `sensory_detail` et `habit` sont des champs optionnels.
 
 | Champ | Sens |
 |---|---|
+| `resolved_threads` | Fils, promesses ou questions explicitement résolus dans cette fenêtre (schéma 1.5). |
+| `informed_characters` | Personnages explicitement montrés comme connaissant une information privée ; ils doivent figurer dans `characters` (schéma 1.5). |
+| `state_basis` | `observed`, `belief` ou `report` : distingue un changement montré, une croyance et un propos rapporté (schéma 1.6, optionnel). |
+| `evolution` | Tournant psychologique explicitement observé d’un personnage (champ optionnel, voir [Évolution des personnages](#évolution-des-personnages)). |
+| `sensory_detail`, `habit` | Sensation ou habitude explicitement observée, ajoutée quand **Sensory memory** est actif (champs optionnels). |
 | `characters` | Les **personnages nommés** de l’événement, chacun sous le nom que l’histoire lui donne. Un grade reste avec son nom (« Commandeur Voss »). Une personne que l’histoire ne connaît que par un rôle (« le garde ») n’y est pas : elle est décrite dans `summary`. Le personnage du joueur y figure sous le nom de ses messages, même s’il est raconté à la première personne. Une personne connue **par un seul titre** (« la Reine des Marées ») y reste, marquée `title` dans `sub_tags` : la recherche et l’IA la voient, mais StoryArc et Entity-Lore la laissent hors des « personnes ». |
 | `locations` | Les **lieux nommés où l’événement se passe**, un nom par lieu, le plus précis : une pièce dans un bâtiment nommé est ce bâtiment, une ligne d’état qui cite plusieurs lieux ne donne que le plus précis. Une nation ou un royaume est un lieu. Un lieu dont on parle seulement va dans `keywords`. |
 | `items` | Les **objets** que les personnages de l’événement tiennent, utilisent, donnent ou trouvent. |
@@ -80,6 +87,8 @@ should_persist: false
 | `factions` | **Champ retiré** en 1.4 : un groupe nommé est un `concept`, une nation une `location`. Les événements enregistrés avant 1.4 le conservent, mais plus rien ne le lit. |
 
 Depuis le schéma 1.4, les `concepts` sont des noms : le contrôle de langue de l’histoire les laisse de côté, comme les autres champs de noms. Ils restent pourtant fusionnés dans `keywords`, pour que la recherche par mot-clé trouve un événement par la race, la magie ou la guerre qu’il nomme.
+
+Un prompt d’extraction personnalisé doit demander lui-même ces champs facultatifs (`informed_characters`, `resolved_threads`, `state_basis`, `evolution`, `sensory_detail`, `habit`) pour en bénéficier ; le prompt intégré les demande selon les options actives.
 
 Autour de cette mémoire, VectTauri propose :
 
@@ -167,7 +176,7 @@ Dans ce cas, désactivez puis supprimez l’ancienne extension, vérifiez que le
 VectTauri s’appuie sur les **profils de connexion** de TauriTavern : un profil enregistre une API, un modèle, une URL et une clé. VectTauri ne retient que le profil choisi. Il vous faut en général deux profils : un pour l’**embedding**, un pour le **modèle EventBase** (qui écrit les événements).
 
 1. **Créer les profils** dans TauriTavern : **API Connections**, configurer la connexion, puis **Create a new connection profile**.
-2. **Core → Vector backend** : **Standard** pour démarrer ou pour un petit chat ; **Qdrant** pour les grandes conversations (hôte `127.0.0.1`, port `6333`, puis **Test connection**). VectTauri a été validé avec Qdrant `1.20.2`. Installation de Qdrant : [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md).
+2. **Core → Vector backend** : **Qdrant est le backend par défaut** de l’extension (hôte `127.0.0.1`, port `6333`, puis **Test connection** ; validé avec Qdrant `1.20.2`). Si aucun serveur Qdrant ne tourne encore, choisis **Standard** pour démarrer : c’est le chemin le plus simple pour un premier essai ou un petit chat. Qdrant reste recommandé pour les grandes conversations et nécessaire à StoryArc, LoreBase, Entity-Lore et Agent Mode. Installation de Qdrant : [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md).
 3. **Core → Embedding** : choisir le fournisseur ou **SillyTavern profile**, puis **Test connection**. Recommandé : `baai/bge-m3` ou `qwen/qwen3-embedding-8b` via OpenRouter (très bon marché, multilingue). C’est le modèle le plus important pour la qualité du rappel. **Ne changez plus de modèle** après la première vectorisation d’une collection.
 4. **Core → EventBase model** : choisir le profil du LLM qui écrit les événements, puis **Test connection**. Modèles rapides et économiques : `openai/gpt-4o-mini`, `google/gemini-3.1-flash-lite`. Réglez **Reasoning effort** selon ce que votre modèle accepte.
 5. **Core → Keywords → CJK tokenizer** : choisir la langue de l’histoire **avant** de vectoriser. Les événements sont toujours écrits dans la langue du chat ; ce réglage ne change que le découpage des mots-clés.
@@ -177,7 +186,7 @@ VectTauri s’appuie sur les **profils de connexion** de TauriTavern : un profil
 9. *(Optionnel)* **WorldInfo → LoreBase** et **Entity-Lore** (Qdrant requis).
 10. *(Optionnel)* **AgentMode** ou **StoryArc** une fois que le reste fonctionne.
 
-Le reste fonctionne bien avec les valeurs par défaut.
+Une fois ces choix faits, le reste fonctionne bien avec les valeurs par défaut.
 
 **Disabled** est le premier choix de chaque liste de profils (EventBase model, Agent Mode, StoryArc, LoreBase, Jev) : il efface le profil de ce modèle, qui n’est alors plus appelé.
 
@@ -198,7 +207,7 @@ Les installations plus anciennes peuvent aussi recevoir les migrations suivantes
 
 Les **interrupteurs** de Summarizer Injection et de Ghosting ne sont pas touchés : ils restent comme vous les aviez laissés. Une installation neuve n’a rien à appliquer, elle démarre sur ces mêmes valeurs.
 
-**Nettoyage des réglages morts :** au même démarrage, VectTauri efface huit réglages que les anciennes versions enregistraient et que plus rien ne lit — `agentic_filters_enabled`, `agentic_retrieval_candidates_to_show`, `chunking_strategy`, `batch_size`, `chunk_size`, `enabled_chats`, `summarize_timeout_ms` et `webllm_model`. Seuls ceux de VectTauri sont visés : le `enabled_chats` du Vector Storage de TauriTavern n’est pas touché.
+**Nettoyage des réglages morts :** au même démarrage, VectTauri efface les réglages que les anciennes versions enregistraient et que plus rien ne lit — par exemple `agentic_filters_enabled`, `agentic_retrieval_candidates_to_show`, `chunking_strategy`, `batch_size`, `chunk_size`, `enabled_chats`, `summarize_timeout_ms`, `webllm_model`, les anciens modèles d’embedding (`togetherai_model`, `openai_model`, `electronhub_model`, `cohere_model`, `google_model`), `summarize_prompt`, `eventbase_retrieval_filters_enabled` et les anciens drapeaux de debug (`eventbase_debug_logging`, `eventbase_raw_llm_debug`, `debug_vectorizing_log`). Seuls ceux de VectTauri sont visés : le `enabled_chats` du Vector Storage de TauriTavern n’est pas touché.
 
 ---
 
@@ -268,9 +277,9 @@ Le panneau est découpé en pages :
 
 | Page | Contenu |
 |---|---|
-| **Action** | Interrupteur général, vectorisation, synchronisation, Database Browser, nettoyage du texte, diagnostics, debug, données stockées. |
+| **Action** | Interrupteur général, vectorisation, synchronisation, Database Browser, nettoyage du texte, diagnostics (Checks, Backend health, Context, Query Tester), Recall Lab, debug, données stockées. |
 | **Core** | Backend vectoriel, embedding, modèle EventBase, récupération, position d’injection, scoring des mots-clés, tokenizer. |
-| **ChatHistory** | Extraction EventBase, récupération, poids du re-rank, prompt d’extraction, Story State, Core Facts, Last retrieval. |
+| **ChatHistory** | Extraction EventBase, récupération, poids du re-rank, prompt d’extraction, Story State, Core Facts, Last retrieval, Roleplay memory (dont langue), sauvegardes locales et dépenses. |
 | **AutoSync** | Synchronisation automatique, collection utilisée dans ce chat, Summarizer Injection, Ghosting. |
 | **WorldInfo** | LoreBase (lorebooks, modèle, testeur) et Entity-Lore. |
 | **RAG** | Texte et balise XML autour de la mémoire injectée. |
@@ -280,7 +289,7 @@ Le panneau est découpé en pages :
 
 **Vue Standard ou Advanced.** Au pied de la barre de navigation, un sélecteur choisit la vue. La vue **Standard**, par défaut, cache les réglages dont la plupart des utilisateurs n’ont pas besoin ; la vue **Advanced** les montre tous. Ce README décrit tous les réglages : si l’un d’eux n’apparaît pas (par exemple **Search memory on each reply**, **Search pieces**, **Retrieval timeout**, les limites de débit ou les poids du re-rank), passez en vue **Advanced**. Le choix est enregistré, et un réglage caché garde sa valeur et continue de s’appliquer.
 
-Le second sélecteur, au même endroit, choisit le thème : **Night Slate** (sombre, par défaut) ou **Soft Silver** (clair).
+Le second sélecteur, au même endroit, choisit le thème : **Dark** (sombre, thème Night Slate, par défaut) ou **Light** (clair, thème Soft Silver).
 
 ---
 
@@ -307,7 +316,18 @@ Le second sélecteur, au même endroit, choisit le thème : **Night Slate** (som
 | **Diagnostics** | Vérifie chaque partie de la configuration et liste ce qui passe, avertit ou échoue. Premier réflexe en cas de problème. |
 | **Backend health** | Compteurs en direct du backend vectoriel. |
 | **Query Tester** | Tapez un message : affiche ce qu’EventBase injecterait, ou pourquoi il ne trouve rien. Rien n’est envoyé. Idéal pour régler les seuils. |
+| **Recall Lab** | Lance un jeu de questions étiquetées dans la vraie recherche EventBase (dry-run) et compare deux profils de réglages. |
 | **Summarizer preview** | Affiche le bloc Summarizer qui serait injecté ce tour-ci, sans l’injecter. |
+
+**Production tests.** Dans **Diagnostics → Checks**, la case **Production tests** lance en plus de vrais appels d’embedding, écritures et recherches dans des collections `vf_test_*` temporaires de votre backend réel. Ces appels peuvent être facturés par votre fournisseur, et une collection peut rester dans Qdrant si son nettoyage échoue (le balayage de fin de run tente de la supprimer ; les collections préexistantes ne sont pas touchées). À n’activer que pour un diagnostic ciblé.
+
+### Recall Lab
+
+**But :** mesurer la récupération EventBase sur **vos propres questions étiquetées** et comparer deux réglages. Ouvre **Action → Checks → Recall Lab → Open Recall Lab**. Le dialogue accepte un dataset JSON (collé, chargé depuis un fichier ≤ 2 Mio, ou l’exemple fourni) et des overrides optionnels pour le profil B.
+
+Chaque question passe par la **vraie recherche de réponse EventBase en dry-run** (`retrieveEvents` + `formatRetrievedMemories`), avec **Agent Mode et Story Arc forcés off** : aucune écriture dans EventBase ou Qdrant, aucune extraction LLM, rien d’injecté dans le prompt. Les embeddings de requête peuvent être envoyés à votre fournisseur et facturés. Le rapport donne Recall@K, recallAll, MRR, nDCG@K, contamination (IDs interdits), fausse supersession (IDs périmés), octets du bloc et questions en échec, avec un tableau par question et une comparaison B − A ; **Export report** télécharge le JSON. Il faut un chat ouvert et une collection EventBase en usage non mise en pause.
+
+Le schéma JSON v1, les définitions des métriques, la fixture RP (42 questions sur 34 événements) et les limites de la v0 sont dans [Doc/features/recall-lab.md](Doc/features/recall-lab.md).
 
 ### Debug
 
@@ -317,7 +337,7 @@ Le second sélecteur, au même endroit, choisit le thème : **Night Slate** (som
 
 ### Stored data
 
-- **Purge everything** : supprime tous les vecteurs locaux et réinitialise les réglages (confirmation demandée ; rechargez ensuite la page).
+- **Purge everything** : supprime **tout le dossier de vecteurs local de SillyTavern** — y compris les collections du Vector Storage de TauriTavern, pas seulement celles de VectTauri — puis réinitialise tous les réglages VectTauri sauf l’interrupteur général ; **un serveur Qdrant conserve ses données**. Confirmation demandée ; rechargez ensuite la page.
 - **Clean up corrupted** : supprime les collections que VectTauri ne peut pas lire, ainsi que les collections `file_*` propres à TauriTavern (pièces jointes de la Data Bank), après confirmation.
 - **Clean up locks** : retire les verrous qui pointent vers des chats ou personnages disparus (collections et lorebooks).
 
@@ -345,10 +365,9 @@ Le second sélecteur, au même endroit, choisit le thème : **Night Slate** (som
 | **vLLM URL / Model / API key** | Pour vLLM ou tout serveur compatible OpenAI (ex. NanoGPT). La clé est aussi copiée localement pour le shim. |
 | **OpenRouter Model / API key** | Modèle d’embedding OpenRouter (défaut `openai/text-embedding-3-large`). |
 | **Max calls / Per seconds** | Limite de débit des appels d’embedding. `0` : aucune limite. Les fournisseurs locaux ne sont jamais limités. |
-| **Group embedding calls** | Une requête par lot (moins cher). **Décochez-le** si vous voyez des timeouts ou des `500` sur des lots entiers : une requête par texte isole l’élément bloqué. |
 | **Insert batch size** | Textes par requête d’embedding (défaut 50). |
 | **Cached collections** | Collections dont les enregistrements de chunks restent en mémoire pour le backend intégré (défaut 4, de 1 à 16). Plus haut : plus rapide, plus de mémoire. Baissez-le si la mémoire est juste. |
-| **Hedge slow calls** | Une requête muette depuis 15 s est renvoyée sur une connexion neuve ; la première réponse gagne. OpenRouter et vLLM uniquement. Laissez-le actif. |
+| **Hedge slow calls** | Une requête muette depuis 15 s est renvoyée sur une connexion neuve ; la première réponse gagne. OpenRouter, vLLM et les profils Custom (les fournisseurs locaux ne sont jamais doublés). Laissez-le actif. |
 
 ### EventBase model
 
@@ -423,7 +442,7 @@ La mémoire sensorielle, l’isolation stricte, la sauvegarde automatique, le pr
 
 - **Memory tiers** classe les souvenirs vérifiés selon leur âge en messages. Les seuils de la mémoire immédiate et récente sont de 12 et 120 messages. Un fait persistant ou d’importance 9 ou 10 reste permanent. Le classement réduit progressivement le poids des faits anciens peu pertinents lorsque la similarité est disponible. Les fils ouverts et les tournants psychologiques sont protégés.
 - **Consolidate overlapping memories** regroupe dans le contexte les copies observées identiques dont les fenêtres se chevauchent. La base reste intacte. Les révélations privées et les événements liés sont conservés.
-- **Sensory memory** ajoute au prompt d’extraction intégré les sensations et habitudes explicitement observées. Seuls les nouveaux événements en bénéficient. Le rappel ordinaire peut les inclure dans les indices d’état.
+- **Sensory memory** ajoute au prompt d’extraction intégré les sensations et habitudes explicitement observées (`sensory_detail` et `habit`). Seuls les nouveaux événements en bénéficient. Le rappel ordinaire peut les inclure dans les indices d’état. Un prompt personnalisé doit demander lui-même ces deux champs.
 - **Strict branch isolation** réserve la recherche au chat actif et vérifie les empreintes des messages. Une collection sans ces données peut ne rien rappeler. Cette option suspend le routage StoryArc et Agent Mode pour la recherche, les résumés, le masquage des anciens messages, les faits épinglés et Story State. Elle ne modifie ni le chat ni les règles de World Info.
 
 Dans **Action → Diagnostics → Context → Review story**, sélectionne un personnage, un lieu ou un objet puis déplace le curseur pour remonter le récit. Le tableau utilise les événements vérifiés de la collection active et affiche les 20 derniers résultats de la sélection. Les liens entre noms et objets indiquent une mention commune. Ils ne prouvent ni possession ni connaissance. Les révélations privées y restent masquées. Un clic sur une relation explicite charge le duo dans l’éditeur de Story State. Enregistre uniquement après avoir vérifié le sens de la relation. Les fils et conséquences utilisent les faits observés, les liens de causalité enregistrés et les correspondances textuelles signalées comme possibles.
@@ -472,7 +491,7 @@ Un plafond journalier ou mensuel positif active le suivi local des appels de gé
 
 Les fils narratifs sont suivis dans les événements de la conversation. Dans le navigateur de base de données, écris `THREADS: Bo rembourse Ana` sur la promesse, puis `RESOLVED: Bo rembourse Ana` sur le remboursement. Quand le souvenir revient, il indique la résolution enregistrée. Un intitulé reformulé ne sera pas associé automatiquement. Pour une confidence, `INFORMED: Ana, Bo` précise qui a appris le fait parmi les noms de `CHARS`.
 
-Le prompt intégré demande ces informations pendant l’extraction habituelle. Les anciens événements restent lisibles. Un prompt personnalisé doit demander les champs facultatifs `informed_characters` et `resolved_threads` pour profiter de ces précisions. [Détails sur EventBase](Doc/features/eventbase.md) · [Audit et résultats des tests RP](Doc/HISTORIQUE-ET-ROADMAP.md)
+Le prompt intégré demande ces informations pendant l’extraction habituelle. Les anciens événements restent lisibles. Un prompt personnalisé doit demander lui-même les champs facultatifs (`informed_characters`, `resolved_threads`, `state_basis`, `evolution`, `sensory_detail`, `habit`) pour profiter de ces précisions. [Détails sur EventBase](Doc/features/eventbase.md) · [Audit et résultats des tests RP](Doc/HISTORIQUE-ET-ROADMAP.md)
 
 ### Options de continuité dans TauriTavern
 
@@ -592,7 +611,7 @@ Voir [Story State](#story-state).
 
 Si une extraction avec chevauchement échoue, les fenêtres voisines peuvent couvrir 100 % des messages sans avoir lu la transition manquante. **Backend health → Check coverage** liste cette fenêtre séparément. **Retry failed windows** permet de la reprendre après confirmation. Ce suivi s’applique aux nouveaux échecs enregistrés avec chevauchement.
 
-Le statut vérifie toutes les fenêtres complètes de la plage suivie. **Just keep up from here** exclut les messages antérieurs au point de départ choisi. **Action → Sync chat** permet de vérifier les lacunes antérieures quand le statut est incomplet. Deux messages identiques du même auteur sont distingués par leur rang d’apparition. Lors d’une reprise sur une ancienne collection, les répétitions sans preuve de lecture distincte peuvent nécessiter une nouvelle extraction.
+Le statut vérifie toutes les fenêtres complètes de la plage suivie. **Keep up from here** exclut les messages antérieurs au point de départ choisi. **Action → Sync chat** permet de vérifier les lacunes antérieures quand le statut est incomplet. Deux messages identiques du même auteur sont distingués par leur rang d’apparition. Lors d’une reprise sur une ancienne collection, les répétitions sans preuve de lecture distincte peuvent nécessiter une nouvelle extraction.
 
 
 **But :** garder la collection du chat à jour sans y penser.
@@ -605,7 +624,7 @@ Le statut vérifie toutes les fenêtres complètes de la plage suivie. **Just ke
 | **Toast on extraction** | Toast à chaque nouvelle fenêtre. |
 | **Progress window** | Affiche la progression pendant l’auto-sync. |
 
-La ligne d’état indique : pas de chat ouvert, pas encore vectorisé, en pause (VectTauri éteint), désactivé pour ce chat, à jour, en retard, ou chat plus court que ce qu’EventBase a lu. Le dernier tour attend d’être stabilisé avant lecture (pour ne pas lire une réponse qu’on va encore *swiper*) : avec Ghosting actif, c’est la réponse elle-même qui attend cette lecture avant de composer son prompt (voir [Ghosting](#ghosting)).
+La ligne d’état indique : pas de chat ouvert, pas encore vectorisé, en pause (VectTauri éteint), désactivé pour ce chat, à jour, en retard, ou chat plus court que ce qu’EventBase a lu. Le dernier tour attend d’être stabilisé avant lecture (pour ne pas lire une réponse qu’on va encore *swiper*) : avec Ghosting actif, c’est la réponse elle-même qui attend cette lecture avant de composer son prompt (voir [Ghosting](#ghosting)). Après une suppression en fin de chat, les événements des messages supprimés sont nettoyés dès la suppression, avec ou sans auto-sync (voir [Retour à un ancien point du récit](#retour-à-un-ancien-point-du-récit)).
 
 **Collection in use here** : la collection qu’EventBase lit et écrit dans ce chat, quand plusieurs sont verrouillées dessus. Les autres restent intactes.
 
@@ -777,7 +796,7 @@ Inutile d’activer Agent Mode en plus : StoryArc fait le même travail, en mieu
 | **Block size** | Quelle part de l’histoire une question sur le passé lit (0,4–1,0). |
 | **Max tokens** | Sortie maximale de chaque appel du modèle de liens, raisonnement compris (1 000–32 000). |
 | **Link provider / Link model** | Le modèle qui écrit les liens, oriente les messages, choisit les fils et découpe les blocs. Prenez un modèle qui raisonne : un modèle trop faible relie trop lâchement. |
-| **Debug** | Détail console de StoryArc (règle de route de chaque tour). |
+| **Journaux** | Détail console de StoryArc : règle de route de chaque tour. Réglé par **Action → Console verbosity** (Lifecycle, Verbose, Trace) et par les journaux ciblés de la page Action. |
 
 Onglets de la page :
 
@@ -1033,7 +1052,9 @@ Si tu supprimes la fin du chat, VectTauri vérifie la note **Story State** sans 
 - Si elle décrit la suite supprimée, VectTauri restaure la version précédente uniquement si son empreinte correspond. Sinon, le bloc reste vide. La dernière note écartée reste consultable dans **ChatHistory → Story State → Note excluded after a story change**. Le verrou protège contre les réécritures automatiques, mais une note incompatible reste exclue du prompt.
 - La suppression ne commande aucun appel Story State. La prochaine mise à jour programmée reprend depuis la version valide ou repart du début. Pour régénérer immédiatement la note, déverrouille-la et utilise **Rebuild from whole chat**. Une longue histoire peut nécessiter plusieurs appels facturés.
 
-Ce contrôle ne purge pas les vecteurs à lui seul. Pour le nettoyage EventBase, garde **Auto-sync this chat** actif. Si la conversation est devenue plus courte que la partie déjà lue, EventBase vérifie la coupure avant de supprimer les événements concernés, leurs épingles et les liens correspondants. En cas de doute, vérifie la collection dans **Database Browser** avant de continuer.
+Ce contrôle ne purge pas les vecteurs à lui seul. **Suppression en fin de chat :** dès que tu supprimes la fin du chat (VectTauri activé et collection en usage), VectTauri lance le nettoyage des événements des messages supprimés, avec ou sans **Auto-sync this chat**. Le retrait des épingles et des liens StoryArc suit. Le nettoyage s’appuie sur une copie du chat au moment de la suppression : même si tu renvoies aussitôt des messages, il juge la coupure sur cette copie. Avant chaque réponse, VectTauri vérifie aussi la coupure avant de lancer la recherche (dans la limite du **Retrieval timeout**), pour qu’une réponse juste après un renvoi ne retrouve pas les souvenirs supprimés.
+
+**Suppression au milieu du chat ou résumé :** ces cas ne sont pas nettoyés automatiquement. VectTauri refuse de supprimer des événements quand les messages conservés se sont déplacés (suppression au milieu) ou quand un résumé a remplacé des messages, pour ne pas effacer un souvenir encore valable ; le refus n’apparaît pour l’instant que dans les journaux (**Action → Console verbosity**). Sa visibilité dans l’interface est prévue en Phase 1. Les événements concernés restent visibles dans le **Database Browser** ; tu peux les corriger ou les supprimer à la main. En cas de doute, vérifie la collection avant de continuer.
 
 ### Core Facts
 
@@ -1074,21 +1095,26 @@ Vectoriser un chat verrouille sa collection sur lui. Une collection créée depu
 
 ## Anciennes collections
 
-VectTauri conserve les collections créées par les anciennes versions :
-
-- `vf_lorebook_...` : anciens lorebooks vectorisés par Semantic World Info ;
-- `vf_character_...`, `vf_document_...` et types `url`, `wiki`, `youtube`, `file` : ancienne vectorisation ChunkBase.
-
-Elles restent visibles dans le Database Browser et ne sont **pas supprimées automatiquement** au démarrage. Les collections actives sont :
+Les collections actives sont :
 
 - `vf_eventbase_...` : mémoire de chat ;
 - `vf_archiveevent_...` : archives importées depuis un fichier ;
 - `vf_lorebase_...` : vecteurs LoreBase.
 
+Au démarrage, une fois les collections découvertes et TauriTavern chargé, VectTauri **supprime les collections des anciennes versions qu’il ne lit plus**, et affiche une fenêtre qui les nomme. Si une suppression échoue, elle est retentée au démarrage suivant.
+
+- `vf_lorebook_...` (anciens lorebooks vectorisés par Semantic World Info) : supprimés, car LoreBase écrit ses propres clés et vecteurs pour les entrées choisies. Leurs verrous de chat et de personnage sont déplacés vers la première sélection LoreBase du livre, et le livre continue de fonctionner comme un lorebook TauriTavern ordinaire avec ses clés. La fenêtre indique quels livres sont concernés et comment les confier à LoreBase.
+- `vf_character_...`, `vf_document_...` et les collections des types `character`, `document`, `url`, `wiki`, `youtube`, `file` (ancienne vectorisation ChunkBase) : supprimées, car Vectorize Content ne lit plus que les chats. La mémoire des chats n’est pas touchée ; l’import d’un export de ces collections de sources retirées est refusé.
+
+Avant de mettre à jour depuis une version antérieure, exporte ce que tu veux conserver : les collections supprimées ne sont pas recréées automatiquement. Pour un ancien lorebook, garde une copie du livre TauriTavern lui-même (ses clés suffisent à le refaire fonctionner comme lorebook ordinaire).
+
 ---
 
 ## Limites actuelles
 
+- **Suppressions en milieu de chat et résumés** : seuls les événements des messages supprimés en fin de chat sont nettoyés automatiquement (dès la suppression, avec ou sans auto-sync). Une suppression au milieu du chat ou un résumé qui remplace des messages n’effacent pas les événements correspondants ; le refus est seulement journalisé pour l’instant, sa visibilité UI étant renvoyée à la Phase 1 (voir [Retour à un ancien point du récit](#retour-à-un-ancien-point-du-récit)).
+- **Recall Lab** : mesure le bloc EventBase seul en dry-run (LoreBase, Summarizer, Core Facts, Story State et StoryArc sont hors mesure, le budget partagé n’est pas finalisé) ; pas de mesure réelle Qdrant/LLM dans les tests Phase 0, seulement la fixture synthétique et des raccords simulés (voir [Recall Lab](Doc/features/recall-lab.md)).
+- **Production tests** : l’option de **Diagnostics → Checks** écrit dans de vraies collections `vf_test_*` et consomme de vrais appels d’embedding ; à réserver aux diagnostics ciblés (voir [Page Action](#page-action)).
 - **Qdrant Cloud** fonctionne avec la clé collée dans **Core → API key** (voir [Vector backend](#vector-backend)). Une clé enregistrée par une ancienne version dans les réglages est recopiée dans le store de VectTauri au démarrage ; une clé déjà déplacée dans les secrets de TauriTavern doit être recollée une fois. Si le cluster refuse l’origine du WebView et que l’hôte n’expose pas de `fetch` HTTP natif, l’appel échoue.
 - **LoreBase Fast and Cheap [Jev]** fonctionne sur un profil OpenRouter ou Custom. Sous TauriTavern, collez la clé dans **Jev API key** : la clé du profil reste cachée par l’hôte.
 - **Embeddings OpenRouter / OpenAI-compatible (Custom, vLLM, ex. NanoGPT) avec Qdrant** fonctionnent après avoir collé la clé une fois dans la boîte correspondante (**Core → Embedding**, boîte OpenRouter ou vLLM). Il n’existe pas de boîte de clé « Custom » : la boîte vLLM écrit à la fois les emplacements `api_key_custom` et `api_key_vllm` de l’hôte. Seul `transformers` (et une clé OpenRouter absente) répond encore `501` sur `/get-embedding` et `/batch-embeddings` : avec **Qdrant** et pour **Test connection**. Sur **Standard**, la recherche avec `transformers` fonctionne : TauriTavern calcule l’embedding et le score lui-même (`/api/vector/query`), et le boost BM25 s’applique.
@@ -1129,7 +1155,7 @@ Vérifie d’abord **Backend health → Check coverage**. Si les appels prennent
 Dans **ChatHistory → Model routing and spending**, utilise **Check limits and usage**. Vérifie la réserve par appel, le solde journalier et mensuel en UTC et la disponibilité de Web Locks. **Reset counters** dans les diagnostics efface les statistiques de session. Les réserves locales restent comptabilisées.
 
 **Timeouts ou erreurs `500` sur les lots d’embeddings**
-Décochez **Core → Embedding → Group embedding calls** et relancez : une requête par texte contourne un fournisseur instable. Laissez **Hedge slow calls** actif.
+Dans **Core → Embedding** (vue **Advanced**), baisse **Insert batch size** (par exemple à 10) et relance : des requêtes plus petites reviennent plus vite et un texte en échec entraîne moins d’autres textes avec lui. Laissez **Hedge slow calls** actif.
 
 **La vectorisation d’un long chat est lente**
 Consulte **Model usage** pour identifier les appels lents. Si le fournisseur accepte davantage de requêtes simultanées et que les appels réussissent, augmente progressivement **Windows at once**. En cas de limitation de débit, réduis la concurrence et respecte les quotas du fournisseur.
@@ -1182,7 +1208,8 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/features/lorebase.md](Doc/features/lorebase.md) | LoreBase : fonctionnement, coûts, écran de sélection, clés et descriptions. |
 | [Doc/features/entity-lore.md](Doc/features/entity-lore.md) | Entity-Lore : contenu, déclenchement, appels LLM. |
 | [Doc/features/story-arc.md](Doc/features/story-arc.md) | StoryArc : onglets, liens, entités, blocs. |
-| [Doc/features/action-page-tools.md](Doc/features/action-page-tools.md) | Les outils de la page Action : Database Browser, Text Cleaning, Query Tester, aperçu du résumé. |
+| [Doc/features/recall-lab.md](Doc/features/recall-lab.md) | Recall Lab : où, ce qui est mesuré, schéma JSON v1, métriques, A/B, fixture et limites. |
+| [Doc/features/action-page-tools.md](Doc/features/action-page-tools.md) | Les outils de la page Action : Database Browser, Text Cleaning, Query Tester, Recall Lab, aperçu du résumé. |
 | [Doc/getting-started/types-of-memory.md](Doc/getting-started/types-of-memory.md) | Les quatre mémoires de TauriTavern, et ce que VectTauri y ajoute. |
 | [Doc/getting-started/writing-lorebook-entries.md](Doc/getting-started/writing-lorebook-entries.md) | Écrire des entrées de lorebook que LoreBase et Entity-Lore pourront utiliser. |
 | [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) | Historique consolidé du projet : ce qui a été fait, bugs restants, suggestions, mesures passées et protocole TauriTavern en attente. |
@@ -1194,18 +1221,25 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 
 ### Vérification
 
+Prérequis : **Node ≥ 24** (`.nvmrc` = 24, `engines.node >= 24` dans `package.json`), puis `npm ci`.
+
 ```bash
+npm ci
 npm test
 ```
 
-Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports et la suite Vitest. Dernier résultat local observé le 14/12/2026 avec les réglages de continuité et la gestion des retours en arrière dans Story State.
+Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports, les contrôles hôte et la suite Vitest. **La sortie de `npm test` fait foi.**
+
+Dernier relevé complet le 17/12/2026, sous **Node 24.12.0 et Node 26.15.1** (exit 0, ~22–23 s) :
 
 ```text
-341 fichiers de tests passés, 1 ignoré
-5406 tests passés, 6 ignorés
+351 fichiers de tests passés, 1 ignoré (352)
+5 554 tests passés, 6 ignorés (5 560)
 ```
 
-Les contrôles `host-imports` et `profile-request-signal` demandent un checkout SillyTavern (variable `ST_ROOT`, ou un dossier voisin). En local, sans lui, ils sont ignorés avec un avertissement visible ; avec `CI=true`, ils échouent. La CI GitHub ([.github/workflows/phase0-ci.yml](.github/workflows/phase0-ci.yml)) lance `npm test` contre un SillyTavern épinglé (1.19.1), puis `npm run test:coverage`, qui échoue sous des planchers de couverture (lignes 78 %, instructions 67 %, branches 60 %, fonctions 69 %, hors `src/vendor/`). Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.
+Couverture finale (`npm run test:coverage`, Node 24.12.0) : **lignes 84,82 %, branches 79,60 %, fonctions 89,82 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*` — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 17/12.
+
+Les contrôles `host-imports` et `profile-request-signal` demandent un checkout SillyTavern (variable `ST_ROOT`, ou un dossier voisin). En local, sans lui, ils sont ignorés avec un avertissement visible ; avec `CI=true`, ils échouent. La CI GitHub ([.github/workflows/phase0-ci.yml](.github/workflows/phase0-ci.yml)) lance `npm test` contre un SillyTavern épinglé (1.19.1), `npm audit --omit=dev --audit-level=high`, la couverture et les planchers par module, puis le replay Chromium ; un job `webkit-replay` expérimental (headless Xvfb, `continue-on-error`) est ajouté et la suite e2e reste commentée/planifiée. **Ce workflow n’a pas encore tourné sur GitHub pour ce commit (worktree non commité) : il est à valider au prochain push.** Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.
 
 Les scénarios RP suivants utilisent des données de test et peuvent tourner sans chat réel. Le scénario long vérifie sept éléments de continuité jusqu’à 12 000 messages. Les deux navigateurs vérifient notamment le budget et la sauvegarde locale. WebKitGTK demande un environnement graphique et les bibliothèques WebKitGTK. Chromium utilise Playwright.
 
@@ -1261,6 +1295,7 @@ Qdrant local a également été validé avec un cycle création → insertion �
 | `6daaec23` | Phase 1 de l’audit du 14/12/2026 : le magasin intégré refuse d’écrire dans les réglages tant que le store TauriTavern n’est pas prêt (plus de données scindées entre deux stockages, clés jamais en clair dans settings.json) ; les toasts VectTauri s’affichent toujours en texte brut ; l’import d’un fichier se lit en continu avec progression et annulation, parsé dans un worker quand il est disponible. |
 | `be92c41e..1041cf4b` | Phase 2 : la rareté de mots de toute la collection est servie depuis le cache pendant un recalcul en arrière-plan (au lieu d’être reconstruite à chaque tour) ; lectures, inserts et purges du magasin intégré par lots concurrents limités ; cache des collections borné par LRU (réglage **Cached collections**) ; protocole de mesures TauriTavern documenté ; CI épinglée sur ubuntu-24.04. |
 | `44daf9bc..bdc21bd7` | Phases 3 à 5 : timeouts des sélecteurs de modèles et rendu dédupliqué ; phrase de cadrage fixe avant les souvenirs injectés (voir [Page RAG](#page-rag)) ; suppression de dix réglages morts et migration de nettoyage ; validation complète (suite, couverture, replays Chromium et WebKit). |
+| `0cfff8db..29a1f599` | Correctifs du 15/12 : raisonnement DeepSeek sur les routes Custom (NanoGPT) ; attente de l’index `change_number` avant le démarrage des compteurs Qdrant sur une nouvelle collection. |
 
 ---
 
@@ -1271,4 +1306,4 @@ Qdrant local a également été validé avec un cycle création → insertion �
 - **Darkatse** — TauriTavern.
 - **Lunarcade Digital / Samsli69** — adaptation VectTauri.
 
-Licence GPLv3 : voir [LICENSE](LICENSE).
+Licence **AGPL-3.0** : voir [LICENSE](LICENSE).

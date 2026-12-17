@@ -1,16 +1,37 @@
 /** @vitest-environment jsdom */
 /* global document */
-import { it, expect, vi, afterEach } from 'vitest';
+import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mountDashboard } from '../src/features/diagnostics/rp-dashboard.js';
 import { localizePanel } from '../src/shared/rp-locale.js';
 import { configureSpending, reserveModelCall, spendingSummary } from '../src/features/llm-provider/model-spending.js';
 import { memoryDiscount, memoryDetails, consolidateMemories } from '../src/features/eventbase/memory-tiers.js';
 import { buildExtractionPrompt, validateEvent } from '../src/features/eventbase/eventbase-schema.js';
 
+/**
+ * Node 26 defines a global `localStorage` that throws unless `--localstorage-file` is passed. In
+ * Vitest's jsdom environment that global shadows jsdom's own Storage, so `globalThis.localStorage`
+ * is undefined here on Node 26 while it works on Node 24. The spending ledger reads it and this
+ * file clears it between tests; a plain in-memory Storage keeps the suite identical on both.
+ */
+function memoryStorage() {
+    const entries = new Map();
+    return {
+        getItem: key => (entries.has(String(key)) ? entries.get(String(key)) : null),
+        setItem: (key, value) => { entries.set(String(key), String(value)); },
+        removeItem: key => { entries.delete(String(key)); },
+        clear: () => { entries.clear(); },
+        key: index => [...entries.keys()][index] ?? null,
+        get length() { return entries.size; },
+    };
+}
+
+beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+});
+
 afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
-    globalThis.localStorage.clear();
     configureSpending(() => ({}), () => '');
 });
 

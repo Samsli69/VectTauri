@@ -1,5 +1,7 @@
 # Phase 0 CI: full suite + host gates against a real, pinned SillyTavern checkout,
-# then the coverage run that applies the thresholds in vitest.config.js.
+# then the coverage run (global thresholds in vitest.config.js and per-file floors in
+# tools/check-coverage-floors.mjs), the production dependency audit, and the RP replays
+# (Chromium here; WebKitGTK in the experimental webkit-replay job below).
 #
 # The runner sets CI=true, which makes tools/check-host-imports.mjs and
 # tools/check-profile-request-signal.mjs fail when no SillyTavern checkout is
@@ -65,13 +67,21 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Production dependencies only: VectTauri ships no node_modules, so this is 0
+      # advisories today; the 15 dev-only advisories (no fix available on 2026-12-17)
+      # must not block a release. Fails on a high or critical production advisory.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
       # npm test = eslint, knip (x2), jscpd, import checks incl. both host gates
       # (strict here: CI=true from the runner, ST_ROOT above), then vitest.
       - name: Full test suite and host gates
         run: npm test
 
-      # Thresholds only apply under --coverage; npm test alone never checks them.
-      - name: Coverage floors
+      # npm run test:coverage runs `vitest run --coverage` (which applies the global
+      # thresholds) and then tools/check-coverage-floors.mjs (the per-file floors on
+      # the critical modules). npm test alone checks neither.
+      - name: Coverage thresholds and per-file floors
         run: npm run test:coverage
 
       # The browser replay (IndexedDB backups, the import worker, real-browser
@@ -80,3 +90,39 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run test:rp:chromium
+
+  # Experimental: the RP browser replay in WebKitGTK, the WebView Tauri uses on Linux.
+  # tests/rp-webkit.py passes locally on WebKitGTK 4.1 with a real display; the headless
+  # xvfb-run path below has not been confirmed on the ubuntu-24.04 runner yet, so this
+  # job is non-blocking. Remove continue-on-error once a run is green.
+  webkit-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install WebKitGTK, GTK3 typelib and Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+
+      - name: Browser replay tests (WebKitGTK, headless)
+        env:
+          GSETTINGS_BACKEND: memory
+          XDG_RUNTIME_DIR: /tmp
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: xvfb-run -a --server-args="-screen 0 1280x900x24" npm run test:rp:webkit
+
+# Not run here on purpose: the Playwright e2e suite (tests/Eventbase-test.spec.js)
+# drives a real SillyTavern/TauriTavern instance and needs an interactive login and an
+# open chat with the right collections, and TEST 024 pays for a real provider call when
+# a chat model is set. Run it locally with `SILLYTAVERN_URL=... npm run test:e2e`; a
+# workflow_dispatch workflow with a pre-seeded storage state is planned.

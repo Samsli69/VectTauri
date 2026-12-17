@@ -196,6 +196,7 @@ vi.mock('../src/features/eventbase/summarizer-injection.js', () => ({
 }));
 vi.mock('../src/features/eventbase/eventbase-chat-sync.js', () => ({
     runAutoSyncBeforeReply: vi.fn(async () => true),
+    purgeDeletedTailEventsBeforeReply: vi.fn(async () => undefined),
 }));
 
 const { CORE_FACTS_PROMPT_TAG, STORY_STATE_PROMPT_TAG, EVENTBASE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } = await import('../src/shared/constants.js');

@@ -1,12 +1,13 @@
 # Tools on the Action page
 
-4 tools on the **Action** page let you look inside VectTauri: what it stored, what it cleans out of your messages, and what it would put in the prompt.
+The **Action** page groups the tools that let you look inside VectTauri: what it stored, what it cleans out of your messages, what it would put in the prompt, and how well retrieval finds what it should. This page covers the Database Browser, Text Cleaning, Query Tester, Recall Lab and Summarizer preview. **Diagnostics** (Checks, Backend health, Context) has its own section in the [README](../../README.md#page-action).
 
 ## What's on this page
 
 - [Database Browser](#database-browser)
 - [Text Cleaning](#text-cleaning)
 - [Query Tester](#query-tester)
+- [Recall Lab](#recall-lab)
 - [Summarizer preview](#summarizer-preview)
 
 ## Database Browser
@@ -30,6 +31,14 @@ The **Query Tester** answers "what would VectTauri remember if I said this?". Pr
 It runs the same search a reply runs, with your settings and collections, and shows the block of events it would put in the prompt. If StoryArc picked them, it names the rule it used. If it finds nothing, it tells you why, like no collection being locked to this chat. It gets the same time as a reply's search, too: past it, it stops and names the step that was still running, and what to change.
 
 Nothing goes into your chat or your prompt. But it's the real search, so it makes the same model calls a reply does: your embedding model, and StoryArc or Agent Mode when one is on.
+
+## Recall Lab
+
+**Recall Lab** measures retrieval against a set of questions you write down: each question carries the event IDs that should come back, optional IDs that must not come back (contamination) and optional outdated IDs that must not come back (false supersession). Press **Open Recall Lab** on the **Checks** card, paste or load a dataset JSON, optionally add profile B overrides, and press **Run**.
+
+Each question runs the real EventBase reply search as a dry run, with Agent Mode and Story Arc forced off, and nothing is written to EventBase or Qdrant or injected into the prompt. Query embeddings may be sent to your provider and billed. The dialog shows Recall@K, recallAll, MRR, nDCG@K, contamination, false supersession, failed questions and block bytes, per-question rows and an A/B comparison; **Export report** downloads the report JSON. A dataset needs an open chat with a non-paused EventBase collection in use.
+
+The schema, the metric definitions, the A/B outcome rules, the RP fixture (42 questions over 34 events) and the v0 limits are in [Recall Lab](recall-lab.md).
 
 ## Summarizer preview
 

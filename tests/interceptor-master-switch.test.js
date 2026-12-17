@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => {
         messagesReadForGhosting: vi.fn(),
         // Auto-sync before the reply, which settles once it ends and tells its own end.
         runAutoSyncBeforeReply: vi.fn(async () => undefined),
+        purgeDeletedTailEventsBeforeReply: vi.fn(async () => undefined),
         collectionInUse: vi.fn(),
         showNoCollectionInUse: vi.fn(),
         lastGeneration: null,
@@ -85,7 +86,10 @@ vi.mock('../src/features/eventbase/summarizer-injection.js', () => ({
     runSummarizerInjection: mocks.runSummarizerInjection, messagesReadForGhosting: mocks.messagesReadForGhosting,
     isGhostingOn: settings => Boolean(settings?.eventbase_ghost_enabled && settings?.summarizer_injection_enabled),
 }));
-vi.mock('../src/features/eventbase/eventbase-chat-sync.js', () => ({ runAutoSyncBeforeReply: mocks.runAutoSyncBeforeReply }));
+vi.mock('../src/features/eventbase/eventbase-chat-sync.js', () => ({
+    runAutoSyncBeforeReply: mocks.runAutoSyncBeforeReply,
+    purgeDeletedTailEventsBeforeReply: mocks.purgeDeletedTailEventsBeforeReply,
+}));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: mocks.collectionInUse, showNoCollectionInUse: mocks.showNoCollectionInUse,
 }));
@@ -114,6 +118,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     mocks.messagesReadForGhosting.mockReturnValue(mocks.isMessageRead);
     mocks.runAutoSyncBeforeReply.mockImplementation(async () => undefined);
+    mocks.purgeDeletedTailEventsBeforeReply.mockImplementation(async () => undefined);
     mocks.lastGeneration = null;
     mocks.chat = [];
     seedPreviousGeneration();
@@ -246,6 +251,23 @@ describe('runEventBaseReplyStep with the master switch ON', () => {
         await step;
         expect(mocks.runSummarizerInjection).toHaveBeenCalledTimes(1);
         expect(mocks.applyGhosting).toHaveBeenCalledWith(CHAT, settings, IN_USE, mocks.isMessageRead);
+    });
+
+    it('purges the events of messages deleted at the end of the chat before searching, even with ghosting off', async () => {
+        mocks.collectionInUse.mockReturnValue(IN_USE);
+        let endPurge;
+        mocks.purgeDeletedTailEventsBeforeReply.mockImplementation(() => new Promise((resolve) => {
+            endPurge = resolve;
+        }));
+        const step = runEventBaseReplyStep(CHAT, { enabled: true, query: 2, position: 1, depth: 2 }, 'normal');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(mocks.purgeDeletedTailEventsBeforeReply).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }), IN_USE, 12000);
+        expect(mocks.runEventBaseRetrieval).not.toHaveBeenCalled();
+
+        endPurge();
+        await step;
+        expect(mocks.purgeDeletedTailEventsBeforeReply.mock.invocationCallOrder[0])
+            .toBeLessThan(mocks.runEventBaseRetrieval.mock.invocationCallOrder[0]);
     });
 
     it('goes on to the Summarizer and ghosting once auto-sync before the reply settles, which tells its own end', async () => {

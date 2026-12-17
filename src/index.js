@@ -32,7 +32,7 @@ import {
     setEventBaseWindowsForExport,
 } from './features/collections/index.js';
 import {
-    clearCachesForDeletedOrImportedCollection, followCollectionInUse, noteChatCreated, noteUserMessageSent, resetNewChatStart, noticeBranchWithoutCollection,
+    clearCachesForDeletedOrImportedCollection, followCollectionInUse, noteChatCreated, noteMessagesDeleted, noteUserMessageSent, resetNewChatStart, noticeBranchWithoutCollection,
     planSceneBudget, refreshWorldInfoEntryDepthCache, runAutoSync, runEventBaseReplyStep, setEventBaseListeners,
     setMemoryCutWarning, windowsReadForExport, withSceneBudget,
 } from './features/eventbase/index.js';
@@ -906,6 +906,8 @@ jQuery(async () => {
             eventSource.on(event_types.CHAT_CHANGED, clearContextReport);
             // Invalidate before debounced AutoSync, including when that chat is not syncing.
             eventSource.on(event_types.MESSAGE_DELETED, () => rewindStoryState(settings));
+            // Snapshot the chat as shortened, before a resend regrows it: the purge is judged on that snapshot.
+            eventSource.on(event_types.MESSAGE_DELETED, () => noteMessagesDeleted(settings));
             eventSource.on(event_types.MESSAGE_DELETED, trigger('MESSAGE_DELETED'));
             // Before the debounce, so a new chat's first message is known however the run is named (eventbase-chat-sync.js).
             if (event_types.CHAT_CREATED) eventSource.on(event_types.CHAT_CREATED, noteChatCreated);

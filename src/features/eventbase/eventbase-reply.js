@@ -28,7 +28,7 @@ import { resolveEventBaseRetrievalTimeoutMs, resolveRetrievalTimeoutMs } from '.
 import { ON_STEP_FAILURE, STEP_KINDS, runWithinTimeLimit } from '../../shared/timed-run.js';
 import { cleanText } from '../text-cleaning/index.js';
 import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
-import { runAutoSyncBeforeReply } from './eventbase-chat-sync.js';
+import { purgeDeletedTailEventsBeforeReply, runAutoSyncBeforeReply } from './eventbase-chat-sync.js';
 import { feedFieldsOfStoredEvent } from './eventbase-feed.js';
 import { EVENTBASE_SEARCH_RUN_NAME, previewEventBaseRetrieval, runEventBaseRetrieval } from './eventbase-workflow.js';
 import { isStoryArcActive } from './story-arc-core.js';
@@ -205,6 +205,9 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
         // timeout that says why when it stops first, and the Summarizer waits for it, so the turn's events are in this
         // prompt's recap and ghosting can take the turn out.
         const retrievalTimeoutMs = resolveRetrievalTimeoutMs(settings);
+        // Memories of messages deleted at the chat's end are removed before the search, not beside it: the search
+        // would otherwise still find them on the reply right after the resend.
+        await purgeDeletedTailEventsBeforeReply(settings, inUse, retrievalTimeoutMs);
         const autoSyncBeforeReply = isGhostingOn(settings) ? runAutoSyncBeforeReply(settings, retrievalTimeoutMs) : null;
         let retrieval;
         if (queryText) {

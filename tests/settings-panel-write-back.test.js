@@ -74,7 +74,7 @@ vi.mock('../src/features/eventbase/index.js', () => ({
     planSceneBudget: vi.fn(() => null),
     runEventBaseReplyStep: vi.fn(),
     withSceneBudget: vi.fn(settings => settings),
-    noteUserMessageSent: vi.fn(), noteChatCreated: vi.fn(), resetNewChatStart: vi.fn(),
+    noteUserMessageSent: vi.fn(), noteMessagesDeleted: vi.fn(), noteChatCreated: vi.fn(), resetNewChatStart: vi.fn(),
     noticeBranchWithoutCollection: vi.fn(),
     runAutoSync: vi.fn(),
     setEventBaseListeners: vi.fn(),

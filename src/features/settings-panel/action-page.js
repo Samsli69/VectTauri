@@ -21,6 +21,7 @@ import { cleanupCorruptedCollections, deleteVectorsFolder } from '../collections
 import { openDatabaseBrowser } from '../database-browser/index.js';
 import { openDiagnostics, refreshHealthPill } from '../diagnostics/index.js';
 import { buildSummarizerInjection, clearInterceptorPrompts, openContentVectorizer, refreshWorldInfoEntryDepthCache, syncOpenChat } from '../eventbase/index.js';
+import { openRecallLab } from '../recall-lab/index.js';
 import { openTextCleaningDialog } from '../text-cleaning/index.js';
 import { ACTION_PAGE_ELEMENT_ID as ID, DEBUG_SWITCHES } from './action-page-markup.js';
 import { cleanUpLocks } from './lock-cleanup.js';
@@ -238,6 +239,9 @@ export function wireActionPage(settings, { refreshAutoSyncCheckbox, runNetworkSt
     $(`#${ID.openChecks}`).on('click', () => openDiagnostics('checks'));
     $(`#${ID.openBackendHealth}`).on('click', () => openDiagnostics('health'));
     $(`#${ID.openQueryTester}`).on('click', () => openDiagnostics('query'));
+    $(`#${ID.openRecallLab}`).on('click', () => {
+        openRecallLab().catch(error => log.error('VectFox: Recall Lab failed to open:', error));
+    });
     $(`#${ID.previewSummarizer}`).on('click', () => previewSummarizerInjection(settings));
 
     $(`#${ID.debugVerbosity}`)

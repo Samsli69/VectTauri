@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => {
         isMessageRead: () => true,
         messagesReadForGhosting: vi.fn(),
         runAutoSyncBeforeReply: vi.fn(async () => true),
+        purgeDeletedTailEventsBeforeReply: vi.fn(async () => undefined),
         collectionInUse: vi.fn(),
         showNoCollectionInUse: vi.fn(),
         fetchCoreFacts: vi.fn(async () => ({ events: [] })),
@@ -67,7 +68,10 @@ vi.mock('../src/features/eventbase/summarizer-injection.js', () => ({
     runSummarizerInjection: mocks.runSummarizerInjection, messagesReadForGhosting: mocks.messagesReadForGhosting,
     isGhostingOn: settings => Boolean(settings?.eventbase_ghost_enabled && settings?.summarizer_injection_enabled),
 }));
-vi.mock('../src/features/eventbase/eventbase-chat-sync.js', () => ({ runAutoSyncBeforeReply: mocks.runAutoSyncBeforeReply }));
+vi.mock('../src/features/eventbase/eventbase-chat-sync.js', () => ({
+    runAutoSyncBeforeReply: mocks.runAutoSyncBeforeReply,
+    purgeDeletedTailEventsBeforeReply: mocks.purgeDeletedTailEventsBeforeReply,
+}));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: mocks.collectionInUse, showNoCollectionInUse: mocks.showNoCollectionInUse,
 }));

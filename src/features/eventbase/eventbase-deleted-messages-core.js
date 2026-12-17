@@ -23,6 +23,13 @@
  * - No event past the cut has lost its messages at or after the cut while those
  *   before it moved: that is a summary put in place of the chat's last messages,
  *   and the chat moved at the cut instead of losing its end.
+ * - An event whose messages are still held by the live chat at their places stays.
+ *   The snapshot was taken when the messages were deleted, but new messages may
+ *   have been sent since, and their extraction may have stored new events before
+ *   this purge ran. Those events are not memories of the deleted messages, even
+ *   though they sit past the snapshot's end with hashes the snapshot never held.
+ *   A message sent again verbatim is held at its place too, so its event stays as
+ *   well rather than being removed on a guess.
  *
  * When the first or the last check fails, nothing is removed, and the refusal
  * says why.
@@ -70,11 +77,14 @@ function fillsItsWindow(event) {
  * Which stored events lie past messages deleted at the end of a chat.
  *
  * @param {object[]} storedEvents - The collection's events
- * @param {string[][]} storyHashes - Every hash (sourceMessageHashes) of each message of the story, by position
+ * @param {string[][]} storyHashes - Every hash (sourceMessageHashes) of each message of the snapshot story, by position
+ * @param {{liveStoryHashes?: string[][]|null}} [options] - liveStoryHashes: the live chat's hashes when it is still the
+ *   snapshot's chat (same chat, possibly regrown); an event whose own messages all sit there at their places stays.
+ *   Omit (or null) when the live chat is not known, as in pure callers with only a snapshot.
  * @returns {{ removedEvents: object[], refusal: null|'nothing-kept'|'story-moved'|'moved-at-the-cut' }} refusal says
  *   why nothing is removed, when the chat cannot be trusted to have lost only its end
  */
-export function findEventsOfDeletedMessages(storedEvents, storyHashes) {
+export function findEventsOfDeletedMessages(storedEvents, storyHashes, { liveStoryHashes = null } = {}) {
     const length = storyHashes.length;
     const windowed = storedEvents.filter(hasWindow);
     const pastCut = windowed.filter(event => event.source_window_end >= length);
@@ -98,6 +108,10 @@ export function findEventsOfDeletedMessages(storedEvents, storyHashes) {
         if (!isEndGone) continue;
         const isStartInPlace = hashes.every((hash, i) => start + i >= length || (storyHashes[start + i] ?? []).includes(hash));
         if (!isStartInPlace) return nothingRemoved('moved-at-the-cut');
+        // The live chat may have regrown since deletion, and its extraction may already have stored events for the
+        // new messages. Such an event's own messages sit at its window's places in the live chat: it is not a memory
+        // of the deleted end. The snapshot's checks above cannot see it, because its hashes are not in the snapshot.
+        if (liveStoryHashes && holdsItsMessages(event, liveStoryHashes)) continue;
         if (typeof event.read_started_at === 'number' && event.read_started_at >= lastKeptReadAt) removedEvents.push(event);
     }
     return { removedEvents, refusal: null };

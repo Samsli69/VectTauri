@@ -47,7 +47,7 @@ In TauriTavern's extensions panel, press **Open VectTauri**, and go to the **Cor
 
 ![The Core page](../../image/settings-panel.webp)
 
-1. **Vector backend.** Pick **Qdrant** or **Standard**. For Qdrant Cloud, turn on **Use Qdrant Cloud**, and paste your **Cluster URL** and **API key**. For Qdrant on your own computer, see [Qdrant on your own computer](qdrant-local.md#point-vecttauri-at-it).
+1. **Vector backend.** A new install ships with **Qdrant** selected, so it expects a Qdrant server at `127.0.0.1:6333`. If you don't have one running yet, pick **Standard** for now: it needs nothing extra and is the simplest way to start. Pick **Qdrant** when you want StoryArc, LoreBase, Entity-Lore or Agent Mode, or a long story; switching later means vectorizing your chats again for the new backend. For Qdrant Cloud, turn on **Use Qdrant Cloud**, and paste your **Cluster URL** and **API key**. For Qdrant on your own computer, see [Qdrant on your own computer](qdrant-local.md#point-vecttauri-at-it).
 2. **Embedding.** Set **Provider** to **SillyTavern profile**, pick the embedding profile you created in step 1 in **Profile**, and press **Test connection**. **Transformers (local)** also works with no profile, inside TauriTavern itself, and so does plain **Ollama**.
 3. **EventBase model.** Set **Provider** to **SillyTavern profile**, pick the chat profile you created in step 1 in **Profile**, and press **Test connection**. This model writes the events when you vectorize.
 4. **Keywords.** Pick your story's language in **CJK tokenizer**. Pick it before you vectorize, and stick with it, since a change means vectorizing the chat again. Whatever you pick, the events are written in the chat's own language. The tokenizer only changes how keywords are split. [Multi-language support](../features/multi-language.md) explains each choice.
@@ -74,11 +74,11 @@ If you want to keep it off, press **Sync chat** on the **Action** page whenever 
 
 Each of these is optional, and each one has its own page:
 
-- **StoryArc**, on the **StoryArc** page: turn on **Enable StoryArc mode**, pick a link model, and press **Regenerate links** once for a chat you already have. [StoryArc](../features/story-arc.md). (It hands you back a complete event chain on memory recall)
-- **LoreBase**, on the **WorldInfo** page: set up the **LoreBase model** card, press **Choose entries**, and turn on **Use LoreBase**. [LoreBase](../features/lorebase.md). (It injects your lorebook entries based on the current story state)
-- **Entity-Lore**, on the **WorldInfo** page's **Entity-Lore** tab, once StoryArc and LoreBase both run. [Entity-Lore](../features/entity-lore.md). (It automatically writes a lorebook entry for each new NPC)
+- **StoryArc**, on the **StoryArc** page (needs Qdrant): turn on **Enable StoryArc mode**, pick a link model, and press **Regenerate links** once for a chat you already have. [StoryArc](../features/story-arc.md). (It hands you back a complete event chain on memory recall)
+- **LoreBase**, on the **WorldInfo** page (needs Qdrant): set up the **LoreBase model** card, press **Choose entries**, and turn on **Use LoreBase**. [LoreBase](../features/lorebase.md). (It injects your lorebook entries based on the current story state)
+- **Entity-Lore**, on the **WorldInfo** page's **Entity-Lore** tab, once StoryArc and LoreBase both run (needs Qdrant). [Entity-Lore](../features/entity-lore.md). (It automatically writes a lorebook entry for each new NPC)
 - **Summarizer Injection** and **Ghosting**, on the **AutoSync** page. [Recent memory and ghosting](../features/recent-memory.md). (Unless you have a reason, always enable this)
-- **Agent Mode**, on the **AgentMode** page, once everything else works. Leave its **Provider** on **Same as EventBase model**, and the planner runs on the same cheap, fast model as your events. [The search](../features/search.md#agent-mode). (If you have StoryArc turned on, you don't need to enable this one; StoryArc is a step up)
+- **Agent Mode**, on the **AgentMode** page (needs Qdrant), once everything else works. Leave its **Provider** on **Same as EventBase model**, and the planner runs on the same cheap, fast model as your events. [The search](../features/search.md#agent-mode). (If you have StoryArc turned on, you don't need to enable this one; StoryArc is a step up)
 
 ## Example on different vendor setup
 

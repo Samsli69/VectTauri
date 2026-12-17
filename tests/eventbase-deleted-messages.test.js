@@ -106,7 +106,7 @@ vi.mock('../../../../utils.js', () => ({}));
 
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
 const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
-const { getVectorizationTip, readEventBaseProgress, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
+const { clearExtractionCaches, getVectorizationTip, readEventBaseProgress, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
 const { getPinnedHashes, setEventsPinned } = await import('../src/features/collections/eventbase-pins.js');
 const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
@@ -262,6 +262,11 @@ describe('auto-sync on a chat whose end was deleted', () => {
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         expect(state.listChunks).not.toHaveBeenCalled();
         expect(deleteVectorItems).not.toHaveBeenCalled();
+        // A reset clears the remembered refusal, so the next run checks the collection again.
+        clearExtractionCaches(key(chatUUID));
+        state.listChunks.mockClear();
+        await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
+        expect(state.listChunks).toHaveBeenCalled();
     });
 
     it('keeps reading when the collection cannot be listed', async () => {
@@ -284,6 +289,60 @@ describe('auto-sync on a chat whose end was deleted', () => {
         expect(log.lifecycle).not.toHaveBeenCalledWith(expect.stringContaining('of messages deleted at the end of the chat'));
         expect(getVectorizationTip(key(chatUUID))).toBe(tipBefore);
         expect(readEventBaseProgress(key(chatUUID)).extractedWindows).toEqual(windowsBefore);
+    });
+
+    it('keeps fresh events of a regrown chat when the purge of a deletion-time snapshot runs late', async () => {
+        const chatUUID = await chatReadTo11();
+        const batch = [...story(0, 5), ...routeB(6, 9)];
+        state.chat = batch;
+        // The new messages were extracted before the snapshot's purge reached the store.
+        const fresh = [[6, 7, 'new six'], [8, 9, 'new eight']].map(([start, end, text]) => ({
+            hash: 8_000_000 + start,
+            text,
+            metadata: {
+                event_id: `fresh_${start}`, event_type: 'other', importance: 6, summary: text,
+                source_window_start: start, source_window_end: end,
+                source_message_hashes: batch.slice(start, end + 1).map(hashSourceMessage),
+                read_started_at: Date.now() + 100_000, eventbase: true,
+            },
+        }));
+        state.points.push(...fresh);
+        const removed = await removeEventsOfDeletedMessages(key(chatUUID), story(0, 5), SETTINGS, { chatUUID: 'deleted-chat-uuid' });
+        expect(removed).toBe(3);
+        expect(storedTexts()).toEqual(expect.arrayContaining(['new six', 'new eight']));
+        expect(storedTexts()).toHaveLength(5);
+        expect(state.points.some(point => point.metadata.source_window_start >= 6 && point.metadata.event_id.startsWith('eb_'))).toBe(false);
+    });
+
+    it('counts repeated messages by occurrence when the snapshot copies the host chat', async () => {
+        const chatUUID = newChatUUID();
+        const repeated = story(0, 7);
+        // The same speaker says the same words at messages 0, 2 and 6: EventBase numbers the occurrences.
+        for (const at of [2, 6]) repeated[at] = { ...repeated[at], name: repeated[0].name, mes: repeated[0].mes };
+        await vectorize(repeated, chatUUID);
+        expect(storedTexts()).toHaveLength(4);
+        // Deletion leaves messages 0..3; the snapshot is copied from the host chat, without occurrence hashes.
+        const snapshot = repeated.slice(0, 4).map(({ name, mes }) => ({ name, mes }));
+        state.chat = repeated.slice(0, 4);
+        const removed = await removeEventsOfDeletedMessages(key(chatUUID), snapshot, SETTINGS, { chatUUID: 'deleted-chat-uuid' });
+        expect(removed).toBe(2);
+        expect(storedTexts()).toHaveLength(2);
+        expect(state.points.every(point => point.metadata.source_window_end < 4)).toBe(true);
+    });
+
+    it('leaves a tip another read advanced while the purge was running alone', async () => {
+        const chatUUID = await chatReadTo11();
+        state.chat = story(0, 5);
+        const remove = deleteVectorItems.getMockImplementation();
+        deleteVectorItems.mockImplementationOnce(async (collectionId, hashes) => {
+            await remove(collectionId, hashes);
+            // A manual read (or a run that started before the purge could hold it) advances the tip meanwhile.
+            setVectorizationTip(key(chatUUID), 99);
+        });
+        const removed = await removeEventsOfDeletedMessages(key(chatUUID), story(0, 5), SETTINGS, { chatUUID: 'deleted-chat-uuid' });
+        expect(removed).toBe(3);
+        expect(getVectorizationTip(key(chatUUID))).toBe(99);
+        expect(state.points.every(point => point.metadata.source_window_end < 6)).toBe(true);
     });
 });
 

@@ -27,6 +27,7 @@ const host = vi.hoisted(() => ({
     deleteVectorsFolder: vi.fn(),
     openDatabaseBrowser: vi.fn(),
     openDiagnostics: vi.fn(),
+    openRecallLab: vi.fn(async () => undefined),
     refreshHealthPill: vi.fn(),
     buildSummarizerInjection: vi.fn(),
     refreshWorldInfoEntryDepthCache: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: { reopen:
 vi.mock('../src/features/collections/index.js', () => ({ cleanupCorruptedCollections: host.cleanupCorruptedCollections, deleteVectorsFolder: host.deleteVectorsFolder }));
 vi.mock('../src/features/database-browser/index.js', () => ({ openDatabaseBrowser: host.openDatabaseBrowser }));
 vi.mock('../src/features/diagnostics/index.js', () => ({ openDiagnostics: host.openDiagnostics, refreshHealthPill: host.refreshHealthPill }));
+vi.mock('../src/features/recall-lab/index.js', () => ({ openRecallLab: host.openRecallLab }));
 vi.mock('../src/features/eventbase/index.js', () => ({
     buildSummarizerInjection: host.buildSummarizerInjection,
     clearInterceptorPrompts: host.clearInterceptorPrompts,
@@ -177,6 +179,7 @@ describe('Action page', () => {
             [ID.openChecks, host.openDiagnostics, ['checks']],
             [ID.openBackendHealth, host.openDiagnostics, ['health']],
             [ID.openQueryTester, host.openDiagnostics, ['query']],
+            [ID.openRecallLab, host.openRecallLab, []],
         ];
         for (const [id, opener, args] of opened) {
             opener.mockClear();
@@ -198,6 +201,13 @@ describe('Action page', () => {
         wireActionPage(settings, actions);
         $(`#${ID.databaseBrowser}`).trigger('click');
         await vi.waitFor(() => expect(host.logError).toHaveBeenCalledWith(expect.stringContaining('Database Browser'), expect.any(Error)));
+    });
+
+    it('logs a Recall Lab that fails to open', async () => {
+        host.openRecallLab.mockRejectedValueOnce(new Error('dialog gone'));
+        wireActionPage(settings, actions);
+        $(`#${ID.openRecallLab}`).trigger('click');
+        await vi.waitFor(() => expect(host.logError).toHaveBeenCalledWith(expect.stringContaining('Recall Lab'), expect.any(Error)));
     });
 
     it('says so when there is no progress to show', () => {

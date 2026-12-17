@@ -1,6 +1,6 @@
 # Install
 
-VectTauri is an extension that runs inside TauriTavern, plus a database. The Similharity transport it talks to Qdrant and embedding servers through is built into the WebView, so there is no plugin to install on the server. Qdrant is the database that keeps your memories.
+VectTauri is an extension that runs inside TauriTavern, plus a database. The Similharity transport it talks to Qdrant and embedding servers through is built into the WebView, so there is no plugin to install on the server. **Qdrant** is the recommended database for your memories; **Standard**, TauriTavern's own vector storage, also works without a server. A new install ships with **Qdrant** selected, so switch to **Standard** on the **Core** page if you want to try VectTauri first without installing Qdrant.
 
 Why a transport at all? The page can't talk to Qdrant by itself, and some embedding servers can't be reached from the page either. In VectTauri the transport that does that talking ships with the extension and serves those routes inside the WebView. It's the waiter between your table and the kitchen, and it comes with the table.
 
@@ -22,6 +22,8 @@ You have 2 choices, and both are free.
 **Qdrant on your own computer** is faster, since nothing goes over the internet. It runs in Docker, and [Qdrant on your own computer](qdrant-local.md) walks through it on Windows, Linux and macOS.
 
 You can skip Qdrant and use the **Standard** backend, which is TauriTavern's own vector storage. But StoryArc, LoreBase, Entity-Lore and Agent Mode all need Qdrant, and the search is way better on it. [The search](../features/search.md) explains why.
+
+Standard is the simplest place to start: select it on the **Core** page under **Vector backend**, and nothing else needs to run. If you switch to Qdrant later, vectorize your chats again for the new backend.
 
 ## 2. Install the extension
 

@@ -3,6 +3,10 @@
   "version": "2.0.0",
   "description": "Automated tests for VectTauri RAG extension",
   "type": "module",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "lint": "eslint .",
     "test": "eslint . && knip && knip --production && npm run check:duplicates && npm run check:imports && npm run check:profile-request-signal && vitest run",
@@ -11,6 +15,7 @@
     "check:named-exports": "node tools/check-named-exports.mjs",
     "check:host-imports": "node tools/check-host-imports.mjs",
     "check:profile-request-signal": "node tools/check-profile-request-signal.mjs",
+    "check:coverage-floors": "node tools/check-coverage-floors.mjs",
     "capture-endpoint": "node tools/capture-endpoint.mjs",
     "test:rp:webkit": "python3 tests/rp-webkit.py",
     "test:rp:chromium": "node tests/rp-browser.mjs",
@@ -18,7 +23,7 @@
     "test:rp": "vitest run tests/rp-replay.test.js tests/eventbase-state.test.js tests/eventbase-retrieval.test.js tests/diagnostics-dialog.test.js tests/llm-provider-call.test.js tests/summarizer-recent-window.test.js tests/eventbase-threads.test.js tests/summarizer-injection.test.js",
     "bench:bm25": "vitest bench --run tests/bm25.bench.js",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage && npm run check:coverage-floors",
     "test:ui": "vitest --ui",
     "test:e2e": "node scripts/run-e2e-logged.mjs",
     "test:e2e:no-log": "playwright test",

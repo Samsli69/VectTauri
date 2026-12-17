@@ -12,7 +12,7 @@ import { insertVectorItems, deleteVectorItems, getSavedHashes, qdrantTarget } fr
 import { saveSettingsDebounced, extension_settings } from '../../sillytavern/settings.js';
 import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { storyMessages } from '../../shared/chat-messages.js';
-import { buildRegistryKey, getRegistryBackend, COLLECTION_PREFIXES, parseCollectionId, parseRegistryKey } from '../../shared/collection-ids.js';
+import { buildRegistryKey, getChatUUID, getRegistryBackend, COLLECTION_PREFIXES, parseCollectionId, parseRegistryKey } from '../../shared/collection-ids.js';
 import {
     registerCollection,
     getCollectionRegistry,
@@ -29,7 +29,7 @@ import { buildEmbedText } from './eventbase-schema.js';
 import { findReplacedEvents, linksMovedToReplacements, mayHoldEarlierEvents, replacementIdsOf, windowSpanOf } from './eventbase-window-replacement-core.js';
 import { eventWindowsOf, everyWindowRead, isListingWithPayload, windowFingerprint, windowFingerprintsOf, windowsOnlyOnTheRecord } from './eventbase-window-record-core.js';
 import { findEventsOfDeletedMessages } from './eventbase-deleted-messages-core.js';
-import { isMessageKnown, sourceMessageHashes } from './eventbase-message-hash.js';
+import { distinguishRepeats, isMessageKnown, sourceMessageHashes } from './eventbase-message-hash.js';
 import { log } from '../../sillytavern/log.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { announceEventsRemoved } from './eventbase-announcements.js';
@@ -665,6 +665,11 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
 // chat's length moves, so a chat that stays as it is reads its collection once.
 const _deletedMessagesRefused = new Map();
 
+/** Forget a refused end-deletion check, as its collection is reset, emptied, deleted or imported. */
+function forgetDeletedTailRefusal(registryKey) {
+    _deletedMessagesRefused.delete(registryKey);
+}
+
 /**
  * Auto-sync, when the chat got shorter than the tip: removes the events of the messages deleted at the end of the chat
  * (eventbase-deleted-messages-core.js decides which those are), so a later turn does not recall moments the chat no
@@ -677,15 +682,23 @@ const _deletedMessagesRefused = new Map();
  * whether or not anything was removed: the check runs again only when the chat gets shorter than the tip once more.
  * A refused check, as after a summary or a message deleted from the middle, changes nothing, the tip included.
  *
+ * When the live chat is known to be the snapshot's chat (`chatUUID`), an event whose own messages are still held by
+ * the live chat at their places stays: messages sent after the deletion may have stored new events before this purge
+ * ran, and those are not memories of the deleted end. A purge started while another run advanced the tip (read the
+ * chat past the snapshot's end) leaves that run's progress record, windows included, alone: only the events and their
+ * links go.
+ *
  * Never throws. When the collection cannot be read or the events cannot be removed, nothing changes and the run goes
  * on; the next auto-sync run checks again.
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @param {object[]} messages - The chat's story, in order
  * @param {object} settings
+ * @param {{chatUUID?: string|null}} [options] - chatUUID: the snapshot's chat; the live chat guards events it still holds
+ *   by their messages when its UUID still matches. Omit to decide on the snapshot alone.
  * @returns {Promise<number>} How many events were removed
  */
-export async function removeEventsOfDeletedMessages(registryKey, messages, settings) {
+export async function removeEventsOfDeletedMessages(registryKey, messages, settings, { chatUUID = null } = {}) {
     try {
         const tip = getVectorizationTip(registryKey);
         if (typeof tip !== 'number' || tip <= messages.length) return 0;
@@ -700,8 +713,13 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
             log.warn(`[EventBase] Could not read ${collectionId} for the events of messages deleted at the end of the chat, so they stay:`, err);
             return 0;
         }
-        const storyHashes = messages.map(sourceMessageHashes);
-        const { removedEvents, refusal } = findEventsOfDeletedMessages(storedEvents, storyHashes);
+        // A repeated message counts by its occurrence, as ingestion numbered it (distinguishRepeats): a snapshot
+        // copied from the host chat has no occurrence hashes yet, and its events were stored with them.
+        const storyHashes = distinguishRepeats(messages).map(sourceMessageHashes);
+        const liveStory = chatUUID && getChatUUID() === chatUUID ? distinguishRepeats(storyMessages()) : null;
+        const { removedEvents, refusal } = findEventsOfDeletedMessages(storedEvents, storyHashes, {
+            liveStoryHashes: liveStory ? liveStory.map(sourceMessageHashes) : null,
+        });
         if (refusal) {
             log.verbose(`[EventBase] Removed no event of ${collectionId} for the chat's shorter end (${refusal})`);
             _deletedMessagesRefused.set(registryKey, checkKey);
@@ -735,31 +753,41 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
             if (isLinkDropped) invalidateStoryEventsCache(collectionId);
         }
 
-        // The windows read past the chat's end are no longer the chat's, whether or not they stored an event: off the
-        // record and the unfinished one, so the kept messages of a window cut in two are read again.
-        const storyHashSet = new Set(storyHashes.flat().map(String));
-        const isPastTheEnd = fingerprint => fingerprint.split(',').some(hash => !storyHashSet.has(hash));
-        const windows = readEventBaseProgress(registryKey).extractedWindows;
-        if (Array.isArray(windows)) {
-            const keptWindows = windows.filter(fingerprint => !isPastTheEnd(fingerprint));
-            if (keptWindows.length !== windows.length) writeEventBaseProgress(registryKey, { extractedWindows: keptWindows.length > 0 ? keptWindows : undefined });
-        }
-        _keepUnfinishedWindows(registryKey, fingerprint => !isPastTheEnd(fingerprint));
+        // Another run read the chat past this snapshot while the purge was waiting (a manual read, or an auto-sync
+        // that started before the check could hold it): its windows and its tip are newer than the snapshot and must
+        // not be rewritten from it. The events of the deleted end are gone all the same; only the record stays.
+        const progressAdvanced = getVectorizationTip(registryKey) !== tip;
+        if (!progressAdvanced) {
+            // The windows read past the chat's end are no longer the chat's, whether or not they stored an event: off the
+            // record and the unfinished one, so the kept messages of a window cut in two are read again.
+            const storyHashSet = new Set(storyHashes.flat().map(String));
+            const isPastTheEnd = fingerprint => fingerprint.split(',').some(hash => !storyHashSet.has(hash));
+            const windows = readEventBaseProgress(registryKey).extractedWindows;
+            if (Array.isArray(windows)) {
+                const keptWindows = windows.filter(fingerprint => !isPastTheEnd(fingerprint));
+                if (keptWindows.length !== windows.length) writeEventBaseProgress(registryKey, { extractedWindows: keptWindows.length > 0 ? keptWindows : undefined });
+            }
+            _keepUnfinishedWindows(registryKey, fingerprint => !isPastTheEnd(fingerprint));
 
-        // The first message of the earliest window removed is the first kept message no event holds any longer. Auto-sync
-        // reads from there: its start marker moves back to it, as moving the marker back to the chat's unread end looks
-        // only as far back as auto-sync's own windows reach (capAutoSyncMarker).
-        let readFrom = messages.length;
-        if (removedEvents.length > 0) {
+            // The first message of the earliest window removed is the first kept message no event holds any longer. Auto-sync
+            // reads from there: its start marker moves back to it, as moving the marker back to the chat's unread end looks
+            // only as far back as auto-sync's own windows reach (capAutoSyncMarker).
+            let readFrom = messages.length;
+            if (removedEvents.length > 0) {
+                forgetEventWindows(registryKey);
+                await loadEventWindows(registryKey, settings);
+                const firstRemoved = removedEvents.reduce((min, event) => Math.min(min, event.source_window_start), Infinity);
+                readFrom = Math.min(readFrom, firstRemoved);
+                const marker = getAutoSyncMarker(registryKey);
+                if (typeof marker === 'number' && firstRemoved < marker) writeEventBaseProgress(registryKey, { autoSyncStartMarker: firstRemoved });
+            }
+            clearVectorizationTip(registryKey);
+            setVectorizationTip(registryKey, readFrom);
+        } else {
+            // The windows the events showed may still name the removed ones: have them listed again without touching
+            // the record the other run wrote.
             forgetEventWindows(registryKey);
-            await loadEventWindows(registryKey, settings);
-            const firstRemoved = removedEvents.reduce((min, event) => Math.min(min, event.source_window_start), Infinity);
-            readFrom = Math.min(readFrom, firstRemoved);
-            const marker = getAutoSyncMarker(registryKey);
-            if (typeof marker === 'number' && firstRemoved < marker) writeEventBaseProgress(registryKey, { autoSyncStartMarker: firstRemoved });
         }
-        clearVectorizationTip(registryKey);
-        setVectorizationTip(registryKey, readFrom);
 
         if (removedEvents.length === 0) return 0;
         log.lifecycle(`[EventBase] Removed ${removedEvents.length} event(s) of messages deleted at the end of the chat, in ${new Set(removedEvents.map(windowSpanOf)).size} window(s)`);
@@ -1111,6 +1139,7 @@ function _keepUnfinishedWindows(registryKey, shouldKeep) {
  */
 export function clearWindowCache(registryKey) {
     forgetEventWindows(registryKey);
+    forgetDeletedTailRefusal(registryKey);
     writeEventBaseProgress(registryKey, { extractedWindows: undefined, isTrimmed: undefined, unfinishedWindows: undefined });
 }
 
@@ -1212,6 +1241,9 @@ export function clearCachesForDeletedOrImportedCollection(collectionId) {
     // Its event windows: an import's events, or none, show other windows now.
     for (const registryKey of new Set([..._eventWindowsByRegistryKey.keys(), ..._eventWindowLoads.keys()])) {
         if (isThatCollection(registryKey)) forgetEventWindows(registryKey);
+    }
+    for (const registryKey of [..._deletedMessagesRefused.keys()]) {
+        if (isThatCollection(registryKey)) forgetDeletedTailRefusal(registryKey);
     }
 }
 

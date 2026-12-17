@@ -358,7 +358,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // auto-sync reads its new messages again. Messages deleted at the end of the chat first lose their events, so the
     // chat's end is not recalled, and the tip and the marker move back to the first message of the earliest window
     // removed, so the kept messages of a window cut in two are read again.
-    if (isAutoSync) await removeEventsOfDeletedMessages(registryKey, messages, settings);
+    if (isAutoSync) await removeEventsOfDeletedMessages(registryKey, messages, settings, { chatUUID });
     if (isAutoSync) capAutoSyncMarker(registryKey, messages, { windowSize, step, hashFn: sourceMessageHashes });
     // Auto-sync's windows start at its start marker and every step after it, so one starts exactly at the marker
     // whatever window size stamped it; every other run's start at the chat's first message.
