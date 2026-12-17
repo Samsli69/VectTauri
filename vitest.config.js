@@ -63,8 +63,8 @@ export default defineConfig({
             exclude: ['**/node_modules/**', 'tests/**', 'src/vendor/**'],
             // Floors under the measured first-party coverage of 2026-12-17 (fresh
             // `npm run test:coverage`, Node 24.12.0, after the Phase 1A test run):
-            // lines 85.02%, statements 84.36%, branches 79.76%, functions 89.91%
-            // hors-vendor. Margins: lines 7.02pts, statements 5.36pts, branches 5.76pts,
+            // lines 85.03%, statements 84.36%, branches 79.76%, functions 89.91%
+            // hors-vendor. Margins: lines 7.03pts, statements 5.36pts, branches 5.76pts,
             // functions 4.91pts. Anti-regression floors on the whole tree, not targets:
             // the per-file floors for the critical modules are in
             // tools/check-coverage-floors.mjs, run by `npm run test:coverage` after this

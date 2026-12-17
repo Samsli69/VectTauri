@@ -211,7 +211,7 @@ describe('Verification section and repository facts', () => {
             expect(readme, `README ${label} floor disagrees with vitest.config.js (${floor})`).toMatch(new RegExp(`${label}\\s+${floor}\\s*%`, 'i'));
         }
         for (const text of [readme, roadmap]) {
-            expect(text).toMatch(/lignes 85,02 %/);
+            expect(text).toMatch(/lignes 85,03 %/);
             expect(text).toMatch(/instructions 84,36 %/);
             expect(text).toMatch(/branches 79,76 %/);
             expect(text).toMatch(/fonctions 89,91 %/);
@@ -318,7 +318,8 @@ describe('User-facing safety and onboarding facts', () => {
 
 describe('Roadmap truth guards', () => {
     it('pins the Phase 0 commit/CI and the Phase 1A trace, refusal, embedding and dedup contracts', () => {
-        expect(roadmap).toMatch(/1 985 commits/);
+        expect(roadmap).toMatch(/1 986 commits/);
+        expect(roadmap).not.toMatch(/1 985 commits/);
         expect(roadmap).not.toMatch(/1 984 commits/);
         expect(roadmap).not.toMatch(/1 979 commits/);
         expect(roadmap).toMatch(/c68a483c/);
@@ -337,11 +338,15 @@ describe('Roadmap truth guards', () => {
         expect(roadmap).not.toMatch(/Les travaux de la \*\*Phase 0 du 17\/12\/2026\*\* sont dans le worktree, non commités/);
         expect(roadmap).not.toMatch(/Workflow CI Phase 0 pas encore exécuté/);
         expect(roadmap).not.toMatch(/n'a pas encore tourné sur GitHub/i);
-        expect(roadmap).toMatch(/prochain push/);
+        expect(roadmap).toMatch(/125510f9/);
+        expect(roadmap).toMatch(/50171441289/);
+        expect(roadmap).not.toMatch(/Phase 1A.*non commitée|Travaux dans le worktree, \*\*non commités\*\*/);
         expect(readme).toMatch(/50160342483/);
         expect(readme).toMatch(/c68a483c/);
         expect(readme).toMatch(/phase0`? et `?webkit-replay/);
-        expect(readme).toMatch(/prochain push/);
+        expect(readme).toMatch(/125510f9/);
+        expect(readme).toMatch(/50171441289/);
+        expect(readme).not.toMatch(/pas encore commitée|prochain push/);
         expect(readme).not.toMatch(/pas encore tourné sur GitHub/);
 
         // Last retrieval: provisional search trace, finalized block, bytes, budget state and new statuses.
