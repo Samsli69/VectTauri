@@ -3,7 +3,7 @@
  *
  * Regression checks for the H0 UI, Diagnostics, Database Browser, and typo fixes:
  * - P1-1: clearKeyBox deletes QDRANT_KEY_BOX via built-in credentials + writeSecret(slot, '') when secret_state hides it.
- * - P1-6: measurePageCoverage counts cross-page story links, not only links pointing within the 50-item page.
+ * - P1-6: the StoryArc links row counts links that point anywhere in the collection, across the whole collection.
  * - P2-3: diagnostics-dialog uses qdrant_use_cloud / qdrant_url / qdrant_host / qdrant_port; connection-rows handles
  *   Standard + host-managed providers (e.g. transformers) without "Install Similharity"; plugin-era strings and
  *   "Simiharit" typos are absent across src/.
@@ -292,8 +292,8 @@ describe('P1-1: clearKeyBox on QDRANT_KEY_BOX', () => {
     });
 });
 
-describe('P1-6: measurePageCoverage with cross-page story links', () => {
-    it('counts events whose story_links point to events on another page', async () => {
+describe('P1-6: the StoryArc links row with links that point far away', () => {
+    it('counts every event of the collection, links to distant events included', async () => {
         const collection = {
             id: 'vf_eventbase_qdrant_rook_h0',
             registryKey: 'qdrant:vf_eventbase_qdrant_rook_h0',
@@ -322,7 +322,7 @@ describe('P1-6: measurePageCoverage with cross-page story links', () => {
 
         await vi.waitFor(() => {
             const row = document.querySelector(`[data-story-links-row="${collection.registryKey}"]`);
-            expect(row?.textContent).toContain('50 of 50 events decided, 50 with links');
+            expect(row?.textContent).toContain('100 of 100 events decided, 50 with links');
         });
     });
 });

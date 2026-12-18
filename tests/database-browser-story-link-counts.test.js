@@ -1,11 +1,10 @@
 /**
  * @vitest-environment jsdom
  *
- * The Database Browser's StoryArc links rows read one page of each collection at open, not the whole collection
- * (src/features/database-browser/database-browser.js): the page the Chunk Visualizer's size names, through the route
- * it reads a collection with, with the collection's own total from the transport; the next page when the pager asks
- * for it, the same events in the same order a whole-collection read used to reach; the page's link counts filled in;
- * and the header's per-collection counters still right, without a second full scan of every collection.
+ * The Database Browser's StoryArc links rows count every event of a collection
+ * (src/features/database-browser/database-browser.js), asking the transport for the two fields they count and nothing
+ * else, so a long collection costs a small read; no pager is drawn, since a slice of the collection's events in storage
+ * order told the user nothing; a redraw reads nothing again; and the header's counters keep the transport's counts.
  *
  * The real browser and its markup run; the collections, the transport, EventBase's links route, LoreBase's storage,
  * the dialogs and the host modules are stubbed, and the browser's dialog is the page.
@@ -14,7 +13,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
-import { LIST_PAGE_SIZE } from '../src/features/database-browser/chunk-visualizer-core.js';
 
 const host = vi.hoisted(() => ({ close: null, collections: [], calls: [], events: [] }));
 const eventbase = vi.hoisted(() => ({ readCollectionLinkCoverage: vi.fn() }));
@@ -98,12 +96,17 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
     clearCollectionMetadataCache: vi.fn(),
     qdrantTarget: (collectionId) => ({ collectionId, filters: {} }),
     queryMultipleCollections: vi.fn(),
-    // The page route the browser reads: offset and limit as asked, the collection's total from the transport.
+    // The list route: the calls as asked, and each point's payload cut to the fields asked for, as Qdrant does.
     listChunks: vi.fn(async (collectionId, settings, options = {}) => {
-        const offset = options.offset ?? 0;
-        const limit = options.limit ?? host.events.length;
-        host.calls.push({ collectionId, offset, limit });
-        return { items: host.events.slice(offset, offset + limit), total: host.events.length, offset, limit };
+        host.calls.push({ collectionId, ...options });
+        const fields = options.withPayload;
+        const items = host.events.map(item => ({
+            ...item,
+            metadata: Array.isArray(fields)
+                ? Object.fromEntries(fields.filter(field => field in item.metadata).map(field => [field, item.metadata[field]]))
+                : item.metadata,
+        }));
+        return { items, total: host.events.length };
     }),
 }));
 vi.mock('../src/features/embedding/index.js', () => ({ searchPieces: text => [text] }));
@@ -139,25 +142,25 @@ const SETTINGS = { vector_backend: 'qdrant', story_arc_mode_enabled: true, super
 initializeDatabaseBrowser(SETTINGS);
 
 /**
- * A collection of `count` events, in the order the transport lists them. The first page is decided with no links, the
- * second links each event to the one before it (its first to an event off the page), and the rest are undecided.
+ * A collection of `count` events: the first `decided` have decided links, every third of those linking to the event
+ * before it, and the rest are undecided. One point that is not an event sits among them, and is not counted.
  */
-function eventsOf(count) {
-    return Array.from({ length: count }, (_, index) => {
+function eventsOf(count, decided) {
+    const events = Array.from({ length: count }, (_, index) => {
         const metadata = { eventbase: true, event_id: `event-${index}`, source_window_start: index };
-        if (index < LIST_PAGE_SIZE) metadata.story_links = [];
-        else if (index < LIST_PAGE_SIZE * 2) metadata.story_links = [{ event_id: `event-${index - 1}`, type: 'reply' }];
+        if (index < decided) metadata.story_links = index % 3 === 0 ? [{ event_id: `event-${index - 1}`, type: 'reply' }] : [];
         return { hash: index + 1, text: `event ${index}`, metadata };
     });
+    events.push({ hash: count + 1, text: 'a summary', metadata: { type: 'summary' } });
+    return events;
 }
 
 const linksRow = key => document.querySelector(`[data-story-links-row="${key}"]`);
-const pageButtons = () => [...document.querySelectorAll('[data-story-links-page]')];
 
 async function openBrowser() {
     void openDatabaseBrowser();
     await vi.waitFor(() => expect(document.querySelectorAll('[data-collection-entry]').length).toBe(host.collections.length));
-    await vi.waitFor(() => expect(linksRow(MIRA.registryKey)?.textContent).toMatch(/events decided/));
+    await vi.waitFor(() => expect(linksRow(MIRA.registryKey)?.textContent).toMatch(/events? decided|No events yet/));
 }
 
 beforeEach(() => {
@@ -165,8 +168,8 @@ beforeEach(() => {
     vi.stubGlobal('$', $);
     vi.stubGlobal('toastr', { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() });
     host.collections = [MIRA];
-    MIRA.chunkCount = 1000;
-    host.events = eventsOf(1000);
+    MIRA.chunkCount = 184;
+    host.events = eventsOf(183, 7);
     host.calls = [];
 });
 
@@ -177,82 +180,43 @@ afterEach(async () => {
 });
 
 describe('opening the Database Browser', () => {
-    it('reads one page of each collection, never the whole collection', async () => {
+    it('counts every event of the collection, not a slice of it', async () => {
+        await openBrowser();
+
+        // 7 decided, of which events 0, 3 and 6 carry a link; the point that is not an event is left out.
+        expect(linksRow(MIRA.registryKey).textContent).toContain('7 of 183 events decided, 3 with links');
+    });
+
+    it('asks only for the two fields it counts, in one read', async () => {
         await openBrowser();
 
         expect(host.calls).toHaveLength(1);
-        expect(host.calls[0]).toEqual({ collectionId: MIRA.id, offset: 0, limit: LIST_PAGE_SIZE });
-        expect(host.calls.some(call => call.limit >= host.events.length)).toBe(false);
-        // The whole-collection route the row used before is gone, so it is never asked again.
+        expect(host.calls[0].withPayload).toEqual(['eventbase', 'story_links']);
+        expect(host.calls[0].offset ?? 0).toBe(0);
         expect(eventbase.readCollectionLinkCoverage).not.toHaveBeenCalled();
     });
 
-    it('fills the link information of the events on the page, not of the whole collection', async () => {
+    it('draws no pager under the links row', async () => {
         await openBrowser();
 
-        // Page one is 50 decided events with no links: the row says exactly that, not "1000 of 1000".
-        expect(linksRow(MIRA.registryKey).textContent).toContain('50 of 50 events decided, 0 with links');
-        expect(linksRow(MIRA.registryKey).textContent).not.toContain('1000');
+        expect(document.querySelectorAll(`[data-collection-entry="${MIRA.registryKey}"] .vfx-pager`)).toHaveLength(0);
+        expect(document.querySelectorAll('[data-story-links-page]')).toHaveLength(0);
     });
 
     it('keeps the header and row counters right from the transport\'s own count', async () => {
         await openBrowser();
 
         expect(document.querySelector('[data-browser-count="collections"]').textContent).toBe('1 collection');
-        expect(document.querySelector('[data-browser-count="chunks"]').textContent).toBe('1000 chunks');
-        expect(document.querySelector(`[data-collection-entry="${MIRA.registryKey}"]`).textContent).toContain('Chunks: 1000');
-    });
-});
-
-describe('paging a collection\'s events', () => {
-    it('reads the next page on the pager, and the page holds the events a whole read reached at that offset', async () => {
-        await openBrowser();
-        expect(pageButtons().map(button => button.dataset.storyLinksPage)).toEqual(['-1', '1']);
-
-        document.querySelector(`[data-story-links-page="1"][data-collection-key="${MIRA.registryKey}"]`).click();
-        await vi.waitFor(() => expect(host.calls).toHaveLength(2));
-
-        expect(host.calls[1]).toEqual({ collectionId: MIRA.id, offset: LIST_PAGE_SIZE, limit: LIST_PAGE_SIZE });
-        // Page two is the events at 50 to 99 of the old whole read: 50 decided, including the first event whose link points off the page.
-        await vi.waitFor(() => expect(linksRow(MIRA.registryKey).textContent).toContain('50 of 50 events decided, 50 with links'));
-        expect(linksRow(MIRA.registryKey).textContent).not.toContain('Reading…');
+        expect(document.querySelector('[data-browser-count="chunks"]').textContent).toBe('184 chunks');
+        expect(document.querySelector(`[data-collection-entry="${MIRA.registryKey}"]`).textContent).toContain('Chunks: 184');
     });
 
-    it('reads the page before again on Previous, without reading the whole collection', async () => {
-        await openBrowser();
-        document.querySelector(`[data-story-links-page="1"][data-collection-key="${MIRA.registryKey}"]`).click();
-        await vi.waitFor(() => expect(linksRow(MIRA.registryKey).textContent).toContain('50 with links'));
-        expect(host.calls).toHaveLength(2);
-
-        document.querySelector(`[data-story-links-page="0"][data-collection-key="${MIRA.registryKey}"]`).click();
-        await vi.waitFor(() => expect(host.calls).toHaveLength(3));
-
-        expect(host.calls[2]).toEqual({ collectionId: MIRA.id, offset: 0, limit: LIST_PAGE_SIZE });
-        await vi.waitFor(() => expect(linksRow(MIRA.registryKey).textContent).toContain('50 of 50 events decided, 0 with links'));
-    });
-
-    it('keeps one pager under the row however many pages are turned', async () => {
-        await openBrowser();
-        const pagers = () => document.querySelectorAll(`[data-collection-entry="${MIRA.registryKey}"] .vfx-pager`);
-        expect(pagers()).toHaveLength(1);
-
-        for (const target of ['1', '2', '1']) {
-            const reads = host.calls.length;
-            document.querySelector(`[data-story-links-page="${target}"][data-collection-key="${MIRA.registryKey}"]`).click();
-            await vi.waitFor(() => expect(host.calls).toHaveLength(reads + 1));
-            await vi.waitFor(() => expect(pagers()[0]?.textContent).toContain(`${Number(target) + 1} / `));
-        }
-
-        expect(pagers()).toHaveLength(1);
-    });
-
-    it('shows no pager for a collection that fits on one page', async () => {
-        host.events = eventsOf(LIST_PAGE_SIZE);
-        MIRA.chunkCount = LIST_PAGE_SIZE;
+    it('says so for a collection with no events yet', async () => {
+        host.events = [];
+        MIRA.chunkCount = 0;
         await openBrowser();
 
-        expect(pageButtons()).toHaveLength(0);
-        expect(linksRow(MIRA.registryKey).textContent).toContain('50 of 50 events decided, 0 with links');
+        expect(linksRow(MIRA.registryKey).textContent).toContain('No events yet');
     });
 });
 
@@ -265,5 +229,6 @@ describe('a redraw', () => {
         await vi.waitFor(() => expect(document.querySelectorAll('[data-collection-entry]').length).toBe(1));
 
         expect(host.calls).toHaveLength(reads);
+        expect(linksRow(MIRA.registryKey).textContent).toContain('7 of 183 events decided, 3 with links');
     });
 });
