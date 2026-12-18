@@ -1,6 +1,6 @@
 # Tools on the Action page
 
-The **Action** page groups the tools that let you look inside VectTauri: what it stored, what it cleans out of your messages, what it would put in the prompt, how well retrieval finds what it should, and what its embedding calls cost in requests. This page covers the Database Browser, Text Cleaning, Query Tester, Recall Lab, the **Embedding calls & cache** card in Backend health, and Summarizer preview. **Diagnostics** (Checks, Backend health, Context) has its own section in the [README](../../README.md#page-action).
+The **Action** page groups the tools that let you look inside VectTauri: what it stored, what it cleans out of your messages, what it would put in the prompt, how well retrieval finds what it should, and what its embedding calls cost in requests and tokens. This page covers the Database Browser, Text Cleaning, Query Tester, Recall Lab, the **Embedding calls & cache** card in Backend health, the **Memory budget (bytes)** card in Context, and Summarizer preview. **Diagnostics** (Checks, Backend health, Context) has its own section in the [README](../../README.md#page-action).
 
 ## What's on this page
 
@@ -9,6 +9,7 @@ The **Action** page groups the tools that let you look inside VectTauri: what it
 - [Query Tester](#query-tester)
 - [Recall Lab](#recall-lab)
 - [Embedding calls & cache](#embedding-calls--cache)
+- [Memory budget (bytes)](#memory-budget-bytes)
 - [Summarizer preview](#summarizer-preview)
 
 ## Database Browser
@@ -16,6 +17,8 @@ The **Action** page groups the tools that let you look inside VectTauri: what it
 The **Database Browser** shows everything VectTauri stored: the collection of every chat, and every lorebook you use with LoreBase. Press **Open browser** on the **Memory** card.
 
 From there you can pause, rename, lock, export, import and delete a collection, and **View chunks** shows its events, where you can fix or delete any one of them. Each chat's StoryArc links export to a file and import back, so you never pay to link the same chat twice. Its **Search** page looks through every collection at once, and **Size Inspector** finds entries big enough to bloat the prompt.
+
+If an end-of-chat purge was refused because the kept story moved or a summary replaced messages, the Chunk Visualizer shows a warning at the top of the collection with the number of kept events, and marks the kept rows with the **Kept after deleted end** pill (the row's `event_id`, else its stored hash; at most 50 keys are listed while `eventCount` counts every kept event). Deleting those rows shrinks the refusal; once none is left, the warning goes and the next auto-sync check re-reads the collection instead of remembering the refusal. The refusal lives in memory only: it is lost on reload, and events with neither an ID nor a hash cannot be marked.
 
 [Vectorizing a chat](vectorizing.md#collections-and-which-ones-a-chat-reads) explains which collections a chat reads.
 
@@ -45,12 +48,20 @@ The schema, the metric definitions, the A/B outcome rules, the RP fixture (42 qu
 
 **Embedding calls & cache** is the card in **Diagnostics → Backend health** (press **Backend health** on the **Checks** card). It shows, since load or **Reset counters**:
 
-- **Provider requests**: requests, texts sent, failures, average and last duration, and the detail by source;
+- **Provider requests**: requests, texts sent, failures, average and last duration, reported prompt and total tokens, calls with and without a token report, and the detail by source;
 - **Exact embedding cache**: texts requested, hits, shared in-flight, misses (new flights), bypassed (no digest), evictions, entries / max, and in flight.
 
 The card is redrawn with Backend health every 5 seconds; **Reset counters** zeroes both sets of counters without probing the backend and without dropping cached vectors.
 
-Limits: the counters are session-only (not persisted); there is no USD cost (embeddings sit outside the spending ledger and **Model usage**); embeddings made on the host side are excluded (Standard with a hosted embedding, host/plugin insertions); outside TauriTavern one plugin `batch-embeddings` call counts as one HTTP request, whatever the number of texts; the TauriTavern double-count guard (the outer plugin report is ignored while the WebView shim counts the real request) has not been validated on a real host; and no text, prompt, URL, model, key or error message is kept.
+Tokens come only from provider usage (`usage.prompt_tokens`/`input_tokens`, `usage.total_tokens`, Ollama's `prompt_eval_count`, or a plugin `usage` field); they are never estimated from text. A cache hit makes no request and reports no tokens, and a call without a usable report is counted in **Calls without token report** (`tokenReports + tokensUnknown = calls`).
+
+Limits: the counters are session-only (not persisted); there is no tariff or USD cost (embeddings sit outside the spending ledger and **Model usage**); tokens are only what the provider or plugin reports, and calls without a report stay unknown; embeddings made on the host side are excluded (Standard with a hosted embedding, host/plugin insertions); outside TauriTavern one plugin `batch-embeddings` call counts as one HTTP request, whatever the number of texts; the TauriTavern double-count guard (the outer plugin report is ignored while the WebView shim counts the real request) has not been validated on a real host; and no text, prompt, URL, model, key or error message is kept.
+
+## Memory budget (bytes)
+
+**Memory budget (bytes)** is the card in **Diagnostics → Context**, shown after **Scene memory budget** when a memory budget applied to the last reply (absent otherwise). It reports the real UTF-8 bytes from `contextReport().memoryBudget`: actual total vs budget total and overage, the source (`scene-profile`, `scene-split`, `scene`, `shared`, `adaptive`, `none`), and for EventBase / StoryArc, Recent memory, Core Facts, Story State and LoreBase picks the real bytes against their cap or target, dropped blocks, and protected minima that passed a target. A pill summarises **Within budget**, **N blocks over**, **N B over total** or **No budget applied**. The same figures are logged as `[MemoryBudget]` lifecycle lines, with per-block trims logged by StoryArc, Core Facts, Story State, Summarizer and EventBase. No USD cost is shown.
+
+Limits: protected minima (first EventBase event, StoryArc header and first event line, newest recap memory, first LoreBase pick) stay whole even past a cap or the total — counted and logged, not an absolute hard cap; EventBase bytes include framing, RAG context and XML tags while the cap targets the body; a strong-match bonus can pass the total; LoreBase has no dropped counter; the figures are a snapshot taken before lore compression; and no real TauriTavern/Qdrant run has validated the bounds.
 
 ## Summarizer preview
 

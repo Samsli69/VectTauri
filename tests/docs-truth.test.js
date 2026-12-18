@@ -3,10 +3,10 @@
  *
  * Pure filesystem checks, no imports of the extension: README and the living docs must keep naming the
  * current EventBase schema, the retired collections deletion, the real defaults and coverage floors, the
- * AGPL-3.0 license, Recall Lab, the Phase 1A provenance/refusal/embedding contracts and the destructive/paid
- * actions users can trigger. The final Phase 1A counters (357 files, 5 613 tests) are pinned to the folder
- * and to the docs; the test locks them so a later test addition or run has to update the docs, the roadmap
- * and this contract together.
+ * AGPL-3.0 license, Recall Lab, and the Phase 1A/1B provenance, refusal, memory-budget and embedding
+ * contracts, plus the destructive/paid actions users can trigger. The final Phase 1B counters (357 files,
+ * 5 672 tests) are pinned to the folder and to the docs; the test locks them so a later test addition or
+ * run has to update the docs, the roadmap and this contract together.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -124,8 +124,11 @@ describe('Retired options and stale UI claims', () => {
         expect(actionToolsDoc).toMatch(/## Recall Lab/);
         expect(actionToolsDoc).toMatch(/\[Recall Lab\]\(recall-lab\.md\)/);
         expect(actionToolsDoc).toMatch(/## Embedding calls & cache/);
+        expect(actionToolsDoc).toMatch(/## Memory budget \(bytes\)/);
         expect(actionToolsDoc).toMatch(/5 seconds/);
-        expect(actionToolsDoc).toMatch(/no USD cost/);
+        expect(actionToolsDoc).toMatch(/no tariff or USD cost/);
+        expect(actionToolsDoc).toMatch(/prompt and total tokens/);
+        expect(actionToolsDoc).toMatch(/Kept after deleted end/);
         expect(actionToolsDoc).toMatch(/batch-embeddings/);
         expect(actionToolsDoc).toMatch(/not been validated on a real host/);
         expect(actionToolsDoc).toMatch(/no text, prompt, URL, model, key or error message/);
@@ -176,11 +179,21 @@ describe('Deleted messages documentation', () => {
         expect(readme).toMatch(/copie du chat au moment de la suppression/);
         expect(readme).toMatch(/Avant chaque réponse, VectTauri vérifie aussi la coupure avant de lancer la recherche/);
         expect(readme).toMatch(/Suppression au milieu du chat ou résumé/);
-        expect(readme).toMatch(/Memories of messages deleted at the end of this chat were kept: the automatic purge was refused because the kept story moved or a summary replaced messages\. Review or delete those events in the Database Browser so they are not recalled\./);
+        expect(readme).toMatch(/Memories of messages deleted at the end of this chat were kept \(3 events\): the automatic purge was refused because the kept story moved or a summary replaced messages\. Review or delete those events in the Database Browser so they are not recalled\./);
+        expect(readme).toMatch(/The automatic purge was refused: memories of messages deleted at the end of this chat were kept \(3 events\)/);
+        expect(readme).toMatch(/prochain contrôle d[’']auto-sync qui reliste les événements encore conservés/);
         expect(readme).toMatch(/getDeletedTailRefusal/);
-        expect(readme).toMatch(/page \*\*AutoSync\*\* affiche désormais aussi un avertissement/);
-        expect(readme).toMatch(/`\/vf-status` reste inchangé/);
-        expect(readme).toMatch(/visibilité par événement dans le Database Browser reste à faire/);
+        expect(readme).toMatch(/page \*\*AutoSync\*\* affiche un avertissement avec le nombre d[’']événements conservés/);
+        expect(readme).toMatch(/Chunk Visualizer\*\* du \*\*Database Browser\*\* marque les lignes concernées \*\*Kept after deleted end\*\*/);
+        expect(readme).toMatch(/`eventKeys` liste au plus 50 clés/);
+        expect(readme).toMatch(/`eventCount` compte tous les événements conservés/);
+        expect(readme).toMatch(/removeDeletedTailRefusalKeys/);
+        expect(readme).toMatch(/`\/vf-status` ajoute le même refus/);
+        expect(readme).toMatch(/`deletedTailRefusal`, `eventCount`, `note`/);
+        expect(readme).toMatch(/Warning:/);
+        expect(readme).toMatch(/perdus au rechargement/);
+        expect(readme).not.toMatch(/`\/vf-status` reste inchangé/);
+        expect(readme).not.toMatch(/visibilité par événement[^\n]*reste à faire/);
         expect(readme).not.toMatch(/n[’']apparaît pour l[’']instant que dans les journaux/);
         expect(readme).not.toMatch(/visibilité dans l[’']interface est prévue en Phase 1/);
         expect(readme).not.toMatch(/Pour le nettoyage EventBase, garde \*\*Auto-sync this chat\*\* actif/);
@@ -194,9 +207,14 @@ describe('Deleted messages documentation', () => {
         expect(autoSyncDoc).not.toMatch(/grows back over before the next auto-sync run/);
         expect(autoSyncDoc).not.toMatch(/logged only at Verbose for now/);
         expect(autoSyncDoc).toMatch(/getDeletedTailRefusal/);
-        expect(autoSyncDoc).toMatch(/Memories of messages deleted at the end of this chat were kept/);
+        expect(autoSyncDoc).toMatch(/Memories of messages deleted at the end of this chat were kept \(3 events\)/);
+        expect(autoSyncDoc).toMatch(/eventKeys/);
+        expect(autoSyncDoc).toMatch(/eventCount/);
+        expect(autoSyncDoc).toMatch(/removeDeletedTailRefusalKeys/);
+        expect(autoSyncDoc).toMatch(/Kept after deleted end/);
         expect(autoSyncDoc).toMatch(/clearWindowCache/);
         expect(autoSyncDoc).toMatch(/\/vf-status/);
+        expect(autoSyncDoc).not.toMatch(/\/vf-status` stays unchanged|per-event visibility[^\n]*still to come/i);
     });
 });
 
@@ -211,10 +229,10 @@ describe('Verification section and repository facts', () => {
             expect(readme, `README ${label} floor disagrees with vitest.config.js (${floor})`).toMatch(new RegExp(`${label}\\s+${floor}\\s*%`, 'i'));
         }
         for (const text of [readme, roadmap]) {
-            expect(text).toMatch(/lignes 85,03 %/);
-            expect(text).toMatch(/instructions 84,36 %/);
-            expect(text).toMatch(/branches 79,76 %/);
-            expect(text).toMatch(/fonctions 89,91 %/);
+            expect(text).toMatch(/lignes 85,22 %/);
+            expect(text).toMatch(/instructions 84,54 %/);
+            expect(text).toMatch(/branches 79,99 %/);
+            expect(text).toMatch(/fonctions 90,00 %/);
             expect(text).toMatch(/48 modules critiques/);
             expect(text).toMatch(/10 modules UI\/mountless/);
             expect(text).toMatch(/retrieval-trace\.js/);
@@ -241,16 +259,18 @@ describe('Verification section and repository facts', () => {
         const count = testFiles().length;
         expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(357);
         expect(readme).toMatch(/356 fichiers de tests passés, 1 ignoré \(357\)/);
-        expect(readme).toMatch(/5 607 tests passés, 6 ignorés \(5 613\)/);
+        expect(readme).toMatch(/5 666 tests passés, 6 ignorés \(5 672\)/);
         expect(roadmap).toMatch(/356 fichiers passés \+ 1 ignoré \(357\)/);
-        expect(roadmap).toMatch(/5 607 tests passés \+ 6 ignorés \(5 613\)/);
+        expect(roadmap).toMatch(/5 666 tests passés \+ 6 ignorés \(5 672\)/);
         expect(readme).toMatch(/La sortie de `npm test` fait foi/);
         expect(readme).not.toMatch(/341 fichiers de tests/);
         expect(readme).not.toMatch(/5406 tests/);
-        expect(readme).not.toMatch(/351 fichiers de tests|5 554 tests|5 560 tests/);
+        expect(readme).not.toMatch(/351 fichiers de tests|5 554 tests|5 560 tests|5 607 tests|5 613 tests/);
         expect(roadmap).not.toMatch(/5 400 tests/);
         expect(roadmap).not.toMatch(/345 fichiers/);
-        expect(roadmap).not.toMatch(/351 fichiers passés|5 554 tests|5 560 tests/);
+        expect(roadmap).not.toMatch(/351 fichiers passés|5 554 tests|5 560 tests|5 607 tests|5 613 tests/);
+        expect(readme).not.toMatch(/85,03 %|84,36 %|79,76 %|89,91 %/);
+        expect(roadmap).not.toMatch(/85,03 %|84,36 %|79,76 %|89,91 %/);
         expect(readme).not.toMatch(/à compléter par le Lead/i);
         expect(roadmap).not.toMatch(/à compléter par le Lead/i);
     });
@@ -274,12 +294,38 @@ describe('User-facing safety and onboarding facts', () => {
         expect(readme).toMatch(/Diagnostics → Backend health/);
         expect(readme).toMatch(/rafraîchie toutes les 5 s/);
         expect(readme).toMatch(/Reset counters/);
-        expect(readme).toMatch(/pas de coût en USD/i);
+        expect(readme).toMatch(/coût en USD/i);
+        expect(readme).toMatch(/Prompt tokens/);
+        expect(readme).toMatch(/Total tokens/);
+        expect(readme).toMatch(/Calls with token report/);
+        expect(readme).toMatch(/Calls without token report/);
+        expect(readme).toMatch(/tokenReports \+ tokensUnknown = calls/);
+        expect(readme).toMatch(/jamais estimés/);
         expect(readme).toMatch(/côté hôte/);
         expect(readme).toMatch(/batch-embeddings/);
         expect(readme).toMatch(/compteurs sont de \*\*session\*\*, non persistés/);
         expect(readme).toMatch(/dédoublonnage n[’']a pas été validé sur un hôte réel/);
         expect(readme).toMatch(/Aucun texte, prompt, URL, modèle, clé ni message d[’']erreur/);
+        expect(readme).toMatch(/Memory budget \(bytes\)/);
+        expect(readme).toMatch(/contextReport\(\)\.memoryBudget/);
+        expect(readme).toMatch(/\[MemoryBudget\]/);
+        expect(readme).toMatch(/Protected over target/);
+        expect(readme).toMatch(/EventBase \/ StoryArc/);
+        expect(readme).toMatch(/Within budget/);
+        expect(readme).toMatch(/No budget applied/);
+        expect(readme).toMatch(/framing, RAG et XML/);
+        expect(readme).toMatch(/bonus de forte correspondance/);
+        expect(readme).toMatch(/LoreBase n[’']a pas de compteur d[’']écartés/);
+        expect(readme).toMatch(/StoryArc en fait partie/);
+        expect(readme).toMatch(/chaînes StoryArc restent entières/);
+        expect(readme).toMatch(/StoryArc n[’']a pas de part propre/);
+        expect(readme).toMatch(/premier événement et la tête \+ première ligne StoryArc restent protégés/);
+        expect(eventbaseDoc).toMatch(/StoryArc is now part of the budget/);
+        expect(eventbaseDoc).not.toMatch(/Whole StoryArc chains and other protected blocks remain intact/);
+        expect(eventbaseDoc).not.toMatch(/StoryArc chains stay outside the split/);
+        expect(eventbaseDoc).toMatch(/StoryArc has no share of its own/);
+        expect(eventbaseDoc).toMatch(/Memory budget \(bytes\)/);
+        expect(eventbaseDoc).toMatch(/\[MemoryBudget\]/);
         const dedupRow = readme.split('\n').find(line => line.includes('**Dedup window gap**')) ?? '';
         expect(dedupRow).toMatch(/similarité brute/);
         expect(dedupRow).toMatch(/vectorScore/);
@@ -317,37 +363,40 @@ describe('User-facing safety and onboarding facts', () => {
 });
 
 describe('Roadmap truth guards', () => {
-    it('pins the Phase 0 commit/CI and the Phase 1A trace, refusal, embedding and dedup contracts', () => {
-        expect(roadmap).toMatch(/1 986 commits/);
+    it('pins the Phases 0/1A/1B commits, CI, trace, refusal, memory-budget, embedding and dedup contracts', () => {
+        expect(roadmap).toMatch(/1 988 commits/);
+        expect(roadmap).not.toMatch(/1 986 commits/);
         expect(roadmap).not.toMatch(/1 985 commits/);
         expect(roadmap).not.toMatch(/1 984 commits/);
         expect(roadmap).not.toMatch(/1 979 commits/);
         expect(roadmap).toMatch(/c68a483c/);
         expect(roadmap).toMatch(/origin\/main/);
         expect(roadmap).toMatch(/50160342483/);
+        expect(roadmap).toMatch(/125510f9/);
+        expect(roadmap).toMatch(/50171441289/);
+        expect(roadmap).toMatch(/81dca871/);
+        expect(roadmap).toMatch(/50352149325/);
         expect(roadmap).toMatch(/phase0.*webkit-replay|phase0`? et `?webkit-replay/);
         expect(roadmap).toMatch(/schéma 1\.6/);
         expect(roadmap).toMatch(/### 1\.8 Phase 0 — 17\/12\/2026/);
         expect(roadmap).toMatch(/### 1\.9 Phase 1A — 17\/12\/2026 \(provenance, refus visible, cache\/coûts embeddings\)/);
+        expect(roadmap).toMatch(/### 1\.10 Phase 1B — 18\/12\/2026 \(budget strict, refus par événement, tokens d'embeddings\)/);
         expect(roadmap).toMatch(/tests\/docs-truth\.test\.js/);
         expect(roadmap).toMatch(/42 questions, 34 événements/);
         expect(roadmap).toMatch(/Recall Lab/);
         expect(roadmap).toMatch(/pas encore de mesure réelle sur Qdrant\/LLM/i);
-        expect(roadmap).not.toMatch(/pas encore exécuté sur GitHub/i);
-        expect(roadmap).not.toMatch(/Aucun commit Phase 0 n'est créé/i);
-        expect(roadmap).not.toMatch(/Les travaux de la \*\*Phase 0 du 17\/12\/2026\*\* sont dans le worktree, non commités/);
-        expect(roadmap).not.toMatch(/Workflow CI Phase 0 pas encore exécuté/);
-        expect(roadmap).not.toMatch(/n'a pas encore tourné sur GitHub/i);
-        expect(roadmap).toMatch(/125510f9/);
-        expect(roadmap).toMatch(/50171441289/);
-        expect(roadmap).not.toMatch(/Phase 1A.*non commitée|Travaux dans le worktree, \*\*non commités\*\*/);
+        expect(roadmap).toMatch(/Le commit de documentation Phase 1B \*\*suit\*\* le commit de code `81dca871`/);
         expect(readme).toMatch(/50160342483/);
         expect(readme).toMatch(/c68a483c/);
         expect(readme).toMatch(/phase0`? et `?webkit-replay/);
         expect(readme).toMatch(/125510f9/);
         expect(readme).toMatch(/50171441289/);
-        expect(readme).not.toMatch(/pas encore commitée|prochain push/);
-        expect(readme).not.toMatch(/pas encore tourné sur GitHub/);
+        expect(readme).toMatch(/81dca871/);
+        expect(readme).toMatch(/50352149325/);
+        expect(readme).toMatch(/Les Phases 0, 1A et 1B sont poussées/);
+        expect(readme).toMatch(/Le commit de documentation de la Phase 1B \*\*suit\*\* le commit de code `81dca871`/);
+        expect(roadmap).not.toMatch(/StoryArc hors répartition|StoryArc chains stay outside the split/);
+        expect(readme).not.toMatch(/`\/vf-status` reste inchangé|visibilité par événement[^\n]*reste à faire/);
 
         // Last retrieval: provisional search trace, finalized block, bytes, budget state and new statuses.
         const lastRetrieval = sectionOf(readme, '### Last retrieval');
@@ -385,18 +434,37 @@ describe('Roadmap truth guards', () => {
         expect(retrievalSource).toMatch(/eventSimilarityOf\(candidate\)/);
         expect(retrievalSource).toMatch(/const DUPLICATE_SCORE_OVERRIDE = 0\.75/);
 
-        // AutoSync refusal warning, its store accessor and the unchanged /vf-status.
-        const warning = 'Memories of messages deleted at the end of this chat were kept: the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.';
-        expect(readme).toContain(warning);
-        expect(autoSyncDoc).toContain(warning);
-        expect(roadmap).toContain(warning);
+        // AutoSync refusal warning with its kept count, per-event visibility and /vf-status.
+        const warningWithCount = 'Memories of messages deleted at the end of this chat were kept (3 events): the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.';
+        expect(readme).toContain(warningWithCount);
+        expect(autoSyncDoc).toContain(warningWithCount);
+        expect(readme).toMatch(/`eventKeys` liste au plus 50 clés/);
+        expect(readme).toMatch(/`eventCount` compte tous les événements conservés/);
+        expect(readme).toMatch(/removeDeletedTailRefusalKeys/);
+        expect(readme).toMatch(/Kept after deleted end/);
+        expect(readme).toMatch(/deletedTailRefusal/);
+        expect(readme).toMatch(/Warning:/);
+        expect(readme).toMatch(/The automatic purge was refused: memories of messages deleted at the end of this chat were kept \(3 events\)/);
+        expect(autoSyncDoc).toMatch(/The automatic purge was refused: memories of messages deleted at the end of this chat were kept \(N events\)/);
+        expect(autoSyncDoc).toContain('The next auto-sync check lists the events still kept.');
         expect(roadmap).toMatch(/getDeletedTailRefusal/);
+        expect(roadmap).toMatch(/eventKeys/);
+        expect(roadmap).toMatch(/removeDeletedTailRefusalKeys/);
         expect(roadmap).toMatch(/\/vf-status/);
-        expect(roadmap).toMatch(/visibilité par événement/);
+        expect(roadmap).toMatch(/The automatic purge was refused: memories of messages deleted at the end of this chat were kept \(N events\)/);
+        expect(roadmap).toContain('The next auto-sync check lists the events still kept.');
         expect(roadmap).not.toMatch(/refus n'apparaît qu'en journal Verbose ; sa visibilité dans l'interface est renvoyée en Phase 1/);
         expect(roadmap).not.toMatch(/visibilité UI du refus est renvoyée en Phase 1/);
-        expect(read('src/features/eventbase/eventbase-store.js')).toMatch(/export function getDeletedTailRefusal/);
+        const storeSource = read('src/features/eventbase/eventbase-store.js');
+        expect(storeSource).toMatch(/export function getDeletedTailRefusal/);
+        expect(storeSource).toMatch(/export function removeDeletedTailRefusalKeys/);
+        expect(read('src/features/eventbase/eventbase-deleted-messages-core.js')).toMatch(/export function deletedTailCandidates/);
+        expect(read('src/features/eventbase/eventbase-deleted-messages-core.js')).toMatch(/DELETED_TAIL_CANDIDATE_LIMIT = 50/);
         expect(read('src/features/settings-panel/autosync-page-markup.js')).toContain('Memories of messages deleted at the end of this chat were kept');
+        expect(read('src/features/slash-commands/slash-commands-core.js')).toMatch(/export function deletedTailRefusalOf/);
+        expect(read('src/features/slash-commands/slash-commands-core.js')).toContain('Warning:');
+        expect(read('src/features/database-browser/chunk-visualizer-markup.js')).toContain('Kept after deleted end');
+        expect(read('src/features/database-browser/chunk-visualizer-markup.js')).toMatch(/The automatic purge was refused/);
 
         // Embedding calls & cache: card, refresh, reset and the documented limits.
         const embeddingSection = sectionOf(readme, '### Embedding calls & cache');
@@ -404,19 +472,64 @@ describe('Roadmap truth guards', () => {
         expect(embeddingSection).toMatch(/Reset counters/);
         expect(embeddingSection).toMatch(/Provider requests/);
         expect(embeddingSection).toMatch(/Exact embedding cache/);
-        expect(embeddingSection).toMatch(/pas de coût en USD/i);
+        expect(embeddingSection).toMatch(/coût en USD/i);
+        expect(embeddingSection).toMatch(/Prompt tokens/);
+        expect(embeddingSection).toMatch(/Total tokens/);
+        expect(embeddingSection).toMatch(/Calls with token report/);
+        expect(embeddingSection).toMatch(/Calls without token report/);
+        expect(embeddingSection).toMatch(/tokenReports \+ tokensUnknown = calls/);
+        expect(embeddingSection).toMatch(/jamais estimés/);
         expect(embeddingSection).toMatch(/côté hôte/);
         expect(embeddingSection).toMatch(/batch-embeddings/);
         expect(embeddingSection).toMatch(/session/);
         expect(embeddingSection).toMatch(/n[’']a pas été validé sur un hôte réel/);
         expect(embeddingSection).toMatch(/Aucun texte, prompt, URL, modèle, clé ni message d[’']erreur/);
-        expect(read('src/features/vector-backend/embedding-usage.js')).toMatch(/embeddingDiagnosticsSnapshot/);
-        expect(read('src/features/diagnostics/diagnostics-dialog-markup.js')).toContain('Embedding calls & cache');
+        const usageSource = read('src/features/vector-backend/embedding-usage.js');
+        expect(usageSource).toMatch(/embeddingDiagnosticsSnapshot/);
+        expect(usageSource).toMatch(/promptTokens/);
+        expect(usageSource).toMatch(/tokenReports/);
+        expect(usageSource).toMatch(/tokensUnknown/);
+        const diagnosticsMarkup = read('src/features/diagnostics/diagnostics-dialog-markup.js');
+        expect(diagnosticsMarkup).toContain('Embedding calls & cache');
+        expect(diagnosticsMarkup).toContain('Prompt tokens');
+        expect(diagnosticsMarkup).toContain('Calls with token report');
+        expect(diagnosticsMarkup).toContain('Memory budget (bytes)');
+        expect(diagnosticsMarkup).toContain('Protected over target');
+        expect(diagnosticsMarkup).toContain('Dropped by the budget');
         expect(actionToolsDoc).toMatch(/## Embedding calls & cache/);
+        expect(actionToolsDoc).toMatch(/## Memory budget \(bytes\)/);
+        expect(actionToolsDoc).toContain('Kept after deleted end');
         expect(roadmap).toMatch(/Embedding calls & cache/);
         expect(roadmap).toMatch(/embedding-usage\.js/);
         expect(roadmap).toMatch(/non validé sur hôte réel/);
         expect(roadmap).not.toMatch(/les embeddings restent hors comptabilité, Jev sans tokens de complétion\./);
+
+        // Phase 1B: StoryArc joins the budget, memoryBudget/card, refusal and tokens are pinned.
+        expect(readme).toMatch(/Memory budget \(bytes\)/);
+        expect(readme).toMatch(/contextReport\(\)\.memoryBudget/);
+        expect(readme).toMatch(/\[MemoryBudget\]/);
+        expect(readme).toMatch(/Protected over target/);
+        expect(readme).toMatch(/StoryArc en fait partie/);
+        expect(readme).toMatch(/StoryArc n[’']a pas de part propre/);
+        expect(readme).toMatch(/premier événement et la tête \+ première ligne StoryArc restent protégés/);
+        expect(readme).toMatch(/bonus de forte correspondance/);
+        expect(readme).toMatch(/LoreBase n[’']a pas de compteur d[’']écartés/);
+        expect(readme).not.toMatch(/les chaînes StoryArc restent séparées|StoryArc chains stay outside/);
+        expect(eventbaseDoc).toMatch(/StoryArc is now part of the budget/);
+        expect(eventbaseDoc).not.toMatch(/Whole StoryArc chains and other protected blocks remain intact/);
+        expect(eventbaseDoc).toMatch(/StoryArc has no share of its own/);
+        expect(eventbaseDoc).toMatch(/Memory budget \(bytes\)/);
+        const injectionCore = read('src/shared/eventbase-injection-core.js');
+        expect(injectionCore).toMatch(/maxBytes/);
+        expect(injectionCore).toMatch(/protectedOverBytes/);
+        expect(read('src/shared/context-report.js')).toMatch(/memoryBudget/);
+        expect(roadmap).toMatch(/formatStoryArcForInjection/);
+        expect(roadmap).toMatch(/contextReport\(\)\.memoryBudget/);
+        expect(roadmap).toMatch(/plafond dur absolu/);
+        expect(roadmap).toMatch(/promptTokens/);
+        expect(roadmap).toMatch(/tokensUnknown/);
+        expect(roadmap).toMatch(/Flake sans cause[\s\S]{0,900}Phase 1B/);
+        expect(roadmap).toMatch(/EventBase \/ StoryArc/);
 
         expect(recallLabDoc).toMatch(/^# Recall Lab/m);
         expect(recallLabDoc).toMatch(/^## Dataset JSON, version 1/m);

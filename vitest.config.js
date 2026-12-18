@@ -62,10 +62,10 @@ export default defineConfig({
             // first-party code, the same exclusion the jscpd ignore in package.json already makes.
             exclude: ['**/node_modules/**', 'tests/**', 'src/vendor/**'],
             // Floors under the measured first-party coverage of 2026-12-17 (fresh
-            // `npm run test:coverage`, Node 24.12.0, after the Phase 1A test run):
-            // lines 85.03%, statements 84.36%, branches 79.76%, functions 89.91%
-            // hors-vendor. Margins: lines 7.03pts, statements 5.36pts, branches 5.76pts,
-            // functions 4.91pts. Anti-regression floors on the whole tree, not targets:
+            // `npm run test:coverage`, Node 24.12.0, after the Phase 1B test run):
+            // lines 85.22%, statements 84.54%, branches 79.99%, functions 90.00%
+            // hors-vendor. Margins: lines 7.22pts, statements 5.54pts, branches 5.99pts,
+            // functions 5.00pts. Anti-regression floors on the whole tree, not targets:
             // the per-file floors for the critical modules are in
             // tools/check-coverage-floors.mjs, run by `npm run test:coverage` after this
             // report (a global floor alone cannot see one module fall, e.g. the 989-line
