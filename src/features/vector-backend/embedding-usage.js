@@ -5,12 +5,16 @@
  * Embedding requests are paid work, and they sit outside the model-call ledger (src/features/llm-provider). This module
  * keeps the bounded, session-only counters Diagnostics shows in its "Embedding calls & cache" card: provider requests
  * counted where the request really leaves (the WebView embedder in builtin-embedding.js, or the plugin route in
- * query-embedding.js outside TauriTavern), plus the exact cache's hit/miss counters read from embedding-cache.js.
+ * query-embedding.js outside TauriTavern), the prompt/total tokens those providers report in their own usage, plus the
+ * exact cache's hit/miss counters read from embedding-cache.js.
  *
  * Only counts survive: no chat text, prompt, URL, model name, key or error message is stored, and the per-source map is
  * bounded (at most MAX_PROVIDER_SOURCES labels, overflow under "other"). Provider requests the host makes itself, such
  * as a Standard backend's server-side embed or a host-side insert, never pass through this module and are not counted;
- * neither is a USD cost (embeddings remain outside the spending ledger).
+ * neither is a USD cost. Reported tokens come only from a provider's own response (`usage.prompt_tokens` /
+ * `usage.total_tokens` / `usage.input_tokens`, or Ollama's `prompt_eval_count`); a response that reports none counts as
+ * unknown rather than being estimated from text length. No tariff is applied and the generation spending ledger
+ * (src/features/llm-provider/model-spending.js) is never touched: embeddings stay outside it.
  *
  * Double-count avoidance. In TauriTavern the built-in Similharity shim answers the plugin routes (get-embedding,
  * batch-embeddings) inside the WebView and embeds through builtin-embedding.js, whose real provider HTTP request is
@@ -36,10 +40,21 @@ export const MAX_PROVIDER_SOURCES = 16;
 const SOURCE_LABEL_MAX = 40;
 
 function emptyProviderCounters() {
-    return { calls: 0, texts: 0, failures: 0, totalMs: 0, lastMs: null, sources: new Map() };
+    return {
+        calls: 0,
+        texts: 0,
+        failures: 0,
+        totalMs: 0,
+        lastMs: null,
+        promptTokens: 0,
+        totalTokens: 0,
+        tokenReports: 0,
+        tokensUnknown: 0,
+        sources: new Map(),
+    };
 }
 
-/** @type {{calls: number, texts: number, failures: number, totalMs: number, lastMs: number|null, sources: Map<string, {source: string, calls: number, texts: number, failures: number}>}} */
+/** @type {{calls: number, texts: number, failures: number, totalMs: number, lastMs: number|null, promptTokens: number, totalTokens: number, tokenReports: number, tokensUnknown: number, sources: Map<string, {source: string, calls: number, texts: number, failures: number}>}} */
 let providerCounters = emptyProviderCounters();
 
 /**
@@ -79,10 +94,38 @@ function sourceRowOf(source) {
     return row;
 }
 
+/** A non-negative whole token count from a provider's reported value, or null when it is absent or unusable. */
+function tokenCountOf(value) {
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    const count = Number(value);
+    return Number.isFinite(count) && count >= 0 ? Math.floor(count) : null;
+}
+
+/**
+ * The tokens a provider reported for one request. Prompt-side counts come from `prompt_tokens`, `input_tokens` or
+ * Ollama's `prompt_eval_count`; `total_tokens` is the total when reported. An embedding has no completion tokens, so a
+ * provider that reports only one side still gives both: prompt falls back to total and total to prompt. Null when no
+ * usable count was reported (nothing is estimated from the texts).
+ * @param {*} usage - The response's `usage` object, when it carried one
+ * @param {*} promptEvalCount - Ollama's top-level `prompt_eval_count`, when it carried one
+ * @returns {{prompt: number, total: number}|null}
+ */
+function reportedTokensOf(usage, promptEvalCount) {
+    const prompt = tokenCountOf(usage?.prompt_tokens)
+        ?? tokenCountOf(usage?.input_tokens)
+        ?? tokenCountOf(promptEvalCount)
+        ?? tokenCountOf(usage?.prompt_eval_count);
+    const total = tokenCountOf(usage?.total_tokens);
+    if (prompt === null && total === null) return null;
+    return { prompt: prompt ?? total, total: total ?? prompt };
+}
+
 /**
  * Count one real provider request. Never throws: counting must never fail an embedding.
- * @param {{source?: string, texts?: number, durationMs?: number, ok?: boolean}} call - One request: provider source,
- *   how many texts it carried, how long it took, and whether it answered (ok false counts a failure)
+ * @param {{source?: string, texts?: number, durationMs?: number, ok?: boolean, usage?: object|null,
+ *   promptEvalCount?: number|null}} call - One request: provider source, how many texts it carried, how long it took,
+ *   whether it answered (ok false counts a failure), and the token usage its response reported (usage object and/or
+ *   Ollama's prompt_eval_count); absent usage counts the call as having no token report
  */
 export function recordEmbeddingProviderCall(call = {}) {
     try {
@@ -90,12 +133,20 @@ export function recordEmbeddingProviderCall(call = {}) {
         const texts = Number.isFinite(Number(call?.texts)) ? Math.max(0, Math.floor(Number(call.texts))) : 0;
         const durationMs = Number.isFinite(Number(call?.durationMs)) ? Math.max(0, Number(call.durationMs)) : 0;
         const ok = call?.ok !== false;
+        const reported = reportedTokensOf(call?.usage, call?.promptEvalCount);
         const row = sourceRowOf(source);
         providerCounters.calls += 1;
         providerCounters.texts += texts;
         if (!ok) providerCounters.failures += 1;
         providerCounters.totalMs += durationMs;
         providerCounters.lastMs = durationMs;
+        if (reported) {
+            providerCounters.promptTokens += reported.prompt;
+            providerCounters.totalTokens += reported.total;
+            providerCounters.tokenReports += 1;
+        } else {
+            providerCounters.tokensUnknown += 1;
+        }
         row.calls += 1;
         row.texts += texts;
         if (!ok) row.failures += 1;
@@ -106,8 +157,11 @@ export function recordEmbeddingProviderCall(call = {}) {
 
 /**
  * The provider-request counters, bounded and with no text, URL, model, key or error kept. `averageMs` and `lastMs` are
- * whole milliseconds; null while no request has been counted.
+ * whole milliseconds; null while no request has been counted. `promptTokens`/`totalTokens` sum only the token counts
+ * providers reported; `tokenReports` counts the calls that reported them and `tokensUnknown` the ones that did not
+ * (`tokenReports + tokensUnknown === calls`). No tariff or USD is computed.
  * @returns {{calls: number, texts: number, failures: number, averageMs: number|null, lastMs: number|null,
+ *   promptTokens: number, totalTokens: number, tokenReports: number, tokensUnknown: number,
  *   sources: Array<{source: string, calls: number, texts: number, failures: number}>}}
  */
 export function embeddingProviderUsageSnapshot() {
@@ -120,6 +174,10 @@ export function embeddingProviderUsageSnapshot() {
         failures: providerCounters.failures,
         averageMs: providerCounters.calls ? Math.round(providerCounters.totalMs / providerCounters.calls) : null,
         lastMs: providerCounters.lastMs === null ? null : Math.round(providerCounters.lastMs),
+        promptTokens: providerCounters.promptTokens,
+        totalTokens: providerCounters.totalTokens,
+        tokenReports: providerCounters.tokenReports,
+        tokensUnknown: providerCounters.tokensUnknown,
         sources,
     };
 }
@@ -146,7 +204,7 @@ export function resetEmbeddingDiagnostics() {
  * Accept a plugin-route request's report from query-embedding.js. While the TauriTavern built-in host runs, the shim
  * embeds in the WebView and builtin-embedding.js counts the real provider request, so this outer report is dropped to
  * keep one provider request counted once.
- * @param {{source?: string, texts?: number, durationMs?: number, ok?: boolean}} call
+ * @param {{source?: string, texts?: number, durationMs?: number, ok?: boolean, usage?: object|null}} call
  */
 function recordPluginProviderRequest(call) {
     if (globalThis.window?.__TAURI_RUNNING__ === true) return;

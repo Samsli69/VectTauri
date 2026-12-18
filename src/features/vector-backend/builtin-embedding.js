@@ -83,7 +83,9 @@ const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Da
 /**
  * One provider HTTP request, counted in the embedding usage counters: `call` names the source and how many texts the
  * request carries. A request the WebView refuses before sending (a bad header) is not a provider request and is not
- * counted. Success means the provider answered 2xx with readable JSON; the caller's own shape check follows.
+ * counted. Success means the provider answered 2xx with readable JSON; the caller's own shape check follows. The token
+ * usage the provider reports (`usage` for OpenAI-compatible sources, `prompt_eval_count` for Ollama) is passed to the
+ * counters; nothing else from the response body is kept.
  * @param {string} endpoint
  * @param {object} payload
  * @param {string} headerLabel
@@ -98,6 +100,8 @@ async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix, ex
     assertSendableHeaders(headers, headerLabel);
     const startedAt = nowMs();
     let ok = false;
+    let reportedUsage = null;
+    let promptEvalCount = null;
     try {
         const response = await fetch(endpoint, {
             method: 'POST',
@@ -114,12 +118,24 @@ async function postEmbeddingJson(endpoint, payload, headerLabel, errorPrefix, ex
         try {
             const parsed = raw ? JSON.parse(raw) : null;
             ok = parsed !== null;
+            if (ok) {
+                reportedUsage = parsed?.usage ?? null;
+                promptEvalCount = parsed?.prompt_eval_count ?? null;
+            }
             return parsed;
         } catch {
             return null;
         }
     } finally {
-        if (call) recordEmbeddingProviderCall({ ...call, durationMs: nowMs() - startedAt, ok });
+        if (call) {
+            recordEmbeddingProviderCall({
+                ...call,
+                durationMs: nowMs() - startedAt,
+                ok,
+                usage: reportedUsage,
+                promptEvalCount,
+            });
+        }
     }
 }
 

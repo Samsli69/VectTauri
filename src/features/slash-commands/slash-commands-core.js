@@ -5,6 +5,8 @@
  * SillyTavern, no network.
  */
 
+import { counted } from '../../shared/counted.js';
+
 /**
  * A message's ID as SillyTavern gives it and /hide takes it: a whole number from 0, or null for anything else.
  * @param {unknown} value
@@ -104,18 +106,51 @@ const STATE_LINES = Object.freeze({
     paused: 'Paused while VectFox is off.',
 });
 
+/** Why a refused end-of-chat purge kept its events, as a status note says. */
+const REFUSAL_REASON_TEXT = Object.freeze({
+    'story-moved': 'the kept story moved or a summary replaced messages',
+    'moved-at-the-cut': 'a summary replaced the chat\'s last messages',
+    'nothing-kept': 'no window ends before the chat\'s new end',
+});
+
+/**
+ * The memories a refused end-of-chat purge kept, as /vf-status gives them: the reason, how many events and a
+ * readable note to show or return to a script. Null without a refusal or with no event counted.
+ *
+ * @param {{reason?: string, eventCount?: number, eventKeys?: string[]}|null} [refusal] - From getDeletedTailRefusal
+ * @returns {{reason: string, eventCount: number, note: string}|null}
+ */
+export function deletedTailRefusalOf(refusal) {
+    if (!refusal) return null;
+    const reason = String(refusal.reason ?? '');
+    const eventCount = Number.isFinite(refusal.eventCount)
+        ? refusal.eventCount
+        : (Array.isArray(refusal.eventKeys) ? refusal.eventKeys.length : 0);
+    if (eventCount <= 0) return null;
+    const cause = REFUSAL_REASON_TEXT[reason] ?? 'the chat cannot be trusted to have lost only its end';
+    return {
+        reason,
+        eventCount,
+        note: `Memories of messages deleted at the end of this chat were kept (${counted(eventCount, 'event')}): `
+            + `the automatic purge was refused because ${cause}. Review or delete them in the Database Browser so they are not recalled.`,
+    };
+}
+
 /**
  * Where the open chat stands, as /vf-status gives it: whether VectFox is on, the state in the AutoSync page's words,
  * and with a collection in use, its name, whether auto-sync is on for it, the chat's messages, how many EventBase has
- * read, how many it has not and how many windows failed; each of those null without one.
+ * read, how many it has not and how many windows failed; each of those null without one. A refused end-of-chat purge
+ * that kept memories of deleted messages is given as `deletedTailRefusal` (null without one).
  * @param {{isVectFoxOn: boolean, status: {state: string, collectionName?: string, isAutoSyncOn?: boolean,
  *   chatMessageCount?: number, readMessageCount?: number|null, unfinishedWindowCount?: number}}} read - status: from
  *   getChatAutoSyncStatus
+ * @param {{reason?: string, eventCount?: number, eventKeys?: string[]}|null} [read.deletedTailRefusal] - The open
+ *   collection's refusal from getDeletedTailRefusal, read by the /vf-status handler
  * @returns {{isVectFoxOn: boolean, state: string, collectionName: string|null, isAutoSyncOn: boolean|null,
  *   messageCount: number|null, readMessageCount: number|null, unreadMessageCount: number|null,
- *   failedWindowCount: number|null}}
+ *   failedWindowCount: number|null, deletedTailRefusal: {reason: string, eventCount: number, note: string}|null}}
  */
-export function chatStatusOf({ isVectFoxOn, status }) {
+export function chatStatusOf({ isVectFoxOn, status, deletedTailRefusal = null }) {
     const hasCollectionInUse = typeof status.chatMessageCount === 'number';
     // While VectFox is off, the AutoSync page says a collection in use is paused, as its status lists no events then
     // (getChatAutoSyncStatus with shouldProbeBackend false) and so cannot tell behind from up to date.
@@ -130,6 +165,7 @@ export function chatStatusOf({ isVectFoxOn, status }) {
         readMessageCount,
         unreadMessageCount: readMessageCount === null ? null : Math.max(0, status.chatMessageCount - readMessageCount),
         failedWindowCount: hasCollectionInUse ? status.unfinishedWindowCount ?? 0 : null,
+        deletedTailRefusal: deletedTailRefusalOf(deletedTailRefusal),
     };
 }
 
@@ -150,5 +186,6 @@ export function chatStatusText(chatStatus) {
     }
     parts.push(STATE_LINES[chatStatus.state] ?? chatStatus.state);
     if (chatStatus.state === 'up-to-date' && chatStatus.unreadMessageCount > 0) parts.push('The latest turn waits to settle.');
+    if (chatStatus.deletedTailRefusal) parts.push(`Warning: ${chatStatus.deletedTailRefusal.note}`);
     return parts.join(' ');
 }

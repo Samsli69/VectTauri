@@ -36,6 +36,7 @@ import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { getOpenRouterApiKey } from '../../shared/api-keys.js';
 import { LLM_CALL_FEATURES, LlmCallError, modelCallQueueOf, postChatCompletion, resolveModelParameterStyle } from '../llm-provider/index.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
+import { noteMemoryBlockBudget } from '../../shared/context-report.js';
 import { buildStoryStateUpdatePrompt, STORY_STATE_SECTIONS } from './story-state-prompts.js';
 import { stripReasoningBlocks, cleanText } from '../text-cleaning/index.js';
 import { log } from '../../sillytavern/log.js';
@@ -1043,10 +1044,34 @@ export function runStoryStateInjection(settings) {
         const cfg = resolveStoryStateConfig(settings);
         const uuid = (cfg.enabled && isVectFoxEnabled(settings)) ? getChatUUID() : null;
         if (uuid && _map(false)?.[uuid]) checkHistory(uuid, storyMessages());
-        let note = uuid ? truncateAtLine(getStoryStateText(uuid), cfg.maxChars) : '';
-        // A split scene budget cuts it further to its share, in UTF-8 bytes, with no floor.
+        const stored = uuid ? getStoryStateText(uuid) : '';
+        let note = truncateAtLine(stored, cfg.maxChars);
+        const requestedLines = stored ? stored.split('\n').length : 0;
+        let droppedLines = 0;
+        if (stored && note !== stored) {
+            const keptLines = note ? note.split('\n').length : 0;
+            droppedLines = Math.max(0, requestedLines - keptLines);
+            log.domain('injection', 'trace', `[StoryState] Max characters (${cfg.maxChars}) trimmed ${droppedLines} line(s) of the note`);
+        }
+        // A split scene budget cuts it further to its share, in UTF-8 bytes, including the
+        // block wrapper, with no floor: when the wrapper itself leaves no room the note is
+        // left out, and any trimming of the note is logged with its line count.
         const share = settings._sceneBudget?.caps?.state;
-        if (note && Number.isSafeInteger(share)) note = truncateAtLine(note, share, utf8Bytes);
+        if (note && Number.isSafeInteger(share)) {
+            const original = note;
+            const wrapperBytes = utf8Bytes(buildStoryStateBlock('x')) - 1;
+            const bodyBytes = Math.max(0, share - wrapperBytes);
+            const kept = bodyBytes > 0 ? truncateAtLine(original, bodyBytes, utf8Bytes) : '';
+            const originalLines = original.split('\n').length;
+            const keptLines = kept ? kept.split('\n').length : 0;
+            const shareDropped = Math.max(0, originalLines - keptLines);
+            if (kept !== original) {
+                log.domain('injection', 'trace', `[StoryState] The scene's share (${share} bytes) trimmed ${shareDropped} line(s) of the note${kept ? '' : ' (the block wrapper leaves no room, so the note is left out)'}`);
+            }
+            droppedLines += shareDropped;
+            note = kept;
+        }
+        if (requestedLines > 0) noteMemoryBlockBudget('state', { requested: requestedLines, dropped: droppedLines });
         const block = note ? buildStoryStateBlock(note) : '';
         setExtensionPrompt(STORY_STATE_PROMPT_TAG, block, settings.position, settings.depth, false);
         if (block) log.domain('injection', 'trace', `[StoryState] Injected ${block.length} chars under ${STORY_STATE_PROMPT_TAG}`);

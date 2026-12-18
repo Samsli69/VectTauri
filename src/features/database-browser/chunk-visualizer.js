@@ -21,12 +21,15 @@
 
 import { qdrantTarget, textWithoutKeywordSuffix } from '../vector-backend/index.js';
 import { isEventPinned, setEventPinned } from '../collections/index.js';
-import { deleteEventPoints, packTimelineSortKey, writeEditedFields, writeEventText } from '../eventbase/index.js';
+import {
+    deleteEventPoints, getDeletedTailRefusal, packTimelineSortKey, removeDeletedTailRefusalKeys, writeEditedFields, writeEventText,
+} from '../eventbase/index.js';
 import { languageModeLabel } from '../keyword-search/index.js';
 import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { log } from '../../sillytavern/log.js';
 import { confirmPopup, openPanelPopup } from '../../sillytavern/popup.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
+import { buildRegistryKey } from '../../shared/collection-ids.js';
 import { bindGeneBehaviours } from '../../shared/gui-dna/gene-behaviours.js';
 import { listViewAfterSearchWord } from '../../shared/list-view-on-search.js';
 import {
@@ -36,6 +39,7 @@ import {
     chunkLabel,
     chunkTitle,
     collectionRecordLines,
+    deletedTailEventKeyOf,
     eventFields,
     formChanges,
     isLoreBasePart,
@@ -55,6 +59,7 @@ import {
     chunksFailedMarkup,
     chunksLoadingMarkup,
     collectionRecordMarkup,
+    deletedTailNoticeMarkup,
     listFooterMarkup,
     noChunkOpenMarkup,
     noChunksMarkup,
@@ -80,11 +85,24 @@ const formatCount = count => Number(count).toLocaleString('en-US');
 const listPaneBody = root => root.querySelector(`#${ids.list}`).closest('.vfx-card-body');
 
 /**
+ * The registry key a collection's refused end-of-chat purge is kept under: the collection's own key when it has one,
+ * else the key its backend and id build, normalised as EventBase builds it ("standard" → "vectra").
+ *
+ * @param {{id: string, registryKey?: string, backend?: string}} collection
+ * @param {object} settings - VectFox settings, with the collection's backend as `vector_backend`
+ * @returns {string}
+ */
+function registryKeyOf(collection, settings) {
+    if (collection.registryKey) return collection.registryKey;
+    return buildRegistryKey(collection.id, { vector_backend: collection.backend || settings?.vector_backend });
+}
+
+/**
  * Open a collection's chunks over the Database Browser and load them, or a lorebook's LoreBase parts, read only.
  * Resolves when the visualizer closes; never throws.
  *
  * @param {{id: string, name?: string, type?: string, backend?: string, source?: string, model?: string,
- *   chunkCount?: number}} collection
+ *   chunkCount?: number, registryKey?: string}} collection
  * @param {object} settings - VectFox's settings, with the collection's backend as `vector_backend`
  * @param {{isLoreBaseParts?: boolean, editEntry?: ((chunk: object) => Promise<boolean>)|null}} [options] -
  *   isLoreBaseParts: the collection is a lorebook's LoreBase parts; editEntry: opens the editor of a part's entry, and
@@ -93,9 +111,14 @@ const listPaneBody = root => root.querySelector(`#${ids.list}`).closest('.vfx-ca
  */
 export async function openChunkVisualizer(collection, settings, { isLoreBaseParts = false, editEntry = null } = {}) {
     const sorts = isLoreBaseParts ? LOREBASE_PART_SORTS : CHUNK_SORTS;
+    const registryKey = registryKeyOf(collection, settings);
+    const deletedTailRefusal = getDeletedTailRefusal(registryKey);
     const session = {
         collection,
         settings,
+        registryKey,
+        deletedTailRefusal,
+        deletedTailKeys: new Set((deletedTailRefusal?.eventKeys ?? []).map(String)),
         isLoreBaseParts,
         editEntry,
         // The list's order, kept from the last opening when this list offers it; LoreBase parts have no filter.
@@ -121,6 +144,7 @@ export async function openChunkVisualizer(collection, settings, { isLoreBasePart
         collectionType: collection.type,
         fetchLimit: listChoices.fetchLimit,
         isLoreBaseParts,
+        deletedTailRefusal,
     });
     const root = template.content.firstElementChild;
     root.querySelector(`#${ids.sort}`).value = session.sort;
@@ -205,6 +229,7 @@ async function loadChunks(root, session) {
         session.tickedKeys.clear();
         Object.assign(session, { shownLimit: LIST_PAGE_SIZE, listViewBeforeSearch: LIST_START_VIEW });
         session.openKey = reopenedChunk(session.chunks, previouslyOpen)?.key ?? null;
+        syncDeletedTailRefusal(root, session);
         paintChunkCount(root, session);
         renderList(root, session);
         renderPane(root, session);
@@ -253,6 +278,24 @@ async function showCollectionRecord(root, session) {
 const chunkByKey = (session, key) => session.chunks.find(chunk => chunk.key === key) ?? null;
 const openChunkOf = session => (session.openKey === null ? null : chunkByKey(session, session.openKey));
 
+/**
+ * Show the refused end-of-chat purge of the collection in the warning at the top and in the row pills, from the store
+ * or from a refusal a deletion just updated. The rows re-read the keys on their next rendering.
+ *
+ * @param {HTMLElement} root
+ * @param {object} session
+ * @param {object|null} [refusal] - Defaults to the collection's refusal in the store
+ */
+function syncDeletedTailRefusal(root, session, refusal = getDeletedTailRefusal(session.registryKey)) {
+    session.deletedTailRefusal = refusal;
+    session.deletedTailKeys = new Set((refusal?.eventKeys ?? []).map(String));
+    const slot = root.querySelector('[data-chunk-deleted-tail-notice]');
+    if (!slot) return;
+    const markup = deletedTailNoticeMarkup(refusal);
+    slot.innerHTML = markup;
+    slot.hidden = !markup;
+}
+
 function paintChunkCount(root, session) {
     const loaded = session.chunks.length;
     const total = session.totalCount ?? loaded;
@@ -271,6 +314,7 @@ function rowView(chunk, session) {
         isOpen: chunk.key === session.openKey,
         isTicked: session.tickedKeys.has(chunk.key),
         isReadOnly: session.isLoreBaseParts,
+        isKeptAfterDeletedEnd: session.deletedTailKeys.has(deletedTailEventKeyOf(chunk)),
     };
 }
 
@@ -495,6 +539,7 @@ async function saveOpenChunk(root, session) {
  */
 async function deleteChunks(session, chunks) {
     await deleteEventPoints(session.collection.id, chunks, session.settings);
+    session.deletedTailRefusal = removeDeletedTailRefusalKeys(session.registryKey, chunks.map(deletedTailEventKeyOf));
     const deletedKeys = new Set(chunks.map(chunk => chunk.key));
     session.chunks = session.chunks.filter(chunk => !deletedKeys.has(chunk.key));
     for (const key of deletedKeys) session.tickedKeys.delete(key);
@@ -552,6 +597,7 @@ async function runDeletion(root, session, chunks) {
     } finally {
         setBusy(root, session, false);
     }
+    syncDeletedTailRefusal(root, session, session.deletedTailRefusal);
     paintChunkCount(root, session);
     renderList(root, session);
     if (!openChunkOf(session)) renderPane(root, session);

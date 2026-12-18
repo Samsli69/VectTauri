@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { findEventsOfDeletedMessages } from '../src/features/eventbase/eventbase-deleted-messages-core.js';
+import {
+    DELETED_TAIL_CANDIDATE_LIMIT,
+    deletedTailCandidates,
+    findEventsOfDeletedMessages,
+} from '../src/features/eventbase/eventbase-deleted-messages-core.js';
 import { windowSpanOf } from '../src/features/eventbase/eventbase-window-replacement-core.js';
 
 /** An event of the window `start` to `end`, whose extraction call started at `readStartedAt` (by default, its start). */
@@ -166,5 +170,53 @@ describe('findEventsOfDeletedMessages', () => {
         const result = findEventsOfDeletedMessages([...windowsOfTwo(0, 1), old], story(2), { liveStoryHashes: live });
         expect(result.removedEvents).toEqual([]);
         expect(result.refusal).toBeNull();
+    });
+});
+
+describe('deletedTailCandidates', () => {
+    it('names the stored events whose window reaches the new chat end, by event_id or stored hash', () => {
+        const events = [
+            ev(0, 1, hashesOf(0, 1)),
+            ev(2, 3, hashesOf(2, 3)),
+            { ...ev(4, 5, hashesOf(4, 5)), event_id: undefined, _hash: 9004 },
+            { source_window_start: 6, source_window_end: 7, source_message_hashes: ['x', 'y'], _hash: 9006 },
+            { event_id: 'loose', source_message_hashes: ['z'] },
+        ];
+        // Chat length 4: ends 1 and 3 are kept windows; 5 and 7 reach the new end. The loose event has no window.
+        expect(deletedTailCandidates(events, 4)).toEqual({ eventKeys: ['9004', '9006'], eventCount: 2 });
+        expect(deletedTailCandidates(events, 8)).toEqual({ eventKeys: [], eventCount: 0 });
+    });
+
+    it('exposes the candidates of each refusal: story-moved, moved-at-the-cut and nothing-kept', () => {
+        const moved = { events: windowsOfTwo(0, 5), chat: [['S'], ['h3'], ['h4'], ['h5']] };
+        expect(findEventsOfDeletedMessages(moved.events, moved.chat).refusal).toBe('story-moved');
+        expect(deletedTailCandidates(moved.events, moved.chat.length)).toEqual({ eventKeys: ['e4-5'], eventCount: 1 });
+
+        const cut = { events: windowsOfTwo(0, 13), chat: [...story(10), ['S']] };
+        expect(findEventsOfDeletedMessages(cut.events, cut.chat).refusal).toBe('moved-at-the-cut');
+        expect(deletedTailCandidates(cut.events, cut.chat.length)).toEqual({ eventKeys: ['e10-11', 'e12-13'], eventCount: 2 });
+
+        const nothing = { events: [ev(0, 3, hashesOf(0, 3))], chat: story(2) };
+        expect(findEventsOfDeletedMessages(nothing.events, nothing.chat).refusal).toBe('nothing-kept');
+        expect(deletedTailCandidates(nothing.events, nothing.chat.length)).toEqual({ eventKeys: ['e0-3'], eventCount: 1 });
+    });
+
+    it('caps the keys at 50 while counting every candidate, and keeps a repeated key once', () => {
+        const many = Array.from({ length: 60 }, (_, i) => ({ event_id: `e${i}`, source_window_start: 0, source_window_end: 10 }));
+        const { eventKeys, eventCount } = deletedTailCandidates(many, 5);
+        expect(eventKeys).toHaveLength(DELETED_TAIL_CANDIDATE_LIMIT);
+        expect(eventKeys[0]).toBe('e0');
+        expect(eventKeys.at(-1)).toBe('e49');
+        expect(eventCount).toBe(60);
+        expect(deletedTailCandidates(many, 5, { limit: 2 })).toEqual({ eventKeys: ['e0', 'e1'], eventCount: 60 });
+        expect(deletedTailCandidates([
+            { event_id: 'same', source_window_start: 0, source_window_end: 10 },
+            { event_id: 'same', source_window_start: 0, source_window_end: 10 },
+        ], 5)).toEqual({ eventKeys: ['same'], eventCount: 2 });
+    });
+
+    it('counts a candidate with neither event_id nor hash without inventing a key for it', () => {
+        const anonymous = { source_window_start: 0, source_window_end: 10 };
+        expect(deletedTailCandidates([anonymous], 5)).toEqual({ eventKeys: [], eventCount: 1 });
     });
 });

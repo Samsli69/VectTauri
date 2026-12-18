@@ -128,21 +128,49 @@ export function noChunkOpenMarkup(isReadOnly = false) {
 const SPLIT_DIVIDER = '<div class="vfx-split-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the panes"></div>';
 
 /**
+ * The warning at the top of a collection whose automatic purge of memories of deleted messages was refused: how many
+ * events were kept, and that the rows marked "Kept after deleted end" can be reviewed or deleted here.
+ *
+ * @param {{eventKeys?: string[], eventCount?: number}|null} [refusal] - From getDeletedTailRefusal
+ * @returns {string} '' without a refusal or with no kept event
+ */
+export function deletedTailNoticeMarkup(refusal) {
+    if (!refusal) return '';
+    const eventCount = Number.isInteger(refusal.eventCount) && refusal.eventCount > 0
+        ? refusal.eventCount
+        : (Array.isArray(refusal.eventKeys) ? refusal.eventKeys.length : 0);
+    if (eventCount <= 0) return '';
+    const hasKeys = Array.isArray(refusal.eventKeys) && refusal.eventKeys.length > 0;
+    const action = hasKeys
+        ? 'Review or delete the rows marked "Kept after deleted end" below; this warning goes once none is kept.'
+        : 'The next auto-sync check lists the events still kept.';
+    return notice({
+        status: 'warning',
+        icon: 'fa-triangle-exclamation',
+        text: `The automatic purge was refused: memories of messages deleted at the end of this chat were kept (${counted(eventCount, 'event')}). ${action}`,
+    });
+}
+
+/**
  * The whole visualizer: the top bar, the page header, the list controls, then the split of the list and the chunk. A
  * lorebook's LoreBase parts are drawn read only.
  *
- * @param {{collectionName: string, collectionType: string, fetchLimit: number, isLoreBaseParts?: boolean}} view
+ * @param {{collectionName: string, collectionType: string, fetchLimit: number, isLoreBaseParts?: boolean,
+ *   deletedTailRefusal?: object|null}} view - deletedTailRefusal: a refused end-of-chat purge for this collection, to
+ *   warn about at the top; null or absent leaves the notice hidden
  * @returns {string}
  */
-export function chunkVisualizerMarkup({ collectionName, collectionType, fetchLimit, isLoreBaseParts = false }) {
+export function chunkVisualizerMarkup({ collectionName, collectionType, fetchLimit, isLoreBaseParts = false, deletedTailRefusal = null }) {
     const status = statusPill({ name: '', data: { 'chunk-count': '' } });
     const subtitle = isLoreBaseParts
         ? 'Every chunk LoreBase stored for this lorebook. Read only: it writes them from the entries.'
         : 'Every chunk this collection holds. Open one to read or edit it.';
+    const deletedTailNotice = deletedTailNoticeMarkup(deletedTailRefusal);
     return `<div id="${ids.root}" class="vfx-ui vfx-shell is-topbar">`
         + `<nav class="vfx-nav"><div class="vfx-nav-inner">${navBrand('Chunk Visualizer')}</div></nav>`
         + '<main class="vfx-main"><div class="vfx-page is-workbench">'
         + pageHeader({ icon: collectionTypeIcon(collectionType), eyebrow: 'Database Browser / Chunks', title: collectionName, subtitle, status })
+        + `<div data-chunk-deleted-tail-notice${deletedTailNotice ? '' : ' hidden'}>${deletedTailNotice}</div>`
         + controlsCard(isLoreBaseParts)
         + `<div id="${ids.split}" class="vfx-split">`
         + listPane(fetchLimit, isLoreBaseParts)
@@ -158,15 +186,19 @@ export function chunkVisualizerMarkup({ collectionName, collectionType, fetchLim
  * its size, and its keyword pill), marked while it is the open one.
  *
  * @param {{key: string, title: string, origin: {text: string, name: string}, characterCount: number,
- *   keywordCount: number, isOpen: boolean, isTicked: boolean, isReadOnly?: boolean}} view
+ *   keywordCount: number, isOpen: boolean, isTicked: boolean, isReadOnly?: boolean, isKeptAfterDeletedEnd?: boolean}} view
  * @returns {string}
  */
 export function chunkRowMarkup(view) {
+    const keptPill = view.isKeptAfterDeletedEnd
+        ? statusPill({ name: 'Kept after deleted end', status: 'warning', icon: 'fa-triangle-exclamation' })
+        : '';
     const row = listRow({
         icon: 'fa-file-lines',
         name: view.title,
         sub: [view.origin],
         pills: [
+            keptPill,
             statusPill({ name: `${formatCount(view.characterCount)} ${view.characterCount === 1 ? 'character' : 'characters'}` }),
             view.keywordCount ? statusPill({ name: counted(view.keywordCount, 'keyword'), status: 'accent', icon: 'fa-tag' }) : '',
         ].filter(Boolean),

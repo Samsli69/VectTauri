@@ -3,6 +3,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
     log: { enabled: () => false, domainEnabled: () => false, verbose: vi.fn(), lifecycle: vi.fn(), trace: vi.fn() },
 }));
 import { formatRetrievedMemories } from '../src/features/eventbase/eventbase-memory-block.js';
+import { formatStoryArcForInjection } from '../src/features/eventbase/eventbase-injection.js';
 
 const long = 'Ana and Bo argue at length about the bridge toll, the ferry, the old debts and the weather. '.repeat(30);
 const events = Array.from({ length: 10 }, (_, i) => ({
@@ -42,6 +43,227 @@ describe('memory block under a scene budget', () => {
     it('formats exactly as before without a scene budget', () => {
         const before = render({ settings });
         expect(render({ settings, topSimilarity: 0.9 })).toEqual(before);
+    });
+
+    it('reports a protected first event that alone passes its target', () => {
+        const result = render({
+            settings: { ...settings, eventbase_adaptive_budget: true, eventbase_injection_format: 'jsonarray' },
+            contextSize: 8,
+        });
+        expect(result.selectedEvents).toEqual([events[0]]);
+        expect(result.budget.maxBytes).toBe(0);
+        expect(result.budget.overBytes).toBeGreaterThan(0);
+        expect(result.budget.protectedOverBytes).toBe(result.budget.overBytes);
+        expect(result.budget.bytes).toBe(new TextEncoder().encode(result.text).length);
+    });
+});
+
+const arcEvents = () => Array.from({ length: 6 }, (_, i) => ({
+    event_id: `arc${i}`, event_type: 'dialogue', importance: 5, characters: ['Ana'],
+    source_window_start: i * 10, source_window_end: i * 10 + 9,
+    text: `[dialogue] arc event number ${i}`, summary: `arc event number ${i}`, score: 0.5,
+}));
+const arcSettings = extra => ({
+    eventbase_injection_format: 'densetext', eventbase_presence_hints: false, eventbase_version_labels: false,
+    eventbase_state_hints: false, ...extra,
+});
+
+describe('StoryArc block under a budget', () => {
+    it('keeps the header and whole lines within the profile EventBase share', () => {
+        const list = arcEvents();
+        const caps = { eventBase: 260, recap: 100, pins: 100, state: 100, lore: 100 };
+        const budget = {
+            contextSize: 65536, fixed: null, baseTokens: 1000, factor: 1, profile: 'recall', reasons: [],
+            totalBytes: 900, allocate: true, caps, contextProfile: 8,
+        };
+        const result = formatRetrievedMemories({
+            events: list, storyArcShape: 'chain', storyArcEntityNames: [],
+            settings: arcSettings({ _sceneBudget: budget, eventbase_shared_budget: true }),
+        });
+        const full = formatStoryArcForInjection(list, 'chain');
+        const fullLines = full.text.split('\n');
+        expect(result.text.split('\n').every(line => fullLines.includes(line))).toBe(true);
+        expect(result.includedCount).toBeLessThan(list.length);
+        expect(result.includedCount).toBeGreaterThan(0);
+        expect(result.selectedEvents).toEqual(list.slice(0, result.includedCount));
+        expect(result.selectedEvents.every(event => list.includes(event))).toBe(true);
+        expect(result.budget).toMatchObject({
+            maxBytes: caps.eventBase, bytes: new TextEncoder().encode(result.text).length,
+            fullBytes: new TextEncoder().encode(full.text).length,
+            droppedCount: list.length - result.includedCount,
+            overBytes: 0, protectedOverBytes: 0,
+        });
+        expect(result.budget.bytes).toBeLessThanOrEqual(caps.eventBase);
+        expect(result.budget.droppedBytes).toBe(result.budget.fullBytes - result.budget.bytes);
+    });
+
+    it('gives StoryArc the remaining room in the shared finalize under split allocation', () => {
+        const list = arcEvents();
+        const budget = {
+            contextSize: 65536, fixed: null, baseTokens: 1000, factor: 1, profile: 'dialogue', reasons: [],
+            totalBytes: 900, allocate: true, caps: { eventBase: 300, recap: 100, pins: 100, state: 100, lore: 300 }, contextProfile: undefined,
+        };
+        const input = {
+            events: list, storyArcShape: 'chain', storyArcEntityNames: [],
+            settings: arcSettings({ _sceneBudget: budget, eventbase_shared_budget: true }),
+        };
+        const initial = formatRetrievedMemories(input);
+        expect(initial.text).toBe(formatStoryArcForInjection(list, 'chain').text);
+        const finalized = formatRetrievedMemories({ ...input, shared: { usedBytes: 700, recapIds: [], pinnedIds: [] } });
+        expect(finalized.budget.maxBytes).toBe(200);
+        expect(finalized.budget.bytes).toBeLessThanOrEqual(200);
+        expect(finalized.includedCount).toBeLessThan(list.length);
+        expect(finalized.includedCount).toBeGreaterThan(0);
+    });
+
+    it('reports a protected first line when the remaining room cannot hold the header plus one line', () => {
+        const list = arcEvents();
+        const budget = {
+            contextSize: 65536, fixed: null, baseTokens: 1000, factor: 1, profile: 'dialogue', reasons: [],
+            totalBytes: 400, allocate: true, caps: { eventBase: 100, recap: 50, pins: 50, state: 50, lore: 150 }, contextProfile: undefined,
+        };
+        const result = formatRetrievedMemories({
+            events: list, storyArcShape: 'chain', storyArcEntityNames: [],
+            settings: arcSettings({ _sceneBudget: budget, eventbase_shared_budget: true }),
+            shared: { usedBytes: 380, recapIds: [], pinnedIds: [] },
+        });
+        expect(result.includedCount).toBe(1);
+        expect(result.selectedEvents).toEqual([list[0]]);
+        expect(result.budget.maxBytes).toBe(20);
+        expect(result.budget.overBytes).toBeGreaterThan(0);
+        expect(result.budget.protectedOverBytes).toBe(result.budget.overBytes);
+        expect(result.text.split('\n')).toHaveLength(2);
+    });
+
+    it('leaves StoryArc unchanged without caps or a shared budget', () => {
+        const list = arcEvents();
+        const full = formatStoryArcForInjection(list, 'chain');
+        for (const settings of [
+            arcSettings({}),
+            arcSettings({ eventbase_adaptive_budget: true }),
+            arcSettings({
+                eventbase_adaptive_budget: true,
+                _sceneBudget: { contextSize: 65536, fixed: null, baseTokens: 1000, factor: 1, profile: 'continuity', reasons: [], totalBytes: 500, allocate: false, caps: null },
+            }),
+        ]) {
+            const result = formatRetrievedMemories({ events: list, storyArcShape: 'chain', storyArcEntityNames: [], settings, contextSize: 8192 });
+            expect(result.text).toBe(full.text);
+            expect(result.includedCount).toBe(list.length);
+            expect(result.selectedEvents).toEqual(list);
+            expect(result.budget).toBeUndefined();
+        }
+    });
+
+    it('caps StoryArc from a plain caps object without needing the shared finalize', () => {
+        const list = arcEvents();
+        const result = formatRetrievedMemories({
+            events: list, storyArcShape: 'chain', storyArcEntityNames: [],
+            settings: arcSettings({ _sceneBudget: { caps: { eventBase: 220 } } }),
+        });
+        expect(result.budget.maxBytes).toBe(220);
+        expect(result.includedCount).toBe(2);
+        expect(result.selectedEvents).toEqual(list.slice(0, 2));
+        expect(result.text).toContain('arc event number 1');
+        expect(result.text).not.toContain('arc event number 2');
+    });
+});
+
+describe('formatStoryArcForInjection under a byte target', () => {
+    const encoder = new TextEncoder();
+    const bytes = text => encoder.encode(text).length;
+    const ev = (i, overrides = {}) => ({
+        event_id: `e${i}`, event_type: 'dialogue', importance: 5, characters: ['Ana'],
+        source_window_start: i * 10, source_window_end: i * 10 + 9, text: `[dialogue] event number ${i}`,
+        summary: `event number ${i}`, ...overrides,
+    });
+    const list = () => [ev(1), ev(2), ev(3), ev(4)];
+
+    it('returns exactly the original shape and every line without a byte budget', () => {
+        const result = formatStoryArcForInjection(list(), 'chain');
+        expect(Object.keys(result).sort()).toEqual(['includedCount', 'requestedCount', 'text']);
+        expect(result.includedCount).toBe(4);
+        expect(result.requestedCount).toBe(4);
+        expect(result.text.split('\n')).toEqual([
+            'The events of this thread, oldest → newest. Each line starts with its position in the conversation: a smaller # happened earlier. Do not quote these numbers.',
+            '- #10: event number 1', '- #20: event number 2', '- #30: event number 3', '- #40: event number 4',
+        ]);
+    });
+
+    it('leaves the current-state shape newest first and keeps entity names', () => {
+        const result = formatStoryArcForInjection(list(), 'current', [{ name: 'Mira', keptName: 'Mira Vell' }]);
+        const lines = result.text.split('\n');
+        expect(lines[1]).toBe('Mira is written Mira Vell here.');
+        expect(lines.slice(2).map(line => line.split(': ')[1])).toEqual(['event number 4', 'event number 3', 'event number 2', 'event number 1']);
+    });
+
+    it('keeps the whole block when it fits, with a zero-overage budget', () => {
+        const events = list();
+        const full = formatStoryArcForInjection(events, 'chain').text;
+        const result = formatStoryArcForInjection(events, 'chain', [], { maxBytes: bytes(full) });
+        expect(result.text).toBe(full);
+        expect(result.keptIndexes).toEqual([0, 1, 2, 3]);
+        expect(result.budget).toEqual({
+            maxBytes: bytes(full), bytes: bytes(full), fullBytes: bytes(full),
+            droppedCount: 0, droppedBytes: 0, overBytes: 0, protectedOverBytes: 0,
+        });
+    });
+
+    it('keeps the header and whole leading lines that fit, dropping the rest byte-exactly', () => {
+        const events = list();
+        const full = formatStoryArcForInjection(events, 'chain').text;
+        const lines = full.split('\n');
+        const prefix = lines.slice(0, 3).join('\n'); // header + two whole lines
+        const result = formatStoryArcForInjection(events, 'chain', [], { maxBytes: bytes(prefix) });
+        expect(result.text).toBe(prefix);
+        expect(result.includedCount).toBe(2);
+        expect(result.requestedCount).toBe(4);
+        expect(result.keptIndexes).toEqual([0, 1]);
+        expect(result.budget).toMatchObject({
+            maxBytes: bytes(prefix), bytes: bytes(prefix), fullBytes: bytes(full),
+            droppedCount: 2, droppedBytes: bytes(full) - bytes(prefix), overBytes: 0, protectedOverBytes: 0,
+        });
+        expect(result.text.split('\n').every(line => lines.includes(line))).toBe(true);
+    });
+
+    it('keeps the header and the first line whole over a tiny target and reports the protected overage', () => {
+        const events = list();
+        const full = formatStoryArcForInjection(events, 'chain').text;
+        const lines = full.split('\n');
+        const protectedText = lines.slice(0, 2).join('\n');
+        const result = formatStoryArcForInjection(events, 'chain', [], { maxBytes: 10 });
+        expect(result.text).toBe(protectedText);
+        expect(result.includedCount).toBe(1);
+        expect(result.keptIndexes).toEqual([0]);
+        const over = bytes(protectedText) - 10;
+        expect(over).toBeGreaterThan(0);
+        expect(result.budget).toEqual({
+            maxBytes: 10, bytes: bytes(protectedText), fullBytes: bytes(full),
+            droppedCount: 3, droppedBytes: bytes(full) - bytes(protectedText), overBytes: over, protectedOverBytes: over,
+        });
+    });
+
+    it('keeps entity-name lines with the header, even when they alone exceed the target', () => {
+        const events = list();
+        const names = [{ name: 'the Queen', keptName: 'Aria of Vell' }];
+        const full = formatStoryArcForInjection(events, 'chain', names).text;
+        const result = formatStoryArcForInjection(events, 'chain', names, { maxBytes: 0 });
+        const expected = full.split('\n').slice(0, 3).join('\n');
+        expect(result.text).toBe(expected);
+        expect(result.text.split('\n')[1]).toBe('the Queen is written Aria of Vell here.');
+        expect(result.includedCount).toBe(1);
+        expect(result.budget.protectedOverBytes).toBe(bytes(expected));
+    });
+
+    it('keeps the newest lines for the current-state shape', () => {
+        const events = list();
+        const full = formatStoryArcForInjection(events, 'current').text;
+        const lines = full.split('\n');
+        const prefix = lines.slice(0, 2).join('\n');
+        const result = formatStoryArcForInjection(events, 'current', [], { maxBytes: bytes(prefix) });
+        expect(result.text).toBe(prefix);
+        expect(result.text).toContain('event number 4');
+        expect(result.text).not.toContain('event number 3');
+        expect(result.keptIndexes).toEqual([3]);
     });
 });
 

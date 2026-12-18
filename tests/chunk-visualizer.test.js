@@ -16,7 +16,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
-const host = vi.hoisted(() => ({ answer: true, canClose: null, calls: [], items: [] }));
+const host = vi.hoisted(() => ({
+    answer: true, canClose: null, calls: [], items: [],
+    deletedTailRefusal: null, refusalKeys: [], refusalRemovals: [],
+}));
 
 const backend = vi.hoisted(() => ({
     insertVectorItems: vi.fn(),
@@ -47,6 +50,22 @@ vi.mock('../src/features/eventbase/index.js', async () => ({
     ...(await import('../src/features/eventbase/eventbase-event-edits.js')),
     writeStoredFields: (await import('../src/features/eventbase/eventbase-write-turns.js')).writeStoredFields,
     packTimelineSortKey: (message, order) => message * 1000 + order,
+    getDeletedTailRefusal: (registryKey) => {
+        host.refusalKeys.push(registryKey);
+        return host.deletedTailRefusal;
+    },
+    removeDeletedTailRefusalKeys: (registryKey, removedKeys) => {
+        host.refusalRemovals.push([registryKey, removedKeys]);
+        const refusal = host.deletedTailRefusal;
+        if (!refusal) return null;
+        const removed = new Set(removedKeys.map(String));
+        const eventKeys = refusal.eventKeys.filter(eventKey => !removed.has(String(eventKey)));
+        const removedCount = refusal.eventKeys.length - eventKeys.length;
+        if (removedCount === 0) return refusal;
+        const eventCount = Math.max(0, refusal.eventCount - removedCount);
+        host.deletedTailRefusal = eventCount === 0 ? null : { ...refusal, eventKeys, eventCount };
+        return host.deletedTailRefusal;
+    },
 }));
 // Pins live in the collections feature, whose barrel reaches SillyTavern's secrets; no test here pins an event.
 vi.mock('../src/features/collections/index.js', () => ({ isEventPinned: () => false, setEventPinned: vi.fn() }));
@@ -108,6 +127,9 @@ beforeEach(() => {
     vi.stubGlobal('toastr', { error: vi.fn() });
     host.answer = true;
     host.calls = [];
+    host.deletedTailRefusal = null;
+    host.refusalKeys = [];
+    host.refusalRemovals = [];
     host.items = [
         { hash: 1000, index: 0, text: 'The gate stood open.', metadata: { keywords: [{ text: 'gate', weight: 1.5 }] } },
         { hash: 1001, index: 1, text: 'The tide came in.', metadata: { name: 'Tide' } },
@@ -455,6 +477,69 @@ describe('the bulk bar', () => {
         await vi.waitFor(() => expect(rowKeys()).toEqual(['0']));
         expect(announceEventsRemoved).toHaveBeenCalledTimes(1);
         expect(announceEventsRemoved).toHaveBeenCalledWith(events.id, ['evt-tide']);
+    });
+});
+
+describe('a refused end-of-chat purge', () => {
+    const EVENTS = {
+        id: 'vf_eventbase_qdrant_wren_harbor_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+        registryKey: 'qdrant:vf_eventbase_qdrant_wren_harbor_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+        name: 'Harbor events', type: 'chat', backend: 'qdrant', chunkCount: 3,
+    };
+    const notice = () => document.querySelector('[data-chunk-deleted-tail-notice]');
+    const pillsOfRow = key => [...document.querySelectorAll(`[data-chunk-entry="${key}"] .vfx-pill`)].map(pill => pill.textContent);
+
+    beforeEach(() => {
+        host.items = [
+            { hash: 2000, index: 0, text: 'A kept memory.', metadata: { event_id: 'evt-kept' } },
+            { hash: 2001, index: 1, text: 'A memory named by its stored hash.', metadata: {} },
+            { hash: 2002, index: 2, text: 'A fresh memory.', metadata: { event_id: 'evt-fresh' } },
+        ];
+        // Kept by a refused purge: one event by its event_id, one without an event_id by its stored hash.
+        host.deletedTailRefusal = { reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: ['evt-kept', '2001'], eventCount: 2 };
+    });
+
+    it('warns on opening, reads the refusal by the collection key, and marks the kept events in the list', async () => {
+        await openHarbor(SETTINGS, EVENTS);
+        expect(host.refusalKeys).toContain(EVENTS.registryKey);
+        expect(notice().hidden).toBe(false);
+        expect(notice().textContent).toContain('The automatic purge was refused');
+        expect(notice().textContent).toContain('(2 events)');
+        expect(notice().textContent).toContain('Kept after deleted end');
+        expect(pillsOfRow('0')).toContain('Kept after deleted end');
+        expect(pillsOfRow('1')).toContain('Kept after deleted end');
+        expect(pillsOfRow('2')).not.toContain('Kept after deleted end');
+        // The warning sits above the list and the chunk pane.
+        const order = [...document.querySelector('.vfx-page').children];
+        expect(order.indexOf(notice())).toBeLessThan(order.findIndex(child => child.classList.contains('vfx-split')));
+    });
+
+    it('takes deleted events out of the refusal, keeps the warning while one is left, and hides it after the last', async () => {
+        await openHarbor(SETTINGS, EVENTS);
+        change(document.querySelector('[data-chunk-tick="0"]'), true);
+        actionButton('bulk-delete').click();
+        await vi.waitFor(() => expect(rowKeys()).toEqual(['1', '2']));
+        expect(host.refusalRemovals.at(-1)).toEqual([EVENTS.registryKey, ['evt-kept']]);
+        expect(notice().hidden).toBe(false);
+        expect(notice().textContent).toContain('(1 event)');
+        expect(pillsOfRow('1')).toContain('Kept after deleted end');
+
+        change(document.querySelector('[data-chunk-tick="1"]'), true);
+        actionButton('bulk-delete').click();
+        await vi.waitFor(() => expect(rowKeys()).toEqual(['2']));
+        expect(host.refusalRemovals.at(-1)).toEqual([EVENTS.registryKey, ['2001']]);
+        expect(notice().hidden).toBe(true);
+        expect(notice().textContent).toBe('');
+        expect(pillsOfRow('2')).not.toContain('Kept after deleted end');
+    });
+
+    it('builds the normalized registry key when the collection has none, and leaves collections without a refusal unmarked', async () => {
+        host.deletedTailRefusal = null;
+        const local = { id: 'vf_eventbase_standard_wren_harbor', name: 'Local events', type: 'chat', backend: 'standard', chunkCount: 3 };
+        await openHarbor(SETTINGS, local);
+        expect(host.refusalKeys).toContain('vectra:vf_eventbase_standard_wren_harbor');
+        expect(notice().hidden).toBe(true);
+        for (const key of rowKeys()) expect(pillsOfRow(key)).not.toContain('Kept after deleted end');
     });
 });
 

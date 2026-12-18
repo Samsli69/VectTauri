@@ -16,7 +16,7 @@ import { chatMessages } from '../../shared/chat-messages.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { publicEventOf } from '../../shared/public-event-fields.js';
 import { openDatabaseBrowser } from '../database-browser/index.js';
-import { READ_OUTCOME, getChatAutoSyncStatus, searchEventBaseAsReply, syncOpenChat, vectorizeOpenChatStretch } from '../eventbase/index.js';
+import { READ_OUTCOME, getChatAutoSyncStatus, getDeletedTailRefusal, searchEventBaseAsReply, syncOpenChat, vectorizeOpenChatStretch } from '../eventbase/index.js';
 import { setVectFoxEnabled } from '../settings-panel/index.js';
 import {
     chatStatusOf, chatStatusText, enabledText, enableRequestOf, isEnabledAfter, isReadingAgainOf, messageRangeOf,
@@ -38,7 +38,8 @@ async function readChatStatus() {
     const settings = extension_settings.vecttauri;
     const isVectFoxOn = isVectFoxEnabled(settings);
     const status = await getChatAutoSyncStatus(settings, { shouldProbeBackend: isVectFoxOn });
-    return chatStatusOf({ isVectFoxOn, status });
+    const deletedTailRefusal = status.registryKey ? getDeletedTailRefusal(status.registryKey) : null;
+    return chatStatusOf({ isVectFoxOn, status, deletedTailRefusal });
 }
 
 /**
@@ -67,9 +68,11 @@ export function registerSlashCommands() {
         name: 'vf-status',
         helpString: 'Where the open chat stands in VectFox, as its AutoSync page shows it: whether VectFox is on, the '
             + 'collection in use and its auto-sync, the chat\'s messages, how many EventBase has read and not read, and the '
-            + 'windows that failed. Shown as one line in a toast; return=object gives it to a script as JSON. Its counts '
-            + 'are null with no collection in use or before EventBase is known to have read anything, so a script checks '
-            + 'a count is not null before comparing it with a number.',
+            + 'windows that failed. When a refused purge kept memories of messages deleted at the end of the chat, it also '
+            + 'says how many events were kept, why, and that they can be reviewed or deleted in the Database Browser. '
+            + 'Shown as one line in a toast; return=object gives it to a script as JSON. Its counts are null with no '
+            + 'collection in use or before EventBase is known to have read anything, so a script checks a count is not '
+            + 'null before comparing it with a number.',
         returns: 'the status as JSON with return=object, or as one line with return=pipe',
         returnArgument: { defaultValue: 'toast-text', isObjectAllowed: true },
         callback: async named => commandReturnOf(String(named.return), await readChatStatus(), chatStatusText),

@@ -12,6 +12,7 @@ import {
     chunkLabel,
     chunkTitle,
     collectionRecordLines,
+    deletedTailEventKeyOf,
     eventFields,
     formChanges,
     isLoreBasePart,
@@ -53,6 +54,14 @@ describe('what a chunk holds', () => {
         expect(eventFields({ metadata: { event_type: 'decision', importance: 7, concepts: ['trust'], open_threads: ['the map'], real_world_date: '2026-11-05T09:30:12.345Z' } }))
             .toEqual({ type: 'decision', importance: 7, concepts: ['trust'], items: [], openThreads: ['the map'], resolvedThreads: [], sentAt: '2026-11-05 09:30 UTC' });
         expect(eventFields({ metadata: {} }).importance).toBeNull();
+    });
+
+    it('names an event by its event_id, else by its stored hash, for the refused-purge marking', () => {
+        expect(deletedTailEventKeyOf({ hash: 1000, metadata: { event_id: 'evt-kept' } })).toBe('evt-kept');
+        expect(deletedTailEventKeyOf({ hash: 1000, metadata: { event_id: null } })).toBe('1000');
+        expect(deletedTailEventKeyOf({ hash: 1000, metadata: {} })).toBe('1000');
+        expect(deletedTailEventKeyOf({ hash: 1000, metadata: { event_id: 42 } })).toBe('42');
+        expect(deletedTailEventKeyOf({})).toBe('');
     });
 
     it('names where a chunk came from: one message, or a window of messages and the event in it', () => {

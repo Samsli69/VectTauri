@@ -13,6 +13,7 @@ import {
     field,
     fieldLabel,
     grid,
+    hint,
     iconButton,
     input,
     notice,
@@ -174,8 +175,9 @@ const durationText = value => (value == null ? '—' : `${Number(value)} ms`);
 
 /**
  * The Embedding calls & cache card: provider requests counted for Diagnostics (calls, texts, failures, average and
- * last duration, by source) and the exact embedding cache's bounds and session counters. Snapshot from
- * embedding-usage.js's embeddingDiagnosticsSnapshot; no text, URL, model, key or cost is shown.
+ * last duration, reported prompt/total tokens and how many calls reported them, by source) and the exact embedding
+ * cache's bounds and session counters. Snapshot from embedding-usage.js's embeddingDiagnosticsSnapshot; no text, URL,
+ * model, key or cost is shown.
  * @param {{provider?: object, cache?: object}} [snapshot]
  * @returns {string}
  */
@@ -185,6 +187,10 @@ export function embeddingUsageMarkup(snapshot = {}) {
     const calls = Number(provider.calls) || 0;
     const texts = Number(provider.texts) || 0;
     const failures = Number(provider.failures) || 0;
+    const promptTokens = Number(provider.promptTokens) || 0;
+    const totalTokens = Number(provider.totalTokens) || 0;
+    const tokenReports = Number(provider.tokenReports) || 0;
+    const tokensUnknown = Number(provider.tokensUnknown) || 0;
     const requested = Number(cache.requested) || 0;
     const evictions = Number(cache.evictions) || 0;
     const size = Number(cache.size) || 0;
@@ -202,14 +208,19 @@ export function embeddingUsageMarkup(snapshot = {}) {
                     + (rowFailures > 0 ? ` · ${rowFailures} failed` : ''),
             };
         });
+    const note = hint({ text: 'Host-side embeddings excluded; tokens only from provider usage; no tariff or USD.' });
     const body = hasActivity
-        ? grid([
+        ? stack([grid([
             field([resultList({ heading: { text: 'Provider requests' }, lines: [
                 { text: 'Requests', name: String(calls) },
                 { text: 'Texts sent', name: String(texts) },
                 { text: 'Failures', name: String(failures) },
                 { text: 'Average duration', name: durationText(provider.averageMs) },
                 { text: 'Last duration', name: durationText(provider.lastMs) },
+                { text: 'Prompt tokens', name: String(promptTokens) },
+                { text: 'Total tokens', name: String(totalTokens) },
+                { text: 'Calls with token report', name: `${tokenReports} / ${calls}` },
+                { text: 'Calls without token report', name: String(tokensUnknown) },
             ] })]),
             field([resultList({ heading: { text: 'By source' }, lines: sourceLines.length ? sourceLines : [{ text: 'No provider requests yet', name: '—' }] })]),
             field([resultList({ heading: { text: 'Exact embedding cache' }, lines: [
@@ -222,12 +233,12 @@ export function embeddingUsageMarkup(snapshot = {}) {
                 { text: 'Entries', name: `${size} / ${Number(cache.max) || 0}` },
                 { text: 'In flight', name: String(Number(cache.inFlight) || 0) },
             ] })]),
-        ])
-        : emptyState({ icon: 'fa-chart-simple', text: 'No embedding requests or cache lookups yet.' });
+        ]), note])
+        : stack([emptyState({ icon: 'fa-chart-simple', text: 'No embedding requests or cache lookups yet.' }), note]);
     return card({
         icon: 'fa-chart-simple',
         title: 'Embedding calls & cache',
-        description: 'Provider embedding requests and cache counters since load or reset; host-side excluded.',
+        description: 'Embedding calls, reported tokens and cache counters since load or reset.',
         actions: button({ text: 'Reset counters', icon: 'fa-rotate-left', data: action('reset-embedding-usage'), isDisabled: !hasCounters }),
         body,
     });
@@ -478,7 +489,8 @@ export function contextMarkup(report, profile, reserve) {
         body: resultList({ lines: report.overlaps.map(match => ({
             text: `Event #${match.rank}`, name: match.kind === 'exact' ? 'Repeated sentence' : match.kind === 'fact' ? 'Same fact' : 'Similar wording',
         })) }),
-    }) : '') + (report.scene ? sceneBudgetMarkup(report.scene, b) : '');
+    }) : '') + (report.scene ? sceneBudgetMarkup(report.scene, b) : '')
+        + (report.memoryBudget ? memoryBudgetMarkup(report.memoryBudget) : '');
 }
 
 const SCENE_BLOCKS = [['eventBase', 'Retrieved events'], ['recap', 'Recent memory'], ['pins', 'Core Facts'], ['state', 'Story State'], ['lore', 'LoreBase picks']];
@@ -509,5 +521,133 @@ export function sceneBudgetMarkup(scene, used = {}) {
             ]),
             panel('Share per block', shares),
         ], { isPair: true }),
+    });
+}
+
+const MEMORY_BUDGET_BLOCKS = [
+    ['eventBase', 'EventBase / StoryArc'],
+    ['recap', 'Recent memory'],
+    ['pins', 'Core Facts'],
+    ['state', 'Story State'],
+    ['lore', 'LoreBase picks'],
+];
+
+const MEMORY_BUDGET_SOURCES = {
+    'scene-profile': 'Scene profile',
+    'scene-split': 'Scene split by block',
+    scene: 'Scene budget',
+    shared: 'Shared 15% of input',
+    adaptive: 'Adaptive EventBase target',
+    none: 'No budget',
+};
+
+/**
+ * The last reply's real memory budget: the UTF-8 bytes actually sent per block against the caps, targets and total
+ * that applied, the blocks the budget dropped, and the overages kept whole as protected minima. `memory` is
+ * contextReport().memoryBudget; null (no memory block was sent) renders nothing. No tariff or USD is shown.
+ * @param {object|null} memory
+ * @returns {string}
+ */
+export function memoryBudgetMarkup(memory) {
+    if (!memory || typeof memory !== 'object') return '';
+    const number = n => {
+        const value = Number(n);
+        return Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
+    };
+    const bytes = value => `${number(value)} B`;
+    const actualTotalBytes = Number.isFinite(Number(memory.actualTotalBytes)) ? Math.max(0, Number(memory.actualTotalBytes)) : 0;
+    const totalBytes = memory.totalBytes == null ? null : Number(memory.totalBytes);
+    const hasTotal = totalBytes !== null && Number.isFinite(totalBytes);
+    const overTotalBytes = Number(memory.overTotalBytes) > 0 ? Number(memory.overTotalBytes) : 0;
+    const caps = memory.caps && typeof memory.caps === 'object' ? memory.caps : null;
+    const targets = memory.targets && typeof memory.targets === 'object' ? memory.targets : null;
+    const overCaps = memory.overCaps && typeof memory.overCaps === 'object' ? memory.overCaps : null;
+    const overTargets = memory.overTargets && typeof memory.overTargets === 'object' ? memory.overTargets : {};
+    const protectedOverTargets = memory.protectedOverTargets && typeof memory.protectedOverTargets === 'object'
+        ? memory.protectedOverTargets : {};
+    const dropped = memory.dropped && typeof memory.dropped === 'object' ? memory.dropped : {};
+    const sourceRaw = memory.source == null ? 'unknown' : String(memory.source);
+    const sourceLabel = MEMORY_BUDGET_SOURCES[sourceRaw] ? `${MEMORY_BUDGET_SOURCES[sourceRaw]} (${sourceRaw})` : sourceRaw;
+
+    const limitOf = key => {
+        const cap = caps && Number.isFinite(Number(caps[key])) ? Number(caps[key]) : null;
+        if (cap !== null) return { kind: 'cap', value: cap };
+        const target = targets && Number.isFinite(Number(targets[key])) ? Number(targets[key]) : null;
+        return target === null ? null : { kind: 'target', value: target };
+    };
+    const overOf = key => {
+        const targetOver = Number(overTargets[key]);
+        if (Number.isFinite(targetOver) && targetOver > 0) return targetOver;
+        const capOver = overCaps ? Number(overCaps[key]) : 0;
+        return Number.isFinite(capOver) && capOver > 0 ? capOver : 0;
+    };
+    const blockLines = MEMORY_BUDGET_BLOCKS.map(([key, label]) => {
+        const actual = Number(memory.actualBytes?.[key]);
+        const actualValue = Number.isFinite(actual) ? Math.max(0, actual) : 0;
+        const limit = limitOf(key);
+        const over = overOf(key);
+        const protectedOver = Number(protectedOverTargets[key]) > 0 ? Number(protectedOverTargets[key]) : 0;
+        let name = bytes(actualValue);
+        if (limit) name += ` / ${limit.kind} ${bytes(limit.value)}`;
+        if (over > 0) name += ` · +${bytes(over)} over${protectedOver > 0 ? ' (protected minimum)' : ''}`;
+        return { text: label, name, ...(over > 0 ? { status: protectedOver > 0 ? 'warning' : 'danger' } : {}) };
+    });
+    const droppedLines = MEMORY_BUDGET_BLOCKS
+        .filter(([key]) => Object.prototype.hasOwnProperty.call(dropped, key))
+        .map(([key, label]) => ({ text: label, name: `${number(dropped[key])} dropped` }));
+    const protectedLines = MEMORY_BUDGET_BLOCKS
+        .filter(([key]) => Number(protectedOverTargets[key]) > 0)
+        .map(([key, label]) => ({
+            text: label, name: `+${bytes(Number(protectedOverTargets[key]))} over target`, status: 'warning',
+        }));
+    const overBlocks = MEMORY_BUDGET_BLOCKS.filter(([key]) => overOf(key) > 0).map(([key]) => key);
+    const protectedOverCount = overBlocks.filter(key => Number(protectedOverTargets[key]) > 0).length;
+    const anyBudget = hasTotal || Boolean(caps && Object.keys(caps).length) || Boolean(targets && Object.keys(targets).length);
+    let pill;
+    if (hasTotal && overTotalBytes > 0) {
+        pill = { name: `${bytes(overTotalBytes)} over total`, status: protectedOverCount > 0 ? 'warning' : 'danger' };
+    } else if (overBlocks.length > 0) {
+        pill = {
+            name: `${overBlocks.length} block${overBlocks.length === 1 ? '' : 's'} over`,
+            status: protectedOverCount === overBlocks.length ? 'warning' : 'danger',
+        };
+    } else if (!anyBudget) {
+        pill = { name: 'No budget applied', status: 'neutral' };
+    } else {
+        pill = { name: 'Within budget', status: 'success' };
+    }
+
+    const summary = field([resultList({ heading: { text: 'Real usage vs budget' }, lines: [
+        { text: 'Actual total', name: bytes(actualTotalBytes) },
+        { text: 'Budget total', name: hasTotal ? bytes(totalBytes) : 'No total budget' },
+        {
+            text: 'Over total',
+            name: !hasTotal ? '—' : overTotalBytes > 0 ? `${bytes(overTotalBytes)} over` : 'None',
+            ...(hasTotal && overTotalBytes > 0 ? { status: protectedOverCount > 0 ? 'warning' : 'danger' } : {}),
+        },
+        { text: 'Budget source', name: sourceLabel },
+    ] })]);
+    const blocks = field([resultList({ heading: { text: 'By block (real bytes vs cap/target)' }, lines: blockLines })]);
+    const droppedField = field([resultList({
+        heading: { text: 'Dropped by the budget' },
+        lines: droppedLines.length ? droppedLines : [{ name: 'No dropped blocks reported' }],
+    })]);
+    const protectedField = field([resultList({
+        heading: { text: 'Protected over target' },
+        lines: protectedLines.length ? protectedLines : [{ name: 'No protected minimum over target' }],
+    })]);
+    const note = notice({
+        text: 'EventBase bytes count framing, RAG context and XML tags. By design, the first event, the StoryArc header and chain head, the newest recap memory and the first LoreBase pick stay whole even over a cap.',
+    });
+    return card({
+        icon: 'fa-ruler-horizontal',
+        title: 'Memory budget (bytes)',
+        description: "Real bytes of this reply's memory blocks against the budget that applied.",
+        actions: statusPill(pill),
+        body: stack([
+            grid([summary, blocks], { isPair: true }),
+            grid([droppedField, protectedField], { isPair: true }),
+            note,
+        ]),
     });
 }

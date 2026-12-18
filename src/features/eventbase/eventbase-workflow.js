@@ -35,6 +35,7 @@ import { readEntityMerges } from './story-arc-entities.js';
 import { accountPersonaNames } from '../../sillytavern/personas.js';
 import { keepSearch, reusableSearch, reuseEpoch, searchReuseKey } from '../../shared/eventbase-search-reuse.js';
 import { TRACE_STATUS, finalizeRetrievalTrace } from '../../shared/retrieval-trace.js';
+import { noteMemoryBlockBudget } from '../../shared/context-report.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { isExtractionTimeout } from '../../shared/extraction-timeout.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
@@ -1515,17 +1516,44 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     /**
      * Overlay the events, complete block bytes and dropped events of this turn on the
      * search's trace. A chat that changed since the search leaves the trace alone.
+     * The final budget figures are also told to the context report and logged when the
+     * block kept fewer events/lines than the search handed over, or when a protected
+     * minimum pushed it over its target.
      * @param {object[]} selectedEvents - Events in the final block, as the formatter returned them
      * @param {string} blockText - The complete block: framing, RAG context, XML tags and events
-     * @param {{sharedBudgetFinalized?: boolean, storyArc?: boolean}} [options]
+     * @param {{sharedBudgetFinalized?: boolean, storyArc?: boolean, budget?: object|null}} [options]
      */
-    const finalizeTrace = (selectedEvents, blockText, { sharedBudgetFinalized = false, storyArc = false } = {}) => {
+    const finalizeTrace = (selectedEvents, blockText, { sharedBudgetFinalized = false, storyArc = false, budget = null } = {}) => {
+        const selected = Array.isArray(selectedEvents) ? selectedEvents : [];
+        const selectedSet = new Set(selected);
+        const allEvents = Array.isArray(events) ? events : [];
+        const droppedEvents = allEvents.filter(event => !selectedSet.has(event));
+        const budgetInfo = budget && typeof budget === 'object' ? budget : null;
+        noteMemoryBlockBudget('eventBase', {
+            requested: allEvents.length,
+            dropped: droppedEvents.length,
+            ...(budgetInfo?.protectedOverBytes > 0 ? { protectedOver: true } : {}),
+        });
+        if (budgetInfo && (droppedEvents.length > 0 || budgetInfo.protectedOverBytes > 0)) {
+            const label = storyArc ? 'StoryArc' : 'EventBase';
+            const unit = storyArc ? 'line' : 'event';
+            const target = Number.isFinite(budgetInfo.maxBytes)
+                ? `${budgetInfo.bytes} B of ${budgetInfo.maxBytes} B target`
+                : `${budgetInfo.bytes} B`;
+            const over = budgetInfo.overBytes > 0
+                ? `, ${budgetInfo.overBytes} B over target${budgetInfo.protectedOverBytes > 0 ? ' (protected minimum kept whole)' : ''}`
+                : '';
+            const dropped = budgetInfo.droppedBytes > 0
+                ? `${droppedEvents.length} (${budgetInfo.droppedBytes} B)`
+                : String(droppedEvents.length);
+            log.domain?.('injection', 'trace', `[${label}] Memory budget kept ${selected.length}/${allEvents.length} ${unit}(s), ${target}${over}; dropped ${dropped}`);
+        }
         if (!traceToken || traceChatKey === null) return;
         const currentChatKey = String(getChatUUID() || getCurrentChatId() || '');
         if (currentChatKey !== traceChatKey) return;
-        const selected = Array.isArray(selectedEvents) ? selectedEvents : [];
-        const selectedSet = new Set(selected);
-        const droppedEvents = (events ?? []).filter(event => !selectedSet.has(event));
+        // A StoryArc block whose budget kept fewer lines is trimmed by the budget; one
+        // that keeps every line only replaced the pre-search events (see the trace note).
+        const storyArcTrimmed = storyArc && Boolean(budgetInfo) && droppedEvents.length > 0;
         finalizeRetrievalTrace(currentChatKey, traceToken, {
             injectedEventIds: _traceEventKeys(selected),
             injectedCount: selected.length,
@@ -1533,7 +1561,9 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             sharedBudgetFinalized,
             droppedEventKeys: _traceEventKeys(droppedEvents),
             droppedCount: droppedEvents.length,
-            ...(storyArc ? { droppedStatus: TRACE_STATUS.REPLACED_BY_STORY_ARC } : {}),
+            ...(storyArc
+                ? { droppedStatus: storyArcTrimmed ? TRACE_STATUS.TRIMMED_BY_BUDGET : TRACE_STATUS.REPLACED_BY_STORY_ARC }
+                : {}),
         });
     };
 
@@ -1607,7 +1637,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     // A preview injects nothing, and its tester shows what it found.
     const isInjectedToastShown = Boolean(settings.retrieval_popup_on_result) && !dryRun;
     log.verbose(`[EventBase Popup] success gate: retrieval_popup_on_result=${settings.retrieval_popup_on_result}, dryRun=${dryRun}, injectedCount=${injectedCount} → fire=${isInjectedToastShown}`);
-    const finalizeBudget = settings.eventbase_shared_budget === true && !storyArcShape && !dryRun;
+    const finalizeBudget = settings.eventbase_shared_budget === true && !dryRun;
     if (isInjectedToastShown && !finalizeBudget) {
         toast.success(`EventBase: ${injectedCount} event(s) injected`, 'VectFox Retrieval');
     }
@@ -1623,7 +1653,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
 
     // Dry-run: return text without touching the extension prompt slot
     if (dryRun) {
-        finalizeTrace(injectionResult.selectedEvents, injectionText, { storyArc: Boolean(storyArcShape) });
+        finalizeTrace(injectionResult.selectedEvents, injectionText, { storyArc: Boolean(storyArcShape), budget: injectionResult.budget });
         return previewOf({ injectionText, eventCount: injectedCount, events: injectionResult.selectedEvents, failureMessage, storyArc: debug?.storyArc ?? null });
     }
 
@@ -1632,7 +1662,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
 
     // Inject using the same slot mechanism as legacy chunks
     setExtensionPrompt(EVENTBASE_PROMPT_TAG, injectionText, settings.position, settings.depth, false);
-    if (!finalizeBudget) finalizeTrace(injectionResult.selectedEvents, injectionText, { storyArc: Boolean(storyArcShape) });
+    if (!finalizeBudget) finalizeTrace(injectionResult.selectedEvents, injectionText, { storyArc: Boolean(storyArcShape), budget: injectionResult.budget });
 
     if (finalizeBudget) {
         const slot = extension_prompts[EVENTBASE_PROMPT_TAG];
@@ -1646,7 +1676,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             const result = formatRetrievedMemories({ ...memoryInput, shared: { ...prepared, usedBytes } });
             const finalText = result.text ? prefix + result.text + suffix : '';
             if (finalText !== injectionText) setExtensionPrompt(EVENTBASE_PROMPT_TAG, finalText, settings.position, settings.depth, false);
-            finalizeTrace(result.selectedEvents, finalText, { sharedBudgetFinalized: true });
+            finalizeTrace(result.selectedEvents, finalText, { sharedBudgetFinalized: true, storyArc: Boolean(storyArcShape), budget: result.budget });
             onSelected?.(result.selectedEvents);
             if (isInjectedToastShown) toast.success(`EventBase: ${result.includedCount} event(s) injected`, 'VectFox Retrieval');
             log.domain('injection', 'trace', `[EventBase] Shared budget: ${usedBytes} bytes reserved, ${result.includedCount}/${events.length} retrieved events included`);

@@ -13,6 +13,7 @@
 
 import { detail, field, fieldLabel, hint, input, notice, resultList, stack } from '../../shared/gui-dna/gui-dna-core.js';
 import { cardHeader, sliderNumber, switchRow } from '../../shared/gui-dna/panel-page-genes.js';
+import { counted } from '../../shared/counted.js';
 import { inUseSwitcherMarkup } from './in-use-switcher-markup.js';
 
 const HIDDEN = ' style="display:none;"';
@@ -174,8 +175,9 @@ export function autoSyncCollectionMarkup(collections, inUseKey = null) {
  * @returns {string}
  */
 export function autoSyncStatusMarkup({ state, isVectFoxOn, isOnForChat = false, chatMessageCount = null, vectorizedCount = null, isLatestTurnSettling = false, unfinishedWindowCount = 0, noneInUseText = '', branchOf = null, startStatus = null, deletedTailRefusal = null }) {
+    const keptEventCount = Number.isInteger(deletedTailRefusal?.eventCount) && deletedTailRefusal.eventCount > 0 ? deletedTailRefusal.eventCount : null;
     const refusalLine = deletedTailRefusal
-        ? { status: 'warning', text: 'Memories of messages deleted at the end of this chat were kept: the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.' }
+        ? { status: 'warning', text: `Memories of messages deleted at the end of this chat were kept${keptEventCount === null ? '' : ` (${counted(keptEventCount, 'event')})`}: the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.` }
         : null;
     if (isVectFoxOn && !isOnForChat && !branchOf && startStatus && !['no-chat', 'none-locked'].includes(state)) {
         return resultList({ lines: [{ status: 'warning', text: startStatus }, refusalLine].filter(Boolean) });

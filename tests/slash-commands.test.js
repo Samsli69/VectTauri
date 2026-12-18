@@ -17,6 +17,8 @@ const host = vi.hoisted(() => ({
     settings: { vecttauri: {} },
     openDatabaseBrowser: vi.fn(),
     getChatAutoSyncStatus: vi.fn(),
+    getDeletedTailRefusal: vi.fn(),
+    deletedTailRefusal: null,
     commandReturnOf: vi.fn(),
     logError: vi.fn(),
     setVectFoxEnabled: vi.fn(),
@@ -40,6 +42,7 @@ vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => host.chat
 vi.mock('../src/features/eventbase/index.js', async () => ({
     READ_OUTCOME: (await vi.importActual('../src/features/eventbase/content-vectorizer-core.js')).READ_OUTCOME,
     getChatAutoSyncStatus: host.getChatAutoSyncStatus,
+    getDeletedTailRefusal: host.getDeletedTailRefusal,
     searchEventBaseAsReply: host.searchEventBaseAsReply,
     syncOpenChat: host.syncOpenChat,
     vectorizeOpenChatStretch: host.vectorizeOpenChatStretch,
@@ -72,6 +75,8 @@ beforeEach(() => {
     host.settings.vecttauri = {};
     host.openDatabaseBrowser.mockReset().mockResolvedValue(undefined);
     host.getChatAutoSyncStatus.mockReset().mockResolvedValue(BEHIND);
+    host.deletedTailRefusal = null;
+    host.getDeletedTailRefusal.mockReset().mockImplementation(() => host.deletedTailRefusal);
     host.commandReturnOf.mockReset().mockImplementation(async (returnAs, value, toText) => (returnAs === 'object' ? JSON.stringify(value) : toText(value)));
     host.logError.mockReset();
     host.setVectFoxEnabled.mockReset().mockImplementation(async isEnabled => {
@@ -125,8 +130,9 @@ describe('/vf-status', () => {
         expect(host.getChatAutoSyncStatus).toHaveBeenCalledWith(host.settings.vecttauri, { shouldProbeBackend: true });
         expect(JSON.parse(answer)).toEqual({
             isVectFoxOn: true, state: 'behind', collectionName: 'Harbor chat', isAutoSyncOn: true,
-            messageCount: 40, readMessageCount: 36, unreadMessageCount: 4, failedWindowCount: 0,
+            messageCount: 40, readMessageCount: 36, unreadMessageCount: 4, failedWindowCount: 0, deletedTailRefusal: null,
         });
+        expect(host.getDeletedTailRefusal).toHaveBeenCalledWith('qdrant:vf_eventbase_c1');
     });
 
     it('asks the backend nothing while VectFox is off, as the AutoSync page does', async () => {
@@ -140,6 +146,29 @@ describe('/vf-status', () => {
         const answer = await host.commands.get('vf-status').callback({ return: 'toast-text' }, '');
         expect(host.commandReturnOf).toHaveBeenCalledWith('toast-text', expect.objectContaining({ state: 'behind' }), expect.any(Function));
         expect(answer).toBe('VectFox is on. Collection in use: Harbor chat, auto-sync on. Chat: 40 messages, read: 36, not read: 4, failed windows: 0. Behind.');
+    });
+
+    it('adds a refused end-of-chat purge with its reason, kept count and a warning to review in the Database Browser', async () => {
+        host.deletedTailRefusal = { reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: ['e1', 'e2', 'e3'], eventCount: 3 };
+        const asObject = JSON.parse(await host.commands.get('vf-status').callback({ return: 'object' }, ''));
+        expect(host.getDeletedTailRefusal).toHaveBeenCalledWith('qdrant:vf_eventbase_c1');
+        expect(asObject).toMatchObject({ isVectFoxOn: true, state: 'behind', messageCount: 40 });
+        expect(asObject.deletedTailRefusal).toEqual({
+            reason: 'story-moved',
+            eventCount: 3,
+            note: 'Memories of messages deleted at the end of this chat were kept (3 events): the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete them in the Database Browser so they are not recalled.',
+        });
+        const asText = await host.commands.get('vf-status').callback({ return: 'toast-text' }, '');
+        expect(asText).toMatch(/Behind\. Warning: Memories of messages deleted at the end of this chat were kept \(3 events\): /);
+        expect(asText).toContain('Review or delete them in the Database Browser so they are not recalled.');
+    });
+
+    it('reads no refusal without a collection in use, and still leaves the field null in JSON', async () => {
+        host.getChatAutoSyncStatus.mockResolvedValue({ state: 'no-chat' });
+        const answer = JSON.parse(await host.commands.get('vf-status').callback({ return: 'object' }, ''));
+        expect(answer.deletedTailRefusal).toBeNull();
+        expect(host.getDeletedTailRefusal).not.toHaveBeenCalled();
+        expect(await host.commands.get('vf-status').callback({ return: 'toast-text' }, '')).toBe('VectFox is on. No chat open.');
     });
 });
 

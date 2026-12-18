@@ -1,6 +1,9 @@
 import { beforeEach, it, expect } from 'vitest';
-import { clearContextReport, contextPlan, contextReport, finishContextReport, recordMemoryBlocks, recordSceneBudget, startContextReport } from '../src/shared/context-report.js';
-import { EVENTBASE_PROMPT_TAG } from '../src/shared/constants.js';
+import {
+    clearContextReport, contextPlan, contextReport, finishContextReport, memoryBudgetLogLines,
+    noteMemoryBlockBudget, recordMemoryBlocks, recordSceneBudget, startContextReport,
+} from '../src/shared/context-report.js';
+import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../src/shared/constants.js';
 
 beforeEach(clearContextReport);
 const slots = { [EVENTBASE_PROMPT_TAG]: { value: '秘密' } };
@@ -101,4 +104,106 @@ it('links paraphrases across languages and separates possible canon changes', ()
     finishContextReport(4, [{ mesId: 3, worldInfoString: "La capitale d’Asteria est Valoria. Ana is alive. Léo is alive." }]);
     expect(contextReport().overlaps).toEqual([{ rank: 1, kind: 'fact' }, { rank: 2, kind: 'fact' }]);
     expect(contextReport().conflicts).toEqual([{ rank: 3, kind: 'Alive or dead' }]);
+});
+
+describe('the real memory-budget balance in contextReport()', () => {
+    const slotsOf = sizes => ({
+        [EVENTBASE_PROMPT_TAG]: { value: 'e'.repeat(sizes.eventBase ?? 0) },
+        [SUMMARIZER_PROMPT_TAG]: { value: 'r'.repeat(sizes.recap ?? 0) },
+        [CORE_FACTS_PROMPT_TAG]: { value: 'p'.repeat(sizes.pins ?? 0) },
+        [STORY_STATE_PROMPT_TAG]: { value: 's'.repeat(sizes.state ?? 0) },
+    });
+    const sceneBudget = {
+        contextSize: 4096, fixed: null, baseTokens: 300, factor: 1, profile: 'dialogue',
+        reasons: ['One-on-one: Ray and Mira'], totalBytes: 600, allocate: true,
+        caps: { eventBase: 200, recap: 100, pins: 100, state: 100, lore: 100 },
+    };
+
+    it('compares each block\'s real UTF-8 bytes with its cap and the total, and says what was dropped', () => {
+        const ticket = startContextReport([]);
+        recordSceneBudget(ticket, sceneBudget);
+        noteMemoryBlockBudget('eventBase', { requested: 4, dropped: 1, protectedOver: true });
+        noteMemoryBlockBudget('recap', { requested: 5, dropped: 2 });
+        noteMemoryBlockBudget('pins', { requested: 3, dropped: 1 });
+        noteMemoryBlockBudget('state', { requested: 2, dropped: 1 });
+        const balance = recordMemoryBlocks(ticket, slotsOf({ eventBase: 300, recap: 120, pins: 150, state: 80 }), 4096, 150);
+        expect(balance).toEqual({
+            source: 'scene-split',
+            totalBytes: 600,
+            caps: { eventBase: 200, recap: 100, pins: 100, state: 100, lore: 100 },
+            targets: { eventBase: 200, recap: 100, pins: 100, state: 100, lore: 100 },
+            actualBytes: { eventBase: 300, recap: 120, pins: 150, state: 80, lore: 150 },
+            actualTotalBytes: 800,
+            overCaps: { eventBase: 100, recap: 20, pins: 50, lore: 50 },
+            overTargets: { eventBase: 100, recap: 20, pins: 50, lore: 50 },
+            overTotalBytes: 200,
+            protectedOverTargets: { eventBase: 100 },
+            dropped: { eventBase: 1, recap: 2, pins: 1, state: 1 },
+        });
+        finishContextReport(1, []);
+        expect(contextReport().memoryBudget).toEqual(balance);
+        const lines = memoryBudgetLogLines(balance);
+        expect(lines[0]).toBe('[MemoryBudget] actual total 800 B (eventBase 300 B, recap 120 B, pins 150 B, state 80 B, lore 150 B) vs total budget 600 B (+200 B over) (scene-split)');
+        expect(lines).toContain('[MemoryBudget] dropped: eventBase 1, recap 2, pins 1, state 1');
+        expect(lines).toContain('[MemoryBudget] eventBase 300 B is 100 B over its 200 B cap (protected minimum kept whole)');
+        expect(lines).toContain('[MemoryBudget] recap 120 B is 20 B over its 100 B cap');
+        expect(lines).toContain('[MemoryBudget] lore 150 B is 50 B over its 100 B cap (token-derived cap; the first pick is kept whole)');
+        expect(lines).toContain('[MemoryBudget] total 800 B is 200 B over the 600 B budget (protected minima kept whole)');
+    });
+
+    it('reports the shared 15% total and the adaptive EventBase target when no scene budget applies', () => {
+        const shared = startContextReport([]);
+        recordMemoryBlocks(shared, slotsOf({ eventBase: 2000 }), 4096, 0, [], false, { eventbase_shared_budget: true });
+        finishContextReport(1, []);
+        const sharedBalance = contextReport().memoryBudget;
+        expect(sharedBalance).toMatchObject({
+            source: 'shared', totalBytes: 1842, caps: null, targets: null,
+            actualBytes: { eventBase: 2000, recap: 0, pins: 0, state: 0, lore: 0 },
+            actualTotalBytes: 2000, overCaps: null, overTargets: {}, overTotalBytes: 158, dropped: {},
+        });
+        expect(memoryBudgetLogLines(sharedBalance)).toEqual([
+            '[MemoryBudget] actual total 2000 B (eventBase 2000 B, recap 0 B, pins 0 B, state 0 B, lore 0 B) vs total budget 1842 B (+158 B over) (shared)',
+            '[MemoryBudget] total 2000 B is 158 B over the 1842 B budget',
+        ]);
+
+        const adaptive = startContextReport([]);
+        recordMemoryBlocks(adaptive, slotsOf({ eventBase: 2000 }), 4096, 0, [], false, { eventbase_adaptive_budget: true });
+        finishContextReport(1, []);
+        const adaptiveBalance = contextReport().memoryBudget;
+        expect(adaptiveBalance).toMatchObject({
+            source: 'adaptive', totalBytes: null, caps: null, targets: { eventBase: 981 },
+            overTargets: { eventBase: 1019 }, overCaps: null, overTotalBytes: 0,
+        });
+        expect(memoryBudgetLogLines(adaptiveBalance)).toEqual([
+            '[MemoryBudget] actual total 2000 B (eventBase 2000 B, recap 0 B, pins 0 B, state 0 B, lore 0 B) vs no total budget (adaptive)',
+            '[MemoryBudget] eventBase 2000 B is 1019 B over its 981 B target',
+        ]);
+    });
+
+    it('reports actual bytes without targets when no budget applies, and a zero-block reply has no balance', () => {
+        const plain = startContextReport([]);
+        recordMemoryBlocks(plain, slotsOf({ eventBase: 200 }), 4096, 40);
+        finishContextReport(1, []);
+        expect(contextReport().memoryBudget).toEqual({
+            source: 'none', totalBytes: null, caps: null, targets: null,
+            actualBytes: { eventBase: 200, recap: 0, pins: 0, state: 0, lore: 40 },
+            actualTotalBytes: 240, overCaps: null, overTargets: {}, overTotalBytes: 0,
+            protectedOverTargets: {}, dropped: {},
+        });
+        const empty = startContextReport([]);
+        recordMemoryBlocks(empty, {}, 4096, 0);
+        finishContextReport(1, []);
+        expect(contextReport().memoryBudget).toBeNull();
+    });
+
+    it('ignores a note outside a pending reply and on a stale ticket', () => {
+        noteMemoryBlockBudget('pins', { requested: 2, dropped: 1 });
+        const old = startContextReport([]);
+        const current = startContextReport([]);
+        noteMemoryBlockBudget('pins', { requested: 1, dropped: 0 });
+        recordMemoryBlocks(old, slotsOf({ pins: 10 }), 4096, 0);
+        recordMemoryBlocks(current, slotsOf({ pins: 10 }), 4096, 0);
+        finishContextReport(1, []);
+        expect(contextReport().memoryBudget.dropped).toEqual({ pins: 0 });
+    });
 });

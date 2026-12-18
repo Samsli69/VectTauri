@@ -70,6 +70,7 @@ import {
     rebuildStoryState, takeBackfillChunk, estimateRebuildCalls, onFullIngestionRun,
 } from '../src/features/vecttauri/story-state.js';
 import { STORY_STATE_PROMPT_TAG } from '../src/shared/constants.js';
+import { clearContextReport, contextReport, finishContextReport, recordMemoryBlocks, startContextReport } from '../src/shared/context-report.js';
 import { LLM_CALL_FEATURES as REAL_LLM_CALL_FEATURES, isLlmCallFeature as realIsLlmCallFeature } from '../src/features/llm-provider/llm-call-report.js';
 
 const NOTE_A = 'SITUATION\n- Night, the tavern; Mara is present.\nPLAYER CHARACTER\n- Arrived on Earth about a week ago.';
@@ -516,16 +517,58 @@ describe('runStoryStateInjection', () => {
         expect(lastCall()[1]).toContain('Current story state — treat as true');
     });
 
-    it('cuts the note at a line end within its share of a split scene budget, in UTF-8 bytes', () => {
+    it('cuts the note at a line end within its share of a split scene budget, wrapper included, in UTF-8 bytes', () => {
         const note = Array.from({ length: 50 }, (_, i) => `Line ${String(i).padStart(2, '0')}: Ana keeps the key.`).join('\n');
         setStoryStateText('uuid-1', note, 8000);
-        runStoryStateInjection(BASE_SETTINGS({ story_state_max_chars: 2000, _sceneBudget: { caps: { state: 120 } } }));
+        const share = 600;
+        const domain = vi.spyOn(mocks.log, 'domain');
+        runStoryStateInjection(BASE_SETTINGS({ story_state_max_chars: 2000, _sceneBudget: { caps: { state: share } } }));
         const value = lastCall()[1];
-        const kept = truncateAtLine(note, 120);
+        // The block wrapper (140 bytes) comes out of the share before the note's lines.
+        const kept = truncateAtLine(note, share - 140, line => new TextEncoder().encode(line).length);
         expect(value).toBe(buildStoryStateBlock(kept));
         expect(kept.endsWith('Ana keeps the key.')).toBe(true);
-        expect(new TextEncoder().encode(kept).length).toBeLessThanOrEqual(120);
+        expect(new TextEncoder().encode(value).length).toBeLessThanOrEqual(share);
+        expect(domain).toHaveBeenCalledWith('injection', 'trace', expect.stringMatching(/^\[StoryState\] The scene's share \(600 bytes\) trimmed \d+ line\(s\) of the note$/u));
+        domain.mockRestore();
         expect(truncateAtLine('é'.repeat(30) + '\nb', 40, line => new TextEncoder().encode(line).length)).toBe('');
+    });
+
+    it('leaves the note out when its share cannot hold the block wrapper, and says so', () => {
+        setStoryStateText('uuid-1', NOTE_A);
+        const domain = vi.spyOn(mocks.log, 'domain');
+        const result = runStoryStateInjection(BASE_SETTINGS({ _sceneBudget: { caps: { state: 10 } } }));
+        expect(result.injected).toBe(false);
+        expect(lastCall()[1]).toBe('');
+        expect(domain).toHaveBeenCalledWith('injection', 'trace', expect.stringMatching(/wrapper leaves no room, so the note is left out/u));
+        domain.mockRestore();
+    });
+
+    it('logs a note trimmed at injection time by the character cap', () => {
+        const big = 'SITUATION\n' + Array.from({ length: 60 }, (_, i) => `- fact ${i}`).join('\n');
+        mocks.extensionSettings.vecttauri.story_state_by_chat = { 'uuid-1': { text: big } };
+        const domain = vi.spyOn(mocks.log, 'domain');
+        runStoryStateInjection(BASE_SETTINGS({ story_state_max_chars: 300 }));
+        expect(domain).toHaveBeenCalledWith('injection', 'trace', expect.stringMatching(/^\[StoryState\] Max characters \(300\) trimmed \d+ line\(s\) of the note$/u));
+        domain.mockRestore();
+    });
+
+    it('notes its trimmed lines to the pending reply budget', () => {
+        const note = Array.from({ length: 50 }, (_, i) => `Line ${String(i).padStart(2, '0')}: Ana keeps the key.`).join('\n');
+        setStoryStateText('uuid-1', note, 8000);
+        clearContextReport();
+        const ticket = startContextReport([]);
+        runStoryStateInjection(BASE_SETTINGS({ story_state_max_chars: 2000, _sceneBudget: { caps: { state: 400 } } }));
+        const block = lastCall()[1];
+        recordMemoryBlocks(ticket, { [STORY_STATE_PROMPT_TAG]: { value: block } }, 4096, 0, [], false, {
+            _sceneBudget: { caps: { state: 400 } },
+        });
+        finishContextReport(1, []);
+        const balance = contextReport().memoryBudget;
+        expect(balance.dropped.state).toBeGreaterThan(0);
+        expect(balance.caps.state).toBe(400);
+        expect(balance.actualBytes.state).toBe(new TextEncoder().encode(block).length);
+        expect(balance.actualBytes.state).toBeLessThanOrEqual(400);
     });
 
     it('clears the slot for an empty note', () => {

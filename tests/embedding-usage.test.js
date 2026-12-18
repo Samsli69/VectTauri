@@ -1,7 +1,8 @@
 /**
  * Embedding usage counters for Diagnostics: provider requests count once per real request (never when the TauriTavern
- * built-in shim embeds the request in the WebView, where builtin-embedding counts it), snapshots are bounded and keep
- * no text, model, URL or secret, and reset clears the provider and cache counters while keeping cached vectors.
+ * built-in shim embeds the request in the WebView, where builtin-embedding counts it), reported tokens sum only what
+ * providers reported (no estimate, no USD), snapshots are bounded and keep no text, model, URL or secret, and reset
+ * clears the provider and cache counters while keeping cached vectors.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,7 +33,10 @@ afterEach(() => {
 describe('embeddingDiagnosticsSnapshot', () => {
     it('starts empty, with the cache shape and no durations', () => {
         const snapshot = embeddingDiagnosticsSnapshot();
-        expect(snapshot.provider).toEqual({ calls: 0, texts: 0, failures: 0, averageMs: null, lastMs: null, sources: [] });
+        expect(snapshot.provider).toEqual({
+            calls: 0, texts: 0, failures: 0, averageMs: null, lastMs: null,
+            promptTokens: 0, totalTokens: 0, tokenReports: 0, tokensUnknown: 0, sources: [],
+        });
         expect(snapshot.cache).toMatchObject({
             size: 0, requested: 0, hits: 0, shared: 0, misses: 0, bypassed: 0, evictions: 0, inFlight: 0,
         });
@@ -49,6 +53,10 @@ describe('embeddingDiagnosticsSnapshot', () => {
             failures: 1,
             averageMs: 15,
             lastMs: 5,
+            promptTokens: 0,
+            totalTokens: 0,
+            tokenReports: 0,
+            tokensUnknown: 3,
             sources: [
                 { source: 'openrouter', calls: 2, texts: 5, failures: 1 },
                 { source: 'ollama', calls: 1, texts: 1, failures: 0 },
@@ -67,6 +75,10 @@ describe('embeddingDiagnosticsSnapshot', () => {
             model: 'private-model-name',
             apiUrl: 'https://private.example/v1',
             apiKey: 'sk-secret-value',
+            usage: {
+                prompt_tokens: 5, total_tokens: 5,
+                text: 'usage secret', apiKey: 'sk-usage-secret', model: 'usage-model-name',
+            },
         });
         const snapshot = embeddingDiagnosticsSnapshot();
         const json = JSON.stringify(snapshot);
@@ -75,7 +87,11 @@ describe('embeddingDiagnosticsSnapshot', () => {
         expect(json).not.toContain('private-model-name');
         expect(json).not.toContain('private.example');
         expect(json).not.toContain('sk-secret-value');
+        expect(json).not.toContain('usage secret');
+        expect(json).not.toContain('sk-usage-secret');
+        expect(json).not.toContain('usage-model-name');
         expect(json).not.toContain('<img');
+        expect(snapshot.provider).toMatchObject({ promptTokens: 5, totalTokens: 5, tokenReports: 1, tokensUnknown: 0 });
         expect(snapshot.provider.sources[0].source).toBe('img_src_x_onerror_alert_1');
     });
 
@@ -96,36 +112,72 @@ describe('embeddingDiagnosticsSnapshot', () => {
         })).not.toThrow();
         expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({
             calls: 2, texts: 0, failures: 0, averageMs: 0, lastMs: 0,
+            promptTokens: 0, totalTokens: 0, tokenReports: 0, tokensUnknown: 2,
         });
     });
 
     it('clears the provider and cache counters on reset while keeping cached vectors', async () => {
         const embed = vi.fn(async texts => texts.map(() => [1, 2]));
         await embeddingsFromCacheOr(['hello'], { provider: 'openrouter', model: 'm' }, embed);
-        recordEmbeddingProviderCall({ source: 'openrouter', texts: 1, durationMs: 7, ok: true });
+        recordEmbeddingProviderCall({
+            source: 'openrouter', texts: 1, durationMs: 7, ok: true, usage: { prompt_tokens: 6, total_tokens: 6 },
+        });
         expect(embeddingDiagnosticsSnapshot()).toMatchObject({
-            provider: { calls: 1, texts: 1 },
+            provider: { calls: 1, texts: 1, promptTokens: 6, totalTokens: 6, tokenReports: 1, tokensUnknown: 0 },
             cache: { size: 1, requested: 1, misses: 1 },
         });
 
         resetEmbeddingDiagnostics();
         const snapshot = embeddingDiagnosticsSnapshot();
-        expect(snapshot.provider).toMatchObject({ calls: 0, texts: 0, sources: [] });
+        expect(snapshot.provider).toMatchObject({
+            calls: 0, texts: 0, promptTokens: 0, totalTokens: 0, tokenReports: 0, tokensUnknown: 0, sources: [],
+        });
         expect(snapshot.cache).toMatchObject({
             size: 1, requested: 0, hits: 0, shared: 0, misses: 0, bypassed: 0, evictions: 0,
         });
+    });
+
+    it('sums tokens providers report across usage fields, and marks every call without a usable report unknown', () => {
+        recordEmbeddingProviderCall({ source: 'openrouter', texts: 1, usage: { prompt_tokens: 12, total_tokens: 12 } });
+        recordEmbeddingProviderCall({ source: 'openrouter', texts: 2, usage: { prompt_tokens: 7 } });
+        recordEmbeddingProviderCall({ source: 'custom', texts: 1, usage: { total_tokens: 5 } });
+        recordEmbeddingProviderCall({ source: 'custom', texts: 1, usage: { input_tokens: 3 } });
+        recordEmbeddingProviderCall({ source: 'ollama', texts: 1, promptEvalCount: 9 });
+        recordEmbeddingProviderCall({ source: 'ollama', texts: 1, usage: { prompt_tokens: 0, total_tokens: 0 } });
+        recordEmbeddingProviderCall({ source: 'openrouter', texts: 1, usage: {} });
+        recordEmbeddingProviderCall({ source: 'openrouter', texts: 1, usage: { prompt_tokens: -1, total_tokens: 'bad' } });
+        recordEmbeddingProviderCall({ source: 'openrouter', texts: 1 });
+
+        const { promptTokens, totalTokens, tokenReports, tokensUnknown, calls, texts } = embeddingDiagnosticsSnapshot().provider;
+        expect({ calls, texts, promptTokens, totalTokens, tokenReports, tokensUnknown }).toEqual({
+            calls: 9,
+            texts: 10,
+            promptTokens: 36,
+            totalTokens: 36,
+            tokenReports: 6,
+            tokensUnknown: 3,
+        });
+        expect(tokenReports + tokensUnknown).toBe(calls);
     });
 });
 
 describe('the plugin-route bridge', () => {
     it('counts a plugin report outside TauriTavern, where the plugin makes the provider call', () => {
-        BRIDGE.recordPluginProviderRequest({ source: 'openrouter', texts: 2, durationMs: 9, ok: true });
-        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({ calls: 1, texts: 2, lastMs: 9 });
+        BRIDGE.recordPluginProviderRequest({
+            source: 'openrouter', texts: 2, durationMs: 9, ok: true, usage: { prompt_tokens: 4, total_tokens: 4 },
+        });
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({
+            calls: 1, texts: 2, lastMs: 9, promptTokens: 4, totalTokens: 4, tokenReports: 1, tokensUnknown: 0,
+        });
     });
 
     it('ignores the outer plugin report while the built-in host runs, as builtin-embedding counts the real call', () => {
         vi.stubGlobal('window', { __TAURI_RUNNING__: true });
-        BRIDGE.recordPluginProviderRequest({ source: 'openrouter', texts: 1, durationMs: 9, ok: true });
-        expect(embeddingDiagnosticsSnapshot().provider.calls).toBe(0);
+        BRIDGE.recordPluginProviderRequest({
+            source: 'openrouter', texts: 1, durationMs: 9, ok: true, usage: { prompt_tokens: 4, total_tokens: 4 },
+        });
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({
+            calls: 0, promptTokens: 0, totalTokens: 0, tokenReports: 0, tokensUnknown: 0,
+        });
     });
 });

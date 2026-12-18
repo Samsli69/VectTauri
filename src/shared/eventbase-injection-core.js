@@ -3,9 +3,10 @@
  * EVENTBASE INJECTION CORE
  * ============================================================================
  * Formats retrieved EventRecord objects, StoryArc lines, and Core Facts blocks
- * into prompt strings for injection.
- * No hard character budget is enforced — Top-K and retrieval filters control
- * payload size.
+ * into prompt strings for injection. Formatters stay pure; callers pass byte
+ * targets (formatStoryArcForInjection's maxBytes, formatCoreFactsBlock's maxBytes)
+ * when a scene/profile or shared budget applies, and formatRetrievedMemories
+ * applies the EventBase target around these formatters.
  * ============================================================================
  */
 
@@ -399,40 +400,92 @@ function arcLine(event, shape, age) {
     return formatLabelledStoryLine(compact, storyLinePosition(event) ?? '?');
 }
 
+const _arcEncoder = new TextEncoder();
+const _arcBytes = text => _arcEncoder.encode(text).length;
+
 /**
  * Format a StoryArc recipe's events as one short line each, under a header that
  * says what the block is.
  *
+ * With a finite `maxBytes` (a scene/profile share or the shared budget's remaining
+ * room) the block keeps its header and whole event lines only, in presentation order.
+ * A line is never cut; the first line is kept even when it alone exceeds the target
+ * (the protected minimum), and the returned `budget` counts the kept and dropped
+ * bytes around that target. Without `maxBytes` the output is unchanged and the
+ * result carries only the three original fields.
+ *
  * @param {object[]} events - In time order
  * @param {string} shape - The question shape the router chose
  * @param {{name: string, keptName: string}[]} [entityNames] - Other names the player used
- * @returns {{text: string, includedCount: number, requestedCount: number}}
+ * @param {object} [options]
+ * @param {Array<number|null>} [options.changedSince]
+ * @param {Array<string[]|null>} [options.notPresent]
+ * @param {(event: object) => number} [options.arcAgeAt]
+ * @param {number} [options.maxBytes] - UTF-8 byte target for the block text; finite only when a budget applies
+ * @returns {{text: string, includedCount: number, requestedCount: number, keptIndexes?: number[], budget?: object}}
  */
-export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince, notPresent, arcAgeAt } = {}) {
+export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince, notPresent, arcAgeAt, maxBytes: maxBytesOption } = {}) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
-    const ordered = _orderEventsForPresentation(_withMarks(events, { changedSince, notPresent }));
-    const lines = (shape === 'current' ? ordered.reverse() : ordered)
-        .map(event => arcLine(event, shape, arcAgeAt?.(event))
+    const marked = _withMarks(events, { changedSince, notPresent });
+    const inputIndex = new Map();
+    marked.forEach((event, index) => { if (!inputIndex.has(event)) inputIndex.set(event, index); });
+    const ordered = _orderEventsForPresentation(marked);
+    const presentation = shape === 'current' ? [...ordered].reverse() : ordered;
+    const rows = presentation
+        .map(event => ({
+            index: inputIndex.get(event) ?? -1,
+            line: arcLine(event, shape, arcAgeAt?.(event))
             + arcAudience(event)
             + (event.state_hints?.length ? ` (${event.state_hints.join(' ')})` : '')
             + (event.thread_status?.length ? ` (${event.thread_status.join('; ')})` : '')
             + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : '')
-            + (_isNotPresentMarked(event) ? _notPresentMention(event._notPresent) : ''));
+            + (_isNotPresentMarked(event) ? _notPresentMention(event._notPresent) : ''),
+        }));
     const header = [
         STORY_ARC_HEADER_BY_SHAPE[shape] ?? STORY_ARC_HEADER_BY_SHAPE.chain,
         ordered.some(event => typeof event._changedSince === 'number') && CHANGED_SINCE_NOTE,
         ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE,
     ].filter(Boolean).join(' ');
+    const headerLines = [header, ...entityNames.map(({ name, keptName }) => `${name} is written ${keptName} here.`)];
+    const fullText = [...headerLines, ...rows.map(row => row.line)].join('\n');
+    if (typeof maxBytesOption !== 'number' || !Number.isFinite(maxBytesOption)) {
+        return { text: fullText, includedCount: rows.length, requestedCount: events.length };
+    }
+
+    const maxBytes = Math.max(0, Math.floor(maxBytesOption));
+    const headerBytes = _arcBytes(headerLines.join('\n'));
+    let keptBytes = headerBytes;
+    const keptRows = [];
+    for (const row of rows) {
+        const candidateBytes = keptBytes + 1 + _arcBytes(row.line);
+        if (keptRows.length > 0 && candidateBytes > maxBytes) break;
+        keptRows.push(row);
+        keptBytes = candidateBytes;
+        // The first event line (with the header) is the protected minimum: keep it whole
+        // even past the target, and report the overage instead of dropping it silently.
+        if (keptRows.length === 1 && keptBytes > maxBytes) break;
+    }
+    const keptText = [...headerLines, ...keptRows.map(row => row.line)].join('\n');
+    const fullBytes = _arcBytes(fullText);
+    const droppedCount = rows.length - keptRows.length;
+    const overBytes = Math.max(0, keptBytes - maxBytes);
+    const keptIndexes = [...new Set(keptRows.map(row => row.index))].filter(index => index >= 0).sort((a, b) => a - b);
     return {
-        text: [
-            header,
-            ...entityNames.map(({ name, keptName }) => `${name} is written ${keptName} here.`),
-            ...lines,
-        ].join('\n'),
-        includedCount: lines.length,
+        text: keptText,
+        includedCount: keptRows.length,
         requestedCount: events.length,
+        keptIndexes,
+        budget: {
+            maxBytes,
+            bytes: keptBytes,
+            fullBytes,
+            droppedCount,
+            droppedBytes: Math.max(0, fullBytes - keptBytes),
+            overBytes,
+            protectedOverBytes: overBytes > 0 && keptRows.length === 1 ? overBytes : 0,
+        },
     };
 }
 

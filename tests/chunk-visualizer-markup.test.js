@@ -17,6 +17,7 @@ import {
     chunkRowMarkup,
     chunkVisualizerMarkup,
     collectionRecordMarkup,
+    deletedTailNoticeMarkup,
     listFooterMarkup,
     tokenizerLockMarkup,
 } from '../src/features/database-browser/chunk-visualizer-markup.js';
@@ -63,6 +64,31 @@ describe('the shell', () => {
         expect(shell.querySelector('.vfx-page-subtitle').textContent).toContain('Read only: it writes them from the entries.');
         expect(shell.querySelector(`#${ids.pane}`).textContent).toContain('Pick a chunk in the list to read it.');
     });
+
+    it('warns at the top when a refused purge kept events, with their count and where to review them', () => {
+        const refusal = { reason: 'story-moved', eventKeys: ['evt-kept', '2001'], eventCount: 2 };
+        const shell = parse(chunkVisualizerMarkup({ collectionName: 'Harbor events', collectionType: 'chat', fetchLimit: 0, deletedTailRefusal: refusal }));
+        const notice = shell.querySelector('[data-chunk-deleted-tail-notice]');
+        expect(notice.hidden).toBe(false);
+        expect(notice.textContent).toContain('The automatic purge was refused');
+        expect(notice.textContent).toContain('(2 events)');
+        expect(notice.textContent).toContain('Kept after deleted end');
+        // In the page order the warning sits after the page header and before the list controls and split.
+        const page = [...shell.querySelector('.vfx-page').children];
+        expect(page.indexOf(notice)).toBeGreaterThan(page.findIndex(child => child.classList.contains('vfx-page-header')));
+        expect(page.indexOf(notice)).toBeLessThan(page.findIndex(child => child.classList.contains('vfx-split')));
+    });
+
+    it('hides the notice without a refusal and names the count of the kept events it is given', () => {
+        const shell = parse(chunkVisualizerMarkup({ collectionName: 'Harbor events', collectionType: 'chat', fetchLimit: 0 }));
+        const notice = shell.querySelector('[data-chunk-deleted-tail-notice]');
+        expect(notice.hidden).toBe(true);
+        expect(notice.textContent).toBe('');
+        expect(deletedTailNoticeMarkup(null)).toBe('');
+        expect(deletedTailNoticeMarkup({ reason: 'story-moved', eventKeys: [], eventCount: 0 })).toBe('');
+        expect(deletedTailNoticeMarkup({ reason: 'story-moved', eventCount: 1 })).toContain('(1 event)');
+        expect(deletedTailNoticeMarkup({ reason: 'story-moved', eventKeys: [], eventCount: 4 })).toContain('The next auto-sync check lists the events still kept.');
+    });
 });
 
 describe('a row', () => {
@@ -90,6 +116,13 @@ describe('a row', () => {
         const entry = parse(chunkRowMarkup({ ...view, isReadOnly: true })).querySelector('[data-chunk-entry="3"]');
         expect(entry.querySelector('.vfx-check')).toBeNull();
         expect(entry.querySelector('[data-chunk-action="open"] .fa-eye')).not.toBeNull();
+    });
+
+    it('marks a row whose event a refused purge kept with a warning pill, in the row\'s other pills', () => {
+        const row = parse(chunkRowMarkup({ ...view, isKeptAfterDeletedEnd: true }));
+        expect(pillsOf(row)).toEqual(['Kept after deleted end', '1,234 characters', '2 keywords']);
+        expect(row.querySelector('.vfx-pill.is-warning')?.textContent).toBe('Kept after deleted end');
+        expect(pillsOf(parse(chunkRowMarkup(view)))).toEqual(['1,234 characters', '2 keywords']);
     });
 
     it('says how many of the matching chunks the list shows', () => {

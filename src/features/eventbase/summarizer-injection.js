@@ -35,6 +35,7 @@ import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS } from '../../shared/timed-r
 import { isMessageKnown, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
+import { noteMemoryBlockBudget } from '../../shared/context-report.js';
 import { log } from '../../sillytavern/log.js';
 
 /**
@@ -565,13 +566,24 @@ export async function buildSummarizerInjection(settings, inUse = null, run = nul
     // A split scene budget caps the recap at its share, in UTF-8 bytes; a share of nothing sends no recap.
     const maxBytes = Number.isSafeInteger(settings._sceneBudget?.caps?.recap) ? settings._sceneBudget.caps.recap : 0;
     if (settings._sceneBudget?.caps && maxBytes <= 0) {
+        noteMemoryBlockBudget('recap', { requested: events.length, dropped: events.length });
+        log.domain('injection', 'trace', `[Summarizer] The scene's share leaves no room for the recap; left out ${events.length} event(s)`);
         return { text: '', count: 0, reason: 'no-scene-share', collectionId: active.collectionId, requested: n };
     }
-    const { text, count, isByteCut } = _format(events, fullDetail, maxChars, maxBytes);
+    const { text, count, isByteCut, bytes } = _format(events, fullDetail, maxChars, maxBytes);
     if (count < events.length) {
         const cap = isByteCut ? `The scene's share (${maxBytes} bytes)` : `Char budget (${maxChars})`;
         log.domain('injection', 'trace', `[Summarizer] ${cap} trimmed ${events.length - count} oldest of ${events.length} events`);
     }
+    const overBytes = maxBytes > 0 ? Math.max(0, bytes - maxBytes) : 0;
+    if (overBytes > 0) {
+        log.domain('injection', 'trace', `[Summarizer] The scene's share (${maxBytes} bytes) kept the newest event whole: ${bytes} B block, ${overBytes} B over (protected minimum)`);
+    }
+    noteMemoryBlockBudget('recap', {
+        requested: events.length,
+        dropped: events.length - count,
+        ...(overBytes > 0 ? { protectedOver: true } : {}),
+    });
     // Formatting consumes a newest-first prefix. Only its rendered rows count
     // towards the shared budget, never the older rows cut by the character cap.
     const result = { text, count, collectionId: active.collectionId, requested: n };
@@ -583,6 +595,9 @@ export async function buildSummarizerInjection(settings, inUse = null, run = nul
 }
 
 const _encoder = new TextEncoder();
+const _WRAPPER_PREFIX = '<VectFoxSummarizer>\n';
+const _WRAPPER_SUFFIX = '\n</VectFoxSummarizer>';
+const _WRAPPER_BYTES = _encoder.encode(_WRAPPER_PREFIX + _WRAPPER_SUFFIX).length;
 
 /**
  * Show the last source message of each recorded window. Quiet stretches and flashbacks mean
@@ -590,8 +605,9 @@ const _encoder = new TextEncoder();
  * @param {Array<{summary:string, position:number|null, metadata:object}>} events - newest first
  * @param {boolean} [fullDetail=false]
  * @param {number} [maxChars=0]
- * @param {number} [maxBytes=0] - A cap in UTF-8 bytes on the same rows, 0 for none
- * @returns {{text: string, count: number, isByteCut: boolean}} isByteCut: the byte cap, not the character one, cut
+ * @param {number} [maxBytes=0] - A cap in UTF-8 bytes for the complete wrapped block, 0 for none
+ * @returns {{text: string, count: number, isByteCut: boolean, bytes: number}} isByteCut: the byte cap, not the
+ *   character one, cut; bytes: UTF-8 size of the complete wrapped block
  */
 function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
     // Build per-event blocks newest-first so the character budget keeps the MOST
@@ -599,8 +615,8 @@ function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
     // included (even if it alone exceeds the cap) so the block is never empty.
     const blocksNewestFirst = [];
     let used = 0;
-    let usedBytes = 0;
-    let isByteCut = false;
+    let usedBodyBytes = 0;
+    let byteCut = false;
     for (const evt of events) { // newest-first
         const label = evt.position === null ? 'message unknown' : `recorded at msg ${evt.position}`;
         const blockLines = [`(${label}) ${evt.summary}`];
@@ -613,16 +629,22 @@ function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
         const block = blockLines.join('\n');
         const bytes = _encoder.encode(block).length;
         const isCharCut = maxChars > 0 && used + 1 + block.length > maxChars;
-        isByteCut = maxBytes > 0 && usedBytes + 1 + bytes > maxBytes;
-        if (blocksNewestFirst.length > 0 && (isCharCut || isByteCut)) break;
-        isByteCut = false;
+        // The complete wrapped block (tags included) fits the byte share; the newest
+        // block is kept whole even when it alone passes it (the protected minimum).
+        const nextBodyBytes = usedBodyBytes + (blocksNewestFirst.length > 0 ? 1 : 0) + bytes;
+        const isByteCut = maxBytes > 0 && blocksNewestFirst.length > 0 && _WRAPPER_BYTES + nextBodyBytes > maxBytes;
+        if (blocksNewestFirst.length > 0 && (isCharCut || isByteCut)) {
+            if (isByteCut) byteCut = true;
+            break;
+        }
         blocksNewestFirst.push(block);
         used += block.length + 1;
-        usedBytes += bytes + 1;
+        usedBodyBytes = nextBodyBytes;
     }
 
     const body = blocksNewestFirst.slice().reverse().join('\n'); // render oldest→newest
-    return { text: `<VectFoxSummarizer>\n${body}\n</VectFoxSummarizer>`, count: blocksNewestFirst.length, isByteCut };
+    const text = `${_WRAPPER_PREFIX}${body}${_WRAPPER_SUFFIX}`;
+    return { text, count: blocksNewestFirst.length, isByteCut: byteCut, bytes: _encoder.encode(text).length };
 }
 
 /**

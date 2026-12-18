@@ -368,6 +368,41 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
         expect(state.extensionPrompts[CORE_FACTS_PROMPT_TAG]?.value).toBe('');
     });
 
+    it('logs pinned events left out by the Core Facts share and keeps the pins that fit', async () => {
+        const { formatCoreFactsBlock } = await import('../src/features/eventbase/eventbase-injection.js');
+        const key = 'qdrant:vf_eventbase_c1';
+        setEventsPinned(key, [1, 2], true);
+        const first = ev('pin1');
+        const second = ev('pin2', { source_window_end: 11 });
+        state.listChunks.mockResolvedValue({
+            items: [
+                { hash: 1, text: first.text, metadata: first },
+                { hash: 2, text: second.text, metadata: second },
+            ],
+        });
+        const base = {
+            enabled: true, query: 1, position: 1, depth: 2, eventbase_core_facts_max: 4,
+            should_search_eventbase_on_reply: false, eventbase_branch_isolation: false, eventbase_presence_hints: false,
+        };
+        const chat = [{ mes: 'hi', is_user: true }];
+        const one = formatCoreFactsBlock([first], base);
+        const cap = new TextEncoder().encode(one.text).length;
+
+        await runEventBaseReplyStep(chat, { ...base, _sceneBudget: { caps: { pins: cap } } }, 'normal');
+        const partial = state.extensionPrompts[CORE_FACTS_PROMPT_TAG]?.value;
+        expect(partial).toMatch(/^Core facts — always true/u);
+        expect(partial.match(/summary_pin\d/g)).toHaveLength(1);
+        expect(new TextEncoder().encode(partial).length).toBeLessThanOrEqual(cap);
+        const partialLogs = state.log.domain.mock.calls.map(call => String(call[2])).join('\n');
+        expect(partialLogs).toMatch(/\[Core Facts\] The scene's share \(\d+ bytes\) left out 1 of 2 pinned event\(s\); kept 1 \(/u);
+
+        state.log.domain.mockClear();
+        await runEventBaseReplyStep(chat, { ...base, _sceneBudget: { caps: { pins: 10 } } }, 'normal');
+        expect(state.extensionPrompts[CORE_FACTS_PROMPT_TAG]?.value).toBe('');
+        const droppedLogs = state.log.domain.mock.calls.map(call => String(call[2])).join('\n');
+        expect(droppedLogs).toContain('[Core Facts] The scene\'s share (10 bytes) left out 2 of 2 pinned event(s); kept 0');
+    });
+
     it('auto-pins high-importance persistent events on insertEvents and invalidates Core Facts + StoryArc caches on mutations', async () => {
         const colId = 'vf_eventbase_c1';
         const regKey = `qdrant:${colId}`;

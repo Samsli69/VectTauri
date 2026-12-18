@@ -76,6 +76,8 @@ import { loadEventWindows, messageReadCheckAsItStands, messageReadCheckOf } from
 import { hashSourceMessage, sourceMessageHashes, distinguishRepeats } from '../src/features/eventbase/eventbase-message-hash.js';
 import { openChatStoryOrder, setMessageSource } from '../src/shared/chat-messages.js';
 import { log } from '../src/sillytavern/log.js';
+import { SUMMARIZER_PROMPT_TAG } from '../src/shared/constants.js';
+import { clearContextReport, contextReport, finishContextReport, recordMemoryBlocks, startContextReport } from '../src/shared/context-report.js';
 
 const SETTINGS = (over = {}) => ({
     summarizer_injection_enabled: true,
@@ -280,8 +282,43 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
         expect(domain).toHaveBeenCalledWith('injection', 'trace', expect.stringMatching(/^\[Summarizer\] The scene's share \(300 bytes\) trimmed \d+ oldest of 15 events$/u));
         domain.mockRestore();
         expect(capped.text).toContain('(recorded at msg 14) 14');
+        expect(new TextEncoder().encode(capped.text).length).toBeLessThanOrEqual(300);
         const body = capped.text.split('\n').slice(1, -1).join('\n');
         expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(300);
+    });
+
+    it('keeps the newest event whole past a tiny scene share and logs the protected overage', async () => {
+        mocks.listChunks.mockResolvedValue({ items: [ev(10, 'X'.repeat(80)), ev(9, 'older')] });
+        const domain = vi.spyOn(log, 'domain');
+        const out = await buildSummarizerInjection(SETTINGS({
+            summarizer_injection_count: 2, summarizer_injection_max_chars: 10000, _sceneBudget: { caps: { recap: 80 } },
+        }));
+        expect(out.count).toBe(1);
+        expect(out.text).toContain('X'.repeat(80));
+        expect(out.text).not.toContain('older');
+        expect(new TextEncoder().encode(out.text).length).toBeGreaterThan(80);
+        expect(domain).toHaveBeenCalledWith('injection', 'trace', expect.stringMatching(
+            /^\[Summarizer\] The scene's share \(80 bytes\) kept the newest event whole: \d+ B block, \d+ B over \(protected minimum\)$/u,
+        ));
+        domain.mockRestore();
+    });
+
+    it('notes the rows its share dropped to the pending reply budget', async () => {
+        const fifteen = { items: Array.from({ length: 15 }, (_, i) => ev(i, `${i}`.padEnd(40, 'é'))) };
+        mocks.listChunks.mockResolvedValue(fifteen);
+        clearContextReport();
+        const ticket = startContextReport([]);
+        const out = await buildSummarizerInjection(SETTINGS({
+            summarizer_injection_count: 15, summarizer_injection_max_chars: 10000, _sceneBudget: { caps: { recap: 300 } },
+        }));
+        recordMemoryBlocks(ticket, { [SUMMARIZER_PROMPT_TAG]: { value: out.text } }, 4096, 0, [], false, {
+            _sceneBudget: { caps: { recap: 300 } },
+        });
+        finishContextReport(1, []);
+        const balance = contextReport().memoryBudget;
+        expect(balance.dropped.recap).toBe(15 - out.count);
+        expect(balance.caps.recap).toBe(300);
+        expect(balance.actualBytes.recap).toBe(new TextEncoder().encode(out.text).length);
     });
 
     it('sends no recap when the scene leaves it no share', async () => {

@@ -19,7 +19,9 @@
  * TauriTavern the built-in shim answers these routes inside the WebView and embeds through builtin-embedding.js, whose
  * real provider request is counted there; the bridge ignores this outer report while the built-in host runs, so one
  * provider request is never counted twice. The bridge is a Symbol.for recorder because this feature cannot import
- * vector-backend without a feature cycle; vector-backend's index installs it when the extension loads.
+ * vector-backend without a feature cycle; vector-backend's index installs it when the extension loads. A response that
+ * carries `usage` contributes the tokens it reports; one without it counts as having no token report (nothing is
+ * estimated and no USD is computed).
  */
 
 import { getRequestHeaders } from '../../sillytavern/requests.js';
@@ -39,7 +41,7 @@ const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Da
 /**
  * Tell Diagnostics' embedding usage counters that one plugin-route request was sent. Missing bridge (a test importing
  * this file alone) and a throwing bridge never fail an embedding.
- * @param {{source: string, texts: number, durationMs: number, ok: boolean}} call
+ * @param {{source: string, texts: number, durationMs: number, ok: boolean, usage?: object|null}} call
  */
 function reportProviderRequest(call) {
     try {
@@ -70,6 +72,7 @@ async function postEmbeddingRequest(route, texts, settings, providerParams, sign
     const source = settings.embedding_provider || 'transformers';
     const startedAt = nowMs();
     let ok = false;
+    let reportedUsage = null;
     try {
         const response = await fetch(`/api/plugins/similharity/${route}`, {
             method: 'POST',
@@ -84,10 +87,12 @@ async function postEmbeddingRequest(route, texts, settings, providerParams, sign
         }
         const data = await response.json();
         ok = true;
+        reportedUsage = data?.usage ?? null;
         return data;
     } finally {
         // Every request that was sent counts, its retries too; a failure (HTTP, network, unreadable answer) counts one.
-        reportProviderRequest({ source, texts: textCountOf(texts), durationMs: nowMs() - startedAt, ok });
+        // Token usage is reported only when the plugin's answer carries it.
+        reportProviderRequest({ source, texts: textCountOf(texts), durationMs: nowMs() - startedAt, ok, usage: reportedUsage });
     }
 }
 

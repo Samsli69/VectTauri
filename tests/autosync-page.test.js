@@ -203,6 +203,16 @@ describe('autoSyncStatusMarkup', () => {
         expect(linesOf({ ...live, state: 'fully-vectorized', deletedTailRefusal: null }).some(line => line.text === warning)).toBe(false);
     });
 
+    it('names how many events the refused purge kept when the refusal carries the count', () => {
+        const refusal = { reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: ['e1', 'e2', 'e3'], eventCount: 3 };
+        expect(linesOf({ ...live, state: 'partial', deletedTailRefusal: refusal }).at(-1)).toEqual({
+            tone: 'warning',
+            text: 'Memories of messages deleted at the end of this chat were kept (3 events): the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.',
+        });
+        const single = { ...refusal, eventKeys: ['e1'], eventCount: 1 };
+        expect(linesOf({ ...live, state: 'partial', deletedTailRefusal: single }).at(-1).text).toContain('kept (1 event):');
+    });
+
     it('gives the state line an icon and the counts none', () => {
         document.body.innerHTML = autoSyncStatusMarkup({ ...live, state: 'fully-vectorized' });
         const lines = [...document.querySelectorAll('.vfx-result-line')];

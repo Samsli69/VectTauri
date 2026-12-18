@@ -369,6 +369,7 @@ describe('builtin-embedding (OpenRouter)', () => {
         expect(embeddingDiagnosticsSnapshot()).toMatchObject({
             provider: {
                 calls: 1, texts: 2, failures: 0,
+                promptTokens: 0, totalTokens: 0, tokenReports: 0, tokensUnknown: 1,
                 sources: [{ source: 'custom', calls: 1, texts: 2, failures: 0 }],
             },
             cache: { requested: 2, misses: 2, hits: 0 },
@@ -377,12 +378,13 @@ describe('builtin-embedding (OpenRouter)', () => {
         await embedTextsInWebView(['one', 'two'], body);
         const afterHit = embeddingDiagnosticsSnapshot();
         expect(afterHit.provider.calls).toBe(1);
+        expect(afterHit.provider).toMatchObject({ tokenReports: 0, tokensUnknown: 1 });
         expect(afterHit.provider.averageMs).toBeGreaterThanOrEqual(0);
         expect(afterHit.provider.lastMs).toBeGreaterThanOrEqual(0);
         expect(afterHit.cache).toMatchObject({ requested: 4, hits: 2, misses: 2 });
 
         await embedTextsInWebView(['three'], body);
-        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({ calls: 2, texts: 3 });
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({ calls: 2, texts: 3, tokenReports: 0, tokensUnknown: 2 });
     });
 
     it('counts each OpenAI batch request separately and a provider HTTP failure as a failure', async () => {
@@ -397,14 +399,16 @@ describe('builtin-embedding (OpenRouter)', () => {
         const body = { source: 'custom', apiUrl: 'http://127.0.0.1:8099/v1', model: 'count-embed' };
 
         await embedTextsInWebView(Array.from({ length: 35 }, (_, index) => `text-${index}`), body);
-        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({ calls: 2, texts: 35, failures: 0 });
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({
+            calls: 2, texts: 35, failures: 0, tokenReports: 0, tokensUnknown: 2,
+        });
 
         globalThis.fetch = vi.fn(async () => ({
             ok: false, status: 500, statusText: 'Internal Server Error', text: async () => 'provider exploded',
         }));
         await expect(embedTextsInWebView(['failing text'], body)).rejects.toMatchObject({ status: 502 });
         const afterFailure = embeddingDiagnosticsSnapshot().provider;
-        expect(afterFailure).toMatchObject({ calls: 3, texts: 36, failures: 1 });
+        expect(afterFailure).toMatchObject({ calls: 3, texts: 36, failures: 1, tokenReports: 0, tokensUnknown: 3 });
         expect(afterFailure.sources[0]).toEqual({ source: 'custom', calls: 3, texts: 36, failures: 1 });
     });
 
@@ -416,12 +420,75 @@ describe('builtin-embedding (OpenRouter)', () => {
 
         await embedTextsInWebView(['ingested text'], { ...body, skipCache: true });
         const snapshot = embeddingDiagnosticsSnapshot();
-        expect(snapshot.provider).toMatchObject({ calls: 1, texts: 1, failures: 0 });
+        expect(snapshot.provider).toMatchObject({
+            calls: 1, texts: 1, failures: 0, tokenReports: 0, tokensUnknown: 1,
+        });
         expect(snapshot.cache).toMatchObject({ requested: 0, misses: 0, hits: 0, bypassed: 0 });
 
         // No URL: the embedder refuses before sending, so no provider request is counted.
         await expect(embedTextsInWebView(['never sent'], { source: 'custom', model: 'count-embed' }))
             .rejects.toMatchObject({ status: 400 });
         expect(embeddingDiagnosticsSnapshot().provider.calls).toBe(1);
+    });
+
+    it('sums the token usage OpenAI-compatible batches report, and counts batches without usage as unknown', async () => {
+        let requests = 0;
+        globalThis.fetch = vi.fn(async (_url, init) => {
+            const input = JSON.parse(init.body).input;
+            const withUsage = requests++ === 0;
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({
+                    data: input.map((_, index) => ({ index, embedding: [1] })),
+                    ...(withUsage ? { usage: { prompt_tokens: 12, total_tokens: 12 } } : {}),
+                }),
+            };
+        });
+        const body = { source: 'custom', apiUrl: 'http://127.0.0.1:8099/v1', model: 'count-embed' };
+        const texts = Array.from({ length: 35 }, (_, index) => `text-${index}`);
+
+        await embedTextsInWebView(texts, body);
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({
+            calls: 2, texts: 35, promptTokens: 12, totalTokens: 12, tokenReports: 1, tokensUnknown: 1,
+        });
+
+        // A cache hit buys no request and reports no tokens of its own.
+        await embedTextsInWebView(texts, body);
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({
+            calls: 2, texts: 35, promptTokens: 12, totalTokens: 12, tokenReports: 1, tokensUnknown: 1,
+        });
+
+        await embedTextsInWebView(['new text'], body);
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({
+            calls: 3, texts: 36, promptTokens: 12, totalTokens: 12, tokenReports: 1, tokensUnknown: 2,
+        });
+    });
+
+    it('reads Ollama prompt_eval_count for each prompt request and sums them', async () => {
+        const prompts = [];
+        globalThis.fetch = vi.fn(async (_url, init) => {
+            const { prompt } = JSON.parse(init.body);
+            prompts.push(prompt);
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ embedding: [1], prompt_eval_count: prompt.length }),
+            };
+        });
+
+        await embedTextsInWebView(['aa', 'bbb', 'cccc'], { source: 'ollama', skipCache: true });
+
+        expect(prompts).toEqual(['aa', 'bbb', 'cccc']);
+        expect(embeddingDiagnosticsSnapshot().provider).toMatchObject({
+            calls: 3,
+            texts: 3,
+            failures: 0,
+            promptTokens: 9,
+            totalTokens: 9,
+            tokenReports: 3,
+            tokensUnknown: 0,
+            sources: [{ source: 'ollama', calls: 3, texts: 3, failures: 0 }],
+        });
     });
 });

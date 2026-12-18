@@ -273,6 +273,7 @@ describe('the Diagnostics dialog', () => {
         const snapshot = {
             provider: {
                 calls: 3, texts: 5, failures: 1, averageMs: 12, lastMs: 4,
+                promptTokens: 42, totalTokens: 50, tokenReports: 2, tokensUnknown: 1,
                 sources: [{ source: 'openrouter', calls: 3, texts: 5, failures: 1 }],
             },
             cache: { size: 2, max: 256, inFlight: 1, requested: 7, hits: 3, shared: 1, misses: 2, bypassed: 1, evictions: 4 },
@@ -282,10 +283,13 @@ describe('the Diagnostics dialog', () => {
         for (const expected of [
             'Embedding calls & cache',
             'Requests: 3', 'Texts sent: 5', 'Failures: 1', 'Average duration: 12 ms', 'Last duration: 4 ms',
+            'Prompt tokens: 42', 'Total tokens: 50',
+            'Calls with token report: 2 / 3', 'Calls without token report: 1',
             '3 calls · 5 texts · 1 failed',
             'Texts requested: 7', 'Hits: 3', 'Shared in-flight: 1', 'Misses (new flights): 2',
             'Bypassed (no digest): 1', 'Evictions: 4', 'Entries: 2 / 256', 'In flight: 1',
-            'host-side excluded',
+            'Embedding calls, reported tokens and cache counters since load or reset.',
+            'Host-side embeddings excluded; tokens only from provider usage; no tariff or USD.',
         ]) {
             expect(text).toContain(expected);
         }
@@ -294,9 +298,13 @@ describe('the Diagnostics dialog', () => {
 
     it('shows live embedding counters in Backend health, refreshes them with the health timer, and resets them without probing', async () => {
         vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-        recordEmbeddingProviderCall({ source: 'openrouter', texts: 2, durationMs: 10, ok: true });
+        recordEmbeddingProviderCall({
+            source: 'openrouter', texts: 2, durationMs: 10, ok: true, usage: { prompt_tokens: 12, total_tokens: 12 },
+        });
         recordEmbeddingProviderCall({ source: 'openrouter', texts: 1, durationMs: 30, ok: false });
-        recordEmbeddingProviderCall({ source: '<b>evil</b>', texts: 1, durationMs: 5, ok: true });
+        recordEmbeddingProviderCall({
+            source: '<b>evil</b>', texts: 1, durationMs: 5, ok: true, usage: { prompt_tokens: 3 },
+        });
         void openDiagnostics('health');
         await vi.waitFor(() => expect(part('embedding-usage').textContent).toContain('Embedding calls & cache'));
         const card = part('embedding-usage');
@@ -305,8 +313,13 @@ describe('the Diagnostics dialog', () => {
         expect(card.textContent).toContain('Failures: 1');
         expect(card.textContent).toContain('Average duration: 15 ms');
         expect(card.textContent).toContain('Last duration: 5 ms');
+        expect(card.textContent).toContain('Prompt tokens: 15');
+        expect(card.textContent).toContain('Total tokens: 15');
+        expect(card.textContent).toContain('Calls with token report: 2 / 3');
+        expect(card.textContent).toContain('Calls without token report: 1');
         expect(card.textContent).toContain('2 calls · 3 texts · 1 failed');
         expect(card.textContent).toContain('b_evil_b');
+        expect(card.textContent).toContain('Host-side embeddings excluded; tokens only from provider usage; no tariff or USD.');
         expect(card.querySelector('b')).toBeNull();
 
         const probes = probeBackendHealth.mock.calls.length;
@@ -315,9 +328,13 @@ describe('the Diagnostics dialog', () => {
         expect(probeBackendHealth.mock.calls).toHaveLength(probes);
 
         // The health timer redraws the card with new counters while Backend health stays open.
-        recordEmbeddingProviderCall({ source: 'ollama', texts: 1, durationMs: 7, ok: true });
+        recordEmbeddingProviderCall({ source: 'ollama', texts: 1, durationMs: 7, ok: true, promptEvalCount: 4 });
         vi.advanceTimersByTime(5000);
         expect(card.textContent).toContain('Requests: 1');
+        expect(card.textContent).toContain('Prompt tokens: 4');
+        expect(card.textContent).toContain('Total tokens: 4');
+        expect(card.textContent).toContain('Calls with token report: 1 / 1');
+        expect(card.textContent).toContain('Calls without token report: 0');
     });
 
     it('probes the backend every 5 seconds while Backend health shows, and stops when it hides', async () => {
@@ -471,5 +488,176 @@ describe("the last reply's scene budget", () => {
         const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
         document.body.innerHTML = contextMarkup({ ...report, scene: { ...scene, reasons: ['Returning: <img src=x onerror=alert(1)>'] } }, 0, 4096);
         expect(document.querySelector('img')).toBeNull();
+    });
+});
+
+describe("the last reply's real memory budget", () => {
+    const report = {
+        context: 65536, total: 40000, estimated: false, history: 12000, main: 900, examples: null, character: 700, persona: 80, world: 1200,
+        blocks: { eventBase: 2000, recap: 1000, pins: 300, state: 200, lore: 500 }, index: 3, scene: null,
+    };
+    const memoryBudget = {
+        source: 'scene-split',
+        totalBytes: 600,
+        caps: { eventBase: 200, recap: 100, pins: 100, state: 100, lore: 100 },
+        targets: { eventBase: 200, recap: 100, pins: 100, state: 100, lore: 100 },
+        actualBytes: { eventBase: 300, recap: 120, pins: 150, state: 80, lore: 150 },
+        actualTotalBytes: 800,
+        overCaps: { eventBase: 100, recap: 20, pins: 50, lore: 50 },
+        overTargets: { eventBase: 100, recap: 20, pins: 50, lore: 50 },
+        overTotalBytes: 200,
+        protectedOverTargets: { eventBase: 100 },
+        dropped: { eventBase: 1, recap: 2, pins: 1, state: 1 },
+    };
+
+    it('shows real bytes per block against caps and the total, with overages, dropped blocks and protected minima', async () => {
+        const { contextMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
+        document.body.innerHTML = contextMarkup({ ...report, memoryBudget }, 0, 4096);
+        const card = [...document.querySelectorAll('.vfx-card')].find(el => el.textContent.includes('Memory budget (bytes)'));
+        expect(card).toBeTruthy();
+        const text = card.textContent;
+        for (const expected of [
+            'Actual total: 800 B', 'Budget total: 600 B', 'Over total: 200 B over',
+            'Budget source: Scene split by block (scene-split)',
+            'EventBase / StoryArc: 300 B / cap 200 B · +100 B over (protected minimum)',
+            'Recent memory: 120 B / cap 100 B · +20 B over',
+            'Core Facts: 150 B / cap 100 B · +50 B over',
+            'Story State: 80 B / cap 100 B',
+            'LoreBase picks: 150 B / cap 100 B · +50 B over',
+            'EventBase / StoryArc: 1 dropped', 'Recent memory: 2 dropped', 'Core Facts: 1 dropped', 'Story State: 1 dropped',
+            'EventBase / StoryArc: +100 B over target',
+            'EventBase bytes count framing, RAG context and XML tags',
+            'the first event, the StoryArc header and chain head, the newest recap memory and the first LoreBase pick stay whole even over a cap',
+        ]) {
+            expect(text).toContain(expected);
+        }
+        // Protected minimum = warning; unprotected caps = danger; the over total is a warning while a protected minimum is kept.
+        const lines = [...card.querySelectorAll('.vfx-result-line')];
+        const lineOf = needle => lines.find(line => line.textContent.includes(needle));
+        expect(lineOf('EventBase / StoryArc: 300 B').className).toContain('is-warning');
+        expect(lineOf('Recent memory: 120 B').className).toContain('is-danger');
+        expect(lineOf('LoreBase picks: 150 B').className).toContain('is-danger');
+        expect(lineOf('EventBase / StoryArc: +100 B over target').className).toContain('is-warning');
+        const pill = card.querySelector('.vfx-pill.is-warning');
+        expect(pill?.textContent).toContain('200 B over total');
+        // Numbers and the source label are values, not translation keys; no HTML from the snapshot reaches the DOM.
+        expect(card.querySelector('img, script')).toBeNull();
+        expect(card.querySelector('[data-i18n*="scene-split"]')).toBeNull();
+    });
+
+    it('renders no card without a memory budget, and escapes a free-form source while formatting large byte figures', async () => {
+        const { contextMarkup, memoryBudgetMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
+        expect(memoryBudgetMarkup(null)).toBe('');
+        expect(memoryBudgetMarkup()).toBe('');
+        document.body.innerHTML = contextMarkup({ ...report, memoryBudget: null }, 0, 4096);
+        expect(document.body.textContent).not.toContain('Memory budget (bytes)');
+        expect(document.body.textContent).not.toContain('Scene memory budget');
+        document.body.innerHTML = contextMarkup(report, 0, 4096);
+        expect(document.body.textContent).not.toContain('Memory budget (bytes)');
+
+        const hostile = {
+            source: '<img src=x onerror=alert(1)>',
+            totalBytes: 1000000,
+            caps: { eventBase: 500000 },
+            targets: { eventBase: 500000 },
+            actualBytes: { eventBase: 1234567, recap: 0, pins: 0, state: 0, lore: 0 },
+            actualTotalBytes: 1234567,
+            overCaps: { eventBase: 734567 },
+            overTargets: { eventBase: 734567 },
+            overTotalBytes: 234567,
+            protectedOverTargets: { eventBase: 734567 },
+            dropped: { eventBase: 0 },
+        };
+        document.body.innerHTML = contextMarkup({ ...report, memoryBudget: hostile }, 0, 4096);
+        const text = document.body.textContent;
+        expect(document.querySelector('img, script')).toBeNull();
+        expect(document.querySelector('[data-i18n*="onerror"]')).toBeNull();
+        expect(text).toContain('<img src=x onerror=alert(1)>');
+        expect(text).toContain('Actual total: 1,234,567 B');
+        expect(text).toContain('Budget total: 1,000,000 B');
+        expect(text).toContain('Over total: 234,567 B over');
+        expect(text).toContain('EventBase / StoryArc: 1,234,567 B / cap 500,000 B · +734,567 B over (protected minimum)');
+        expect(text).toContain('EventBase / StoryArc: 0 dropped');
+    });
+
+    it('shows target-only, within-budget and no-budget balances without inventing a total', async () => {
+        const { memoryBudgetMarkup } = await import('../src/features/diagnostics/diagnostics-dialog-markup.js');
+        const render = memory => {
+            document.body.innerHTML = `<div data-test="memory">${memoryBudgetMarkup(memory)}</div>`;
+            return document.querySelector('[data-test="memory"]');
+        };
+
+        const adaptive = render({
+            source: 'adaptive', totalBytes: null, caps: null, targets: { eventBase: 981 },
+            actualBytes: { eventBase: 2000, recap: 0, pins: 0, state: 0, lore: 0 }, actualTotalBytes: 2000,
+            overCaps: null, overTargets: { eventBase: 1019 }, overTotalBytes: 0,
+            protectedOverTargets: {}, dropped: {},
+        });
+        expect(adaptive.textContent).toContain('Budget total: No total budget');
+        expect(adaptive.textContent).toContain('Over total: —');
+        expect(adaptive.textContent).toContain('Budget source: Adaptive EventBase target (adaptive)');
+        expect(adaptive.textContent).toContain('EventBase / StoryArc: 2,000 B / target 981 B · +1,019 B over');
+        expect(adaptive.textContent).toContain('No dropped blocks reported');
+        expect(adaptive.textContent).toContain('No protected minimum over target');
+        expect(adaptive.querySelector('.vfx-pill.is-danger')?.textContent).toContain('1 block over');
+
+        const within = render({
+            source: 'scene', totalBytes: 1000, caps: null, targets: null,
+            actualBytes: { eventBase: 200, recap: 100, pins: 50, state: 50, lore: 100 }, actualTotalBytes: 500,
+            overCaps: null, overTargets: {}, overTotalBytes: 0, protectedOverTargets: {}, dropped: {},
+        });
+        expect(within.textContent).toContain('Budget source: Scene budget (scene)');
+        expect(within.textContent).toContain('Over total: None');
+        expect(within.querySelector('.vfx-pill.is-success')?.textContent).toContain('Within budget');
+        expect(within.querySelector('.vfx-result-line.is-danger, .vfx-result-line.is-warning')).toBeNull();
+
+        const none = render({
+            source: 'none', totalBytes: null, caps: null, targets: null,
+            actualBytes: { eventBase: 200, recap: 0, pins: 0, state: 0, lore: 40 }, actualTotalBytes: 240,
+            overCaps: null, overTargets: {}, overTotalBytes: 0, protectedOverTargets: {}, dropped: {},
+        });
+        expect(none.textContent).toContain('Budget total: No total budget');
+        expect(none.textContent).toContain('EventBase / StoryArc: 200 B');
+        expect(none.textContent).toContain('LoreBase picks: 40 B');
+        expect(none.textContent).not.toContain(' / cap ');
+        expect(none.textContent).not.toContain(' / target ');
+        expect(none.querySelector('.vfx-pill.is-neutral')?.textContent).toContain('No budget applied');
+    });
+
+    it('shows the reply memory budget in Diagnostics → Context when contextReport() carries one', async () => {
+        const {
+            clearContextReport, contextReport, finishContextReport, noteMemoryBlockBudget, recordMemoryBlocks, recordSceneBudget, startContextReport,
+        } = await import('../src/shared/context-report.js');
+        const { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } = await import('../src/shared/constants.js');
+        try {
+            const ticket = startContextReport([{ mesId: 1 }]);
+            recordSceneBudget(ticket, {
+                contextSize: 4096, fixed: null, baseTokens: 300, factor: 1, profile: 'dialogue',
+                reasons: ['One-on-one: Ray and Mira'], totalBytes: 600, allocate: true,
+                caps: { eventBase: 200, recap: 100, pins: 100, state: 100, lore: 100 },
+            });
+            noteMemoryBlockBudget('eventBase', { requested: 4, dropped: 1, protectedOver: true });
+            noteMemoryBlockBudget('recap', { requested: 5, dropped: 2 });
+            recordMemoryBlocks(ticket, {
+                [EVENTBASE_PROMPT_TAG]: { value: 'e'.repeat(300) },
+                [SUMMARIZER_PROMPT_TAG]: { value: 'r'.repeat(120) },
+                [CORE_FACTS_PROMPT_TAG]: { value: 'p'.repeat(150) },
+                [STORY_STATE_PROMPT_TAG]: { value: 's'.repeat(80) },
+            }, 4096, 150);
+            finishContextReport(2, [{ mesId: 1, oaiTotalTokens: 5000 }]);
+            expect(contextReport().memoryBudget).not.toBeNull();
+
+            void openDiagnostics('context');
+            await vi.waitFor(() => expect(part('context-report').textContent).toContain('Memory budget (bytes)'));
+            const text = part('context-report').textContent;
+            expect(text).toContain('Actual total: 800 B');
+            expect(text).toContain('Budget total: 600 B');
+            expect(text).toContain('Over total: 200 B over');
+            expect(text).toContain('EventBase / StoryArc: 300 B / cap 200 B · +100 B over (protected minimum)');
+            expect(text).toContain('EventBase / StoryArc: 1 dropped');
+            expect(text).toContain('Recent memory: 2 dropped');
+        } finally {
+            clearContextReport();
+        }
     });
 });

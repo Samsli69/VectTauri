@@ -106,7 +106,7 @@ vi.mock('../../../../utils.js', () => ({}));
 
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
 const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
-const { clearExtractionCaches, getDeletedTailRefusal, getVectorizationTip, readEventBaseProgress, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
+const { clearExtractionCaches, getDeletedTailRefusal, getVectorizationTip, readEventBaseProgress, removeDeletedTailRefusalKeys, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
 const { getPinnedHashes, setEventsPinned } = await import('../src/features/collections/eventbase-pins.js');
 const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
@@ -255,10 +255,11 @@ describe('auto-sync on a chat whose end was deleted', () => {
 
     it('lists the collection once for a summary put in front of the chat', async () => {
         const chatUUID = await chatReadTo11();
+        const candidates = state.points.filter(point => point.metadata.source_window_end >= 7).map(point => point.metadata.event_id);
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         // A refused check changes nothing: the tip stays past the chat's end.
         expect(getVectorizationTip(key(chatUUID))).toBe(12);
-        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7 });
+        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 });
         state.listChunks.mockClear();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         expect(state.listChunks).not.toHaveBeenCalled();
@@ -273,12 +274,65 @@ describe('auto-sync on a chat whose end was deleted', () => {
 
     it('reports a refused end-of-chat purge until a later check passes', async () => {
         const chatUUID = await chatReadTo11();
+        const candidates = state.points.filter(point => point.metadata.source_window_end >= 7).map(point => point.metadata.event_id);
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
-        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7 });
+        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 });
         await autoSync(story(0, 5), chatUUID);
         expect(getDeletedTailRefusal(key(chatUUID))).toBeNull();
         expect(state.points.length).toBeGreaterThan(0);
         expect(state.points.every(point => point.metadata.source_window_end < 6)).toBe(true);
+    });
+
+    it('records the events a refused purge kept, and forgets the keys deleted by hand until none is left', async () => {
+        const chatUUID = newChatUUID();
+        await vectorize(story(0, 11), chatUUID);
+        const snapshot = [SUMMARY, ...story(5, 10)];
+        const candidates = state.points.filter(point => point.metadata.source_window_end >= snapshot.length).map(point => point.metadata.event_id);
+        expect(candidates).toHaveLength(3);
+
+        expect(await removeEventsOfDeletedMessages(key(chatUUID), snapshot, SETTINGS)).toBe(0);
+        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 });
+
+        // Deleting one flagged event leaves the refusal for the other two, and drops the cached check so the next
+        // check re-reads the collection and lists what is left.
+        expect(removeDeletedTailRefusalKeys(key(chatUUID), [candidates[0]])).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 2 });
+        state.points = state.points.filter(point => point.metadata.event_id !== candidates[0]);
+        state.listChunks.mockClear();
+        expect(await removeEventsOfDeletedMessages(key(chatUUID), snapshot, SETTINGS)).toBe(0);
+        expect(state.listChunks).toHaveBeenCalledTimes(1);
+        expect(getDeletedTailRefusal(key(chatUUID))).toMatchObject({ reason: 'story-moved', eventKeys: candidates.slice(1), eventCount: 2 });
+        // A key the refusal does not list changes nothing.
+        expect(removeDeletedTailRefusalKeys(key(chatUUID), ['not-a-candidate'])).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 2 });
+
+        // Deleting the last flagged events clears the refusal and its cached check, so the shorter chat is read again.
+        state.points = state.points.filter(point => !candidates.includes(point.metadata.event_id));
+        expect(removeDeletedTailRefusalKeys(key(chatUUID), candidates.slice(1))).toBeNull();
+        expect(getDeletedTailRefusal(key(chatUUID))).toBeNull();
+        state.listChunks.mockClear();
+        expect(await removeEventsOfDeletedMessages(key(chatUUID), snapshot, SETTINGS)).toBe(0);
+        expect(state.listChunks).toHaveBeenCalledTimes(1);
+        expect(getDeletedTailRefusal(key(chatUUID))).toBeNull();
+        expect(getVectorizationTip(key(chatUUID))).toBe(7);
+        // Nothing to remove and nothing to clear: a second call is a settled no-op.
+        expect(removeDeletedTailRefusalKeys(key(chatUUID), ['anything'])).toBeNull();
+    });
+
+    it('names the candidates of a nothing-kept refusal and a moved-at-the-cut refusal', async () => {
+        // Read a chat of 12 messages, then delete all but its first: no stored window ends before the new end.
+        const shortUUID = newChatUUID();
+        await vectorize(story(0, 11), shortUUID);
+        const allKeys = state.points.map(point => point.metadata.event_id);
+        expect(await removeEventsOfDeletedMessages(key(shortUUID), story(0, 0), SETTINGS)).toBe(0);
+        expect(getDeletedTailRefusal(key(shortUUID))).toEqual({ reason: 'nothing-kept', tip: 12, chatLength: 1, eventKeys: allKeys, eventCount: 6 });
+
+        // Fresh state: read 14 messages, then let a summary take the place of messages 10 and 11.
+        state.points = [];
+        const cutUUID = newChatUUID();
+        await vectorize(story(0, 13), cutUUID);
+        const pastCut = state.points.filter(point => point.metadata.source_window_end >= 11).map(point => point.metadata.event_id);
+        expect(pastCut).toHaveLength(2);
+        expect(await removeEventsOfDeletedMessages(key(cutUUID), [...story(0, 9), SUMMARY], SETTINGS)).toBe(0);
+        expect(getDeletedTailRefusal(key(cutUUID))).toEqual({ reason: 'moved-at-the-cut', tip: 14, chatLength: 11, eventKeys: pastCut, eventCount: 2 });
     });
 
     it('keeps reading when the collection cannot be listed', async () => {

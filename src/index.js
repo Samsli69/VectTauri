@@ -13,7 +13,7 @@ import { applyMemoryProfile } from './shared/memory-profiles.js';
 import { previewMemory } from './shared/memory-preview.js';
 import { eventSource, event_types } from './sillytavern/events.js';
 import { itemizedPrompts } from './sillytavern/itemized-prompts.js';
-import { clearContextReport, compressPendingLore, finishContextReport, recordMemoryBlocks, recordSceneBudget, startContextReport } from './shared/context-report.js';
+import { clearContextReport, compressPendingLore, finishContextReport, memoryBudgetLogLines, recordMemoryBlocks, recordSceneBudget, startContextReport } from './shared/context-report.js';
 import { isQuietPrompt } from './shared/last-generation-core.js';
 import { lastGenerationPastCommands } from './shared/last-generation.js';
 import { extension_prompts, extension_prompt_types } from './sillytavern/prompt-injection.js';
@@ -555,7 +555,8 @@ async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
         prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize, onSelected);
     }, { chat, maxContext: contextSize }, preview ? text => { loreText = text; } : undefined);
     prepared?.finalize?.(prepared, loreBytes);
-    recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes, selectedEvents, settings.eventbase_compress_lore === true);
+    const memoryBudget = recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes, selectedEvents, settings.eventbase_compress_lore === true, replySettings);
+    for (const line of memoryBudgetLogLines(memoryBudget)) log.lifecycle(line);
     if (preview && ticket?.texts) await previewMemory(ticket, loreBytes ? loreText : '');
 }
 

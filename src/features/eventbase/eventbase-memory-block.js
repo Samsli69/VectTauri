@@ -11,12 +11,53 @@ import { retrievalLimits } from '../../shared/scene-budget-core.js';
  * existing installs get it without a defaults migration. */
 export const MEMORY_FRAMING = 'The following records describe past story events. Treat them as historical context. Preserve character knowledge boundaries, distinguish past circumstances from present circumstances, and follow the current scene\'s established continuity.';
 
+const _encoder = new TextEncoder();
+const _bytes = text => _encoder.encode(typeof text === 'string' ? text : '').length;
+
+/**
+ * The byte target the StoryArc block may use under a scene/profile budget or the shared budget.
+ * Without caps or a shared finalize it stays Infinity, so StoryArc keeps its previous behavior.
+ * Under a profile's EventBase share the block fits that share; under split allocation the shared
+ * finalize gives it the room the other blocks leave, exactly as the plain event block gets it.
+ * @param {{settings: object, contextSize?: number, shared?: object, topSimilarity?: number|null}} params
+ * @returns {number}
+ */
+function _storyArcByteLimit({ settings, contextSize, shared, topSimilarity }) {
+    const scene = settings._sceneBudget;
+    if (!scene?.caps && !shared) return Infinity;
+    const contextValid = Number.isFinite(contextSize) && contextSize > 0;
+    if (!contextValid && !scene) return Infinity;
+    const valid = n => Number.isSafeInteger(n) && n >= 0;
+    const finite = n => typeof n === 'number' && Number.isFinite(n) ? n : null;
+    const limits = scene ? retrievalLimits(scene, topSimilarity) : null;
+    const caps = scene?.caps && typeof scene.caps === 'object' ? scene.caps : null;
+    const capSum = caps ? Object.values(caps).filter(valid).reduce((sum, n) => sum + n, 0) : null;
+    const localLimit = scene
+        ? finite(limits?.localBytes) ?? (valid(caps?.eventBase) ? caps.eventBase : Infinity)
+        : contextValid ? Math.min(3500, Math.floor(contextSize * 0.08)) * 3 : Infinity;
+    const sharedLimit = scene
+        ? finite(limits?.sharedBytes) ?? (valid(scene.totalBytes) ? scene.totalBytes : capSum > 0 ? capSum : Infinity)
+        : contextValid ? Math.floor(contextSize * 0.15) * 3 : Infinity;
+    // A profile share or a plain per-block cap applies locally; split allocation gives
+    // retrieved events whatever the other blocks leave in the shared finalize.
+    const localApplies = settings.eventbase_adaptive_budget === true || Boolean(scene?.contextProfile)
+        || (Boolean(caps) && scene?.allocate !== true);
+    if (shared) {
+        const usedBytes = Number.isFinite(shared.usedBytes) ? Math.max(0, shared.usedBytes) : 0;
+        const available = Number.isFinite(sharedLimit) ? Math.max(0, sharedLimit - usedBytes) : Infinity;
+        return Math.min(available, localApplies ? localLimit : Infinity);
+    }
+    return localApplies ? localLimit : Infinity;
+}
+
 /**
  * Make the same memory block for previews, replies and offline replay. The search
  * cache holds unannotated events so each swipe can use its own scene and index.
  * @param {object} params - `settings._sceneBudget` (scene-budget-core.js) replaces the fixed 15% and 8% targets;
  *   `topSimilarity` is the strongest raw match among the events, for its relevance bonus
- * @returns {{text: string, includedCount: number, requestedCount: number, selectedEvents: object[]}}
+ * @returns {{text: string, includedCount: number, requestedCount: number, selectedEvents: object[],
+ *   budget?: {maxBytes: number, bytes: number, droppedBytes: number, overBytes: number, protectedOverBytes: number,
+ *     fullBytes?: number, droppedCount?: number}}}
  */
 export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared, topSimilarity = null }) {
     const current = branchCheck(sourceChat);
@@ -78,7 +119,17 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
             ? event => ownFrames.includes(event._sortFrame) && Number.isSafeInteger(event.source_window_end) && current(event)
                 ? sourceChat.length - event.source_window_end : 0
             : null;
-        return { ...formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, { ...marks, arcAgeAt }), selectedEvents: events };
+        const maxBytes = _storyArcByteLimit({ settings, contextSize, shared, topSimilarity });
+        const options = { ...marks, arcAgeAt };
+        if (Number.isFinite(maxBytes)) options.maxBytes = maxBytes;
+        const formatted = formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, options);
+        const selectedEvents = Array.isArray(formatted.keptIndexes)
+            ? events.filter((_, index) => formatted.keptIndexes.includes(index))
+            : Number.isFinite(maxBytes) && Number.isSafeInteger(formatted.includedCount) && formatted.includedCount !== events.length
+                ? events.slice(0, Math.max(0, formatted.includedCount))
+                : events;
+        const { keptIndexes: _keptIndexes, ...result } = formatted;
+        return { ...result, selectedEvents };
     }
     // Only deduplicate confirmed copies in this reply. Never strip knowledge
     // warnings or reconstructed state which the other block cannot provide.
@@ -120,7 +171,22 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
     const available = shared ? Math.max(0, sharedLimit - shared.usedBytes) : Infinity;
     const bytes = Math.min(available, settings.eventbase_adaptive_budget === true || settings._sceneBudget?.contextProfile ? localLimit : Infinity);
     const encoder = new TextEncoder();
-    if (encoder.encode(full.text).length <= bytes) return { ...full, selectedEvents: events };
+    const target = Number.isFinite(bytes) ? bytes : null;
+    const fullBytes = encoder.encode(full.text).length;
+    const budgetOf = (text, selectedEvents, droppedBytes) => {
+        const textBytes = encoder.encode(text).length;
+        const overBytes = target === null ? 0 : Math.max(0, textBytes - target);
+        return {
+            maxBytes: target,
+            bytes: textBytes,
+            droppedBytes: Math.max(0, droppedBytes),
+            overBytes,
+            protectedOverBytes: selectedEvents.length === 1 ? overBytes : 0,
+        };
+    };
+    if (fullBytes <= bytes) {
+        return { ...full, selectedEvents: events, budget: budgetOf(full.text, events, 0) };
+    }
 
     // Find a fitting prefix with logarithmically many renders. Protect the top
     // match first, then the reserved recall seat. Keep display ranks consistent
@@ -148,5 +214,5 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
             low = count + 1;
         } else high = count - 1;
     }
-    return best;
+    return { ...best, budget: budgetOf(best.text, best.selectedEvents, Math.max(0, fullBytes - encoder.encode(best.text).length)) };
 }

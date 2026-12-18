@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-    chatStatusOf, chatStatusText, enabledText, enableRequestOf, isEnabledAfter, isReadingAgainOf, messageRangeOf,
+    chatStatusOf, chatStatusText, deletedTailRefusalOf, enabledText, enableRequestOf, isEnabledAfter, isReadingAgainOf, messageRangeOf,
 } from '../src/features/slash-commands/slash-commands-core.js';
 
 describe('/vf-enable\'s argument', () => {
@@ -43,7 +43,7 @@ describe('chatStatusOf', () => {
     it('gives a collection in use with its counts', () => {
         expect(chatStatusOf({ isVectFoxOn: true, status: BEHIND })).toEqual({
             isVectFoxOn: true, state: 'behind', collectionName: 'Harbor chat', isAutoSyncOn: true,
-            messageCount: 40, readMessageCount: 30, unreadMessageCount: 10, failedWindowCount: 2,
+            messageCount: 40, readMessageCount: 30, unreadMessageCount: 10, failedWindowCount: 2, deletedTailRefusal: null,
         });
     });
 
@@ -67,7 +67,7 @@ describe('chatStatusOf', () => {
         const noneInUse = { state: 'none-locked', collections: [{ registryKey: 'qdrant:vf_eventbase_c1', name: 'Harbor chat' }], noneInUseText: 'None in use here.' };
         expect(chatStatusOf({ isVectFoxOn: false, status: noneInUse })).toEqual({
             isVectFoxOn: false, state: 'none-in-use', collectionName: null, isAutoSyncOn: null,
-            messageCount: null, readMessageCount: null, unreadMessageCount: null, failedWindowCount: null,
+            messageCount: null, readMessageCount: null, unreadMessageCount: null, failedWindowCount: null, deletedTailRefusal: null,
         });
     });
 
@@ -79,6 +79,36 @@ describe('chatStatusOf', () => {
 
     it('reads auto-sync as off unless the status says it is on', () => {
         expect(chatStatusOf({ isVectFoxOn: true, status: { ...BEHIND, isAutoSyncOn: undefined } }).isAutoSyncOn).toBe(false);
+    });
+
+    it('gives a refused end-of-chat purge as its reason, kept event count and a readable note', () => {
+        const refusal = { reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: ['e1', 'e2', 'e3'], eventCount: 3 };
+        const status = chatStatusOf({ isVectFoxOn: true, status: { ...BEHIND, state: 'vectorization-ahead' }, deletedTailRefusal: refusal });
+        expect(status.deletedTailRefusal).toEqual({
+            reason: 'story-moved',
+            eventCount: 3,
+            note: 'Memories of messages deleted at the end of this chat were kept (3 events): the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete them in the Database Browser so they are not recalled.',
+        });
+        expect(status.deletedTailRefusal).not.toHaveProperty('tip');
+        expect(status.deletedTailRefusal).not.toHaveProperty('eventKeys');
+        expect(chatStatusOf({ isVectFoxOn: true, status: BEHIND, deletedTailRefusal: null }).deletedTailRefusal).toBeNull();
+    });
+});
+
+describe('deletedTailRefusalOf', () => {
+    it('names each refusal reason, counts the events and keeps the note readable', () => {
+        const moved = deletedTailRefusalOf({ reason: 'moved-at-the-cut', eventCount: 1 });
+        expect(moved.note).toBe('Memories of messages deleted at the end of this chat were kept (1 event): the automatic purge was refused because a summary replaced the chat\'s last messages. Review or delete them in the Database Browser so they are not recalled.');
+        const nothing = deletedTailRefusalOf({ reason: 'nothing-kept', eventKeys: ['a', 'b'] });
+        expect(nothing).toMatchObject({ reason: 'nothing-kept', eventCount: 2 });
+        expect(nothing.note).toContain('(2 events)');
+        expect(nothing.note).toContain('no window ends before the chat\'s new end');
+        expect(deletedTailRefusalOf({ reason: 'unknown', eventCount: 2 }).note).toContain('the chat cannot be trusted to have lost only its end');
+    });
+
+    it('is null without a refusal or without any event counted', () => {
+        expect([deletedTailRefusalOf(null), deletedTailRefusalOf(undefined), deletedTailRefusalOf({ reason: 'story-moved' }),
+            deletedTailRefusalOf({ reason: 'story-moved', eventCount: 0 })]).toEqual([null, null, null, null]);
     });
 });
 
@@ -104,6 +134,14 @@ describe('chatStatusText', () => {
     it('says the read count is not known yet when neither a tip nor a marker is', () => {
         expect(chatStatusText(chatStatusOf({ isVectFoxOn: true, status: { ...BEHIND, state: 'fully-vectorized', readMessageCount: null } }))).toBe(
             'VectFox is on. Collection in use: Harbor chat, auto-sync on. Chat: 40 messages, read: not known yet, failed windows: 2. Up to date.',
+        );
+    });
+
+    it('warns in the one line when a refused purge kept memories of deleted messages, with the count and the Database Browser', () => {
+        const refusal = { reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: ['e1', 'e2', 'e3'], eventCount: 3 };
+        expect(chatStatusText(chatStatusOf({ isVectFoxOn: true, status: BEHIND, deletedTailRefusal: refusal }))).toBe(
+            'VectFox is on. Collection in use: Harbor chat, auto-sync on. Chat: 40 messages, read: 30, not read: 10, failed windows: 2. Behind. '
+            + 'Warning: Memories of messages deleted at the end of this chat were kept (3 events): the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete them in the Database Browser so they are not recalled.',
         );
     });
 });

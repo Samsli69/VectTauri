@@ -73,6 +73,38 @@ function fillsItsWindow(event) {
     return Array.isArray(hashes) && hashes.length === event.source_window_end - event.source_window_start + 1;
 }
 
+/** How many candidate event keys a refusal keeps, for the Database Browser; `eventCount` still counts them all. */
+export const DELETED_TAIL_CANDIDATE_LIMIT = 50;
+
+/**
+ * The stored events a refused end-of-chat purge is about: every event whose window reaches the chat's new end
+ * (`source_window_end >= chatLength`), with the keys the Database Browser finds them by: the event's own `event_id`,
+ * else its stored point hash (`_hash`). At most `limit` keys are kept; `eventCount` counts every candidate.
+ *
+ * @param {object[]} storedEvents - The collection's events
+ * @param {number} chatLength - The chat's length after the deletion
+ * @param {{limit?: number}} [options] - limit: most keys to keep (default 50)
+ * @returns {{eventKeys: string[], eventCount: number}} eventKeys: candidate keys (strings); eventCount: all candidates
+ */
+export function deletedTailCandidates(storedEvents, chatLength, { limit = DELETED_TAIL_CANDIDATE_LIMIT } = {}) {
+    const maxKeys = Number.isInteger(limit) && limit > 0 ? limit : DELETED_TAIL_CANDIDATE_LIMIT;
+    const eventKeys = [];
+    const seen = new Set();
+    let eventCount = 0;
+    for (const event of storedEvents) {
+        if (!hasWindow(event) || event.source_window_end < chatLength) continue;
+        eventCount++;
+        if (eventKeys.length >= maxKeys) continue;
+        const raw = event.event_id ?? event._hash;
+        if (raw === undefined || raw === null) continue;
+        const key = String(raw);
+        if (key === '' || seen.has(key)) continue;
+        seen.add(key);
+        eventKeys.push(key);
+    }
+    return { eventKeys, eventCount };
+}
+
 /**
  * Which stored events lie past messages deleted at the end of a chat.
  *

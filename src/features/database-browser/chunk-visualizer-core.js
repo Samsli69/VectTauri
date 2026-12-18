@@ -77,6 +77,17 @@ export function savedChunkFields(chunk) {
     };
 }
 
+/**
+ * The key an end-of-chat purge refusal names an event by: its own `event_id`, else its stored point hash. Matches
+ * deletedTailCandidates in eventbase-deleted-messages-core.js, which records the candidate keys.
+ *
+ * @param {{hash?: string|number, metadata?: object}} chunk
+ * @returns {string}
+ */
+export function deletedTailEventKeyOf(chunk) {
+    return String(chunk?.metadata?.event_id ?? chunk?.hash ?? '');
+}
+
 /** A moment as "2026-11-05 09:30 UTC"; a value that is not one, as written. */
 function minuteText(value) {
     const date = new Date(value);

@@ -47,6 +47,7 @@ export {
     getDeletedTailRefusal,
     getVectorizationTip,
     loadEventWindows,
+    removeDeletedTailRefusalKeys,
     readEventBaseProgress,
     stampAutoSyncMarker,
 } from './eventbase-store.js';

@@ -25,6 +25,7 @@ import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { lastGenerationPastCommands } from '../../shared/last-generation.js';
 import { isQuietPrompt } from '../../shared/last-generation-core.js';
 import { resolveEventBaseRetrievalTimeoutMs, resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
+import { noteMemoryBlockBudget } from '../../shared/context-report.js';
 import { ON_STEP_FAILURE, STEP_KINDS, runWithinTimeLimit } from '../../shared/timed-run.js';
 import { cleanText } from '../text-cleaning/index.js';
 import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
@@ -137,8 +138,18 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
         fallback: null,
     }, signal => vecttauri.fetchCoreFacts(inUse.collections, settings, { signal }));
     if (!core || !run.isCurrent()) return;
-    const block = formatCoreFactsBlock(core.events, settings, settings._sceneBudget?.caps?.pins ?? Infinity);
+    const pinsCap = settings._sceneBudget?.caps?.pins;
+    const block = formatCoreFactsBlock(core.events, settings, pinsCap ?? Infinity);
     setExtensionPrompt(CORE_FACTS_PROMPT_TAG, block.text, settings.position, settings.depth, false);
+    const droppedPins = Math.max(0, core.events.length - block.includedCount);
+    if (core.events.length) {
+        noteMemoryBlockBudget('pins', { requested: core.events.length, dropped: droppedPins });
+    }
+    if (droppedPins > 0) {
+        const cap = Number.isFinite(pinsCap) ? `The scene's share (${pinsCap} bytes) ` : '';
+        const keptBytes = block.includedCount ? new TextEncoder().encode(block.text).length : 0;
+        log.domain?.('injection', 'trace', `[Core Facts] ${cap}left out ${droppedPins} of ${core.events.length} pinned event(s); kept ${block.includedCount}${block.includedCount ? ` (${keptBytes} B)` : ''}`);
+    }
     if (settings.eventbase_shared_budget !== true || !block.text) return;
     // A split scene budget can leave pins out from the end; only those sent count as delivered.
     const sent = core.events.slice(0, block.includedCount);
@@ -256,7 +267,6 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
             : Promise.resolve();
 
         const [isMessageRead, recap, pinnedIds] = await Promise.all([isMessageReadToBe, summarizerInjection, coreFactsInjection]);
-
         // Takes the oldest messages EventBase had read out of this prompt only, after the search text was read.
         try {
             if (!settings.eventbase_branch_isolation) applyGhosting(chat, settings, inUse, isMessageRead);
