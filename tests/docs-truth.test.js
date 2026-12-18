@@ -364,7 +364,8 @@ describe('User-facing safety and onboarding facts', () => {
 
 describe('Roadmap truth guards', () => {
     it('pins the Phases 0/1A/1B commits, CI, trace, refusal, memory-budget, embedding and dedup contracts', () => {
-        expect(roadmap).toMatch(/1 988 commits/);
+        expect(roadmap).toMatch(/1 989 commits/);
+        expect(roadmap).not.toMatch(/1 988 commits/);
         expect(roadmap).not.toMatch(/1 986 commits/);
         expect(roadmap).not.toMatch(/1 985 commits/);
         expect(roadmap).not.toMatch(/1 984 commits/);
@@ -376,6 +377,10 @@ describe('Roadmap truth guards', () => {
         expect(roadmap).toMatch(/50171441289/);
         expect(roadmap).toMatch(/81dca871/);
         expect(roadmap).toMatch(/50352149325/);
+        expect(roadmap).toMatch(/88e9e30d/);
+        expect(roadmap).toMatch(/50172520866/);
+        expect(roadmap).toMatch(/53fe33d4/);
+        expect(roadmap).toMatch(/50356207737/);
         expect(roadmap).toMatch(/phase0.*webkit-replay|phase0`? et `?webkit-replay/);
         expect(roadmap).toMatch(/schéma 1\.6/);
         expect(roadmap).toMatch(/### 1\.8 Phase 0 — 17\/12\/2026/);
@@ -385,7 +390,7 @@ describe('Roadmap truth guards', () => {
         expect(roadmap).toMatch(/42 questions, 34 événements/);
         expect(roadmap).toMatch(/Recall Lab/);
         expect(roadmap).toMatch(/pas encore de mesure réelle sur Qdrant\/LLM/i);
-        expect(roadmap).toMatch(/Le commit de documentation Phase 1B \*\*suit\*\* le commit de code `81dca871`/);
+        expect(roadmap).toMatch(/code `81dca871` et documentation `53fe33d4`/);
         expect(readme).toMatch(/50160342483/);
         expect(readme).toMatch(/c68a483c/);
         expect(readme).toMatch(/phase0`? et `?webkit-replay/);
@@ -393,8 +398,12 @@ describe('Roadmap truth guards', () => {
         expect(readme).toMatch(/50171441289/);
         expect(readme).toMatch(/81dca871/);
         expect(readme).toMatch(/50352149325/);
+        expect(readme).toMatch(/88e9e30d/);
+        expect(readme).toMatch(/50172520866/);
+        expect(readme).toMatch(/53fe33d4/);
+        expect(readme).toMatch(/50356207737/);
         expect(readme).toMatch(/Les Phases 0, 1A et 1B sont poussées/);
-        expect(readme).toMatch(/Le commit de documentation de la Phase 1B \*\*suit\*\* le commit de code `81dca871`/);
+        expect(readme).toMatch(/Le commit de documentation `53fe33d4` \*\*suit\*\* le commit de code `81dca871`/);
         expect(roadmap).not.toMatch(/StoryArc hors répartition|StoryArc chains stay outside the split/);
         expect(readme).not.toMatch(/`\/vf-status` reste inchangé|visibilité par événement[^\n]*reste à faire/);
 
