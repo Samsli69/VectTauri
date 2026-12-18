@@ -20,7 +20,7 @@ documentation d'utilisation sous `Doc/features`, `Doc/getting-started`,
 
 ## 1. Historique — ce qui a été fait
 
-### 1.1 Timeline par ères (1 989 commits, 2025-10-29 → 2026-12-18)
+### 1.1 Timeline par ères (plus de 1 989 commits, 2025-10-29 → 2026-12-18)
 
 | Période | Commits | Essentiel |
 |---|---:|---|

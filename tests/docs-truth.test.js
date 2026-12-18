@@ -364,7 +364,7 @@ describe('User-facing safety and onboarding facts', () => {
 
 describe('Roadmap truth guards', () => {
     it('pins the Phases 0/1A/1B commits, CI, trace, refusal, memory-budget, embedding and dedup contracts', () => {
-        expect(roadmap).toMatch(/1 989 commits/);
+        expect(roadmap).toMatch(/plus de 1 989 commits/);
         expect(roadmap).not.toMatch(/1 988 commits/);
         expect(roadmap).not.toMatch(/1 986 commits/);
         expect(roadmap).not.toMatch(/1 985 commits/);
