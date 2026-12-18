@@ -1130,7 +1130,10 @@ function replaceStoryLinkRow(key, description) {
   const template = document.createElement("template");
   template.innerHTML = storyLinksRowMarkup(key, description, pageView);
   for (const row of document.querySelectorAll("[data-story-links-row]")) {
-    if (row.dataset.storyLinksRow === key) row.replaceWith(...template.content.children);
+    if (row.dataset.storyLinksRow !== key) continue;
+    // The markup is the row and, after it, its pager: drop the pager of the last draw too, or each redraw stacks another.
+    while (row.nextElementSibling?.classList.contains("vfx-pager")) row.nextElementSibling.remove();
+    row.replaceWith(...template.content.children);
   }
 }
 

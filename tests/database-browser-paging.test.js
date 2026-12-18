@@ -231,6 +231,21 @@ describe('paging a collection\'s events', () => {
         await vi.waitFor(() => expect(linksRow(MIRA.registryKey).textContent).toContain('50 of 50 events decided, 0 with links'));
     });
 
+    it('keeps one pager under the row however many pages are turned', async () => {
+        await openBrowser();
+        const pagers = () => document.querySelectorAll(`[data-collection-entry="${MIRA.registryKey}"] .vfx-pager`);
+        expect(pagers()).toHaveLength(1);
+
+        for (const target of ['1', '2', '1']) {
+            const reads = host.calls.length;
+            document.querySelector(`[data-story-links-page="${target}"][data-collection-key="${MIRA.registryKey}"]`).click();
+            await vi.waitFor(() => expect(host.calls).toHaveLength(reads + 1));
+            await vi.waitFor(() => expect(pagers()[0]?.textContent).toContain(`${Number(target) + 1} / `));
+        }
+
+        expect(pagers()).toHaveLength(1);
+    });
+
     it('shows no pager for a collection that fits on one page', async () => {
         host.events = eventsOf(LIST_PAGE_SIZE);
         MIRA.chunkCount = LIST_PAGE_SIZE;
