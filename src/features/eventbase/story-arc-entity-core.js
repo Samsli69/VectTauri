@@ -44,7 +44,7 @@ const SEARCHED_NAME_SHARE = 0.1;
 const OWN_ENTITY_MIN_EVENTS = 3;
 
 /** What separates the parts of a full name, such as a given name and a family name. */
-const NAME_PART_SEPARATORS = /[·・．.\s]+/;
+export const NAME_PART_SEPARATORS = /[·・．.\s]+/;
 
 /** A name in Latin script, accented letters such as ë and é included, with any digits, punctuation and spaces. */
 const isLatinName = (name) => /^[\p{Script=Latin}\p{M}\p{N}\p{P}\p{S}\p{Zs}]+$/u.test(name);
