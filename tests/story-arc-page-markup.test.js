@@ -70,6 +70,13 @@ describe('storyArcPageMarkup', () => {
         expect(mainPanel.indexOf('id="VectFox_story_arc_block_scale"')).toBeLessThan(mainPanel.indexOf('id="VectFox_story_arc_max_tokens"'));
     });
 
+    it('has the Suggest merges during chat switch on the Entities card, after its search row', () => {
+        const entities = markup.slice(markup.indexOf('Merge the names of one person'));
+        expect(entities).toContain('id="VectFox_story_arc_suggest_merges"');
+        expect(entities).toContain('Suggest merges during chat');
+        expect(entities.indexOf('VectFox_story_arc_entity_search')).toBeLessThan(entities.indexOf('VectFox_story_arc_suggest_merges'));
+    });
+
     it('holds no Route rules switch: StoryArc logs on the Action page\'s Verbosity', () => {
         expect(markup).not.toContain('VectFox_story_arc_debug');
     });

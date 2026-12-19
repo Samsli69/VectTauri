@@ -252,6 +252,7 @@ function entityCard() {
                 <input type="text" id="${entitySearch}" class="vfx-input" placeholder="Search names" title="Search names">
                 <span id="${entityHiddenToggle}" class="vfx-story-arc-hidden-toggle"></span>
             </div>
+            ${switchRow({ id: 'VectFox_story_arc_suggest_merges', title: 'Suggest merges during chat', description: 'After new events, asks about names that look like one person. Free: no LLM call.' })}
             <div id="${entityProblem}"></div>
             <div id="${entityList}" class="vfx-list"></div>
             <div id="${entityPager}"></div>

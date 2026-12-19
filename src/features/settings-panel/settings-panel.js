@@ -781,6 +781,14 @@ function bindSettingsEvents(settings, callbacks) {
             saveSettingsDebounced();
         });
 
+    $('#VectFox_story_arc_suggest_merges')
+        .prop('checked', settings.story_arc_suggest_merges !== false)
+        .on('change', function() {
+            settings.story_arc_suggest_merges = $(this).prop('checked');
+            Object.assign(extension_settings.vecttauri, settings);
+            saveSettingsDebounced();
+        });
+
     $('#VectFox_story_arc_link_model')
         .val(settings.story_arc_link_model)
         .on('input change', function() {
