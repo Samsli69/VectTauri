@@ -1594,18 +1594,22 @@ describe('builtin shim batched record loads', () => {
         await listCol('lru_c');
         expect(tracking.calls).toBe(0);
 
-        setMax('junk'); // falls back to the default 4
-        await listCol('lru_a');
-        await listCol('lru_b');
-        await listCol('lru_c');
-        await listCol('lru_d');
-        resetTracking();
-        await listCol('lru_d');
-        expect(tracking.calls).toBe(0); // four fit under the default
-        await listCol('lru_e'); // fifth evicts A, the oldest
-        resetTracking();
-        await listCol('lru_a');
-        expect(tracking.calls).toBeGreaterThan(0);
+        // Garbage, and an emptied field (null or ''), fall back to the default 4, not to the floor of 1.
+        for (const v of ['junk', null, '']) {
+            setMax(v);
+            await listCol('lru_a');
+            await listCol('lru_b');
+            await listCol('lru_c');
+            await listCol('lru_d');
+            resetTracking();
+            await listCol('lru_a');
+            await listCol('lru_d');
+            expect(tracking.calls, `max=${JSON.stringify(v)}`).toBe(0); // four fit under the default
+            await listCol('lru_e'); // fifth evicts B, the least recently used
+            resetTracking();
+            await listCol('lru_b');
+            expect(tracking.calls, `max=${JSON.stringify(v)}`).toBeGreaterThan(0);
+        }
     });
 
     it('losing a cache entry to eviction does not lose a still-queued insert', async () => {

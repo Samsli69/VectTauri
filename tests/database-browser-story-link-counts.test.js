@@ -96,17 +96,21 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
     clearCollectionMetadataCache: vi.fn(),
     qdrantTarget: (collectionId) => ({ collectionId, filters: {} }),
     queryMultipleCollections: vi.fn(),
-    // The list route: the calls as asked, and each point's payload cut to the fields asked for, as Qdrant does.
+    // The list route: the calls as asked, the page from offset up to limit, with hasMore when points follow it, and
+    // each point's payload cut to the fields asked for, as Qdrant does.
     listChunks: vi.fn(async (collectionId, settings, options = {}) => {
         host.calls.push({ collectionId, ...options });
         const fields = options.withPayload;
-        const items = host.events.map(item => ({
+        const offset = options.offset ?? 0;
+        const page = host.events.slice(offset, offset + (options.limit ?? 100));
+        const items = page.map(item => ({
             ...item,
             metadata: Array.isArray(fields)
                 ? Object.fromEntries(fields.filter(field => field in item.metadata).map(field => [field, item.metadata[field]]))
                 : item.metadata,
         }));
-        return { items, total: host.events.length };
+        const hasMore = offset + page.length < host.events.length;
+        return { items, total: host.events.length, ...(host.withoutHasMore ? {} : { hasMore }) };
     }),
 }));
 vi.mock('../src/features/embedding/index.js', () => ({ searchPieces: text => [text] }));
@@ -171,6 +175,7 @@ beforeEach(() => {
     MIRA.chunkCount = 184;
     host.events = eventsOf(183, 7);
     host.calls = [];
+    host.withoutHasMore = false;
 });
 
 afterEach(async () => {
@@ -209,6 +214,27 @@ describe('opening the Database Browser', () => {
         expect(document.querySelector('[data-browser-count="collections"]').textContent).toBe('1 collection');
         expect(document.querySelector('[data-browser-count="chunks"]').textContent).toBe('184 chunks');
         expect(document.querySelector(`[data-collection-entry="${MIRA.registryKey}"]`).textContent).toContain('Chunks: 184');
+    });
+
+    it('counts past the first page of a collection longer than one listing', async () => {
+        host.events = eventsOf(10_050, 10_050);
+        MIRA.chunkCount = 10_051;
+        await openBrowser();
+
+        // Every event decided; events 0, 3, 6, … 10 047 carry a link.
+        expect(linksRow(MIRA.registryKey).textContent).toContain('10050 of 10050 events decided, 3350 with links');
+        expect(host.calls.length).toBeGreaterThan(1);
+        expect(host.calls.every(call => JSON.stringify(call.withPayload) === '["eventbase","story_links"]')).toBe(true);
+    });
+
+    it('counts past the first page from the total when the route gives no hasMore', async () => {
+        host.withoutHasMore = true;
+        host.events = eventsOf(10_050, 10_050);
+        MIRA.chunkCount = 10_051;
+        await openBrowser();
+
+        expect(linksRow(MIRA.registryKey).textContent).toContain('10050 of 10050 events decided, 3350 with links');
+        expect(host.calls).toHaveLength(2);
     });
 
     it('says so for a collection with no events yet', async () => {

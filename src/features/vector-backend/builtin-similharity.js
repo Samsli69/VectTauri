@@ -104,9 +104,11 @@ function chunkNamespace(collectionId) {
 // shortcut: the bound counts collections, not bytes; upgrade to byte accounting if heap reports trace it.
 const _collectionCache = new Map(); // bareCollectionId -> Map<string, object>
 
-/** How many collections the record cache may hold: the setting clamped to 1..16, default 4. */
+/** How many collections the record cache may hold: the setting clamped to 1..16, default 4 (an emptied field too). */
 function maxCachedCollections() {
-    const raw = Number(extension_settings?.vecttauri?.builtin_collection_cache_max);
+    const setting = extension_settings?.vecttauri?.builtin_collection_cache_max;
+    // Number(null) and Number('') are 0, which would clamp to 1: an emptied field means the default, not the floor.
+    const raw = setting === null || (typeof setting === 'string' && setting.trim() === '') ? NaN : Number(setting);
     if (!Number.isFinite(raw)) return 4;
     return Math.min(16, Math.max(1, Math.floor(raw)));
 }

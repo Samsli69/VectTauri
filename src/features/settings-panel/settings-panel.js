@@ -2054,10 +2054,13 @@ function bindSettingsEvents(settings, callbacks) {
                 const toEntry = m => ({ id: m.id, label: m.name ? `${m.id} — ${m.name}` : m.id });
                 const embModels = embResp.ok ? (await embResp.json()).data?.map(toEntry) || [] : [];
                 const allModels = allResp.ok ? (await allResp.json()).data?.map(toEntry) || [] : [];
-                _openrouterModelCache = { embeddings: embModels, all: [...embModels, ...allModels] };
+                const fetched = { embeddings: embModels, all: [...embModels, ...allModels] };
+                // A failed fetch lists nothing: keep it out of the cache, so the next click asks again.
+                if (fetched.all.length > 0) _openrouterModelCache = fetched;
+                else log.warn(`VectFox: OpenRouter's model lists answered ${embResp.status} and ${allResp.status}.`);
             }
 
-            const { embeddings, all } = _openrouterModelCache;
+            const { embeddings, all } = _openrouterModelCache ?? { embeddings: [], all: [] };
 
             // Default to embedding-only; if zero matches, fall back to all
             if (embeddings.length > 0) {
@@ -2070,7 +2073,7 @@ function bindSettingsEvents(settings, callbacks) {
                 log.lifecycle(`VectFox: no model is tagged for embedding, so the list shows all ${all.length}.`);
             } else {
                 toast.warning('No models matched the filter.');
-                log.lifecycle(`VectFox: no model is tagged for embedding, so the list shows all ${all.length}.`);
+                log.lifecycle('VectFox: OpenRouter listed no model, so the list stays hidden.');
             }
         } catch (err) {
             log.error('[VectFox] OpenRouter model list fetch failed:', err);
