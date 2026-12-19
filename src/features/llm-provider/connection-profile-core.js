@@ -153,12 +153,14 @@ const NOT_AN_API_REPLY = /is not valid JSON|in JSON at position|Unexpected end o
  * (the manual path reads it from the reply's body, a profile from what SillyTavern threw). Nothing the user changes
  * fixes it, and a later send usually gets through, so it stays in the console. 'Too Many Requests' is one too: a
  * quota error only the manual path can tell apart, by SillyTavern's quota_error flag, which a profile request loses.
+ * TauriTavern gives no status text, only the code: "Custom OpenAI endpoint failed with status 502: …".
  *
  * @param {string} detail - The upstream status text
  * @returns {boolean}
  */
 export function isProviderServerFailure(detail) {
-    return /^(internal server error|bad gateway|service unavailable|gateway time-?out|too many requests|provider returned error)/i.test(detail);
+    return /^(internal server error|bad gateway|service unavailable|gateway time-?out|too many requests|provider returned error)/i.test(detail)
+        || /\bfailed with status (5\d\d|429)\b/i.test(detail);
 }
 
 /**

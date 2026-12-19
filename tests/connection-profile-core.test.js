@@ -175,7 +175,12 @@ describe('what a failed profile call means', () => {
 
     // As on the manual path: nothing the user changes fixes it, and a later send usually gets through.
     it('8: a provider\'s own server error skips only its window and is no rejection', () => {
-        for (const detail of ['Internal Server Error', 'Bad Gateway', 'Service Unavailable', 'Gateway Timeout', 'Too Many Requests']) {
+        for (const detail of [
+            'Internal Server Error', 'Bad Gateway', 'Service Unavailable', 'Gateway Timeout', 'Too Many Requests',
+            // TauriTavern's wording, which gives the code alone
+            'Custom OpenAI endpoint failed with status 502: Generation request failed',
+            'Custom OpenAI endpoint failed with status 429: Rate limited',
+        ]) {
             expect(classifyConnectionProfileFailure(failed(causeOf(detail)), context), detail).toEqual({
                 kind: 'upstream_error',
                 isServerFailure: true,
@@ -183,6 +188,11 @@ describe('what a failed profile call means', () => {
                 message: `EventBase: the provider of profile "Harbor chat" had a server error on model "harbor-model" — ${detail}`,
             });
         }
+    });
+
+    it("8: TauriTavern's 4xx other than 429 is still a rejection", () => {
+        expect(classifyConnectionProfileFailure(failed(causeOf('Custom OpenAI endpoint failed with status 400: Bad request body')), context))
+            .toMatchObject({ kind: 'upstream_error', isServerFailure: false });
     });
 
     it('9: anything else, a moderation block included, is a rejection that skips only its window', () => {
