@@ -586,6 +586,16 @@ describe('linkNewStoryEvents', () => {
         expect(writtenLinks()).toEqual({ 3: [{ event_id: 'id1', type: 'continues', thread: 'A' }] });
     });
 
+    // An event whose calls failed stays undecided; without this, only Regenerate links ever tried it again.
+    it('also decides older events left undecided, earliest first, at most 5 a run', async () => {
+        const decided = Array.from({ length: 70 }, (_, i) => stored(i + 1, (i + 1) * 10, { story_links: [] }));
+        const undecided = Array.from({ length: 7 }, (_, i) => stored(200 + i, 1000 + i * 10));
+        listStoryEventsMock.mockResolvedValue([...decided, ...undecided, stored(300, 5000)]);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        await run(['id300']);
+        expect(Object.keys(writtenLinks()).map(Number).sort((a, b) => a - b)).toEqual([200, 201, 202, 203, 204, 300]);
+    });
+
     it('searches for link candidates with no similarity threshold, whatever the ChatHistory page sets', async () => {
         listStoryEventsMock.mockResolvedValue([...decidedOlder, stored(3, 30)]);
         queryCollectionMock.mockResolvedValue({ hashes: [1, 2], metadata: [{ score: 0.1 }, { score: 0.2 }] });
@@ -661,7 +671,7 @@ describe('linkNewStoryEvents', () => {
         queryCollectionMock.mockRejectedValue(new Error('search failed'));
         await run(['id3']);
         expect(callLlmForJsonMock).not.toHaveBeenCalled();
-        expect(logWarnMock.mock.lastCall[0]).toContain('1 of 1 new events');
+        expect(logWarnMock.mock.lastCall[0]).toContain('1 of 1 events');
     });
 
     // Bug-hunt 13 P2-6: the candidates search carried no signal, so a search in flight when a parallel batch ends

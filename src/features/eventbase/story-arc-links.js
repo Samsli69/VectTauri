@@ -50,6 +50,7 @@ import {
     earlierEventsOf,
     estimateStoryLinkPass,
     inTimelineOrder,
+    isDecided,
     measureStoryLinkCoverage,
     mergeLinkCandidates,
     nearestByVector,
@@ -71,6 +72,8 @@ const LINK_ATTEMPTS = 2;
 const MAX_CONSECUTIVE_FAILURES = 10;
 /** More new events than this wait for the StoryArc button, so a large import never spends without showing its cost. */
 const NEW_EVENT_LINK_LIMIT = 50;
+/** Older events left undecided (their calls failed) that a run's link step decides too, earliest first: a few calls at most. */
+const UNDECIDED_CATCH_UP_LIMIT = 5;
 const NEW_EVENT_PARALLEL_CALLS = 3;
 /** Links put back from a file or deleted at once: database writes with no LLM call, as many as a pass's most. */
 const LINK_WRITES_AT_ONCE = LINK_PARALLEL_CALLS_MAX;
@@ -476,8 +479,10 @@ export async function runStoryLinkPass({ collectionId, settings, shouldRelinkDec
 /**
  * Give an ingestion run's new events their links, in the background, in a collection
  * that has had a link pass (shouldLinkNewEvents); any other waits for Regenerate
- * links, which shows the cost first. Never throws, since ingestion has already
- * succeeded, and a failed event stays undecided for the StoryArc button to pick up.
+ * links, which shows the cost first. It decides too the earliest older events left
+ * undecided, UNDECIDED_CATCH_UP_LIMIT at most, so an event whose calls failed is tried
+ * again at the next run. Never throws, since ingestion has already succeeded, and a
+ * failed event stays undecided for the next run or the StoryArc button.
  *
  * @param {object} params
  * @param {string} params.collectionId
@@ -501,17 +506,20 @@ export async function linkNewStoryEvents({ collectionId, newEventIds, settings }
         if (!events) return;
         const newIds = new Set(newEventIds);
         const newEvents = inTimelineOrder(events.filter(event => newIds.has(event.event_id)));
-        if (!shouldLinkNewEvents(events.filter(event => !newIds.has(event.event_id)))) {
+        const olderEvents = events.filter(event => !newIds.has(event.event_id));
+        if (!shouldLinkNewEvents(olderEvents)) {
             log.verbose(`[VectFox-StoryArc] ${collectionId} has had no link pass, so its ${newEvents.length} new events wait for Regenerate links`);
             return;
         }
+        const leftUndecided = inTimelineOrder(olderEvents.filter(event => !isDecided(event))).slice(0, UNDECIDED_CATCH_UP_LIMIT);
+        const eventsToLink = inTimelineOrder([...leftUndecided, ...newEvents]);
         const ordered = inTimelineOrder(events);
         const eventByHash = new Map(events.map(event => [event._hash, event]));
         // No Stop button: only an invalid model or a run of failures ends it, and the same signal then cancels a
         // candidates search or link call still in flight in a parallel batch.
         const run = startTimedRun({ name: 'StoryArc links of new events', timeLimitMs: null });
         const { failedCount, stopReason } = await _linkEvents({
-            events: newEvents,
+            events: eventsToLink,
             parallelCalls: NEW_EVENT_PARALLEL_CALLS,
             run,
             findCandidates: async (event) => {
@@ -527,10 +535,10 @@ export async function linkNewStoryEvents({ collectionId, newEventIds, settings }
             collectionId,
             llmConnection,
             settings,
-            onEventFailed: (event, err) => log.warn(`[VectFox-StoryArc] The new event at message ${event.source_window_start} was not linked:`, err),
+            onEventFailed: (event, err) => log.warn(`[VectFox-StoryArc] The event at message ${event.source_window_start} was not linked:`, err),
         });
         if (failedCount) {
-            log.warn(`[VectFox-StoryArc] ${failedCount} of ${newEvents.length} new events were not linked${stopReason ? `, and linking stopped: ${stopReason}` : ''}. The StoryArc tab's button can retry them.`);
+            log.warn(`[VectFox-StoryArc] ${failedCount} of ${eventsToLink.length} events were not linked${stopReason ? `, and linking stopped: ${stopReason}` : ''}. The next run tries them again, or the StoryArc tab's button.`);
         }
     } catch (err) {
         log.warn('[VectFox-StoryArc] Linking new events failed:', err);

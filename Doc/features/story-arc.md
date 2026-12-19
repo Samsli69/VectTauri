@@ -59,7 +59,7 @@ Every event gets links to the earlier events it belongs with, or none when it st
 - **caused_by**: that earlier event made this one happen.
 - **reveals**: this event ties an earlier matter to a bigger plot.
 
-The link model writes them. Once a collection has had its links written, its new events get linked as they're read, as you play. A collection that has none yet, like a chat you already had before turning StoryArc on, waits for **Regenerate links** on the StoryArc page. It shows the cost first, then links the whole chat once.
+The link model writes them. Once a collection has had its links written, its new events get linked as they're read, as you play. An event whose link call fails, after a second try, stays undecided, and the next read tries it again: up to 5 such events each time, the earliest first. A collection that has none yet, like a chat you already had before turning StoryArc on, waits for **Regenerate links** on the StoryArc page. It shows the cost first, then links the whole chat once.
 
 My chat has 1,822 events, and that cost about $0.70 on GPT-6 Luna and took 16 to 24 minutes. **Events at once** sets how many events the link model decides at the same time, from 1 to 8, 3 by default. More is faster, but risks your provider's rate limits.
 
