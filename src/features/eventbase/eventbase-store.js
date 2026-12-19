@@ -266,7 +266,8 @@ async function listWholeCollection(collectionId, settings, { signal = null } = {
     for (;;) {
         const page = await backendInstance.listChunks(collectionId, settings, { offset: items.length, limit: WHOLE_COLLECTION_PAGE_SIZE, ...(signal ? { signal } : {}) });
         const pageItems = Array.isArray(page?.items) ? page.items : [];
-        items.push(...pageItems);
+        // One push per item: a page of WHOLE_COLLECTION_PAGE_SIZE spread as arguments nears the engines' limit.
+        for (const item of pageItems) items.push(item);
         if (page?.hasMore === true && pageItems.length > 0) continue;
         if (Number.isSafeInteger(page?.total) && items.length < page.total) {
             throw new Error(`the listing of ${collectionId} stopped at ${items.length} of its ${page.total} points`);

@@ -27,11 +27,12 @@ export async function readEveryPage(readPage) {
         if (firstKey !== undefined && keysRead.has(firstKey)) {
             throw new Error(`the listing gave items already read for the page at ${items.length}, so it ignores the offset`);
         }
+        // One push per item, not push(...pageItems): a page of 50 000 nears the engines' argument limit.
         for (const item of pageItems) {
             const key = itemKeyOf(item);
             if (key !== undefined) keysRead.add(key);
+            items.push(item);
         }
-        items.push(...pageItems);
         const isMoreLeft = page.hasMore === true || (Number.isSafeInteger(page.total) && items.length < page.total);
         if (!isMoreLeft) return items;
     }
