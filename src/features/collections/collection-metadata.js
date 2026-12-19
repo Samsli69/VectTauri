@@ -36,6 +36,8 @@ const defaultCollectionMeta = {
     storyEntityMerges: {},
     // Kept names StoryArc's Entity tab keeps off its list; StoryArc still reads them (eventbase/story-arc-entities.js).
     storyEntityHiddenNames: [],
+    // Merge suggestions the user refused, so StoryArc never offers them again (eventbase/story-arc-merge-suggestions-core.js).
+    storyEntityDismissedMerges: [],
 };
 
 /**

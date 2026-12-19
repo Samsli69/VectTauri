@@ -26,8 +26,8 @@ import {
 } from '../src/features/collections/collection-metadata.js';
 import { RETIRED_COLLECTION_FIELDS } from '../src/app/settings-migration-collection-retired-fields.js';
 
-const listsOf = meta => [meta.tags, meta.storyEntityMerges, meta.storyEntityHiddenNames];
-const EMPTY_LISTS = [[], {}, []];
+const listsOf = meta => [meta.tags, meta.storyEntityMerges, meta.storyEntityHiddenNames, meta.storyEntityDismissedMerges];
+const EMPTY_LISTS = [[], {}, [], []];
 
 beforeEach(() => {
     extension_settings.vecttauri = { collections: {} };
@@ -39,6 +39,7 @@ describe('collection metadata defaults', () => {
         first.tags.push('harbor');
         first.storyEntityMerges.Orrin = ['Keeper'];
         first.storyEntityHiddenNames.push('Gull');
+        first.storyEntityDismissedMerges.push('gull\u0000gull rook');
 
         expect(listsOf(getCollectionMeta('qdrant:vf_eventbase_qdrant_wren_second'))).toEqual(EMPTY_LISTS);
         expect(listsOf(getCollectionMeta('qdrant:vf_eventbase_qdrant_wren_first'))).toEqual(EMPTY_LISTS);

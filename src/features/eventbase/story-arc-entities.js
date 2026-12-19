@@ -2,8 +2,9 @@
  * ============================================================================
  * STORY ARC ENTITIES, SAVED
  * ============================================================================
- * Where a collection's entity merges and the names the Entity tab hides live: its
- * metadata, which Export and Import carry. What a merge means is in
+ * Where a collection's entity merges, the names the Entity tab hides and the merge
+ * suggestions the user refused live: its metadata, which Export and Import carry,
+ * the refused suggestions aside, and a chat fork copies. What a merge means is in
  * story-arc-entity-core.js. Hidden names are read by the Entity tab, and by
  * Entity-Lore, which lists and writes the rows the tab shows (shownEntityRows).
  * ============================================================================
@@ -60,4 +61,24 @@ export function shownEntityRows(collectionKey, rows) {
  */
 export function saveHiddenEntityNames(collectionKey, hiddenNames) {
     setCollectionMeta(collectionKey, { storyEntityHiddenNames: hiddenNames });
+}
+
+/**
+ * The merge suggestions the user refused, each a dismissedPairKey (story-arc-merge-suggestions-core.js), which the
+ * popup never offers again.
+ *
+ * @param {string} collectionKey - Registry key
+ * @returns {string[]}
+ */
+export function readDismissedMerges(collectionKey) {
+    const pairs = getCollectionMeta(collectionKey).storyEntityDismissedMerges;
+    return Array.isArray(pairs) ? pairs : [];
+}
+
+/**
+ * @param {string} collectionKey - Registry key
+ * @param {string[]} pairs
+ */
+export function saveDismissedMerges(collectionKey, pairs) {
+    setCollectionMeta(collectionKey, { storyEntityDismissedMerges: pairs });
 }

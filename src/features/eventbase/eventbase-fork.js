@@ -214,8 +214,8 @@ export async function forkEventBaseFromSource(settings, source) {
 
         progressTracker.updateProgress(3, 'Activating for this chat...');
         registerCollection(targetRegistryKey);
-        const { storyEntityMerges, storyEntityHiddenNames } = getCollectionMeta(source.registryKey);
-        setCollectionMeta(targetRegistryKey, { scope: 'chat', storyEntityMerges, storyEntityHiddenNames });
+        const { storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges } = getCollectionMeta(source.registryKey);
+        setCollectionMeta(targetRegistryKey, { scope: 'chat', storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges });
         // The copy does not go through insertEvents, so nothing pins its events: the branch keeps the parent's Core Facts.
         setEventsPinned(targetRegistryKey, pinsCarriedToBranch(getPinnedHashes(source.registryKey), copiedChunks), true);
         invalidateCoreFactsCache(targetCollectionId);
