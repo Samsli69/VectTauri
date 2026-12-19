@@ -26,6 +26,7 @@ import { readEntityMerges } from './story-arc-entities.js';
 import { inTimelineOrder, measureStoryLinkCoverage } from './story-arc-links-core.js';
 import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS, StepTimeLimitError } from '../../shared/timed-run.js';
 import { resolveAgenticQueryTimeoutMs } from '../../shared/retrieval-budget.js';
+import { readEveryPage } from '../../shared/paged-listing.js';
 import { log } from '../../sillytavern/log.js';
 import { embeddingProviderLabel } from '../embedding/index.js';
 import {
@@ -37,7 +38,7 @@ import {
     setInFlightStoryEvents,
 } from './story-arc-events-cache.js';
 
-/** Lists the whole collection: a limit below its size would return an arbitrary sample. */
+/** One page of a whole-collection read: every page is read, since one page of a longer collection is an arbitrary sample. */
 const LIST_WHOLE_COLLECTION = { limit: 50000 };
 
 /** The hits a story web search marks as the closest, which a chain recipe walks from. */
@@ -144,8 +145,7 @@ function _searchPieceInRun({ run, failedSearches, queryTimeoutMs, collectionId, 
  * @throws {Error} When the collection could not be read
  */
 async function _readStoryEvents(collectionId, settings, signal = null) {
-    const result = await listChunks(collectionId, settings, { ...LIST_WHOLE_COLLECTION, signal });
-    const items = Array.isArray(result?.items) ? result.items : [];
+    const items = await readEveryPage(offset => listChunks(collectionId, settings, { ...LIST_WHOLE_COLLECTION, offset, signal }));
     const events = items
         .filter(item => item?.metadata?.eventbase === true)
         .map(item => ({ ...item.metadata, text: item.text ?? item.metadata.text, _hash: Number(item.hash), _sortFrame: collectionId }));

@@ -258,3 +258,31 @@ describe('a redraw', () => {
         expect(linksRow(MIRA.registryKey).textContent).toContain('7 of 183 events decided, 3 with links');
     });
 });
+
+describe('the keyword scan', () => {
+    it('counts the keywords of every chunk, past the first page of a long collection', async () => {
+        // 12 000 chunks, each tagged "harbor"; every 1 000th also tagged "storm".
+        const chunks = Array.from({ length: 12_000 }, (_, index) => ({
+            hash: index + 1,
+            text: `chunk ${index}`,
+            metadata: { keywords: index % 1000 === 0 ? ['Harbor', { text: 'storm' }] : ['harbor'] },
+        }));
+        const bodies = [];
+        vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+            const body = JSON.parse(init.body);
+            bodies.push(body);
+            const page = chunks.slice(body.offset, body.offset + body.limit);
+            return new Response(JSON.stringify({ items: page, total: chunks.length, hasMore: body.offset + page.length < chunks.length }));
+        }));
+        try {
+            await openBrowser();
+            document.querySelector('[data-browser-action="scan-keywords"]').click();
+
+            await vi.waitFor(() => expect(document.querySelector('#vectfox_keyword_tags').textContent).toContain('harbor (12000)'));
+            expect(document.querySelector('#vectfox_keyword_tags').textContent).toContain('storm (12)');
+            expect(bodies.map(body => body.offset)).toEqual([0, 10_000]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+});

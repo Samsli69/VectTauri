@@ -259,10 +259,10 @@ describe('Verification section and repository facts', () => {
         const count = testFiles().length;
         expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(359);
         expect(readme).toMatch(/358 fichiers de tests passés, 1 ignoré \(359\)/);
-        expect(readme).toMatch(/5 680 tests passés, 6 ignorés \(5 686\)/);
+        expect(readme).toMatch(/5 682 tests passés, 6 ignorés \(5 688\)/);
         expect(roadmap).toMatch(/358 fichiers passés \+ 1 ignoré \(359\)/);
-        expect(roadmap).toMatch(/5 680 tests passés \+ 6 ignorés \(5 686\)/);
-        expect(readme).not.toMatch(/356 fichiers de tests passés|5 666 tests passés/);
+        expect(roadmap).toMatch(/5 682 tests passés \+ 6 ignorés \(5 688\)/);
+        expect(readme).not.toMatch(/356 fichiers de tests passés|5 666 tests passés|5 680 tests passés/);
         expect(readme).toMatch(/La sortie de `npm test` fait foi/);
         expect(readme).not.toMatch(/341 fichiers de tests/);
         expect(readme).not.toMatch(/5406 tests/);

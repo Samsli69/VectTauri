@@ -154,8 +154,12 @@ function summarize(collectionId, backend, items, registryKey) {
     const metadataTexts = items.map(it => JSON.stringify(it.metadata || {}));
     const sizes = metadataTexts.map(text => text.length);
     const total = sizes.reduce((a, b) => a + b, 0);
-    const max = Math.max(...sizes);
-    const maxIdx = sizes.indexOf(max);
+    // A loop, not Math.max(...sizes): up to SIZE_READ_LIMIT arguments nears the engines' argument limit.
+    let maxIdx = 0;
+    for (let index = 1; index < sizes.length; index++) {
+        if (sizes[index] > sizes[maxIdx]) maxIdx = index;
+    }
+    const max = sizes[maxIdx];
     const worstMeta = items[maxIdx]?.metadata || {};
     const previewSrc = worstMeta.text || worstMeta.summary || JSON.stringify(worstMeta);
     return {

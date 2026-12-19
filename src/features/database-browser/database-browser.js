@@ -1848,25 +1848,25 @@ async function scanKeywords(button) {
         const target = collection.backend === "qdrant"
           ? qdrantTarget(collection.id, browserState.settings)
           : { collectionId: collection.id, filters: {} };
-        const response = await fetch("/api/plugins/similharity/chunks/list", {
-          method: "POST",
-          headers: getRequestHeaders(),
-          body: JSON.stringify({
-            backend: collection.backend || "vectra",
-            collectionId: target.collectionId,
-            filters: target.filters,
-            source: collection.source || "transformers",
-            model: collection.model || "",
-            limit: 500,
-          }),
+        // Every page: one page is a sample in hash order, so a long collection's keywords and counts came out short.
+        const items = await readEveryPage(async (offset) => {
+          const response = await fetch("/api/plugins/similharity/chunks/list", {
+            method: "POST",
+            headers: getRequestHeaders(),
+            body: JSON.stringify({
+              backend: collection.backend || "vectra",
+              collectionId: target.collectionId,
+              filters: target.filters,
+              source: collection.source || "transformers",
+              model: collection.model || "",
+              offset,
+              limit: VECTOR_LIST_LIMIT,
+            }),
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}: ${await readErrorBody(response)}`);
+          return response.json();
         });
-        if (!response.ok) {
-          log.warn(`VectFox: Keyword scan could not list ${collection.id}: HTTP ${response.status}: ${await readErrorBody(response)}`);
-          continue;
-        }
-
-        const data = await response.json();
-        for (const item of data.items || []) {
+        for (const item of items) {
           for (const keyword of item.metadata?.keywords || item.keywords || []) {
             const text = (typeof keyword === "object" ? keyword.text : keyword)?.toLowerCase();
             if (text) keywordCounts.set(text, (keywordCounts.get(text) || 0) + 1);

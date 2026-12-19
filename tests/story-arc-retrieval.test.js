@@ -232,7 +232,7 @@ describe('retrieveStoryRecipeEvents', () => {
         queryReturns([event(900, 'Nora later'), event(800, 'Bo at the docks'), event(700, 'Nora at the docks')]);
         const { events, blockShape } = await retrieveStoryRecipeEvents({ shape: 'first_time', subject: 'Nora' }, baseParams);
         expect(queryCollectionMock.mock.calls[0][2]).toBe(200);
-        expect(listChunksMock.mock.calls[0][2]).toEqual({ limit: 50000, signal: expect.any(AbortSignal) });
+        expect(listChunksMock.mock.calls[0][2]).toEqual({ limit: 50000, offset: 0, signal: expect.any(AbortSignal) });
         expect(starts(events)).toEqual([10, 20, 700, 900]);
         expect(blockShape).toBe('first_time');
     });
@@ -325,6 +325,19 @@ describe('retrieveStoryRecipeEvents', () => {
 });
 
 describe('what listStoryEvents keeps for the next read', () => {
+    it('reads every page of a collection longer than one listing, not the first page alone', async () => {
+        const stored = Array.from({ length: 5 }, (_, index) => ({ hash: index + 1, text: `event ${index}`, metadata: { eventbase: true, source_window_start: index } }));
+        listChunksMock.mockImplementation(async (collectionId, settings, { offset }) => {
+            const page = stored.slice(offset, offset + 2);
+            return { items: page, total: stored.length, hasMore: offset + page.length < stored.length };
+        });
+
+        const events = await listStoryEvents(COLLECTION, { vector_backend: 'qdrant' });
+
+        expect(starts(events)).toEqual([0, 1, 2, 3, 4]);
+        expect(listChunksMock.mock.calls.map(call => call[2].offset)).toEqual([0, 2, 4]);
+    });
+
     const stored = [{ source_window_start: 10, text: 'Nora arrives' }];
 
     it('keeps a listing, and reads it once', async () => {
