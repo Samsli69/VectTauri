@@ -26,7 +26,7 @@ import { PLUGIN_UPDATE_INSTRUCTIONS, similharityStanding } from '../../shared/si
 import { noteLoreBookChanged } from './lorebase-book-changes.js';
 import { askOnLoreBase, resolveLoreBaseLlmConfig } from './lorebase-connection.js';
 import {
-    KEYS_ASKS, KEYS_MAX_TOKENS, KEYS_REASONING_EFFORT, keyCallsAtOnceOf, keyCount, keysMessages, readKeysAnswer, writingFailuresMessage,
+    KEYS_ASKS, KEYS_CALL_TIMEOUT_MS, KEYS_MAX_TOKENS, KEYS_REASONING_EFFORT, keyCallsAtOnceOf, keysAskProblemOf, keyCount, keysMessages, readKeysAnswer, writingFailuresMessage,
 } from './lorebase-keys-core.js';
 import { postLoreBaseRoute } from './lorebase-routes.js';
 import { keyWritingProblem } from './lorebase-setup.js';
@@ -186,7 +186,7 @@ async function askForKeys(entry, ask) {
             // A model the provider refuses fails every ask the same way, and an ask its run's end kept from starting
             // sent nothing, as no other ask of the run will.
             if (error?.kind === 'model_config' || error instanceof StoppedWaitingError) throw error;
-            lastProblem = String(error?.message || error).replace(/\s+/g, ' ').trim();
+            lastProblem = keysAskProblemOf(error);
             log.warn(`LoreBase: ask ${asks} of ${KEYS_ASKS} for the keys of "${entryTitle(entry)}" failed:`, error);
         }
     }
@@ -269,7 +269,7 @@ export async function writeKeys(bookName, entries, settings, { isRegenerating = 
     if (!wanted.length) return { written: 0, failed: 0, stopped: 0 };
     for (const entry of wanted) states.set(String(entry.uid), { status: 'writing' });
     tellListeners(bookName);
-    const ask = askOnLoreBase(resolveLoreBaseLlmConfig(settings), { signal });
+    const ask = askOnLoreBase(resolveLoreBaseLlmConfig(settings), { signal, timeoutMs: KEYS_CALL_TIMEOUT_MS });
     const failures = [];
     const stopTally = { stopped: 0 };
     const leaveOnStop = (entry, error) => {
@@ -299,7 +299,7 @@ export async function writeKeys(bookName, entries, settings, { isRegenerating = 
 export async function regenerateKeys(entry, settings) {
     const problem = keyWritingProblem(settings);
     if (problem) throw new Error(problem);
-    return askForKeys(entry, askOnLoreBase(resolveLoreBaseLlmConfig(settings)));
+    return askForKeys(entry, askOnLoreBase(resolveLoreBaseLlmConfig(settings), { timeoutMs: KEYS_CALL_TIMEOUT_MS }));
 }
 
 /**

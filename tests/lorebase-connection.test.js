@@ -162,6 +162,14 @@ describe("a call on LoreBase's connection", () => {
     });
 
     const CONNECTION = { provider: 'openrouter', model: 'openai/gpt-6-luna', parameterStyle: {} };
+
+    it("gives a call a reply's 30 seconds, or the time limit its caller names, as key writing does", async () => {
+        postChatCompletionMock.mockResolvedValue({ content: '[{"keys": []}]', cutReason: null, usage: null });
+        await askOnLoreBase(CONNECTION)([{ role: 'user', content: 'pick' }], { maxTokens: 10, reasoningEffort: null, identKeys: ['keys'] });
+        await askOnLoreBase(CONNECTION, { timeoutMs: 90000 })([{ role: 'user', content: 'keys' }], { maxTokens: 10, reasoningEffort: null, identKeys: ['keys'] });
+        expect(postChatCompletionMock.mock.calls.map(call => call[0].timeoutMs)).toEqual([30000, 90000]);
+    });
+
     const KEYS_REQUEST = { maxTokens: 10, reasoningEffort: 'low', identKeys: ['keys'] };
     const ENTRY_REQUEST = { maxTokens: 10, reasoningEffort: null };
 

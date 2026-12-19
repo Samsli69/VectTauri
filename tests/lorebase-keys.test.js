@@ -25,7 +25,10 @@ vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttau
 vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), getBackend: (...args) => host.getBackend(...args) }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ similharityStanding: () => host.standing, PLUGIN_UPDATE_INSTRUCTIONS: 'Update Similharity.' }));
 vi.mock('../src/features/lorebase/lorebase-connection.js', () => ({
-    askOnLoreBase: () => (...args) => host.ask(...args),
+    askOnLoreBase: (connection, options) => {
+        host.askOptions = options;
+        return (...args) => host.ask(...args);
+    },
     resolveLoreBaseLlmConfig: () => host.connection,
     describeLoreBaseConnectionProblem: (reason, problem) => `${problem} Until then the entries selected for LoreBase stay out of replies.`,
 }));
@@ -165,6 +168,17 @@ describe('writing keys', () => {
         expect(stored[BOOK]).toEqual({ 4: [] });
         expect(keysModule.keyStateOf(BOOK, '4')).toEqual({ status: 'ready', keys: [] });
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+    });
+
+    it('gives each ask 90 seconds, and says so on an entry whose asks all ran past it, not that they were aborted', async () => {
+        const aborted = () => Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+        host.ask = vi.fn(async () => { throw aborted(); });
+        const result = await keysModule.writeKeys(BOOK, [entry(4, 'Zankensoki')], QDRANT);
+
+        expect(host.askOptions.timeoutMs).toBe(90000);
+        expect(result).toEqual({ written: 0, failed: 1, stopped: 0 });
+        expect(host.ask).toHaveBeenCalledTimes(3);
+        expect(keysModule.keyStateOf(BOOK, '4')).toEqual({ status: 'failed', detail: 'The LoreBase model did not answer within 90 seconds.' });
     });
 
     it('takes a failed call as an ask, and writes the keys once a later ask answers', async () => {

@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
     KEY_CALLS_AT_ONCE_DEFAULT, KEY_CALLS_AT_ONCE_MAX, editedDescription, editedKeys, keyCallsAtOnceOf, keyCount, keysMessages, keysWithName,
-    readKeysAnswer,
+    keysAskProblemOf, readKeysAnswer,
 } from '../src/features/lorebase/lorebase-keys-core.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/lorebase-trial-prompts.json', import.meta.url), 'utf8'));
@@ -117,5 +117,17 @@ describe('a name added to an entry\'s keys, or taken off them (E2 of InternalPro
         expect(keysWithName(['lighthouse', 'ysolde'], 'Ysolde', true)).toBeNull();
         expect(keysWithName(['lighthouse'], 'Ysolde', false)).toBeNull();
         expect(keysWithName(['lighthouse'], '  ', true)).toBeNull();
+    });
+});
+
+describe('why an ask for keys failed', () => {
+    it('says an ask cut by its time limit ran past it, whether the host calls it a timeout or an abort', () => {
+        for (const name of ['TimeoutError', 'AbortError']) {
+            expect(keysAskProblemOf(Object.assign(new Error('The operation was aborted.'), { name }))).toBe('The LoreBase model did not answer within 90 seconds.');
+        }
+    });
+
+    it("keeps any other failure's own words, on one line", () => {
+        expect(keysAskProblemOf(new Error('LoreBase: HTTP 502:\n  Generation request failed'))).toBe('LoreBase: HTTP 502: Generation request failed');
     });
 });

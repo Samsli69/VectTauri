@@ -97,21 +97,22 @@ export function describeLoreBaseConnectionProblem(reason, problem, settings) {
  * @param {{model: string, provider: string, vllmUrl?: string, connectionProfileId?: string, connectionProfilePage?: string,
  *   parameterStyle: object}} connection - From resolveLoreBaseLlmConfig, ok
  * @param {{asStep?: (call: (signal: AbortSignal|null) => Promise<string>) => Promise<string>, signal?: AbortSignal|null,
- *   isUrgent?: boolean}} [options] - asStep runs the call, handing it the signal its request takes: a reply's pick runs
+ *   isUrgent?: boolean, timeoutMs?: number}} [options] - asStep runs the call, handing it the signal its request takes: a reply's pick runs
  *   it as a step of the pick's run (src/shared/timed-run.js), and reads its answer after the step; by default the call
  *   runs alone, handed the run's signal, so the run's Stop cancels a call in flight as well as ending its wait. signal
  *   is the signal of the run the call belongs to, the pick's or a key run's: it ends the wait for its turn, which comes
  *   before the step, refuses the call once the run has ended, and — through asStep, or by default — cancels the call
- *   in flight when the run ends. isUrgent: the reply waits on the call, as on the pick's
+ *   in flight when the run ends. isUrgent: the reply waits on the call, as on the pick's. timeoutMs: how long one call may
+ *   take, a reply's CALL_TIMEOUT_MS by default
  * @returns {(messages: Array<{role: string, content: string}>, request: {maxTokens: number, reasoningEffort: string|null,
  *   identKeys: string[], onUsage?: (usage: {prompt_tokens: number|null, cached_tokens: number|null}|null) => void}) =>
  *   Promise<unknown[]>}
  */
-export function askOnLoreBase(connection, { asStep = null, signal = null, isUrgent = false } = {}) {
+export function askOnLoreBase(connection, { asStep = null, signal = null, isUrgent = false, timeoutMs = CALL_TIMEOUT_MS } = {}) {
     const runCall = asStep ?? (call => call(signal));
     return async (messages, { maxTokens, reasoningEffort, identKeys, onUsage = null }) => {
         const answer = await modelCallQueueOf(connection).run(
-            () => runCall(stepSignal => callOnLoreBase(connection, messages, { maxTokens, reasoningEffort, timeoutMs: CALL_TIMEOUT_MS, contextLabel: LOREBASE, onUsage, signal: stepSignal })),
+            () => runCall(stepSignal => callOnLoreBase(connection, messages, { maxTokens, reasoningEffort, timeoutMs, contextLabel: LOREBASE, onUsage, signal: stepSignal })),
             { signal, isUrgent },
         );
         return parseJsonArrayFromLlm(answer, { label: LOREBASE, identKeys });

@@ -19,6 +19,24 @@ const FEWEST_KEYS = 6;
 export const KEYS_MAX_TOKENS = 3000 + THINKING_TOKEN_ALLOWANCE;
 /** An answer that cannot be read is asked again, up to this many asks in all. */
 export const KEYS_ASKS = 3;
+/**
+ * How long one ask for an entry's keys may take. Longer than a reply's pick (CALL_TIMEOUT_MS): keys are written in the
+ * background, by a model that may think first and on a provider a whole book's asks keep busy.
+ */
+export const KEYS_CALL_TIMEOUT_MS = 90000;
+
+/**
+ * Why one ask for an entry's keys failed, as the entry's failure says it: an ask its time limit cut says so, where the
+ * host only says it was aborted.
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function keysAskProblemOf(error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        return `The LoreBase model did not answer within ${KEYS_CALL_TIMEOUT_MS / 1000} seconds.`;
+    }
+    return String(error?.message || error).replace(/\s+/g, ' ').trim();
+}
 /** The reasoning effort keys are written at: the model's default, as T20 sent none. */
 export const KEYS_REASONING_EFFORT = null;
 /** Entries keyed at once, from the WorldInfo page's Entries at once: by default as many as T20 ran, and at most. */
