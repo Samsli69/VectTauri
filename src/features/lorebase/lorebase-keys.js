@@ -226,7 +226,7 @@ export function isWritingKeys() {
 
 function showKeyFailures(bookName, failures) {
     if (!failures.length) return;
-    const message = writingFailuresMessage({ what: 'keys', bookName, failures, remedy: 'Open Choose entries, tick them and use Regenerate keys.' });
+    const message = writingFailuresMessage({ what: 'keys', bookName, failures, remedy: "Generate keys on VectFox's WorldInfo page writes them again, and only them; Generate all writes their vectors too." });
     // toastr is SillyTavern's page global, absent where no page is loaded.
     toast.warning(message, 'VectFox — LoreBase keys', { timeOut: 30000, extendedTimeOut: 10000 });
 }

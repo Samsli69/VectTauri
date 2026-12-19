@@ -149,7 +149,7 @@ describe('writing keys', () => {
         expect(host.ask).toHaveBeenCalledTimes(3);
         expect(keysModule.keyStateOf(BOOK, '4')).toEqual({ status: 'failed', detail: 'its answer did not hold a list of keys and a description' });
         expect(globalThis.toastr.warning.mock.calls[0][0]).toContain('could not write the keys of "Drowned Bell" in lorebook "Harbor Atlas"');
-        expect(globalThis.toastr.warning.mock.calls[0][0]).toContain('Regenerate keys');
+        expect(globalThis.toastr.warning.mock.calls[0][0]).toContain("Generate keys on VectFox's WorldInfo page writes them again, and only them");
     });
 
     it('asks again an answer whose keys come with no description, and writes once an ask gives both', async () => {
