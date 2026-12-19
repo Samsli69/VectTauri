@@ -7,7 +7,7 @@
  */
 /* global document -- this file runs under the jsdom environment */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
     events: [],
@@ -23,6 +23,8 @@ const host = vi.hoisted(() => ({
     isAnotherPopupOpen: false,
     collectionId: 'vf_eventbase_qdrant_wren_harbor',
     whilePopupOpen: null,
+    whileReading: null,
+    refreshed: [],
 }));
 
 vi.mock('../src/sillytavern/log.js', () => ({ log: { error: () => {}, warn: () => {}, verbose: () => {} } }));
@@ -38,16 +40,17 @@ vi.mock('../src/sillytavern/popup.js', () => ({
     },
 }));
 vi.mock('../src/features/eventbase/story-arc-links.js', () => ({
-    readChatStoryEvents: async () => ({ collectionId: host.collectionId, registryKey: 'qdrant:harbor', name: 'Harbor', events: host.events }),
+    readChatStoryEvents: async () => (host.whileReading?.(), { collectionId: host.collectionId, registryKey: 'qdrant:harbor', name: 'Harbor', events: host.events }),
 }));
 vi.mock('../src/features/eventbase/story-arc-entities.js', () => ({
     readEntityMerges: () => host.merges,
     saveEntityMerges: (key, merges) => { host.merges = merges; host.savedMerges.push({ key, merges }); },
     readHiddenEntityNames: () => host.hiddenNames,
-    saveHiddenEntityNames: (key, names) => { host.hiddenNames = names; },
-    shownEntityRows: (key, rows) => rows.filter(row => !host.hiddenNames.includes(row.name)),
     readDismissedMerges: () => host.dismissed,
     saveDismissedMerges: (key, pairs) => { host.dismissed = pairs; host.savedDismissed.push({ key, pairs }); },
+}));
+vi.mock('../src/features/eventbase/story-arc-page.js', () => ({
+    refreshEntityTab: key => host.refreshed.push(key),
 }));
 vi.mock('../src/features/eventbase/eventbase-announcements.js', () => ({
     announceEntityNamesMerged: merge => host.announced.push(merge),
@@ -68,11 +71,18 @@ beforeEach(() => {
         ],
         merges: {}, hiddenNames: [], dismissed: [], savedMerges: [], savedDismissed: [], announced: [], popups: [],
         answer: null, isSending: false, isAnotherPopupOpen: false, collectionId: RUN.collectionId, whilePopupOpen: null,
+        whileReading: null, refreshed: [],
     });
 });
 
+afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+});
+
 describe('merge suggestions after a run', () => {
-    it("shows nothing with the setting off, no events added, another chat's run, a reply being sent or another popup open", async () => {
+    it("shows nothing now with the setting off, no events added, another chat's run, a reply being sent or another popup open", async () => {
+        vi.useFakeTimers();
         await suggestEntityMerges(RUN, { story_arc_suggest_merges: false });
         await suggestEntityMerges({ ...RUN, eventsAdded: 0 }, SETTINGS);
         await suggestEntityMerges({ ...RUN, collectionId: 'vf_other' }, SETTINGS);
@@ -89,7 +99,8 @@ describe('merge suggestions after a run', () => {
         expect(host.popups).toHaveLength(1);
         const { lines, form, options } = host.popups[0];
         expect(lines[0].text).toBe('These names may be the same person');
-        expect(options).toMatchObject({ okButton: 'Apply', cancelButton: 'Later' });
+        // It opens on its own, so Enter presses Later, never Apply.
+        expect(options).toMatchObject({ okButton: 'Apply', cancelButton: 'Later', isCostly: true });
         expect(form.textContent).toContain('Chisa Yukizome (1 event) → Chisa (3 events)');
         expect(form.querySelector('#VectFox_story_arc_merge_suggestion_0').value).toBe('merge');
         expect(host.savedMerges).toEqual([]);
@@ -103,6 +114,7 @@ describe('merge suggestions after a run', () => {
         expect(host.merges).toEqual({ Chisa: ['Chisa Yukizome'] });
         expect(host.announced).toEqual([{ collectionKey: 'qdrant:harbor', keptName: 'Chisa', otherNames: ['Chisa Yukizome'] }]);
         expect(host.dismissed).toEqual([dismissedPairKey('Rin', 'Rin Tokara')]);
+        expect(host.refreshed).toEqual(['qdrant:harbor']);
 
         host.popups = [];
         await suggestEntityMerges(RUN, SETTINGS);
@@ -145,6 +157,48 @@ describe('merge suggestions after a run', () => {
         await suggestEntityMerges(RUN, SETTINGS, { rewritesEntityLore: false });
         const said = popup => popup.lines.some(line => /Entity-Lore entry/.test(line.text));
         expect(host.popups.map(said)).toEqual([true, false]);
+    });
+
+    it('asks once a reply being sent is done, rather than dropping the offer', async () => {
+        vi.useFakeTimers();
+        host.isSending = true;
+        await suggestEntityMerges(RUN, SETTINGS);
+        expect(host.popups).toEqual([]);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(host.popups).toEqual([]);
+        host.isSending = false;
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(host.popups).toHaveLength(1);
+    });
+
+    it('asks once another popup is closed', async () => {
+        vi.useFakeTimers();
+        host.isAnotherPopupOpen = true;
+        await suggestEntityMerges(RUN, SETTINGS);
+        host.isAnotherPopupOpen = false;
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(host.popups).toHaveLength(1);
+    });
+
+    it('looks again just before asking: a reply sent during the read waits too', async () => {
+        vi.useFakeTimers();
+        host.whileReading = () => { host.isSending = true; };
+        await suggestEntityMerges(RUN, SETTINGS);
+        expect(host.popups).toEqual([]);
+        host.whileReading = null;
+        host.isSending = false;
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(host.popups).toHaveLength(1);
+    });
+
+    it('stops waiting after 10 minutes', async () => {
+        vi.useFakeTimers();
+        host.isSending = true;
+        await suggestEntityMerges(RUN, SETTINGS);
+        await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
+        host.isSending = false;
+        await vi.advanceTimersByTimeAsync(60 * 1000);
+        expect(host.popups).toEqual([]);
     });
 
     it('never throws: a failed read logs and shows nothing', async () => {

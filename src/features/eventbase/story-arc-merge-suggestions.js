@@ -6,8 +6,10 @@
  * the names that look like one person (findMergeSuggestions): each pair Merge, Not
  * the same person or Decide later. Merge is the Entity tab's merge, saved and
  * announced the same way; a refused pair is stored and never offered again. It asks
- * only with the setting on, while no reply is being sent and no other popup is open,
- * one popup at a time; otherwise it waits for the next run. Never throws.
+ * only with the setting on, one popup at a time, while no reply is being sent and no
+ * other popup is open: until then it looks again every few seconds, for 10 minutes
+ * at most, and never closes another popup. It opens on Later, as it opens on its own.
+ * Never throws.
  * ============================================================================
  */
 
@@ -16,7 +18,7 @@ import { is_send_press } from '../../sillytavern/generation.js';
 import { field, fieldLabel, select, selectOption } from '../../shared/gui-dna/gui-dna-core.js';
 import { announceEntityNamesMerged } from './eventbase-announcements.js';
 import {
-    readDismissedMerges, readEntityMerges, saveDismissedMerges, saveEntityMerges, shownEntityRows,
+    readDismissedMerges, readEntityMerges, readHiddenEntityNames, saveDismissedMerges, saveEntityMerges,
 } from './story-arc-entities.js';
 import { listEntities, mergeEntityNames } from './story-arc-entity-core.js';
 import { dismissedPairKey, findMergeSuggestions } from './story-arc-merge-suggestions-core.js';
@@ -27,7 +29,22 @@ const MERGE = 'merge';
 const REFUSE = 'refuse';
 const LATER = 'later';
 const NOTHING_DONE = Object.freeze({ merged: 0, refused: 0 });
+const LOOK_AGAIN_MS = 2000;
+const LONGEST_WAIT_MS = 10 * 60 * 1000;
 let isAsking = false;
+let lookAgainTimer = null;
+
+/** Whether the popup would cover something: a reply being sent, or another popup. */
+const isBlocked = isAnotherPopupOpen => is_send_press || isAnotherPopupOpen();
+
+/** Ask again once nothing covers the popup: a later run's offer replaces an earlier one's. */
+function askLater(run, settings, options, since = Date.now()) {
+    clearTimeout(lookAgainTimer);
+    lookAgainTimer = setTimeout(() => {
+        if (Date.now() - since >= LONGEST_WAIT_MS) return;
+        void suggestEntityMerges(run, settings, { ...options, waitingSince: since });
+    }, LOOK_AGAIN_MS);
+}
 
 const eventsText = count => `${count} ${count === 1 ? 'event' : 'events'}`;
 
@@ -54,30 +71,39 @@ function suggestionsForm(pairs) {
  *
  * @param {{collectionId: string, eventsAdded: number}} run - What EventBase announces as a run ends
  * @param {object} settings - VectFox settings
- * @param {{rewritesEntityLore?: boolean}} [options] - rewritesEntityLore: Entity-Lore is on, so a merge rewrites the
- *   character's entry, which the popup says
- * @returns {Promise<{merged: number, refused: number}>}
+ * @param {{rewritesEntityLore?: boolean, waitingSince?: number}} [options] - rewritesEntityLore: Entity-Lore is on, so
+ *   a merge rewrites the character's entry, which the popup says; waitingSince: when the offer started waiting (askLater)
+ * @returns {Promise<{merged: number, refused: number}>} What the user applied; nothing while the offer waits
  */
-export async function suggestEntityMerges(run, settings, { rewritesEntityLore = false } = {}) {
-    if (settings?.story_arc_suggest_merges === false || !(run?.eventsAdded > 0) || isAsking || is_send_press) return NOTHING_DONE;
+export async function suggestEntityMerges(run, settings, options = {}) {
+    const { rewritesEntityLore = false, waitingSince } = options;
+    if (settings?.story_arc_suggest_merges === false || !(run?.eventsAdded > 0) || isAsking) return NOTHING_DONE;
     isAsking = true;
     try {
-        const popup = await import('../../sillytavern/popup.js');
-        if (popup.isAnotherPopupOpen()) return NOTHING_DONE;
+        const { formPopup, isAnotherPopupOpen } = await import('../../sillytavern/popup.js');
+        if (isBlocked(isAnotherPopupOpen)) {
+            askLater(run, settings, options, waitingSince);
+            return NOTHING_DONE;
+        }
         const chat = await readChatStoryEvents(settings);
         if (chat.problem || chat.collectionId !== run.collectionId) return NOTHING_DONE;
         const { registryKey, events } = chat;
-        const rows = shownEntityRows(registryKey, listEntities(events, readEntityMerges([registryKey]), 'people'));
-        const pairs = findMergeSuggestions(rows, readEntityMerges([registryKey]), readDismissedMerges(registryKey));
+        const merges = readEntityMerges([registryKey]);
+        const pairs = findMergeSuggestions(listEntities(events, merges, 'people'), merges, readDismissedMerges(registryKey), readHiddenEntityNames(registryKey));
         if (!pairs.length) return NOTHING_DONE;
+        // The read takes a while: look again just before the popup opens.
+        if (isBlocked(isAnotherPopupOpen)) {
+            askLater(run, settings, options, waitingSince);
+            return NOTHING_DONE;
+        }
         const form = suggestionsForm(pairs);
-        const isApplied = await popup.formPopup([
+        const isApplied = await formPopup([
             { text: 'These names may be the same person' },
             { text: 'Merge makes StoryArc read them as one person. Stored events stay as they are, and Split on the Entity tab undoes it.' },
             ...(rewritesEntityLore ? [{ text: "A merge rewrites that character's Entity-Lore entry: 2 calls to the LoreBase model." }] : []),
-        ], form, { okButton: 'Apply', cancelButton: 'Later' });
+        ], form, { okButton: 'Apply', cancelButton: 'Later', isCostly: true });
         if (!isApplied) return NOTHING_DONE;
-        return applyChoices(registryKey, pairs, pairs.map((pair, index) => form.querySelector(`#${CHOICE_ID}${index}`)?.value ?? LATER));
+        return await applyChoices(registryKey, pairs, pairs.map((pair, index) => form.querySelector(`#${CHOICE_ID}${index}`)?.value ?? LATER));
     } catch (error) {
         log.warn('StoryArc: the merge suggestions could not be shown:', error);
         return NOTHING_DONE;
@@ -86,7 +112,7 @@ export async function suggestEntityMerges(run, settings, { rewritesEntityLore = 
     }
 }
 
-function applyChoices(registryKey, pairs, choices) {
+async function applyChoices(registryKey, pairs, choices) {
     // Read again: the Entity tab may have merged or split while the popup was open.
     let merges = readEntityMerges([registryKey]);
     const merged = [];
@@ -104,6 +130,9 @@ function applyChoices(registryKey, pairs, choices) {
     if (merged.length) {
         saveEntityMerges(registryKey, merges);
         for (const keptName of new Set(merged)) announceEntityNamesMerged({ collectionKey: registryKey, keptName, otherNames: merges[keptName] ?? [] });
+        // The Entity tab may be open behind the popup.
+        const { refreshEntityTab } = await import('./story-arc-page.js');
+        refreshEntityTab(registryKey);
     }
     if (refused.length) saveDismissedMerges(registryKey, [...readDismissedMerges(registryKey), ...refused]);
     return { merged: merged.length, refused: refused.length };

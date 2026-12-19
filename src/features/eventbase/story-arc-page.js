@@ -15,7 +15,8 @@ import { log } from '../../sillytavern/log.js';
 import { notice } from '../../shared/gui-dna/gui-dna-core.js';
 import { listViewAfterSearchWord } from '../../shared/list-view-on-search.js';
 import { announceEntityNameSplit, announceEntityNamesMerged } from './eventbase-announcements.js';
-import { readEntityMerges, readHiddenEntityNames, saveEntityMerges, saveHiddenEntityNames } from './story-arc-entities.js';
+import { readDismissedMerges, readEntityMerges, readHiddenEntityNames, saveDismissedMerges, saveEntityMerges, saveHiddenEntityNames } from './story-arc-entities.js';
+import { dismissedPairKey } from './story-arc-merge-suggestions-core.js';
 import { buildEntityNameWriter, entityNamesLeftAlone, filterEntities, isHiddenEntityName, listEntities, mergeEntityNames, separateHiddenEntities, showEntityNameAgain, splitEntityName, withKeptEntityNames } from './story-arc-entity-core.js';
 import { ENTITY_MERGE_TARGET_ID, ENTITY_SPLIT_NAME_ID, entityListMarkup, hiddenNamesButton } from './story-arc-entity-ui.js';
 import { readChatStoryEvents } from './story-arc-links.js';
@@ -90,8 +91,22 @@ function applyHiddenNames(hiddenNames) {
 
 /** Save a change to the merges, and show it wherever names are shown. */
 function applyMerges(merges) {
-    page.merges = merges;
     saveEntityMerges(page.collectionKey, merges);
+    showMerges(merges);
+}
+
+/**
+ * Show the merges as saved, when the page shows that collection: the merge suggestions' popup
+ * (story-arc-merge-suggestions.js) saves them with the page open behind it.
+ * @param {string} collectionKey - Registry key
+ */
+export function refreshEntityTab(collectionKey) {
+    if (!page.isOpen || page.collectionKey !== collectionKey) return;
+    showMerges(readEntityMerges([collectionKey]));
+}
+
+function showMerges(merges) {
+    page.merges = merges;
     page.mergingName = null;
     page.splittingName = null;
     paintEntityTab();
@@ -160,6 +175,10 @@ async function runEntityAction(action, name) {
     } else if (action === 'split-confirm') {
         const splitName = elementOf(ENTITY_SPLIT_NAME_ID).value;
         applyMerges(splitEntityName(savedMerges(), name, splitName));
+        // Split names are not the same person: the merge suggestions never offer them again.
+        const splitPair = dismissedPairKey(name, splitName);
+        const dismissed = readDismissedMerges(page.collectionKey);
+        if (!dismissed.includes(splitPair)) saveDismissedMerges(page.collectionKey, [...dismissed, splitPair]);
         announceEntityNameSplit({ collectionKey: page.collectionKey, keptName: name, splitName });
         return;
     }

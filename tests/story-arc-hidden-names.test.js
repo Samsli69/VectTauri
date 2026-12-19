@@ -146,7 +146,7 @@ describe('StoryArc Entity tab, hidden names read when it shows', () => {
 });
 
 describe('what reads hidden names', () => {
-    it("is only the Entity tab, the metadata defaults, Export, Import and its confirm's words, and the chat fork that carry them, and Start over, which shows them all again", () => {
+    it("is only the Entity tab, the metadata defaults, Export, Import and its confirm's words, and the chat fork that carry them, Start over, which shows them all again, and the merge suggestions, which leave them out", () => {
         const sourceRoot = join(process.cwd(), 'src');
         const filesOf = folder => readdirSync(folder, { withFileTypes: true })
             .flatMap(entry => (entry.isDirectory() ? filesOf(join(folder, entry.name)) : [join(folder, entry.name)]));
@@ -163,6 +163,7 @@ describe('what reads hidden names', () => {
             'features/eventbase/eventbase-fork.js',
             'features/eventbase/eventbase-store.js',
             'features/eventbase/story-arc-entities.js',
+            'features/eventbase/story-arc-merge-suggestions.js',
             'features/eventbase/story-arc-page.js',
         ]);
     });

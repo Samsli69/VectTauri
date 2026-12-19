@@ -154,11 +154,12 @@ export async function choicePopup(lines, { choices, cancelButton = 'Cancel' }) {
  * @param {string} options.okButton - The action, as a verb
  * @param {string} [options.cancelButton]
  * @param {boolean} [options.isWide] - A long form: wide on a desktop, and on a phone as wide as any dialog
+ * @param {boolean} [options.isCostly] - Yes spends model calls, or the form opened on its own: it opens on Cancel, as confirmPopup's does
  * @param {string} [options.focusSelector] - The control focused, its text selected, once the dialog is open
  * @param {boolean} [options.isSubmittedOnEnter] - Enter in a one-line box presses the action, as in a one-field form
  * @returns {Promise<*>}
  */
-export async function formPopup(lines, form, { okButton, cancelButton = 'Cancel', isWide = false, focusSelector = '', isSubmittedOnEnter = false }) {
+export async function formPopup(lines, form, { okButton, cancelButton = 'Cancel', isWide = false, isCostly = false, focusSelector = '', isSubmittedOnEnter = false }) {
     const content = document.createElement('div');
     content.className = 'vfx-stack';
     content.append(dialogTextBlock(lines), form);
@@ -174,7 +175,7 @@ export async function formPopup(lines, form, { okButton, cancelButton = 'Cancel'
         });
     };
     try {
-        return await showDialog(content, POPUP_TYPE.CONFIRM, { okButton, cancelButton, isWide, popupOptions: { onOpen } });
+        return await showDialog(content, POPUP_TYPE.CONFIRM, { okButton, cancelButton, isWide, isCostly, popupOptions: { onOpen } });
     } catch (error) {
         log.warn('A form dialog could not open, so it answers no:', error);
         return false;

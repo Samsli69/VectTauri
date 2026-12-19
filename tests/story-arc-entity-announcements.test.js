@@ -21,6 +21,7 @@ const host = vi.hoisted(() => ({
     ],
     merges: {},
     savedMerges: [],
+    dismissed: [],
     announced: [],
     isConfirmed: true,
 }));
@@ -38,6 +39,8 @@ vi.mock('../src/features/eventbase/story-arc-entities.js', () => ({
     saveEntityMerges: (key, merges) => host.savedMerges.push({ key, merges }),
     readHiddenEntityNames: () => [],
     saveHiddenEntityNames: () => {},
+    readDismissedMerges: () => host.dismissed,
+    saveDismissedMerges: (key, pairs) => { host.dismissed = pairs; },
 }));
 vi.mock('../src/features/eventbase/story-arc-retrieval.js', () => ({ findStoryWebEvents: async () => ({}) }));
 vi.mock('../src/features/eventbase/eventbase-announcements.js', () => ({
@@ -56,12 +59,16 @@ function mergeInto(sourceName, targetName) {
 }
 
 describe('StoryArc Entity tab, the announcements of its merges and splits', () => {
+    let refreshEntityTab;
+
     beforeEach(async () => {
         vi.resetModules();
         vi.stubGlobal('matchMedia', () => ({ matches: false }));
-        Object.assign(host, { merges: { Mara: ['Marigold'] }, savedMerges: [], announced: [], isConfirmed: true });
+        Object.assign(host, { merges: { Mara: ['Marigold'] }, savedMerges: [], dismissed: [], announced: [], isConfirmed: true });
         document.body.innerHTML = storyArcPageMarkup();
-        const { showStoryArcPage, wireStoryArcPage } = await import('../src/features/eventbase/story-arc-page.js');
+        const pageModule = await import('../src/features/eventbase/story-arc-page.js');
+        refreshEntityTab = pageModule.refreshEntityTab;
+        const { showStoryArcPage, wireStoryArcPage } = pageModule;
         wireStoryArcPage({});
         await showStoryArcPage();
     });
@@ -88,6 +95,24 @@ describe('StoryArc Entity tab, the announcements of its merges and splits', () =
         press('split-confirm', 'Mara');
 
         await vi.waitFor(() => expect(host.savedMerges).toEqual([{ key: 'qdrant:a-collection', merges: { Rin: ['Rin Tokara'] } }]));
+    });
+
+    it('shows a merge the suggestions popup saved, for the collection it shows only', () => {
+        const mergeButtonNames = () => [...document.querySelectorAll('[data-entity-action="merge"]')].map(button => button.dataset.name);
+        expect(mergeButtonNames()).toContain('Elsie');
+        host.merges = { Mara: ['Marigold', 'Elsie'] };
+        refreshEntityTab('qdrant:another-collection');
+        expect(mergeButtonNames()).toContain('Elsie');
+        refreshEntityTab('qdrant:a-collection');
+        expect(mergeButtonNames()).not.toContain('Elsie');
+    });
+
+    it('takes a split as "not the same person", so the suggestions never offer the pair again', async () => {
+        press('split', 'Mara');
+        document.getElementById('VectFox_story_arc_entity_split_name').value = 'Marigold';
+        press('split-confirm', 'Mara');
+
+        await vi.waitFor(() => expect(host.dismissed).toEqual(['marigold\u0000mara'.split('\u0000').sort().join('\u0000')]));
     });
 
     it('tells nothing of a merge the user cancels', async () => {

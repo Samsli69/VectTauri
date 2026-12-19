@@ -22,6 +22,18 @@ describe('findMergeSuggestions', () => {
         expect(findMergeSuggestions([row('Yukizome', 4), row('Chisa Yukizome', 9), row('Hiro Yukizome', 3)], {}, [])).toEqual([]);
     });
 
+    it('offers nothing for a family name once one of the two people it fits is merged or hidden', () => {
+        const rows = [row('Hiro', 6, ['Hiro Yukizome']), row('Chisa Yukizome', 5), row('Yukizome', 2)];
+        expect(findMergeSuggestions(rows, { Hiro: ['Hiro Yukizome'] }, [])).toEqual([]);
+        const plain = [row('Hiro Yukizome', 6), row('Chisa Yukizome', 5), row('Yukizome', 2)];
+        expect(findMergeSuggestions(plain, {}, [], ['Hiro Yukizome'])).toEqual([]);
+    });
+
+    it('never offers a pair with a hidden name in it', () => {
+        expect(findMergeSuggestions([row('Chisa', 12), row('Chisa Yukizome', 8)], {}, [], ['chisa yukizome'])).toEqual([]);
+        expect(findMergeSuggestions([row('Chisa', 12), row('Chisa Yukizome', 8)], {}, [], ['Chisa'])).toEqual([]);
+    });
+
     it('skips names already one entity, and refused pairs', () => {
         expect(findMergeSuggestions([row('Chisa', 20, ['Chisa Yukizome'])], { Chisa: ['Chisa Yukizome'] }, [])).toEqual([]);
         expect(findMergeSuggestions([row('Chisa', 12), row('Chisa Yukizome', 8)], { Chisa: ['Chisa Yukizome'] }, [])).toEqual([]);
