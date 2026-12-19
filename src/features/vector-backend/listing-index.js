@@ -1,6 +1,7 @@
 /**
- * The source and model a listing of Similharity's /chunks/list names. The Standard backend keeps one index per
- * source and model, so a collection embedded with another model than the one set now is read under its own.
+ * The source and model a listing of Similharity's /chunks/list names. The external Similharity plugin keeps one
+ * Standard index per source and model, so a collection embedded with another model than the one set now is read under
+ * its own. TauriTavern's built-in transport keys chunks by collection alone and ignores both.
  */
 
 import { getModelFromSettings } from '../embedding/index.js';
