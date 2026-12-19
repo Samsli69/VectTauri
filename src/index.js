@@ -34,7 +34,7 @@ import {
 import {
     clearCachesForDeletedOrImportedCollection, followCollectionInUse, noteChatCreated, noteMessagesDeleted, noteUserMessageSent, resetNewChatStart, noticeBranchWithoutCollection,
     planSceneBudget, refreshWorldInfoEntryDepthCache, runAutoSync, runEventBaseReplyStep, setEventBaseListeners,
-    setMemoryCutWarning, windowsReadForExport, withSceneBudget,
+    setMemoryCutWarning, suggestEntityMerges, windowsReadForExport, withSceneBudget,
 } from './features/eventbase/index.js';
 import { configureSpending, setLlmCallFinishedListener, setOwnRequestMarker } from './features/llm-provider/index.js';
 import { KEY_SLOTS, noticeQdrantFailure, rememberBuiltinKey, setInsertedCollectionRegistrar, setPurgedCollectionListener } from './features/vector-backend/index.js';
@@ -73,7 +73,7 @@ import {
 import { initializeReplyLore } from './features/reply-lore/index.js';
 import { registerSlashCommands } from './features/slash-commands/index.js';
 import {
-    CATCH_UP_EVERY_EVENTS, ENTITY_LORE_SETTING, WRITE_AT_EVENTS, onEntityLoreChange, onEntityNameSplit, onEntityNamesMerged,
+    CATCH_UP_EVERY_EVENTS, ENTITY_LORE_SETTING, WRITE_AT_EVENTS, isEntityLoreOn, onEntityLoreChange, onEntityNameSplit, onEntityNamesMerged,
     onEventBaseRunEnded,
 } from './features/entity-lore/index.js';
 import {
@@ -95,13 +95,16 @@ setInsertedCollectionRegistrar(registerCollection);
 // switch is on, and the message sources other extensions register, which story order asks about each message it reads.
 // An EventBase run that ends is told to Entity-Lore too, which writes the entries it made due, the public API's failure
 // leaving it told; and names merged on StoryArc's Entity tab, or split off there, are told to Entity-Lore alone, which
-// keys the entity's entry to match and has it written again.
+// keys the entity's entry to match and has it written again. A run that added events also has StoryArc offer the names
+// that look like one person (suggestEntityMerges), which never throws.
 setEventBaseListeners({
     onRunEnded: (run) => {
         try {
             announceEventBaseRunEnded(run);
         } finally {
             onEventBaseRunEnded(run);
+            const settings = extension_settings.vecttauri ?? {};
+            void suggestEntityMerges(run, settings, { rewritesEntityLore: isEntityLoreOn(settings) });
         }
     },
     onEventsRemoved: announceEventBaseEventsRemoved,

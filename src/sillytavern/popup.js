@@ -61,6 +61,15 @@ function showDialog(content, type, { okButton, cancelButton, isDestructive = fal
 }
 
 /**
+ * Whether a SillyTavern popup other than the settings panel's is open or closing: a question that opens on its own,
+ * not on a click, waits for another time rather than covering it.
+ * @returns {boolean}
+ */
+export function isAnotherPopupOpen() {
+    return Boolean(document.querySelector(OTHER_OPEN_POPUPS));
+}
+
+/**
  * Wait until every SillyTavern popup but the settings panel's has finished closing. A dialog answers as soon as
  * a button is clicked, but the dialog stays on top through its ~300ms close animation, over anything opened behind it.
  * Past maxWaitMs, the popups left are cancelled and removed. The panel's dialog stays open. Never throws.

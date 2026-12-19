@@ -73,6 +73,23 @@ describe('StoryArc Entity tab, the announcements of its merges and splits', () =
         expect(host.savedMerges).toEqual([{ key: 'qdrant:a-collection', merges: { Mara: ['Marigold', 'Elsie'] } }]);
     });
 
+    // The merge suggestions' popup may save a merge while the page is open.
+    it('merges into the saved merges, keeping one saved since the page was shown', async () => {
+        host.merges = { Mara: ['Marigold'], Rin: ['Rin Tokara'] };
+        mergeInto('Elsie', 'Mara');
+
+        await vi.waitFor(() => expect(host.savedMerges).toEqual([{ key: 'qdrant:a-collection', merges: { Rin: ['Rin Tokara'], Mara: ['Marigold', 'Elsie'] } }]));
+    });
+
+    it('splits from the saved merges, keeping one saved since the page was shown', async () => {
+        host.merges = { Mara: ['Marigold'], Rin: ['Rin Tokara'] };
+        press('split', 'Mara');
+        document.getElementById('VectFox_story_arc_entity_split_name').value = 'Marigold';
+        press('split-confirm', 'Mara');
+
+        await vi.waitFor(() => expect(host.savedMerges).toEqual([{ key: 'qdrant:a-collection', merges: { Rin: ['Rin Tokara'] } }]));
+    });
+
     it('tells nothing of a merge the user cancels', async () => {
         host.isConfirmed = false;
         mergeInto('Elsie', 'Mara');

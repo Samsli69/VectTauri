@@ -101,9 +101,15 @@ function applyMerges(merges) {
     }
 }
 
+/** The merges as saved: the merge suggestions' popup (story-arc-merge-suggestions.js) may have saved one since. */
+function savedMerges() {
+    page.merges = readEntityMerges([page.collectionKey]);
+    return page.merges;
+}
+
 async function confirmMerge(sourceName) {
     const targetName = elementOf(ENTITY_MERGE_TARGET_ID)?.value ?? '';
-    const { isMerged, merges, reason, keptName } = mergeEntityNames(page.merges, sourceName, targetName);
+    const { isMerged, merges, reason, keptName } = mergeEntityNames(savedMerges(), sourceName, targetName);
     if (!isMerged) {
         toast.warning(reason, TOAST_TITLE);
         return;
@@ -153,7 +159,7 @@ async function runEntityAction(action, name) {
         return;
     } else if (action === 'split-confirm') {
         const splitName = elementOf(ENTITY_SPLIT_NAME_ID).value;
-        applyMerges(splitEntityName(page.merges, name, splitName));
+        applyMerges(splitEntityName(savedMerges(), name, splitName));
         announceEntityNameSplit({ collectionKey: page.collectionKey, keptName: name, splitName });
         return;
     }
