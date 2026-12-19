@@ -220,7 +220,7 @@ async function clientSideHybridSearch(backend, collectionId, searchText, topK, s
     log.verbose(`[HybridSearch] Computing BM25 scores for ${resultsWithText.length} results (idf=${corpusStats ? 'corpus' : 'local'}${corpusStats?.tokenizerMode ? `, tokenizer=${corpusStats.tokenizerMode}` : ''})...`);
     const bm25Results = performBM25Search(resultsWithText, searchText, {
         k1: settings.bm25_k1 || 1.5,
-        b: settings.bm25_b || 0.75,
+        b: settings.bm25_b ?? 0.75, // 0 is a valid b: no length normalization
         fieldBoosting: true,  // Enable title (4x) and tags (4x) boosting (see the fieldBoosting branch in bm25-scorer.js)
         corpusStats,
         settings,

@@ -43,6 +43,7 @@ import { INTERNAL_COLLECTION_IDS } from '../../shared/collection-ids.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { log } from '../../sillytavern/log.js';
 import { chunkPayload } from './stored-chunk.js';
+import { indexOfListing } from './listing-index.js';
 import { CLIENT_SIDE_SOURCES } from './builtin-embedding.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 
@@ -932,8 +933,9 @@ export class StandardBackend extends VectorBackend {
      * Falls back to basic hash list if plugin unavailable, unless the listing was cancelled
      * @param {string} collectionId
      * @param {object} settings - VectFox settings
-     * @param {{offset?: number, limit?: number, includeVectors?: boolean, signal?: AbortSignal|null}} [options] -
-     *   signal: cancels the request
+     * @param {{offset?: number, limit?: number, includeVectors?: boolean, signal?: AbortSignal|null, source?: string,
+     *   model?: string}} [options] - signal: cancels the request; source and model: the index of a collection embedded
+     *   with another model than the one set now, which the plugin reads in place of the settings' (source given)
      */
     async listChunks(collectionId, settings, options = {}) {
         const signal = options.signal ?? null;
@@ -942,8 +944,7 @@ export class StandardBackend extends VectorBackend {
                 const requestBody = {
                     backend: 'vectra',
                     collectionId: collectionId,
-                    source: settings.embedding_provider || 'transformers',
-                    model: getModelFromSettings(settings),
+                    ...indexOfListing(settings, options),
                     offset: options.offset || 0,
                     limit: options.limit ?? 100,
                     includeVectors: options.includeVectors || false,

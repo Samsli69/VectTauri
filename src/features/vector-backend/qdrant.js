@@ -39,10 +39,12 @@ import {
 } from '../embedding/index.js';
 import { notifyInvalidModel } from '../../shared/model-config-notifier.js';
 import { VECTOR_LIST_LIMIT } from '../../shared/constants.js';
+import { readEveryPage } from '../../shared/paged-listing.js';
 import { log } from '../../sillytavern/log.js';
 import { ensureTokenizerModeLoaded, invalidateCollectionMetadata, settleTokenizerMismatch } from './tokenizer-lock.js';
 import { buildRegistryKey } from '../../shared/collection-ids.js';
 import { chunkPayload, textWithKeywordSuffix } from './stored-chunk.js';
+import { indexOfListing } from './listing-index.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { PLUGIN_UPDATE_INSTRUCTIONS, getPluginProbe, isSimilharityVersionBehind, similharityStanding } from '../../shared/similharity-plugin.js';
 import { TENANTS_ANY_FILTER, TENANT_FIELD, qdrantTarget, stripRegistryPrefix } from './qdrant-target.js';
@@ -469,19 +471,24 @@ export class QdrantBackend extends VectorBackend {
         return response.json();
     }
 
+    /**
+     * Every point hash a collection holds, a page of VECTOR_LIST_LIMIT at a time while the route says more are left,
+     * so a collection past one page is counted whole.
+     */
     async getSavedHashes(collectionId, settings) {
         const target = qdrantTarget(collectionId, settings);
-        let data;
+        let items;
         try {
-            data = await this._fetchChunksList({
+            items = await readEveryPage(offset => this._fetchChunksList({
                 backend: BACKEND_TYPE,
                 collectionId: target.collectionId,
                 filters: target.filters,
                 source: settings.embedding_provider || 'transformers',
                 model: getModelFromSettings(settings),
+                offset,
                 limit: VECTOR_LIST_LIMIT,
                 withPayload: ['hash'],
-            }, `[Qdrant] Failed to get saved hashes for ${collectionId}`);
+            }, `[Qdrant] Failed to get saved hashes for ${collectionId}`));
         } catch (error) {
             // A 404 is the backend answering "no such collection": proven absence, marked on the
             // empty list (non-enumerable `collectionAbsent`, same contract as standard.js) so a
@@ -494,7 +501,7 @@ export class QdrantBackend extends VectorBackend {
             }
             throw error;
         }
-        return data.items ? data.items.map(item => item.hash) : [];
+        return items.map(item => item.hash);
     }
 
     async insertVectorItems(collectionId, items, settings, abortSignal = null) {
@@ -867,8 +874,9 @@ export class QdrantBackend extends VectorBackend {
      * List chunks with pagination
      * @param {string} collectionId
      * @param {object} settings - VectFox settings
-     * @param {{offset?: number, limit?: number, includeVectors?: boolean, signal?: AbortSignal|null}} [options] -
-     *   signal: cancels the request
+     * @param {{offset?: number, limit?: number, includeVectors?: boolean, signal?: AbortSignal|null, source?: string,
+     *   model?: string}} [options] - signal: cancels the request; source and model: those of a collection embedded with
+     *   another model than the one set now (source given)
      */
     async listChunks(collectionId, settings, options = {}) {
         const target = qdrantTarget(collectionId, settings);
@@ -876,8 +884,7 @@ export class QdrantBackend extends VectorBackend {
             backend: BACKEND_TYPE,
             collectionId: target.collectionId,
             filters: target.filters,
-            source: settings.embedding_provider || 'transformers',
-            model: getModelFromSettings(settings),
+            ...indexOfListing(settings, options),
             offset: options.offset || 0,
             limit: options.limit ?? 100,
             includeVectors: options.includeVectors || false,

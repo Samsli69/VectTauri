@@ -218,6 +218,11 @@ describe('the Size page', () => {
         expect(parse(sizeSummaryRowMarkup({ ...row, count: 0 })).querySelector('[data-size-action]')).toBeNull();
     });
 
+    it('says how much of a collection longer than the scan it read', () => {
+        expect(subLines(parse(sizeSummaryRowMarkup({ ...row, total: 70000 })))[0]).toBe('3 of its 70000 entries read, 1.5 MB in all');
+        expect(subLines(parse(sizeSummaryRowMarkup({ ...row, total: 3 })))[0]).toBe('3 entries, 1.5 MB in all');
+    });
+
     it('lists 50 entries a page, with a pager only past one page', () => {
         const entries = Array.from({ length: 120 }, (_, index) => ({ rank: index + 1, chars: 1000 - index, hash: `h${index}`, preview: `entry ${index}` }));
         const second = sizeEntriesMarkup(entries, 1);

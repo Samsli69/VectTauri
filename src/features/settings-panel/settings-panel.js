@@ -1240,7 +1240,7 @@ function bindSettingsEvents(settings, callbacks) {
     bindNumberSetting(settings, { id: 'VectFox_bm25_k1', key: 'bm25_k1', initial: settings.bm25_k1 || 1.5 });
 
     // BM25 b parameter
-    bindNumberSetting(settings, { id: 'VectFox_bm25_b', key: 'bm25_b', initial: settings.bm25_b || 0.75 });
+    bindNumberSetting(settings, { id: 'VectFox_bm25_b', key: 'bm25_b', initial: settings.bm25_b ?? 0.75 });
 
     // BM25 corpus-wide IDF, read by hybrid-search.js and vector-api.js
     $('#VectFox_bm25_use_corpus_idf')

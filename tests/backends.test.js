@@ -328,6 +328,20 @@ describe('StandardBackend', () => {
         });
     });
 
+    describe('listChunks: a collection embedded with another model is read in its own index', () => {
+        it('names the source and model the caller gives, else the model set now', async () => {
+            backend.pluginAvailable = true;
+            fetchMock.mockImplementation(async () => mockFetchResponse({ items: [], total: 0 }));
+
+            await backend.listChunks('vf_chat_a', { ...defaultSettings, embedding_provider: 'ollama' }, { source: 'openrouter', model: 'old/model' });
+            await backend.listChunks('vf_chat_a', { ...defaultSettings, embedding_provider: 'ollama' });
+
+            const [given, setNow] = fetchMock.mock.calls.map(([, options]) => JSON.parse(options.body));
+            expect(given).toMatchObject({ source: 'openrouter', model: 'old/model' });
+            expect(setNow).toMatchObject({ source: 'ollama', model: 'test-model' }); // this file's getModelFromSettings
+        });
+    });
+
     describe('insertVectorItems', () => {
         beforeEach(async () => {
             // Initialize with plugin available
@@ -749,6 +763,20 @@ describe('QdrantBackend', () => {
             const result = backend._parseCollectionId('qdrant:transformers:vf_chat_abc123');
             expect(result.type).toBe('chat');
             expect(result.sourceId).toBe('abc123');
+        });
+    });
+
+    describe('getSavedHashes: a collection past one listing page', () => {
+        it('reads every page while the route says more are left, each from the hashes already read', async () => {
+            const pageOf = (from, count, hasMore) => mockFetchResponse({
+                items: Array.from({ length: count }, (_, index) => ({ hash: from + index })), total: 10005, hasMore,
+            });
+            fetchMock.mockResolvedValueOnce(pageOf(0, 10000, true)).mockResolvedValueOnce(pageOf(10000, 5, false));
+
+            const hashes = await backend.getSavedHashes('vf_chat_abc123', defaultSettings);
+
+            expect(hashes).toHaveLength(10005);
+            expect(fetchMock.mock.calls.map(([, options]) => JSON.parse(options.body).offset)).toEqual([0, 10000]);
         });
     });
 

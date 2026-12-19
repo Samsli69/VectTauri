@@ -577,11 +577,14 @@ export function sizeStatusMarkup({ text, isFailed = false }) {
  * One collection's row in the size ranking.
  *
  * @param {{key: string, collectionId: string, backend: string, count: number, maxChars: number, avgChars: number,
- *   totalBytes: number, worstPreview: string, error?: boolean}} row - totalBytes is the entries' metadata as UTF-8
+ *   totalBytes: number, worstPreview: string, error?: boolean, total?: number}} row - totalBytes is the entries' metadata
+ *   as UTF-8; total, the entries the collection holds, when more than the count read
  * @returns {string}
  */
 export function sizeSummaryRowMarkup(row) {
-    const sizes = `${counted(row.count, 'entry', 'entries')}, ${formatBytes(row.totalBytes)} in all`;
+    // A collection longer than the scan reads says how much of it the sizes cover.
+    const entries = row.total > row.count ? `${row.count} of its ${counted(row.total, 'entry', 'entries')} read` : counted(row.count, 'entry', 'entries');
+    const sizes = `${entries}, ${formatBytes(row.totalBytes)} in all`;
     const characters = `largest ${row.maxChars}, average ${row.avgChars}`;
     const canShow = !row.error && row.count > 0;
     return listRow({

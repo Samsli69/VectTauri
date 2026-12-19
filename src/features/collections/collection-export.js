@@ -102,11 +102,16 @@ export function exportFileKind(data) {
  * Fetches chunks with vectors from the backend
  * @param {string} collectionId - Collection to fetch from
  * @param {object} settings - VectFox settings
+ * @param {{source?: string, model?: string}} [index] - The collection's own source and model, from its discovery: the
+ *   Standard backend keeps one index per model, so a collection embedded with another model is read in its own
  * @returns {Promise<Array>} Chunks with vectors
  */
-async function fetchChunksWithVectors(collectionId, settings) {
+async function fetchChunksWithVectors(collectionId, settings, index = {}) {
     const backendName = settings.vector_backend || 'standard';
     const target = backendName === 'qdrant' ? qdrantTarget(collectionId, settings) : { collectionId, filters: {} };
+    // The collection's own index when the caller names it, else the embedding model set now.
+    const source = index.source || settings.embedding_provider || 'transformers';
+    const model = index.source ? index.model || '' : getModelFromSettings(settings);
     const response = await fetch('/api/plugins/similharity/chunks/list', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -115,8 +120,8 @@ async function fetchChunksWithVectors(collectionId, settings) {
             backend: backendName === 'standard' ? 'vectra' : backendName,
             collectionId: target.collectionId,
             filters: target.filters,
-            source: settings.embedding_provider || 'transformers',
-            model: getModelFromSettings(settings),
+            source,
+            model,
             limit: EXPORT_CHUNK_LIMIT, // High limit to get all chunks; EXPORT_CHUNK_LIMIT is where exports say so
             includeVectors: true, // Include the actual embedding vectors
             // Qdrant scroll batch — pure read, no indexing overhead, so push past the
@@ -153,10 +158,11 @@ async function fetchChunksWithVectors(collectionId, settings) {
  *
  * @param {string} collectionId - Collection to fetch from
  * @param {object} settings - VectFox settings
+ * @param {{source?: string, model?: string}} [index] - The collection's own source and model (fetchChunksWithVectors)
  * @returns {Promise<Array<{ hash: number|string, text: string, index: number, vector: number[]|null, metadata: object }>>}
  */
-export async function fetchPortableChunks(collectionId, settings) {
-    const rawChunks = await fetchChunksWithVectors(collectionId, settings);
+export async function fetchPortableChunks(collectionId, settings, index = {}) {
+    const rawChunks = await fetchChunksWithVectors(collectionId, settings, index);
     return rawChunks.map(item => {
         const meta = item.metadata || item;
         let rawVector = item.vector || meta.vector || null;
@@ -241,15 +247,14 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
     if (!collectionInfo.quiet) progressTracker.show('Exporting Collection', 3, 'Steps');
     if (!collectionInfo.quiet) progressTracker.updateCurrentItem(collectionId);
 
-    // Use collection-specific settings if provided (for multi-backend support).
-    // Note: model is NOT set here as a flat key — it's looked up via
-    // getModelFromSettings(exportSettings) wherever needed, since the real value
-    // lives under the provider-specific field (embedding_openrouter_model, embedding_ollama_model, …).
+    // Use collection-specific settings if provided (for multi-backend support). The collection's own source and
+    // model, when the caller discovered them, name the index the chunks are read from: the Standard backend keeps one
+    // index per model, and the settings name the model set now.
     const exportSettings = {
         ...settings,
         vector_backend: collectionInfo.backend || settings.vector_backend,
-        source: collectionInfo.source || settings.embedding_provider,
     };
+    const exportIndex = { source: collectionInfo.source, model: collectionInfo.model };
 
     try {
         // Step 1: Get collection metadata
@@ -260,7 +265,7 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
 
         // Step 2: Get all chunks WITH vectors
         if (!collectionInfo.quiet) progressTracker.updateProgress(2, 'Loading chunks and vectors...');
-        const chunks = await fetchPortableChunks(collectionId, exportSettings);
+        const chunks = await fetchPortableChunks(collectionId, exportSettings, exportIndex);
         // At the limit the read may have stopped short of the whole collection: say so on the file and to the
         // user, rather than presenting a partial export as complete.
         const truncated = chunks.length >= EXPORT_CHUNK_LIMIT;

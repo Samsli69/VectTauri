@@ -29,6 +29,14 @@ const lastScan = {
 // The entries of the collection shown, largest first.
 let shownEntries = [];
 
+/** The most entries one collection's scan reads: past it, its row says how many it held. */
+const SIZE_READ_LIMIT = 50000;
+
+/** How many entries a collection holds, as its listing says, when that is more than the scan read. */
+function totalOf(data, items) {
+    return Number.isSafeInteger(data?.total) && data.total > items.length ? data.total : items.length;
+}
+
 /**
  * Bind the Size page's buttons, delegated on the browser's root, so rows painted later answer too.
  *
@@ -90,15 +98,11 @@ async function runScan() {
             }
 
             try {
-                const entrySettings = {
-                    ...settings,
-                    vector_backend: backend,
-                    source,
-                };
-                const data = await listChunks(collectionId, entrySettings, { limit: 5000 });
+                const entrySettings = { ...settings, vector_backend: backend };
+                const data = await listChunks(collectionId, entrySettings, { limit: SIZE_READ_LIMIT, source, model: entry.model || "" });
                 const items = data.items || [];
 
-                summaries.push(summarize(collectionId, backend, items, registryKey));
+                summaries.push({ ...summarize(collectionId, backend, items, registryKey), total: totalOf(data, items) });
                 lastScan.itemsByKey.set(registryKey, items);
             } catch (err) {
                 log.warn(`[VectFox SizeInspector] could not read ${collectionId}:`, err);
@@ -178,7 +182,8 @@ function showCollectionEntries(key) {
         .sort((a, b) => b.chars - a.chars)
         .map((entry, index) => ({ ...entry, rank: index + 1 }));
 
-    $("#vectfox_size_detail_title").text(`${summary?.collectionId ?? key}: ${items.length} entries`);
+    const read = summary?.total > items.length ? `the largest of the first ${items.length} of its ${summary.total} entries` : `${items.length} entries`;
+    $("#vectfox_size_detail_title").text(`${summary?.collectionId ?? key}: ${read}`);
     showEntriesPage(0);
     $("#vectfox_size_summary_wrap").hide();
     $("#vectfox_size_detail_wrap").show();

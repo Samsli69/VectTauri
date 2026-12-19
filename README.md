@@ -1249,14 +1249,14 @@ npm test
 
 Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports, les contrôles hôte et la suite Vitest. **La sortie de `npm test` fait foi.**
 
-Dernier relevé complet le 18/12/2026 (Node 24.12.0) :
+Dernier relevé complet le 19/12/2026 (Node 24.12.0), après les correctifs de l'audit du 19/12 :
 
 ```text
-356 fichiers de tests passés, 1 ignoré (357)
-5 666 tests passés, 6 ignorés (5 672)
+358 fichiers de tests passés, 1 ignoré (359)
+5 680 tests passés, 6 ignorés (5 686)
 ```
 
-Couverture finale (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.
+Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.
 
 Les contrôles `host-imports` et `profile-request-signal` demandent un checkout SillyTavern (variable `ST_ROOT`, ou un dossier voisin). En local, sans lui, ils sont ignorés avec un avertissement visible ; avec `CI=true`, ils échouent. La CI GitHub ([.github/workflows/phase0-ci.yml](.github/workflows/phase0-ci.yml)) lance `npm test` contre un SillyTavern épinglé (1.19.1), `npm audit --omit=dev --audit-level=high`, la couverture et les planchers par module, puis le replay Chromium ; le job `webkit-replay` (headless Xvfb, expérimental/non bloquant dans le workflow) a tourné vert. **Les Phases 0, 1A et 1B sont poussées (code et documentation) : `c68a483c` (run `50160342483`), `125510f9` (run `50171441289`), `88e9e30d` (run `50172520866`), `81dca871` (run `50352149325`) et `53fe33d4` (run `50356207737`) sont verts sur `phase0` et `webkit-replay` ; le workflow est inchangé ; la suite e2e reste commentée/planifiée.** Les tests `credential-safety` vérifient que seul `builtin-credentials.js` lit `/api/secrets/find`, que seuls les modules du shim (embeddings, Jev) envoient un en-tête `Authorization`, et qu’aucune clé n’est un réglage VectTauri. Le contrôle du graphe d’imports refuse aussi tout fichier sous les anciens dossiers racine `core/`, `backends/`, `providers/` et `utils/`, supprimés.
 

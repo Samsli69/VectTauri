@@ -982,16 +982,9 @@ export async function stampAutoSyncMarker(registryKey, settings, options = {}) {
     const { collectionId } = parseRegistryKey(registryKey);
     let maxEnd = -1;
     try {
-        const { getBackend } = await import('../vector-backend/index.js');
-        const backendInstance = await getBackend(settings);
-        // Overfetch generously; per-chat EventBase collections are typically
-        // O(hundreds to low thousands) of events. listChunks is paged anyway.
-        const result = await backendInstance.listChunks(collectionId, settings, { limit: 10000 });
-        const items = Array.isArray(result?.items) ? result.items : [];
-        for (const it of items) {
-            const end = it?.metadata?.source_window_end;
-            if (typeof end === 'number' && end > maxEnd) maxEnd = end;
-        }
+        // Every event, page by page: points are listed in hash order, so a part of a long collection would miss
+        // its latest events and stamp the marker too early.
+        maxEnd = _tipOfPositions(await _readEventPositions(collectionId, settings)) - 1;
     } catch (err) {
         log.warn(`[EventBase AutoSyncMarker] listChunks failed for ${collectionId} — falling back to chat-tail marker:`, err?.message || err);
     }

@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
     points: [],
     chat: [],
     clock: 1000,
+    pageSize: 0,
 }));
 
 vi.mock('../../../../../script.js', () => ({
@@ -79,7 +80,12 @@ vi.mock('../src/features/eventbase/eventbase-store.js', async (importOriginal) =
     };
 });
 vi.mock('../src/features/vector-backend/backend-registry.js', () => ({
-    getBackend: async () => ({ listChunks: async () => ({ items: state.points.map(point => ({ hash: point.hash, text: point.text, metadata: point.metadata })) }) }),
+    // With a page size, the listing answers a page at a time, as a long collection's does.
+    getBackend: async () => ({ listChunks: async (collectionId, settings, { offset = 0 } = {}) => {
+        const items = state.points.map(point => ({ hash: point.hash, text: point.text, metadata: point.metadata }));
+        if (!state.pageSize) return { items };
+        return { items: items.slice(offset, offset + state.pageSize), total: items.length, hasMore: offset + state.pageSize < items.length };
+    } }),
 }));
 vi.mock('../src/features/eventbase/eventbase-retrieval.js', () => ({ retrieveEvents: vi.fn() }));
 vi.mock('../src/features/eventbase/agentic-retrieval.js', () => ({ retrieveEventsForTurn: vi.fn() }));
@@ -136,6 +142,7 @@ beforeEach(() => {
     state.points = [];
     state.chat = [];
     state.clock = 1000;
+    state.pageSize = 0;
     state.extensionSettings.vecttauri = {};
     vi.clearAllMocks();
 });
@@ -208,5 +215,16 @@ describe('the auto-sync start marker\'s stamp', () => {
         // An empty collection starts from the chat's end the same way.
         expect(await stampAutoSyncMarker(registryKey, SETTINGS)).toBe(7);
         expect(getAutoSyncMarker(registryKey)).toBe(7);
+    });
+
+    it('reads every page of a collection longer than one, so its latest events set the marker', async () => {
+        const chatUUID = newChatUUID();
+        const registryKey = collectionKeyOf(chatUUID);
+        state.chat = story(0, 19);
+        // Listed in hash order: the event that reaches furthest comes on the last page.
+        state.points = [3, 7, 1, 15].map((end, index) => ({ hash: index + 1, text: `event ${index}`, metadata: { eventbase: true, source_window_end: end } }));
+        state.pageSize = 2;
+
+        expect(await stampAutoSyncMarker(registryKey, SETTINGS)).toBe(16);
     });
 });

@@ -111,6 +111,7 @@ import {
 import { getRequestHeaders } from "../../sillytavern/requests.js";
 import { readErrorBody } from "../../shared/server-error-text.js";
 import { VECTOR_LIST_LIMIT } from "../../shared/constants.js";
+import { readEveryPage } from "../../shared/paged-listing.js";
 import { getContext } from "../../sillytavern/chat.js";
 import { log } from "../../sillytavern/log.js";
 import { openChunkVisualizer } from "./chunk-visualizer.js";
@@ -1047,20 +1048,11 @@ function measureLinkCoverage(events) {
  */
 async function readStoryLinkCoverage(collection) {
   try {
-    const items = [];
-    for (;;) {
-      const result = await listChunks(collection.id, browserState.settings, {
-        offset: items.length,
-        limit: VECTOR_LIST_LIMIT,
-        withPayload: ["eventbase", "story_links"],
-      });
-      const pageItems = Array.isArray(result?.items) ? result.items : [];
-      items.push(...pageItems);
-      if (pageItems.length === 0) break;
-      // A route that gives no hasMore still gives its total, which says whether points follow this page.
-      const pointsFollow = result?.hasMore === true || (Number.isSafeInteger(result?.total) && items.length < result.total);
-      if (!pointsFollow) break;
-    }
+    const items = await readEveryPage((offset) => listChunks(collection.id, browserState.settings, {
+      offset,
+      limit: VECTOR_LIST_LIMIT,
+      withPayload: ["eventbase", "story_links"],
+    }));
     return measureLinkCoverage(items.map((item) => item?.metadata).filter((metadata) => metadata?.eventbase === true));
   } catch (error) {
     log.warn(`VectFox Database Browser: could not read the events of ${collection.name || collection.id}:`, error);

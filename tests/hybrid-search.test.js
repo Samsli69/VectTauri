@@ -604,6 +604,16 @@ describe('hybridSearch', () => {
         expect(documents.map(document => document.tags)).toEqual([['lighthouse'], ['harbor']]);
     });
 
+    it('scores with the BM25 b set, 0 included, and 0.75 when none is set', async () => {
+        const { createBM25Scorer } = await import('../src/features/keyword-search/bm25-scorer.js');
+        mockBackend.queryCollection.mockResolvedValue({ hashes: [1], metadata: [{ text: 'dragon content', score: 0.9 }] });
+
+        await hybridSearch('test-collection', 'dragon', 10, { hybrid_native_prefer: false, bm25_b: 0 });
+        expect(createBM25Scorer.mock.calls.at(-1)[1].b).toBe(0);
+        await hybridSearch('test-collection', 'dragon', 10, { hybrid_native_prefer: false });
+        expect(createBM25Scorer.mock.calls.at(-1)[1].b).toBe(0.75);
+    });
+
     it('should use client-side fusion when native is not preferred', async () => {
         mockBackend.supportsHybridSearch.mockReturnValue(true);
         mockBackend.queryCollection.mockResolvedValue({

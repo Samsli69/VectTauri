@@ -970,7 +970,7 @@ async function scoreResults(resultsForBoost, searchText, topK, settings, collect
 
     const bm25Results = applyBM25Scoring(resultsForBoost, searchText, {
         k1: settings.bm25_k1 || 1.5,
-        b: settings.bm25_b || 0.75,
+        b: settings.bm25_b ?? 0.75, // 0 is a valid b: no length normalization
         alpha: 0.5,
         beta: 0.5,
         queryTokens,

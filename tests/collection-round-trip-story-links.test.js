@@ -131,6 +131,16 @@ describe('a Database Browser export and import of a linked collection', () => {
         expect(exportFile.chunks.map(chunk => chunk.metadata.story_links.length)).toEqual([0, 1, 1]);
     });
 
+    it('reads a collection embedded with another model than the one set now in its own index', async () => {
+        const listings = [];
+        vi.stubGlobal('fetch', (url, request) => {
+            if (url.endsWith('/chunks/list')) listings.push(JSON.parse(request.body));
+            return fakePluginFetch(url, request);
+        });
+        await exportCollection(COLLECTION_ID, { ...SETTINGS, vector_backend: 'standard' }, { backend: 'standard', source: 'ollama', model: 'old-model', quiet: true });
+        expect(listings[0]).toMatchObject({ backend: 'vectra', source: 'ollama', model: 'old-model' });
+    });
+
     it('keeps the hash each point was exported with, the ID EventBase finds an event by', async () => {
         await importCollection(exportFile, SETTINGS, { overwrite: true });
 
