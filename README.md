@@ -361,6 +361,8 @@ Un **test synthétique `known`** a montré que le chemin de skip **fonctionne** 
 
 Une **boucle RP headless** de 6 tours neutres (générés par DeepSeek 1214-uncensored thinking, extraits en A mémoire OFF / B ON) a donné A = 10 événements, B = 9, **0 `known`, 0 `updates`** : [boucle RP headless](Doc/formation/recall-lab-rp-headless-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-rp-headless-results-2026-12-20.json). B avait 5–6 voisins par tour, dont les promesses pertinentes, mais les nouveaux tours ajoutaient des détails nouveaux. Le skip est rare en RP neuf ; ce n'est pas la partie TauriTavern.
 
+Une **boucle RP longue** de 15 tours avec rappels volontaires (promesse répétée mot pour mot, promesse modifiée) a donné A = 20 événements, B = 18, **0 `known`, 1 `updates`** : [boucle RP longue](Doc/formation/recall-lab-rp-long-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-rp-long-results-2026-12-20.json). Le `updates` du tour 7 lie la promesse modifiée (maison séparée) à la promesse du tour 4 ; le `known` reste rare même avec des répétitions, car chaque scène ajoute du contexte. Le vrai intérêt de la mémoire consciente est donc `updates`.
+
 Le rapport JSON inclut désormais un **snapshot des réglages effectifs A/B** (`settings` et `settingsHash`), le **hash du dataset**, la **version de l’extension**, le **backend** et le **modèle d’embedding** (ou l’identifiant du profil d’embedding). Les métadonnées de collections et l’état interne sont exclus ; les valeurs qui ressemblent à des secrets sont remplacées par `[redacted]`. Le snapshot contient aussi les prompts, les URL de fournisseurs et les budgets : relis le rapport avant de le partager. Voir [Report snapshot](Doc/features/recall-lab.md#report-snapshot).
 
 Le schéma JSON (v1, et v2 avec groupes et `matching`), les définitions des métriques, la comparaison de deux extractions, la fixture RP (42 questions sur 34 événements) et les limites de la v0 sont dans [Doc/features/recall-lab.md](Doc/features/recall-lab.md).
@@ -1279,6 +1281,8 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/formation/runbook-rp-ab-2026-12-20.md](Doc/formation/runbook-rp-ab-2026-12-20.md) | Runbook TauriTavern pas à pas pour le RP A/B de la mémoire consciente. |
 | [Doc/formation/recall-lab-rp-headless-2026-12-20.md](Doc/formation/recall-lab-rp-headless-2026-12-20.md) | Boucle RP headless A/B : 6 tours neufs, 0 `known`, 0 `updates`. |
 | [Doc/formation/recall-lab-rp-headless-results-2026-12-20.json](Doc/formation/recall-lab-rp-headless-results-2026-12-20.json) | Résultats bruts de la boucle RP headless. |
+| [Doc/formation/recall-lab-rp-long-2026-12-20.md](Doc/formation/recall-lab-rp-long-2026-12-20.md) | Boucle RP longue avec rappels volontaires : 15 tours, 1 `updates`, 0 `known`. |
+| [Doc/formation/recall-lab-rp-long-results-2026-12-20.json](Doc/formation/recall-lab-rp-long-results-2026-12-20.json) | Résultats bruts de la boucle RP longue. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |

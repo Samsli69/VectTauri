@@ -206,6 +206,8 @@ The full table, per-type results and methodological limits are in [recall-lab-ru
 
 **Headless RP loop (20/12/2026).** Six neutral new turns were generated with DeepSeek 1214-uncensored thinking and extracted in A (memory off) and B (memory on) with DeepSeek 1214-uncensored without thinking. A produced 10 events, B 9, with 0 `known` and 0 `updates`. B had 5–6 memory neighbors per turn, including the relevant promises, but the new turns added new details. The skip is rare in a new RP; explicit callbacks/updates are needed. This is not the TauriTavern RP. See [the headless RP note](../../Doc/formation/recall-lab-rp-headless-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-rp-headless-results-2026-12-20.json).
 
+**Long headless RP loop (20/12/2026).** Fifteen neutral turns with deliberate callbacks (promise repeated word-for-word at turns 4 and 6, promise changed at turn 7) gave A = 20 events, B = 18, 0 `known`, 1 `updates`. The update at turn 7 links the changed promise (separate house) to the promise event from turn 4. `known` stayed at 0 despite exact repetitions because each scene added new context. The practical value of memory-aware extraction is therefore mostly `updates`, not the skip. See [the long RP note](../../Doc/formation/recall-lab-rp-long-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-rp-long-results-2026-12-20.json).
+
 ## Limits of v0
 
 - **EventBase only.** It measures the EventBase retrieval block; LoreBase picks, Summarizer Injection, Core Facts, Story State and StoryArc are outside it. Agent Mode and Story Arc are forced off and cannot be enabled by overrides.
