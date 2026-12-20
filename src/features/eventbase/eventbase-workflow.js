@@ -1372,8 +1372,12 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
  * @returns {{uuid: string, ownCollection: object|null, otherChatsCollections: object[], lockedLiveCollections: object[],
  *   archiveCollections: object[]}}
  */
-function searchedCollectionsOf(settings, { chatUUID = null, inUse = null } = {}) {
+function searchedCollectionsOf(settings, { chatUUID = null, inUse = null, onlyCollection = null } = {}) {
     const uuid = chatUUID || getChatUUID();
+    // Recall Lab reads one collection per profile, alone: no other chat's collection, no archive.
+    if (onlyCollection) {
+        return { uuid, ownCollection: onlyCollection, otherChatsCollections: [], lockedLiveCollections: [onlyCollection], archiveCollections: [] };
+    }
     const ownInUse = (inUse ?? collectionInUse(settings, { chatUUID: uuid })).collection;
     const ownCollection = ownInUse && !ownInUse.isPaused ? ownInUse : null;
     if (settings.eventbase_branch_isolation) {
@@ -1441,6 +1445,8 @@ function previewAnswer({ lockedLiveCollections, archiveCollections }, found) {
  * @param {object}   params.settings   - VectFox settings
  * @param {string}  [params.chatUUID]  - Override chat UUID
  * @param {object}  [params.inUse]     - The chat's collection in use (collectionInUse), as the reply step resolved it
+ * @param {object}  [params.onlyCollection] - One collection to search alone, no other locked collection nor archive
+ *   (Recall Lab's profiles); its shape is collectionInUse's collection
  *   for the whole reply; resolved here without it
  * @param {import('../../shared/timed-run.js').TimedRun} params.run - The search's run: the reply step's, under its
  *   time limit (runWithinTimeLimit), or a preview's (previewEventBaseRetrieval). Every request of the search, each
@@ -1459,8 +1465,8 @@ function previewAnswer({ lockedLiveCollections, archiveCollections }, found) {
  *   a search failed, '' when none did; and how many collections it searched. Nothing once the run has ended, as its
  *   caller then says why: the reply step's runWithinTimeLimit, or previewEventBaseRetrieval
  */
-export async function runEventBaseRetrieval({ chat, searchText, settings, chatUUID, dryRun = false, testMessage = null, isQuiet = false, inUse = null, run, contextSize, onSelected }) {
-    const searched = searchedCollectionsOf(settings, { chatUUID, inUse });
+export async function runEventBaseRetrieval({ chat, searchText, settings, chatUUID, dryRun = false, testMessage = null, isQuiet = false, inUse = null, onlyCollection = null, run, contextSize, onSelected }) {
+    const searched = searchedCollectionsOf(settings, { chatUUID, inUse, onlyCollection });
     const { uuid, ownCollection, otherChatsCollections, lockedLiveCollections, archiveCollections } = searched;
     const queryEventbase = lockedLiveCollections.length > 0;
 

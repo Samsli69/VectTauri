@@ -299,6 +299,17 @@ describe('a preview, as the Query Tester runs it', () => {
         expect(toastsShown().success).toEqual([]);
     });
 
+    it('a preview given one collection searches it alone, without the archive locked here', async () => {
+        const only = { registryKey: 'qdrant:vf_eventbase_copy2', collectionId: 'vf_eventbase_copy2', isPaused: false };
+        const { searchArchiveEvents } = await import('../src/features/eventbase/eventbase-retrieval.js');
+        searchArchiveEvents.mockClear();
+        const preview = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel', onlyCollection: only });
+
+        expect(retrieveEventsForTurn).toHaveBeenLastCalledWith(expect.objectContaining({ liveCollectionIds: ['qdrant:vf_eventbase_copy2'], ownCollectionKey: 'qdrant:vf_eventbase_copy2' }));
+        expect(searchArchiveEvents.mock.calls.at(-1)[0]).toEqual([]);
+        expect(preview).toMatchObject({ lockedCollectionsCount: 1, archiveCollectionsCount: 0 });
+    });
+
     it('shows a reply\'s popups, and says a search it went on without failed, as a reply does', async () => {
         const settings = { ...SETTINGS, retrieval_popup_on_start: true };
         state.turn = Promise.resolve({ events: [], debug: { failedSearchCount: 1, searchFailureMessage: EMBEDDING_FAILURE } });

@@ -17,8 +17,20 @@
 import { collectionInUse, previewEventBaseRetrieval } from '../eventbase/index.js';
 import { getContext } from '../../sillytavern/chat.js';
 import { chatMessages } from '../../shared/chat-messages.js';
+import { COLLECTION_PREFIXES, getRegistryBackend } from '../../shared/collection-ids.js';
+import { collectionNameOf, getCollectionListing } from '../collections/collection-loader.js';
+import { listChunks } from '../vector-backend/vector-api.js';
+import { RecallLabError } from './recall-lab-core.js';
 
 const encoder = new TextEncoder();
+
+/** Events read per page of a collection listing. */
+const LISTING_PAGE = 500;
+
+/** Every registered collection, each with the name the Database Browser shows. */
+function namedCollectionEntries(settings) {
+    return getCollectionListing(settings).map(entry => ({ ...entry, name: collectionNameOf(entry.registryKey) }));
+}
 
 /**
  * Build the EventBase adapter. All host seams are injectable for tests; production
@@ -36,7 +48,15 @@ export function createEventBaseAdapter({
     preview = previewEventBaseRetrieval,
     readChat = chatMessages,
     readContext = getContext,
+    listCollectionEntries = namedCollectionEntries,
+    listCollectionChunks = listChunks,
 } = {}) {
+    /** The EventBase collections (never archives) on the current backend. */
+    const eventBaseCollections = settings => {
+        const backend = getRegistryBackend(settings?.vector_backend);
+        return listCollectionEntries(settings).filter(entry => entry.backend === backend
+            && String(entry.collectionId ?? '').startsWith(COLLECTION_PREFIXES.VECTFOX_EVENTBASE));
+    };
     return {
         /**
          * Check that a chat with a usable EventBase collection is open, and report the
@@ -59,6 +79,7 @@ export function createEventBaseAdapter({
             }
             return {
                 ok: true,
+                collection: state.collection,
                 chatId: state.collection.chatUUID ?? null,
                 collectionId: state.collection.collectionId ?? null,
                 collectionName: state.collection.name ?? null,
@@ -72,7 +93,7 @@ export function createEventBaseAdapter({
          * @param {{settings: object, contextSize?: number|null}} options
          * @returns {Promise<{injectedEventIds: string[], injectedBytes: number, injectionText: string, failureMessage: string}>}
          */
-        async runQuery(question, { settings, contextSize = null }) {
+        async runQuery(question, { settings, contextSize = null, collection = null }) {
             const chat = readChat();
             const windowSize = Number.isFinite(contextSize) && contextSize > 0
                 ? contextSize
@@ -83,6 +104,7 @@ export function createEventBaseAdapter({
                 settings,
                 testMessage: question.query,
                 isQuiet: true,
+                ...(collection ? { onlyCollection: collection } : {}),
                 ...(Number.isFinite(windowSize) && windowSize > 0 ? { contextSize: windowSize } : {}),
             });
             const events = Array.isArray(result?.events) ? result.events : [];
@@ -92,10 +114,70 @@ export function createEventBaseAdapter({
             const injectionText = typeof result?.injectionText === 'string' ? result.injectionText : '';
             return {
                 injectedEventIds,
+                injectedEvents: events,
                 injectedBytes: encoder.encode(injectionText).length,
                 injectionText,
                 failureMessage: typeof result?.failureMessage === 'string' ? result.failureMessage : '',
             };
+        },
+
+        /**
+         * The EventBase collections a profile can read: those on the current backend, never archives, by name.
+         *
+         * @param {object} settings
+         * @returns {Array<{registryKey: string, collectionId: string, name: string}>}
+         */
+        listCollections(settings) {
+            return eventBaseCollections(settings)
+                .map(({ registryKey, collectionId, name }) => ({ registryKey, collectionId, name: name || collectionId }))
+                .sort((left, right) => left.name.localeCompare(right.name));
+        },
+
+        /**
+         * The collection a profile reads alone (the dry run's onlyCollection), from its registry key.
+         *
+         * @param {string} registryKey
+         * @param {object} settings
+         * @returns {object|null}
+         */
+        collectionFor(registryKey, settings) {
+            const entry = eventBaseCollections(settings).find(candidate => candidate.registryKey === registryKey);
+            if (!entry) return null;
+            return { registryKey: entry.registryKey, collectionId: entry.collectionId, backend: entry.backend, name: entry.name || entry.collectionId, isPaused: false };
+        },
+
+        /**
+         * Every event of a collection, page by page, each with its vector hash as `_hash`. A listing that ends before
+         * its total, gives no total, or holds an item without metadata stops the run: labels or misses read from part
+         * of a collection would be wrong.
+         *
+         * @param {{collectionId: string, name?: string}} collection
+         * @param {object} settings
+         * @param {{signal?: AbortSignal|null}} [options]
+         * @returns {Promise<object[]>}
+         */
+        async readCollectionEvents(collection, settings, { signal = null } = {}) {
+            const name = collection.name || collection.collectionId;
+            const events = [];
+            let total = null;
+            do {
+                signal?.throwIfAborted();
+                const page = await listCollectionChunks(collection.collectionId, settings, { offset: events.length, limit: LISTING_PAGE, signal });
+                if (!Number.isInteger(page?.total)) throw new RecallLabError(`Collection ${name} could not be read in full (no event count came back).`);
+                total = page.total;
+                const items = Array.isArray(page.items) ? page.items : [];
+                for (const item of items) {
+                    if (!item?.metadata || typeof item.metadata !== 'object') throw new RecallLabError(`Collection ${name} could not be read in full (an event came back without its data).`);
+                    events.push({ ...item.metadata, _hash: item.hash });
+                }
+                if (!items.length && events.length < total) throw new RecallLabError(`Collection ${name} could not be read in full (${events.length} of ${total} events).`);
+            } while (events.length < total);
+            return events;
+        },
+
+        /** The open chat's messages, for the same-chat check. */
+        readChatMessages() {
+            return readChat();
         },
     };
 }

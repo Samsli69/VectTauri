@@ -7,8 +7,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/features/eventbase/index.js', () => ({ collectionInUse: vi.fn(), previewEventBaseRetrieval: vi.fn() }));
-vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn() }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(), getCurrentChatId: vi.fn(), chat_metadata: {} }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../src/shared/chat-messages.js', () => ({ chatMessages: vi.fn() }));
+vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionListing: vi.fn(() => []), collectionNameOf: vi.fn() }));
+vi.mock('../src/features/vector-backend/vector-api.js', () => ({ listChunks: vi.fn() }));
 
 const { createEventBaseAdapter } = await import('../src/features/recall-lab/recall-lab-eventbase.js');
 
@@ -34,7 +37,7 @@ describe('createEventBaseAdapter', () => {
             inUse: () => ({ collection: { collectionId: 'col-1', name: 'Chat events', chatUUID: 'uuid-1', isPaused: false } }),
             readChat: () => chat,
         });
-        expect(adapter.preflight({})).toEqual({ ok: true, chatId: 'uuid-1', collectionId: 'col-1', collectionName: 'Chat events' });
+        expect(adapter.preflight({})).toMatchObject({ ok: true, chatId: 'uuid-1', collectionId: 'col-1', collectionName: 'Chat events' });
         expect(adapter.preflight({})).not.toHaveProperty('error');
     });
 
@@ -73,6 +76,71 @@ describe('createEventBaseAdapter', () => {
         const result = await adapter.runQuery({ query: 'q' }, { settings: {}, contextSize: 32768 });
         expect(preview.mock.calls[0][0].contextSize).toBe(32768);
         expect(readContext).not.toHaveBeenCalled();
-        expect(result).toEqual({ injectedEventIds: [], injectedBytes: 0, injectionText: '', failureMessage: 'timed out' });
+        expect(result).toEqual({ injectedEventIds: [], injectedEvents: [], injectedBytes: 0, injectionText: '', failureMessage: 'timed out' });
+    });
+
+    it('runQuery reads only the collection it is given and returns the injected events', async () => {
+        const stored = { event_id: 'ev-1', event_type: 'item_acquired', summary: 'Ana took the key.', source_message_hashes: ['1', '2'], source_window_start: 0, source_window_end: 1 };
+        const preview = vi.fn(async () => ({ injectionText: 'x', events: [stored], failureMessage: '' }));
+        const copy2 = { registryKey: 'qdrant:vf_eventbase_copy2', collectionId: 'vf_eventbase_copy2' };
+        const adapter = createEventBaseAdapter({ preview, readChat: () => chat, readContext: () => ({}) });
+        const result = await adapter.runQuery({ id: 'q1', query: 'Key?' }, { settings: {}, collection: copy2 });
+        expect(preview.mock.calls[0][0].onlyCollection).toBe(copy2);
+        expect(result.injectedEvents).toEqual([stored]);
+        await adapter.runQuery({ id: 'q1', query: 'Key?' }, { settings: {} });
+        expect(preview.mock.calls[1][0]).not.toHaveProperty('onlyCollection');
+    });
+
+    it('the preflight hands back the collection in use itself', () => {
+        const collection = { collectionId: 'col-1', name: 'Chat events', chatUUID: 'uuid-1', isPaused: false };
+        const adapter = createEventBaseAdapter({ inUse: () => ({ collection }), readChat: () => chat });
+        expect(adapter.preflight({}).collection).toBe(collection);
+    });
+
+    const page = (from, count) => Array.from({ length: count }, (_, i) => ({ hash: from + i, text: 't', metadata: { event_id: `e${from + i}`, summary: 's' } }));
+
+    it('readCollectionEvents reads every page', async () => {
+        const listCollectionChunks = vi.fn(async (_, __, { offset }) => ({ items: offset === 0 ? page(0, 500) : page(500, 200), total: 700 }));
+        const adapter = createEventBaseAdapter({ listCollectionChunks, readChat: () => chat });
+        const events = await adapter.readCollectionEvents({ collectionId: 'c', name: 'Copy 2' }, {}, {});
+        expect(events).toHaveLength(700);
+        expect(events[699]).toEqual({ event_id: 'e699', summary: 's', _hash: 699 });
+        expect(listCollectionChunks.mock.calls.map(call => [call[0], call[2].offset, call[2].limit])).toEqual([['c', 0, 500], ['c', 500, 500]]);
+    });
+
+    it('stops on a listing shorter than its total', async () => {
+        const listCollectionChunks = vi.fn(async (_, __, { offset }) => ({ items: offset === 0 ? page(0, 500) : [], total: 700 }));
+        const adapter = createEventBaseAdapter({ listCollectionChunks, readChat: () => chat });
+        await expect(adapter.readCollectionEvents({ collectionId: 'c', name: 'Copy 2' }, {}, {}))
+            .rejects.toMatchObject({ name: 'RecallLabError', message: expect.stringMatching(/Copy 2 could not be read in full \(500 of 700 events\)/) });
+    });
+
+    it('stops on a listing with no total or an item without metadata', async () => {
+        const noTotal = createEventBaseAdapter({ listCollectionChunks: async () => ({ items: page(0, 3) }), readChat: () => chat });
+        await expect(noTotal.readCollectionEvents({ collectionId: 'c', name: 'C' }, {}, {})).rejects.toMatchObject({ name: 'RecallLabError' });
+        const bare = createEventBaseAdapter({ listCollectionChunks: async () => ({ items: [{ hash: 1, text: 't' }], total: 1 }), readChat: () => chat });
+        await expect(bare.readCollectionEvents({ collectionId: 'c', name: 'C' }, {}, {})).rejects.toMatchObject({ name: 'RecallLabError' });
+    });
+
+    it('listCollections lists EventBase collections of the current backend by name, no archives', () => {
+        const listCollectionEntries = () => [
+            { registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', backend: 'qdrant', name: 'Copy 2' },
+            { registryKey: 'qdrant:vf_eventbase_qdrant_a', collectionId: 'vf_eventbase_qdrant_a', backend: 'qdrant', name: 'Copy 1' },
+            { registryKey: 'standard:vf_eventbase_standard_c', collectionId: 'vf_eventbase_standard_c', backend: 'standard', name: 'Other backend' },
+            { registryKey: 'qdrant:vf_archiveevent_qdrant_d', collectionId: 'vf_archiveevent_qdrant_d', backend: 'qdrant', name: 'Archive' },
+            { registryKey: 'qdrant:vf_lorebase_qdrant_e', collectionId: 'vf_lorebase_qdrant_e', backend: 'qdrant', name: 'Lore' },
+        ];
+        const adapter = createEventBaseAdapter({ listCollectionEntries, readChat: () => chat });
+        expect(adapter.listCollections({ vector_backend: 'qdrant' })).toEqual([
+            { registryKey: 'qdrant:vf_eventbase_qdrant_a', collectionId: 'vf_eventbase_qdrant_a', name: 'Copy 1' },
+            { registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', name: 'Copy 2' },
+        ]);
+        expect(adapter.collectionFor('qdrant:vf_eventbase_qdrant_b', { vector_backend: 'qdrant' })).toMatchObject({ registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', name: 'Copy 2' });
+        expect(adapter.collectionFor('qdrant:vf_gone', { vector_backend: 'qdrant' })).toBeNull();
+    });
+
+    it('readChatMessages reads the open chat', () => {
+        expect(createEventBaseAdapter({ readChat: () => chat }).readChatMessages()).toBe(chat);
     });
 });
+
