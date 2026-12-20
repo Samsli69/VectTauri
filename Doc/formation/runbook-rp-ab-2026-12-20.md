@@ -144,6 +144,20 @@ Renomme-les :
 
 Vérifie que les deux copies ont **le même nombre de messages** (147) et le même dernier message.
 
+### Variante — démarrer un nouveau RP au lieu de dupliquer
+
+Si tu veux tester sur un **nouveau RP**, ce n’est pas « un » chat avec tous les réglages : c’est **deux chats jumeaux**.
+
+1. Crée **deux nouveaux chats** A et B avec la **même carte**, le **même greeting**, le **même preset** et le **même modèle de chat**.
+2. Garde **Auto-sync new chats** ON : la lecture démarrera au premier message, **une fenêtre à la fois** (c’est le mode le plus fidèle pour la mémoire consciente).
+3. **A** : `Show stored events to the extractor` **OFF** → joue 10–20 tours.
+4. **B** : `Show stored events to the extractor` **ON** → joue **exactement les mêmes** 10–20 tours.
+5. Compare les événements, les `known`, les `updates` et les réponses.
+
+**Important :** un nouveau RP a besoin de **plusieurs tours** avant que `known`/`updates` puissent apparaître : il faut d’abord que des événements soient stockés, puis qu’une fenêtre suivante les répète ou les modifie. 5–10 tours suffisent pour le **ressenti RP**, mais 10–20 tours sont plus sûrs pour voir la mémoire consciente travailler.
+
+**Un seul chat avec `Show stored events` ON n’est pas un A/B.** Tu n’auras rien à comparer : il te faut A (off) et B (on), mêmes messages joueur, même modèle.
+
 ---
 
 ## 4. Copie A — lecture initiale
@@ -252,4 +266,3 @@ Si tu crées ce dataset :
 - le dataset Recall Lab v2 si tu l’as créé.
 
 Je te fais ensuite la comparaison et la recommandation.
-
