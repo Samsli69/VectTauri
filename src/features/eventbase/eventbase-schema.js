@@ -55,7 +55,8 @@ export const EVENT_TYPES = Object.freeze([
 // for a newer version.
 // 1.5 adds optional informed_characters and resolved_threads.
 // 1.6 adds an optional state_basis for distinguishing beliefs from observed changes.
-export const EVENTBASE_SCHEMA_VERSION = 1.6;
+// 1.7 adds an optional updates: the event_id of a stored event this one changes (memory-aware extraction).
+export const EVENTBASE_SCHEMA_VERSION = 1.7;
 
 /**
  * The marks an event's `sub_tags` can put on a name, each with the tag that holds the names it marks. The extraction

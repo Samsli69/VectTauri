@@ -45,6 +45,7 @@ import { extractionTimeoutMs, isExtractionTimeout } from '../../shared/extractio
 import { extractionLimits, planPromptParts } from '../../shared/extraction-budget.js';
 import { readStoryLanguage } from './story-language.js';
 import { hashSourceMessage } from './eventbase-message-hash.js';
+import { formatMemoryBlock, readMemoryReply } from './eventbase-memory-neighbors-core.js';
 import { log } from '../../sillytavern/log.js';
 
 // Cap each message's reasoning (chain-of-thought) fed to the extractor as a
@@ -435,8 +436,14 @@ function _resolveWindowRealWorldDate(messages) {
  * @param {(call: Function) => Promise<object[]>} [params.queuePart] - Queues each call separately when splitting is enabled.
  * @returns {Promise<object[]>} Array of full EventRecord objects (ingestion fields attached)
  */
-export async function extractEvents({ messages, windowStart, windowEnd, settings, windowIndex = 0, storyLanguage = readStoryLanguage(messages, settings), signal = null, reserveSplit = null, queuePart = null }) {
-    const params = { messages, windowStart, windowEnd, settings, windowIndex, storyLanguage, signal };
+/**
+ * @typedef {{neighbors: Array<import('./eventbase-memory-neighbors-core.js').Neighbor & {id: string}>, onOutcome?: (outcome: {known: object[], linked: number, dropped: string[]}) => void}} ExtractionMemory
+ *   Memory-aware extraction: the stored events a window is shown, and what each call's reply did with them, told once
+ *   per call sent.
+ */
+
+export async function extractEvents({ messages, windowStart, windowEnd, settings, windowIndex = 0, storyLanguage = readStoryLanguage(messages, settings), signal = null, reserveSplit = null, queuePart = null, memory = null }) {
+    const params = { messages, windowStart, windowEnd, settings, windowIndex, storyLanguage, signal, memory };
     const plan = Number.isFinite(extractionLimits(settings).target) ? await planExtractionCalls(params) : [];
     if (plan.some(part => part.exceedsContext)) {
         throw new EventBaseExtractionError('EventBase: one message plus instructions and output exceeds the extraction context. Check the context or shorten the message.', windowIndex);
@@ -474,14 +481,32 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
     }));
 }
 
-export async function planExtractionCalls({ messages, settings, storyLanguage = readStoryLanguage(messages, settings), signal, countTokens }) {
+export async function planExtractionCalls({ messages, settings, storyLanguage = readStoryLanguage(messages, settings), signal, countTokens, memory = null }) {
     const count = countTokens ?? (await import('../../sillytavern/tokenizers.js')).getTokenCountAsync;
     return planPromptParts(messages.length, settings, (start, end) => buildPart({
-        messages: messages.slice(start, end + 1), windowStart: start, windowEnd: end, settings, storyLanguage, windowIndex: 0,
+        messages: messages.slice(start, end + 1), windowStart: start, windowEnd: end, settings, storyLanguage, windowIndex: 0, memory,
     })?.prompt ?? '', count, signal);
 }
 
-function buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex }) {
+// The header the built-in templates put above the excerpt (prompts-i18n.js, _EXTRACTION_FOOTER).
+const EXCERPT_HEADER = '=========================\nEXCERPT';
+
+/**
+ * A prompt with the memory block right before its excerpt: above the built-in templates' excerpt header, else before
+ * the excerpt's text in a custom prompt, else at its top.
+ * @param {string} prompt
+ * @param {string} excerptText
+ * @param {string} block
+ * @returns {string}
+ */
+function withMemoryBlock(prompt, excerptText, block) {
+    if (!block) return prompt;
+    const header = prompt.lastIndexOf(EXCERPT_HEADER);
+    const at = header >= 0 ? header : prompt.lastIndexOf(excerptText);
+    return at >= 0 ? `${prompt.slice(0, at)}${block}\n\n${prompt.slice(at)}` : `${block}\n\n${prompt}`;
+}
+
+function buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex, memory = null }) {
     // Logging routes through src/sillytavern/log.js. Per-window flow and per-item facts → Verbose; the
     // reasoning sent and the date and place fields the model returned → Trace; raw LLM/parser dumps → 'raw_llm'
     // domain deep-dive.
@@ -529,7 +554,8 @@ function buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, 
     const excerptScript = _detectScript(excerptText);
     const languageHint = storyLanguage.isCjkStory ? _inferLanguageHint(excerptText, chineseLanguageNameFor(storyLanguage)) : null;
     const shouldGiveNotice = shouldGiveStoryLanguageNotice(storyLanguage, excerptText);
-    let basePrompt = buildExtractionPrompt(
+    const memoryBlock = formatMemoryBlock(memory?.neighbors, storyLanguage.promptMode);
+    let basePrompt = withMemoryBlock(buildExtractionPrompt(
         excerptText,
         maxCount,
         settings.eventbase_custom_prompt || '',
@@ -538,7 +564,7 @@ function buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, 
         settings.eventbase_state_hints === true,
         settings.eventbase_character_evolution === true,
         settings.eventbase_sensory_memory === true,
-    );
+    ), excerptText, memoryBlock);
     if (languageHint) {
         basePrompt = `DETECTED EXCERPT LANGUAGE: ${languageHint}. You MUST write ALL string fields in that language — no exceptions.\n\n${basePrompt}`;
     }
@@ -547,24 +573,28 @@ function buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, 
         log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: holds Chinese, Japanese or Korean text in a story written in another language, so its prompt says so`);
     }
     const prompt = basePrompt;
-    return { prompt, excerptText, excerptScript, maxCount, msgRange };
+    return { prompt, excerptText, excerptScript, maxCount, msgRange, hasMemoryBlock: Boolean(memoryBlock) };
 }
 
 // Only route short exchanges. Excerpts carrying reasoning or obvious continuity
 // changes keep the main connection. Never fall back silently between profiles.
-function extractionRoute(settings, messages, excerpt) {
+// A window shown stored events keeps the main connection: its reply decides what memory already holds.
+function extractionRoute(settings, messages, excerpt, hasMemoryBlock = false) {
     const id = settings.eventbase_simple_profile_id?.trim();
-    if (!id || messages.length > 2 || excerpt.length > Math.max(100, Math.min(8000, settings.eventbase_simple_max_chars || 1000))) return settings;
+    if (!id || hasMemoryBlock || messages.length > 2 || excerpt.length > Math.max(100, Math.min(8000, settings.eventbase_simple_max_chars || 1000))) return settings;
     if (excerpt.includes('[REASONING') || /flashback|contradict|betray|trahi|révél|reveal|secret|retour en arrière/iu.test(excerpt)) return settings;
     if (settings.chat_provider?.toLowerCase() === CONNECTION_PROFILE_PROVIDER && settings.chat_connection_profile_id === id) return settings;
     return { ...settings, chat_provider: CONNECTION_PROFILE_PROVIDER, chat_connection_profile_id: id };
 }
 
-async function extractPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex, signal }) {
-    const part = buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex });
+async function extractPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex, signal, memory = null }) {
+    const part = buildPart({ messages, windowStart, windowEnd, settings, storyLanguage, windowIndex, memory });
     if (!part) return [];
-    const { prompt, excerptText, excerptScript, maxCount, msgRange } = part;
-    const route = extractionRoute(settings, messages, excerptText);
+    const { prompt, excerptText, excerptScript, maxCount, msgRange, hasMemoryBlock } = part;
+    const route = extractionRoute(settings, messages, excerptText, hasMemoryBlock);
+    if (hasMemoryBlock) {
+        log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: shown ${memory.neighbors.length} stored event(s): ${memory.neighbors.map(n => `${n.id} ${n.event_type}`).join(', ')}`);
+    }
     const provider = (route.chat_provider || 'openrouter').toLowerCase();
 
     // scene_time diagnostic: confirm the ACTIVE prompt actually carries the new
@@ -602,7 +632,7 @@ async function extractPart({ messages, windowStart, windowEnd, settings, storyLa
             label: 'EventBase',
             index: windowIndex,
             range: msgRange,
-            identKeys: ['event_type', 'summary', 'importance'],
+            identKeys: hasMemoryBlock ? ['event_type', 'summary', 'importance', 'known'] : ['event_type', 'summary', 'importance'],
         });
     } catch (parseErr) {
         // The parse failure is a fact for warn; the full raw reply is content, so it goes to gated trace.
@@ -616,8 +646,24 @@ async function extractPart({ messages, windowStart, windowEnd, settings, storyLa
 
     log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: parsed ${rawArray.length} event candidate(s)`);
 
+    // With a memory block, the reply's "known" markers and "updates" links come out before the events are validated:
+    // a marker is no event, takes no slot of the cap, and a reply of markers alone is a window with nothing new.
+    let updatesOf = null;
+    let tellOutcome = () => {};
+    if (hasMemoryBlock) {
+        const read = readMemoryReply(rawArray, memory.neighbors);
+        for (const n of read.known) {
+            log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: skipped as already known — ${n.id}: ${n.summary}`);
+        }
+        for (const reason of read.dropped) log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: ignored ${reason}`);
+        rawArray = read.eventItems.map(item => item.raw);
+        updatesOf = new Map(read.eventItems.map((item, i) => [i, item.updates]));
+        tellOutcome = (events) => memory.onOutcome?.({ known: read.known, linked: events.filter(event => event.updates).length, dropped: read.dropped });
+    }
+
     // Empty array is valid (no events extracted)
     if (rawArray.length === 0) {
+        tellOutcome([]);
         log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: LLM returned no events (valid skip)`);
         return [];
     }
@@ -667,6 +713,11 @@ async function extractPart({ messages, windowStart, windowEnd, settings, storyLa
             }
         }
 
+        const updates = updatesOf?.get(i);
+        if (updates) {
+            event.updates = updates;
+            log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}, item ${i}: updates ${updates}`);
+        }
         candidates.push({ event, sourceIndex: i });
     }
 
@@ -716,6 +767,7 @@ async function extractPart({ messages, windowStart, windowEnd, settings, storyLa
         }));
 
     log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: extracted ${validatedEvents.length} valid events`);
+    tellOutcome(validatedEvents);
 
     return validatedEvents;
 }

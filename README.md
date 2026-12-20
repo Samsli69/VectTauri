@@ -68,9 +68,9 @@ open_threads:   [préparation de l’expédition]
 should_persist: false
 ```
 
-**Champs d’un événement (schéma 1.6) :**
+**Champs d’un événement (schéma 1.7) :**
 
-Le schéma courant est **1.6** : la version 1.4 a remplacé `factions` par `concepts` et `sub_tags` ; la 1.5 ajoute `informed_characters` et `resolved_threads` ; la 1.6 ajoute `state_basis`. `evolution`, `sensory_detail` et `habit` sont des champs optionnels.
+Le schéma courant est **1.7** : la version 1.4 a remplacé `factions` par `concepts` et `sub_tags` ; la 1.5 ajoute `informed_characters` et `resolved_threads` ; la 1.6 ajoute `state_basis` ; la 1.7 ajoute `updates`, que seule l’extraction consciente de la mémoire écrit. `evolution`, `sensory_detail` et `habit` sont des champs optionnels.
 
 | Champ | Sens |
 |---|---|
@@ -79,6 +79,7 @@ Le schéma courant est **1.6** : la version 1.4 a remplacé `factions` par `conc
 | `state_basis` | `observed`, `belief` ou `report` : distingue un changement montré, une croyance et un propos rapporté (schéma 1.6, optionnel). |
 | `evolution` | Tournant psychologique explicitement observé d’un personnage (champ optionnel, voir [Évolution des personnages](#évolution-des-personnages)). |
 | `sensory_detail`, `habit` | Sensation ou habitude explicitement observée, ajoutée quand **Sensory memory** est actif (champs optionnels). |
+| `updates` | L’`event_id` d’un événement stocké que celui-ci modifie, écrit par l’extraction consciente de la mémoire (schéma 1.7, optionnel). |
 | `characters` | Les **personnages nommés** de l’événement, chacun sous le nom que l’histoire lui donne. Un grade reste avec son nom (« Commandeur Voss »). Une personne que l’histoire ne connaît que par un rôle (« le garde ») n’y est pas : elle est décrite dans `summary`. Le personnage du joueur y figure sous le nom de ses messages, même s’il est raconté à la première personne. Une personne connue **par un seul titre** (« la Reine des Marées ») y reste, marquée `title` dans `sub_tags` : la recherche et l’IA la voient, mais StoryArc et Entity-Lore la laissent hors des « personnes ». |
 | `locations` | Les **lieux nommés où l’événement se passe**, un nom par lieu, le plus précis : une pièce dans un bâtiment nommé est ce bâtiment, une ligne d’état qui cite plusieurs lieux ne donne que le plus précis. Une nation ou un royaume est un lieu. Un lieu dont on parle seulement va dans `keywords`. |
 | `items` | Les **objets** que les personnages de l’événement tiennent, utilisent, donnent ou trouvent. |

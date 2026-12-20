@@ -53,10 +53,10 @@ function testFiles() {
 describe('EventBase schema documentation', () => {
     const schemaSource = read('src/features/eventbase/eventbase-schema.js');
     const version = /EVENTBASE_SCHEMA_VERSION\s*=\s*['"]?([0-9.]+)['"]?/.exec(schemaSource)?.[1];
-    const optionalFields = ['informed_characters', 'resolved_threads', 'state_basis', 'evolution', 'sensory_detail', 'habit'];
+    const optionalFields = ['informed_characters', 'resolved_threads', 'state_basis', 'evolution', 'sensory_detail', 'habit', 'updates'];
 
-    it('pins the code at the 1.6 schema the docs describe', () => {
-        expect(version).toBe('1.6');
+    it('pins the code at the 1.7 schema the docs describe', () => {
+        expect(version).toBe('1.7');
     });
 
     it('states the current schema version in README and Doc/features/eventbase.md', () => {

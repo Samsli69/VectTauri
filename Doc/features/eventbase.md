@@ -67,10 +67,11 @@ And because the fields are there, a question like "armor for the dungeon" finds 
 | `evolution` | A directly shown psychological turning point of a character (optional; see [Character evolution](../../README.md#évolution-des-personnages)) |
 | `sensory_detail`, `habit` | A directly shown sensation or an explicitly recurring habit, when **Sensory memory** is on (optional) |
 | `should_persist` | Whether the model thinks it matters for a long time, which gives it a small bonus in the ranking |
+| `updates` | The `event_id` of a stored event this one changes, written by memory-aware extraction (schema 1.7, optional; see [Memory-aware extraction](#memory-aware-extraction)) |
 
 </details>
 
-The current event schema is **1.6**: 1.4 added `concepts` and `sub_tags` and dropped `factions`; 1.5 added `informed_characters` and `resolved_threads`; 1.6 added `state_basis`. `evolution`, `sensory_detail` and `habit` are optional. A custom extraction prompt must ask for these optional fields itself (`informed_characters`, `resolved_threads`, `state_basis`, `evolution`, `sensory_detail`, `habit`) to get them; the built-in prompt asks for them according to the options that are on.
+The current event schema is **1.7**: 1.4 added `concepts` and `sub_tags` and dropped `factions`; 1.5 added `informed_characters` and `resolved_threads`; 1.6 added `state_basis`; 1.7 added `updates`, which only memory-aware extraction writes. `evolution`, `sensory_detail` and `habit` are optional. A custom extraction prompt must ask for these optional fields itself (`informed_characters`, `resolved_threads`, `state_basis`, `evolution`, `sensory_detail`, `habit`) to get them; the built-in prompt asks for them according to the options that are on.
 
 ## Why a real vector database
 
