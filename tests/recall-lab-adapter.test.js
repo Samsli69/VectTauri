@@ -17,6 +17,7 @@ vi.mock('../src/features/collections/index.js', () => ({ getCollectionListing: v
 vi.mock('../src/features/vector-backend/index.js', () => ({ listChunks: vi.fn() }));
 
 const { createEventBaseAdapter } = await import('../src/features/recall-lab/recall-lab-eventbase.js');
+const collections = await import('../src/features/collections/index.js');
 
 const chat = [{ name: 'Ana', mes: 'Bonjour.' }];
 
@@ -147,6 +148,18 @@ describe('createEventBaseAdapter', () => {
         ]);
         expect(adapter.collectionFor('qdrant:vf_eventbase_qdrant_b', { vector_backend: 'qdrant' })).toMatchObject({ registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', name: 'Copy 2' });
         expect(adapter.collectionFor('qdrant:vf_gone', { vector_backend: 'qdrant' })).toBeNull();
+    });
+
+    it('lists collections from the registry, named as the Database Browser names them', () => {
+        collections.getCollectionListing.mockReturnValueOnce([
+            { registryKey: 'qdrant:vf_eventbase_qdrant_a', collectionId: 'vf_eventbase_qdrant_a', backend: 'qdrant' },
+            { registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', backend: 'qdrant' },
+        ]);
+        collections.collectionNameOf.mockImplementation(key => (key.endsWith('_a') ? 'Copy 1' : ''));
+        expect(createEventBaseAdapter({ readChat: () => chat }).listCollections({ vector_backend: 'qdrant' })).toEqual([
+            { registryKey: 'qdrant:vf_eventbase_qdrant_a', collectionId: 'vf_eventbase_qdrant_a', name: 'Copy 1' },
+            { registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', name: 'vf_eventbase_qdrant_b' },
+        ]);
     });
 
     it('readChatMessageHashes hashes the open chat as EventBase does, repeats told apart', async () => {

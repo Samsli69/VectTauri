@@ -19,6 +19,9 @@ const host = vi.hoisted(() => ({
     extensionSettings: { vecttauri: { vector_backend: 'qdrant' } },
 }));
 
+// The real EventBase adapter, which the dialog loads when it is given none.
+const defaultAdapter = vi.hoisted(() => ({ make: null }));
+vi.mock('../src/features/recall-lab/recall-lab-eventbase.js', () => ({ createEventBaseAdapter: () => defaultAdapter.make() }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: host.extensionSettings }));
 vi.mock('../src/sillytavern/popup.js', () => ({
     openPanelPopup: vi.fn(root => {
@@ -257,6 +260,31 @@ describe('Recall Lab dialog', () => {
             expect(root.textContent).toContain('Profile B collection');
             await closeDialogs();
             await promise;
+        });
+
+        it('lists collections with the EventBase adapter when the dialog is given none', async () => {
+            defaultAdapter.make = () => twoCopies();
+            const { root, promise } = await open(undefined);
+            await vi.waitFor(() => expect(collectionSelect(root).options).toHaveLength(3));
+            expect(collectionSelect(root).options[1].textContent).toBe('Copy 1 (profile A)');
+            await closeDialogs();
+            await promise;
+        });
+
+        it('keeps only Same as profile A, and says why, when the adapter cannot load or list', async () => {
+            defaultAdapter.make = () => { throw new Error('no host'); };
+            const first = await open(undefined);
+            await vi.waitFor(() => expect(host.logWarn).toHaveBeenCalledWith(expect.stringContaining('adapter could not be loaded'), expect.any(Error)));
+            expect(collectionSelect(first.root).options).toHaveLength(1);
+            await closeDialogs();
+            await first.promise;
+
+            const broken = { ...oracleAdapter(), listCollections: () => { throw new Error('registry gone'); } };
+            const second = await open(broken);
+            await vi.waitFor(() => expect(host.logWarn).toHaveBeenCalledWith(expect.stringContaining('collections could not be listed'), expect.any(Error)));
+            expect(collectionSelect(second.root).options).toHaveLength(1);
+            await closeDialogs();
+            await second.promise;
         });
 
         it('leaves only Same as profile A when the adapter lists nothing', async () => {
