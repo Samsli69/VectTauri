@@ -19,7 +19,7 @@ import { pickFiles, pickedFileTooLarge } from '../../shared/pick-files.js';
 import { emptyState } from '../../shared/gui-dna/gui-dna-core.js';
 import { reportFileName, validateDataset, validateOverrides } from './recall-lab-core.js';
 import { runRecallLab } from './recall-lab-runner.js';
-import { RECALL_LAB_IDS, errorMarkup, recallLabMarkup, reportMarkup } from './recall-lab-markup.js';
+import { RECALL_LAB_IDS, collectionOptions, errorMarkup, recallLabMarkup, reportMarkup } from './recall-lab-markup.js';
 
 /** Ceiling for a dataset file read whole into the dataset box. */
 export const RECALL_LAB_MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -81,6 +81,26 @@ function readOverrides(raw) {
 
 const reportEmpty = () => emptyState({ icon: 'fa-table-list', text: 'Run a dataset to see per-question results.' });
 
+/** The adapter the dialog lists collections with and runs on: the one given, else the real EventBase adapter. */
+async function dialogAdapter(adapter) {
+    if (adapter) return adapter;
+    const { createEventBaseAdapter } = await import('./recall-lab-eventbase.js');
+    return createEventBaseAdapter();
+}
+
+/** Fill the profile B collection choices; a listing that fails leaves "Same as profile A" alone. */
+async function fillCollections(root, adapter, settings) {
+    const slot = root.querySelector(`#${RECALL_LAB_IDS.collectionB}`);
+    if (!slot || typeof adapter?.listCollections !== 'function') return;
+    try {
+        const collections = adapter.listCollections(settings) ?? [];
+        const preflight = typeof adapter.preflight === 'function' ? await adapter.preflight(settings) : null;
+        slot.innerHTML = collectionOptions(collections, preflight?.collection?.registryKey ?? null).join('');
+    } catch (error) {
+        log.warn('VectFox Recall Lab: the EventBase collections could not be listed:', error);
+    }
+}
+
 /**
  * Open Recall Lab. Resolves when the dialog closes; a run still in flight is
  * cancelled when the dialog closes. Optional `adapter` replaces the EventBase
@@ -98,6 +118,7 @@ export async function openRecallLab({ adapter = null } = {}) {
     const controller = new AbortController();
     let lastReport = null;
     let isRunning = false;
+    const labAdapter = dialogAdapter(adapter);
 
     const closeRunIfOpen = () => {
         if (isRunning) controller.abort();
@@ -160,7 +181,8 @@ export async function openRecallLab({ adapter = null } = {}) {
                 dataset: checkedDataset.dataset,
                 settings: extension_settings.vecttauri || {},
                 overridesB: overrides.overrides,
-                adapter,
+                collectionB: root.querySelector(`#${RECALL_LAB_IDS.collectionB}`)?.value || null,
+                adapter: await labAdapter,
                 signal: controller.signal,
                 onProgress: ({ phase, done, total, questionId, profile }) => {
                     if (phase === 'start') setStatus(root, `Running ${Math.min(done + 1, total)}/${total} (${profile}: ${questionId})…`);
@@ -208,6 +230,8 @@ export async function openRecallLab({ adapter = null } = {}) {
         }
     });
 
+    void labAdapter.then(ready => fillCollections(root, ready, extension_settings.vecttauri || {}))
+        .catch(error => log.warn('VectFox Recall Lab: the EventBase adapter could not be loaded:', error));
     try {
         await openPanelPopup(root);
     } finally {

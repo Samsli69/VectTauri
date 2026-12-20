@@ -10,7 +10,7 @@
  * ============================================================================
  */
 
-import { button, emptyState, field, fieldLabel, hint, notice, resultList, stack, textarea } from '../../shared/gui-dna/gui-dna-core.js';
+import { button, emptyState, field, fieldLabel, hint, notice, resultList, select, selectOption, stack, textarea } from '../../shared/gui-dna/gui-dna-core.js';
 import { cardHeader, navBrand, pageHeader } from '../../shared/gui-dna/panel-page-genes.js';
 import { escapeHtml } from '../../shared/html-escape.js';
 import { formatDelta, formatNumber, formatPercent } from './recall-lab-core.js';
@@ -20,6 +20,7 @@ export const RECALL_LAB_IDS = Object.freeze({
     root: 'vectfox_recall_lab',
     dataset: 'vectfox_recall_lab_dataset',
     overrides: 'vectfox_recall_lab_overrides',
+    collectionB: 'vectfox_recall_lab_collection_b',
     status: 'vectfox_recall_lab_status',
     result: 'vectfox_recall_lab_result',
 });
@@ -36,6 +37,20 @@ const STYLE = `
 .vfx-recall-lab-sub { display: block; color: var(--vfx-text-muted); overflow-wrap: anywhere; }
 .vfx-recall-lab-bad { color: var(--vfx-danger); font-weight: 600; }
 `;
+
+/**
+ * The profile B collection choices: "Same as profile A" first, then each EventBase collection by name, A's own marked.
+ *
+ * @param {Array<{registryKey: string, name: string}>} [collections]
+ * @param {string|null} [ownKey] - Registry key of the collection profile A reads
+ * @returns {string[]}
+ */
+export function collectionOptions(collections = [], ownKey = null) {
+    return [
+        selectOption({ value: '', text: 'Same as profile A', isSelected: true }),
+        ...collections.map(({ registryKey, name }) => selectOption({ value: registryKey, name: registryKey === ownKey ? `${name} (profile A)` : name })),
+    ];
+}
 
 function card({ icon, title, description = '', actions = '', body }) {
     return `<section class="vfx-card">${cardHeader({ icon, title, description, actions })}<div class="vfx-card-body">${body}</div></section>`;
@@ -68,6 +83,11 @@ export function recallLabMarkup() {
                     textarea({ id: RECALL_LAB_IDS.overrides, rows: 4, isCode: true, title: 'Profile B settings overrides JSON' }),
                 ], { isSpan: true }),
                 hint({ text: 'Overrides B: a JSON object of settings, e.g. {"eventbase_event_variety": 0}.' }),
+                field([
+                    fieldLabel({ text: 'Profile B collection', forId: RECALL_LAB_IDS.collectionB }),
+                    select({ id: RECALL_LAB_IDS.collectionB, title: 'Profile B collection', options: collectionOptions() }),
+                ], { isSpan: true }),
+                hint({ text: 'Another extraction of this chat: both profiles are matched by messages, type and summary.' }),
             ]),
         })
         + card({
@@ -113,6 +133,34 @@ function metricLines(aggregate) {
     ];
 }
 
+const isFingerprint = profile => profile?.matching?.mode === 'fingerprint';
+
+/** In fingerprint mode, what the profile read and the matcher's own counts. */
+function matcherLines(profile, key) {
+    if (!isFingerprint(profile)) return [];
+    const aggregate = profile.aggregate;
+    const lines = [{ text: 'Collection', name: `${profile.collectionName ?? profile.collectionId ?? '—'} · ${profile.eventCount ?? 0} events` }];
+    if (key === 'A') {
+        lines.push({ name: `Matcher: ${formatPercent(aggregate.recallAtK)}, exact IDs: ${formatPercent(aggregate.exactRecallAtK)} (${aggregate.foundByOtherEvent} found by an unlabelled event)` });
+    } else {
+        lines.push({
+            name: `Not stored: ${aggregate.notStored} (${aggregate.nearMisses} near misses to check) · Stored, not found: ${aggregate.storedNotFound}`,
+            ...(aggregate.nearMisses ? { status: 'warning' } : {}),
+        });
+    }
+    return lines;
+}
+
+const MISS_REASONS = Object.freeze({ 'not-stored': 'not stored in this collection', 'stored-not-found': 'stored, not found' });
+const FAILED_CRITERIA = Object.freeze({ messages: 'no shared message', type: 'another type', summary: 'summary' });
+
+function missText(miss) {
+    const closest = miss.closest
+        ? ` · closest: "${miss.closest.summary}" (${FAILED_CRITERIA[miss.closest.failed] ?? 'matches'}, overlap ${formatPercent(miss.closest.overlap)})`
+        : '';
+    return `Missed ${miss.fact.join(' or ')}: ${MISS_REASONS[miss.reason] ?? miss.reason}${closest}${miss.isNearMiss ? ' · check' : ''}`;
+}
+
 function deltaLines(comparison) {
     const { deltas, summary } = comparison;
     const line = (text, value, digits = 3) => ({ text, name: formatDelta(value, digits), status: value > 0 ? 'success' : value < 0 ? 'warning' : undefined });
@@ -156,7 +204,8 @@ function injectedText(row, prefix = '') {
     const injected = row?.injectedEventIds ?? [];
     const missed = row?.missedExpectedIds ?? [];
     const parts = [`Injected: ${injected.length ? injected.join(', ') : '(none)'}`];
-    if (missed.length) parts.push(`Missed: ${missed.join(', ')}`);
+    if (Array.isArray(row?.misses)) parts.push(...row.misses.map(missText));
+    else if (missed.length) parts.push(`Missed: ${missed.join(', ')}`);
     if (row?.forbiddenInjectedIds?.length) parts.push(`Forbidden: ${row.forbiddenInjectedIds.join(', ')}`);
     if (row?.staleInjectedIds?.length) parts.push(`Stale: ${row.staleInjectedIds.join(', ')}`);
     if (row?.error) parts.push(`Error: ${row.error}`);
@@ -206,14 +255,15 @@ export function reportMarkup(report) {
         { text: 'Generated', name: report.generatedAt },
         { text: 'Scope', name: 'EventBase block only; Agent Mode and Story Arc off; no extraction call.' },
     ];
-    if (profiles.B) meta.push({ text: 'Overrides B', name: JSON.stringify(profiles.B.overrides) });
-    else meta.push({ text: 'Profile B', name: 'none (no overrides given)' });
+    if (isFingerprint(profiles.B)) meta.push({ text: 'Profile B', name: profiles.B.name });
+    if (profiles.B?.overrides) meta.push({ text: 'Overrides B', name: JSON.stringify(profiles.B.overrides) });
+    else if (!profiles.B) meta.push({ text: 'Profile B', name: 'none (no overrides given)' });
     return [
         warningMarkup(report),
         resultList({ heading: { text: 'Run' }, lines: meta }),
-        resultList({ heading: { text: 'Profile A · current settings' }, lines: metricLines(profiles.A.aggregate) }),
+        resultList({ heading: { text: 'Profile A · current settings' }, lines: [...matcherLines(profiles.A, 'A'), ...metricLines(profiles.A.aggregate)] }),
         profiles.B
-            ? resultList({ heading: { text: 'Profile B · overrides' }, lines: metricLines(profiles.B.aggregate) })
+            ? resultList({ heading: { text: `Profile B · ${profiles.B.name ?? 'overrides'}` }, lines: [...matcherLines(profiles.B, 'B'), ...metricLines(profiles.B.aggregate)] })
             : '',
         comparison
             ? resultList({ heading: { text: `Comparison · B − A (K=${report.k})` }, lines: deltaLines(comparison) })

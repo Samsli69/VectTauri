@@ -6,7 +6,7 @@
  * validates both boxes before running, runs profile A and optional B through the injected
  * adapter seam, renders the summary and per-question table, and exports the report JSON.
  */
-/* global document -- this file runs under the jsdom environment */
+/* global document, DOMParser -- this file runs under the jsdom environment */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -34,6 +34,7 @@ vi.mock('../src/shared/pick-files.js', () => ({
 }));
 
 const { openRecallLab, RECALL_LAB_MAX_FILE_BYTES } = await import('../src/features/recall-lab/recall-lab-ui.js');
+const { reportMarkup } = await import('../src/features/recall-lab/recall-lab-markup.js');
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const click = (root, name) => root.querySelector(`[data-recall-action="${name}"]`).click();
@@ -233,4 +234,88 @@ describe('Recall Lab dialog', () => {
         expect(slow.runQuery).toHaveBeenCalledTimes(1);
         release?.();
     });
+
+    describe('two extractions', () => {
+        const copyA = { registryKey: 'qdrant:vf_eventbase_a', collectionId: 'vf_eventbase_a', name: 'Copy 1' };
+        const copyB = { registryKey: 'qdrant:vf_eventbase_b', collectionId: 'vf_eventbase_b', name: 'Copy 2' };
+        const twoCopies = () => ({
+            ...oracleAdapter(),
+            preflight: vi.fn(async () => ({ ok: true, chatId: 'chat-1', collectionId: copyA.collectionId, collectionName: copyA.name, collection: copyA })),
+            listCollections: vi.fn(() => [copyA, copyB]),
+        });
+        const collectionSelect = root => root.querySelector('#vectfox_recall_lab_collection_b');
+
+        it('lists EventBase collections for profile B, A first as Same as profile A', async () => {
+            const { root, promise } = await open(twoCopies());
+            await vi.waitFor(() => expect(collectionSelect(root).options).toHaveLength(3));
+            expect([...collectionSelect(root).options].map(option => [option.value, option.textContent])).toEqual([
+                ['', 'Same as profile A'],
+                ['qdrant:vf_eventbase_a', 'Copy 1 (profile A)'],
+                ['qdrant:vf_eventbase_b', 'Copy 2'],
+            ]);
+            expect(collectionSelect(root).value).toBe('');
+            expect(root.textContent).toContain('Profile B collection');
+            await closeDialogs();
+            await promise;
+        });
+
+        it('leaves only Same as profile A when the adapter lists nothing', async () => {
+            const { root, promise } = await open(oracleAdapter());
+            await settle();
+            expect([...collectionSelect(root).options].map(option => option.textContent)).toEqual(['Same as profile A']);
+            await closeDialogs();
+            await promise;
+        });
+
+        it('passes the chosen collection to the run', async () => {
+            const adapter = twoCopies();
+            adapter.collectionFor = vi.fn(key => (key === copyB.registryKey ? copyB : null));
+            adapter.readCollectionEvents = vi.fn(async () => [
+                { event_id: 'example_key', event_type: 'item_acquired', summary: 'Ana finds a brass key', source_message_hashes: [] },
+                { event_id: 'example_promise', event_type: 'promise_or_oath', summary: 'Ana promises the harbor master', source_message_hashes: [] },
+            ]);
+            adapter.readChatMessages = vi.fn(() => []);
+            const { root, promise } = await open(adapter);
+            await vi.waitFor(() => expect(collectionSelect(root).options).toHaveLength(3));
+            await fillExample(root);
+            collectionSelect(root).value = copyB.registryKey;
+            click(root, 'run');
+            await vi.waitFor(() => expect(part(root, 'status').textContent).toMatch(/^Ran /));
+            expect(adapter.collectionFor).toHaveBeenCalledWith(copyB.registryKey, expect.any(Object));
+            expect(adapter.runQuery.mock.calls.find(([, options]) => options.profile === 'B')[1].collection).toBe(copyB);
+            expect(part(root, 'result').textContent).toContain('Profile B · collection Copy 2');
+            await closeDialogs();
+            await promise;
+        });
+
+        it('shows the matcher line, the miss reasons and near misses in fingerprint mode', () => {
+            const aggregate = { questions: 1, recallAtK: 0.5, recallAll: 0.5, mrr: 1, ndcgAtK: 0.6, completeRecallAtK: 0, contaminationCount: 0, contaminationRate: 0, falseSupersessionCount: 0, falseSupersessionRate: 0, avgInjectedCount: 1, avgInjectedBytes: 10, failedQuestions: 0 };
+            const matching = { mode: 'fingerprint', summaryThreshold: 0.5, sameType: true };
+            const row = (misses, extra = {}) => ({ recallAtK: 0.5, mrr: 1, ndcgAtK: 0.6, contaminationCount: 0, falseSupersessionCount: 0, injectedCount: 1, injectedBytes: 10, injectedEventIds: ['B1'], missedExpectedIds: ['A3'], misses, ...extra });
+            const report = {
+                dataset: { name: 'Breastplate', questionCount: 1 }, k: 10, generatedAt: 'now', collectionName: 'Copy 1',
+                warnings: ["Only 95.0% of collection Copy 2's events have their messages in this chat."],
+                profiles: {
+                    A: { name: 'current settings', overrides: null, collectionName: 'Copy 1', eventCount: 3, matching, aggregate: { ...aggregate, exactRecallAtK: 0.25, foundByOtherEvent: 1, notStored: 0, storedNotFound: 1, nearMisses: 0 } },
+                    B: { name: 'collection Copy 2', overrides: null, collectionName: 'Copy 2', eventCount: 2, matching, aggregate: { ...aggregate, exactRecallAtK: 0, foundByOtherEvent: 0, notStored: 1, storedNotFound: 0, nearMisses: 1 } },
+                },
+                comparison: { deltas: { recallAtK: 0, recallAll: 0, mrr: 0, ndcgAtK: 0, contaminationCount: 0, falseSupersessionCount: 0, avgInjectedBytes: 0 }, summary: { better: 0, worse: 0, same: 1 }, rows: [] },
+                sameChat: { checked: 20, found: 19, share: 0.95 },
+                perQuery: [{
+                    id: 'q1', query: 'Does Tav own a breastplate?',
+                    A: row([{ fact: ['A3'], reason: 'stored-not-found', closest: { eventId: 'A3', summary: 'Tav sells the breastplate', overlap: 1, failed: null }, isNearMiss: false }]),
+                    B: row([{ fact: ['A3'], reason: 'not-stored', closest: { eventId: 'B3r', summary: 'Tav parts with his armour', overlap: 0.4, failed: 'summary' }, isNearMiss: true }]),
+                }],
+            };
+            const text = new DOMParser().parseFromString(reportMarkup(report), 'text/html').body.textContent;
+            expect(text).toContain('Matcher: 50.0%, exact IDs: 25.0% (1 found by an unlabelled event)');
+            expect(text).toContain('Not stored: 1 (1 near misses to check) · Stored, not found: 0');
+            expect(text).toContain('Copy 2 · 2 events');
+            expect(text).toContain('Missed A3: stored, not found');
+            expect(text).toContain('Missed A3: not stored in this collection · closest: "Tav parts with his armour" (summary, overlap 40.0%) · check');
+            expect(text).toContain("Only 95.0% of collection Copy 2's events have their messages in this chat.");
+            expect(text).not.toContain('Missed: A3');
+        });
+    });
 });
+
