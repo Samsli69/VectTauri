@@ -146,34 +146,46 @@ function assignEvents(injectedEvents, labelSets, matching) {
     return { foundAt, assigned };
 }
 
-/** The event of `events` closest to a fact: sharing a source message with one of its fingerprints, best overlap. */
-function closestTo(fingerprints, events, matching) {
-    let closest = null;
+/** Every comparison of an event of `events` with one of a fact's fingerprints, on a shared source message. */
+function candidatesFor(fingerprints, events, matching) {
+    const candidates = [];
     for (const event of events) {
         for (const fingerprint of fingerprints) {
             const comparison = compareEvent(event, fingerprint, matching);
-            if (!comparison.sharesMessages) continue;
-            if (!closest || comparison.overlap > closest.comparison.overlap) closest = { event, comparison };
+            if (comparison.sharesMessages) candidates.push({ event, fingerprint, comparison });
         }
     }
-    return closest;
+    return candidates;
 }
 
+/** A near miss: on the fact's messages, the same type within the margin under the threshold, or another type past it. */
+function isNearMissCandidate({ comparison }, matching) {
+    return (comparison.sameType || !matching.sameType)
+        ? comparison.overlap >= matching.summaryThreshold - NEAR_MISS_MARGIN
+        : comparison.overlap >= matching.summaryThreshold;
+}
+
+const bestOverlap = candidates => candidates.reduce((best, candidate) => (
+    !best || candidate.comparison.overlap > best.comparison.overlap ? candidate : best), null);
+
+/**
+ * Why a fact was missed. Stored: the closest event is the best stored match. Not stored: it is a near miss when any
+ * event on its messages qualifies, and the closest is the best of those, else the best overlap of any.
+ */
 function explainMiss(fact, fingerprints, collectionEvents, injectedEvents, matching) {
-    const isStored = collectionEvents.some(event => bestMatch(event, fingerprints, matching));
-    const near = closestTo(fingerprints, collectionEvents.length ? collectionEvents : injectedEvents, matching);
+    const candidates = candidatesFor(fingerprints, collectionEvents.length ? collectionEvents : injectedEvents, matching);
+    const storedMatches = collectionEvents.length ? candidates.filter(candidate => candidate.comparison.matches) : [];
+    const isStored = storedMatches.length > 0;
+    const nearMisses = isStored ? [] : candidates.filter(candidate => isNearMissCandidate(candidate, matching));
+    const near = bestOverlap(isStored ? storedMatches : (nearMisses.length ? nearMisses : candidates));
     const closest = near ? {
         eventId: fingerprintOf(near.event).eventId,
         summary: String(near.event.summary ?? ''),
         overlap: near.comparison.overlap,
         failed: near.comparison.failed,
     } : null;
-    const comparison = near?.comparison;
-    const isNearMiss = !isStored && Boolean(comparison) && (
-        (comparison.sameType || !matching.sameType)
-            ? comparison.overlap >= matching.summaryThreshold - NEAR_MISS_MARGIN
-            : comparison.overlap >= matching.summaryThreshold);
-    return { fact, reason: isStored ? 'stored-not-found' : 'not-stored', closest, isNearMiss };
+    const labelSummary = (near?.fingerprint ?? fingerprints[0])?.summary ?? '';
+    return { fact, reason: isStored ? 'stored-not-found' : 'not-stored', labelSummary, closest, isNearMiss: nearMisses.length > 0 };
 }
 
 /**

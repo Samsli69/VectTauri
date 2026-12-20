@@ -125,6 +125,13 @@ describe('createEventBaseAdapter', () => {
         await expect(bare.readCollectionEvents({ collectionId: 'c', name: 'C' }, {}, {})).rejects.toMatchObject({ name: 'RecallLabError' });
     });
 
+    it('stops on the hashes-only listing a backend falls back to', async () => {
+        // Standard's native fallback (plugin down or failing): every item has an empty metadata object.
+        const fallback = createEventBaseAdapter({ listCollectionChunks: async () => ({ items: [{ hash: 1, text: '', metadata: {} }, { hash: 2, text: '', metadata: {} }], total: 2 }), readChat: () => chat });
+        await expect(fallback.readCollectionEvents({ collectionId: 'c', name: 'C' }, {}, {}))
+            .rejects.toMatchObject({ name: 'RecallLabError', message: expect.stringContaining('without its data') });
+    });
+
     it('listCollections lists EventBase collections of the current backend by name, no archives', () => {
         const listCollectionEntries = () => [
             { registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', backend: 'qdrant', name: 'Copy 2' },

@@ -167,7 +167,10 @@ export function createEventBaseAdapter({
                 total = page.total;
                 const items = Array.isArray(page.items) ? page.items : [];
                 for (const item of items) {
-                    if (!item?.metadata || typeof item.metadata !== 'object') throw new RecallLabError(`Collection ${name} could not be read in full (an event came back without its data).`);
+                    // A hashes-only listing (Standard's native fallback) gives an empty metadata object.
+                    const metadata = item?.metadata;
+                    const isBare = !metadata || typeof metadata !== 'object' || (metadata.event_id == null && metadata.summary == null);
+                    if (isBare) throw new RecallLabError(`Collection ${name} could not be read in full (an event came back without its data).`);
                     events.push({ ...item.metadata, _hash: item.hash });
                 }
                 if (!items.length && events.length < total) throw new RecallLabError(`Collection ${name} could not be read in full (${events.length} of ${total} events).`);

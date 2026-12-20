@@ -97,6 +97,35 @@ describe('scoring a question by facts', () => {
         expect(miss).toMatchObject({ reason: 'not-stored', isNearMiss: true, closest: { eventId: 'B3r', failed: 'summary' } });
     });
 
+    it('a near miss is any stored event on the messages that qualifies, not only the closest', () => {
+        const sale = ev('L', 'transaction', 'Tav sells the breastplate to the merchant for gold', ['h9'], 9, 9);
+        const talk = ev('B1', 'dialogue', 'Tav and a merchant haggle over a breastplate', ['h9'], 9, 9);
+        const deal = ev('B2', 'transaction', 'Tav trades his old breastplate with a merchant', ['h9'], 9, 9);
+        const fp = fingerprintOf(sale);
+        const overlapTalk = summaryOverlap(talk.summary, sale.summary);
+        const overlapDeal = summaryOverlap(deal.summary, sale.summary);
+        expect(overlapTalk).toBeLessThan(0.5);
+        expect(overlapDeal).toBeLessThan(overlapTalk);
+        expect(overlapDeal).toBeGreaterThanOrEqual(0.35);
+        const [miss] = evaluateMatchedQuestion({ id: 'q', query: 'x', expectedEventIds: ['L'] }, [], {
+            k: 10, labels: new Map([['L', fp]]), collectionEvents: [talk, deal], matching: DEFAULT_MATCHING,
+        }).misses;
+        expect(miss).toMatchObject({ reason: 'not-stored', isNearMiss: true, closest: { eventId: 'B2', failed: 'summary' } });
+    });
+
+    it('a stored-not-found miss names the stored event that matches', () => {
+        const retold = ev('B3x', 'dialogue', 'Tav sells the dwarven breastplate to Arabella', ['h50', 'h51'], 50, 51);
+        const kept = ev('B3k', 'item_lost', 'Tav sells his dwarven breastplate to Arabella', ['h50', 'h51'], 50, 51);
+        const [miss] = score([B1], [B1, retold, kept]).misses;
+        expect(miss).toMatchObject({ reason: 'stored-not-found', closest: { eventId: 'B3k', failed: null } });
+    });
+
+    it('each miss carries the label summary beside the closest', () => {
+        const [miss] = score([B1], [B1, B3]).misses;
+        expect(miss.labelSummary).toBe(A3.summary);
+        expect(score([B1], [B1]).misses[0].labelSummary).toBe(A3.summary);
+    });
+
     it('the same summary under another type is a near miss too', () => {
         const retyped = { ...B3, event_id: 'B3t', event_type: 'other' };
         expect(score([B1], [B1, retyped]).misses[0]).toMatchObject({ isNearMiss: true, closest: { eventId: 'B3t', failed: 'type' } });

@@ -150,8 +150,8 @@ In rank order, each injected event counts for the one label it matches best amon
 - Each profile shows its collection and event count.
 - Profile A shows `Matcher: <recall>, exact IDs: <recall> (<n> found by an unlabelled event)`. On A, the matcher should agree with exact IDs; a gap means a duplicate of a labelled event found it, which a group would make explicit.
 - Profile B shows `Not stored: <n> (<m> near misses to check) · Stored, not found: <p>`.
-- Each missed fact says why: **not stored in this collection** (the extraction did not keep it), or **stored, not found** (the search missed it). Its closest event on the same messages is named with the criterion it failed and its overlap.
-- A **near miss** is a "not stored" whose closest event is within 0.15 under the threshold with the same type, or at the threshold with another type. It is marked `check`: read both summaries, the fact may be there in other words.
+- Each missed fact says why: **not stored in this collection** (the extraction did not keep it), or **stored, not found** (the search missed it). The label's summary is shown beside its closest event on the same messages (for a stored fact, the stored event that matches), with the criterion it failed and its overlap.
+- A **near miss** is a "not stored" fact with an event on its messages within 0.15 under the threshold with the same type, or at the threshold with another type; that event is the one shown. It is marked `check`: read both summaries, the fact may be there in other words.
 
 **The same-chat check.** Collection B's events must come from this chat: under 90 % of its events (those with message hashes) found among the open chat's messages, the run stops; under 100 %, it warns. Events with no message hashes are not checked; when none have any, the check is skipped with a warning.
 

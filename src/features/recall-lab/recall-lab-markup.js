@@ -158,7 +158,8 @@ function missText(miss) {
     const closest = miss.closest
         ? ` · closest: "${miss.closest.summary}" (${FAILED_CRITERIA[miss.closest.failed] ?? 'matches'}, overlap ${formatPercent(miss.closest.overlap)})`
         : '';
-    return `Missed ${miss.fact.join(' or ')}: ${MISS_REASONS[miss.reason] ?? miss.reason}${closest}${miss.isNearMiss ? ' · check' : ''}`;
+    const label = miss.labelSummary ? ` ("${miss.labelSummary}")` : '';
+    return `Missed ${miss.fact.join(' or ')}${label}: ${MISS_REASONS[miss.reason] ?? miss.reason}${closest}${miss.isNearMiss ? ' · check' : ''}`;
 }
 
 function deltaLines(comparison) {

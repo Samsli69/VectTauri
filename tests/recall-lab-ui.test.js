@@ -304,7 +304,7 @@ describe('Recall Lab dialog', () => {
                 perQuery: [{
                     id: 'q1', query: 'Does Tav own a breastplate?',
                     A: row([{ fact: ['A3'], reason: 'stored-not-found', closest: { eventId: 'A3', summary: 'Tav sells the breastplate', overlap: 1, failed: null }, isNearMiss: false }]),
-                    B: row([{ fact: ['A3'], reason: 'not-stored', closest: { eventId: 'B3r', summary: 'Tav parts with his armour', overlap: 0.4, failed: 'summary' }, isNearMiss: true }]),
+                    B: row([{ fact: ['A3'], reason: 'not-stored', labelSummary: 'Tav sells the breastplate', closest: { eventId: 'B3r', summary: 'Tav parts with his armour', overlap: 0.4, failed: 'summary' }, isNearMiss: true }]),
                 }],
             };
             const text = new DOMParser().parseFromString(reportMarkup(report), 'text/html').body.textContent;
@@ -312,7 +312,7 @@ describe('Recall Lab dialog', () => {
             expect(text).toContain('Not stored: 1 (1 near misses to check) · Stored, not found: 0');
             expect(text).toContain('Copy 2 · 2 events');
             expect(text).toContain('Missed A3: stored, not found');
-            expect(text).toContain('Missed A3: not stored in this collection · closest: "Tav parts with his armour" (summary, overlap 40.0%) · check');
+            expect(text).toContain('Missed A3 ("Tav sells the breastplate"): not stored in this collection · closest: "Tav parts with his armour" (summary, overlap 40.0%) · check');
             expect(text).toContain("Only 95.0% of collection Copy 2's events have their messages in this chat.");
             expect(text).not.toContain('Missed: A3');
         });
