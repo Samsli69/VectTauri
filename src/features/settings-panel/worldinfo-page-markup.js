@@ -23,6 +23,7 @@ import {
 } from '../../shared/gui-dna/gui-dna-core.js';
 import { buttonWithId, cardHeader, sliderNumber, switchRow } from '../../shared/gui-dna/panel-page-genes.js';
 import { clearKeyButton, keyInput } from './api-key-markup.js';
+import { loreBaseBenchCard } from './lorebase-bench-markup.js';
 import { inUseSwitcherMarkup } from './in-use-switcher-markup.js';
 
 const formatCount = count => Number(count).toLocaleString('en-US');
@@ -241,7 +242,7 @@ export function worldInfoPageMarkup() {
         tabs: [
             { tab: WORLDINFO_TAB.main, icon: 'fa-sliders', text: 'Main', body: loreBaseBooksCard() + loreBaseModelCard() },
             { tab: WORLDINFO_TAB.entityLore, icon: 'fa-users-viewfinder', text: 'Entity-Lore', body: entityLoreCard() },
-            { tab: WORLDINFO_TAB.tester, icon: 'fa-flask', text: 'LoreBase tester', body: loreBaseTesterCard() },
+            { tab: WORLDINFO_TAB.tester, icon: 'fa-flask', text: 'LoreBase tester', body: loreBaseTesterCard() + loreBaseBenchCard() },
         ],
     });
 }

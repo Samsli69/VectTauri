@@ -48,6 +48,7 @@ import { bindLoreBaseAccuracy } from './lorebase-accuracy-setting.js';
 import { bindLoreBaseBooksCard, refreshLoreBaseBooks } from './lorebase-books-card.js';
 import { bindLoreBaseModelCard, refreshLoreBaseModelCard } from './lorebase-model-card.js';
 import { bindLoreBaseTester, refreshLoreBaseTester } from './lorebase-tester-card.js';
+import { bindLoreBaseBench } from './lorebase-bench-card.js';
 import { worldInfoPageMarkup } from './worldinfo-page-markup.js';
 import { bindNumberSetting } from './number-setting.js';
 import { wireConnectionRows } from './connection-rows.js';
@@ -1524,6 +1525,7 @@ function bindSettingsEvents(settings, callbacks) {
     refreshLoreBaseBooks();
     eventSource.on(event_types.CHAT_CHANGED, refreshLoreBaseBooks);
     bindLoreBaseTester(settings);
+    bindLoreBaseBench(settings);
     refreshLoreBaseTester();
     eventSource.on(event_types.CHAT_CHANGED, refreshLoreBaseTester);
     bindEntityLoreCard(settings);

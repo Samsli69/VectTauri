@@ -1,0 +1,282 @@
+/**
+ * The WorldInfo page's LoreBase bench card (lorebase-bench-markup.js draws it), on the LoreBase tester tab. Propose
+ * labels for scenes of the open chat, after a confirmation, as they may be billed; check, uncheck, add and skip in the
+ * checklist; export the labels as a dataset or load one; run it on profile A, and on profile B with overrides; stop a
+ * run; export the report. Labels live in the card until the page reloads: the exported file is what keeps them.
+ */
+import { confirmPopup } from '../../sillytavern/popup.js';
+import { download } from '../../sillytavern/extension-runtime.js';
+import { labFileName } from '../../shared/lab-report.js';
+import { pickFiles, pickedFileTooLarge } from '../../shared/pick-files.js';
+import { SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, proposeLabels, runBench, validateBenchDataset } from '../lorebase/index.js';
+import { BENCH_ID, benchChecklistMarkup, benchErrorMarkup, benchReportMarkup } from './lorebase-bench-markup.js';
+
+/** Ceiling for a dataset file read whole. */
+const MAX_DATASET_BYTES = 2 * 1024 * 1024;
+const DATASET_FILE_PREFIX = 'vectfox-lorebase-bench-dataset';
+const REPORT_FILE_PREFIX = 'vectfox-lorebase-bench';
+
+/**
+ * The card's state: the labels being checked (null before a proposal or a load), the last report, and the running
+ * proposal's or run's controller.
+ */
+const bench = { labels: null, report: null, controller: null };
+
+const element = id => document.getElementById(id);
+
+function setStatus(text) {
+    const status = element(BENCH_ID.status);
+    if (status) status.textContent = text;
+}
+
+function setResult(markup) {
+    const result = element(BENCH_ID.result);
+    if (result) result.innerHTML = markup;
+}
+
+function drawButtons() {
+    const isBusy = Boolean(bench.controller);
+    for (const id of [BENCH_ID.propose, BENCH_ID.load, BENCH_ID.run]) element(id).disabled = isBusy;
+    element(BENCH_ID.stop).disabled = !isBusy;
+    element(BENCH_ID.exportDataset).disabled = isBusy || !bench.labels;
+    element(BENCH_ID.exportReport).disabled = isBusy || !bench.report;
+}
+
+function drawLabels() {
+    element(BENCH_ID.checklist).innerHTML = bench.labels ? benchChecklistMarkup(bench.labels) : '';
+    drawButtons();
+}
+
+const scenesCount = () => Math.min(SCENES_MAX, Math.max(1, Math.round(Number(element(BENCH_ID.scenes).value) || SCENES_DEFAULT)));
+
+/** A proposal's scenes as labels to check: the judge's needed marks checked. */
+function labelsOfProposal(proposal) {
+    return {
+        chatId: proposal.chatId,
+        name: null,
+        notes: proposal.notes,
+        entries: proposal.entries,
+        scenes: proposal.scenes.map(scene => ({
+            ...scene,
+            note: null,
+            isSkipped: false,
+            candidates: scene.candidates.map(candidate => ({ ...candidate, isChecked: candidate.judged === true })),
+        })),
+    };
+}
+
+/** A loaded dataset's scenes as labels to check: each fact checked, a group as one row. */
+function labelsOfDataset(dataset) {
+    return {
+        chatId: dataset.chatId,
+        name: dataset.name,
+        notes: [],
+        entries: [],
+        scenes: dataset.scenes.map(scene => ({
+            id: scene.id,
+            messageIndex: scene.messageIndex,
+            lastUserMessage: scene.lastUserMessage,
+            note: scene.note,
+            isCapped: false,
+            isSkipped: false,
+            candidates: scene.needed.map(fact => ({
+                ...fact[0],
+                title: fact.map(entry => entry.title || `entry ${entry.uid}`).join(' or '),
+                ...(fact.length > 1 ? { group: fact } : {}),
+                sources: [],
+                why: '',
+                judged: null,
+                isChecked: true,
+            })),
+        })),
+    };
+}
+
+/** The checked labels of the scenes not skipped, as a dataset file. */
+function labelledDataset() {
+    const { labels } = bench;
+    return benchDatasetOf({
+        name: labels.name ?? `LoreBase bench, ${labels.chatId ?? 'chat'}`,
+        chatId: labels.chatId,
+        scenes: labels.scenes.filter(scene => !scene.isSkipped).map(scene => ({
+            id: scene.id,
+            messageIndex: scene.messageIndex,
+            lastUserMessage: scene.lastUserMessage,
+            note: scene.note,
+            needed: scene.candidates.filter(candidate => candidate.isChecked)
+                .map(candidate => candidate.group ?? [{ book: candidate.book, uid: candidate.uid, title: candidate.title }]),
+        })),
+    });
+}
+
+/** Run a proposal or a bench run with a controller Stop aborts, the buttons following it. */
+async function withController(job) {
+    bench.controller = new AbortController();
+    drawButtons();
+    try {
+        return await job(bench.controller.signal);
+    } finally {
+        bench.controller = null;
+        drawButtons();
+    }
+}
+
+function showFailure(error, title) {
+    setResult(benchErrorMarkup({ title: error?.message || title, issues: Array.isArray(error?.issues) ? error.issues : [] }));
+}
+
+async function propose(settings) {
+    const count = scenesCount();
+    element(BENCH_ID.scenes).value = String(count);
+    const isConfirmed = await confirmPopup([
+        { name: `Proposes labels for ${count} scenes: up to ${count} Jev calls, ${count} picks and ${count} judge calls.` },
+        { text: 'They may be billed.' },
+        { text: 'The judge is the LoreBase model, as High Accuracy: its marks are only proposals.' },
+    ], { okButton: 'Propose labels', isCostly: true });
+    if (!isConfirmed) return;
+    setResult('');
+    setStatus(`Proposing labels for ${count} scenes…`);
+    try {
+        const proposal = await withController(signal => proposeLabels({
+            count,
+            settings,
+            signal,
+            onProgress: ({ phase, done, total }) => setStatus(phase === 'start' ? `Proposing scene ${done + 1}/${total}…` : `Proposed ${done}/${total} scenes…`),
+        }));
+        bench.labels = labelsOfProposal(proposal);
+        bench.report = null;
+        drawLabels();
+        setStatus(`Proposed labels for ${proposal.scenes.length} scenes. Check them, then run or export them.`);
+    } catch (error) {
+        if (error?.name === 'AbortError') {
+            setStatus('Proposal stopped.');
+            return;
+        }
+        showFailure(error, 'Proposing labels failed.');
+        setStatus('Proposing labels failed.');
+    }
+}
+
+async function loadDataset() {
+    const [file] = await pickFiles({ accept: '.json' });
+    if (!file) return;
+    const tooLarge = pickedFileTooLarge(file, MAX_DATASET_BYTES);
+    if (tooLarge) {
+        setResult(benchErrorMarkup({ title: 'The dataset file is too large.', issues: [tooLarge] }));
+        setStatus('Dataset not loaded.');
+        return;
+    }
+    let text;
+    try {
+        text = await file.text();
+    } catch (error) {
+        setResult(benchErrorMarkup({ title: 'The dataset file could not be read.', issues: [String(error?.message || error)] }));
+        setStatus('Dataset not loaded.');
+        return;
+    }
+    const checked = validateBenchDataset(text);
+    if (!checked.ok) {
+        setResult(benchErrorMarkup({ title: 'The dataset is not valid.', issues: checked.errors }));
+        setStatus('Dataset not loaded.');
+        return;
+    }
+    bench.labels = labelsOfDataset(checked.dataset);
+    bench.report = null;
+    setResult('');
+    drawLabels();
+    setStatus(`Loaded ${file.name}: ${checked.dataset.scenes.length} scenes.`);
+}
+
+function exportDataset() {
+    if (!bench.labels) return;
+    const dataset = labelledDataset();
+    if (!dataset.scenes.length) {
+        setStatus('Every scene is skipped: there is nothing to export.');
+        return;
+    }
+    download(JSON.stringify(dataset, null, 2), labFileName(DATASET_FILE_PREFIX, dataset.name), 'application/json');
+    setStatus('Dataset exported.');
+}
+
+async function run(settings) {
+    if (!bench.labels) {
+        setStatus('Propose labels or load a dataset first.');
+        return;
+    }
+    const dataset = labelledDataset();
+    if (!dataset.scenes.length) {
+        setStatus('Every scene is skipped: there is nothing to run.');
+        return;
+    }
+    bench.report = null;
+    setResult('');
+    setStatus(`Running ${dataset.scenes.length} scenes…`);
+    try {
+        const report = await withController(signal => runBench({
+            dataset,
+            settings,
+            overridesB: element(BENCH_ID.overrides).value,
+            signal,
+            onProgress: ({ phase, done, total, profile }) => setStatus(phase === 'start' ? `Picking ${done + 1}/${total} (profile ${profile})…` : `Picked ${done}/${total}…`),
+        }));
+        bench.report = report;
+        setResult(benchReportMarkup(report));
+        drawButtons();
+        setStatus(`Ran ${report.dataset.sceneCount} scenes${report.profiles.B ? ' on profiles A and B' : ''}.`);
+    } catch (error) {
+        if (error?.name === 'AbortError') {
+            setStatus('Run stopped.');
+            return;
+        }
+        showFailure(error, 'The run failed.');
+        setStatus('The run failed.');
+    }
+}
+
+function exportReport() {
+    if (!bench.report) return;
+    download(JSON.stringify(bench.report, null, 2), labFileName(REPORT_FILE_PREFIX, bench.report.dataset.name), 'application/json');
+    setStatus('Report exported.');
+}
+
+/** A click in the checklist: a box checked or unchecked, a scene skipped or included, an entry added. */
+function onChecklistClick(event) {
+    const box = event.target.closest('input[data-bench-check]');
+    if (box) {
+        const [sceneIndex, candidateIndex] = box.dataset.benchCheck.split('/').map(Number);
+        bench.labels.scenes[sceneIndex].candidates[candidateIndex].isChecked = box.checked;
+        return;
+    }
+    const action = event.target.closest('[data-bench-action]');
+    if (!action) return;
+    const scene = bench.labels.scenes[Number(action.dataset.benchScene)];
+    if (action.dataset.benchAction === 'skip') scene.isSkipped = !scene.isSkipped;
+    if (action.dataset.benchAction === 'add') {
+        const picked = element(BENCH_ID.checklist).querySelector(`select[data-bench-add-scene="${action.dataset.benchScene}"]`);
+        const entry = bench.labels.entries[Number(picked?.value)];
+        if (!entry) return;
+        scene.candidates.push({ ...entry, sources: ['added'], why: '', judged: null, isChecked: true });
+    }
+    drawLabels();
+}
+
+/**
+ * Wire the bench card. Called once, as the panel is mounted.
+ * @param {object} settings - The settings panel's settings object, which proposals and runs read
+ */
+export function bindLoreBaseBench(settings) {
+    const scenes = element(BENCH_ID.scenes);
+    if (!scenes) return;
+    scenes.value = String(SCENES_DEFAULT);
+    scenes.max = String(SCENES_MAX);
+    element(BENCH_ID.propose).addEventListener('click', () => { void propose(settings); });
+    element(BENCH_ID.load).addEventListener('click', () => { void loadDataset(); });
+    element(BENCH_ID.exportDataset).addEventListener('click', exportDataset);
+    element(BENCH_ID.run).addEventListener('click', () => { void run(settings); });
+    element(BENCH_ID.stop).addEventListener('click', () => bench.controller?.abort());
+    element(BENCH_ID.exportReport).addEventListener('click', exportReport);
+    element(BENCH_ID.checklist).addEventListener('click', onChecklistClick);
+    bench.labels = null;
+    bench.report = null;
+    drawLabels();
+}
