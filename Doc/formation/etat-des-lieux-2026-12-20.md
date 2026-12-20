@@ -1,9 +1,11 @@
 # VectTauri — État des lieux fonctionnel, priorités et pistes de recherche
 
 **Date de la revue :** 20 décembre 2026 · **HEAD :** `9fac6e73` · **Version du manifeste :** 2.0.0
-**Documents liés :** [parcours de formation](parcours-ia-llm.md) · [bibliographie annotée](bibliographie-llm-rp.md) · [runs Recall Lab](recall-lab-runs-2026-12-20.md) · [protocole contrôlé](recall-lab-protocol-2026-12-20.md) · [A/B extraction](recall-lab-extraction-2026-12-20.md) · [micro-test génération](recall-lab-generation-2026-12-20.md) · [suivi Gemma](recall-lab-gemma-2026-12-20.md) · [test Muse/GLM](recall-lab-thinking-2026-12-20.md) · [DeepSeek 1214](recall-lab-deepseek-1214-2026-12-20.md) · [test known](recall-lab-known-2026-12-20.md) · [boucle RP headless](recall-lab-rp-headless-2026-12-20.md) · [boucle RP longue](recall-lab-rp-long-2026-12-20.md) · [runbook RP A/B](runbook-rp-ab-2026-12-20.md) · [README](../../README.md) · [historique et roadmap](../HISTORIQUE-ET-ROADMAP.md)
+**Documents liés :** [parcours de formation](parcours-ia-llm.md) · [bibliographie annotée](bibliographie-llm-rp.md) · [runs Recall Lab](recall-lab-runs-2026-12-20.md) · [protocole contrôlé](recall-lab-protocol-2026-12-20.md) · [A/B extraction](recall-lab-extraction-2026-12-20.md) · [micro-test génération](recall-lab-generation-2026-12-20.md) · [suivi Gemma](recall-lab-gemma-2026-12-20.md) · [test Muse/GLM](recall-lab-thinking-2026-12-20.md) · [DeepSeek 1214](recall-lab-deepseek-1214-2026-12-20.md) · [test known](recall-lab-known-2026-12-20.md) · [boucle RP headless](recall-lab-rp-headless-2026-12-20.md) · [boucle RP longue](recall-lab-rp-long-2026-12-20.md) · [runbook RP A/B](runbook-rp-ab-2026-12-20.md) · [updates au rappel](updates-au-rappel-2026-12-20.md) · [README](../../README.md) · [historique et roadmap](../HISTORIQUE-ET-ROADMAP.md)
 
 > **But de ce document.** Répondre à trois questions : que sait faire VectTauri aujourd'hui, que faut-il améliorer ou ajouter pour le jeu de rôle, et que dit la recherche. Il sert aussi de point d'entrée pédagogique : chaque section renvoie aux concepts et aux expériences du [parcours de formation](parcours-ia-llm.md).
+
+> **Addendum du 20/12/2026 (soir).** Depuis cette revue, **`updates` est lu au rappel** : un événement périmé est marqué `superseded_by`, son remplaçant est tiré dans le bloc simple (EventBase et Agent Mode) ou son résumé est mis dans la marque (StoryArc), et Recall Lab distingue un périmé résolu de la fausse supersession non résolue. Les lignes ci-dessous qui disent « pas lu au rappel » datent de la revue initiale ; la [roadmap](../HISTORIQUE-ET-ROADMAP.md) §7.2 et [EventBase](../features/eventbase.md#what-the-recall-does-with-a-link) font foi. Tests : 5 881 passés, 6 ignorés (5 887), 368 fichiers passés + 1 ignoré (369) ; couverture 85,27 / 80,51 / 90,66 / 86,00, 48 planchers OK. Reste un run réel sur une collection qui contient des liens `updates` et l'évaluation RP TauriTavern.
 
 ---
 
@@ -17,20 +19,20 @@
 2. **Recherche hybride** : dense + BM25/sparse, RRF, re-rank par similarité, importance, persistance et récence ; Qdrant pour les grandes collections, Standard pour démarrer.
 3. **StoryArc, LoreBase, Entity-Lore** : un graphe de liens narratifs, une sélection d'entrées de lorebook par scène, des fiches de personnages écrites automatiquement.
 4. **Observabilité** : Last retrieval, Query Tester, Diagnostics → Context, Memory budget (bytes), Database Browser, Recall Lab, Model usage, Embedding calls & cache.
-5. **Qualité d'ingénierie** : 5 844 tests, 85,9 % de couverture de lignes, 48 modules critiques protégés, CI avec hôte SillyTavern épinglé, replay Chromium, WebKit expérimental, documentation honnête sur ses limites.
+5. **Qualité d'ingénierie** : 5 881 tests, 86,00 % de couverture de lignes, 48 modules critiques protégés, CI avec hôte SillyTavern épinglé, replay Chromium, WebKit expérimental, documentation honnête sur ses limites.
 
 **Cinq limites.**
 
 1. **Preuve partielle** : 14 runs réels de Recall Lab existent (19–20/12 ; 13 sur la collection de 89 événements, 1 pilote sur 166), complétés par un protocole contrôlé de retrieval et un micro-A/B d'extraction ; la génération et le protocole complet à deux copies ne sont pas mesurés. La baseline A n'était pas constante d'un run à l'autre (le protocole l'explique) et les 14 rapports analysés ne contiennent pas le snapshot des réglages ; le format l'ajoute depuis le 20/12.
 2. **Dédup** : sur 89 événements, la règle actuelle a déclaré 80 paires doublons ; le garde-fou par contenu (0,92) ramène à 5 paires. Il est opt-in et **testé en A/B** : le run v5 semblait récupérer v5-09, mais le protocole contrôlé attribue ce gain à **gap 2**, pas à la dédup ; l'effet de la dédup n'est pas établi.
-3. **Mises à jour** : `updates` est stocké (schéma 1.7) mais **pas lu au rappel** ; un fait ancien et son remplaçant peuvent être injectés côte à côte.
+3. **Mises à jour** : `updates` est stocké (schéma 1.7) et **lu au rappel depuis le 20/12/2026** (marques `superseded_by`/`updates`, remplaçant tiré dans le bloc simple, résumé en StoryArc) ; il reste à le mesurer sur une collection qui porte des liens et à évaluer le RP.
 4. **Connaissance** : le narrateur lit les souvenirs privés ; `informed_characters`, `state_basis` et les indices de présence sont des **indices**, pas une frontière de connaissance.
 5. **Expérience** : 9 pages, 168 clés par défaut, 49 réglages marqués Advanced ; 6 des 8 options de continuité activées par défaut sont cachées en Advanced. Le joueur doit apprendre une quinzaine de concepts avant de voir un souvenir revenir.
 
 **Cinq priorités.**
 
 1. **Finaliser le protocole** : le retrieval (v3/v4/v5, gap 2, top-k 6, variété 0, dédup), un micro-A/B d'extraction, un micro-test de génération, un suivi Gemma 4 IT, un test Muse/GLM, un test DeepSeek 1214, un test synthétique `known`, une boucle RP headless et une boucle RP longue sont faits ; restent le protocole à deux copies et l'évaluation RP TauriTavern.
-2. **Trancher la dédup** sur un A/B propre et exploiter `updates` au rappel, sans suppression : versions, liens, « remplacé par ».
+2. **Trancher la dédup** sur un A/B propre ; `updates` au rappel est **fait le 20/12/2026** (versions, liens, « remplacé par », sans suppression), reste un run réel avec liens.
 3. **Premier souvenir + mode simple** : onboarding en 4 étapes, 3 décisions de jeu, presets de campagne.
 4. **Rituels de reprise et de confiance** : « Où en étions-nous ? », reçu de mémoire par réponse, brief de session MJ.
 5. **Connaissance et continuité** : mode « lentille de personnage », contrôle de continuité avec preuves, à mesurer avant de promettre le secret.
@@ -56,9 +58,9 @@
 | Commits | 2 036 | Du 29/10/2025 au 20/12/2026 |
 | Fichiers source | 402 | `src/`, hors `node_modules` |
 | Lignes source | ≈ 94 350 | Inclut CSS et vendor |
-| Fichiers de tests | 367 `*.test.js` | 379 fichiers dans `tests/` avec fixtures/outils |
-| Tests exécutés | 5 844 passés, 6 ignorés | `npm test` vert, 366 fichiers passés + 1 ignoré |
-| Couverture | 85,17 % instructions · 80,41 % branches · 90,65 % fonctions · 85,88 % lignes | Relevé du 20/12, après le snapshot Recall Lab ; le README épingle le relevé du 18/12 (85,22/84,54/79,99/90,00) |
+| Fichiers de tests | 369 `*.test.js` | 381 fichiers dans `tests/` avec fixtures/outils |
+| Tests exécutés | 5 881 passés, 6 ignorés | `npm test` vert, 368 fichiers passés + 1 ignoré |
+| Couverture | 85,27 % instructions · 80,51 % branches · 90,66 % fonctions · 86,00 % lignes | Relevé du 20/12 (soir), après `updates` au rappel ; le README épingle le relevé du 18/12 (85,22/84,54/79,99/90,00) |
 | Planchers critiques | 48 modules | `npm run test:coverage` OK ; 10 modules UI/mountless rapportés |
 | Réglages par défaut | 168 clés | `src/index.js` |
 | Réglages « Advanced » | 49 marqueurs | `src/features/settings-panel/` |
@@ -117,14 +119,14 @@ L'inventaire détaillé compte 44 fonctionnalités ; le tableau ci-dessous les r
 4. **La séparation retrieval / génération / budget** : Recall Lab, Last retrieval et Memory budget mesurent des étages différents ; c'est une base saine pour l'évaluation.
 5. **Le local-first** : Qdrant local, Ollama, transport intégré, pas de serveur obligatoire ; les clés restent dans le WebView. C'est un argument fort pour le RP privé.
 6. **Le multi-langue** : tokenizers CJK, mots vides, pas de mots-clés anglais codés en dur ; le français et le chinois ne sont pas des citoyens de seconde classe.
-7. **La discipline de test** : 5 844 tests, 48 planchers de couverture, CI avec hôte épinglé, tests de sécurité des clés, tests de documentation.
+7. **La discipline de test** : 5 881 tests, 48 planchers de couverture, CI avec hôte épinglé, tests de sécurité des clés, tests de documentation.
 8. **L'honnêteté sur les limites** : le README et la roadmap disent ce qui n'est pas mesuré, ce qui est limité, ce qui est abandonné. C'est rare et précieux.
 
 ### 2.4 Les ajouts récents (19–20/12) et leur statut
 
 | Ajout | Ce que ça fait | Preuve | Ce qui manque |
 |---|---|---|---|
-| **Extraction consciente de la mémoire** (`eventbase_memory_aware_extraction`, schéma 1.7) | Montre au modèle jusqu'à 6 événements proches (3 récents, 3 similaires) ; il peut répondre `{"known": "M1"}` pour sauter ou `"updates": "M1"` pour relier | Tests, prompt, run summary, docs | Aucune mesure réelle ; la comparaison de deux extractions (Profile B collection) reste non mesurée ; `updates` n'est pas lu au rappel ; les fenêtres parallèles ne se voient pas |
+| **Extraction consciente de la mémoire** (`eventbase_memory_aware_extraction`, schéma 1.7) | Montre au modèle jusqu'à 6 événements proches (3 récents, 3 similaires) ; il peut répondre `{"known": "M1"}` pour sauter ou `"updates": "M1"` pour relier | Tests, prompt, run summary, docs | Aucune mesure réelle ; la comparaison de deux extractions (Profile B collection) reste non mesurée ; `updates` est lu au rappel depuis le 20/12/2026 (addendum) ; les fenêtres parallèles ne se voient pas |
 | **Recall Lab v2** (comparaison de deux extractions) | Dataset v2 avec groupes « un des deux suffit », `matching` par messages/type/résumé, choix de la collection B, raisons des manqués | Tests, UI, docs | Runs réels de **retrieval** (v2/v3/v4/v5) ; la comparaison de deux extractions (Profile B collection) reste non mesurée ; pas d'éditeur ni de persistance ; EventBase seul |
 | **Dédup par similarité de contenu** (`eventbase_dedup_content_similarity`) | Ne garde une paire « doublon » que si le cosinus des vecteurs dépasse le seuil | Tests, docs, runs v3/v5, protocole | Défaut 0 (off) ; seuil dépendant du modèle ; testé en A/B mais non reproduit par le protocole contrôlé (gap 2 explique le gain v5) ; pas de validation croisée |
 | **Suggestions de fusion d'entités** | Après un run, propose les noms qui ressemblent à une même personne ; fusionner/refuser/plus tard | Tests, UI, docs | Pas de mesure de précision ; ne détecte pas les surnoms |
@@ -318,7 +320,7 @@ Détail : [recall-lab-rp-headless-2026-12-20.md](recall-lab-rp-headless-2026-12-
 1. **`updates` fonctionne en RP réel** : au tour 7, la promesse change pour une maison séparée ; B lie le nouvel événement à la promesse du tour 4. A stocke le changement comme un nouvel événement, sans lien.
 2. **`known` reste à 0 malgré des répétitions mot pour mot** (tours 4 et 6) : chaque scène ajoute du contexte nouveau (Chisa témoin, famille de Mikan, réaction de Shiki), donc le modèle ne juge pas la fenêtre « déjà connue ».
 3. **Le skip `known` est un outil de propreté de stockage, pas un mécanisme fréquent en RP.** Le vrai intérêt de la mémoire consciente est **`updates`**.
-4. **Conséquence** : si `updates` n'est pas lu au rappel, le gain réel reste faible. Il faut exploiter les liens au rappel.
+4. **Conséquence** : `updates` est lu au rappel depuis le 20/12/2026 (addendum) ; le gain réel reste à mesurer sur une collection qui porte des liens.
 5. B a 2 événements de moins que A, mais ce n'est pas un skip (`known` = 0).
 
 Détail : [recall-lab-rp-long-2026-12-20.md](recall-lab-rp-long-2026-12-20.md).
@@ -327,7 +329,7 @@ Détail : [recall-lab-rp-long-2026-12-20.md](recall-lab-rp-long-2026-12-20.md).
 
 1. **Preuve partielle et traçabilité.** 14 runs réels de Recall Lab existent (13 sur 89 événements, 1 pilote sur 166 ; qwen3-embedding-8b), complétés par un protocole contrôlé de retrieval, un micro-A/B d'extraction, un micro-test de génération, un suivi Gemma 4 IT, un test Muse/GLM, un test DeepSeek 1214, un test synthétique `known`, une boucle RP headless et une boucle RP longue ; le protocole d'extraction complet à deux copies et l'évaluation RP TauriTavern restent à faire. La baseline A n'était pas constante d'un run à l'autre (v3 0,947/12 vs 0,921/8 ; v4 0,854/13 vs 0,771/17), ce que le protocole a expliqué. Les 14 rapports n'enregistrent que les overrides de B, pas le snapshot complet de A ; le format l'ajoute depuis le 20/12. Aucun label `stale`, donc la fausse supersession et `updates` ne sont pas testés.
 2. **Dédup trop large, remède non tranché.** La règle « même type + casting commun ≥ 60 % + fenêtre proche » a déclaré 80 paires doublons sur 89 événements ; elle a écarté un événement attendu. Le garde-fou par contenu (0,92) ramène à 5 paires. Les runs B semblaient récupérer `v5-09` et ajouter de la contamination sur v3 ; le protocole contrôlé ne reproduit pas ces effets et attribue le `1,000` de v5 à `gap 2`. Il reste opt-in et non démontré.
-3. **`updates` non exploité.** Le schéma 1.7 stocke le lien, mais le rappel ne le lit pas. Un fait périmé et son remplaçant peuvent être injectés ensemble ; il n'y a pas de `valid_from`/`valid_to` ni de « remplacé par ».
+3. **`updates` lu au rappel depuis le 20/12/2026.** Le lien est consommé (`superseded_by`/`updates`, remplaçant tiré ou résumé, fausse supersession résolue dans Recall Lab) ; il n'y a toujours pas de `valid_from`/`valid_to`, et le run réel avec liens reste à faire.
 4. **Connaissance par heuristique.** `informed_characters`, `state_basis`, les indices de présence et les audiences guident le modèle, mais le narrateur reçoit quand même les souvenirs privés. Il n'y a pas de mode Strict/Tagged.
 5. **Budgets non durs.** Les minima protégés (premier événement, tête + première ligne StoryArc, dernier récap, premier pick lore) restent entiers et peuvent dépasser la cible ; les octets EventBase incluent cadrage, RAG et XML ; l'estimation 3 octets/jeton est approximative.
 6. **Coût et latence partiellement observés.** Les embeddings sont hors ledger USD ; les compteurs sont de session ; le prompt d'extraction est renvoyé à chaque fenêtre (≈3 500 jetons d'entrée par fenêtre selon les notes de la roadmap) ; StoryArc et Entity-Lore ont des coûts documentés mais non mesurés sur une campagne complète.
@@ -422,7 +424,7 @@ La bibliographie complète (23 fiches détaillées + 10 prépublications) est da
 | **P0** | **Trancher la dédup** : tester 0,90/0,92/0,94 sur v3/v4/v5 ; seuil par modèle ; ne pas activer par défaut sans validation croisée | Le gain v5 est reproduit par gap 2, pas par la dédup ; 80 paires / 89 événements | S–M | Rappel@10 et contamination mesurés sur les trois jeux |
 | **P0** | **Recall Lab : persistance, éditeur, registre d'expériences** (snapshot des réglages fait le 20/12) | JSON-only, pas de bibliothèque ; le snapshot est dans le JSON mais pas encore archivé | S–M | 3 datasets conservés ; runs comparables |
 | **P0** | **Documentation** : traductions périmées, politique de langue (les écarts Method/A2, re-rank A3, schéma 1.7, planner et temps relatif sont corrigés le 20/12) | Les écarts doc↔code font croire à un comportement qui n'est pas celui du code | S | Tests de vérité documentaire verts ; docs cohérentes |
-| **P1** | **Exploiter `updates` au rappel** : « remplacé par », chaîne avant → maintenant, pas de suppression | Faits périmés ; risque de contradiction | M | Fausse supersession en baisse ; pas de perte de rappel |
+| **P1** | **Exploiter `updates` au rappel** : « remplacé par », chaîne avant → maintenant, pas de suppression — **fait le 20/12/2026** (reste un run réel avec liens) | Faits périmés ; risque de contradiction | M | Fausse supersession en baisse ; pas de perte de rappel |
 | **P1** | **Abstention / confiance** : si aucun souvenir ne passe un seuil calibré, le dire au modèle | LongMemEval ; Self-RAG ; réduire les inventions | M | Moins de réponses inventées ; mesure sur questions d'abstention |
 | **P1** | **Évaluation full-stack** : LoreBase, StoryArc, Story State, Core Facts dans la mesure | Recall Lab ne mesure que EventBase | M | Un rapport par bloc ; pas seulement le retrieval |
 | **P1** | **Coût par tour et par campagne** : embeddings inclus quand connus, sinon « inconnu » | Factures et latence opaques | M | Coût par 100 messages ; alerte de budget |
@@ -486,7 +488,7 @@ Les « jobs to be done » les mieux servis sont la cohérence des PNJ (si Qdrant
 | **Moyen terme** | **Carnet de santé du chat** : fenêtres en échec, couverture, refus, souvenirs coupés, liens indécis, Entity-Lore en retard | Dégradations silencieuses | Diagnostics, Memory budget, Last retrieval | M / moyen | Temps de détection ; incidents résolus |
 | **Moyen terme** | **Coût par réponse et budget de campagne** : USD quand connu, embeddings quand rapportés, alerte 80/100 %, mode économie | Factures et latence opaques | Model usage, dépenses, Estimate full read | M / moyen | Coût par 100 messages ; adoption |
 | **Moyen terme** | **Auto-test de rappel** : 10 événements récents → recherche → verdict lisible ; amorce de 3 questions | Recall Lab trop technique | Recall Lab, résumés, preview | M / moyen | Premier run guidé ; chats avec baseline |
-| **Pari** | **Souvenirs corrigés** : `updates` au rappel, chaîne avant → maintenant, « corriger ce souvenir » sans suppression | Faits périmés/contradictoires | `updates`, `state_basis`, Chunk Visualizer, Recall Lab | L / élevé | Fausse supersession en baisse ; corrections |
+| **Pari** | **Souvenirs corrigés** : `updates` au rappel et chaîne avant → maintenant **faits le 20/12/2026** ; reste « corriger ce souvenir » sans suppression | Faits périmés/contradictoires | `updates`, `state_basis`, Chunk Visualizer, Recall Lab | L / élevé | Fausse supersession en baisse ; corrections |
 | **Pari** | **Lentille de personnage** : ne montrer à un personnage que les événements dont l'audience l'inclut ; banc de fuites | Le narrateur voit tout ; secrets | `informed_characters`, présence, `state_basis`, audiences | L / élevé | Fuites mesurées vs baseline ; fausses alertes |
 | **Pari** | **Continuité vérifiée** : contrôle local avant/après réponse (mort, propriété, secret, lieu) avec preuves | Incohérences ; F-AA | Core Facts, fils, audiences, indices d'état | L / élevé | Précision > 80 % sur set étiqueté |
 | **Pari** | **Campagne partagée** : plusieurs chats/sessions liés, mémoire par personnage, collections de campagne | Campagnes multi-sessions ; MJ | Archives, collections, API publique | L / élevé | Adoption multi-chats ; rappel inter-sessions |
@@ -495,7 +497,7 @@ Les « jobs to be done » les mieux servis sont la cohérence des PNJ (si Qdrant
 
 1. **« Premier souvenir » + mode simple** : sans premier succès, tout le reste est invisible. C'est le meilleur retour sur effort.
 2. **« Où en étions-nous ? » + reçu de mémoire** : les deux rituels qui transforment les diagnostics en confiance.
-3. **Souvenirs corrigés (`updates`)** : le plus gros risque de continuité, et la base de la supersession.
+3. **Souvenirs corrigés (`updates`)** : la lecture au rappel est faite (20/12/2026) ; restent l'UI de correction et la supersession bi-temporelle.
 4. **Brief de session MJ + Écran du MJ** : la promesse « assistant de campagne » pour les MJ et les parties de groupe.
 5. **Lentille de personnage + continuité vérifiée** : les paris les plus différenciants, à mesurer avant de promettre.
 
@@ -516,7 +518,7 @@ Les « jobs to be done » les mieux servis sont la cohérence des PNJ (si Qdrant
 |---|---|---|---|
 | **0–2 semaines** | Consolider et réparer | Snapshot (fait) ; protocole retrieval v3/v4/v5 (fait) ; micro-A/B extraction (fait) ; micro-test génération partiel (bloqué) ; reste deux copies + génération RP ; note de décision ; docs 1.7 | Un rapport A/B reproductible ; aucun réglage activé sans validation croisée |
 | **2–6 semaines** | Rendre la valeur visible | « Premier souvenir » ; mode simple + 3 presets ; reçu de mémoire ; « Où en étions-nous ? » | Un nouvel utilisateur voit un souvenir revenir en <10 min ; le reçu est utilisé |
-| **6–12 semaines** | Continuité et confiance | `updates` au rappel ; brief MJ ; écran « Qui sait quoi » ; carnet de santé ; coût par campagne | Fausse supersession en baisse ; brief utilisé ; incidents visibles |
+| **6–12 semaines** | Continuité et confiance | `updates` au rappel **fait le 20/12/2026** ; brief MJ ; écran « Qui sait quoi » ; carnet de santé ; coût par campagne | Fausse supersession en baisse ; brief utilisé ; incidents visibles |
 | **3–6 mois** | Paris mesurés | Lentille de personnage ; continuité vérifiée ; campagne partagée ; banc RP public | Banc de fuites + set de continuité ; décisions documentées |
 
 **Règle de décision.** Aucune fonctionnalité coûteuse ne passe par défaut avant d'avoir : (1) un banc étiqueté, (2) un A/B sur au moins deux chats, (3) une mesure de coût/latence, (4) une limite écrite. C'est déjà la philosophie du projet ; il faut l'appliquer aux ajouts récents.
@@ -550,7 +552,7 @@ Le parcours complet, avec les 8 modules, les exercices pas à pas, le glossaire 
 
 - **Runs réels et protocole retrieval** : 14 rapports + un protocole contrôlé 20 configurations × 3 jeux (Qdrant + qwen3-embedding-8b) ; le retrieval est validé et la dérive de A expliquée. Restent l'extraction, la génération, StoryArc/Agent Mode, le budget partagé finalisé et la fausse supersession. Les 14 rapports n'ont pas de snapshot, le format l'ajoute depuis le 20/12.
 - **Pas d'entretiens utilisateurs** : les « jobs to be done » et les frictions sont inférés des docs, du code et de l'expérience de conception ; une étude de 5–10 joueurs/MJ serait utile.
-- **Couverture** : le relevé du 20/12 (85,17/80,41/90,65/85,88) diffère légèrement du relevé épinglé du 18/12 (85,22/84,54/79,99/90,00) ; les tests de vérité documentaire imposent le second. Les deux sont datés.
+- **Couverture** : le relevé du 20/12 (85,27/80,51/90,66/86,00) diffère légèrement du relevé épinglé du 18/12 (85,22/84,54/79,99/90,00) ; les tests de vérité documentaire imposent le second. Les deux sont datés.
 - **Littérature** : 23 fiches vérifiées + 10 prépublications ; la plupart des prépublications 2026 ne sont pas évaluées par les pairs (statuts précisés dans la bibliographie) et les benchmarks QA ne se transfèrent pas au RP.
 - **Périmètre** : l'audit porte sur le dépôt local ; il ne remplace pas un audit de sécurité, une étude de coût fournisseur ou une étude d'usage.
 - **Aucun code produit n'a été modifié** ; les documents de formation et le journal des runs ont été ajoutés, la roadmap reçoit la synthèse décisionnelle, et `README.md`, `Doc/features/search.md`, `Doc/features/eventbase.md` et `Doc/features/recall-lab.md` ont été corrigés sur les écarts doc↔code et les runs réels.

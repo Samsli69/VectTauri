@@ -58,6 +58,7 @@ describe('createEventBaseAdapter', () => {
                 { event_id: 7, text: 'A numeric id.' },
                 { text: 'No id nor hash.' },
             ],
+            resolvedEventIds: ['ev-1'],
             failureMessage: '',
         }));
         const readContext = () => ({ maxContext: 8192 });
@@ -72,6 +73,7 @@ describe('createEventBaseAdapter', () => {
             contextSize: 8192,
         });
         expect(result.injectedEventIds).toEqual(['ev-1', '42', '7']);
+        expect(result.resolvedEventIds).toEqual(['ev-1']);
         expect(result.injectedBytes).toBe(new TextEncoder().encode('The following records describe past story events.\n<events>\nAna took the key.\n</events>').length);
         expect(result.injectionText).toContain('Ana took the key.');
         expect(result.failureMessage).toBe('');
@@ -84,7 +86,7 @@ describe('createEventBaseAdapter', () => {
         const result = await adapter.runQuery({ query: 'q' }, { settings: {}, contextSize: 32768 });
         expect(preview.mock.calls[0][0].contextSize).toBe(32768);
         expect(readContext).not.toHaveBeenCalled();
-        expect(result).toEqual({ injectedEventIds: [], injectedEvents: [], injectedBytes: 0, injectionText: '', failureMessage: 'timed out' });
+        expect(result).toEqual({ injectedEventIds: [], resolvedEventIds: [], injectedEvents: [], injectedBytes: 0, injectionText: '', failureMessage: 'timed out' });
     });
 
     it('runQuery reads only the collection it is given and returns the injected events', async () => {
@@ -203,4 +205,3 @@ describe('createEventBaseAdapter', () => {
         expect(hashes).toEqual(distinguishRepeats(story).flatMap(sourceMessageHashes));
     });
 });
-

@@ -103,7 +103,7 @@ export function createEventBaseAdapter({
          *
          * @param {{query: string}} question
          * @param {{settings: object, contextSize?: number|null}} options
-         * @returns {Promise<{injectedEventIds: string[], injectedBytes: number, injectionText: string, failureMessage: string}>}
+         * @returns {Promise<{injectedEventIds: string[], resolvedEventIds: string[], injectedBytes: number, injectionText: string, failureMessage: string}>}
          */
         async runQuery(question, { settings, contextSize = null, collection = null }) {
             const chat = readChat();
@@ -124,8 +124,12 @@ export function createEventBaseAdapter({
                 .map(event => (event?.event_id != null ? String(event.event_id) : event?._hash != null ? String(event._hash) : ''))
                 .filter(Boolean);
             const injectionText = typeof result?.injectionText === 'string' ? result.injectionText : '';
+            const resolvedEventIds = Array.isArray(result?.resolvedEventIds)
+                ? result.resolvedEventIds.map(id => String(id)).filter(Boolean)
+                : [];
             return {
                 injectedEventIds,
+                resolvedEventIds,
                 injectedEvents: events,
                 injectedBytes: encoder.encode(injectionText).length,
                 injectionText,

@@ -91,7 +91,21 @@ function _cleanEventForInjection(event, timeAgo = '') {
         should_persist: event.should_persist === true,
         ...(typeof event._changedSince === 'number' ? { changed_since: `msg ${event._changedSince} (may be outdated)` } : {}),
         ...(_isNotPresentMarked(event) ? { not_present: `${event._notPresent.join(', ')} (may not know this)` } : {}),
+        ...(event._supersededBy ? { superseded_by: _updateMarkText(event._supersededBy) } : {}),
+        ...(event._updates ? { updates: _updateMarkText(event._updates) } : {}),
     };
+}
+
+/**
+ * One update mark as the prompt shows it: "msg 40", or "msg 40 — <summary>" when the referenced event is not in
+ * the block. The summary is one line; newlines in a stored summary are folded to spaces.
+ * @param {{position: number, summary?: string}} mark
+ * @returns {string}
+ */
+function _updateMarkText(mark) {
+    if (!mark || !Number.isSafeInteger(mark.position) || mark.position < 0) return '';
+    const summary = typeof mark.summary === 'string' ? mark.summary.trim().replace(/\s+/gu, ' ') : '';
+    return summary ? `msg ${mark.position} — ${summary}` : `msg ${mark.position}`;
 }
 
 /**
@@ -150,7 +164,9 @@ function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportanc
         `message_order: ${event.message_order ?? '-'}`,
         ...(isChanged && includeEventTypeAndImportance ? [`changed_since: ${event.changed_since}`] : []),
         ...(isNotPresent && includeEventTypeAndImportance ? [`not_present: ${event.not_present}`] : []),
-        `summary: ${event.summary || '-'}${isChanged && !includeEventTypeAndImportance ? _changedSinceMention(changedSince) : ''}${isNotPresent && !includeEventTypeAndImportance ? _notPresentMention(notPresent) : ''}`,
+        ...(includeEventTypeAndImportance && event.superseded_by ? [`superseded_by: ${event.superseded_by}`] : []),
+        ...(includeEventTypeAndImportance && event.updates ? [`updates: ${event.updates}`] : []),
+        `summary: ${event.summary || '-'}${isChanged && !includeEventTypeAndImportance ? _changedSinceMention(changedSince) : ''}${isNotPresent && !includeEventTypeAndImportance ? _notPresentMention(notPresent) : ''}${!includeEventTypeAndImportance && event.superseded_by ? ` (superseded by ${event.superseded_by})` : ''}${!includeEventTypeAndImportance && event.updates ? ` (updates ${event.updates})` : ''}`,
         `DateTime: ${event.DateTime || '-'}${label && event.DateTime ? ` (${label})` : ''}`,
         `scene_time: ${event.scene_time || '-'}`,
     );
@@ -269,6 +285,11 @@ const CHANGED_SINCE_NOTE =
 /** Appended only when a character may lack knowledge of an event. */
 const NOT_PRESENT_NOTE =
     'not_present marks uncertain knowledge. Let those characters act on this only if the story shows they learned it. A mention alone proves nothing.';
+
+/** Appended only when an event is marked as superseded or as changing an earlier event. */
+const UPDATE_NOTE =
+    'superseded_by names the newest event that changed this one; treat it as current. '
+    + 'updates names the earlier event a record changes. A summary after "—" belongs to the named event.';
 
 /**
  * Whether an event carries characters who may lack this knowledge.
@@ -441,12 +462,15 @@ export function formatStoryArcForInjection(events, shape, entityNames = [], { ch
             + (event.state_hints?.length ? ` (${event.state_hints.join(' ')})` : '')
             + (event.thread_status?.length ? ` (${event.thread_status.join('; ')})` : '')
             + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : '')
-            + (_isNotPresentMarked(event) ? _notPresentMention(event._notPresent) : ''),
+            + (_isNotPresentMarked(event) ? _notPresentMention(event._notPresent) : '')
+            + (event._supersededBy ? ` (superseded by ${_updateMarkText(event._supersededBy)})` : '')
+            + (event._updates ? ` (updates ${_updateMarkText(event._updates)})` : ''),
         }));
     const header = [
         STORY_ARC_HEADER_BY_SHAPE[shape] ?? STORY_ARC_HEADER_BY_SHAPE.chain,
         ordered.some(event => typeof event._changedSince === 'number') && CHANGED_SINCE_NOTE,
         ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE,
+        ordered.some(event => event._supersededBy || event._updates) && UPDATE_NOTE,
     ].filter(Boolean).join(' ');
     const headerLines = [header, ...entityNames.map(({ name, keptName }) => `${name} is written ${keptName} here.`)];
     const fullText = [...headerLines, ...rows.map(row => row.line)].join('\n');
@@ -525,7 +549,8 @@ export function formatEventsForInjectionDetailed(events, _settings, { changedSin
             ? _formatAsSummaryOnly(ordered, labels)
             : _formatAsJson(ordered, labels, format === 'compactjson');
     const isAnyChanged = ordered.some(e => typeof e._changedSince === 'number');
-    const header = [INJECTION_HEADER, labels.some(Boolean) && RELATIVE_TIME_NOTE, isAnyChanged && CHANGED_SINCE_NOTE, ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE]
+    const isAnyUpdate = ordered.some(e => e._supersededBy || e._updates);
+    const header = [INJECTION_HEADER, labels.some(Boolean) && RELATIVE_TIME_NOTE, isAnyChanged && CHANGED_SINCE_NOTE, ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE, isAnyUpdate && UPDATE_NOTE]
         .filter(Boolean).join(' ');
 
     return {

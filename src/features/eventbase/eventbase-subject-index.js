@@ -23,6 +23,7 @@ import { newestEvidence, sourceWindow } from './eventbase-message-hash.js';
 import { StateIndex } from './eventbase-state-core.js';
 import { ThreadIndex } from './eventbase-threads-core.js';
 import { subjectKeysOf } from './eventbase-subject-keys-core.js';
+import { UpdateIndex } from './eventbase-updates-core.js';
 
 /**
  * @typedef {{
@@ -32,7 +33,8 @@ import { subjectKeysOf } from './eventbase-subject-keys-core.js';
  *   threads: ThreadIndex,
  *   emotions: EmotionalHistory,
  *   evolution: EvolutionHistory,
- *   states: StateIndex
+ *   states: StateIndex,
+ *   updates: UpdateIndex
  * }} CollectionIndex
  */
 /** @type {Map<string, CollectionIndex>} */
@@ -87,12 +89,13 @@ export function closeCollectionListing(listing) {
  * @param {CollectionIndex} collection
  * @param {object[]} events
  */
-function addTo({ index, names, places, threads, states, emotions, evolution }, events) {
+function addTo({ index, names, places, threads, states, emotions, evolution, updates }, events) {
     _castByNames.delete(names);
     _placesByMap.delete(places);
     for (const event of events ?? []) {
         if (!event) continue;
         const window = sourceWindow(event);
+        updates.add(event);
         threads.add(event, window);
         emotions.add(event, window);
         evolution.add(event, window);
@@ -122,13 +125,14 @@ function addTo({ index, names, places, threads, states, emotions, evolution }, e
  * @param {CollectionIndex} collection
  * @param {string[]} eventIds
  */
-function forgetFrom({ index, names, places, threads, states, emotions, evolution }, eventIds) {
+function forgetFrom({ index, names, places, threads, states, emotions, evolution, updates }, eventIds) {
     _castByNames.delete(names);
     _placesByMap.delete(places);
     const removed = new Set(eventIds.map(String));
     for (const eventId of removed) {
         names.delete(eventId);
         places.delete(eventId);
+        updates.forget(eventId);
         threads.forget(eventId);
         emotions.forget(eventId);
         evolution.forget(eventId);
@@ -150,7 +154,7 @@ function forgetFrom({ index, names, places, threads, states, emotions, evolution
  * @param {ReturnType<typeof startCollectionListing>} [listing]
  */
 export function indexCollectionEvents(collectionId, events, listing) {
-    const collection = { index: new Map(), names: new Map(), places: new Map(), threads: new ThreadIndex(), states: new StateIndex(), emotions: new EmotionalHistory(), evolution: new EvolutionHistory() };
+    const collection = { index: new Map(), names: new Map(), places: new Map(), threads: new ThreadIndex(), states: new StateIndex(), emotions: new EmotionalHistory(), evolution: new EvolutionHistory(), updates: new UpdateIndex() };
     addTo(collection, events);
     for (const change of listing?.journal.changes.slice(listing.from) ?? []) {
         if (change.eventIds === null) return;
@@ -186,6 +190,30 @@ export function forgetIndexedEvents(collectionId, eventIds) {
     const index = _indexByCollection.get(collectionId);
     if (!index || !Array.isArray(eventIds)) return;
     forgetFrom(index, eventIds);
+}
+
+/**
+ * The update projection of a collection, for resolving `updates` links at recall. Null when the collection is not
+ * indexed, so a block never waits on a listing at reply time.
+ * @param {string} collectionId
+ * @returns {UpdateIndex|null}
+ */
+export function updateLookupFor(collectionId) {
+    return _indexByCollection.get(collectionId)?.updates ?? null;
+}
+
+/**
+ * Refresh the update projection of events whose `updates` link was rewritten alone (window replacement, compaction,
+ * deleted-tail purge). Other indexed signals are untouched; a listing under way records the change so it survives.
+ * @param {string} collectionId
+ * @param {object[]} events - The events as stored after the rewrite, carrying the new `updates` (and the fields needed
+ *   to keep their record; a missing summary/text keeps the version already indexed)
+ */
+export function refreshUpdateLinks(collectionId, events) {
+    const index = _indexByCollection.get(collectionId);
+    if (!index) return;
+    noteChange(collectionId, { events });
+    for (const event of events ?? []) index.updates.add(event);
 }
 
 /**

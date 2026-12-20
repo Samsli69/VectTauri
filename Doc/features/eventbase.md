@@ -68,11 +68,11 @@ And because the fields are there, a question like "armor for the dungeon" finds 
 | `evolution` | A directly shown psychological turning point of a character (optional; see [Character evolution](../../README.md#évolution-des-personnages)) |
 | `sensory_detail`, `habit` | A directly shown sensation or an explicitly recurring habit, when **Sensory memory** is on (optional) |
 | `should_persist` | Whether the model thinks it matters for a long time, which gives it a small bonus in the ranking |
-| `updates` | The `event_id` of a stored event this one changes, written by memory-aware extraction (schema 1.7, optional; see [Memory-aware extraction](#memory-aware-extraction)) |
+| `updates` | The `event_id` of a stored event this one changes, written by memory-aware extraction (schema 1.7, optional). At recall the old event is marked `superseded_by` and the newer one is pulled into the plain block, or its summary is shown (StoryArc); see [What the recall does with a link](#what-the-recall-does-with-a-link) |
 
 </details>
 
-The current event schema is **1.7**: 1.4 added `concepts` and `sub_tags` and dropped `factions`; 1.5 added `informed_characters` and `resolved_threads`; 1.6 added `state_basis`; 1.7 added `updates`, which only memory-aware extraction writes. `evolution`, `sensory_detail` and `habit` are optional. A custom extraction prompt must ask for these optional fields itself (`informed_characters`, `resolved_threads`, `state_basis`, `evolution`, `sensory_detail`, `habit`) to get them; the built-in prompt asks for them according to the options that are on.
+The current event schema is **1.7**: 1.4 added `concepts` and `sub_tags` and dropped `factions`; 1.5 added `informed_characters` and `resolved_threads`; 1.6 added `state_basis`; 1.7 added `updates`, which only memory-aware extraction writes and the recall reads. `evolution`, `sensory_detail` and `habit` are optional. A custom extraction prompt must ask for these optional fields itself (`informed_characters`, `resolved_threads`, `state_basis`, `evolution`, `sensory_detail`, `habit`) to get them; the built-in prompt asks for them according to the options that are on.
 
 ## Why a real vector database
 
@@ -158,12 +158,19 @@ Only events from earlier windows of the same collection are shown, each as its t
 
 Anything else is written as usual. With nothing stored nearby, the prompt is the same as with the switch off.
 
+### What the recall does with a link
+
+`updates` is read at reply time. When an event that a later event changed is retrieved, the newer event is pulled into the plain memory block (and Agent Mode) and marked `updates: msg M`; the old event is kept and marked `superseded_by: msg N`, so the history stays. A chain is followed to its newest event, and several updaters of one event resolve to the newest. If the replacement is already in another block (a pin or recap), or the block is StoryArc's compact one, the mark carries the replacement's summary after an em dash instead (`superseded_by: msg N — summary`). `changed_since` is not printed on an event that has an explicit `superseded_by`.
+
+The plain block pulls at most 8 replacements per reply and keeps a replacement ahead of the event it supersedes, so a byte-budget cut can drop the old event but not the current one. StoryArc keeps its events and shows the summary; it does not pull the full replacement. Links resolve only inside the collection that holds them, on the current branch, and only when that collection was listed into the index; a collection that was never listed resolves none. No event is deleted or rewritten, no model call is added, and a collection with no `updates` links is unchanged. Recall Lab counts a stale event injected with its replacement, or with its replacement's summary, as resolved rather than as a false supersession.
+
 **What it costs.** No extra model call. Each window adds 1 database read of recent events and 1 similar search per search piece (a short window has 1), each with its embedding, before its call, all given at most 3 seconds together, and a few hundred input tokens for the list. A part that fails or runs out of time is left out of the list and named in 1 console warning; the window is read with the rest. Before a reply, that read shows as a failed step of the run. **Stop** ends the read at once. A window with a list always goes to the main **EventBase model**, never to the simple profile.
 
 **What it does not cover.**
 
 - **Read again** reads without the list: it replaces the stretch's own events, which would otherwise be shown to it.
 - Windows read side by side do not see each other's events. A bulk run reads up to 3 windows at once and stores one batch while the next is read, so up to 2 × concurrency − 1 windows are unseen: 5 at the default 3, 15 at the maximum 8. Auto-sync reads 1 window at a time, so it sees everything stored before it.
+- **StoryArc's block** shows the replacement's summary in the mark, not the full replacement event; the plain block pulls the event.
 
 **Is it worth it on your chats?** Read a copy of a chat twice, into 2 separate collections, once with the switch off and once on. Compare the event counts the two runs report, then read the console with **Action → Console verbosity** set to **Verbose** (at the default, Off, these lines are not shown): each skip is logged with the window's messages and the summary of the event it matched, and the run's summary ends with `K skipped as already known, L linked as updates`.
 

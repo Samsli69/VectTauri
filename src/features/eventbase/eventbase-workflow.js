@@ -1439,7 +1439,7 @@ function _traceEventKeys(events) {
  * @param {{lockedLiveCollections: object[], archiveCollections: object[]}} searched - From searchedCollectionsOf
  * @param {object} found - The answer's fields the search filled
  * @returns {{injectionText: string|null, eventCount: number, events: object[], failureMessage: string,
- *   lockedCollectionsCount: number, archiveCollectionsCount: number}}
+ *   resolvedEventIds?: string[], lockedCollectionsCount: number, archiveCollectionsCount: number}}
  */
 function previewAnswer({ lockedLiveCollections, archiveCollections }, found) {
     return {
@@ -1737,7 +1737,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     // Dry-run: return text without touching the extension prompt slot
     if (dryRun) {
         finalizeTrace(injectionResult.selectedEvents, injectionText, { storyArc: Boolean(storyArcShape), budget: injectionResult.budget });
-        return previewOf({ injectionText, eventCount: injectedCount, events: injectionResult.selectedEvents, failureMessage, storyArc: debug?.storyArc ?? null });
+        return previewOf({ injectionText, eventCount: injectedCount, events: injectionResult.selectedEvents, resolvedEventIds: injectionResult.resolvedEventIds ?? [], failureMessage, storyArc: debug?.storyArc ?? null });
     }
 
     // Clear any previous EventBase injection

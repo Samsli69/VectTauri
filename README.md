@@ -70,7 +70,7 @@ should_persist: false
 
 **Champs d’un événement (schéma 1.7) :**
 
-Le schéma courant est **1.7** : la version 1.4 a remplacé `factions` par `concepts` et `sub_tags` ; la 1.5 ajoute `informed_characters` et `resolved_threads` ; la 1.6 ajoute `state_basis` ; la 1.7 ajoute `updates`, que seule l’extraction consciente de la mémoire écrit. `evolution`, `sensory_detail` et `habit` sont des champs optionnels.
+Le schéma courant est **1.7** : la version 1.4 a remplacé `factions` par `concepts` et `sub_tags` ; la 1.5 ajoute `informed_characters` et `resolved_threads` ; la 1.6 ajoute `state_basis` ; la 1.7 ajoute `updates`, que seule l’extraction consciente de la mémoire écrit et que le rappel lit depuis le 20/12. `evolution`, `sensory_detail` et `habit` sont des champs optionnels.
 
 | Champ | Sens |
 |---|---|
@@ -79,7 +79,7 @@ Le schéma courant est **1.7** : la version 1.4 a remplacé `factions` par `conc
 | `state_basis` | `observed`, `belief` ou `report` : distingue un changement montré, une croyance et un propos rapporté (schéma 1.6, optionnel). |
 | `evolution` | Tournant psychologique explicitement observé d’un personnage (champ optionnel, voir [Évolution des personnages](#évolution-des-personnages)). |
 | `sensory_detail`, `habit` | Sensation ou habitude explicitement observée, ajoutée quand **Sensory memory** est actif (champs optionnels). |
-| `updates` | L’`event_id` d’un événement stocké que celui-ci modifie, écrit par l’extraction consciente de la mémoire (schéma 1.7, optionnel). |
+| `updates` | L’`event_id` d’un événement stocké que celui-ci modifie, écrit par l’extraction consciente de la mémoire (schéma 1.7, optionnel). Au rappel, l’ancien événement est marqué `superseded_by` et le remplaçant est tiré dans le bloc, ou son résumé est mis dans la marque (StoryArc). |
 | `characters` | Les **personnages nommés** de l’événement, chacun sous le nom que l’histoire lui donne. Un grade reste avec son nom (« Commandeur Voss »). Une personne que l’histoire ne connaît que par un rôle (« le garde ») n’y est pas : elle est décrite dans `summary`. Le personnage du joueur y figure sous le nom de ses messages, même s’il est raconté à la première personne. Une personne connue **par un seul titre** (« la Reine des Marées ») y reste, marquée `title` dans `sub_tags` : la recherche et l’IA la voient, mais StoryArc et Entity-Lore la laissent hors des « personnes ». |
 | `locations` | Les **lieux nommés où l’événement se passe**, un nom par lieu, le plus précis : une pièce dans un bâtiment nommé est ce bâtiment, une ligne d’état qui cite plusieurs lieux ne donne que le plus précis. Une nation ou un royaume est un lieu. Un lieu dont on parle seulement va dans `keywords`. |
 | `items` | Les **objets** que les personnages de l’événement tiennent, utilisent, donnent ou trouvent. |
@@ -339,7 +339,7 @@ Les tokens viennent uniquement de l'usage fourni par le fournisseur : `usage.pro
 
 **But :** mesurer la récupération EventBase sur **vos propres questions étiquetées** et comparer deux réglages. Ouvre **Action → Checks → Recall Lab → Open Recall Lab**. Le dialogue accepte un dataset JSON (collé, chargé depuis un fichier ≤ 2 Mio, ou l’exemple fourni) et des overrides optionnels pour le profil B.
 
-Chaque question passe par la **vraie recherche de réponse EventBase en dry-run** (`retrieveEvents` + `formatRetrievedMemories`), avec **Agent Mode et Story Arc forcés off** : aucune écriture dans EventBase ou Qdrant, aucune extraction LLM, rien d’injecté dans le prompt. Les embeddings de requête peuvent être envoyés à votre fournisseur et facturés. Le rapport donne Recall@K, recallAll, MRR, nDCG@K, contamination (IDs interdits), fausse supersession (IDs périmés), octets du bloc et questions en échec, avec un tableau par question et une comparaison B − A ; **Export report** télécharge le JSON. Il faut un chat ouvert et une collection EventBase en usage non mise en pause.
+Chaque question passe par la **vraie recherche de réponse EventBase en dry-run** (`retrieveEvents` + `formatRetrievedMemories`), avec **Agent Mode et Story Arc forcés off** : aucune écriture dans EventBase ou Qdrant, aucune extraction LLM, rien d’injecté dans le prompt. Les embeddings de requête peuvent être envoyés à votre fournisseur et facturés. Le rapport donne Recall@K, recallAll, MRR, nDCG@K, contamination (IDs interdits), fausse supersession (IDs périmés non résolus ; un événement périmé injecté avec son remplaçant ou son résumé est résolu), octets du bloc et questions en échec, avec un tableau par question et une comparaison B − A ; **Export report** télécharge le JSON. Il faut un chat ouvert et une collection EventBase en usage non mise en pause.
 
 **Comparer deux extractions** : le menu **Profile B collection** fait lire au profil B une autre collection du même chat (par exemple une copie extraite avec **Show stored events to the extractor**). Chaque profil lit alors sa seule collection, et les événements sont reconnus par leurs messages sources, leur type et leur résumé ; chaque fait manqué dit s’il n’a pas été stocké ou s’il a été stocké sans être trouvé.
 
@@ -362,6 +362,8 @@ Un **test synthétique `known`** a montré que le chemin de skip **fonctionne** 
 Une **boucle RP headless** de 6 tours neutres (générés par DeepSeek 1214-uncensored thinking, extraits en A mémoire OFF / B ON) a donné A = 10 événements, B = 9, **0 `known`, 0 `updates`** : [boucle RP headless](Doc/formation/recall-lab-rp-headless-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-rp-headless-results-2026-12-20.json). B avait 5–6 voisins par tour, dont les promesses pertinentes, mais les nouveaux tours ajoutaient des détails nouveaux. Le skip est rare en RP neuf ; ce n'est pas la partie TauriTavern.
 
 Une **boucle RP longue** de 15 tours avec rappels volontaires (promesse répétée mot pour mot, promesse modifiée) a donné A = 20 événements, B = 18, **0 `known`, 1 `updates`** : [boucle RP longue](Doc/formation/recall-lab-rp-long-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-rp-long-results-2026-12-20.json). Le `updates` du tour 7 lie la promesse modifiée (maison séparée) à la promesse du tour 4 ; le `known` reste rare même avec des répétitions, car chaque scène ajoute du contexte. Le vrai intérêt de la mémoire consciente est donc `updates`.
+
+**Lecture de `updates` au rappel (20/12/2026).** Le lien n'est plus seulement stocké : quand un événement périmé remonte, le rappel tire le remplaçant dans le bloc simple (EventBase et Agent Mode), marque l'ancien `superseded_by: msg N` et le nouveau `updates: msg M`, et suit les chaînes jusqu'au plus récent. En StoryArc, le bloc garde ses événements et reçoit le résumé du remplaçant dans la marque. Aucune suppression, aucun appel modèle en plus ; une collection sans lien est inchangée. Recall Lab distingue désormais `resolvedStaleInjectedIds` (périmé résolu) de la fausse supersession non résolue ; la fixture RP porte les liens `updates` de ses paires `stale`. Les tests couvrent chaînes, cycles, liens multiples, branche, budget et StoryArc. **Reste** : un run réel sur une collection qui contient effectivement des liens (la collection de 89 événements a été extraite avant le lien) et l'évaluation RP TauriTavern.
 
 Le rapport JSON inclut désormais un **snapshot des réglages effectifs A/B** (`settings` et `settingsHash`), le **hash du dataset**, la **version de l’extension**, le **backend** et le **modèle d’embedding** (ou l’identifiant du profil d’embedding). Les métadonnées de collections et l’état interne sont exclus ; les valeurs qui ressemblent à des secrets sont remplacées par `[redacted]`. Le snapshot contient aussi les prompts, les URL de fournisseurs et les budgets : relis le rapport avant de le partager. Voir [Report snapshot](Doc/features/recall-lab.md#report-snapshot).
 
@@ -548,7 +550,7 @@ Dans la vue **Advanced** de **ChatHistory**, le profil automatique, le budget pa
 | **Recall open threads** | Une question sur une dette ou une promesse peut réserver une place à un fil encore ouvert parmi les souvenirs déjà retrouvés. |
 | **Recall by date** | Une date unique comme `1620-06-15` donne la priorité à un événement de cette date dans le récit. Elle passe avant un fil ouvert. |
 | **Character state hints** | Ajoute de courtes indications sur les évolutions d’état, les possessions et les relations. Le prompt intégré distingue aussi les croyances et les propos rapportés lors des prochaines extractions. |
-| **Show stored events to the extractor** | Extraction consciente de la mémoire, **désactivée par défaut**. Avant chaque fenêtre, montre au modèle EventBase jusqu’à 6 événements déjà stockés proches (3 récents, 3 similaires). Il saute ce qu’ils contiennent déjà et relie un fait modifié à l’événement qu’il change (`updates`, schéma 1.7). Aucun appel modèle en plus : une lecture de la base et quelques centaines de tokens par fenêtre. La relecture d’une plage s’en passe. Détails et méthode pour en juger : [EventBase](Doc/features/eventbase.md#memory-aware-extraction). |
+| **Show stored events to the extractor** | Extraction consciente de la mémoire, **désactivée par défaut**. Avant chaque fenêtre, montre au modèle EventBase jusqu’à 6 événements déjà stockés proches (3 récents, 3 similaires). Il saute ce qu’ils contiennent déjà et relie un fait modifié à l’événement qu’il change (`updates`, schéma 1.7). Au rappel, le lien est lu : l’ancien événement est marqué `superseded_by`, le remplaçant est tiré dans le bloc simple, et StoryArc affiche son résumé. Aucun appel modèle en plus : une lecture de la base et quelques centaines de tokens par fenêtre. La relecture d’une plage s’en passe. Détails et méthode pour en juger : [EventBase](Doc/features/eventbase.md#memory-aware-extraction). |
 
 Avec **Scene-based memory budget**, le profil de groupe suppose que le joueur et au moins deux autres personnages connus apparaissent ou sont mentionnés dans les six derniers messages du récit. Avec **Split memory between blocks**, le résumé, Story State et EventBase disposent alors chacun de 25 % du budget mémoire ; StoryArc n’a pas de part propre et reçoit au finalize la place laissée par les autres blocs, par lignes entières. Le profil de retrouvailles réserve 45 % à EventBase et 20 % à Story State quand un personnage déjà rencontré revient après au moins vingt messages d’absence. Un rappel explicite reste prioritaire.
 
@@ -1284,6 +1286,7 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/formation/recall-lab-rp-long-2026-12-20.md](Doc/formation/recall-lab-rp-long-2026-12-20.md) | Boucle RP longue avec rappels volontaires : 15 tours, 1 `updates`, 0 `known`. |
 | [Doc/formation/recall-lab-rp-long-results-2026-12-20.json](Doc/formation/recall-lab-rp-long-results-2026-12-20.json) | Résultats bruts de la boucle RP longue. |
 | [Doc/formation/bug-audit-2026-12-20.md](Doc/formation/bug-audit-2026-12-20.md) | Audit de bugs mémoire consciente/`updates` : correctifs et points restants. |
+| [Doc/formation/updates-au-rappel-2026-12-20.md](Doc/formation/updates-au-rappel-2026-12-20.md) | Lecture de `updates` au rappel : marques `superseded_by`/`updates`, remplaçant tiré, StoryArc, Recall Lab résolu. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |
@@ -1304,8 +1307,8 @@ Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `
 Dernier relevé complet le 20/12/2026 (Node 24.12.0), après l'extraction consciente de la mémoire :
 
 ```text
-366 fichiers de tests passés, 1 ignoré (367)
-5 844 tests passés, 6 ignorés (5 850)
+368 fichiers de tests passés, 1 ignoré (369)
+5 881 tests passés, 6 ignorés (5 887)
 ```
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.

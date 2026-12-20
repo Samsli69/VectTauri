@@ -161,9 +161,13 @@ function normalizeRunOutput(raw) {
     const injectedEventIds = Array.isArray(value.injectedEventIds)
         ? value.injectedEventIds.map(id => String(id).trim()).filter(Boolean)
         : [];
+    const resolvedEventIds = Array.isArray(value.resolvedEventIds)
+        ? value.resolvedEventIds.map(id => String(id).trim()).filter(Boolean)
+        : [];
     const bytes = Number.isFinite(value.injectedBytes) && value.injectedBytes > 0 ? Math.round(value.injectedBytes) : 0;
     return {
         injectedEventIds,
+        resolvedEventIds,
         injectedEvents: Array.isArray(value.injectedEvents) ? value.injectedEvents.filter(event => event && typeof event === 'object') : [],
         injectedBytes: bytes,
         injectionText: typeof value.injectionText === 'string' ? value.injectionText : '',
@@ -328,7 +332,7 @@ export async function runRecallLab({
 
     // By fingerprint, each profile's misses are read from its own collection.
     const matchedScore = collectionEvents => (question, run, k) => evaluateMatchedQuestion(question, run.injectedEvents ?? [], {
-        k, labels: compared.labels, collectionEvents, matching,
+        k, labels: compared.labels, collectionEvents, matching, resolvedEventIds: run.resolvedEventIds ?? [],
     });
     // The exact-ID figures mean something on A only: B's event IDs are never the labels, read on A.
     const EXACT_ONLY = { exactRecallAtK: null, foundByOtherEvent: null };

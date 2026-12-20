@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 import {
-    indexCollectionEvents, addIndexedEvents, forgetIndexedEvents, newestPositionOf, isCollectionIndexed,
+    indexCollectionEvents, addIndexedEvents, forgetIndexedEvents, newestPositionOf, isCollectionIndexed, refreshUpdateLinks, updateLookupFor,
 } from '../src/features/eventbase/eventbase-subject-index.js';
 import { announceEventsRemoved } from '../src/features/eventbase/eventbase-announcements.js';
 
@@ -59,6 +59,42 @@ describe('EventBase subject index', () => {
         expect(newestPositionOf('chat', KEY)).toBe(10);
         announceEventsRemoved('chat', null);
         expect(isCollectionIndexed('chat')).toBe(false);
+    });
+});
+
+describe('update links projection', () => {
+    it('indexes links and summaries, and follows an insert, a rewrite and a removal', () => {
+        const a = { event_id: 'a', source_window_end: 10, text: '[fact] Old fact' };
+        const b = { event_id: 'b', source_window_end: 20, updates: 'a', text: '[fact] New fact' };
+        indexCollectionEvents('chat', [a, b]);
+        expect(updateLookupFor('chat').updaterIdsOf('a')).toEqual(['b']);
+        expect(updateLookupFor('chat').recordOf('a')).toMatchObject({ position: 10, summary: 'Old fact' });
+        expect(updateLookupFor('chat').fullEventOf('b')).toMatchObject({ event_id: 'b', updates: 'a' });
+        expect(updateLookupFor('other')).toBeNull();
+
+        refreshUpdateLinks('chat', [{ ...b, updates: null }]);
+        expect(updateLookupFor('chat').updaterIdsOf('a')).toEqual([]);
+        expect(updateLookupFor('chat').fullEventOf('b')).toBeNull();
+
+        addIndexedEvents('chat', [{ ...b, updates: 'a' }]);
+        expect(updateLookupFor('chat').updaterIdsOf('a')).toEqual(['b']);
+        forgetIndexedEvents('chat', ['b']);
+        expect(updateLookupFor('chat').updaterIdsOf('a')).toEqual([]);
+    });
+
+    it('keeps the summary of the indexed version when a field rewrite carries no text', () => {
+        indexCollectionEvents('chat', [
+            { event_id: 'a', source_window_end: 10, summary: 'Old fact' },
+            { event_id: 'b', source_window_end: 20, summary: 'New fact', updates: 'a' },
+        ]);
+        refreshUpdateLinks('chat', [{ event_id: 'b', source_window_end: 20, updates: 'a' }]);
+        expect(updateLookupFor('chat').recordOf('b')).toMatchObject({ position: 20, summary: 'New fact' });
+        expect(updateLookupFor('chat').updaterIdsOf('a')).toEqual(['b']);
+    });
+
+    it('does nothing for a collection that is not indexed', () => {
+        refreshUpdateLinks('missing', [{ event_id: 'b', source_window_end: 20, updates: 'a' }]);
+        expect(updateLookupFor('missing')).toBeNull();
     });
 });
 

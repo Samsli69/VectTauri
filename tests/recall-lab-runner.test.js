@@ -94,6 +94,23 @@ describe('runRecallLab', () => {
         expect(report.perQuery.every(row => row.B === undefined)).toBe(true);
     });
 
+    it('carries the adapter\'s resolved stale events into the false-supersession metrics', async () => {
+        const adapter = adapterWith(async question => ({
+            injectedEventIds: question.id === 'q1' ? ['a', 's'] : question.expectedEventIds,
+            resolvedEventIds: question.id === 'q1' ? ['s'] : [],
+            injectedBytes: 100,
+        }));
+        const report = await runRecallLab({ dataset, settings: settings(), adapter });
+        const q1 = report.perQuery.find(row => row.id === 'q1').A;
+        expect(q1).toMatchObject({
+            staleInjectedIds: ['s'],
+            resolvedStaleInjectedIds: ['s'],
+            unresolvedStaleInjectedIds: [],
+            falseSupersessionCount: 0,
+        });
+        expect(report.profiles.A.aggregate.falseSupersessionCount).toBe(0);
+    });
+
     it('deep-merges profile B overrides without mutating settings, and reports B - A deltas', async () => {
         const current = settings();
         const adapter = adapterWith(async () => ({ injectedEventIds: [], injectedBytes: 0 }));

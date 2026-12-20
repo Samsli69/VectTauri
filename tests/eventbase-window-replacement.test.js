@@ -111,6 +111,7 @@ const { getPinnedHashes, setEventsPinned } = await import('../src/features/colle
 const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
 const { log } = await import('../src/sillytavern/log.js');
 const { setEventBaseListeners } = await import('../src/features/eventbase/eventbase-announcements.js');
+const { forgetIndexedEvents, indexCollectionEvents, updateLookupFor } = await import('../src/features/eventbase/eventbase-subject-index.js');
 
 /** What EventBase's listeners heard: each run that ended, and each removal. */
 const heard = { runs: [], removals: [] };
@@ -269,6 +270,26 @@ describe('a window extracted again', () => {
         const [replacementId] = eventIdsOfWindow(2);
         expect(replacementId).not.toBe(replacedId);
         expect(updater.metadata.updates).toBe(replacementId);
+    });
+
+    it('refreshes the update index when a link moves off a replaced event', async () => {
+        const chatUUID = newChatUUID();
+        const chat = buildChat(6);
+        await run(chat, chatUUID);
+        const [replacedId] = eventIdsOfWindow(2);
+        const updater = state.points.find(point => point.metadata.source_window_start === 4);
+        updater.metadata.updates = replacedId;
+        const collectionId = collectionIdOf(chatUUID);
+        indexCollectionEvents(collectionId, state.points.map(point => ({ ...point.metadata, text: point.text })));
+        expect(updateLookupFor(collectionId).updaterIdsOf(replacedId)).toEqual([updater.metadata.event_id]);
+
+        await run(withNextTurn(rewritten(chat, 2)), chatUUID);
+
+        const [replacementId] = eventIdsOfWindow(2);
+        const lookup = updateLookupFor(collectionId);
+        expect(lookup.updaterIdsOf(replacedId)).toEqual([]);
+        expect(lookup.updaterIdsOf(replacementId)).toEqual([updater.metadata.event_id]);
+        forgetIndexedEvents(collectionId, null);
     });
 
     it('moves a Core Facts pin off the replaced event to the event that replaced it', async () => {

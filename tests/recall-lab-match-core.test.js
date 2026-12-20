@@ -157,6 +157,20 @@ describe('scoring a question by facts', () => {
         expect(row).toMatchObject({ contaminationCount: 1, contaminationRate: 1, forbiddenInjectedIds: ['A3'] });
     });
 
+    it('a stale label injected with its replacement is resolved, not a false supersession', () => {
+        const q = { id: 'q', query: 'x', expectedEventIds: ['A3'], forbiddenEventIds: [], staleEventIds: ['A1'] };
+        const options = { k: 10, labels, collectionEvents: [B1, B3], matching: DEFAULT_MATCHING };
+        const raw = evaluateMatchedQuestion(q, [B1, B3], options);
+        expect(raw.staleInjectedIds).toEqual(['A1']);
+        expect(raw.falseSupersessionCount).toBe(1);
+        const resolved = evaluateMatchedQuestion(q, [B1, B3], { ...options, resolvedEventIds: ['A1'] });
+        expect(resolved.staleInjectedIds).toEqual(['A1']);
+        expect(resolved.resolvedStaleInjectedIds).toEqual(['A1']);
+        expect(resolved.unresolvedStaleInjectedIds).toEqual([]);
+        expect(resolved.falseSupersessionCount).toBe(0);
+        expect(resolved.falseSupersessionRate).toBe(0);
+    });
+
     it('calibration: an unlabelled duplicate found the fact', () => {
         const unlabelled = { ...A1, event_id: 'A1dup' };
         const row = evaluateMatchedQuestion({ id: 'q', query: 'x', expectedEventIds: ['A1'] }, [unlabelled], {
@@ -197,4 +211,3 @@ describe('cost of explaining misses', () => {
         expect(reads).toBeLessThanOrEqual(stored.length + 30);
     });
 });
-

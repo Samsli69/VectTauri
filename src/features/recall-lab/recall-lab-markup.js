@@ -209,6 +209,7 @@ function injectedText(row, prefix = '') {
     else if (missed.length) parts.push(`Missed: ${missed.join(', ')}`);
     if (row?.forbiddenInjectedIds?.length) parts.push(`Forbidden: ${row.forbiddenInjectedIds.join(', ')}`);
     if (row?.staleInjectedIds?.length) parts.push(`Stale: ${row.staleInjectedIds.join(', ')}`);
+    if (row?.resolvedStaleInjectedIds?.length) parts.push(`Resolved stale: ${row.resolvedStaleInjectedIds.join(', ')}`);
     if (row?.error) parts.push(`Error: ${row.error}`);
     else if (row?.failureMessage) parts.push(`Failure: ${row.failureMessage}`);
     return (prefix ? `<small class="vfx-recall-lab-sub">${esc(prefix)}</small>` : '')

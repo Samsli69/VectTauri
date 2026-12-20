@@ -36,7 +36,7 @@ import { announceEventsRemoved } from './eventbase-announcements.js';
 import { writeStoredFields } from './eventbase-write-turns.js';
 import { saveHiddenEntityNames } from './story-arc-entities.js';
 import {
-    addIndexedEvents, closeCollectionListing, forgetIndexedEvents, indexCollectionEvents, startCollectionListing,
+    addIndexedEvents, closeCollectionListing, forgetIndexedEvents, indexCollectionEvents, refreshUpdateLinks, startCollectionListing,
 } from './eventbase-subject-index.js';
 import { toast } from '../../shared/toast.js';
 
@@ -658,6 +658,7 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
                 try {
                     await writeStoredFields(collectionId, event._hash, fields, settings);
                     movedCount++;
+                    if ('updates' in fields) refreshUpdateLinks(collectionId, [{ ...event, ...fields }]);
                 } catch (err) {
                     log.warn(`[EventBase] Could not move the links or updates of the event at message ${event.source_window_start} off replaced events:`, err);
                 }
@@ -837,6 +838,7 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
             for (const { event, updates } of updatesMovedToReplacements(keptEvents, removedById)) {
                 try {
                     await writeStoredFields(collectionId, event._hash, { updates }, settings);
+                    refreshUpdateLinks(collectionId, [{ ...event, updates }]);
                 } catch (err) {
                     log.warn(`[EventBase] Could not drop the updates link of the event at message ${event.source_window_start} to events of deleted messages:`, err);
                 }
@@ -1481,10 +1483,13 @@ async function _readEventWindowsInto(registryKey, settings, listing) {
     if ((_eventWindowGenerations.get(registryKey) ?? 0) !== generation) {
         return { isRead: false, problem: 'its windows were forgotten while its events were read' };
     }
-    // Qdrant keeps the summary in the point text. The emotional index reads it
-    // during this pass and retains only recognised feelings and source positions.
-    const storedEvents = items.map(item => item?.metadata?.state_basis === 'observed' && item.text && !item.metadata.text
-        ? { ...item.metadata, text: item.text } : item?.metadata ?? {});
+    // Qdrant keeps the summary in the point text. The subject index derives each event's summary for the update
+    // projection from it, and the emotional index reads it during this pass; the listing array is temporary.
+    const storedEvents = items.map(item => {
+        const metadata = item?.metadata ?? {};
+        const text = item?.text ?? metadata.text;
+        return text && !metadata.text ? { ...metadata, text } : metadata;
+    });
     const eventWindows = eventWindowsOf(storedEvents);
     _eventWindowsByRegistryKey.set(registryKey, eventWindows);
     indexCollectionEvents(collectionId, storedEvents, listing);

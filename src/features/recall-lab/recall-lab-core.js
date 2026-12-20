@@ -41,7 +41,7 @@ const TOP_LEVEL_KEYS = new Set(['version', 'name', 'description', 'scenario', 'k
 const MATCHING_KEYS = new Set(['summaryThreshold', 'sameType']);
 const QUESTION_KEYS = new Set(['id', 'query', 'expectedEventIds', 'forbiddenEventIds', 'staleEventIds', 'type', 'note']);
 const SCENARIO_KEYS = new Set(['name', 'description', 'events']);
-const SCENARIO_EVENT_KEYS = new Set(['event_id', 'event_type', 'summary']);
+const SCENARIO_EVENT_KEYS = new Set(['event_id', 'event_type', 'summary', 'updates']);
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const COMPARED_METRICS = Object.freeze([
     'recallAtK', 'recallAll', 'microRecallAtK', 'mrr', 'ndcgAtK', 'completeRecallAtK',
@@ -196,10 +196,12 @@ function readScenarioEvents(value, errors) {
         }
         const eventType = readString(raw.event_type, `${path}.event_type`, 80, errors);
         const summary = readString(raw.summary, `${path}.summary`, 1000, errors);
+        const updates = readString(raw.updates, `${path}.updates`, MAX_ID_CHARS, errors);
         events.push({
             event_id: eventId ?? '',
             ...(eventType ? { event_type: eventType } : {}),
             ...(summary ? { summary } : {}),
+            ...(updates ? { updates } : {}),
         });
     });
     return events;
@@ -494,10 +496,12 @@ function ratio(hits, total) {
  *
  * @param {{expectedEventIds: string[], forbiddenEventIds?: string[], staleEventIds?: string[]}} question
  * @param {string[]} injectedEventIds - Injected event IDs, best first
- * @param {{k: number}} options
+ * @param {{k: number, resolvedEventIds?: string[]}} options - resolvedEventIds: injected stale events whose replacement
+ *   is present, or whose replacement summary is shown in the mark; they count as stale injected but not as a false
+ *   supersession
  * @returns {object}
  */
-export function evaluateQuestion(question, injectedEventIds, { k }) {
+export function evaluateQuestion(question, injectedEventIds, { k, resolvedEventIds = [] }) {
     const facts = expectedFactsOf(question);
     const forbidden = idList(question.forbiddenEventIds);
     const stale = idList(question.staleEventIds);
@@ -522,6 +526,9 @@ export function evaluateQuestion(question, injectedEventIds, { k }) {
     const missedExpectedIds = facts.filter((_, index) => factRanks[index] < 0).flat();
     const forbiddenInjected = forbidden.filter(id => injectedSet.has(id));
     const staleInjected = stale.filter(id => injectedSet.has(id));
+    const resolved = new Set(idList(resolvedEventIds));
+    const unresolvedStaleInjected = staleInjected.filter(id => !resolved.has(id));
+    const resolvedStaleInjected = staleInjected.filter(id => resolved.has(id));
     const injectedIdsAfterTrim = injected.map(id => id.trim());
     return {
         expectedCount: facts.length,
@@ -535,6 +542,8 @@ export function evaluateQuestion(question, injectedEventIds, { k }) {
         missedExpectedIds,
         forbiddenInjectedIds: forbiddenInjected,
         staleInjectedIds: staleInjected,
+        unresolvedStaleInjectedIds: unresolvedStaleInjected,
+        resolvedStaleInjectedIds: resolvedStaleInjected,
         recallAtK: ratio(hitsAtK.length, facts.length),
         recallAll: ratio(hitsAll.length, facts.length),
         mrr,
@@ -542,8 +551,8 @@ export function evaluateQuestion(question, injectedEventIds, { k }) {
         ndcgAtK: idcg > 0 ? dcg / idcg : 0,
         contaminationCount: forbiddenInjected.length,
         contaminationRate: ratio(forbiddenInjected.length, forbidden.length),
-        falseSupersessionCount: staleInjected.length,
-        falseSupersessionRate: ratio(staleInjected.length, stale.length),
+        falseSupersessionCount: unresolvedStaleInjected.length,
+        falseSupersessionRate: ratio(unresolvedStaleInjected.length, stale.length),
         duplicateInjectedCount: injectedIdsAfterTrim.length - new Set(injectedIdsAfterTrim).size,
     };
 }
@@ -599,7 +608,8 @@ function runOf(runs, id) {
  * Score one complete run against a normalized dataset.
  *
  * @param {object} dataset - From validateDataset
- * @param {Map<string, object>|Record<string, object>} runs - Per question id: {injectedEventIds, injectedBytes, failureMessage?, error?}
+ * @param {Map<string, object>|Record<string, object>} runs - Per question id: {injectedEventIds, resolvedEventIds?,
+ *   injectedBytes, failureMessage?, error?}
  * @param {{k?: number|null, scoreQuestion?: ((question: object, run: object, k: number, injectedEventIds: string[]) => object)|null}} [options]
  *   scoreQuestion: scores one question instead of the exact-ID evaluateQuestion (the fact matcher's)
  * @returns {{k: number, perQuery: object[], aggregate: object}}
@@ -609,6 +619,7 @@ export function evaluateRun(dataset, runs, { k = null, scoreQuestion = null } = 
     const perQuery = dataset.questions.map(question => {
         const run = runOf(runs, question.id) ?? {};
         const injectedEventIds = idList(run.injectedEventIds).map(id => id.trim()).filter(Boolean);
+        const resolvedEventIds = idList(run.resolvedEventIds);
         const bytes = Number.isFinite(run.injectedBytes) && run.injectedBytes > 0 ? Math.round(run.injectedBytes) : 0;
         return {
             id: question.id,
@@ -619,7 +630,7 @@ export function evaluateRun(dataset, runs, { k = null, scoreQuestion = null } = 
             expectedFacts: expectedFactsOf(question),
             forbiddenEventIds: [...(question.forbiddenEventIds ?? [])],
             staleEventIds: [...(question.staleEventIds ?? [])],
-            ...(scoreQuestion ? scoreQuestion(question, run, effectiveK, injectedEventIds) : evaluateQuestion(question, injectedEventIds, { k: effectiveK })),
+            ...(scoreQuestion ? scoreQuestion(question, run, effectiveK, injectedEventIds) : evaluateQuestion(question, injectedEventIds, { k: effectiveK, resolvedEventIds })),
             injectedBytes: bytes,
             failureMessage: typeof run.failureMessage === 'string' ? run.failureMessage : '',
             error: typeof run.error === 'string' && run.error ? run.error : null,

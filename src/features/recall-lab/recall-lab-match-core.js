@@ -264,9 +264,11 @@ function explainMiss(fact, fingerprints, collectionEvents, injectedEvents, match
  * @param {Map<string, Fingerprint>} options.labels - Every labelled ID's fingerprint, read on collection A
  * @param {object[]} options.collectionEvents - The profile's own collection, every event, for the miss reasons
  * @param {{summaryThreshold: number, sameType: boolean}} options.matching
+ * @param {string[]} [options.resolvedEventIds] - Injected stale events whose replacement is present, or whose
+ *   replacement summary is shown in the mark; they count as stale injected but not as a false supersession
  * @returns {object}
  */
-export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, collectionEvents, matching }) {
+export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, collectionEvents, matching, resolvedEventIds = [] }) {
     const events = Array.isArray(injectedEvents) ? injectedEvents : [];
     const stored = Array.isArray(collectionEvents) ? collectionEvents : [];
     const facts = expectedFactsOf(question);
@@ -284,16 +286,20 @@ export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, c
     const tokenOf = index => `${labelSets[index].kind}:${index}`;
     const tokens = assigned.map((index, rank) => (index === null ? `event:${rank}` : tokenOf(index)));
     const labelIndexes = kind => labelSets.map((label, index) => (label.kind === kind ? index : -1)).filter(index => index >= 0);
+    const resolved = new Set((resolvedEventIds ?? []).map(String));
+    const resolvedStaleTokens = labelIndexes('stale')
+        .filter(index => labelSets[index].ids.some(id => resolved.has(id)))
+        .map(tokenOf);
     const scored = evaluateQuestion({
         expectedFacts: labelIndexes('expected').map(index => [tokenOf(index)]),
         forbiddenEventIds: labelIndexes('forbidden').map(tokenOf),
         staleEventIds: labelIndexes('stale').map(tokenOf),
-    }, tokens, { k });
+    }, tokens, { k, resolvedEventIds: resolvedStaleTokens });
     const idOfToken = token => injectedIds[tokens.indexOf(token)];
     const labelIdOfToken = token => labelSets[Number(token.split(':')[1])].ids[0];
     const injected = new Set(injectedIds);
     const expectedIndexes = labelIndexes('expected');
-    const exact = evaluateQuestion(question, injectedIds, { k });
+    const exact = evaluateQuestion(question, injectedIds, { k, resolvedEventIds: [...resolved] });
     return {
         ...scored,
         injectedEventIds: injectedIds,
@@ -303,6 +309,8 @@ export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, c
         missedExpectedIds: expectedIndexes.filter(index => foundAt[index] < 0).flatMap(index => labelSets[index].ids),
         forbiddenInjectedIds: scored.forbiddenInjectedIds.map(labelIdOfToken),
         staleInjectedIds: scored.staleInjectedIds.map(labelIdOfToken),
+        unresolvedStaleInjectedIds: scored.unresolvedStaleInjectedIds.map(labelIdOfToken),
+        resolvedStaleInjectedIds: scored.resolvedStaleInjectedIds.map(labelIdOfToken),
         duplicateInjectedCount: injectedIds.length - new Set(injectedIds).size,
         exactRecallAtK: exact.recallAtK,
         foundByOtherEvent: expectedIndexes.filter(index => foundAt[index] >= 0 && !labelSets[index].ids.some(id => injected.has(id))).length,
@@ -351,4 +359,3 @@ export function matchedAggregate(rows) {
         nearMisses: misses.filter(miss => miss.isNearMiss).length,
     };
 }
-

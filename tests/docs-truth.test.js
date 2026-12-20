@@ -62,6 +62,9 @@ describe('EventBase schema documentation', () => {
     it('tells how to see memory-aware extraction\'s skip lines, which log at Verbose', () => {
         const section = eventbaseDoc.slice(eventbaseDoc.indexOf('## Memory-aware extraction'), eventbaseDoc.indexOf('## The settings'));
         expect(section).toMatch(/Console verbosity[^\n]*Verbose/);
+        expect(section).toMatch(/What the recall does with a link/);
+        expect(section).toMatch(/superseded_by/);
+        expect(section).toMatch(/updates: msg/);
     });
 
     it('states the current schema version in README and Doc/features/eventbase.md', () => {
@@ -262,19 +265,19 @@ describe('Verification section and repository facts', () => {
 
     it('pins the final counters to the folder and carries no stale counters', () => {
         const count = testFiles().length;
-        expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(367);
-        expect(readme).toMatch(/366 fichiers de tests passés, 1 ignoré \(367\)/);
-        expect(readme).toMatch(/5 844 tests passés, 6 ignorés \(5 850\)/);
-        expect(roadmap).toMatch(/366 fichiers passés \+ 1 ignoré \(367\)/);
-        expect(roadmap).toMatch(/5 844 tests passés \+ 6 ignorés \(5 850\)/);
-        expect(readme).not.toMatch(/356 fichiers de tests passés|5 666 tests passés|5 680 tests passés|5 682 tests passés|5 686 tests passés|5 687 tests passés|5 710 tests passés|5 718 tests passés|5 719 tests passés|5 773 tests passés|5 776 tests passés|5 785 tests passés|5 828 tests passés|5 832 tests passés|5 837 tests passés|5 840 tests passés|365 fichiers de tests passés|358 fichiers de tests passés|361 fichiers de tests passés/);
+        expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(369);
+        expect(readme).toMatch(/368 fichiers de tests passés, 1 ignoré \(369\)/);
+        expect(readme).toMatch(/5 881 tests passés, 6 ignorés \(5 887\)/);
+        expect(roadmap).toMatch(/368 fichiers passés \+ 1 ignoré \(369\)/);
+        expect(roadmap).toMatch(/5 881 tests passés \+ 6 ignorés \(5 887\)/);
+        expect(readme).not.toMatch(/366 fichiers de tests passés|5 844 tests passés|356 fichiers de tests passés|5 666 tests passés|5 680 tests passés|5 682 tests passés|5 686 tests passés|5 687 tests passés|5 710 tests passés|5 718 tests passés|5 719 tests passés|5 773 tests passés|5 776 tests passés|5 785 tests passés|5 828 tests passés|5 832 tests passés|5 837 tests passés|5 840 tests passés|365 fichiers de tests passés|358 fichiers de tests passés|361 fichiers de tests passés/);
         expect(readme).toMatch(/La sortie de `npm test` fait foi/);
         expect(readme).not.toMatch(/341 fichiers de tests/);
         expect(readme).not.toMatch(/5406 tests/);
         expect(readme).not.toMatch(/351 fichiers de tests|5 554 tests|5 560 tests|5 607 tests|5 613 tests/);
         expect(roadmap).not.toMatch(/5 400 tests/);
         expect(roadmap).not.toMatch(/345 fichiers/);
-        expect(roadmap).not.toMatch(/351 fichiers passés|5 554 tests|5 560 tests|5 607 tests|5 613 tests/);
+        expect(roadmap).not.toMatch(/366 fichiers passés|5 844 tests passés|351 fichiers passés|5 554 tests|5 560 tests|5 607 tests|5 613 tests/);
         expect(readme).not.toMatch(/85,03 %|84,36 %|79,76 %|89,91 %/);
         expect(roadmap).not.toMatch(/85,03 %|84,36 %|79,76 %|89,91 %/);
         expect(readme).not.toMatch(/à compléter par le Lead/i);
@@ -555,6 +558,7 @@ describe('Roadmap truth guards', () => {
         expect(recallLabDoc).toMatch(/nDCG@K/);
         expect(recallLabDoc).toMatch(/[Cc]ontamination/);
         expect(recallLabDoc).toMatch(/[Ff]alse supersession/);
+        expect(recallLabDoc).toMatch(/resolvedStaleInjectedIds/);
         expect(recallLabDoc).toMatch(/42 questions/);
         expect(recallLabDoc).toMatch(/34 scenario events/);
         expect(recallLabDoc).toMatch(/Limits of v0/);

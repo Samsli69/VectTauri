@@ -75,14 +75,14 @@ A dataset is one JSON object. Unknown keys are rejected; the dialog shows every 
 | `version` | Required, the number `1` or `2`. Version 2 adds groups and `matching` (below); a version 1 file runs as before. |
 | `name`, `description` | Optional labels: up to 200 and 4 000 characters. |
 | `k` | Optional evaluation K, a whole number from 1 to 50. When omitted it defaults to 10. The dialog reads it from the dataset; it has no separate K field. A runner option can override it. |
-| `scenario` | Optional: a string, or an object with `name` (≤ 200), `description` (≤ 2 000) and `events` (≤ 1 000). Each event has a required unique `event_id` and optional `event_type` (≤ 80) and `summary` (≤ 1 000). Scenario data documents the set and lets a fixture check that every label points at a real event; the runner does not score against it. |
+| `scenario` | Optional: a string, or an object with `name` (≤ 200), `description` (≤ 2 000) and `events` (≤ 1 000). Each event has a required unique `event_id` and optional `event_type` (≤ 80), `summary` (≤ 1 000) and `updates` (≤ 120, the ID of an earlier event it changes). Scenario data documents the set and lets a fixture check that every label points at a real event; the runner does not score against it. |
 | `questions` | Required, array of 1 to 500 questions. |
 | `question.id` | Required, unique, ≤ 120 characters. |
 | `question.query` | Required, ≤ 4 000 characters; this is the search text. |
 | `question.expectedEventIds` | Required, 1 to 20 IDs: the relevant events the question should bring back. In version 2, an entry may be a list of IDs, a **group**: the fact is found when any one of them is injected. |
 | `matching` | Optional, version 2 only: `{"summaryThreshold": 0.5, "sameType": true}`, the fingerprint rule used when comparing two collections. `summaryThreshold` is above 0 and at most 1; `sameType` is true or false. |
 | `question.forbiddenEventIds` | Optional, 0 to 20 IDs: events that must **not** be injected (wrong answers, contamination). |
-| `question.staleEventIds` | Optional, 0 to 20 IDs: outdated events that must **not** be injected (false supersession). |
+| `question.staleEventIds` | Optional, 0 to 20 IDs: outdated events. One injected with its replacement in the block, or with the replacement's summary in its `superseded_by` mark, is resolved and not counted as a false supersession. |
 | `question.type`, `question.note` | Optional free labels: `type` ≤ 60 characters (the fixture uses `fact`, `relation`, `temporal`, `thread`, `epistemic`, `recent`, `hard-negative`), `note` ≤ 2 000 characters. |
 
 Expected, forbidden and stale IDs cannot overlap one another, and none can repeat inside its own list (a group counts as its IDs). IDs may be strings or finite numbers; both are trimmed to strings.
@@ -110,7 +110,7 @@ For one question, with `E` = expected IDs, `F` = forbidden IDs and `S` = stale I
 - **MRR** = 1 / rank of the first expected event inside the first K, or 0 when no expected event is in K. The first rank also appears per question.
 - **nDCG@K** = binary-relevance nDCG over the first K injected events (duplicate IDs count once); the ideal DCG uses up to K expected IDs. A duplicate cannot push nDCG above 1.
 - **Contamination** = forbidden IDs injected anywhere in the block (not only in K). Per-question `contaminationCount` and rate, plus aggregate micro `contaminationRate` (count / all forbidden labels) and `questionsWithContamination`.
-- **False supersession** = stale IDs injected anywhere in the block. Same counts/rates as contamination, under `falseSupersession*` and `questionsWithFalseSupersession`.
+- **False supersession** = stale IDs injected **without** their resolution. A stale event injected with its replacement in the block, or with the replacement's summary in its `superseded_by` mark, is listed under `resolvedStaleInjectedIds` and excluded from `falseSupersessionCount` / `falseSupersessionRate`; `staleInjectedIds` keeps every stale ID injected, and `unresolvedStaleInjectedIds` is the subset counted as false supersession. The EventBase adapter reports `resolvedEventIds` from the preview's selected events. Same counts/rates as contamination, under `falseSupersession*` and `questionsWithFalseSupersession`.
 - **Bytes** = UTF-8 size of the EventBase dry-run block, per question (`injectedBytes`) and in aggregate (`totalInjectedBytes`, `avgInjectedBytes`), plus `injectedCount`/`avgInjectedCount`.
 - **Failed questions** = questions whose row carries an adapter `error` or a search `failureMessage`; counted in `failedQuestions`. Their metrics are scored on whatever events were injected (none on a failure).
 - **missedExpectedIds**, `expectedHitsAtK`, `expectedHitsAll`, `injectedEventIds`, `topKEventIds` and `duplicateInjectedCount` are also kept per question in the report.

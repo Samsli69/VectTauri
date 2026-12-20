@@ -162,6 +162,19 @@ describe('per-question metrics', () => {
         expect(metrics.ndcgAtK).toBe(1);
     });
 
+    it('counts a resolved stale event as stale injected but not as a false supersession', () => {
+        const q = question('q1', ['a'], { staleEventIds: ['s1', 's2'] });
+        const metrics = evaluateQuestion(q, ['a', 's1', 's2'], { k: 3, resolvedEventIds: ['s1'] });
+        expect(metrics.staleInjectedIds).toEqual(['s1', 's2']);
+        expect(metrics.resolvedStaleInjectedIds).toEqual(['s1']);
+        expect(metrics.unresolvedStaleInjectedIds).toEqual(['s2']);
+        expect(metrics.falseSupersessionCount).toBe(1);
+        expect(metrics.falseSupersessionRate).toBe(0.5);
+        const allResolved = evaluateQuestion(q, ['a', 's1', 's2'], { k: 3, resolvedEventIds: ['s1', 's2'] });
+        expect(allResolved.falseSupersessionCount).toBe(0);
+        expect(allResolved.falseSupersessionRate).toBe(0);
+    });
+
     it('counts duplicates without letting them inflate nDCG past 1', () => {
         const metrics = evaluateQuestion(question('q1', ['a']), ['a', 'a', 'a'], { k: 3 });
         expect(metrics.duplicateInjectedCount).toBe(2);
