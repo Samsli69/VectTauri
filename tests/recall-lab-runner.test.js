@@ -201,4 +201,128 @@ describe('runRecallLab', () => {
         expect(report.perQuery[0].A.injectedEventIds).toEqual(['a', 'b']);
         expect(defaultAdapter.runQuery.mock.calls[0][1].settings.eventbase_retrieval_top_k).toBe(5);
     });
+
+    describe('two extractions of one chat', () => {
+        const ev = (id, type, summary, hashes, extra = {}) => ({ event_id: id, event_type: type, summary, source_message_hashes: hashes, ...extra });
+        const chatMessages = [{ name: 'Tav', mes: 'I buy it.' }, { name: 'Dammon', mes: 'Fine steel.' }, { name: 'Tav', mes: 'I sell it.' }];
+        let H;
+        const copyA = { registryKey: 'qdrant:vf_eventbase_a', collectionId: 'vf_eventbase_a', name: 'Copy 1' };
+        const copyB = { registryKey: 'qdrant:vf_eventbase_b', collectionId: 'vf_eventbase_b', name: 'Copy 2' };
+        const twoCopies = ({ eventsA, eventsB, injectedA, injectedB, chat = chatMessages, readCollectionEvents } = {}) => ({
+            preflight: vi.fn(async () => ({ ok: true, chatId: 'chat-1', collectionId: copyA.collectionId, collectionName: copyA.name, collection: copyA })),
+            collectionFor: vi.fn(key => (key === copyB.registryKey ? copyB : null)),
+            readCollectionEvents: vi.fn(readCollectionEvents ?? (async collection => (collection === copyA ? eventsA : eventsB))),
+            readChatMessages: vi.fn(() => chat),
+            runQuery: vi.fn(async (question, { collection }) => {
+                const events = collection === copyB ? injectedB : injectedA;
+                return { injectedEventIds: events.map(e => e.event_id ?? String(e._hash)), injectedEvents: events, injectedBytes: 10 };
+            }),
+        });
+        const breastplate = { version: 2, name: 'Breastplate', k: 10, questions: [{ id: 'q1', query: 'Does Tav own a breastplate?', expectedEventIds: [['A1', 'A2'], 'A3'] }] };
+
+        beforeEach(async () => {
+            const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+            H = chatMessages.map(message => String(hashSourceMessage(message)));
+        });
+
+        const story = () => {
+            const A1 = ev('A1', 'item_acquired', 'Tav buys the dwarven breastplate from Dammon', [H[0], H[1]]);
+            const A2 = ev('A2', 'item_acquired', 'Tav bought the dwarven breastplate from Dammon', [H[1]]);
+            const A3 = ev('A3', 'item_lost', 'Tav sells the dwarven breastplate', [H[2]]);
+            const B1 = ev('B1', 'item_acquired', 'Tav buys the dwarven breastplate from the smith Dammon', [H[0], H[1]]);
+            const B3 = ev('B3', 'item_lost', 'Tav sells the dwarven breastplate', [H[2]]);
+            return { A1, A2, A3, B1, B3 };
+        };
+
+        it('scores both profiles by fingerprint when B reads another collection', async () => {
+            const { A1, A2, A3, B1, B3 } = story();
+            const adapter = twoCopies({ eventsA: [A1, A2, A3], eventsB: [B1, B3], injectedA: [A1, A3], injectedB: [B1, B3] });
+            const report = await runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyB.registryKey });
+            expect(report.version).toBe(2);
+            expect(report.profiles.A).toMatchObject({ collectionId: 'vf_eventbase_a', collectionName: 'Copy 1', eventCount: 3, matching: { mode: 'fingerprint', summaryThreshold: 0.5, sameType: true } });
+            expect(report.profiles.B).toMatchObject({ name: 'collection Copy 2', collectionId: 'vf_eventbase_b', eventCount: 2, matching: { mode: 'fingerprint' } });
+            expect(report.profiles.B.aggregate).toMatchObject({ recallAtK: 1, notStored: 0 });
+            expect(report.profiles.A.aggregate).toMatchObject({ recallAtK: 1, exactRecallAtK: 1, foundByOtherEvent: 0 });
+            expect(report.sameChat).toEqual({ checked: 2, found: 2, share: 1 });
+            expect(adapter.runQuery.mock.calls.map(call => call[1].collection)).toEqual([copyA, copyB]);
+            expect(report.perQuery[0].expectedFacts).toEqual([['A1', 'A2'], ['A3']]);
+        });
+
+        it('reports misses with their reason and the near-miss count', async () => {
+            const { A1, A2, A3, B1 } = story();
+            const reworded = ev('B3r', 'item_lost', 'Tav sells his old dwarven armour very cheaply', [H[2]]);
+            const adapter = twoCopies({ eventsA: [A1, A2, A3], eventsB: [B1, reworded], injectedA: [A1, A3], injectedB: [B1] });
+            const report = await runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyB.registryKey });
+            expect(report.perQuery[0].B.misses).toEqual([expect.objectContaining({ fact: ['A3'], reason: 'not-stored', isNearMiss: true })]);
+            expect(report.profiles.B.aggregate).toMatchObject({ recallAtK: 0.5, notStored: 1, nearMisses: 1, storedNotFound: 0 });
+        });
+
+        it('names the labels not found in collection A', async () => {
+            const { A1, B1 } = story();
+            const adapter = twoCopies({ eventsA: [A1], eventsB: [B1], injectedA: [], injectedB: [] });
+            await expect(runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyB.registryKey }))
+                .rejects.toMatchObject({ name: 'RecallLabError', message: 'Some labelled events are not in collection Copy 1: q1: A2, A3.' });
+            expect(adapter.runQuery).not.toHaveBeenCalled();
+        });
+
+        it('resolves a label given as a vector hash', async () => {
+            const { A1, B1 } = story();
+            const hashOnly = { ...A1, event_id: undefined, _hash: 42 };
+            const adapter = twoCopies({ eventsA: [hashOnly], eventsB: [B1], injectedA: [hashOnly], injectedB: [B1] });
+            const dataset1 = { version: 1, questions: [{ id: 'q1', query: 'x', expectedEventIds: ['42'] }] };
+            const report = await runRecallLab({ dataset: dataset1, settings: settings(), adapter, collectionB: copyB.registryKey });
+            expect(report.profiles.B.aggregate.recallAtK).toBe(1);
+        });
+
+        it('stops when collection B is from another chat, warns under 100 %', async () => {
+            const { A1, A2, A3, B1, B3 } = story();
+            const stranger = ev('X', 'other', 'Someone else', ['nope']);
+            const far = twoCopies({ eventsA: [A1, A2, A3], eventsB: [B1, stranger], injectedA: [], injectedB: [] });
+            await expect(runRecallLab({ dataset: breastplate, settings: settings(), adapter: far, collectionB: copyB.registryKey }))
+                .rejects.toMatchObject({ name: 'RecallLabError', message: 'Collection Copy 2 does not seem read from this chat: 50.0% of its events have their messages here.' });
+            const many = Array.from({ length: 19 }, (_, i) => ({ ...B1, event_id: `B${i}` }));
+            const near = twoCopies({ eventsA: [A1, A2, A3], eventsB: [...many, stranger], injectedA: [], injectedB: [] });
+            const report = await runRecallLab({ dataset: breastplate, settings: settings(), adapter: near, collectionB: copyB.registryKey });
+            expect(report.warnings).toContain("Only 95.0% of collection Copy 2's events have their messages in this chat.");
+            const old = twoCopies({ eventsA: [A1, A2, A3], eventsB: [{ ...B3, source_message_hashes: undefined }], injectedA: [], injectedB: [] });
+            const unchecked = await runRecallLab({ dataset: breastplate, settings: settings(), adapter: old, collectionB: copyB.registryKey });
+            expect(unchecked.warnings).toContain("Collection Copy 2's events carry no message hashes; the same-chat check was skipped.");
+        });
+
+        it('B on A\'s own collection runs as today', async () => {
+            const { A1, A2, A3 } = story();
+            const adapter = twoCopies({ eventsA: [A1, A2, A3], eventsB: [], injectedA: [A1], injectedB: [] });
+            const report = await runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyA.registryKey });
+            expect(report.profiles.B).toBeNull();
+            expect(report.profiles.A.matching).toEqual({ mode: 'exact' });
+            expect(report.sameChat).toBeNull();
+            expect(adapter.readCollectionEvents).not.toHaveBeenCalled();
+            expect(adapter.runQuery.mock.calls[0][1].collection).toBeUndefined();
+        });
+
+        it('B on another collection with overrides is named for both', async () => {
+            const { A1, A2, A3, B1, B3 } = story();
+            const adapter = twoCopies({ eventsA: [A1, A2, A3], eventsB: [B1, B3], injectedA: [], injectedB: [] });
+            const report = await runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyB.registryKey, overridesB: { eventbase_retrieval_top_k: 4 } });
+            expect(report.profiles.B.name).toBe('collection Copy 2 + overrides');
+            expect(adapter.runQuery.mock.calls[1][1].settings.eventbase_retrieval_top_k).toBe(4);
+        });
+
+        it('refuses a profile B collection that is not on this backend', async () => {
+            const { A1 } = story();
+            const adapter = twoCopies({ eventsA: [A1], eventsB: [], injectedA: [], injectedB: [] });
+            await expect(runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: 'qdrant:vf_gone' }))
+                .rejects.toMatchObject({ name: 'RecallLabError', message: expect.stringContaining('vf_gone') });
+        });
+
+        it('an abort during the listing ends the run as an abort', async () => {
+            const controller = new AbortController();
+            const adapter = twoCopies({ readCollectionEvents: () => new Promise(() => {}) });
+            const pending = runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyB.registryKey, signal: controller.signal });
+            await Promise.resolve();
+            controller.abort();
+            await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+        });
+    });
 });
+

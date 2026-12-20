@@ -256,3 +256,23 @@ export function sameChatShare(collectionEvents, chatMessages) {
     }
     return { checked, found, share: checked ? found / checked : null };
 }
+
+/**
+ * The matcher's own counts over a profile's rows: its exact-ID Recall@K beside the matcher's, the facts found only by
+ * an unlabelled event, and the missed facts by reason.
+ *
+ * @param {object[]} rows - Rows scored by evaluateMatchedQuestion
+ * @returns {{exactRecallAtK: number, foundByOtherEvent: number, notStored: number, storedNotFound: number, nearMisses: number}}
+ */
+export function matchedAggregate(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const misses = list.flatMap(row => (Array.isArray(row?.misses) ? row.misses : []));
+    return {
+        exactRecallAtK: list.length ? list.reduce((sum, row) => sum + (Number.isFinite(row?.exactRecallAtK) ? row.exactRecallAtK : 0), 0) / list.length : 0,
+        foundByOtherEvent: list.reduce((sum, row) => sum + (Number.isFinite(row?.foundByOtherEvent) ? row.foundByOtherEvent : 0), 0),
+        notStored: misses.filter(miss => miss.reason === 'not-stored').length,
+        storedNotFound: misses.filter(miss => miss.reason === 'stored-not-found').length,
+        nearMisses: misses.filter(miss => miss.isNearMiss).length,
+    };
+}
+

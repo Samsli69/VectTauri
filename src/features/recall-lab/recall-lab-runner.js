@@ -21,15 +21,22 @@
  */
 
 import {
+    DEFAULT_MATCHING,
     RecallLabError,
     cloneSettings,
     compareRuns,
     evaluateRun,
+    expectedFactsOf,
+    formatPercent,
     mergeSettings,
     resolveK,
     validateDataset,
     validateOverrides,
 } from './recall-lab-core.js';
+import { evaluateMatchedQuestion, fingerprintOf, matchedAggregate, sameChatShare } from './recall-lab-match-core.js';
+
+/** Under this share of collection B's events read from the open chat, the comparison stops. */
+export const SAME_CHAT_MIN_SHARE = 0.9;
 
 /** Settings Recall Lab forces off in every profile: it measures EventBase retrieval alone. */
 export const FORCED_OFF_SETTINGS = Object.freeze(['agentic_retrieval_enabled', 'story_arc_mode_enabled']);
@@ -71,10 +78,38 @@ function normalizeRunOutput(raw) {
     const bytes = Number.isFinite(value.injectedBytes) && value.injectedBytes > 0 ? Math.round(value.injectedBytes) : 0;
     return {
         injectedEventIds,
+        injectedEvents: Array.isArray(value.injectedEvents) ? value.injectedEvents.filter(event => event && typeof event === 'object') : [],
         injectedBytes: bytes,
         injectionText: typeof value.injectionText === 'string' ? value.injectionText : '',
         failureMessage: typeof value.failureMessage === 'string' ? value.failureMessage : '',
     };
+}
+
+/** Every labelled event's fingerprint, read on collection A; stops naming each label A does not hold. */
+function labelsOnCollection(questions, eventsA, nameA) {
+    const labels = new Map();
+    for (const event of eventsA) {
+        const fingerprint = fingerprintOf(event);
+        if (fingerprint.eventId && !labels.has(fingerprint.eventId)) labels.set(fingerprint.eventId, fingerprint);
+    }
+    const missing = questions
+        .map(question => [question.id, [...expectedFactsOf(question).flat(), ...(question.forbiddenEventIds ?? []), ...(question.staleEventIds ?? [])]
+            .filter(id => !labels.has(String(id)))])
+        .filter(([, ids]) => ids.length);
+    if (missing.length) {
+        throw new RecallLabError(`Some labelled events are not in collection ${nameA}: ${missing.map(([id, ids]) => `${id}: ${ids.join(', ')}`).join('; ')}.`);
+    }
+    return labels;
+}
+
+/** Stops when collection B was not read from the open chat; warns when some of its events were not. */
+function checkSameChat(eventsB, chatMessages, nameB, warnings) {
+    const result = sameChatShare(eventsB, chatMessages);
+    if (result.share === null) warnings.add(`Collection ${nameB}'s events carry no message hashes; the same-chat check was skipped.`);
+    else if (result.share < SAME_CHAT_MIN_SHARE) {
+        throw new RecallLabError(`Collection ${nameB} does not seem read from this chat: ${formatPercent(result.share)} of its events have their messages here.`);
+    } else if (result.share < 1) warnings.add(`Only ${formatPercent(result.share)} of collection ${nameB}'s events have their messages in this chat.`);
+    return result;
 }
 
 function forceModesOff(settings, warnings, overridesWanted) {
@@ -95,6 +130,8 @@ function forceModesOff(settings, warnings, overridesWanted) {
  * @param {object|string} params.dataset - Dataset object or its JSON text
  * @param {object} params.settings - Current VectFox settings (extension_settings.vecttauri); not mutated
  * @param {object|string|null} [params.overridesB] - Settings overrides for profile B (object or JSON text)
+ * @param {string|null} [params.collectionB] - Registry key of the EventBase collection profile B reads; another
+ *   collection than A's scores both profiles by fingerprint (recall-lab-match-core.js), each reading its collection alone
  * @param {object|null} [params.adapter] - Injectable adapter; defaults to the real EventBase adapter
  * @param {number|null} [params.k] - Evaluation K; defaults to the dataset's k, then 10
  * @param {number|null} [params.contextSize] - Context window for the dry-run budget; defaults to the host's
@@ -106,6 +143,7 @@ export async function runRecallLab({
     dataset,
     settings,
     overridesB = null,
+    collectionB = null,
     adapter = null,
     k = null,
     contextSize = null,
@@ -137,9 +175,27 @@ export async function runRecallLab({
     if (preflight && preflight.ok === false) throw new RecallLabError(preflight.error || 'Recall Lab cannot run on this chat.');
     if (Array.isArray(preflight?.warnings)) for (const warning of preflight.warnings) warnings.add(warning);
 
+    // Another collection for B: both profiles read their own collection alone and are scored by fingerprint.
+    const collectionA = preflight?.collection ?? null;
+    const isTwoCollections = Boolean(collectionB) && collectionB !== collectionA?.registryKey;
+    const matching = parsed.dataset.matching ?? DEFAULT_MATCHING;
+    let compared = null;
+    if (isTwoCollections) {
+        const targetB = typeof runAdapter.collectionFor === 'function' ? runAdapter.collectionFor(collectionB, baseSettings) : null;
+        if (!targetB) throw new RecallLabError(`Collection ${collectionB} is not an EventBase collection on this backend.`);
+        if (!collectionA) throw new RecallLabError('Recall Lab cannot tell which collection this chat uses.');
+        const nameA = collectionA.name || collectionA.collectionId;
+        const nameB = targetB.name || targetB.collectionId;
+        const eventsA = await raceWithAbort(runAdapter.readCollectionEvents(collectionA, baseSettings, { signal }), signal);
+        const eventsB = await raceWithAbort(runAdapter.readCollectionEvents(targetB, baseSettings, { signal }), signal);
+        const labels = labelsOnCollection(parsed.dataset.questions, eventsA, nameA);
+        const sameChat = checkSameChat(eventsB, runAdapter.readChatMessages(), nameB, warnings);
+        compared = { targetB, nameA, nameB, eventsA, eventsB, labels, sameChat };
+    }
+    const profileBSettings = bSettings ?? (compared ? baseSettings : null);
     const profiles = [
-        { key: 'A', settings: baseSettings },
-        ...(bSettings ? [{ key: 'B', settings: bSettings }] : []),
+        { key: 'A', settings: baseSettings, collection: compared ? collectionA : undefined },
+        ...(profileBSettings ? [{ key: 'B', settings: profileBSettings, collection: compared ? compared.targetB : undefined }] : []),
     ];
     const runsA = new Map();
     const runsB = new Map();
@@ -159,10 +215,11 @@ export async function runRecallLab({
                     k: effectiveK,
                     contextSize,
                     signal,
+                    ...(profile.collection ? { collection: profile.collection } : {}),
                 }), signal));
             } catch (error) {
                 if (signal?.aborted || error?.name === 'AbortError') throw abortError();
-                output = { injectedEventIds: [], injectedBytes: 0, injectionText: '', failureMessage: '', error: String(error?.message || error) };
+                output = { injectedEventIds: [], injectedEvents: [], injectedBytes: 0, injectionText: '', failureMessage: '', error: String(error?.message || error) };
             }
             if (profile.key === 'A') runsA.set(question.id, output);
             else runsB.set(question.id, output);
@@ -171,8 +228,28 @@ export async function runRecallLab({
         }
     }
 
-    const runA = evaluateRun(parsed.dataset, runsA, { k: effectiveK });
-    const runB = bSettings ? evaluateRun(parsed.dataset, runsB, { k: effectiveK }) : null;
+    // By fingerprint, each profile's misses are read from its own collection.
+    const matchedScore = collectionEvents => (question, run, k) => evaluateMatchedQuestion(question, run.injectedEvents ?? [], {
+        k, labels: compared.labels, collectionEvents, matching,
+    });
+    const scoredRun = (runs, collectionEvents) => {
+        if (!compared) return evaluateRun(parsed.dataset, runs, { k: effectiveK });
+        const run = evaluateRun(parsed.dataset, runs, { k: effectiveK, scoreQuestion: matchedScore(collectionEvents) });
+        return { ...run, aggregate: { ...run.aggregate, ...matchedAggregate(run.perQuery) } };
+    };
+    const runA = scoredRun(runsA, compared?.eventsA);
+    const runB = profileBSettings ? scoredRun(runsB, compared?.eventsB) : null;
+    const matchingOf = () => (compared ? { mode: 'fingerprint', ...matching } : { mode: 'exact' });
+    const collectionOf = (collection, events) => ({
+        collectionId: collection?.collectionId ?? preflight?.collectionId ?? null,
+        collectionName: collection?.name ?? preflight?.collectionName ?? null,
+        eventCount: events ? events.length : null,
+        matching: matchingOf(),
+    });
+    const nameOfB = () => {
+        if (!compared) return 'overrides';
+        return `collection ${compared.nameB}${checkedB.overrides ? ' + overrides' : ''}`;
+    };
     const comparison = runB ? compareRuns(runA, runB) : null;
     const bById = new Map((runB?.perQuery ?? []).map(row => [row.id, row]));
     const perQuery = runA.perQuery.map(row => ({
@@ -181,6 +258,7 @@ export async function runRecallLab({
         type: row.type,
         note: row.note,
         expectedEventIds: row.expectedEventIds,
+        expectedFacts: row.expectedFacts,
         forbiddenEventIds: row.forbiddenEventIds,
         staleEventIds: row.staleEventIds,
         A: row,
@@ -189,7 +267,7 @@ export async function runRecallLab({
 
     return {
         tool: 'vectfox-recall-lab',
-        version: 1,
+        version: 2,
         generatedAt: new Date().toISOString(),
         dataset: {
             version: parsed.dataset.version,
@@ -203,9 +281,15 @@ export async function runRecallLab({
         collectionId: preflight?.collectionId ?? null,
         collectionName: preflight?.collectionName ?? null,
         profiles: {
-            A: { name: 'current settings', overrides: null, aggregate: runA.aggregate },
-            B: runB ? { name: 'overrides', overrides: checkedB.overrides, aggregate: runB.aggregate } : null,
+            A: { name: 'current settings', overrides: null, aggregate: runA.aggregate, ...collectionOf(collectionA, compared?.eventsA) },
+            B: runB ? {
+                name: nameOfB(),
+                overrides: checkedB.overrides,
+                aggregate: runB.aggregate,
+                ...collectionOf(compared ? compared.targetB : collectionA, compared?.eventsB),
+            } : null,
         },
+        sameChat: compared ? compared.sameChat : null,
         comparison,
         scope: { ...SCOPE, ...(preflight?.scope ?? {}) },
         warnings: [...warnings],

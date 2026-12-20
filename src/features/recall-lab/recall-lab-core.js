@@ -585,10 +585,11 @@ function runOf(runs, id) {
  *
  * @param {object} dataset - From validateDataset
  * @param {Map<string, object>|Record<string, object>} runs - Per question id: {injectedEventIds, injectedBytes, failureMessage?, error?}
- * @param {{k?: number|null}} [options]
+ * @param {{k?: number|null, scoreQuestion?: ((question: object, run: object, k: number, injectedEventIds: string[]) => object)|null}} [options]
+ *   scoreQuestion: scores one question instead of the exact-ID evaluateQuestion (the fact matcher's)
  * @returns {{k: number, perQuery: object[], aggregate: object}}
  */
-export function evaluateRun(dataset, runs, { k = null } = {}) {
+export function evaluateRun(dataset, runs, { k = null, scoreQuestion = null } = {}) {
     const effectiveK = resolveK(k, dataset.k);
     const perQuery = dataset.questions.map(question => {
         const run = runOf(runs, question.id) ?? {};
@@ -603,7 +604,7 @@ export function evaluateRun(dataset, runs, { k = null } = {}) {
             expectedFacts: expectedFactsOf(question),
             forbiddenEventIds: [...(question.forbiddenEventIds ?? [])],
             staleEventIds: [...(question.staleEventIds ?? [])],
-            ...evaluateQuestion(question, injectedEventIds, { k: effectiveK }),
+            ...(scoreQuestion ? scoreQuestion(question, run, effectiveK, injectedEventIds) : evaluateQuestion(question, injectedEventIds, { k: effectiveK })),
             injectedBytes: bytes,
             failureMessage: typeof run.failureMessage === 'string' ? run.failureMessage : '',
             error: typeof run.error === 'string' && run.error ? run.error : null,
