@@ -27,6 +27,12 @@
 export const SUPPORTED_DATASET_VERSIONS = Object.freeze([1, 2]);
 /** The fact matcher's options when a version-2 dataset names none (recall-lab-match-core.js). */
 export const DEFAULT_MATCHING = Object.freeze({ summaryThreshold: 0.5, sameType: true });
+import {
+    canonicalJson, cloneSettings, formatDelta, formatNumber, formatPercent, labFileName, mergeSettings as mergeLabSettings, validateOverrides,
+} from '../../shared/lab-report.js';
+
+export { canonicalJson, cloneSettings, formatDelta, formatNumber, formatPercent, validateOverrides };
+
 /** Evaluation K when neither the runner nor the dataset names one. */
 export const DEFAULT_K = 10;
 export const MAX_K = 50;
@@ -42,7 +48,6 @@ const MATCHING_KEYS = new Set(['summaryThreshold', 'sameType']);
 const QUESTION_KEYS = new Set(['id', 'query', 'expectedEventIds', 'forbiddenEventIds', 'staleEventIds', 'type', 'note']);
 const SCENARIO_KEYS = new Set(['name', 'description', 'events']);
 const SCENARIO_EVENT_KEYS = new Set(['event_id', 'event_type', 'summary', 'updates']);
-const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const COMPARED_METRICS = Object.freeze([
     'recallAtK', 'recallAll', 'microRecallAtK', 'mrr', 'ndcgAtK', 'completeRecallAtK',
     'contaminationCount', 'contaminationRate', 'falseSupersessionCount', 'falseSupersessionRate',
@@ -344,105 +349,8 @@ export function validateDataset(input) {
     };
 }
 
-/** Deep copy of a settings-shaped value (plain objects and arrays copied; other values kept by reference). */
-export function cloneSettings(value) {
-    if (Array.isArray(value)) return value.map(cloneSettings);
-    if (isPlainObject(value)) {
-        const copy = {};
-        for (const [key, item] of Object.entries(value)) copy[key] = cloneSettings(item);
-        return copy;
-    }
-    return value;
-}
-
 /**
- * A stable JSON form for hashing: object keys sorted, undefined object members
- * skipped, undefined array members written as null, exactly as JSON.stringify
- * would write them. Two equal datasets or settings snapshots always give the
- * same text, whatever order their keys were built in.
- *
- * @param {unknown} value
- * @returns {string}
- */
-export function canonicalJson(value) {
-    if (value === undefined) return 'null';
-    if (value === null || typeof value !== 'object') return JSON.stringify(value);
-    if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-    const keys = Object.keys(value).filter(key => value[key] !== undefined).sort();
-    return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
-}
-
-function cloneOverrideValue(value, path, errors, ancestors) {
-    if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
-    if (typeof value === 'undefined') return undefined;
-    if (Array.isArray(value)) {
-        if (ancestors.has(value)) {
-            errors.push(`${path}: circular override.`);
-            return undefined;
-        }
-        ancestors.add(value);
-        const copy = value.map((item, index) => cloneOverrideValue(item, `${path}[${index}]`, errors, ancestors));
-        ancestors.delete(value);
-        return copy;
-    }
-    if (isPlainObject(value)) {
-        if (ancestors.has(value)) {
-            errors.push(`${path}: circular override.`);
-            return undefined;
-        }
-        ancestors.add(value);
-        const copy = {};
-        for (const [key, item] of Object.entries(value)) {
-            if (DANGEROUS_KEYS.has(key)) {
-                errors.push(`${path}: key "${key}" is not allowed.`);
-                continue;
-            }
-            copy[key] = cloneOverrideValue(item, `${path}.${key}`, errors, ancestors);
-        }
-        ancestors.delete(value);
-        return copy;
-    }
-    errors.push(`${path}: must be a JSON value.`);
-    return undefined;
-}
-
-/**
- * Validate profile B's setting overrides (a JSON object, or its JSON text). Empty text
- * means no profile B. Never throws.
- *
- * @param {unknown} input
- * @returns {{ok: boolean, overrides: object|null, errors: string[]}}
- */
-export function validateOverrides(input) {
-    if (input === undefined || input === null) return { ok: true, overrides: null, errors: [] };
-    let raw = input;
-    if (typeof raw === 'string') {
-        if (!raw.trim()) return { ok: true, overrides: null, errors: [] };
-        try {
-            raw = JSON.parse(raw);
-        } catch (error) {
-            return { ok: false, overrides: null, errors: [`Invalid JSON: ${error.message}`] };
-        }
-    }
-    if (!isPlainObject(raw)) return { ok: false, overrides: null, errors: ['Overrides must be a JSON object of setting names and values.'] };
-    const errors = [];
-    const overrides = cloneOverrideValue(raw, 'overrides', errors, new Set());
-    if (errors.length) return { ok: false, overrides: null, errors };
-    return { ok: true, overrides, errors: [] };
-}
-
-function mergeOverrideInto(target, overrides) {
-    const merged = cloneSettings(target);
-    for (const [key, value] of Object.entries(overrides)) {
-        if (isPlainObject(value) && isPlainObject(merged[key])) merged[key] = mergeOverrideInto(merged[key], value);
-        else merged[key] = cloneSettings(value);
-    }
-    return merged;
-}
-
-/**
- * Deep-merge validated overrides over a settings object, cloning both so neither the
- * caller's settings nor the overrides are mutated.
+ * Deep-merge validated overrides over a settings object (mergeLabSettings), refusing settings that are not an object.
  *
  * @param {object} settings
  * @param {object|null} overrides
@@ -450,8 +358,7 @@ function mergeOverrideInto(target, overrides) {
  */
 export function mergeSettings(settings, overrides) {
     if (!isPlainObject(settings)) throw new RecallLabError('Settings must be an object.');
-    if (!isPlainObject(overrides)) return cloneSettings(settings);
-    return mergeOverrideInto(settings, overrides);
+    return mergeLabSettings(settings, overrides);
 }
 
 /**
@@ -700,39 +607,6 @@ export function compareRuns(runA, runB) {
 }
 
 /**
- * A number for display, or an em dash when it is missing.
- *
- * @param {unknown} value
- * @param {number} [digits]
- * @returns {string}
- */
-export function formatNumber(value, digits = 2) {
-    return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '—';
-}
-
-/**
- * A signed number for a B - A delta.
- *
- * @param {unknown} value
- * @param {number} [digits]
- * @returns {string}
- */
-export function formatDelta(value, digits = 2) {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-    return `${value > 0 ? '+' : ''}${value.toFixed(digits)}`;
-}
-
-/**
- * A ratio (0..1) as a percentage.
- *
- * @param {unknown} value
- * @returns {string}
- */
-export function formatPercent(value) {
-    return typeof value === 'number' && Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : '—';
-}
-
-/**
  * The report's file name: a slug of the dataset name and a UTC timestamp.
  *
  * @param {unknown} name
@@ -740,9 +614,5 @@ export function formatPercent(value) {
  * @returns {string}
  */
 export function reportFileName(name, date = new Date()) {
-    const slug = String(name ?? 'dataset')
-        .normalize('NFD').replace(/\p{M}/gu, '')
-        .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'dataset';
-    const stamp = date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-    return `vectfox-recall-lab-${slug}-${stamp}.json`;
+    return labFileName('vectfox-recall-lab', name, date);
 }
