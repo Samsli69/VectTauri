@@ -16,7 +16,7 @@
 
 import { collectionInUse, distinguishRepeats, parseEmbedText, previewEventBaseRetrieval, sourceMessageHashes } from '../eventbase/index.js';
 import { getContext } from '../../sillytavern/chat.js';
-import { chatMessages } from '../../shared/chat-messages.js';
+import { chatMessages, storyMessages } from '../../shared/chat-messages.js';
 import { COLLECTION_PREFIXES, getRegistryBackend } from '../../shared/collection-ids.js';
 import { collectionNameOf, getCollectionListing } from '../collections/index.js';
 import { listChunks, textWithoutKeywordSuffix } from '../vector-backend/index.js';
@@ -50,6 +50,7 @@ function namedCollectionEntries(settings) {
  * @param {typeof collectionInUse} [seams.inUse] - Reads the open chat's collection in use
  * @param {typeof previewEventBaseRetrieval} [seams.preview] - Runs the reply retrieval without injecting
  * @param {typeof chatMessages} [seams.readChat] - Reads the open chat
+ * @param {typeof storyMessages} [seams.readStory] - Reads the messages EventBase reads, in story order
  * @param {typeof getContext} [seams.readContext] - Reads the host context (for the context window)
  * @returns {{preflight: Function, runQuery: Function}}
  */
@@ -57,6 +58,7 @@ export function createEventBaseAdapter({
     inUse = collectionInUse,
     preview = previewEventBaseRetrieval,
     readChat = chatMessages,
+    readStory = storyMessages,
     readContext = getContext,
     listCollectionEntries = namedCollectionEntries,
     listCollectionChunks = listChunks,
@@ -190,7 +192,7 @@ export function createEventBaseAdapter({
 
         /** The open chat's message hashes, as EventBase stores them on events, for the same-chat check. */
         readChatMessageHashes() {
-            return distinguishRepeats(readChat() ?? []).flatMap(sourceMessageHashes);
+            return distinguishRepeats(readStory() ?? []).flatMap(sourceMessageHashes);
         },
     };
 }

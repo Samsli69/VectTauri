@@ -13,7 +13,7 @@ vi.mock('../src/features/eventbase/index.js', async () => {
 });
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(), getCurrentChatId: vi.fn(), chat_metadata: {} }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
-vi.mock('../src/shared/chat-messages.js', () => ({ chatMessages: vi.fn() }));
+vi.mock('../src/shared/chat-messages.js', () => ({ chatMessages: vi.fn(), storyMessages: vi.fn(() => []) }));
 vi.mock('../src/features/collections/index.js', () => ({ getCollectionListing: vi.fn(() => []), collectionNameOf: vi.fn() }));
 vi.mock('../src/features/vector-backend/index.js', async () => {
     const chunks = await vi.importActual('../src/features/vector-backend/stored-chunk.js');
@@ -183,9 +183,17 @@ describe('createEventBaseAdapter', () => {
     it('readChatMessageHashes hashes the open chat as EventBase does, repeats told apart', async () => {
         const { hashSourceMessage } = await vi.importActual('../src/features/eventbase/eventbase-message-hash.js');
         const twice = [{ name: 'Ana', mes: 'Oui.' }, { name: 'Ana', mes: 'Oui.' }];
-        const hashes = createEventBaseAdapter({ readChat: () => twice }).readChatMessageHashes();
+        const hashes = createEventBaseAdapter({ readStory: () => twice }).readChatMessageHashes();
         expect(hashes).toContain(String(hashSourceMessage(twice[0])));
         expect(new Set(hashes).size).toBeGreaterThanOrEqual(2);
+    });
+
+    it('readChatMessageHashes reads the messages EventBase reads, not the raw chat', async () => {
+        const { distinguishRepeats, sourceMessageHashes } = await vi.importActual('../src/features/eventbase/eventbase-message-hash.js');
+        const story = [{ name: 'Ana', mes: 'Oui.' }, { name: 'Ana', mes: 'Oui.' }];
+        const raw = [story[0], { name: 'System', mes: 'Oui.', is_system: true }, story[1]];
+        const hashes = createEventBaseAdapter({ readChat: () => raw, readStory: () => story }).readChatMessageHashes();
+        expect(hashes).toEqual(distinguishRepeats(story).flatMap(sourceMessageHashes));
     });
 });
 
