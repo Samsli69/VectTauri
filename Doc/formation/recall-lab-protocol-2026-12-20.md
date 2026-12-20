@@ -2,9 +2,9 @@
 
 **Objet.** Exécuter le protocole de validation croisée sur v3, v4 et v5 avec la vraie fonction `retrieveEvents`, la collection Qdrant de 89 événements et les embeddings réels, après avoir ajouté le snapshot des réglages.
 
-**Statut.** Le volet **retrieval** est exécuté et validé. Un **micro-A/B d'extraction consciente** a été exécuté sur 13 fenêtres (deepseek) et 2 fenêtres (GPT-6 Luna) : voir [`recall-lab-extraction-2026-12-20.md`](recall-lab-extraction-2026-12-20.md). Le protocole complet à deux copies et la **génération** restent à faire.
+**Statut.** Le volet **retrieval** est exécuté et validé. Un **micro-A/B d'extraction consciente** a été exécuté sur 13 fenêtres (deepseek) et 2 fenêtres (GPT-6 Luna) : voir [`recall-lab-extraction-2026-12-20.md`](recall-lab-extraction-2026-12-20.md). Une **tentative de micro-test de génération** a été bloquée par le filtre de sécurité du fournisseur après 2 questions : voir [`recall-lab-generation-2026-12-20.md`](recall-lab-generation-2026-12-20.md). Le protocole complet à deux copies et l'évaluation RP restent à faire.
 
-**Résultats bruts.** [`recall-lab-protocol-results-2026-12-20.json`](recall-lab-protocol-results-2026-12-20.json) — 20 configurations × 3 jeux, avec métriques et manqués par question.
+**Résultats bruts.** [`recall-lab-protocol-results-2026-12-20.json`](recall-lab-protocol-results-2026-12-20.json) — 20 configurations × 3 jeux, avec métriques et manqués par question ; [`recall-lab-extraction-results-2026-12-20.json`](recall-lab-extraction-results-2026-12-20.json) ; [`recall-lab-generation-results-2026-12-20.json`](recall-lab-generation-results-2026-12-20.json).
 
 ---
 
@@ -130,12 +130,21 @@ Le micro-A/B est dans [`recall-lab-extraction-2026-12-20.md`](recall-lab-extract
 2. **Deux copies** : dupliquer le chat, lire A avec le réglage off et B avec on, lancer Recall Lab v2 avec `Profile B collection`, comparer « non stocké » vs « stocké non trouvé », faux skips, liens `updates`, coût.
 3. Ne pas activer par défaut avant un gain mesuré sur v3/v4/v5 et un autre chat.
 
-### 4.2 Génération
+### 4.2 Génération — tentative partielle, bloquée
 
-1. Choisir 10–20 questions (ou 10–20 tours) et générer avec la configuration A puis B.
+Un micro-test QA ancré a été tenté sur v5-01..v5-04 avec `gpt-6-luna` (top 10 par recherche dense, avec/sans bloc mémoire, juge LLM) : voir [`recall-lab-generation-2026-12-20.md`](recall-lab-generation-2026-12-20.md).
+
+- **v5-01** : avec 1, sans 1 (ambiance ; le juge signale des détails venus d'autres souvenirs).
+- **v5-02** : avec **2**, sans **0** (le bloc mémoire est utilisé pour un fait précis).
+- **v5-03 et v5-04** : bloquées par le filtre de sécurité du fournisseur (chat adulte).
+
+**Conclusion.** Le bloc mémoire est utilisé pour les faits précis ; l'échantillon est trop petit et le fournisseur filtré bloque le contenu adulte. L'évaluation RP (voix, agence, cohérence, frontières) reste à faire avec le prompt/modèle réels de TauriTavern.
+
+1. Choisir 10–20 tours neutres (ou un fournisseur compatible) et générer A/B.
 2. Évaluer : cohérence, frontières de connaissance, voix, agence, répétition, continuité.
 3. Revue humaine à l'aveugle sur un sous-ensemble ; ne pas se fier à un juge LLM global (Mary, 2026).
 4. Mesurer aussi les jetons, le coût et la latence.
+5. Prévoir une rédaction/expurgation si le fournisseur filtre le contenu adulte.
 
 ### 4.3 Mises à jour et abstention
 
@@ -152,7 +161,7 @@ Le micro-A/B est dans [`recall-lab-extraction-2026-12-20.md`](recall-lab-extract
 3. **Ne pas changer les défauts globaux** sur un seul chat et un seul modèle d'embedding. `native_rerank` reste opt-in ; les poids 0,05/0,05 sont un réglage de campagne.
 4. **Refaire un A/B dédup propre** avec le snapshot, sur v3/v4/v5 et un autre chat, avant de conclure.
 5. **Garder l'extraction consciente opt-in.** Avec le modèle EventBase actuel, elle n'a produit ni skip ni lien sur 13 fenêtres ; avec GPT-6 Luna, 3 liens sur 2 fenêtres. Choisir le modèle avant d'activer.
-6. **Faire le protocole complet à deux copies et la génération** avant de promettre la mémoire consciente ou la qualité narrative.
+6. **Faire le protocole complet à deux copies et l'évaluation RP** avant de promettre la mémoire consciente ou la qualité narrative. La tentative QA est trop petite et bloquée par le filtre du fournisseur.
 
 ---
 
@@ -161,6 +170,7 @@ Le micro-A/B est dans [`recall-lab-extraction-2026-12-20.md`](recall-lab-extract
 - Un chat, un modèle d'embedding, 89 événements, 38/24/12 questions.
 - Le harnais reproduit la fonction `retrieveEvents` avec des mocks hôte ; il ne prouve pas le comportement de l'UI TauriTavern.
 - L'A/B d'extraction porte sur 13 fenêtres deepseek et 2 fenêtres GPT-6 Luna, sans écriture ni collection B ; ce n'est pas le protocole complet à deux copies.
+- Le micro-test de génération ne couvre que 2 questions (v5-01, v5-02) ; v5-03 et v5-04 ont été bloquées par le filtre de sécurité du fournisseur. Ce n'est pas une évaluation RP.
 - Les embeddings du fournisseur peuvent varier légèrement ; la contamination v4 varie de 12 à 13 sur un événement limite.
 - Aucun appel d'extraction, aucune génération, aucun label `stale`.
 - Le commit exact n'est pas dans le rapport ; la version du manifeste l'est.

@@ -194,6 +194,8 @@ The full table, per-type results and methodological limits are in [recall-lab-ru
 
 **Extraction micro-A/B (20/12/2026).** The real `extractEvents()` ran on 13 windows with `deepseek-v4.1-flash` and 2 with `gpt-6-luna`, with and without stored neighbors. No `known` skip was emitted by either model. `updates` links appeared only with GPT-6 Luna (3 links); deepseek emitted none. Events increased (21→25 and 2→3) and the memory block added ~1,000 prompt tokens per window. The setting stays opt-in. See [the extraction note](../../Doc/formation/recall-lab-extraction-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-extraction-results-2026-12-20.json).
 
+**Generation micro-test (20/12/2026).** A grounded QA probe on four v5 questions with `gpt-6-luna`, with and without the retrieved memory block, completed two questions: v5-01 scored 1/1 and v5-02 scored 2/0. v5-03 and v5-04 were blocked by the provider's safety filter on this adult chat. This is not the roleplay generation evaluation (voice, agency, scene coherence, knowledge boundaries). See [the generation note](../../Doc/formation/recall-lab-generation-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-generation-results-2026-12-20.json).
+
 ## Limits of v0
 
 - **EventBase only.** It measures the EventBase retrieval block; LoreBase picks, Summarizer Injection, Core Facts, Story State and StoryArc are outside it. Agent Mode and Story Arc are forced off and cannot be enabled by overrides.

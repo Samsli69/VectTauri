@@ -1,0 +1,309 @@
+{
+  "generatedAt": "2026-12-20T17:10:51.170Z",
+  "model": "openai/gpt-6-luna",
+  "questions": [
+    {
+      "id": "v5-01",
+      "query": "Qu'est-ce que Sam ressent d'inhabituel dans l'atmosphère spirituelle de Karakura le jour de la rentrée ?",
+      "retrieved": [
+        {
+          "event_id": "eb_1797706663374_0_1_hae58",
+          "event_type": "revelation",
+          "summary": "L'atmosphère de Karakura, bâtie sur l'actuel Jūreichi, laisse percer des ondulations de Reiatsu anormales dès le jour de la rentrée, comme si la ville sentait converger des présences hors normes. Sam garde sa bride scellée et son Rinnegan dissimulé, conscient que la journée peut réserver aussi bien des frottements humains que les premiers signes d'un Hollow ou d'un observateur attentif dans l'ombre.",
+          "expected": true
+        },
+        {
+          "event_id": "eb_1797706829210_66_0_r5zuc",
+          "event_type": "revelation",
+          "summary": "Pendant le cours, Sam perçoit une vibration du Jūreichi s'intensifier légèrement : une pression spirituelle commence à s'éveiller quelque part dans Karakura, peut-être même dans l'enceinte du lycée. Ce n'est pas encore une attaque, mais un signal — un Hollow ou un émissaire de la Soul Society s'approche de la zone. Sam visualise la structure du bâtiment et les flux de Reiatsu qui s'y croisent, comprenant que la journée ne se terminera pas simplement par un déménagement.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797706677093_6_1_iyqan",
+          "event_type": "discovery",
+          "summary": "Sur le seuil du Domaine Ashina, Sam ferme les yeux et perçoit, malgré la bride scellée, une perturbation spirituelle : une vibration irrégulière s'élevant du centre de Karakura, là où le Jūreichi est le plus dense. Ce n'est pas encore une menace immédiate, mais quelque chose ou quelqu'un commence à s'agiter dans la ville.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797706677793_10_0_l3iri",
+          "event_type": "travel",
+          "summary": "Sam, Shiki Ryougi et Chisa Yukizome prennent le bus municipal de Karakura pour rejoindre le lycée de Karakura. Chisa rappelle le plan : rester discrets, passer pour un lycéen modèle et sa compagne mystérieuse, et éviter d'attirer l'attention sur leurs talents particuliers, surtout avec la sensibilité spirituelle actuelle de la ville. Shiki accepte à contrecœur de jouer le rôle d'élève ordinaire pour préserver le calme de Sam, tout en restant collée à lui. À l'approche de l'établissement, la vibration du Jūreichi devient plus pressante, comme si le lycée concentrait les anomalies spirituelles de la région.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797706733979_20_1_0yjuf",
+          "event_type": "dialogue_significant",
+          "summary": "Ichigo Kurosaki, assis non loin, observe Sam avec un air suspicieux : il sent chez le nouveau venu quelque chose d'étrange, non pas une menace immédiate, mais une densité de présence qui détonne avec son apparence calme et polie. Il l'interpelle brusquement pour savoir qui il est, tandis qu'Orihime Inoue, depuis son bureau, adresse à Sam un petit signe de la main enthousiaste.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797706833879_68_0_vzee5",
+          "event_type": "discovery",
+          "summary": "Sam active discrètement son Rinnegan en classe et perçoit les flux de Reiatsu du lycée : la faible lueur spirituelle d'Orihime, la pression brute d'Ichigo Kurosaki et le vide abyssal autour de Shiki. À environ trois cents mètres, près des bois bordant l'école, il détecte une déchirure dans la structure du monde : un Hollow de classe inférieure attiré par la concentration d'âmes sensibles de la classe 1-3. Plus inquiétant encore, il repère une seconde signature spirituelle fine et disciplinée — probablement un Shinigami en mission de reconnaissance qui observe la zone.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797706736202_18_1_c21i4",
+          "event_type": "location_change",
+          "summary": "Chisa Yukizome ouvre la porte coulissante de la classe 1-3 et le brouhaha s'arrête instantanément : des dizaines de regards se tournent vers le groupe. Sam perçoit le Reiatsu ambiant s'intensifier, non comme une menace mais comme une concentration d'énergies diverses liée aux élèves spirituellement sensibles et à la position du lycée sur le Jūreichi. Parmi les élèves, Ichigo Kurosaki affiche son air renfrogné tandis qu'Orihime Inoue illumine la pièce de son sourire en voyant Sam entrer.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797706833879_68_1_eqs8v",
+          "event_type": "dialogue_significant",
+          "summary": "Shiki murmure à Sam qu'elle a senti le changement dans la densité de l'air et confirme sa lecture : un Hollow errant et un observateur. Elle en déduit que la Soul Society commence à s'intéresser à leur « mascarade lycéenne » et esquisse un sourire glacial, stimulée plutôt qu'effrayée à l'idée d'être traquée. Elle se rapproche de lui, épaule contre épaule, et lui demande s'ils s'occupent du ménage avant ou après avoir emmené Mikan chez eux.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797706775451_40_0_jezg8",
+          "event_type": "relationship_change",
+          "summary": "Sam prend Mikan par la main sans hésiter et la conduit, sous la protection silencieuse de Shiki, jusqu'à un recoin isolé du toit du lycée de Karakura, derrière d'épaisses cuves de ventilation. Il la place doucement contre le mur froid et se rapproche pour créer un cocon d'intimité. Mikan, dont les doigts tremblent mais qui s'agrippe à sa main comme à une bouée, lui demande pourquoi il l'a emmenée ici ; pour la première fois, Sam distingue la nuance gris-mauve de ses iris derrière ses bandages. Shiki confirme que personne d'autre n'est présent et signale à Sam, d'un regard, qu'il a le champ libre. Mikan frissonne sous la proximité de Sam, partagée entre confusion et gratitude.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797713735602_134_1_b2jfk",
+          "event_type": "revelation",
+          "summary": "Hanae révèle qu'elle a été envoyée par le Seireitei pour observer les courants spirituels anormaux autour du domaine Ashina et déterminer la nature véritable de Sam, dernier descendant des Ashina. Elle laisse entendre que le Seireitei n'apprécie pas les zones d'ombre trop opaques et qu'elle n'est pour l'instant qu'une messagère. Cette révélation expose la surveillance dont Sam fait l'objet de la part de la Soul Society.",
+          "expected": false
+        }
+      ],
+      "expectedIds": [
+        "eb_1797706663374_0_1_hae58"
+      ],
+      "withMemory": {
+        "answer": "Sam ressent des ondulations de Reiatsu anormales, comme si des présences hors normes convergeaient vers Karakura, bâtie sur le Jūreichi. La vibration s’intensifie près du lycée, où les énergies spirituelles semblent se concentrer. Il perçoit aussi, près des bois, un Hollow de classe inférieure et une signature disciplinée qu’il soupçonne être celle d’un Shinigami en reconnaissance. Ce n’est pas encore une attaque, mais l’agitation spirituelle annonce une menace ou un observateur proche.",
+        "usage": {
+          "prompt_tokens": 1619,
+          "completion_tokens": 117,
+          "total_tokens": 1736,
+          "reasoning_tokens": 0,
+          "cache_read_input_tokens": 1616,
+          "cache_creation_input_tokens": 0,
+          "prompt_tokens_details": {
+            "cached_tokens": 1616,
+            "audio_tokens": 0,
+            "cache_write_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          },
+          "citation_tokens": 0,
+          "num_search_queries": 0,
+          "input_tokens": 3,
+          "cost": 7.496e-05,
+          "currency": "USD"
+        },
+        "judge": {
+          "raw": "{\"score\":1,\"covered\":[\"Ondulations de Reiatsu anormales à Karakura, bâtie sur le Jūreichi\",\"Impression que des présences hors normes convergent vers la ville\"],\"invented\":[\"Concentration des énergies près du lycée\",\"Détection d’un Hollow de classe inférieure près des bois\",\"Signature d’un Shinigami en reconnaissance\"],\"reason\":\"La réponse reprend l’essentiel de l’atmosphère inhabituelle, mais omet que Sam garde sa bride scellée et son Rinnegan dissimulé, ainsi que son anticipation de frottements humains. Elle transforme aussi les signes possibles d’un Hollow ou d’un observateur en présences déjà détectées et les localise précisément.\"}",
+          "parsed": {
+            "score": 1,
+            "covered": [
+              "Ondulations de Reiatsu anormales à Karakura, bâtie sur le Jūreichi",
+              "Impression que des présences hors normes convergent vers la ville"
+            ],
+            "invented": [
+              "Concentration des énergies près du lycée",
+              "Détection d’un Hollow de classe inférieure près des bois",
+              "Signature d’un Shinigami en reconnaissance"
+            ],
+            "reason": "La réponse reprend l’essentiel de l’atmosphère inhabituelle, mais omet que Sam garde sa bride scellée et son Rinnegan dissimulé, ainsi que son anticipation de frottements humains. Elle transforme aussi les signes possibles d’un Hollow ou d’un observateur en présences déjà détectées et les localise précisément."
+          }
+        }
+      },
+      "withoutMemory": {
+        "answer": "Sam sent une pression spirituelle inhabituelle dans l’air de Karakura : diffuse, mais plus lourde que d’ordinaire, comme si la ville retenait son souffle. Elle semble se concentrer autour du lycée, sans émaner d’une seule présence identifiable. Sous le brouhaha de la rentrée, Sam perçoit aussi un frémissement fugace — quelque chose qui l’observe, puis disparaît.",
+        "usage": {
+          "prompt_tokens": 80,
+          "completion_tokens": 209,
+          "total_tokens": 289,
+          "reasoning_tokens": 117,
+          "cache_read_input_tokens": 0,
+          "cache_creation_input_tokens": 0,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "audio_tokens": 0,
+            "cache_write_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 117,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          },
+          "citation_tokens": 0,
+          "num_search_queries": 0,
+          "input_tokens": 80,
+          "cost": 0.0001125,
+          "currency": "USD"
+        },
+        "judge": {
+          "raw": "{\"score\":1,\"covered\":[\"Sam perçoit une pression spirituelle anormale à Karakura.\",\"Il ressent un frémissement évoquant un observateur dans l’ombre.\"],\"invented\":[\"La pression se concentre autour du lycée, détail absent des faits de référence.\"],\"reason\":\"La réponse saisit l’anomalie spirituelle et la possible présence d",
+          "parsed": {
+            "score": 1,
+            "rawFallback": true
+          }
+        }
+      }
+    },
+    {
+      "id": "v5-02",
+      "query": "En quittant le salon du domaine, que fait remarquer Shiki à Sam, et comment Chisa tente-t-elle de reprendre la main ?",
+      "retrieved": [
+        {
+          "event_id": "eb_1797713302294_124_0_672hn",
+          "event_type": "character_state_change",
+          "summary": "Sam ordonne à Chisa Yukizome de décrire sensuellement ses collègues Shizuka et Tearju pour nourrir son désir. Chisa, autrefois Sensei respectée, obéit en rougissant et décrit avec un détail troublant la poitrine de Shizuka puis celle de Tearju, marquant sa soumission croissante. Mikan écoute avec fascination, tandis que Shiki, possessive, resserre son emprise sur le bras de Sam en commentant avec ironie.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797708483610_94_1_cb489",
+          "event_type": "relationship_change",
+          "summary": "Shiki Ryougi refuse de fermer la porte et savoure ouvertement la chute de la dignité de Chisa. Elle lui murmure d'un ton sec qu'elle lui avait dit que Sam l'attendait, et que c'est ici, dans l'ordre du domaine Ashina, que Chisa a sa place. Ce faisant, Shiki affirme sa satisfaction envers la soumission de Chisa et la place de celle-ci dans la hiérarchie du domaine.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797710071109_106_0_mzelh",
+          "event_type": "relationship_change",
+          "summary": "Sam Ashina force Chisa Yukizome dans un baiser possessif et lui murmure qu'il l'avait remarquée et désirée dès leur première rencontre, quand le clan Ryougi les avait présentés. Chisa, bouleversée, se sent vue et reconnue plutôt que simplement soumise ; elle s'accroche à son cou et s'arc-boute contre lui dans un besoin presque désespéré. Mikan Tsumiki se frotte contre Sam, ravie de voir Chisa rejoindre leur cercle d'intimité. Shiki Ryougi, appuyée au cadre de la porte, observe la scène avec un demi-sourire cynique et constate que Chisa fond sous les paroles de Sam. Sam demande ensuite à Chisa ce qu'il est pour elle : quelqu'un à surveiller ou un homme à part entière, tout en relevant son soutien-gorge et en embrassant sa poitrine.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797712485537_120_0_46gn9",
+          "event_type": "character_state_change",
+          "summary": "Sam, dominant le chaos de la chambre, ordonne d'une voix calme et sans hésitation à Chisa Yukizome de le nettoyer. Chisa hésite un instant, un réflexe de la Sensei qu'elle était traversant son esprit, mais elle est instantanément balayée par sa soumission. Elle s'agenouille et s'exécute avec une application méticuleuse, presque religieuse, trahissant son besoin désespéré d'être utile et de confirmer son appartenance. Mikan observe la scène avec un sourire béat, tandis que Shiki laisse échapper un soupir de satisfaction cynique, consciente que le domaine Ashina vient de trouver son équilibre.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797709780857_102_0_3hqqm",
+          "event_type": "relationship_change",
+          "summary": "Sam ordonne à Chisa de s'approcher et de toucher Mikan, qui est nue contre lui. Malgré son blocage initial, Chisa obéit : elle s'approche du lit et effleure l'épaule puis les cicatrices de Mikan, qui gémit de plaisir et s'appuie contre Sam. En la touchant, Chisa prend conscience que Mikan n'est plus la victime fragile qu'elle protégeait au lycée, mais une compagne de soumission épanouie, et sa barrière professionnelle de « Sensei » s'effondre. Shiki se moque depuis l'entrée, devinant que Chisa est déjà accrochée et veut le même regard de Sam. Chisa, le visage rouge, se tourne vers Sam avec une faim qu'elle ne peut plus cacher.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797710372228_108_0_o79y5",
+          "event_type": "relationship_change",
+          "summary": "Sam maintient Chisa dans son emprise et glisse sa main sous la dentelle blanche pour libérer sa poitrine, puis mordille son téton en lui demandant ce qu'il est pour elle : toujours quelqu'un à surveiller, ou un homme à part entière. Chisa, tremblante, avoue qu'elle ne peut plus faire semblant et déclare que Sam est l'homme qui la possède, renonçant à son autorité d'enseignante. Shiki, depuis la porte, ricane et confirme que cet aveu est plus reposant que de prétendre être sérieuse. Mikan reste blottie contre le dos de Chisa, partageant la chaleur de la scène.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797706677093_6_0_dgqb1",
+          "event_type": "dialogue_significant",
+          "summary": "Alors que Sam quitte le salon du Domaine Ashina après avoir déstabilisé Chisa et Shiki, Shiki le suit de près et lui murmure qu'il a changé de ton ce matin, sa voix calme mais teintée d'une curiosité presque vorace. Sam, lui, savoure la compagnie de belles filles et espère qu'il y en aura en classe et parmi les professeurs. Chisa, encore troublée, reprend son rôle de professeure autoritaire et rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe.",
+          "expected": true
+        },
+        {
+          "event_id": "eb_1797706658694_4_0_phtz2",
+          "event_type": "relationship_change",
+          "summary": "Dans le salon du domaine Ashina, Sam surprend Shiki et Chisa en les touchant brusquement aux fesses. Chisa sursaute violemment, rougit jusqu'aux oreilles et laisse tomber ses dossiers, tandis que Shiki frissonne sans reculer, un rouge vif envahissant ses joues. Sam justifie son geste en disant que c'est « pour leur donner de la force ». Chisa accepte à contrecœur de fermer les yeux sur cette « anomalie comportementale » si c'est vraiment pour son courage, et Shiki, retrouvant un peu de superbe, lui dit qu'il n'avait qu'à demander au lieu d'être aussi brusque.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797710774659_114_0_gv891",
+          "event_type": "relationship_change",
+          "summary": "Sam provoque Shiki en lui demandant si elle aussi est excitée, ce qui fissure son masque de stoïcisme : elle rougit violemment et nie maladroitement. Malgré ses dénégations, elle s'approche du lit, retire sa veste de cuir et s'allonge contre Sam en revendiquant sa place prioritaire, acceptant de participer à la soirée. Le lien spirituel entre eux trahit son excitation réelle.",
+          "expected": false
+        },
+        {
+          "event_id": "eb_1797707786066_80_0_zb22l",
+          "event_type": "dialogue_significant",
+          "summary": "Après avoir marqué Mikan, Sam ordonne à Shiki d'aller chercher Chisa Yukizome pour l'intégrer au domaine Ashina. Shiki accepte sans discuter, amusée à l'idée de ramener l'enseignante autoritaire dans la chambre où Mikan vient d'être soumise, et promet de la faire venir par un ordre direct de l'héritier. Mikan, laissée seule avec Sam, reste recroquevillée et attend anxieusement l'agrandissement du cercle.",
+          "expected": false
+        }
+      ],
+      "expectedIds": [
+        "eb_1797706677093_6_0_dgqb1"
+      ],
+      "withMemory": {
+        "answer": "En suivant Sam, Shiki lui fait remarquer qu’il a changé de ton ce matin, avec une curiosité à peine voilée. Chisa, encore troublée, tente de reprendre la main en retrouvant sa voix de professeure autoritaire : elle rappelle à Sam qu’il y a des limites à ne pas franchir avant d’arriver en classe.",
+        "usage": {
+          "prompt_tokens": 1784,
+          "completion_tokens": 80,
+          "total_tokens": 1864,
+          "reasoning_tokens": 0,
+          "cache_read_input_tokens": 1781,
+          "cache_creation_input_tokens": 0,
+          "prompt_tokens_details": {
+            "cached_tokens": 1781,
+            "audio_tokens": 0,
+            "cache_write_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          },
+          "citation_tokens": 0,
+          "num_search_queries": 0,
+          "input_tokens": 3,
+          "cost": 5.8110000000000004e-05,
+          "currency": "USD"
+        },
+        "judge": {
+          "raw": "{\"score\":2,\"covered\":[\"Shiki remarque que Sam a changé de ton ce matin, avec curiosité.\",\"Chisa reprend son rôle de professeure autoritaire et rappelle à Sam qu’il y a des limites à ne pas franchir avant d’arriver en classe.\"],\"invented\":[],\"reason\":\"La réponse couvre les deux éléments demandés sans ajout contradictoire.\"}",
+          "parsed": {
+            "score": 2,
+            "covered": [
+              "Shiki remarque que Sam a changé de ton ce matin, avec curiosité.",
+              "Chisa reprend son rôle de professeure autoritaire et rappelle à Sam qu’il y a des limites à ne pas franchir avant d’arriver en classe."
+            ],
+            "invented": [],
+            "reason": "La réponse couvre les deux éléments demandés sans ajout contradictoire."
+          }
+        }
+      },
+      "withoutMemory": {
+        "answer": "Je n’ai pas assez de contexte pour savoir ce que Shiki fait remarquer à Sam en quittant le salon, ni comment Chisa réagit. Rappelle-moi la scène ou partage le passage concerné, et je pourrai te répondre précisément.",
+        "usage": {
+          "prompt_tokens": 82,
+          "completion_tokens": 139,
+          "total_tokens": 221,
+          "reasoning_tokens": 81,
+          "cache_read_input_tokens": 0,
+          "cache_creation_input_tokens": 0,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "audio_tokens": 0,
+            "cache_write_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 81,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          },
+          "citation_tokens": 0,
+          "num_search_queries": 0,
+          "input_tokens": 82,
+          "cost": 7.77e-05,
+          "currency": "USD"
+        },
+        "judge": {
+          "raw": "{\"score\":0,\"covered\":[],\"invented\":[],\"reason\":\"La réponse ne rapporte aucun des faits attendus et demande le passage au lieu de répondre.\"}",
+          "parsed": {
+            "score": 0,
+            "covered": [],
+            "invented": [],
+            "reason": "La réponse ne rapporte aucun des faits attendus et demande le passage au lieu de répondre."
+          }
+        }
+      }
+    }
+  ],
+  "method": {
+    "model": "openai/gpt-6-luna (generation and judge)",
+    "questions": [
+      "v5-01",
+      "v5-02"
+    ],
+    "retrieval": "dense-only formula top 10, current weights; no dedup/variety",
+    "blocked": [
+      "v5-03 (safety filter)",
+      "v5-04 (safety filter)"
+    ],
+    "note": "grounded QA micro-test, not the full roleplay generation evaluation; only 2 questions completed; provider safety filter blocked the rest on this adult chat"
+  }
+}

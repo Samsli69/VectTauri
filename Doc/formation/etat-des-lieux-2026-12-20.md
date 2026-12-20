@@ -1,7 +1,7 @@
 # VectTauri — État des lieux fonctionnel, priorités et pistes de recherche
 
 **Date de la revue :** 20 décembre 2026 · **HEAD :** `9fac6e73` · **Version du manifeste :** 2.0.0
-**Documents liés :** [parcours de formation](parcours-ia-llm.md) · [bibliographie annotée](bibliographie-llm-rp.md) · [runs Recall Lab](recall-lab-runs-2026-12-20.md) · [protocole contrôlé](recall-lab-protocol-2026-12-20.md) · [A/B extraction](recall-lab-extraction-2026-12-20.md) · [README](../../README.md) · [historique et roadmap](../HISTORIQUE-ET-ROADMAP.md)
+**Documents liés :** [parcours de formation](parcours-ia-llm.md) · [bibliographie annotée](bibliographie-llm-rp.md) · [runs Recall Lab](recall-lab-runs-2026-12-20.md) · [protocole contrôlé](recall-lab-protocol-2026-12-20.md) · [A/B extraction](recall-lab-extraction-2026-12-20.md) · [micro-test génération](recall-lab-generation-2026-12-20.md) · [README](../../README.md) · [historique et roadmap](../HISTORIQUE-ET-ROADMAP.md)
 
 > **But de ce document.** Répondre à trois questions : que sait faire VectTauri aujourd'hui, que faut-il améliorer ou ajouter pour le jeu de rôle, et que dit la recherche. Il sert aussi de point d'entrée pédagogique : chaque section renvoie aux concepts et aux expériences du [parcours de formation](parcours-ia-llm.md).
 
@@ -29,7 +29,7 @@
 
 **Cinq priorités.**
 
-1. **Finaliser le protocole** : le retrieval (v3/v4/v5, gap 2, top-k 6, variété 0, dédup) et un micro-A/B d'extraction sont faits ; restent le protocole à deux copies et la génération.
+1. **Finaliser le protocole** : le retrieval (v3/v4/v5, gap 2, top-k 6, variété 0, dédup), un micro-A/B d'extraction et un micro-test de génération sont faits ; restent le protocole à deux copies et l'évaluation RP.
 2. **Trancher la dédup** sur un A/B propre et exploiter `updates` au rappel, sans suppression : versions, liens, « remplacé par ».
 3. **Premier souvenir + mode simple** : onboarding en 4 étapes, 3 décisions de jeu, presets de campagne.
 4. **Rituels de reprise et de confiance** : « Où en étions-nous ? », reçu de mémoire par réponse, brief de session MJ.
@@ -194,9 +194,26 @@ Avec la vraie `extractEvents()` et le vrai modèle d'extraction, sur 13 fenêtre
 
 Détail : [recall-lab-extraction-2026-12-20.md](recall-lab-extraction-2026-12-20.md) et [résultats bruts](recall-lab-extraction-results-2026-12-20.json).
 
+#### 2.5.3 Génération — micro-test partiel, bloqué par le fournisseur (20/12/2026)
+
+Tentative de micro-test QA ancré sur v5-01..v5-04 avec `gpt-6-luna` : top 10 par recherche dense, réponse avec ou sans bloc mémoire, juge LLM. Résultat : **2 questions sur 4**.
+
+| Question | Avec mémoire | Sans mémoire |
+|---|---:|---:|
+| v5-01 — atmosphère spirituelle | 1 | 1 |
+| v5-02 — Shiki / Chisa | **2** | **0** |
+| v5-03 — consigne dans le bus | bloquée (filtre de sécurité) | bloquée |
+| v5-04 — prise de Shiki | bloquée (filtre de sécurité) | bloquée |
+
+**Lecture.** Le bloc mémoire est utilisé pour un fait précis (v5-02) ; sur l'ambiance (v5-01), le gain est moins net et le juge confond des détails venus d'autres souvenirs avec des inventions. **Ce n'est pas une évaluation RP** : pas de voix, d'agence, de cohérence de scène ni de revue humaine.
+
+**Risque produit.** Un fournisseur avec filtre de sécurité peut refuser le bloc mémoire d'un chat adulte, même pour une question anodine. Il faut prévoir une rédaction/expurgation ou un modèle compatible.
+
+Détail : [recall-lab-generation-2026-12-20.md](recall-lab-generation-2026-12-20.md) et [résultats bruts](recall-lab-generation-results-2026-12-20.json).
+
 ### 2.6 Limites structurelles
 
-1. **Preuve partielle et traçabilité.** 14 runs réels de Recall Lab existent (13 sur 89 événements, 1 pilote sur 166 ; qwen3-embedding-8b), complétés par un protocole contrôlé de retrieval et un micro-A/B d'extraction, mais : (a) la génération n'est pas mesurée et le protocole d'extraction complet à deux copies reste à faire ; (b) la baseline A n'était pas constante d'un run à l'autre (v3 0,947/12 vs 0,921/8 ; v4 0,854/13 vs 0,771/17), ce que le protocole a expliqué ; (c) les 14 rapports n'enregistrent que les overrides de B, pas le snapshot complet de A ; le format l'ajoute depuis le 20/12 ; (d) aucun label `stale`, donc la fausse supersession et `updates` ne sont pas testés.
+1. **Preuve partielle et traçabilité.** 14 runs réels de Recall Lab existent (13 sur 89 événements, 1 pilote sur 166 ; qwen3-embedding-8b), complétés par un protocole contrôlé de retrieval, un micro-A/B d'extraction et un micro-test de génération bloqué après 2 questions ; le protocole d'extraction complet à deux copies et l'évaluation RP restent à faire. La baseline A n'était pas constante d'un run à l'autre (v3 0,947/12 vs 0,921/8 ; v4 0,854/13 vs 0,771/17), ce que le protocole a expliqué. Les 14 rapports n'enregistrent que les overrides de B, pas le snapshot complet de A ; le format l'ajoute depuis le 20/12. Aucun label `stale`, donc la fausse supersession et `updates` ne sont pas testés.
 2. **Dédup trop large, remède non tranché.** La règle « même type + casting commun ≥ 60 % + fenêtre proche » a déclaré 80 paires doublons sur 89 événements ; elle a écarté un événement attendu. Le garde-fou par contenu (0,92) ramène à 5 paires. Les runs B semblaient récupérer `v5-09` et ajouter de la contamination sur v3 ; le protocole contrôlé ne reproduit pas ces effets et attribue le `1,000` de v5 à `gap 2`. Il reste opt-in et non démontré.
 3. **`updates` non exploité.** Le schéma 1.7 stocke le lien, mais le rappel ne le lit pas. Un fait périmé et son remplaçant peuvent être injectés ensemble ; il n'y a pas de `valid_from`/`valid_to` ni de « remplacé par ».
 4. **Connaissance par heuristique.** `informed_characters`, `state_basis`, les indices de présence et les audiences guident le modèle, mais le narrateur reçoit quand même les souvenirs privés. Il n'y a pas de mode Strict/Tagged.
@@ -289,7 +306,7 @@ La bibliographie complète (23 fiches détaillées + 10 prépublications) est da
 
 | Priorité | Action | Pourquoi | Effort | Indicateur de succès |
 |---|---|---|---|---|
-| **P0** | **Finaliser le protocole** : protocole extraction à deux copies et génération ; le retrieval et un micro-A/B d'extraction sont faits | Le retrieval est validé ; le micro-A/B montre 0 skip et 0 lien avec deepseek ; la génération reste non mesurée | S–M | 1 rapport A/B par volet ; décision écrite |
+| **P0** | **Finaliser le protocole** : protocole extraction à deux copies et génération RP ; le retrieval, un micro-A/B d'extraction et un micro-test QA sont faits | Le retrieval est validé ; le micro-A/B montre 0 skip et 0 lien avec deepseek ; la génération RP reste non mesurée | S–M | 1 rapport A/B par volet ; décision écrite |
 | **P0** | **Trancher la dédup** : tester 0,90/0,92/0,94 sur v3/v4/v5 ; seuil par modèle ; ne pas activer par défaut sans validation croisée | Le gain v5 est reproduit par gap 2, pas par la dédup ; 80 paires / 89 événements | S–M | Rappel@10 et contamination mesurés sur les trois jeux |
 | **P0** | **Recall Lab : persistance, éditeur, registre d'expériences** (snapshot des réglages fait le 20/12) | JSON-only, pas de bibliothèque ; le snapshot est dans le JSON mais pas encore archivé | S–M | 3 datasets conservés ; runs comparables |
 | **P0** | **Documentation** : traductions périmées, politique de langue (les écarts Method/A2, re-rank A3, schéma 1.7, planner et temps relatif sont corrigés le 20/12) | Les écarts doc↔code font croire à un comportement qui n'est pas celui du code | S | Tests de vérité documentaire verts ; docs cohérentes |
@@ -301,9 +318,9 @@ La bibliographie complète (23 fiches détaillées + 10 prépublications) est da
 | **P2** | **Qualité StoryArc/LoreBase** : mesurer, pas ajouter | Coûts et latence ; pas de preuve RP | M–L | Bench dédié ; décisions de seuils |
 | **P2** | **Connaissance et continuité** : lentille de personnage, contrôle de continuité | Le narrateur voit tout ; les incohérences sont le sujet | L | Banc de fuites ; précision > 80 % sur set étiqueté |
 
-### 4.2 Le protocole contrôlé (retrieval et micro-extraction faits ; génération à faire)
+### 4.2 Le protocole contrôlé (retrieval et micro-extraction faits ; génération partielle)
 
-**Objectif.** Les chiffres de retrieval sont produits et validés (voir §2.5.1 et [le protocole](recall-lab-protocol-2026-12-20.md)). Le micro-A/B d'extraction est fait (§2.5.2) ; il reste le protocole complet à deux copies et la génération.
+**Objectif.** Les chiffres de retrieval sont produits et validés (voir §2.5.1 et [le protocole](recall-lab-protocol-2026-12-20.md)). Le micro-A/B d'extraction est fait (§2.5.2) et la génération a un micro-test partiel bloqué (§2.5.3) ; il reste le protocole complet à deux copies et l'évaluation RP.
 
 **Étapes.**
 
@@ -321,7 +338,7 @@ La bibliographie complète (23 fiches détaillées + 10 prépublications) est da
 6. **Mesurer la génération** sur un petit set : cohérence, frontières de connaissance, voix, agence ; revue humaine ou juge calibré, pas un score unique.
 7. **Écrire une note de décision** : décision, hypothèse, dataset, protocole, tableau A/B, limites, prochaine question. Replier le résultat dans la roadmap §7.
 
-**État.** Les étapes 1–4 sont faites (voir §2.5.1 et [le protocole](recall-lab-protocol-2026-12-20.md)). L'étape 5 a un micro-A/B (§2.5.2) ; il reste le protocole complet à deux copies et l'étape 6 (génération).
+**État.** Les étapes 1–4 sont faites (voir §2.5.1 et [le protocole](recall-lab-protocol-2026-12-20.md)). L'étape 5 a un micro-A/B (§2.5.2) ; l'étape 6 a un micro-test QA partiel, bloqué par le fournisseur (§2.5.3). Restent le protocole complet à deux copies et l'évaluation RP.
 
 **Garde-fous.** Une variable à la fois ; comparaisons A/B **dans un même run** ; v4 et v5 restent tenus à l'écart ; pas de changement de modèle d'embedding en cours de route ; pas de dataset privé ; pas de conclusion statistique sur 12–38 questions ; les embeddings de requête peuvent être facturés.
 
@@ -385,7 +402,7 @@ Les « jobs to be done » les mieux servis sont la cohérence des PNJ (si Qdrant
 
 | Période | Objectif | Livrables | Critère de sortie |
 |---|---|---|---|
-| **0–2 semaines** | Consolider et réparer | Snapshot (fait) ; protocole retrieval v3/v4/v5 (fait) ; micro-A/B extraction (fait) ; reste deux copies + génération ; note de décision ; docs 1.7 | Un rapport A/B reproductible ; aucun réglage activé sans validation croisée |
+| **0–2 semaines** | Consolider et réparer | Snapshot (fait) ; protocole retrieval v3/v4/v5 (fait) ; micro-A/B extraction (fait) ; micro-test génération partiel (bloqué) ; reste deux copies + génération RP ; note de décision ; docs 1.7 | Un rapport A/B reproductible ; aucun réglage activé sans validation croisée |
 | **2–6 semaines** | Rendre la valeur visible | « Premier souvenir » ; mode simple + 3 presets ; reçu de mémoire ; « Où en étions-nous ? » | Un nouvel utilisateur voit un souvenir revenir en <10 min ; le reçu est utilisé |
 | **6–12 semaines** | Continuité et confiance | `updates` au rappel ; brief MJ ; écran « Qui sait quoi » ; carnet de santé ; coût par campagne | Fausse supersession en baisse ; brief utilisé ; incidents visibles |
 | **3–6 mois** | Paris mesurés | Lentille de personnage ; continuité vérifiée ; campagne partagée ; banc RP public | Banc de fuites + set de continuité ; décisions documentées |
@@ -447,6 +464,8 @@ Le parcours complet, avec les 8 modules, les exercices pas à pas, le glossaire 
 - [recall-lab-protocol-results-2026-12-20.json](recall-lab-protocol-results-2026-12-20.json) — résultats bruts des 20 configurations × 3 jeux.
 - [recall-lab-extraction-2026-12-20.md](recall-lab-extraction-2026-12-20.md) — micro-A/B d'extraction consciente : 13 fenêtres deepseek, 2 fenêtres GPT-6 Luna, skips/liens/coûts.
 - [recall-lab-extraction-results-2026-12-20.json](recall-lab-extraction-results-2026-12-20.json) — résultats bruts de l'A/B d'extraction.
+- [recall-lab-generation-2026-12-20.md](recall-lab-generation-2026-12-20.md) — micro-test de génération partiel : 2 questions, blocage du fournisseur, limites.
+- [recall-lab-generation-results-2026-12-20.json](recall-lab-generation-results-2026-12-20.json) — résultats bruts du micro-test de génération.
 
 **Recherche**
 
