@@ -128,19 +128,21 @@ Chaque recherche combine :
 | | **A1** — Standard + BM25 | **A2** — Standard + Hybrid | **A3** — Qdrant natif |
 |---|---|---|---|
 | Nécessite Qdrant | Non | Non | Oui (gratuit, open source) |
-| Portée des mots-clés | Les ~100 meilleurs candidats vectoriels | Les ~100 meilleurs candidats vectoriels | **Toute la collection** (index sparse) |
+| Portée des mots-clés | Les ~40 à 100 meilleurs candidats vectoriels (plafond 100) | Les ~60 à 100 meilleurs candidats vectoriels (plafond 100) | **Toute la collection** (index sparse) |
 | Fusion | Somme pondérée dans le navigateur | RRF + bonus double signal dans le navigateur | RRF côté serveur, en un seul appel |
-| Re-rank importance/fraîcheur | Navigateur | Navigateur | Serveur (Qdrant ≥ 1.13) |
+| Re-rank importance/fraîcheur | Navigateur | Navigateur | Navigateur par défaut ; serveur opt-in (Qdrant ≥ 1.13) |
 | Agent Mode | Non | Non | Oui |
 | Échelle | Quelques centaines d’événements | Quelques centaines d’événements | Des milliers et plus |
 
 | Réglage | Chemin obtenu |
 |---|---|
 | Backend **Standard** + Keyword scoring **BM25** | A1 |
-| Backend **Standard** + Keyword scoring **Hybrid** (défaut) | A2 |
+| Backend **Standard** + Keyword scoring **Hybrid** (défaut, Database Browser) | A2 |
 | Backend **Qdrant** | A3 |
 
 **Recommandation :** Qdrant (A3) dès que la conversation dépasse quelques centaines de messages. A3 retrouve un mot rare enfoui dans un seul événement ancien, alors que A1/A2 ne le voient que s’il figure déjà parmi les candidats vectoriels.
+
+**À savoir pour EventBase.** Sur **Standard**, EventBase utilise toujours **A1 (BM25)** : le **Method** de la page Core ne pilote que la recherche du **Database Browser**. Sur **Qdrant**, A3 fait le RRF natif puis le re-rank JS de VectTauri ; **Re-rank in Qdrant** est opt-in et ne classe pas comme le JS à poids égaux.
 
 > 💡 **Votre formulation compte.** La recherche part du texte de vos messages. « Tu te souviens pourquoi j’ai payé ta dette ? » rappelle toute l’intrigue de la dette ; « pourquoi j’ai payé 2 000 ? » ne rappelle surtout que les événements qui citent ce nombre. Utilisez les mots qui comptent dans l’histoire.
 
@@ -340,6 +342,10 @@ Les tokens viennent uniquement de l'usage fourni par le fournisseur : `usage.pro
 Chaque question passe par la **vraie recherche de réponse EventBase en dry-run** (`retrieveEvents` + `formatRetrievedMemories`), avec **Agent Mode et Story Arc forcés off** : aucune écriture dans EventBase ou Qdrant, aucune extraction LLM, rien d’injecté dans le prompt. Les embeddings de requête peuvent être envoyés à votre fournisseur et facturés. Le rapport donne Recall@K, recallAll, MRR, nDCG@K, contamination (IDs interdits), fausse supersession (IDs périmés), octets du bloc et questions en échec, avec un tableau par question et une comparaison B − A ; **Export report** télécharge le JSON. Il faut un chat ouvert et une collection EventBase en usage non mise en pause.
 
 **Comparer deux extractions** : le menu **Profile B collection** fait lire au profil B une autre collection du même chat (par exemple une copie extraite avec **Show stored events to the extractor**). Chaque profil lit alors sa seule collection, et les événements sont reconnus par leurs messages sources, leur type et leur résumé ; chaque fait manqué dit s’il n’a pas été stocké ou s’il a été stocké sans être trouvé.
+
+Des **runs réels** ont été produits les 19–20/12/2026 (14 rapports, dont 13 sur la collection de 89 événements et 1 pilote sur 166 ; qwen3-embedding-8b) ; résultats, limites de méthode et prochaines expériences dans [le journal des runs](Doc/formation/recall-lab-runs-2026-12-20.md).
+
+Le rapport JSON inclut désormais un **snapshot des réglages effectifs A/B** (`settings` et `settingsHash`), le **hash du dataset**, la **version de l’extension**, le **backend** et le **modèle d’embedding** (ou l’identifiant du profil d’embedding). Les métadonnées de collections et l’état interne sont exclus ; les valeurs qui ressemblent à des secrets sont remplacées par `[redacted]`. Le snapshot contient aussi les prompts, les URL de fournisseurs et les budgets : relis le rapport avant de le partager. Voir [Report snapshot](Doc/features/recall-lab.md#report-snapshot).
 
 Le schéma JSON (v1, et v2 avec groupes et `matching`), les définitions des métriques, la comparaison de deux extractions, la fixture RP (42 questions sur 34 événements) et les limites de la v0 sont dans [Doc/features/recall-lab.md](Doc/features/recall-lab.md).
 
@@ -1134,7 +1140,7 @@ Avant de mettre à jour depuis une version antérieure, exporte ce que tu veux c
 ## Limites actuelles
 
 - **Suppressions en milieu de chat et résumés** : seuls les événements des messages supprimés en fin de chat sont nettoyés automatiquement (dès la suppression, avec ou sans auto-sync). Une suppression au milieu du chat ou un résumé qui remplace des messages n’effacent pas les événements correspondants ; le refus est journalisé en Verbose, la page **AutoSync** affiche un avertissement avec le nombre d’événements conservés, `/vf-status` le reprend et le **Chunk Visualizer** marque les lignes **Kept after deleted end** ; supprimer ces lignes retire leurs clés, et l’état est effacé par une vérification non refusée, un reset, une suppression/import, ou quand le chat n’est plus plus court que le tip (voir [Retour à un ancien point du récit](#retour-à-un-ancien-point-du-récit)). Limites : refus et clés en mémoire seulement (perdus au rechargement), au plus 50 clés listées (`eventCount` peut être plus grand ; le prochain contrôle relit la collection), événements sans `event_id` ni hash non marqués.
-- **Recall Lab** : mesure le bloc EventBase seul en dry-run (LoreBase, Summarizer, Core Facts, Story State et StoryArc sont hors mesure, le budget partagé n’est pas finalisé) ; aucune mesure réelle Qdrant/LLM à ce jour, seulement la fixture synthétique et des raccords simulés (voir [Recall Lab](Doc/features/recall-lab.md)).
+- **Recall Lab** : mesure le bloc EventBase seul en dry-run (LoreBase, Summarizer, Core Facts, Story State et StoryArc sont hors mesure, le budget partagé n’est pas finalisé). Des **runs réels** existent depuis le 19–20/12/2026 (14 rapports, dont 13 sur la collection de 89 événements et 1 pilote sur 166 ; qwen3-embedding-8b), mais ils ne couvrent ni l’extraction ni la génération ; la baseline A n’est pas constante d’un run à l’autre. Ces 14 rapports ne contiennent pas le snapshot complet des réglages ; les **nouveaux rapports** l’incluent depuis le 20/12/2026. Voir [Recall Lab](Doc/features/recall-lab.md) et [le journal des runs](Doc/formation/recall-lab-runs-2026-12-20.md).
 - **Budgets mémoire** : le budget par scène/profil et le budget partagé coupent aussi StoryArc par lignes entières (tête + première ligne protégées) ; les minima protégés peuvent dépasser un cap ou le total et restent entiers (comptés et journalisés, pas un plafond dur absolu). La carte **Memory budget (bytes)** et `memoryBudget` sont un instantané avant compression du lore ; les octets EventBase incluent framing, RAG et XML alors que le cap porte sur le corps ; un bonus de forte correspondance peut dépasser le total ; LoreBase n’a pas de compteur d’écartés ; le budget adaptatif seul ne coupe pas StoryArc (voir [Gestionnaire de contexte](#gestionnaire-de-contexte)).
 - **Compteurs d’embeddings** : la carte **Embedding calls & cache** est de session (non persistée), sans tarif ni coût USD (embeddings hors ledger), les tokens sont seulement ceux rapportés par le fournisseur ou le plugin (les autres appels restent `Calls without token report`, sans estimation), les appels côté hôte sont exclus, un `batch-embeddings` du plugin hors TauriTavern compte pour une requête, le dédoublonnage TauriTavern (shim WebView vs rapport du plugin) n’est pas validé sur hôte réel, et aucun texte, secret ni message d’erreur n’est stocké (voir [Embedding calls & cache](#embedding-calls--cache)).
 - **Production tests** : l’option de **Diagnostics → Checks** écrit dans de vraies collections `vf_test_*` et consomme de vrais appels d’embedding ; à réserver aux diagnostics ciblés (voir [Page Action](#page-action)).
@@ -1236,6 +1242,10 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/getting-started/types-of-memory.md](Doc/getting-started/types-of-memory.md) | Les quatre mémoires de TauriTavern, et ce que VectTauri y ajoute. |
 | [Doc/getting-started/writing-lorebook-entries.md](Doc/getting-started/writing-lorebook-entries.md) | Écrire des entrées de lorebook que LoreBase et Entity-Lore pourront utiliser. |
 | [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) | Historique consolidé du projet : ce qui a été fait, bugs restants, suggestions, mesures passées et protocole TauriTavern en attente. |
+| [Doc/formation/etat-des-lieux-2026-12-20.md](Doc/formation/etat-des-lieux-2026-12-20.md) | État des lieux fonctionnel, priorités, pistes de recherche et feuille de route (20/12/2026). |
+| [Doc/formation/parcours-ia-llm.md](Doc/formation/parcours-ia-llm.md) | Parcours de formation IA/LLM en 8 modules, exercices, glossaire et guide de diagnostic. |
+| [Doc/formation/bibliographie-llm-rp.md](Doc/formation/bibliographie-llm-rp.md) | Bibliographie annotée : mémoire longue, RAG, agents et jeu de rôle. |
+| [Doc/formation/recall-lab-runs-2026-12-20.md](Doc/formation/recall-lab-runs-2026-12-20.md) | Runs Recall Lab réels des 19–20/12/2026 : 14 rapports, 5 jeux, résultats et limites. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |

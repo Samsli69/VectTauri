@@ -36,42 +36,44 @@ The catch: if the event with the perfect word wasn't in that first 100, it never
 <details>
 <summary>Technical detail</summary>
 
-The browser runs a dense vector search for the top ~100 candidates (`topK × 2`, at most 100), then scores BM25 on those candidates' text alone, with no sparse vector, and adds them up: `0.5 × vectorScore + 0.5 × bm25Score`.
+The browser runs a dense vector search for the top ~40 candidates at the default top-K (`topK × 2`, at most 100), then scores BM25 on those candidates' text alone, with no sparse vector, and adds them up: `0.5 × vectorScore + 0.5 × bm25Score`.
 
 </details>
 
 ### A2: Standard, with Hybrid
 
-The same first step as A1, the ~100 events that feel related. But A2 is smarter about the order. It scores that batch by meaning and by words, blends the 2 scores into 1, a bit more meaning than words, and gives a bonus to the events that do well on both. It's the one I recommend if you stay on Standard.
+The same first step as A1, the ~60 events that feel related at the default top-K. But A2 is smarter about the order. It scores that batch by meaning and by words, blends the 2 scores into 1, a bit more meaning than words, and gives a bonus to the events that do well on both. It's the one I recommend for the Database Browser's search if you stay on Standard.
 
-The catch is the same as A1's. A2 can only reorder the 100 it already grabbed. It still can't pull in a word match that missed the first step. Only A3 fixes that.
+The catch is the same as A1's. A2 can only reorder the pool it already grabbed. It still can't pull in a word match that missed the first step. Only A3 fixes that.
+
+**For EventBase on Standard, the path is A1.** EventBase never reads the Core page's **Method** setting; `eventSearchSettings()` forces `keyword_scoring_method: 'bm25'`. The **Method** setting only drives the Database Browser's search. On Qdrant, A3 runs Qdrant's hybrid RRF and then VectTauri's JS re-rank by default; **Re-rank in Qdrant** is opt-in.
 
 <details>
 <summary>Technical detail</summary>
 
-The browser runs a dense vector search for the top ~100 candidates (`topK × 3`, at most 100), then scores that same pool 2 ways, by vector similarity and by BM25 on their text, and blends them:
+The browser runs a dense vector search for the top ~60 candidates at the default top-K (`topK × 3`, at most 100), then scores that same pool 2 ways, by vector similarity and by BM25 on their text, and blends them:
 
 - **The blend**: a result that matches both ways scores `0.55 × similarity + 0.45 × BM25`, with BM25 squashed to 0 to 1. RRF (Reciprocal Rank Fusion), which ranks the 2 lists by position, only nudges that, by 5% to 10%.
 - **The bonus**: a result that matches both ways gets up to +8%. A result that matches 1 way only takes a penalty, ×0.55 for vector only and ×0.60 for words only.
 
-So BM25 can reorder what the vector search returned, but it can't find a match the vector search missed. Say you search "Astrid drinks the potion". If the vector search returned an event about Astrid and a potion, both lists rank it and the bonus lifts it. If the one event that says it is outside the top 100, A2 never sees it.
+So BM25 can reorder what the vector search returned, but it can't find a match the vector search missed. Say you search "Astrid drinks the potion". If the vector search returned an event about Astrid and a potion, both lists rank it and the bonus lifts it. If the one event that says it is outside the pool, A2 never sees it.
 
 </details>
 
 ### A3: Qdrant, the best one
 
-A3 is the big upgrade. Instead of grabbing ~100 events first, Qdrant searches your whole history both ways at once, by meaning AND by the exact words, its dense vectors and its sparse vectors, and does all the ranking and filtering on its own side, in 1 request. So a rare word buried in 1 event from 1,500 messages ago gets found directly, instead of missing the first cut.
+A3 is the big upgrade. Instead of grabbing a small pool first, Qdrant searches your whole history both ways at once, by meaning AND by the exact words, its dense vectors and its sparse vectors, in 1 request. By default, VectTauri then re-ranks and filters that list in the browser; **Re-rank in Qdrant** moves those steps into Qdrant. So a rare word buried in 1 event from 1,500 messages ago gets found directly, instead of missing the first cut.
 
 It's the difference between asking a shop clerk who only checks the front shelf, and one who checks the whole warehouse.
 
 <details>
 <summary>Technical detail</summary>
 
-Everything runs inside Qdrant, in 1 call:
+The search runs inside Qdrant, in 1 call:
 
 1. **Meaning and words over the WHOLE collection.** Every event is stored with 2 vectors: its dense vector, from your embedding model, and a sparse vector of its words, which VectTauri builds in the browser with the same word splitter as the search, CJK included. A search sends both, runs the 2 indexes in parallel over every event, and fuses the 2 lists with Qdrant's native RRF. Qdrant weighs each word by how rare it is across the whole collection (its IDF), on the server, so a rare word scores right.
-2. **The ranking, on the server.** Qdrant then scores those results with VectTauri's 4 weights, in the same call: `w_cosine × RRF + w_importance × (importance / 10) + w_persist × (1 if should_persist) + w_recency × decay(source window → chat length)`. The 4 weights are on the **ChatHistory** page, and the list comes back sorted.
-3. **The filters, on the server.** The minimum importance, and the events already visible in the recent chat, are dropped inside Qdrant. They never leave the server.
+2. **The ranking (default: in the browser).** By default, Qdrant returns the hybrid RRF list and VectTauri applies its 4 weights in the browser: `w_cosine × RRF + w_importance × (importance / 10) + w_persist × (1 if should_persist) + w_recency × decay(source window → chat length)`. With **Re-rank in Qdrant** on (opt-in), Qdrant applies that formula and the filters in the same call; at equal weights it does not order exactly like the JS path.
+3. **The filters (default: in the browser).** By default, the minimum importance and the events already visible in the recent chat are dropped by VectTauri. With **Re-rank in Qdrant** on, they are dropped inside Qdrant and never leave the server.
 
 The browser only boosts exact phrases, removes near-duplicates, and merges the results of several collections. Native re-rank needs Qdrant 1.13 or newer.
 
@@ -84,10 +86,10 @@ The browser only boosts exact phrases, removes near-duplicates, and merges the r
 | --- | --- | --- | --- |
 | Needs Qdrant | No | No | Yes, free |
 | Vectors it searches | Dense, then BM25 on the text | Dense, then BM25 on the text | Dense and sparse, together |
-| Words are searched in | The top ~100 by meaning only | The top ~100 by meaning only | Every event in the collection |
+| Words are searched in | The top ~40–100 by meaning only | The top ~60–100 by meaning only | Every event in the collection |
 | Can miss a word-only match | Yes | Yes | No |
 | How the scores join | `0.5 × vector + 0.5 × BM25`, in the browser | A 0.55 and 0.45 blend with a bonus for both, in the browser | Native RRF, on the server |
-| Ranking and filters | In the browser | In the browser | On the server |
+| Ranking and filters | In the browser | In the browser | In the browser by default; server opt-in |
 | Agent Mode | No | No | Yes |
 | Calls per search | 1 | 1 | 1 |
 | How far it scales | Hundreds of events | Hundreds of events | Thousands+ |

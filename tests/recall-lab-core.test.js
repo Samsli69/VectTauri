@@ -10,6 +10,7 @@ import {
     MAX_K,
     RecallLabError,
     aggregateMetrics,
+    canonicalJson,
     compareRuns,
     evaluateQuestion,
     evaluateRun,
@@ -322,6 +323,9 @@ describe('settings overrides and merge', () => {
         expect(clone.nested).not.toBe(settings.nested);
         expect(() => mergeSettings(null, {})).toThrow(RecallLabError);
         expect(aggregateMetrics([])).toMatchObject({ questions: 0, recallAtK: 0, contaminationRate: 0, avgInjectedBytes: 0 });
+        expect(canonicalJson({ b: 1, a: { d: 2, c: 3 } })).toBe(canonicalJson({ a: { c: 3, d: 2 }, b: 1 }));
+        expect(canonicalJson({ a: 1, b: undefined })).toBe('{"a":1}');
+        expect(canonicalJson([1, undefined, 2])).toBe('[1,null,2]');
     });
 });
 
@@ -375,4 +379,3 @@ describe('dataset version 2', () => {
         expect(evaluateQuestion(question, ['a', 'b'], { k: 10 }).ndcgAtK).toBe(1);
     });
 });
-

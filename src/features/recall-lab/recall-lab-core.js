@@ -353,6 +353,23 @@ export function cloneSettings(value) {
     return value;
 }
 
+/**
+ * A stable JSON form for hashing: object keys sorted, undefined object members
+ * skipped, undefined array members written as null, exactly as JSON.stringify
+ * would write them. Two equal datasets or settings snapshots always give the
+ * same text, whatever order their keys were built in.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function canonicalJson(value) {
+    if (value === undefined) return 'null';
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+    const keys = Object.keys(value).filter(key => value[key] !== undefined).sort();
+    return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+}
+
 function cloneOverrideValue(value, path, errors, ancestors) {
     if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
     if (typeof value === 'undefined') return undefined;

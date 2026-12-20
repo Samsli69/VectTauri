@@ -36,8 +36,13 @@ const settings = () => ({
     vector_backend: 'qdrant',
     eventbase_retrieval_top_k: 2,
     eventbase_event_variety: 0.15,
+    eventbase_max_tokens: 2048,
     agentic_retrieval_enabled: true,
     story_arc_mode_enabled: true,
+    embedding_provider: 'custom',
+    embedding_vllm_model: 'embed-test',
+    collections: { chat: { chatId: 'chat-1' } },
+    qdrant_api_key: 'super-secret',
     nested: { keep: true },
 });
 
@@ -65,6 +70,25 @@ describe('runRecallLab', () => {
         expect(current.story_arc_mode_enabled).toBe(true);
         expect(report.forcedOffSettings).toEqual([...FORCED_OFF_SETTINGS]);
         expect(report.profiles.A.aggregate.recallAtK).toBe(1);
+        expect(report.profiles.A.settings).toMatchObject({
+            vector_backend: 'qdrant',
+            eventbase_retrieval_top_k: 2,
+            eventbase_event_variety: 0.15,
+            eventbase_max_tokens: 2048,
+            agentic_retrieval_enabled: false,
+            story_arc_mode_enabled: false,
+            embedding_provider: 'custom',
+            embedding_vllm_model: 'embed-test',
+            nested: { keep: true },
+        });
+        expect(report.profiles.A.settings.collections).toBeUndefined();
+        expect(report.profiles.A.settings.qdrant_api_key).toBe('[redacted]');
+        expect(report.profiles.A.settingsHash).toMatch(/^[0-9a-f]{64}$/);
+        expect(report.datasetHash).toMatch(/^[0-9a-f]{64}$/);
+        expect(report.environment).toMatchObject({
+            backend: 'qdrant',
+            embedding: { provider: 'custom', model: 'embed-test' },
+        });
         expect(report.profiles.B).toBeNull();
         expect(report.comparison).toBeNull();
         expect(report.perQuery.every(row => row.B === undefined)).toBe(true);
@@ -88,6 +112,12 @@ describe('runRecallLab', () => {
         expect(current.eventbase_retrieval_top_k).toBe(2);
         expect(overridesB).toEqual({ eventbase_retrieval_top_k: 5, nested: { added: true } });
         expect(report.profiles.B.overrides).toEqual(overridesB);
+        expect(report.profiles.B.settings).toMatchObject({
+            eventbase_retrieval_top_k: 5,
+            nested: { keep: true, added: true },
+        });
+        expect(report.profiles.B.settings.qdrant_api_key).toBe('[redacted]');
+        expect(report.profiles.B.settingsHash).not.toBe(report.profiles.A.settingsHash);
         expect(report.dataset).toMatchObject({ name: 'Runner set', questionCount: 3, k: 2 });
         expect(report.comparison.deltas.recallAtK).toBeGreaterThan(0);
         expect(report.comparison.rows.map(row => row.id)).toEqual(['q1', 'q2', 'q3']);
@@ -346,4 +376,3 @@ describe('runRecallLab', () => {
         });
     });
 });
-

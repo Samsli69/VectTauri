@@ -337,10 +337,12 @@ describe('Recall Lab dialog', () => {
             const row = (misses, extra = {}) => ({ recallAtK: 0.5, mrr: 1, ndcgAtK: 0.6, contaminationCount: 0, falseSupersessionCount: 0, injectedCount: 1, injectedBytes: 10, injectedEventIds: ['B1'], missedExpectedIds: ['A3'], misses, ...extra });
             const report = {
                 dataset: { name: 'Breastplate', questionCount: 1 }, k: 10, generatedAt: 'now', collectionName: 'Copy 1',
+                datasetHash: 'a'.repeat(64),
+                environment: { extensionVersion: '2.0.0', backend: 'qdrant', embedding: { provider: 'custom', model: 'embed-test' } },
                 warnings: ["Only 95.0% of collection Copy 2's events have their messages in this chat."],
                 profiles: {
-                    A: { name: 'current settings', overrides: null, collectionName: 'Copy 1', eventCount: 3, matching, aggregate: { ...aggregate, exactRecallAtK: 0.25, foundByOtherEvent: 1, notStored: 0, storedNotFound: 1, nearMisses: 0 } },
-                    B: { name: 'collection Copy 2', overrides: null, collectionName: 'Copy 2', eventCount: 2, matching, aggregate: { ...aggregate, exactRecallAtK: 0, foundByOtherEvent: 0, notStored: 1, storedNotFound: 0, nearMisses: 1 } },
+                    A: { name: 'current settings', overrides: null, settingsHash: 'b'.repeat(64), collectionName: 'Copy 1', eventCount: 3, matching, aggregate: { ...aggregate, exactRecallAtK: 0.25, foundByOtherEvent: 1, notStored: 0, storedNotFound: 1, nearMisses: 0 } },
+                    B: { name: 'collection Copy 2', overrides: null, settingsHash: 'c'.repeat(64), collectionName: 'Copy 2', eventCount: 2, matching, aggregate: { ...aggregate, exactRecallAtK: 0, foundByOtherEvent: 0, notStored: 1, storedNotFound: 0, nearMisses: 1 } },
                 },
                 comparison: { deltas: { recallAtK: 0, recallAll: 0, mrr: 0, ndcgAtK: 0, contaminationCount: 0, falseSupersessionCount: 0, avgInjectedBytes: 0 }, summary: { better: 0, worse: 0, same: 1 }, rows: [] },
                 sameChat: { checked: 20, found: 19, share: 0.95 },
@@ -354,6 +356,15 @@ describe('Recall Lab dialog', () => {
             expect(text).toContain('Matcher: 50.0%, exact IDs: 25.0% (1 found by an unlabelled event)');
             expect(text).toContain('Not stored: 1 (1 near misses to check) · Stored, not found: 0');
             expect(text).toContain('Copy 2 · 2 events');
+            expect(text).toContain('Extension');
+            expect(text).toContain('2.0.0');
+            expect(text).toContain('Backend');
+            expect(text).toContain('qdrant');
+            expect(text).toContain('Embedding');
+            expect(text).toContain('custom · embed-test');
+            expect(text).toContain('Dataset hash');
+            expect(text).toContain('Settings hash');
+            expect(text).toContain('Full settings in the exported JSON; API keys redacted.');
             expect(text).toContain('Missed A3: stored, not found');
             expect(text).toContain('Missed A3 ("Tav sells the breastplate"): not stored in this collection · closest: "Tav parts with his armour" (summary, overlap 40.0%) · check');
             expect(text).toContain("Only 95.0% of collection Copy 2's events have their messages in this chat.");
@@ -361,4 +372,3 @@ describe('Recall Lab dialog', () => {
         });
     });
 });
-

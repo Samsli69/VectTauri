@@ -127,6 +127,20 @@ With overrides set, each question runs twice: profile A (current settings) then 
 
 These are measurements on a small hand-labelled set, not significance tests: a positive delta says B did better on these questions, not that it will on every chat.
 
+## Report snapshot
+
+The report carries a snapshot of the settings that actually ran, so two runs can be compared even after the live settings change:
+
+- **`datasetHash`** — SHA-256 of the canonical JSON of the validated dataset (questions, labels, `k`, matching, name and description).
+- **`environment`** — `extensionVersion` (the manifest version, or `null` when it cannot be read), `backend`, and `embedding` (`provider`, `model`, `connectionProfileId`). On a connection profile the model can be `null` because it lives in the profile; `connectionProfileId` identifies that profile.
+- **`profiles.A.settings` / `profiles.B.settings`** — the effective settings of each profile: Agent Mode and Story Arc forced off, B's overrides deep-merged, and every other setting as it ran.
+- **`profiles.A.settingsHash` / `profiles.B.settingsHash`** — SHA-256 of the canonical JSON of that profile's snapshot.
+- **Left out** — `collections`, `vecttauri_collection_registry`, `chat_lock_index`, `superadmin` and `forced_setting_values_applied`, which are internal state or collection metadata rather than settings.
+- **Redacted** — any key whose name is `api_key`, `secret`, `token`, `password` or `authorization` as a whole name segment; its value becomes `[redacted]`. This is a name check, not a guarantee: review a report before sharing it. It includes prompts, provider URLs and budgets.
+- **Canonical** — both hashes sort object keys, so they do not depend on property order. `settingsHash` identifies the redacted snapshot, not the live settings.
+
+The 14 runs of 19–20/12/2026 predate this snapshot: their reports carry only B's overrides, which is why their A baselines cannot always be reconstructed. New reports carry the snapshot.
+
 ## Comparing two extractions of one chat
 
 This answers "does an extraction setting help?", for example **Show stored events to the extractor** ([Memory-aware extraction](eventbase.md#memory-aware-extraction)). Event IDs differ from one extraction to the next, so labels written on one collection are recognised in the other by what the event is.
@@ -163,7 +177,18 @@ In rank order, each injected event counts for the one label it matches best amon
 
 The fixture's IDs belong to its test scenario, not to your collection. Its tests (`tests/recall-lab-fixture.test.js`) check the dataset rules and run it through an injected adapter: an oracle run scores recall 1, and a regressed profile B scores worse with contamination and false supersession. For a real benchmark, copy the fixture and replace the IDs with `event_id` values from your own collection.
 
-No real Qdrant search or LLM/embedding call is made in the Phase 0 tests: the runner and adapter are tested with injected seams, the dialog with jsdom, and the fixture with an oracle adapter. The first real measurements on a live chat remain to be run with Recall Lab.
+The Phase 0 tests make no real Qdrant search or LLM/embedding call: the runner and adapter are tested with injected seams, the dialog with jsdom, and the fixture with an oracle adapter. Real runs now exist; see [Real runs](#real-runs-1920122026).
+
+## Real runs (19–20/12/2026)
+
+Fourteen reports were exported: thirteen from the 89-event Sam Ashina collection (`qwen3-embedding-8b`, `k=10`, EventBase only, Agent Mode and Story Arc forced off) and one 42-question pilot on the older 166-event collection. The datasets are [v2](../../recall-lab-sam-ashina-v2.json), [v3](../../recall-lab-sam-ashina-v3.json), [v4](../../recall-lab-sam-ashina-v4-validation.json) (held out), [v5](../../recall-lab-sam-ashina-v5-validation.json) (confirmation) and the [42-question pilot](../../recall-lab-sam-ashina.json).
+
+- **v3, 38 questions:** 0.947 recall@10 → 1.000 with `native_rerank + gap 2`; contamination 12 → 10.
+- **v4, 24 held-out questions:** 0.854 → 0.938 with `importance 0.05 + recency 0.05`; contamination 13 → 12. `native_rerank + gap 2` raised contamination to 21 on this set.
+- **v5, 12 questions:** 0.958 → 1.000 with `dedup_content_similarity 0.92`; contamination stayed 4. It recovers `v5-09` (thread).
+- **No setting wins on all three sets.** The A baseline is not constant across runs (v3 0.947/12 vs 0.921/8; v4 0.854/13 vs 0.771/17), and these 14 reports predate the settings snapshot: they store only B's overrides. No `stale` labels were used, and no extraction or generation was measured.
+
+The full table, per-type results and methodological limits are in [recall-lab-runs-2026-12-20.md](../../Doc/formation/recall-lab-runs-2026-12-20.md).
 
 ## Limits of v0
 
@@ -173,7 +198,7 @@ No real Qdrant search or LLM/embedding call is made in the Phase 0 tests: the ru
 - **Two extractions: summaries written without spaces** (Japanese, Chinese) are one word each, so they match only when equal.
 - **Two extractions: labels are copied by hand** from collection A; the two copies must hold the same messages, or the same-chat check stops the run.
 - **JSON editing only.** There is no question editor, no dataset library or persistence, and no K input in the dialog: K comes from the dataset (or 10).
-- **No real-run coverage yet.** Phase 0 tests cover the core, runner, adapter, fixture and jsdom dialog; they do not verify a live Qdrant collection, a real embedding provider or a real LLM. The fixture's oracle/regressed numbers are synthetic, not product measurements.
+- **Real runs cover EventBase retrieval only.** Fourteen live runs exist (19–20/12/2026), but they do not measure extraction, generation, StoryArc/Agent Mode, shared-budget finalization or false supersession. The fixture's oracle/regressed numbers remain synthetic.
 - **Not an end-to-end prompt benchmark.** The bytes and metrics do not include the other blocks, the shared budget's finalization, or the host's own prompt; use Diagnostics → Context for the whole prompt.
 - **Cost.** Query embeddings may be billed per question and per profile; there are no extraction calls and no writes.
 

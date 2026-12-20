@@ -248,6 +248,7 @@ function perQueryTableMarkup(report) {
  */
 export function reportMarkup(report) {
     const { dataset, profiles, comparison } = report;
+    const shortHash = value => (typeof value === 'string' && value ? `${value.slice(0, 12)}…` : '—');
     const meta = [
         { text: 'Dataset', name: dataset.name ?? '(unnamed)' },
         { text: 'Questions', name: String(dataset.questionCount) },
@@ -256,6 +257,21 @@ export function reportMarkup(report) {
         { text: 'Generated', name: report.generatedAt },
         { text: 'Scope', name: 'EventBase block only; Agent Mode and Story Arc off; no extraction call.' },
     ];
+    if (report.environment?.extensionVersion) meta.push({ text: 'Extension', name: report.environment.extensionVersion });
+    if (report.environment?.backend) meta.push({ text: 'Backend', name: report.environment.backend });
+    if (report.environment?.embedding) {
+        const embedding = report.environment.embedding;
+        meta.push({ text: 'Embedding', name: [embedding.provider, embedding.model || embedding.connectionProfileId].filter(Boolean).join(' · ') || '—' });
+    }
+    if (report.datasetHash) meta.push({ text: 'Dataset hash', name: shortHash(report.datasetHash) });
+    if (profiles.A?.settingsHash || profiles.B?.settingsHash) {
+        const hashes = [`A ${shortHash(profiles.A?.settingsHash)}`];
+        if (profiles.B) hashes.push(`B ${shortHash(profiles.B.settingsHash)}`);
+        meta.push({ text: 'Settings hash', name: hashes.join(' · ') });
+    }
+    if (report.datasetHash || profiles.A?.settingsHash) {
+        meta.push({ text: 'Snapshot', name: 'Full settings in the exported JSON; API keys redacted.' });
+    }
     if (isFingerprint(profiles.B)) meta.push({ text: 'Profile B', name: profiles.B.name });
     if (profiles.B?.overrides) meta.push({ text: 'Overrides B', name: JSON.stringify(profiles.B.overrides) });
     else if (!profiles.B) meta.push({ text: 'Profile B', name: 'none (no overrides given)' });

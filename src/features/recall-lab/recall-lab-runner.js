@@ -23,6 +23,7 @@
 import {
     DEFAULT_MATCHING,
     RecallLabError,
+    canonicalJson,
     cloneSettings,
     compareRuns,
     evaluateRun,
@@ -34,6 +35,8 @@ import {
     validateOverrides,
 } from './recall-lab-core.js';
 import { evaluateMatchedQuestion, fingerprintOf, matchedAggregate, sameChatShare } from './recall-lab-match-core.js';
+import { loadExtensionManifest } from '../../shared/extension-manifest.js';
+import { sha256 } from '../../shared/sha256.js';
 
 /** Under this share of collection B's events read from the open chat, the comparison stops. */
 export const SAME_CHAT_MIN_SHARE = 0.9;
@@ -49,6 +52,89 @@ const SCOPE = Object.freeze({
     embeddingsPossible: true,
     sharedBudgetFinalizeApplied: false,
 });
+
+/** Internal state and collection metadata that do not belong in a settings snapshot. */
+const SNAPSHOT_OMIT_KEYS = Object.freeze([
+    'collections',
+    'vecttauri_collection_registry',
+    'chat_lock_index',
+    'superadmin',
+    'forced_setting_values_applied',
+]);
+
+/** A setting name that looks like a credential is redacted rather than copied. */
+const SECRET_KEY = /(^|[_-])(api[_-]?key|secret|token|password|authorization)(?=$|[_-])/i;
+
+const EMBEDDING_MODEL_FIELDS = Object.freeze({
+    openrouter: 'embedding_openrouter_model',
+    ollama: 'embedding_ollama_model',
+    vllm: 'embedding_vllm_model',
+    custom: 'embedding_vllm_model',
+});
+
+const encoder = new TextEncoder();
+
+/** Copy a settings value, replacing secret-looking entries with a marker. */
+function redactSnapshot(value) {
+    if (Array.isArray(value)) return value.map(redactSnapshot);
+    if (value && typeof value === 'object') {
+        const copy = {};
+        for (const [key, item] of Object.entries(value)) {
+            copy[key] = SECRET_KEY.test(key) ? '[redacted]' : redactSnapshot(item);
+        }
+        return copy;
+    }
+    return value;
+}
+
+/**
+ * The settings a profile actually ran with, ready to put in the report. Collection metadata
+ * and internal state are left out, and credential-looking values are replaced by
+ * `[redacted]`; every other effective setting is kept, including the ones that decide
+ * retrieval, ranking, dedup and budgets.
+ *
+ * @param {object} settings
+ * @returns {object}
+ */
+function settingsSnapshot(settings) {
+    const copy = cloneSettings(settings);
+    for (const key of SNAPSHOT_OMIT_KEYS) delete copy[key];
+    return redactSnapshot(copy);
+}
+
+/** The SHA-256 hex digest of some text, with the same bytes in a secure context and on plain http. */
+function sha256Hex(text) {
+    return Array.from(sha256(encoder.encode(text)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The effective settings, their snapshot and the hash that identifies that snapshot. */
+function snapshotWithHash(settings) {
+    const snapshot = settingsSnapshot(settings);
+    return { settings: snapshot, settingsHash: sha256Hex(canonicalJson(snapshot)) };
+}
+
+/** The embedding provider, model and profile the run used, as far as settings can say. */
+function embeddingInfoOf(settings) {
+    const provider = typeof settings.embedding_provider === 'string' ? settings.embedding_provider : null;
+    const modelField = provider ? EMBEDDING_MODEL_FIELDS[provider] : null;
+    return {
+        provider,
+        model: modelField && typeof settings[modelField] === 'string' && settings[modelField] ? settings[modelField] : null,
+        connectionProfileId: typeof settings.embedding_connection_profile_id === 'string' && settings.embedding_connection_profile_id
+            ? settings.embedding_connection_profile_id
+            : null,
+    };
+}
+
+/** The manifest version, or null when the manifest cannot be read (for example in a unit test). */
+async function extensionVersionOf() {
+    try {
+        const manifest = await loadExtensionManifest();
+        return typeof manifest?.version === 'string' ? manifest.version : null;
+    } catch {
+        return null;
+    }
+}
 
 function abortError() {
     const error = new Error('Recall Lab was cancelled.');
@@ -196,6 +282,15 @@ export async function runRecallLab({
         compared = { targetB, nameA, nameB, eventsA, eventsB, labels, sameChat };
     }
     const profileBSettings = bSettings ?? (compared ? baseSettings : null);
+    const snapshotA = snapshotWithHash(baseSettings);
+    const snapshotB = profileBSettings ? snapshotWithHash(profileBSettings) : null;
+    const extensionVersion = await extensionVersionOf();
+    const datasetHash = sha256Hex(canonicalJson(parsed.dataset));
+    const environment = {
+        extensionVersion,
+        backend: preflight?.collection?.backend ?? baseSettings.vector_backend ?? null,
+        embedding: embeddingInfoOf(baseSettings),
+    };
     const profiles = [
         { key: 'A', settings: baseSettings, collection: compared ? collectionA : undefined },
         ...(profileBSettings ? [{ key: 'B', settings: profileBSettings, collection: compared ? compared.targetB : undefined }] : []),
@@ -283,15 +378,18 @@ export async function runRecallLab({
             questionCount: questions.length,
             k: effectiveK,
         },
+        datasetHash,
         k: effectiveK,
         chatId: preflight?.chatId ?? null,
         collectionId: preflight?.collectionId ?? null,
         collectionName: preflight?.collectionName ?? null,
+        environment,
         profiles: {
-            A: { name: 'current settings', overrides: null, aggregate: runA.aggregate, ...collectionOf(collectionA, compared?.eventsA) },
+            A: { name: 'current settings', overrides: null, ...snapshotA, aggregate: runA.aggregate, ...collectionOf(collectionA, compared?.eventsA) },
             B: runB ? {
                 name: nameOfB(),
                 overrides: checkedB.overrides,
+                ...snapshotB,
                 aggregate: runB.aggregate,
                 ...collectionOf(compared ? compared.targetB : collectionA, compared?.eventsB),
             } : null,
