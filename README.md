@@ -1283,6 +1283,7 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/formation/recall-lab-rp-headless-results-2026-12-20.json](Doc/formation/recall-lab-rp-headless-results-2026-12-20.json) | Résultats bruts de la boucle RP headless. |
 | [Doc/formation/recall-lab-rp-long-2026-12-20.md](Doc/formation/recall-lab-rp-long-2026-12-20.md) | Boucle RP longue avec rappels volontaires : 15 tours, 1 `updates`, 0 `known`. |
 | [Doc/formation/recall-lab-rp-long-results-2026-12-20.json](Doc/formation/recall-lab-rp-long-results-2026-12-20.json) | Résultats bruts de la boucle RP longue. |
+| [Doc/formation/bug-audit-2026-12-20.md](Doc/formation/bug-audit-2026-12-20.md) | Audit de bugs mémoire consciente/`updates` : correctifs et points restants. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |

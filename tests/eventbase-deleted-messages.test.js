@@ -248,9 +248,11 @@ describe('auto-sync on a chat whose end was deleted', () => {
         setEventsPinned(key(chatUUID), [doomed.hash, kept.hash], true);
         const linker = pointOf(4);
         linker.metadata.story_links = [{ event_id: doomed.metadata.event_id, type: 'continues', thread: '' }];
+        linker.metadata.updates = doomed.metadata.event_id;
         await autoSync(story(0, 5), chatUUID);
         expect(getPinnedHashes(key(chatUUID))).toEqual([kept.hash]);
         expect(linker.metadata.story_links).toEqual([]);
+        expect(linker.metadata.updates).toBeNull();
     });
 
     it('lists the collection once for a summary put in front of the chat', async () => {

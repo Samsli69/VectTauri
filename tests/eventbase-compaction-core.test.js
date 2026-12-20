@@ -96,7 +96,24 @@ describe('planCompaction', () => {
     });
 
     it('plans nothing for a collection without repeats', () => {
-        expect(planCompaction([eventOf('a', 0), eventOf('b', 2)])).toEqual({ repeats: [], repeatWindowCount: 0, linkMoves: [], movedLinkCount: 0, replacementById: new Map() });
+        expect(planCompaction([eventOf('a', 0), eventOf('b', 2)])).toEqual({ repeats: [], repeatWindowCount: 0, linkMoves: [], movedLinkCount: 0, updateMoves: [], replacementById: new Map() });
+    });
+
+    it('plans to move updates links off removed events to the event that replaced them', () => {
+        const linker = { ...eventOf('later', 6, { time: 3000 }), updates: 'older-0' };
+        const moved = { ...eventOf('later-2', 8, { time: 3000 }), updates: 'older-2' };
+        const plan = planCompaction([
+            eventOf('older-0', 0, { time: 1000 }),
+            eventOf('newest-0', 0, { time: 2000 }),
+            eventOf('older-2', 2, { time: 1000 }),
+            eventOf('newest-2', 2, { time: 2000 }),
+            linker,
+            moved,
+        ]);
+        expect(plan.updateMoves).toEqual([
+            { event: linker, updates: 'newest-0' },
+            { event: moved, updates: 'newest-2' },
+        ]);
     });
 });
 

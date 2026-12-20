@@ -21,9 +21,9 @@
  * the same hash wherever it sits. The time keeps two sessions extracting one
  * window at once from removing each other's newer events.
  *
- * StoryArc links that pointed at a replaced event move to the first new event of
- * its window, so a walk still passes through that moment; a link to an event of
- * a window whose new read found none is dropped.
+ * StoryArc links and memory-aware `updates` links that pointed at a replaced event move to the first new event of
+ * its window, so a walk still passes through that moment; a link to an event of a window whose new read found none is
+ * dropped (or cleared, for `updates`).
  *
  * createWindowReplacement (eventbase-store.js) reads and writes the collection.
  * ============================================================================
@@ -146,6 +146,27 @@ export function linksMovedToReplacements(storedEvents, replacementById) {
             newLinks.push(newLink);
         }
         writes.push({ event, links: newLinks });
+    }
+    return writes;
+}
+
+/**
+ * The events whose `updates` link points at a replaced event. The link moves to the event that replaces its target,
+ * or is cleared (null) when nothing replaced it, so no `updates` outlives the event it named. Events being replaced
+ * themselves are left out: they are going.
+ *
+ * @param {object[]} storedEvents - The collection's events, with their updates link
+ * @param {Map<string, string|null>} replacementById - From replacementIdsOf
+ * @returns {{event: object, updates: string|null}[]} each event whose updates link changes, with its new link
+ */
+export function updatesMovedToReplacements(storedEvents, replacementById) {
+    const writes = [];
+    for (const event of storedEvents) {
+        if (replacementById.has(event.event_id)) continue;
+        if (typeof event.updates !== 'string' || !replacementById.has(event.updates)) continue;
+        const target = replacementById.get(event.updates);
+        if (target === event.updates) continue;
+        writes.push({ event, updates: target ?? null });
     }
     return writes;
 }

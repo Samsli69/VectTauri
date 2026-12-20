@@ -10,6 +10,7 @@ import {
     linksMovedToReplacements,
     mayHoldEarlierEvents,
     replacementIdsOf,
+    updatesMovedToReplacements,
     windowSpanOf,
 } from '../src/features/eventbase/eventbase-window-replacement-core.js';
 
@@ -184,5 +185,28 @@ describe('linksMovedToReplacements', () => {
             eventOf('old-a', 4, { links: [{ event_id: 'old-b', type: 'continues', thread: '' }] }),
         ];
         expect(linksMovedToReplacements(events, replacementById)).toEqual([]);
+    });
+});
+
+describe('updatesMovedToReplacements', () => {
+    const replacementById = new Map([['old-a', 'new-a'], ['emptied', null]]);
+
+    it('points an updates link at the event that replaced its target', () => {
+        const changed = { ...eventOf('later', 10), updates: 'old-a' };
+        expect(updatesMovedToReplacements([changed], replacementById)).toEqual([{ event: changed, updates: 'new-a' }]);
+    });
+
+    it('clears an updates link whose target was replaced by nothing', () => {
+        const changed = { ...eventOf('later', 10), updates: 'emptied' };
+        expect(updatesMovedToReplacements([changed], replacementById)).toEqual([{ event: changed, updates: null }]);
+    });
+
+    it('leaves other links, missing links and replaced events themselves alone', () => {
+        const events = [
+            { ...eventOf('untouched', 8), updates: 'kept' },
+            eventOf('undecided', 9),
+            { ...eventOf('old-a', 4), updates: 'emptied' },
+        ];
+        expect(updatesMovedToReplacements(events, replacementById)).toEqual([]);
     });
 });

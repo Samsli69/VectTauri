@@ -88,7 +88,7 @@ const REGISTRY_KEY = `qdrant:${COLLECTION}`;
 const settings = { vector_backend: 'qdrant' };
 
 /** A stored event of the two-message window starting at windowStart; its point's hash is `hash`. */
-const eventOf = (hash, windowStart, { time = 1000, order = 0, links } = {}) => ({
+const eventOf = (hash, windowStart, { time = 1000, order = 0, links, updates } = {}) => ({
     _hash: hash,
     event_id: `event-${hash}`,
     created_at: time,
@@ -97,6 +97,7 @@ const eventOf = (hash, windowStart, { time = 1000, order = 0, links } = {}) => (
     source_message_hashes: [windowStart * 10, windowStart * 10 + 1],
     window_event_order: order,
     ...(links ? { story_links: links } : {}),
+    ...(updates ? { updates } : {}),
 });
 
 /** A stored event as the store writes it: its point's hash is the hash of its event ID. */
@@ -155,6 +156,20 @@ describe('Compact collection', () => {
         expect(backend.deleteVectorItems.mock.invocationCallOrder[0]).toBeLessThan(keepWindowsOfRemovedEvents.mock.invocationCallOrder[0]);
         expect(removals).toHaveBeenCalledWith(COLLECTION, ['event-11']);
         expect(backend.deleteVectorItems.mock.invocationCallOrder[0]).toBeLessThan(removals.mock.invocationCallOrder[0]);
+    });
+
+    it('moves an updates link off a removed repeat before deleting it', async () => {
+        const oldEvent = eventOf(11, 0, { time: 1000 });
+        const newEvent = eventOf(12, 0, { time: 2000 });
+        const updater = eventOf(13, 4, { time: 3000, updates: 'event-11' });
+        listStoryEventsMock.mockResolvedValue([oldEvent, newEvent, updater]);
+        const plan = await planCollectionCompaction(COLLECTION, settings);
+
+        const result = await compactCollection(plan, COLLECTION, settings);
+
+        expect(result.removedCount).toBe(1);
+        expect(backend.updateChunkMetadata).toHaveBeenCalledWith(COLLECTION, 13, { updates: 'event-12' }, settings);
+        expect(backend.updateChunkMetadata.mock.invocationCallOrder[0]).toBeLessThan(backend.deleteVectorItems.mock.invocationCallOrder[0]);
     });
 
     it('removes the repeated events with no link write when no link points at them', async () => {

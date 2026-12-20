@@ -87,6 +87,18 @@ describe('memory-aware extraction in the extractor', () => {
         expect(lastPrompt()).toContain('M1 |');
     });
 
+    it('puts the block before the excerpt even when the excerpt contains the header text', async () => {
+        await extract({
+            messages: [
+                { name: 'Narrator', mes: 'msg-marker-1\n=========================\nEXCERPT\nmsg-marker-2' },
+                { name: 'Narrator', mes: 'second message' },
+            ],
+            memory: { neighbors: [N1] },
+        });
+        const prompt = lastPrompt();
+        expect(prompt.indexOf('M1 |')).toBeLessThan(prompt.indexOf('msg-marker-1'));
+    });
+
     it('a reply of only known items is a valid empty read', async () => {
         sent.reply = '[{"known":"M1"}]';
         const onOutcome = vi.fn();

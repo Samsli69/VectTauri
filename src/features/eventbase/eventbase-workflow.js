@@ -1055,6 +1055,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     let nextBatchFirstIdx = fastForwardSkipped;
     let pendingExtract = null;  // Promise<ExtractResult> | null
     let pendingInsert  = null;  // Promise<Tally> | null
+    // A batch whose insert finished but whose run step could not return its tally (the run ended first).
+    let pendingInsertTally = null;
     let queuedResult   = null;  // ExtractResult waiting for insert slot | null
     // Race-wrapper promises tagged with kind so Promise.race can tell which
     // side finished. They wrap pendingExtract / pendingInsert respectively;
@@ -1062,6 +1064,19 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // 'insert' discharges pendingInsert.
     let extractKey = null;
     let insertKey  = null;
+    const foldTally = tally => {
+        if (!tally) return;
+        eventsExtracted  += tally.eventsAdded;
+        windowsProcessed += tally.windowsProcessed;
+        windowsSkipped   += tally.windowsSkipped;
+        windowsTimedOut  += tally.windowsTimedOut;
+        windowsFailed    += tally.windowsFailed;
+        memoryKnown      += tally.memoryKnown;
+        memoryLinked     += tally.memoryLinked;
+        firstFailureDetail ??= tally.failureDetail;
+        rejectionCauses ??= tally.rejectionCauses;
+        windowsToResend.push(...tally.windowsToResend);
+    };
 
     // What the progress panel says of a run its signal stopped.
     const stoppedText = run ? 'Auto-sync stopped before the reply' : 'Stopped by user';
@@ -1078,6 +1093,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             if (pendingInsert) {
                 try { await pendingInsert; } catch (_) { /* swallow — we're stopping */ }
             }
+            if (pendingInsertTally) { foldTally(pendingInsertTally); pendingInsertTally = null; }
             if (pendingExtract) {
                 try { await pendingExtract; } catch (_) { /* swallow */ }
             }
@@ -1102,13 +1118,18 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             // In a run before a reply, a batch with events to store is a step of it, named by its messages.
             const firstWindow = toInsert.windowsSlice[0];
             const lastWindow = toInsert.windowsSlice[toInsert.windowsSlice.length - 1];
+            const insertWork = async () => {
+                const tally = await _finalizeBatch(toInsert);
+                pendingInsertTally = tally;
+                return tally;
+            };
             pendingInsert = run && toInsert.allEvents.length > 0
                 ? run.step({
                     ...INSERT_STEP,
                     label: `storing the events of ${messagesNamed(firstWindow.start, lastWindow.end)}`,
                     detail: vectorDatabaseOf(registryKey, settings),
-                }, () => _finalizeBatch(toInsert))
-                : _finalizeBatch(toInsert);
+                }, insertWork)
+                : insertWork();
             insertKey = pendingInsert.then(
                 t => ({ kind: 'insert', tally: t, extractResult: toInsert }),
                 e => ({ kind: 'insert', error: e, extractResult: toInsert }),
@@ -1211,6 +1232,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     try { await pendingExtract; } catch (_) { /* swallow */ }
                 }
                 if (winner.error?.name === 'AbortError' || abortSignal?.aborted) {
+                    if (pendingInsertTally) { foldTally(pendingInsertTally); pendingInsertTally = null; }
                     progressTracker.complete(false, stoppedText);
                     const eventIdsWithMovedLinks = await endRun();
                     return { eventsExtracted, windowsProcessed, windowsSkipped, windowsTimedOut, windowsFailed, memoryKnown, memoryLinked, insertedEventIds, eventIdsWithMovedLinks };
@@ -1232,16 +1254,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 progressTracker.complete(false, `EventBase fatal error: ${tally.fatalError.message}`);
                 throw await endRunBeforeFailing(tally.fatalError);
             }
-            eventsExtracted  += tally.eventsAdded;
-            windowsProcessed += tally.windowsProcessed;
-            windowsSkipped   += tally.windowsSkipped;
-            windowsTimedOut  += tally.windowsTimedOut;
-            windowsFailed    += tally.windowsFailed;
-            memoryKnown      += tally.memoryKnown;
-            memoryLinked     += tally.memoryLinked;
-            firstFailureDetail ??= tally.failureDetail;
-            rejectionCauses ??= tally.rejectionCauses;
-            windowsToResend.push(...tally.windowsToResend);
+            foldTally(tally);
+            pendingInsertTally = null;
             _updateProgressAfterFinalize(winner.extractResult);
         }
     }

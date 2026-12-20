@@ -26,7 +26,7 @@ import {
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
 import { buildEmbedText } from './eventbase-schema.js';
-import { findReplacedEvents, linksMovedToReplacements, mayHoldEarlierEvents, replacementIdsOf, windowSpanOf } from './eventbase-window-replacement-core.js';
+import { findReplacedEvents, linksMovedToReplacements, mayHoldEarlierEvents, replacementIdsOf, updatesMovedToReplacements, windowSpanOf } from './eventbase-window-replacement-core.js';
 import { eventWindowsOf, everyWindowRead, isListingWithPayload, windowFingerprint, windowFingerprintsOf, windowsOnlyOnTheRecord } from './eventbase-window-record-core.js';
 import { deletedTailCandidates, findEventsOfDeletedMessages } from './eventbase-deleted-messages-core.js';
 import { distinguishRepeats, isMessageKnown, sourceMessageHashes } from './eventbase-message-hash.js';
@@ -634,23 +634,35 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
          */
         async moveLinksOffReplacedEvents() {
             if (!replacementById.size) return [];
-            let writes;
+            let storedEvents;
             try {
-                writes = linksMovedToReplacements(await readStoredEvents(collectionId, settings), replacementById);
+                storedEvents = await readStoredEvents(collectionId, settings);
             } catch (err) {
-                log.warn(`[EventBase] Could not read ${collectionId} to move links off replaced events, so walks skip those links:`, err);
+                log.warn(`[EventBase] Could not read ${collectionId} to move links and updates off replaced events, so walks skip those links:`, err);
                 return [];
             }
+            // StoryArc links and memory-aware `updates` links both point at an event_id: both must leave a replaced
+            // event before it is deleted, or point at the event that took its place.
+            const fieldsById = new Map();
+            for (const { event, links } of linksMovedToReplacements(storedEvents, replacementById)) {
+                fieldsById.set(event.event_id, { event, fields: { story_links: links } });
+            }
+            for (const { event, updates } of updatesMovedToReplacements(storedEvents, replacementById)) {
+                const write = fieldsById.get(event.event_id) ?? { event, fields: {} };
+                write.fields.updates = updates;
+                fieldsById.set(event.event_id, write);
+            }
+            const writes = [...fieldsById.values()];
             let movedCount = 0;
-            for (const { event, links } of writes) {
+            for (const { event, fields } of writes) {
                 try {
-                    await writeStoredFields(collectionId, event._hash, { story_links: links }, settings);
+                    await writeStoredFields(collectionId, event._hash, fields, settings);
                     movedCount++;
                 } catch (err) {
-                    log.warn(`[EventBase] Could not move the links of the event at message ${event.source_window_start} off replaced events:`, err);
+                    log.warn(`[EventBase] Could not move the links or updates of the event at message ${event.source_window_start} off replaced events:`, err);
                 }
             }
-            if (writes.length) log.lifecycle(`[EventBase] Moved links off replaced events on ${movedCount} of ${writes.length} event(s)`);
+            if (writes.length) log.lifecycle(`[EventBase] Moved links/updates off replaced events on ${movedCount} of ${writes.length} event(s)`);
             if (movedCount > 0) invalidateStoryEventsCache(collectionId);
             return writes.map(({ event }) => event.event_id);
         },
@@ -812,13 +824,21 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
 
             const removedIdSet = new Set(removedIds);
             const keptEvents = storedEvents.filter(event => !removedIdSet.has(event.event_id));
+            const removedById = new Map(removedIds.map(id => [id, null]));
             let isLinkDropped = false;
-            for (const { event, links } of linksMovedToReplacements(keptEvents, new Map(removedIds.map(id => [id, null])))) {
+            for (const { event, links } of linksMovedToReplacements(keptEvents, removedById)) {
                 try {
                     await writeStoredFields(collectionId, event._hash, { story_links: links }, settings);
                     isLinkDropped = true;
                 } catch (err) {
                     log.warn(`[EventBase] Could not drop the links of the event at message ${event.source_window_start} to events of deleted messages:`, err);
+                }
+            }
+            for (const { event, updates } of updatesMovedToReplacements(keptEvents, removedById)) {
+                try {
+                    await writeStoredFields(collectionId, event._hash, { updates }, settings);
+                } catch (err) {
+                    log.warn(`[EventBase] Could not drop the updates link of the event at message ${event.source_window_start} to events of deleted messages:`, err);
                 }
             }
             if (isLinkDropped) invalidateStoryEventsCache(collectionId);

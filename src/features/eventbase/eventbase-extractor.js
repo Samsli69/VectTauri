@@ -501,8 +501,11 @@ const EXCERPT_HEADER = '=========================\nEXCERPT';
  */
 function withMemoryBlock(prompt, excerptText, block) {
     if (!block) return prompt;
-    const header = prompt.lastIndexOf(EXCERPT_HEADER);
-    const at = header >= 0 ? header : prompt.lastIndexOf(excerptText);
+    // Look for the template's header only before the excerpt: an excerpt may itself contain the header text, and
+    // inserting the block there would put it inside the story instead of above it.
+    const excerptAt = prompt.lastIndexOf(excerptText);
+    const header = excerptAt >= 0 ? prompt.lastIndexOf(EXCERPT_HEADER, excerptAt) : prompt.lastIndexOf(EXCERPT_HEADER);
+    const at = header >= 0 ? header : excerptAt;
     return at >= 0 ? `${prompt.slice(0, at)}${block}\n\n${prompt.slice(at)}` : `${block}\n\n${prompt}`;
 }
 

@@ -15,6 +15,9 @@
 import { parseEmbedText } from './eventbase-schema.js';
 import { getMemoryBlockText } from './prompts-i18n.js';
 
+/** The suffix Qdrant appends to a stored text so its sparse vector carries the keywords. */
+const KEYWORD_SUFFIX = / \[KEYWORDS: [^\]]*\]$/;
+
 /** How many stored windows count as recent, and how many recent and similar events a window is shown at most. */
 export const MEMORY_NEIGHBOR_LIMITS = Object.freeze({ recentWindows: 2, recent: 3, similar: 3 });
 
@@ -37,7 +40,9 @@ const textOf = value => (typeof value === 'string' ? value.trim() : '');
 export function neighborOf(item) {
     if (!item || typeof item !== 'object') return null;
     const fields = item.metadata && typeof item.metadata === 'object' ? item.metadata : item;
-    const parsed = parseEmbedText(item.text ?? fields.text);
+    // Qdrant appends the keywords to the stored text; strip them before reading the content fields back, or a
+    // keyword suffix on the last line (RESULT, CHARS, …) would leak into that field.
+    const parsed = parseEmbedText(String(item.text ?? fields.text ?? '').replace(KEYWORD_SUFFIX, ''));
     const eventId = textOf(fields.event_id);
     const summary = textOf(fields.summary) || textOf(parsed.summary);
     if (!eventId || !summary) return null;
@@ -63,7 +68,13 @@ export function neighborOf(item) {
  */
 export function selectNeighbors({ recent, similar, windowStart }) {
     const isEarlier = event => event && event.source_window_start !== null && event.source_window_start < windowStart;
-    const earlierRecent = (recent || []).filter(isEarlier);
+    // A listing can return the same event twice (a retried page, a merged result): show it once.
+    const seenRecent = new Set();
+    const earlierRecent = (recent || []).filter(isEarlier).filter(event => {
+        if (seenRecent.has(event.event_id)) return false;
+        seenRecent.add(event.event_id);
+        return true;
+    });
     const latestStarts = [...new Set(earlierRecent.map(event => event.source_window_start))]
         .sort((a, b) => b - a)
         .slice(0, MEMORY_NEIGHBOR_LIMITS.recentWindows);

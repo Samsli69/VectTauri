@@ -256,6 +256,21 @@ describe('a window extracted again', () => {
         expect(linker.metadata.story_links).toEqual([{ event_id: replacementId, type: 'continues', thread: '' }]);
     });
 
+    it('moves an updates link off the replaced event to the event that replaced it', async () => {
+        const chatUUID = newChatUUID();
+        const chat = buildChat(6);
+        await run(chat, chatUUID);
+        const [replacedId] = eventIdsOfWindow(2);
+        const updater = state.points.find(point => point.metadata.source_window_start === 4);
+        updater.metadata.updates = replacedId;
+
+        await run(withNextTurn(rewritten(chat, 2)), chatUUID);
+
+        const [replacementId] = eventIdsOfWindow(2);
+        expect(replacementId).not.toBe(replacedId);
+        expect(updater.metadata.updates).toBe(replacementId);
+    });
+
     it('moves a Core Facts pin off the replaced event to the event that replaced it', async () => {
         const chatUUID = newChatUUID();
         const chat = buildChat(6);

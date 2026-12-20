@@ -204,11 +204,13 @@ describe('auto-sync before a reply, in its run', () => {
         expect(isWindowRead(messages, 0, chat)).toBe(false);
 
         insert.release();
-        await ingestion;
+        const result = await ingestion;
         expect(isWindowRead(messages, 0, chat)).toBe(true);
         expect(getVectorizationTip(chat.registryKey)).toBe(2);
         expect(state.inserts).toHaveLength(1);
         expect(isWindowRead(messages, 2, chat)).toBe(false);
+        // The insert that finished after the run's end is still part of what the run reports.
+        expect(result).toMatchObject({ eventsExtracted: 1, windowsProcessed: 1 });
     });
 
     it('ends at once when a call fails, with no resend pass, the window left for the auto-sync after the reply', async () => {

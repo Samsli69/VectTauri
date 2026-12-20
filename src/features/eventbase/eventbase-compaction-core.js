@@ -23,7 +23,7 @@
  */
 
 import { counted } from '../../shared/counted.js';
-import { findReplacedEvents, linksMovedToReplacements, replacementIdsOf, windowSpanOf } from './eventbase-window-replacement-core.js';
+import { findReplacedEvents, linksMovedToReplacements, replacementIdsOf, updatesMovedToReplacements, windowSpanOf } from './eventbase-window-replacement-core.js';
 
 /**
  * The events of each window's newest extraction that records when it ran: those with the window's latest created_at.
@@ -45,9 +45,10 @@ function newestExtractionEvents(events) {
  * What Compact collection would change, without changing it.
  *
  * @param {object[]} events - A collection's stored events, each with its point's `_hash`
- * @returns {{repeats: object[], repeatWindowCount: number, linkMoves: {event: object, links: object[]}[], movedLinkCount: number, replacementById: Map<string, string|null>}}
+ * @returns {{repeats: object[], repeatWindowCount: number, linkMoves: {event: object, links: object[]}[], movedLinkCount: number, updateMoves: {event: object, updates: string|null}[], replacementById: Map<string, string|null>}}
  *   repeats, the events it removes; linkMoves, the events whose links it rewrites first; replacementById, the event
- *   that stays for each removed one (its window's newest extraction's first event), so its Core Facts pin can follow
+ *   that stays for each removed one (its window's newest extraction's first event), so its Core Facts pin can follow;
+ *   updateMoves, the events whose `updates` link it rewrites first
  */
 export function planCompaction(events) {
     const newestEvents = newestExtractionEvents(events);
@@ -55,11 +56,13 @@ export function planCompaction(events) {
     const repeats = findReplacedEvents(events, newestEvents, new Set());
     const replacementById = replacementIdsOf(repeats, newestEvents);
     const linkMoves = linksMovedToReplacements(events, replacementById);
+    const updateMoves = updatesMovedToReplacements(events, replacementById);
     return {
         repeats,
         repeatWindowCount: new Set(repeats.map(windowSpanOf)).size,
         linkMoves,
         movedLinkCount: linkMoves.reduce((sum, { event }) => sum + event.story_links.filter(link => replacementById.has(link?.event_id)).length, 0),
+        updateMoves,
         replacementById,
     };
 }
