@@ -8,13 +8,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/features/eventbase/index.js', async () => {
     const hashes = await vi.importActual('../src/features/eventbase/eventbase-message-hash.js');
-    return { collectionInUse: vi.fn(), previewEventBaseRetrieval: vi.fn(), distinguishRepeats: hashes.distinguishRepeats, sourceMessageHashes: hashes.sourceMessageHashes };
+    const schema = await vi.importActual('../src/features/eventbase/eventbase-schema.js');
+    return { collectionInUse: vi.fn(), previewEventBaseRetrieval: vi.fn(), distinguishRepeats: hashes.distinguishRepeats, sourceMessageHashes: hashes.sourceMessageHashes, parseEmbedText: schema.parseEmbedText };
 });
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(), getCurrentChatId: vi.fn(), chat_metadata: {} }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../src/shared/chat-messages.js', () => ({ chatMessages: vi.fn() }));
 vi.mock('../src/features/collections/index.js', () => ({ getCollectionListing: vi.fn(() => []), collectionNameOf: vi.fn() }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ listChunks: vi.fn() }));
+vi.mock('../src/features/vector-backend/index.js', async () => {
+    const chunks = await vi.importActual('../src/features/vector-backend/stored-chunk.js');
+    return { listChunks: vi.fn(), textWithoutKeywordSuffix: chunks.textWithoutKeywordSuffix, textWithKeywordSuffix: chunks.textWithKeywordSuffix };
+});
 
 const { createEventBaseAdapter } = await import('../src/features/recall-lab/recall-lab-eventbase.js');
 const collections = await import('../src/features/collections/index.js');
@@ -93,6 +97,20 @@ describe('createEventBaseAdapter', () => {
         expect(result.injectedEvents).toEqual([stored]);
         await adapter.runQuery({ id: 'q1', query: 'Key?' }, { settings: {} });
         expect(preview.mock.calls[1][0]).not.toHaveProperty('onlyCollection');
+    });
+
+    it('takes each event summary from its text, where EventBase stores it', async () => {
+        const { textWithKeywordSuffix } = await import('../src/features/vector-backend/index.js');
+        // As insertEvents writes it: no summary in the metadata, the embed text carries it (and the keywords after it).
+        const text = textWithKeywordSuffix('[item_lost] Tav loses his dwarven armour\nCharacters: Tav', ['armour']);
+        const metadata = { event_id: 'ev-1', event_type: 'item_lost', source_message_hashes: ['1'] };
+        const listCollectionChunks = vi.fn(async () => ({ total: 1, items: [{ hash: 7, text, metadata }] }));
+        const preview = vi.fn(async () => ({ injectionText: 'x', events: [{ ...metadata, text, _hash: 7 }], failureMessage: '' }));
+        const adapter = createEventBaseAdapter({ preview, listCollectionChunks, readChat: () => chat, readContext: () => ({}) });
+        const [stored] = await adapter.readCollectionEvents({ collectionId: 'c' }, {});
+        expect(stored).toMatchObject({ event_id: 'ev-1', summary: 'Tav loses his dwarven armour', _hash: 7 });
+        const { injectedEvents } = await adapter.runQuery({ id: 'q', query: 'armour?' }, { settings: {} });
+        expect(injectedEvents[0]).toMatchObject({ event_id: 'ev-1', summary: 'Tav loses his dwarven armour' });
     });
 
     it('the preflight hands back the collection in use itself', () => {

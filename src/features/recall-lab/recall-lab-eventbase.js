@@ -14,18 +14,28 @@
  * ============================================================================
  */
 
-import { collectionInUse, distinguishRepeats, previewEventBaseRetrieval, sourceMessageHashes } from '../eventbase/index.js';
+import { collectionInUse, distinguishRepeats, parseEmbedText, previewEventBaseRetrieval, sourceMessageHashes } from '../eventbase/index.js';
 import { getContext } from '../../sillytavern/chat.js';
 import { chatMessages } from '../../shared/chat-messages.js';
 import { COLLECTION_PREFIXES, getRegistryBackend } from '../../shared/collection-ids.js';
 import { collectionNameOf, getCollectionListing } from '../collections/index.js';
-import { listChunks } from '../vector-backend/index.js';
+import { listChunks, textWithoutKeywordSuffix } from '../vector-backend/index.js';
 import { RecallLabError } from './recall-lab-core.js';
 
 const encoder = new TextEncoder();
 
 /** Events read per page of a collection listing. */
 const LISTING_PAGE = 500;
+
+/**
+ * An event with the content fields its embed text holds and its metadata lacks: EventBase stores an event's summary in
+ * its text only, so the matcher would otherwise compare empty summaries.
+ */
+function withTextContent(event, text) {
+    if (event.summary != null && event.event_type != null) return event;
+    const fromText = parseEmbedText(textWithoutKeywordSuffix(text ?? event.text));
+    return { ...event, summary: event.summary ?? fromText.summary, event_type: event.event_type ?? fromText.event_type };
+}
 
 /** Every registered collection, each with the name the Database Browser shows. */
 function namedCollectionEntries(settings) {
@@ -107,7 +117,7 @@ export function createEventBaseAdapter({
                 ...(collection ? { onlyCollection: collection } : {}),
                 ...(Number.isFinite(windowSize) && windowSize > 0 ? { contextSize: windowSize } : {}),
             });
-            const events = Array.isArray(result?.events) ? result.events : [];
+            const events = Array.isArray(result?.events) ? result.events.map(event => (event && typeof event === 'object' ? withTextContent(event) : event)) : [];
             const injectedEventIds = events
                 .map(event => (event?.event_id != null ? String(event.event_id) : event?._hash != null ? String(event._hash) : ''))
                 .filter(Boolean);
@@ -171,7 +181,7 @@ export function createEventBaseAdapter({
                     const metadata = item?.metadata;
                     const isBare = !metadata || typeof metadata !== 'object' || (metadata.event_id == null && metadata.summary == null);
                     if (isBare) throw new RecallLabError(`Collection ${name} could not be read in full (an event came back without its data).`);
-                    events.push({ ...item.metadata, _hash: item.hash });
+                    events.push(withTextContent({ ...item.metadata, _hash: item.hash }, item.text ?? item.metadata.text));
                 }
                 if (!items.length && events.length < total) throw new RecallLabError(`Collection ${name} could not be read in full (${events.length} of ${total} events).`);
             } while (events.length < total);
