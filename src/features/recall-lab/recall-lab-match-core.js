@@ -18,7 +18,6 @@
  * ============================================================================
  */
 
-import { distinguishRepeats, sourceMessageHashes } from '../eventbase/eventbase-message-hash.js';
 import { evaluateQuestion, expectedFactsOf } from './recall-lab-core.js';
 
 /** How far under the summary threshold a stored event on the same messages, of the same type, is a near miss. */
@@ -238,14 +237,15 @@ export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, c
 
 /**
  * How many of a collection's events were read from the chat given: those whose every source message hash is among
- * the chat's messages (as EventBase hashes them, repeats told apart). Events with no hashes are not checked.
+ * the chat's message hashes (as EventBase hashes them, repeats told apart: the adapter's readChatMessageHashes).
+ * Events with no hashes are not checked.
  *
  * @param {object[]} collectionEvents
- * @param {object[]} chatMessages
+ * @param {Iterable<string>} chatHashes
  * @returns {{checked: number, found: number, share: number|null}}
  */
-export function sameChatShare(collectionEvents, chatMessages) {
-    const known = new Set(distinguishRepeats(Array.isArray(chatMessages) ? chatMessages : []).flatMap(sourceMessageHashes));
+export function sameChatShare(collectionEvents, chatHashes) {
+    const known = new Set([...(chatHashes ?? [])].map(String));
     let checked = 0;
     let found = 0;
     for (const event of Array.isArray(collectionEvents) ? collectionEvents : []) {

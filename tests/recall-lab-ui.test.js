@@ -274,7 +274,7 @@ describe('Recall Lab dialog', () => {
                 { event_id: 'example_key', event_type: 'item_acquired', summary: 'Ana finds a brass key', source_message_hashes: [] },
                 { event_id: 'example_promise', event_type: 'promise_or_oath', summary: 'Ana promises the harbor master', source_message_hashes: [] },
             ]);
-            adapter.readChatMessages = vi.fn(() => []);
+            adapter.readChatMessageHashes = vi.fn(() => []);
             const { root, promise } = await open(adapter);
             await vi.waitFor(() => expect(collectionSelect(root).options).toHaveLength(3));
             await fillExample(root);

@@ -12,7 +12,6 @@ import {
     summaryOverlap,
     summaryWords,
 } from '../src/features/recall-lab/recall-lab-match-core.js';
-import { hashSourceMessage } from '../src/features/eventbase/eventbase-message-hash.js';
 
 const ev = (id, type, summary, hashes, start, end) => ({
     event_id: id, event_type: type, summary, source_message_hashes: hashes, source_window_start: start, source_window_end: end,
@@ -134,11 +133,8 @@ describe('scoring a question by facts', () => {
 
 describe('same-chat check', () => {
     it('sameChatShare counts events whose every source hash is in the chat', () => {
-        const m0 = { name: 'Tav', mes: 'I buy it.', is_user: true };
-        const m1 = { name: 'Dammon', mes: 'Fine steel.', is_user: false };
-        const h = message => String(hashSourceMessage(message));
-        expect(sameChatShare([{ source_message_hashes: [h(m0), h(m1)] }, { source_message_hashes: [h(m0), 'nope'] }, { summary: 'old' }], [m0, m1]))
+        expect(sameChatShare([{ source_message_hashes: [11, 12] }, { source_message_hashes: ['11', 'nope'] }, { summary: 'old' }], ['11', '12']))
             .toEqual({ checked: 2, found: 1, share: 0.5 });
-        expect(sameChatShare([{ summary: 'old' }], [m0]).share).toBeNull();
+        expect(sameChatShare([{ summary: 'old' }], ['11']).share).toBeNull();
     });
 });

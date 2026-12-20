@@ -103,8 +103,8 @@ function labelsOnCollection(questions, eventsA, nameA) {
 }
 
 /** Stops when collection B was not read from the open chat; warns when some of its events were not. */
-function checkSameChat(eventsB, chatMessages, nameB, warnings) {
-    const result = sameChatShare(eventsB, chatMessages);
+function checkSameChat(eventsB, chatHashes, nameB, warnings) {
+    const result = sameChatShare(eventsB, chatHashes);
     if (result.share === null) warnings.add(`Collection ${nameB}'s events carry no message hashes; the same-chat check was skipped.`);
     else if (result.share < SAME_CHAT_MIN_SHARE) {
         throw new RecallLabError(`Collection ${nameB} does not seem read from this chat: ${formatPercent(result.share)} of its events have their messages here.`);
@@ -189,7 +189,7 @@ export async function runRecallLab({
         const eventsA = await raceWithAbort(runAdapter.readCollectionEvents(collectionA, baseSettings, { signal }), signal);
         const eventsB = await raceWithAbort(runAdapter.readCollectionEvents(targetB, baseSettings, { signal }), signal);
         const labels = labelsOnCollection(parsed.dataset.questions, eventsA, nameA);
-        const sameChat = checkSameChat(eventsB, runAdapter.readChatMessages(), nameB, warnings);
+        const sameChat = checkSameChat(eventsB, runAdapter.readChatMessageHashes(), nameB, warnings);
         compared = { targetB, nameA, nameB, eventsA, eventsB, labels, sameChat };
     }
     const profileBSettings = bSettings ?? (compared ? baseSettings : null);

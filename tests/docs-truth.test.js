@@ -262,12 +262,12 @@ describe('Verification section and repository facts', () => {
 
     it('pins the final counters to the folder and carries no stale counters', () => {
         const count = testFiles().length;
-        expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(366);
-        expect(readme).toMatch(/365 fichiers de tests passés, 1 ignoré \(366\)/);
-        expect(readme).toMatch(/5 785 tests passés, 6 ignorés \(5 791\)/);
-        expect(roadmap).toMatch(/365 fichiers passés \+ 1 ignoré \(366\)/);
-        expect(roadmap).toMatch(/5 785 tests passés \+ 6 ignorés \(5 791\)/);
-        expect(readme).not.toMatch(/356 fichiers de tests passés|5 666 tests passés|5 680 tests passés|5 682 tests passés|5 686 tests passés|5 687 tests passés|5 710 tests passés|5 718 tests passés|5 719 tests passés|5 773 tests passés|5 776 tests passés|358 fichiers de tests passés|361 fichiers de tests passés/);
+        expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(367);
+        expect(readme).toMatch(/366 fichiers de tests passés, 1 ignoré \(367\)/);
+        expect(readme).toMatch(/5 828 tests passés, 6 ignorés \(5 834\)/);
+        expect(roadmap).toMatch(/366 fichiers passés \+ 1 ignoré \(367\)/);
+        expect(roadmap).toMatch(/5 828 tests passés \+ 6 ignorés \(5 834\)/);
+        expect(readme).not.toMatch(/356 fichiers de tests passés|5 666 tests passés|5 680 tests passés|5 682 tests passés|5 686 tests passés|5 687 tests passés|5 710 tests passés|5 718 tests passés|5 719 tests passés|5 773 tests passés|5 776 tests passés|5 785 tests passés|365 fichiers de tests passés|358 fichiers de tests passés|361 fichiers de tests passés/);
         expect(readme).toMatch(/La sortie de `npm test` fait foi/);
         expect(readme).not.toMatch(/341 fichiers de tests/);
         expect(readme).not.toMatch(/5406 tests/);
@@ -547,7 +547,8 @@ describe('Roadmap truth guards', () => {
         expect(roadmap).toMatch(/EventBase \/ StoryArc/);
 
         expect(recallLabDoc).toMatch(/^# Recall Lab/m);
-        expect(recallLabDoc).toMatch(/^## Dataset JSON, version 1/m);
+        expect(recallLabDoc).toMatch(/^## Dataset JSON, versions 1 and 2/m);
+        expect(recallLabDoc).toMatch(/^## Comparing two extractions of one chat/m);
         expect(recallLabDoc).toMatch(/Recall@K/);
         expect(recallLabDoc).toMatch(/recallAll/);
         expect(recallLabDoc).toMatch(/MRR/);

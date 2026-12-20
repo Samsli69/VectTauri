@@ -339,7 +339,9 @@ Les tokens viennent uniquement de l'usage fourni par le fournisseur : `usage.pro
 
 Chaque question passe par la **vraie recherche de réponse EventBase en dry-run** (`retrieveEvents` + `formatRetrievedMemories`), avec **Agent Mode et Story Arc forcés off** : aucune écriture dans EventBase ou Qdrant, aucune extraction LLM, rien d’injecté dans le prompt. Les embeddings de requête peuvent être envoyés à votre fournisseur et facturés. Le rapport donne Recall@K, recallAll, MRR, nDCG@K, contamination (IDs interdits), fausse supersession (IDs périmés), octets du bloc et questions en échec, avec un tableau par question et une comparaison B − A ; **Export report** télécharge le JSON. Il faut un chat ouvert et une collection EventBase en usage non mise en pause.
 
-Le schéma JSON v1, les définitions des métriques, la fixture RP (42 questions sur 34 événements) et les limites de la v0 sont dans [Doc/features/recall-lab.md](Doc/features/recall-lab.md).
+**Comparer deux extractions** : le menu **Profile B collection** fait lire au profil B une autre collection du même chat (par exemple une copie extraite avec **Show stored events to the extractor**). Chaque profil lit alors sa seule collection, et les événements sont reconnus par leurs messages sources, leur type et leur résumé ; chaque fait manqué dit s’il n’a pas été stocké ou s’il a été stocké sans être trouvé.
+
+Le schéma JSON (v1, et v2 avec groupes et `matching`), les définitions des métriques, la comparaison de deux extractions, la fixture RP (42 questions sur 34 événements) et les limites de la v0 sont dans [Doc/features/recall-lab.md](Doc/features/recall-lab.md).
 
 ### Debug
 
@@ -1254,8 +1256,8 @@ Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `
 Dernier relevé complet le 20/12/2026 (Node 24.12.0), après l'extraction consciente de la mémoire :
 
 ```text
-365 fichiers de tests passés, 1 ignoré (366)
-5 785 tests passés, 6 ignorés (5 791)
+366 fichiers de tests passés, 1 ignoré (367)
+5 828 tests passés, 6 ignorés (5 834)
 ```
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.

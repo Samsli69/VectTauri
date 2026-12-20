@@ -8,9 +8,10 @@ It is a dry run: nothing is written to EventBase or Qdrant, nothing is injected 
 
 - [Where it is](#where-it-is)
 - [What a run measures](#what-a-run-measures)
-- [Dataset JSON, version 1](#dataset-json-version-1)
+- [Dataset JSON, versions 1 and 2](#dataset-json-versions-1-and-2)
 - [Metrics](#metrics)
 - [A/B comparison](#ab-comparison)
+- [Comparing two extractions of one chat](#comparing-two-extractions-of-one-chat)
 - [The RP fixture](#the-rp-fixture)
 - [Limits of v0](#limits-of-v0)
 
@@ -34,12 +35,12 @@ What is guaranteed and what is out of scope:
 - **Agent Mode and Story Arc are forced off** in both profiles. A setting or override that tries to turn either on is ignored, and the report lists a warning.
 - **No extraction call** is made and **nothing is written** to EventBase or Qdrant. Nothing is injected into the prompt.
 - **Query embeddings may be sent to your embedding provider** for each question, once per profile (so twice with profile B), and may be billed. The dialog and the report say so.
-- **It reads the collections a reply reads**: the chat's collection in use, plus any other collections locked to this chat and its archives (the same search set as a normal reply). It is not a per-collection isolation test.
+- **It reads the collections a reply reads**: the chat's collection in use, plus any other collections locked to this chat and its archives (the same search set as a normal reply). The exception is a run with a **Profile B collection** set: then each profile reads its one collection alone (see [Comparing two extractions of one chat](#comparing-two-extractions-of-one-chat)).
 - **The measured block is the EventBase block only.** The bytes are the UTF-8 length of the dry-run EventBase block (`injectionText`) with its framing, wrapper and Context prompt, before the shared memory budget's finalization. LoreBase, Summarizer, Core Facts, Story State and StoryArc are outside the measurement (StoryArc is forced off; the others are not injected by this dry run).
 - **Per-question failures do not fail the whole run.** An adapter error or a `failureMessage` from the search leaves that question with no injected events, records the error on its row and counts it in `failedQuestions`; the run continues.
-- **Matching is exact** on the trimmed string form of the ID EventBase stores: `event_id`, or the vector hash (`_hash`) when an event has no `event_id`.
+- **Matching is exact** on the trimmed string form of the ID EventBase stores: `event_id`, or the vector hash (`_hash`) when an event has no `event_id`. With a Profile B collection set, both profiles are matched by fingerprint instead (messages, type and summary).
 
-## Dataset JSON, version 1
+## Dataset JSON, versions 1 and 2
 
 A dataset is one JSON object. Unknown keys are rejected; the dialog shows every validation issue it finds and runs nothing until they are fixed.
 
@@ -71,19 +72,26 @@ A dataset is one JSON object. Unknown keys are rejected; the dialog shows every 
 
 | Field | Meaning |
 |---|---|
-| `version` | Required, must be the number `1`. |
+| `version` | Required, the number `1` or `2`. Version 2 adds groups and `matching` (below); a version 1 file runs as before. |
 | `name`, `description` | Optional labels: up to 200 and 4 000 characters. |
 | `k` | Optional evaluation K, a whole number from 1 to 50. When omitted it defaults to 10. The dialog reads it from the dataset; it has no separate K field. A runner option can override it. |
 | `scenario` | Optional: a string, or an object with `name` (≤ 200), `description` (≤ 2 000) and `events` (≤ 1 000). Each event has a required unique `event_id` and optional `event_type` (≤ 80) and `summary` (≤ 1 000). Scenario data documents the set and lets a fixture check that every label points at a real event; the runner does not score against it. |
 | `questions` | Required, array of 1 to 500 questions. |
 | `question.id` | Required, unique, ≤ 120 characters. |
 | `question.query` | Required, ≤ 4 000 characters; this is the search text. |
-| `question.expectedEventIds` | Required, 1 to 20 IDs: the relevant events the question should bring back. |
+| `question.expectedEventIds` | Required, 1 to 20 IDs: the relevant events the question should bring back. In version 2, an entry may be a list of IDs, a **group**: the fact is found when any one of them is injected. |
+| `matching` | Optional, version 2 only: `{"summaryThreshold": 0.5, "sameType": true}`, the fingerprint rule used when comparing two collections. `summaryThreshold` is above 0 and at most 1; `sameType` is true or false. |
 | `question.forbiddenEventIds` | Optional, 0 to 20 IDs: events that must **not** be injected (wrong answers, contamination). |
 | `question.staleEventIds` | Optional, 0 to 20 IDs: outdated events that must **not** be injected (false supersession). |
 | `question.type`, `question.note` | Optional free labels: `type` ≤ 60 characters (the fixture uses `fact`, `relation`, `temporal`, `thread`, `epistemic`, `recent`, `hard-negative`), `note` ≤ 2 000 characters. |
 
-Expected, forbidden and stale IDs cannot overlap one another, and none can repeat inside its own list. IDs may be strings or finite numbers; both are trimmed to strings.
+Expected, forbidden and stale IDs cannot overlap one another, and none can repeat inside its own list (a group counts as its IDs). IDs may be strings or finite numbers; both are trimmed to strings.
+
+A group is one fact for every metric: it counts once in Recall@K, MRR and nDCG@K, whichever of its IDs was found. Use it when your collection holds the same fact twice (a duplicate, or one event and the event that changes it), so that finding either one counts.
+
+```json
+{ "id": "q-breastplate", "query": "Does Tav own a breastplate?", "expectedEventIds": [["A1", "A2"], "A3"] }
+```
 
 **Profile B overrides.** The second box takes a JSON object of setting names and values, such as `{"eventbase_retrieval_top_k": 5, "eventbase_rerank_w_cosine": 0.7}`. It is deep-merged over a clone of your current settings: nested objects merge, arrays and scalars replace, and neither your settings nor the overrides are mutated. `__proto__`, `constructor`, `prototype` and circular values are rejected. Overrides that try to enable Agent Mode or Story Arc are ignored with a warning. Leave the box empty for an A-only run.
 
@@ -119,6 +127,36 @@ With overrides set, each question runs twice: profile A (current settings) then 
 
 These are measurements on a small hand-labelled set, not significance tests: a positive delta says B did better on these questions, not that it will on every chat.
 
+## Comparing two extractions of one chat
+
+This answers "does an extraction setting help?", for example **Show stored events to the extractor** ([Memory-aware extraction](eventbase.md#memory-aware-extraction)). Event IDs differ from one extraction to the next, so labels written on one collection are recognised in the other by what the event is.
+
+**Make the two copies.** Duplicate the chat in SillyTavern, then read each copy into its own EventBase collection: one with the setting off, one with it on. Both copies must hold the same messages. Open the first copy (setting off): its collection is profile A's. Write your dataset with that collection's `event_id` values, as usual.
+
+**Run it.** In the dialog, set **Profile B collection** to the other copy's collection. The first choice, **Same as profile A**, runs as before. Overrides may be added; they apply to profile B on its collection.
+
+**The example.** In copy 1 (off), the purchase of the dwarven breastplate was stored twice, A1 and A2, and its sale once, A3. In copy 2 (on), the second purchase was skipped as already known, and the purchase reads B1, the sale B3. The question "Does Tav own a breastplate?" expects `[["A1", "A2"], "A3"]`. On copy 2, B1 matches the purchase group and B3 matches the sale: recall 100 %. Had copy 2 also skipped the sale by mistake, the sale would show as **not stored in this collection**.
+
+**How an event is recognised.** At the start of the run, Recall Lab reads collection A whole and keeps every labelled event's fingerprint; a label A does not hold stops the run and names it. An injected event matches a label when all three hold:
+
+1. **Messages**: they share a source message (by the message hashes EventBase stores; by overlapping windows when either has none).
+2. **Type**: same `event_type` (unless `matching.sameType` is false).
+3. **Summary**: the Dice overlap of their summaries' words of 3 or more letters, lowercased, reaches `matching.summaryThreshold` (0.5 by default). A summary with no such word matches only an equal summary.
+
+In rank order, each injected event counts for the one label it matches best among those not found yet; an expected fact wins a tie against a forbidden or stale one. Two near-duplicates of one forbidden event count one contamination.
+
+**What the report adds.**
+
+- Each profile shows its collection and event count.
+- Profile A shows `Matcher: <recall>, exact IDs: <recall> (<n> found by an unlabelled event)`. On A, the matcher should agree with exact IDs; a gap means a duplicate of a labelled event found it, which a group would make explicit.
+- Profile B shows `Not stored: <n> (<m> near misses to check) · Stored, not found: <p>`.
+- Each missed fact says why: **not stored in this collection** (the extraction did not keep it), or **stored, not found** (the search missed it). Its closest event on the same messages is named with the criterion it failed and its overlap.
+- A **near miss** is a "not stored" whose closest event is within 0.15 under the threshold with the same type, or at the threshold with another type. It is marked `check`: read both summaries, the fact may be there in other words.
+
+**The same-chat check.** Collection B's events must come from this chat: under 90 % of its events (those with message hashes) found among the open chat's messages, the run stops; under 100 %, it warns. Events with no message hashes are not checked; when none have any, the check is skipped with a warning.
+
+**Isolation.** In this mode each profile reads its one collection alone: no other collection locked to the chat, no archive. The report's version is 2, with `profiles.*.collectionId`, `collectionName`, `eventCount`, `matching`, the per-question `misses`, and `sameChat`.
+
 ## The RP fixture
 
 `tests/fixtures/recall-lab-rp.json` is a ready version 1 dataset to try the format: **Le château des dettes — RP fixture**, 34 scenario events and **42 questions**, K = 10. It spans seven question types — 10 `fact`, 6 `relation`, 7 `temporal`, 6 `thread`, 5 `epistemic`, 4 `recent` and 4 `hard-negative` — with 51 expected, 15 forbidden and 7 stale labels. Every labelled ID exists in its scenario, every scenario event is referenced, some questions expect two events, and several `epistemic` questions carry forbidden labels.
@@ -131,7 +169,9 @@ No real Qdrant search or LLM/embedding call is made in the Phase 0 tests: the ru
 
 - **EventBase only.** It measures the EventBase retrieval block; LoreBase picks, Summarizer Injection, Core Facts, Story State and StoryArc are outside it. Agent Mode and Story Arc are forced off and cannot be enabled by overrides.
 - **Shared budget not finalized.** The dry run does not apply the shared memory budget's finalization (`scope.sharedBudgetFinalizeApplied: false`); the bytes are the unfinalized EventBase block as formatted.
-- **Reply search set, not per-collection.** A dry run reads the same collections a reply would, including other collections locked here and archives; it is not a test of one collection in isolation.
+- **Reply search set, not per-collection.** A dry run reads the same collections a reply would, including other collections locked here and archives; only a run with a Profile B collection reads one collection per profile.
+- **Two extractions: summaries written without spaces** (Japanese, Chinese) are one word each, so they match only when equal.
+- **Two extractions: labels are copied by hand** from collection A; the two copies must hold the same messages, or the same-chat check stops the run.
 - **JSON editing only.** There is no question editor, no dataset library or persistence, and no K input in the dialog: K comes from the dataset (or 10).
 - **No real-run coverage yet.** Phase 0 tests cover the core, runner, adapter, fixture and jsdom dialog; they do not verify a live Qdrant collection, a real embedding provider or a real LLM. The fixture's oracle/regressed numbers are synthetic, not product measurements.
 - **Not an end-to-end prompt benchmark.** The bytes and metrics do not include the other blocks, the shared budget's finalization, or the host's own prompt; use Diagnostics → Context for the whole prompt.

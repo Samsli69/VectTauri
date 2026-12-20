@@ -84,4 +84,4 @@ export {
     refreshWorldInfoEntryDepthCache,
 } from './summarizer-injection.js';
 export { listStoryEvents } from './story-arc-retrieval.js';
-export { branchCheck } from './eventbase-message-hash.js';
+export { branchCheck, distinguishRepeats, sourceMessageHashes } from './eventbase-message-hash.js';

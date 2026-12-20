@@ -165,6 +165,8 @@ Anything else is written as usual. With nothing stored nearby, the prompt is the
 
 **Is it worth it on your chats?** Read a copy of a chat twice, into 2 separate collections, once with the switch off and once on. Compare the event counts the two runs report, then read the console with **Action → Console verbosity** set to **Verbose** (at the default, Off, these lines are not shown): each skip is logged with the window's messages and the summary of the event it matched, and the run's summary ends with `K skipped as already known, L linked as updates`.
 
+**Measuring it before turning it on.** Recall Lab can run the same labelled questions on both collections and say, for each missed fact, whether the extraction kept it. See [Comparing two extractions of one chat](recall-lab.md#comparing-two-extractions-of-one-chat).
+
 ## The settings
 
 Most people never touch these. They're on the **ChatHistory** page.

@@ -6,12 +6,15 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/features/eventbase/index.js', () => ({ collectionInUse: vi.fn(), previewEventBaseRetrieval: vi.fn() }));
+vi.mock('../src/features/eventbase/index.js', async () => {
+    const hashes = await vi.importActual('../src/features/eventbase/eventbase-message-hash.js');
+    return { collectionInUse: vi.fn(), previewEventBaseRetrieval: vi.fn(), distinguishRepeats: hashes.distinguishRepeats, sourceMessageHashes: hashes.sourceMessageHashes };
+});
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(), getCurrentChatId: vi.fn(), chat_metadata: {} }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../src/shared/chat-messages.js', () => ({ chatMessages: vi.fn() }));
-vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionListing: vi.fn(() => []), collectionNameOf: vi.fn() }));
-vi.mock('../src/features/vector-backend/vector-api.js', () => ({ listChunks: vi.fn() }));
+vi.mock('../src/features/collections/index.js', () => ({ getCollectionListing: vi.fn(() => []), collectionNameOf: vi.fn() }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ listChunks: vi.fn() }));
 
 const { createEventBaseAdapter } = await import('../src/features/recall-lab/recall-lab-eventbase.js');
 
@@ -139,8 +142,12 @@ describe('createEventBaseAdapter', () => {
         expect(adapter.collectionFor('qdrant:vf_gone', { vector_backend: 'qdrant' })).toBeNull();
     });
 
-    it('readChatMessages reads the open chat', () => {
-        expect(createEventBaseAdapter({ readChat: () => chat }).readChatMessages()).toBe(chat);
+    it('readChatMessageHashes hashes the open chat as EventBase does, repeats told apart', async () => {
+        const { hashSourceMessage } = await vi.importActual('../src/features/eventbase/eventbase-message-hash.js');
+        const twice = [{ name: 'Ana', mes: 'Oui.' }, { name: 'Ana', mes: 'Oui.' }];
+        const hashes = createEventBaseAdapter({ readChat: () => twice }).readChatMessageHashes();
+        expect(hashes).toContain(String(hashSourceMessage(twice[0])));
+        expect(new Set(hashes).size).toBeGreaterThanOrEqual(2);
     });
 });
 

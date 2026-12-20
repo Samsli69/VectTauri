@@ -14,12 +14,12 @@
  * ============================================================================
  */
 
-import { collectionInUse, previewEventBaseRetrieval } from '../eventbase/index.js';
+import { collectionInUse, distinguishRepeats, previewEventBaseRetrieval, sourceMessageHashes } from '../eventbase/index.js';
 import { getContext } from '../../sillytavern/chat.js';
 import { chatMessages } from '../../shared/chat-messages.js';
 import { COLLECTION_PREFIXES, getRegistryBackend } from '../../shared/collection-ids.js';
-import { collectionNameOf, getCollectionListing } from '../collections/collection-loader.js';
-import { listChunks } from '../vector-backend/vector-api.js';
+import { collectionNameOf, getCollectionListing } from '../collections/index.js';
+import { listChunks } from '../vector-backend/index.js';
 import { RecallLabError } from './recall-lab-core.js';
 
 const encoder = new TextEncoder();
@@ -175,9 +175,9 @@ export function createEventBaseAdapter({
             return events;
         },
 
-        /** The open chat's messages, for the same-chat check. */
-        readChatMessages() {
-            return readChat();
+        /** The open chat's message hashes, as EventBase stores them on events, for the same-chat check. */
+        readChatMessageHashes() {
+            return distinguishRepeats(readChat() ?? []).flatMap(sourceMessageHashes);
         },
     };
 }

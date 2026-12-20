@@ -208,11 +208,11 @@ describe('runRecallLab', () => {
         let H;
         const copyA = { registryKey: 'qdrant:vf_eventbase_a', collectionId: 'vf_eventbase_a', name: 'Copy 1' };
         const copyB = { registryKey: 'qdrant:vf_eventbase_b', collectionId: 'vf_eventbase_b', name: 'Copy 2' };
-        const twoCopies = ({ eventsA, eventsB, injectedA, injectedB, chat = chatMessages, readCollectionEvents } = {}) => ({
+        const twoCopies = ({ eventsA, eventsB, injectedA, injectedB, readCollectionEvents } = {}) => ({
             preflight: vi.fn(async () => ({ ok: true, chatId: 'chat-1', collectionId: copyA.collectionId, collectionName: copyA.name, collection: copyA })),
             collectionFor: vi.fn(key => (key === copyB.registryKey ? copyB : null)),
             readCollectionEvents: vi.fn(readCollectionEvents ?? (async collection => (collection === copyA ? eventsA : eventsB))),
-            readChatMessages: vi.fn(() => chat),
+            readChatMessageHashes: vi.fn(() => H),
             runQuery: vi.fn(async (question, { collection }) => {
                 const events = collection === copyB ? injectedB : injectedA;
                 return { injectedEventIds: events.map(e => e.event_id ?? String(e._hash)), injectedEvents: events, injectedBytes: 10 };

@@ -23,8 +23,6 @@
  * ============================================================================
  */
 
-/** Version written to and required from a Recall Lab dataset file. */
-export const RECALL_LAB_DATASET_VERSION = 1;
 /** The dataset versions read: 2 adds "one of these is enough" groups in expectedEventIds and a matching object. */
 export const SUPPORTED_DATASET_VERSIONS = Object.freeze([1, 2]);
 /** The fact matcher's options when a version-2 dataset names none (recall-lab-match-core.js). */
