@@ -2,9 +2,9 @@
 
 **Objet.** Exécuter le protocole de validation croisée sur v3, v4 et v5 avec la vraie fonction `retrieveEvents`, la collection Qdrant de 89 événements et les embeddings réels, après avoir ajouté le snapshot des réglages.
 
-**Statut.** Le volet **retrieval** est exécuté et validé. Un **micro-A/B d'extraction consciente** a été exécuté sur 13 fenêtres (deepseek) et 2 fenêtres (GPT-6 Luna) : voir [`recall-lab-extraction-2026-12-20.md`](recall-lab-extraction-2026-12-20.md). Une **tentative de micro-test de génération** a été bloquée par le filtre de sécurité du fournisseur après 2 questions : voir [`recall-lab-generation-2026-12-20.md`](recall-lab-generation-2026-12-20.md). Le protocole complet à deux copies et l'évaluation RP restent à faire.
+**Statut.** Le volet **retrieval** est exécuté et validé. Un **micro-A/B d'extraction consciente** a été exécuté sur 13 fenêtres (deepseek, Gemma 4 IT) et 2 fenêtres (GPT-6 Luna) : voir [`recall-lab-extraction-2026-12-20.md`](recall-lab-extraction-2026-12-20.md). Un **micro-test de génération** a été bloqué après 2 questions avec GPT-6 Luna, puis repris avec **Gemma 4 IT**, qui a passé les 4 prompts : voir [`recall-lab-generation-2026-12-20.md`](recall-lab-generation-2026-12-20.md) et [`recall-lab-gemma-2026-12-20.md`](recall-lab-gemma-2026-12-20.md). Le protocole complet à deux copies et l'évaluation RP restent à faire.
 
-**Résultats bruts.** [`recall-lab-protocol-results-2026-12-20.json`](recall-lab-protocol-results-2026-12-20.json) — 20 configurations × 3 jeux, avec métriques et manqués par question ; [`recall-lab-extraction-results-2026-12-20.json`](recall-lab-extraction-results-2026-12-20.json) ; [`recall-lab-generation-results-2026-12-20.json`](recall-lab-generation-results-2026-12-20.json).
+**Résultats bruts.** [`recall-lab-protocol-results-2026-12-20.json`](recall-lab-protocol-results-2026-12-20.json) — 20 configurations × 3 jeux, avec métriques et manqués par question ; [`recall-lab-extraction-results-2026-12-20.json`](recall-lab-extraction-results-2026-12-20.json) ; [`recall-lab-generation-results-2026-12-20.json`](recall-lab-generation-results-2026-12-20.json) ; [`recall-lab-gemma-results-2026-12-20.json`](recall-lab-gemma-results-2026-12-20.json).
 
 ---
 
@@ -123,6 +123,7 @@ Le micro-A/B est dans [`recall-lab-extraction-2026-12-20.md`](recall-lab-extract
 - **Événements : 21 → 25 (deepseek), 2 → 3 (Luna).** Pas de réduction ; la mémoire consciente ajoute des liens et parfois des événements.
 - **Coût : +~1 000 jetons d'entrée par fenêtre (deepseek), +~750 (Luna).**
 - **Conclusion :** garder le réglage opt-in ; avec le modèle actuel, c'est un coût sans bénéfice mesuré ; avec GPT-6 Luna, les liens apparaissent, les skips restent à prouver.
+- **Suivi Gemma 4 IT (13 fenêtres) :** 0 `known`, 2 `updates`, 25 `off` / 24 `on`, 145 254 / 16 817 jetons. Sur les 2 fenêtres communes, 1 lien contre 3 pour GPT-6 Luna. Candidat viable, pas gain décisif.
 
 **Reste à faire :**
 
@@ -137,6 +138,7 @@ Un micro-test QA ancré a été tenté sur v5-01..v5-04 avec `gpt-6-luna` (top 1
 - **v5-01** : avec 1, sans 1 (ambiance ; le juge signale des détails venus d'autres souvenirs).
 - **v5-02** : avec **2**, sans **0** (le bloc mémoire est utilisé pour un fait précis).
 - **v5-03 et v5-04** : bloquées par le filtre de sécurité du fournisseur (chat adulte).
+- **Suivi Gemma 4 IT** : les 4 questions passent (v5-01 1/1, v5-02 2/0, v5-03 1/0, v5-04 1/0). Le juge GPT-6 Luna a bloqué sur la réponse de v5-04 ; v5-04 a été jugée par Gemma.
 
 **Conclusion.** Le bloc mémoire est utilisé pour les faits précis ; l'échantillon est trop petit et le fournisseur filtré bloque le contenu adulte. L'évaluation RP (voix, agence, cohérence, frontières) reste à faire avec le prompt/modèle réels de TauriTavern.
 
@@ -160,8 +162,8 @@ Un micro-test QA ancré a été tenté sur v5-01..v5-04 avec `gpt-6-luna` (top 1
 2. **Ne pas activer `gap 2` par défaut** : il gagne du rappel mais coûte 11 contaminations de plus sur v4.
 3. **Ne pas changer les défauts globaux** sur un seul chat et un seul modèle d'embedding. `native_rerank` reste opt-in ; les poids 0,05/0,05 sont un réglage de campagne.
 4. **Refaire un A/B dédup propre** avec le snapshot, sur v3/v4/v5 et un autre chat, avant de conclure.
-5. **Garder l'extraction consciente opt-in.** Avec le modèle EventBase actuel, elle n'a produit ni skip ni lien sur 13 fenêtres ; avec GPT-6 Luna, 3 liens sur 2 fenêtres. Choisir le modèle avant d'activer.
-6. **Faire le protocole complet à deux copies et l'évaluation RP** avant de promettre la mémoire consciente ou la qualité narrative. La tentative QA est trop petite et bloquée par le filtre du fournisseur.
+5. **Garder l'extraction consciente opt-in.** Avec deepseek, 0 skip et 0 lien sur 13 fenêtres ; avec Gemma 4 IT, 0 skip et 2 liens ; avec GPT-6 Luna, 3 liens sur 2 fenêtres. Choisir le modèle avant d'activer.
+6. **Faire le protocole complet à deux copies et l'évaluation RP** avant de promettre la mémoire consciente ou la qualité narrative. La tentative QA est trop petite ; Gemma 4 IT passe les 4 prompts, mais ce n'est pas une évaluation RP.
 
 ---
 
@@ -171,6 +173,7 @@ Un micro-test QA ancré a été tenté sur v5-01..v5-04 avec `gpt-6-luna` (top 1
 - Le harnais reproduit la fonction `retrieveEvents` avec des mocks hôte ; il ne prouve pas le comportement de l'UI TauriTavern.
 - L'A/B d'extraction porte sur 13 fenêtres deepseek et 2 fenêtres GPT-6 Luna, sans écriture ni collection B ; ce n'est pas le protocole complet à deux copies.
 - Le micro-test de génération ne couvre que 2 questions (v5-01, v5-02) ; v5-03 et v5-04 ont été bloquées par le filtre de sécurité du fournisseur. Ce n'est pas une évaluation RP.
+- Le suivi Gemma couvre 13 fenêtres d'extraction et 4 questions de génération ; v5-04 a été jugée par Gemma, pas par GPT-6 Luna ; ce n'est toujours pas une évaluation RP.
 - Les embeddings du fournisseur peuvent varier légèrement ; la contamination v4 varie de 12 à 13 sur un événement limite.
 - Aucun appel d'extraction, aucune génération, aucun label `stale`.
 - Le commit exact n'est pas dans le rapport ; la version du manifeste l'est.

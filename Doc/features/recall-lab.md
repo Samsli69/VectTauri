@@ -196,6 +196,8 @@ The full table, per-type results and methodological limits are in [recall-lab-ru
 
 **Generation micro-test (20/12/2026).** A grounded QA probe on four v5 questions with `gpt-6-luna`, with and without the retrieved memory block, completed two questions: v5-01 scored 1/1 and v5-02 scored 2/0. v5-03 and v5-04 were blocked by the provider's safety filter on this adult chat. This is not the roleplay generation evaluation (voice, agency, scene coherence, knowledge boundaries). See [the generation note](../../Doc/formation/recall-lab-generation-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-generation-results-2026-12-20.json).
 
+**Gemma 4 IT follow-up (20/12/2026).** `google/gemma-4-31b-it` was tested on the same 13 extraction windows and 4 generation questions (no Glistening Gem/nokeep). Extraction: 0 `known`, 2 `updates`, 25 off / 24 on, 145,254/16,817 tokens. Generation: all four prompts passed; with/without scores v5-01 1/1, v5-02 2/0, v5-03 1/0, v5-04 1/0. "IT" does not mean uncensored: Gemma passed the prompts GPT-6 Luna could not, but the GPT-6 Luna judge itself blocked on the explicit v5-04 answer (judged by Gemma). See [the Gemma note](../../Doc/formation/recall-lab-gemma-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-gemma-results-2026-12-20.json).
+
 ## Limits of v0
 
 - **EventBase only.** It measures the EventBase retrieval block; LoreBase picks, Summarizer Injection, Core Facts, Story State and StoryArc are outside it. Agent Mode and Story Arc are forced off and cannot be enabled by overrides.

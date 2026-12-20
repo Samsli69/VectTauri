@@ -66,6 +66,10 @@ Sur 30–31, les deux événements `on` portent `updates` vers M1 (`dialogue_sig
 4. **Coût.** Le bloc mémoire ajoute environ **+1 000 jetons d'entrée par fenêtre** avec deepseek (≈ +20 %) et **+750** avec GPT-6 Luna. Les sorties augmentent aussi (liens et événements supplémentaires).
 5. **Conséquence produit.** Avec le modèle EventBase actuel, activer `Show stored events to the extractor` n'apporte, sur cet échantillon, ni skip ni lien : c'est un coût sans bénéfice mesuré. Avec un modèle plus fort, les liens `updates` apparaissent ; les skips restent à prouver. Le réglage doit rester **opt-in**, et son activation doit être liée à un modèle qui suit le format.
 
+### Suivi Gemma 4 IT (mêmes 13 fenêtres)
+
+`google/gemma-4-31b-it` a été testé sur les mêmes fenêtres : **0 `known`, 2 `updates`**, 25 événements `off` / 24 `on`, 145 254 jetons d'entrée et 16 817 de sortie. Sur les 2 fenêtres communes avec GPT-6 Luna, Gemma produit 1 lien contre 3 pour Luna. C'est un candidat viable, pas un gain décisif ; `known` reste à 0. Détail : [`recall-lab-gemma-2026-12-20.md`](recall-lab-gemma-2026-12-20.md).
+
 ---
 
 ## 4. Limites
@@ -84,4 +88,3 @@ Sur 30–31, les deux événements `on` portent `updates` vers M1 (`dialogue_sig
 2. **Protocole complet à deux copies** : dupliquer le chat, lire A avec le réglage off et B avec on, puis Recall Lab v2 avec `Profile B collection` ; comparer « non stocké » vs « stocké non trouvé », faux skips, liens `updates`, coût.
 3. **Choisir le modèle d'extraction** : si le réglage est activé, utiliser un modèle qui émet les marqueurs (GPT-6 Luna sur cet échantillon) ou renforcer le prompt ; mesurer.
 4. **Génération** : reste à faire (voir [le protocole](recall-lab-protocol-2026-12-20.md), §4.2).
-

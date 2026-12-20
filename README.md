@@ -351,6 +351,8 @@ Un **micro-A/B d'extraction consciente** a aussi été exécuté (13 fenêtres d
 
 Un **micro-test de génération** a été tenté sur 4 questions v5 avec `gpt-6-luna` : [génération](Doc/formation/recall-lab-generation-2026-12-20.md). Deux questions ont abouti (v5-01 : 1 avec / 1 sans ; v5-02 : 2 avec / 0 sans) ; v5-03 et v5-04 ont été bloquées par le filtre de sécurité du fournisseur sur ce chat adulte. Ce n'est pas l'évaluation RP (voix, agence, cohérence).
 
+Un **suivi Gemma 4 IT** (`google/gemma-4-31b-it`, sans Glistening Gem/nokeep) a ensuite été exécuté : [Gemma](Doc/formation/recall-lab-gemma-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-gemma-results-2026-12-20.json). Il passe les 4 prompts de génération (v5-01 1/1, v5-02 2/0, v5-03 1/0, v5-04 1/0) et produit 2 `updates` sur les 13 fenêtres d'extraction, toujours 0 `known`. « IT » ne veut pas dire « non censuré » ; c'est un candidat, pas une preuve.
+
 Le rapport JSON inclut désormais un **snapshot des réglages effectifs A/B** (`settings` et `settingsHash`), le **hash du dataset**, la **version de l’extension**, le **backend** et le **modèle d’embedding** (ou l’identifiant du profil d’embedding). Les métadonnées de collections et l’état interne sont exclus ; les valeurs qui ressemblent à des secrets sont remplacées par `[redacted]`. Le snapshot contient aussi les prompts, les URL de fournisseurs et les budgets : relis le rapport avant de le partager. Voir [Report snapshot](Doc/features/recall-lab.md#report-snapshot).
 
 Le schéma JSON (v1, et v2 avec groupes et `matching`), les définitions des métriques, la comparaison de deux extractions, la fixture RP (42 questions sur 34 événements) et les limites de la v0 sont dans [Doc/features/recall-lab.md](Doc/features/recall-lab.md).
@@ -1258,6 +1260,8 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/formation/recall-lab-extraction-results-2026-12-20.json](Doc/formation/recall-lab-extraction-results-2026-12-20.json) | Résultats bruts de l'A/B d'extraction. |
 | [Doc/formation/recall-lab-generation-2026-12-20.md](Doc/formation/recall-lab-generation-2026-12-20.md) | Micro-test de génération partiel : 2 questions, blocage du fournisseur, limites. |
 | [Doc/formation/recall-lab-generation-results-2026-12-20.json](Doc/formation/recall-lab-generation-results-2026-12-20.json) | Résultats bruts du micro-test de génération. |
+| [Doc/formation/recall-lab-gemma-2026-12-20.md](Doc/formation/recall-lab-gemma-2026-12-20.md) | Suivi Gemma 4 IT : 13 fenêtres d'extraction, 4 questions de génération, sans Glistening Gem/nokeep. |
+| [Doc/formation/recall-lab-gemma-results-2026-12-20.json](Doc/formation/recall-lab-gemma-results-2026-12-20.json) | Résultats bruts du suivi Gemma. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |

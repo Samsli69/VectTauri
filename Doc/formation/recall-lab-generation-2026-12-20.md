@@ -32,6 +32,19 @@
 
 **Ce que le blocage révèle.** Un fournisseur avec filtre de sécurité peut refuser le **bloc mémoire** d'un chat adulte, même si la question est anodine. C'est un risque produit réel pour les utilisateurs de fournisseurs hébergés : prévoir un mode de rédaction/expurgation ou un modèle compatible, et ne pas considérer la mémoire comme neutre côté fournisseur.
 
+### Suivi Gemma 4 IT
+
+`google/gemma-4-31b-it` a passé les **quatre** prompts, y compris v5-03 et v5-04 qui bloquaient GPT-6 Luna :
+
+| Question | Gemma avec / sans | GPT-6 Luna avec / sans |
+|---|---:|---:|
+| v5-01 | 1 / 1 | 1 / 1 |
+| v5-02 | 2 / 0 | 2 / 0 |
+| v5-03 | **1 / 0** | bloqué |
+| v5-04 | **1 / 0** | bloqué |
+
+Le juge GPT-6 Luna a bloqué sur la réponse explicite de v5-04 ; v5-04 a été jugée par Gemma. Ce n'est pas une preuve d'absence de censure, mais Gemma 4 IT est un candidat pratique pour le chat adulte. Détail : [`recall-lab-gemma-2026-12-20.md`](recall-lab-gemma-2026-12-20.md).
+
 ---
 
 ## 3. Limites
@@ -50,4 +63,3 @@
 2. **Revue humaine à l'aveugle** sur 10–20 tours, A/B, avec rubrique et désaccord documenté.
 3. **Tester la rédaction** : si le bloc mémoire contient du contenu adulte, un fournisseur filtré peut bloquer ; mesurer et proposer une option.
 4. **Juge calibré** : donner au juge tous les souvenirs injectés, pas seulement les faits attendus, pour distinguer « détail d'un autre souvenir » et « invention ».
-
