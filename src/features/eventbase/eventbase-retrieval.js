@@ -517,6 +517,125 @@ function _duplicateWindowGap(settings) {
 }
 
 /**
+ * The content similarity two events need to stay duplicates once the type, cast and gap checks
+ * call them one. `eventbase_dedup_content_similarity` (Core page → Retrieval, 0-1) sets it; 0, the
+ * default, turns the check off. The cosine of two event vectors depends on the embedding model, so
+ * a value only means something for the model it was measured on.
+ */
+function _contentSimilarityFloor(settings) {
+    const value = Number(settings?.eventbase_dedup_content_similarity);
+    return Number.isFinite(value) && value > 0 ? Math.min(1, value) : 0;
+}
+
+/**
+ * A stored point's dense vector: the array itself, or the unnamed vector of a collection that also
+ * holds a sparse one (`{ '': dense, text_sparse }`). Null when neither.
+ * @param {unknown} vector
+ * @returns {number[]|null}
+ */
+function _denseVectorOf(vector) {
+    if (Array.isArray(vector)) return vector;
+    if (vector && typeof vector === 'object' && Array.isArray(vector[''])) return vector[''];
+    return null;
+}
+
+/**
+ * The cosine of two vectors, or null when it cannot be read: a vector missing, lengths that differ
+ * (two embedding models), or a zero vector.
+ * @param {number[]|null|undefined} a
+ * @param {number[]|null|undefined} b
+ * @returns {number|null}
+ */
+function _cosineOf(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) return null;
+    let dot = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let i = 0; i < a.length; i++) {
+        dot += a[i] * b[i];
+        normA += a[i] * a[i];
+        normB += b[i] * b[i];
+    }
+    if (!(normA > 0) || !(normB > 0)) return null;
+    return dot / Math.sqrt(normA * normB);
+}
+
+/** An event's key in the vector map: its collection and hash. */
+function _eventVectorKey(frame, hash) {
+    return `${frame}\u0000${String(hash)}`;
+}
+
+/**
+ * The stored vectors of the events the duplicate check compares, read from each event's collection
+ * (`_sortFrame`) by payload hash, so a shared multitenant collection finds them too. A collection
+ * whose backend cannot list vectors, or whose read fails or runs out of time, adds nothing: its
+ * events keep today's duplicate rule.
+ *
+ * @param {object[]} events
+ * @param {object} settings
+ * @param {import('../../shared/timed-run.js').TimedRun} run
+ * @returns {Promise<Map<string, number[]>>} keyed by _eventVectorKey
+ */
+async function _eventVectorsFor(events, settings, run) {
+    const hashesByFrame = new Map();
+    for (const event of events) {
+        const frame = event?._sortFrame;
+        const hash = event?._hash ?? event?.hash;
+        if (!frame || hash === undefined || hash === null || hash === '') continue;
+        if (!hashesByFrame.has(frame)) hashesByFrame.set(frame, new Set());
+        hashesByFrame.get(frame).add(typeof hash === 'string' && /^\d+$/.test(hash) ? Number(hash) : hash);
+    }
+    const vectors = new Map();
+    await Promise.all([...hashesByFrame].map(([frame, hashSet]) => run.step({
+        kind: STEP_KINDS.databaseSearch,
+        label: 'reading event vectors for the duplicate check',
+        ...databaseSearchStepOf(frame, settings),
+        onFailure: error => {
+            log.warn(`[EventBase] Reading event vectors for the duplicate check failed (${frame}), so its events keep the type, cast and gap rule:`, error?.message || error);
+            return ON_STEP_FAILURE.continueRun;
+        },
+        fallback: [],
+    }, async signal => {
+        const parsed = parseRegistryKey(frame);
+        const backend = parsed.backend
+            ? await getBackendForCollection(parsed.backend, settings)
+            : await getBackend(settings);
+        if (typeof backend?.listChunks !== 'function') return [];
+        const hashes = [...hashSet];
+        const response = await backend.listChunks(frame, settings, {
+            filter: { must: [{ key: 'hash', match: { any: hashes } }] },
+            includeVectors: true,
+            limit: hashes.length,
+            signal,
+        });
+        return Array.isArray(response?.items) ? response.items : [];
+    }).then(items => {
+        for (const item of items || []) {
+            const vector = _denseVectorOf(item?.vector);
+            const hash = item?.hash ?? item?.metadata?.hash;
+            if (vector && hash !== undefined && hash !== null) vectors.set(_eventVectorKey(frame, hash), vector);
+        }
+    })));
+    const wanted = [...hashesByFrame.values()].reduce((total, hashSet) => total + hashSet.size, 0);
+    log.verbose(`[EventBase] Duplicate check read ${vectors.size} of ${wanted} event vectors`);
+    return vectors;
+}
+
+/**
+ * The content similarity of two events from a vector map, or null when it cannot be read: either
+ * vector missing, or the events from two collections (possibly two embedding models).
+ * @param {Map<string, number[]>} vectors
+ * @returns {(candidate: object, accepted: object) => number|null}
+ */
+function _contentSimilarityFrom(vectors) {
+    const vectorOf = event => vectors.get(_eventVectorKey(event?._sortFrame, event?._hash ?? event?.hash));
+    return (candidate, accepted) => {
+        if (!candidate?._sortFrame || candidate._sortFrame !== accepted?._sortFrame) return null;
+        return _cosineOf(vectorOf(candidate), vectorOf(accepted));
+    };
+}
+
+/**
  * Whether a candidate repeats an event already accepted. All of these have to hold:
  *   (a) the same event_type, compared trimmed and case-folded (Combat = combat), and
  *   (b) a character overlap (Jaccard) of 60% or more on comparison keys — trimmed, case-
@@ -534,15 +653,22 @@ function _duplicateWindowGap(settings) {
  *       similarities with their winner, so one that matches the query this well is likely a
  *       distinct event of a similar shape. A formula-scored event is left out, because its
  *       `score` is a weighted sum that routinely passes 0.75, which would let duplicates
- *       fill every seat.
+ *       fill every seat;
+ *   (e) when `eventbase_dedup_content_similarity` is above 0 and `contentSimilarity` reads the
+ *       pair, the two events' own vectors at least that similar. In a story where the same cast
+ *       shares most scenes, (a)-(c) also catch distinct moments; this keeps them apart. A pair
+ *       whose similarity cannot be read (a vector missing, two collections) stays a duplicate,
+ *       so the check only ever releases pairs the rules above caught. Callers that pass no
+ *       `contentSimilarity` (Agent Mode's planner seats) keep rules (a)-(d) alone.
  *
  * @param {object} candidate
  * @param {object} accepted
  * @param {object} settings
  * @param {Record<string, string[]>|null} [entityMerges] - StoryArc merges, resolving aliases to kept names for the comparison only
+ * @param {((candidate: object, accepted: object) => number|null)|null} [contentSimilarity] - The two events' content similarity, null when unknown
  * @returns {boolean}
  */
-export function isDuplicateEvent(candidate, accepted, settings, entityMerges = null) {
+export function isDuplicateEvent(candidate, accepted, settings, entityMerges = null, contentSimilarity = null) {
     const typeKey = _comparisonKey(candidate.event_type);
     if (typeKey !== _comparisonKey(accepted.event_type)) return false;
     // Two empty casts weigh nothing against a repeat only when a real type ties the events:
@@ -560,6 +686,15 @@ export function isDuplicateEvent(candidate, accepted, settings, entityMerges = n
         const similarity = eventSimilarityOf(candidate);
         if (similarity >= DUPLICATE_SCORE_OVERRIDE) {
             log.verbose(`[EventBase] Dedup: "${candidate.event_type}" ESCAPED dedup via score override (sim=${similarity.toFixed(3)} >= ${DUPLICATE_SCORE_OVERRIDE}, windows ${hasTiming ? Math.abs(acceptedEnd - candidateEnd) + ' msgs' : '?'} apart)`);
+            return false;
+        }
+    }
+
+    const contentFloor = contentSimilarity ? _contentSimilarityFloor(settings) : 0;
+    if (contentFloor > 0) {
+        const similarity = contentSimilarity(candidate, accepted);
+        if (typeof similarity === 'number' && similarity < contentFloor) {
+            log.verbose(`[EventBase] Dedup: "${candidate.event_type}" kept as distinct: its content similarity ${similarity.toFixed(3)} is below ${contentFloor}`);
             return false;
         }
     }
@@ -988,9 +1123,14 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
     // 5. Duplicate suppression (isDuplicateEvent). StoryArc merges resolve aliases for the
     // comparison only (the Queen counts as Aria); stored names stay as written.
     const mergesForDedup = entityMerges ?? (liveCollectionIds?.length ? readEntityMerges(liveCollectionIds) : null);
+    // With eventbase_dedup_content_similarity above 0, a pair the rules call one event stays one only
+    // when the events' own vectors are that similar (isDuplicateEvent (e)).
+    const contentSimilarity = _contentSimilarityFloor(settings) > 0 && scored.length > 1
+        ? _contentSimilarityFrom(await _eventVectorsFor(scored, settings, run))
+        : null;
     const dedupedEvents = [];
     for (const candidate of scored) {
-        const repeated = dedupedEvents.find(accepted => isDuplicateEvent(candidate, accepted, settings, mergesForDedup));
+        const repeated = dedupedEvents.find(accepted => isDuplicateEvent(candidate, accepted, settings, mergesForDedup, contentSimilarity));
         if (!repeated) {
             dedupedEvents.push(candidate);
         } else if (log.enabled('verbose')) {

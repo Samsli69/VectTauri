@@ -224,6 +224,12 @@ function retrievalCard({ retrievalTimeout }) {
                 hint({ text: 'Alike events closer than this many messages count as one. 0: off.' }),
                 detail({ text: 'Alike means the same type and the same cast. 1 merges only duplicates from one window, and 10, the default, merges alike events within 9 messages of each other.' }),
             ], { isAdvanced: true })}
+            ${field([
+                fieldLabel({ text: 'Dedup content similarity', forId: 'VectFox_eventbase_dedup_content_similarity', hasHelp: true }),
+                input({ id: 'VectFox_eventbase_dedup_content_similarity', type: 'number', min: 0, max: 1, step: 0.01 }),
+                hint({ text: 'Alike events count as one only when their own texts are at least this similar. 0: off.' }),
+                detail({ text: 'Dedup window gap judges by type and cast alone, so in a story where the same people share most scenes it merges distinct moments. With a value here, VectFox reads the two events\' vectors and keeps both when they are less similar than this. The right value depends on the embedding model: about 0.92 for qwen3-embedding-8b. Measure yours with Recall Lab before keeping it.' }),
+            ], { isAdvanced: true })}
             ${field([fieldLabel({ text: 'Anchor boost', forId: 'VectFox_eventbase_anchor_boost' }), sliderNumber({ id: 'VectFox_eventbase_anchor_boost', min: 0, max: 0.5, step: 0.05, title: 'Anchor boost' }), hint({ text: 'Score added to an event whose keyword is in your last message.' })], { isAdvanced: true })}
             ${field([fieldLabel({ text: 'Event variety', forId: 'VectFox_eventbase_event_variety' }), sliderNumber({ id: 'VectFox_eventbase_event_variety', min: 0, max: 0.5, step: 0.05, title: 'Event variety' }), hint({ text: 'Lowers each repeat of an event type already kept, so other types get seats. 0: off.' })], { isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_reuse_search_on_swipe', title: 'Reuse memory on swipe', description: 'A swipe or regenerate reuses the last memory search when nothing it read changed.', isSpan: true, isAdvanced: true })}

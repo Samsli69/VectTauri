@@ -1207,6 +1207,10 @@ function bindSettingsEvents(settings, callbacks) {
     // 0 = temporal dedup fully disabled.
     bindNumberSetting(settings, { id: 'VectFox_eventbase_dedup_window_gap', key: 'eventbase_dedup_window_gap', initial: settings.eventbase_dedup_window_gap ?? 10, isInteger: true });
 
+    // EventBase Dedup content similarity — the vector similarity a pair the dedup gate calls one
+    // event needs to stay one (eventbase-retrieval.js, isDuplicateEvent (e)). 0 = off.
+    bindNumberSetting(settings, { id: 'VectFox_eventbase_dedup_content_similarity', key: 'eventbase_dedup_content_similarity', initial: settings.eventbase_dedup_content_similarity ?? 0 });
+
     // EventBase Anchor Boost — flat additive bonus on keyword-anchored events.
     // See settings comment in index.js and the boost code in
     // eventbase-retrieval.js (around the `_finalScore` formula).

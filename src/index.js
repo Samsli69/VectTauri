@@ -424,6 +424,11 @@ const defaultSettings = {
     // 10 catches same-window duplicates plus near-adjacent extraction artifacts
     // (windows 0-9 apart) while keeping genuinely distinct scenes 10+ msgs away.
     eventbase_dedup_window_gap: 10,
+    // Dedup content similarity: a pair the gate above calls one event stays one only when the two
+    // events' own vectors are at least this similar (cosine). 0 to 1, default 0 = off. The scale
+    // depends on the embedding model (about 0.92 separates repeats from distinct moments for
+    // qwen3-embedding-8b), so it ships off and is measured per model with Recall Lab.
+    eventbase_dedup_content_similarity: 0,
     // Event variety: share of its score an event loses per event of its type already kept, so routine types cede
     // seats to others (event-variety-core.js). 0 to 0.5; 0 keeps the top scores as they are.
     eventbase_event_variety: 0.15,
