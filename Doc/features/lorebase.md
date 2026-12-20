@@ -126,7 +126,15 @@ High Accuracy never searches, so it never uses the vectors. Every entry still ne
 
 ### When a call fails
 
-The reply goes on without that lore, and a toast tells you which step failed or was too slow, and what to check. A failed search, Jev call or pick leaves out every entry you turned on, for that reply. Jev and the LoreBase model get 30 seconds to answer, and the whole pick gets your **Retrieval timeout**, on the Core page in the **Advanced** view, plus 30 seconds, so a stuck search or call never holds your reply longer than that. Regenerating the message tries again. The one exception is Google's input filter on Gemini Decision: it refuses the same messages again, so its toast tells you to switch to Jev instead.
+The reply goes on without that lore, and a toast tells you which step failed or was too slow, and what to check. A failed search, Jev call or pick leaves out every entry you turned on, for that reply. Jev and the LoreBase model get 30 seconds to answer, and the whole pick gets your **Retrieval timeout**, on the Core page in the **Advanced** view, plus 30 seconds, so a stuck search or call never holds your reply longer than that. Regenerating the message tries again, as a failed pick is never [reused](#on-a-swipe). The one exception is Google's input filter on Gemini Decision: it refuses the same messages again, so its toast tells you to switch to Jev instead.
+
+### On a swipe
+
+A swipe or a regenerate redoes the AI's reply, and a continue lengthens it, but your message and the ones before it stay the same. So LoreBase's scene, which ends at your message, is the same too, and the pick would read exactly what it read last time. **Reuse picks on swipe**, on the **LoreBase model** card in the **Advanced** view, is on by default: the reply reuses the last reply's pick, with no search, no Jev call and no pick, so it costs nothing and waits for nothing.
+
+It does so only when nothing the pick read has changed: the same chat, the same last 6 messages, the same entries turned on with the same text, keys and descriptions, the same Accuracy, Lore budget, Pick limit and model, and the same settings, within 5 minutes. A pick that failed is never reused, so regenerating after one still tries again. The **LoreBase tester** marks a reused pick with a **Reused** line.
+
+On High Accuracy, a new pick of the same scene can come out a little different, since it's a model thinking it over again, so a swipe no longer re-rolls the pick. To get a fresh pick on a swipe, turn **Reuse picks on swipe** off, or wait 5 minutes. Off, every reply picks again.
 
 ### Which one to choose
 

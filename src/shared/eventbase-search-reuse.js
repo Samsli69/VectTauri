@@ -28,7 +28,7 @@ let _epoch = 0;
  * @param {object} settings
  * @returns {string}
  */
-function scalarSettingsOf(settings) {
+export function scalarSettingsOf(settings) {
     const entries = Object.entries(settings ?? {})
         .filter(([, value]) => value === null || typeof value !== 'object')
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));

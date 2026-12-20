@@ -41,6 +41,7 @@ import { entryTitle } from './lorebase-splitter.js';
  *   and those the provider read from its cache, each null where it did not report them; null on Fast and Cheap [Jev],
  *   or when the pick's call reported no counts
  * @property {{search: number|null, pick: number|null, total: number}} seconds
+ * @property {boolean} isReused - Whether the reply reused the last reply's pick (lorebase-pick-reuse.js)
  */
 
 /**
@@ -72,6 +73,7 @@ export function replyReport({ lore, books, seconds }) {
         search: lore.search ? { seats: lore.search.seats, poolCount: finiteOrNull(lore.search.poolCount) } : null,
         pickTokens: lore.pickTokens ? { prompt: finiteOrNull(lore.pickTokens.prompt), cached: finiteOrNull(lore.pickTokens.cached) } : null,
         seconds: { search: finiteOrNull(lore.search?.seconds), pick: finiteOrNull(lore.pickSeconds), total: seconds },
+        isReused: lore.isReused === true,
     };
 }
 

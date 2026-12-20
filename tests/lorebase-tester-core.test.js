@@ -61,6 +61,13 @@ describe("a reply's report", () => {
         expect(report.search).toBeNull();
     });
 
+    it("says whether the reply reused the last reply's pick", () => {
+        expect(replyReport({ lore, books, seconds: 3.2 }).isReused).toBe(false);
+        expect(replyReport({ lore: { ...lore, isReused: true, pickSeconds: null }, books, seconds: 0.1 })).toMatchObject({
+            isReused: true, seconds: { search: null, pick: null, total: 0.1 },
+        });
+    });
+
     it("keeps Fast and Cheap [Jev]'s search: the seats, the entries it kept, and its seconds", () => {
         const searched = replyReport({ lore: { ...lore, search: { seats: 100, poolCount: 100, seconds: 0.6 } }, books, seconds: 1.8 });
         expect(searched.search).toEqual({ seats: 100, poolCount: 100 });

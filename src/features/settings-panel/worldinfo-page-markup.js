@@ -115,6 +115,7 @@ function loreBaseModelCard() {
                 sliderNumber({ id: 'VectFox_lorebase_lore_budget_tokens', min: 1000, max: 12000, step: 500, title: 'Tokens' }),
                 hint({ text: "The most tokens a reply's picks send, each whole. More keeps more lore and costs more." }),
             ])}
+            ${switchRow({ id: 'VectFox_lorebase_reuse_pick_on_swipe', title: 'Reuse picks on swipe', description: 'A swipe or regenerate reuses the last pick when the scene and entries are the same.', isSpan: true, isAdvanced: true })}
             <div id="VectFox_lorebase_jev_group" class="vfx-grid vfx-span" style="display:none;">
                 ${groupTitle({ icon: 'fa-bolt', text: 'Jev' })}
                 ${connectionProfileRows('VectFox_lorebase_jev', { hintText: 'An OpenRouter or Custom profile whose model is Jev or Gemini Decision. On TauriTavern, paste its key in the Jev API key box below: TauriTavern keeps a profile key hidden from the WebView.' })}
@@ -504,8 +505,8 @@ function searchLines({ search, contentCount }) {
 // High Accuracy's pick: of its prompt's tokens, those the provider read from its cache, which holds the entry list from
 // reply to reply while the selection and the keys stay (§3 and §7.5 of lorebook-multi-vector.md). A pick that failed
 // says so in the failure's line instead.
-function pickCacheLines({ accuracy, pickTokens, failure }) {
-    if (accuracy === 'fast' || failure) return [];
+function pickCacheLines({ accuracy, pickTokens, failure, isReused }) {
+    if (accuracy === 'fast' || failure || isReused) return [];
     const text = 'Pick read from the cache';
     if (!pickTokens || pickTokens.prompt === null) return [{ icon: 'fa-database', text, name: 'not reported by the provider' }];
     if (pickTokens.cached === null) {
@@ -570,6 +571,7 @@ export function loreBaseReportMarkup(report) {
     if (!report) return emptyState({ icon: 'fa-flask', text: 'No reply in this chat used LoreBase since the page loaded. Send a message, or Try a pick.' });
     const summary = [
         { icon: 'fa-list-check', text: 'Picked', name: `${formatCount(report.picks.length)} of ${formatCount(report.contentCount)} selected entries` },
+        ...(report.isReused ? [{ icon: 'fa-recycle', text: 'Reused', name: "the last reply's pick, as the scene, the entries and the settings were the same" }] : []),
         ...searchLines(report),
         ...pickCacheLines(report),
         { icon: 'fa-stopwatch', text: 'Time', name: timeLine(report.seconds) },

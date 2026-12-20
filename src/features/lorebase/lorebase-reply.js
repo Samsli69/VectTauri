@@ -32,6 +32,7 @@ import { loadDecidedEntries, renameLoreBookCharacter, renameLoreBookChat } from 
 import { chatBookNames, lockTarget, selectionInUseHere } from './lorebase-chat-books.js';
 import { askOnLoreBase } from './lorebase-connection.js';
 import { askJev } from './lorebase-jev.js';
+import { keepPick, pickReuseKey, reusablePick, reusedLore } from './lorebase-pick-reuse.js';
 import { INPUT_FILTER_REFUSAL, JEV_PICK_CUT, loreForReplyByJev } from './lorebase-jev-core.js';
 import { pickLimitOf, tableOfContents } from './lorebase-pick-core.js';
 import { preparedLoreBytes } from './lorebase-delivery-core.js';
@@ -228,11 +229,12 @@ const isConfigurationFailure = failure => failure.error?.kind === 'model_config'
  * search, Jev's call and the picks by title, at Verbose; every entry Jev rated, at Trace.
  */
 function reportReplyLore(lore, books, seconds) {
-    log.lifecycle(`LoreBase: picked ${lore.picks.length} of ${lore.contentCount} selected entries in ${seconds.toFixed(1)} s`);
-    if (Number.isFinite(lore.search?.poolCount)) {
+    log.lifecycle(`LoreBase: picked ${lore.picks.length} of ${lore.contentCount} selected entries in ${seconds.toFixed(1)} s`
+        + (lore.isReused ? ", the last reply's pick reused" : ''));
+    if (Number.isFinite(lore.search?.poolCount) && Number.isFinite(lore.search.seconds)) {
         log.verbose(`LoreBase: the search kept ${lore.search.poolCount} of ${lore.contentCount} entries for Jev in ${lore.search.seconds.toFixed(1)} s`);
     }
-    if (lore.jevRatings?.length) reportJevRatings(lore, books.length > 1);
+    if (lore.jevRatings?.length && Number.isFinite(lore.pickSeconds)) reportJevRatings(lore, books.length > 1);
     if (lore.picks.length) {
         const picks = lore.picks.map(pick => `"${pick.title}"${Number.isFinite(pick.yes) ? ` ${pick.yes.toFixed(2)}` : ''}`);
         log.verbose(`LoreBase: picks, most needed first: ${picks.join(', ')}`);
@@ -259,15 +261,18 @@ function reportReplyLore(lore, books, seconds) {
  * A reply's lore on the dropdown's choice (loreBaseAccuracyOf): Jev's picks on Fast and Cheap [Jev] (D16), above 100
  * entries among the search's best (§5 of lorebook-multi-vector.md), else High Accuracy, Luna's pick of at most the Pick
  * limit (D18); on both within the Lore budget. null, with the setup notice, when the choice's connection cannot run.
+ * A reply whose pick reads what the last reply's read, such as a swipe or a regenerate, reuses that pick, unless Reuse
+ * picks on swipe is off (lorebase-pick-reuse.js); a try neither reuses one nor is kept, so it always asks.
  * The search's requests and the model's call are steps of the pick's run. Either model's call waits its turn on its
  * connection first (modelCallQueueOf), Jev's on Jev's profile, with every call on that connection: the wait comes before
  * the step, goes ahead of calls no one waits on, and ends with the run.
  * @param {object} settings - VectFox settings
  * @param {{books: object[], scene: string, messages: Array<{name: string, text: string}>}} turn - From openChatTurn
  * @param {import('../../shared/timed-run.js').TimedRun} run - The pick's run
+ * @param {boolean} isReply - A reply's pick, which may reuse the last one and be kept; false for a try
  * @returns {Promise<import('./lorebase-reply-core.js').ReplyLore|null>}
  */
-async function askForReplyLore(settings, { books, scene, messages }, run) {
+async function askForReplyLore(settings, turn, run, isReply) {
     const model = replyModel(settings);
     if (model.problem) {
         notifySetupIncomplete(LOREBASE, model.problem);
@@ -278,6 +283,37 @@ async function askForReplyLore(settings, { books, scene, messages }, run) {
         log.verbose('LoreBase: the scene memory budget leaves the lore no room, so this reply asks for no pick');
         return null;
     }
+    const reuseKey = isReply && settings.lorebase_reuse_pick_on_swipe !== false
+        ? pickReuseKey({
+            chatId: lockTarget().chatId,
+            messages: turn.messages,
+            books: turn.books,
+            accuracy: loreBaseAccuracyOf(settings.lorebase_accuracy),
+            loreBudget,
+            pickLimit: pickLimitOf(settings.lorebase_pick_limit),
+            models: model.isJev ? llmConnectionLabel({ ...model.jev.connection, model: model.jev.fields.model }) : llmConnectionLabel(model.connection),
+            settings,
+        })
+        : null;
+    const kept = reuseKey ? reusablePick(reuseKey) : null;
+    if (kept) {
+        log.lifecycle("LoreBase: reusing the last reply's pick: nothing it read has changed");
+        return reusedLore(kept);
+    }
+    const lore = await pickByModel(settings, turn, run, { model, loreBudget });
+    if (reuseKey && run.isCurrent()) keepPick(reuseKey, lore);
+    return lore;
+}
+
+/**
+ * A reply's lore from the choice's model: Jev's rating, after the search above 100 entries, or the LoreBase model's pick.
+ * @param {object} settings - VectFox settings
+ * @param {{books: object[], scene: string, messages: Array<{name: string, text: string}>}} turn - From openChatTurn
+ * @param {import('../../shared/timed-run.js').TimedRun} run - The pick's run
+ * @param {{model: object, loreBudget: number}} choice - From replyModel, and the lore budget as the scene budget leaves it
+ * @returns {Promise<import('./lorebase-reply-core.js').ReplyLore>}
+ */
+async function pickByModel(settings, { books, scene, messages }, run, { model, loreBudget }) {
     if (model.isJev) {
         const { connection } = model.jev;
         const jevCall = { label: "Jev's rating", detail: llmConnectionLabel({ ...connection, model: model.jev.fields.model }), advice: JEV_CALL_ADVICE };
@@ -344,7 +380,7 @@ function tellTurnLore(settings, lore, turn, { type, isReply, seconds }) {
  */
 async function pickForTurn(settings, turn, { type, isReply, run, onPrepared }) {
     const startedAt = performance.now();
-    const lore = await askForReplyLore(settings, turn, run);
+    const lore = await askForReplyLore(settings, turn, run, isReply);
     if (!lore || !run.isCurrent()) return null;
     const prepared = isReply ? { ...lore, preparedBytes: preparedLoreBytes(turn.books, lore.sentPicks, onPrepared) } : lore;
     tellTurnLore(settings, prepared, turn, { type, isReply, seconds: (performance.now() - startedAt) / 1000 });

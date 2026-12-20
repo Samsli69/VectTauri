@@ -534,6 +534,14 @@ describe("the tester's report (§5.10)", () => {
         expect(cacheLines({ ...measured, pickTokens: null, picks: [], failure: { detail: 'it did not answer within 30 seconds' } })).toEqual([]);
     });
 
+    it("says a reply reused the last reply's pick, with its own time alone and no cache line", () => {
+        expect(drawn({ ...measured, isReused: true, pickTokens: null, seconds: { search: null, pick: null, total: 0.04 } }).summary.slice(0, 3)).toEqual([
+            'Picked: 2 of 3 selected entries',
+            "Reused: the last reply's pick, as the scene, the entries and the settings were the same",
+            'Time: 0.0 s in all',
+        ]);
+    });
+
     it("shows each pick with Luna's reasons and whether it went in whole or the Lore budget left it out, then the entries not picked, folded", () => {
         const { records } = drawn(measured);
         expect(records).toEqual([

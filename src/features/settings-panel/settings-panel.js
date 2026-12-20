@@ -1531,6 +1531,14 @@ function bindSettingsEvents(settings, callbacks) {
     // LoreBase's Entries at once: how many entries' keys are written at once, read by each call as it starts.
     bindNumberSetting(settings, { id: 'VectFox_lorebase_key_calls_at_once', key: 'lorebase_key_calls_at_once', initial: keyCallsAtOnceOf(settings.lorebase_key_calls_at_once), isInteger: true });
 
+    // Reuse picks on swipe — a reply whose pick reads what the last reply's read reuses it (lorebase-pick-reuse.js).
+    $('#VectFox_lorebase_reuse_pick_on_swipe')
+        .prop('checked', settings.lorebase_reuse_pick_on_swipe !== false)
+        .on('change', function () {
+            settings.lorebase_reuse_pick_on_swipe = $(this).prop('checked');
+            saveSettingsDebounced();
+        });
+
     // LoreBase model (WorldInfo page). Its Provider and Profile dropdowns are wired with every consumer's (connection-rows.js).
     $('#VectFox_lorebase_model')
         .val(settings.lorebase_model)

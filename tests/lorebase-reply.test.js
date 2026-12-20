@@ -178,6 +178,7 @@ const { INPUT_FILTER_REFUSAL } = await import('../src/features/lorebase/lorebase
 const { inputFilterRefusalMessage } = await import('../src/features/lorebase/lorebase-reply-core.js');
 const { searchReplyPool } = await import('../src/features/lorebase/lorebase-vectors.js');
 const { initializeLoreBase, prepareLoreBesideRetrieval, prepareLoreForReply, tryLoreBasePick } = await import('../src/features/lorebase/lorebase-reply.js');
+const { forgetReusablePick } = await import('../src/features/lorebase/lorebase-pick-reuse.js');
 const { followGenerations } = await import('../src/shared/last-generation.js');
 
 // As src/index.js starts them: the follower of each generation first, then LoreBase.
@@ -204,6 +205,7 @@ const pickTable = callIndex => postChatCompletion.mock.calls[callIndex][0].messa
 let settings;
 beforeEach(() => {
     vi.clearAllMocks();
+    forgetReusablePick();
     globalThis.toastr = { warning: vi.fn() };
     host.chatId = 'chat-harbor';
     host.context = {
@@ -260,8 +262,73 @@ describe('which generations ask for lore (D8)', () => {
         postChatCompletion.mockResolvedValue(pickOf());
         for (const type of ['normal', 'swipe', 'regenerate', 'continue']) {
             afterCommands(type, {});
-            await prepareLoreForReply(type, settings);
+            await prepareLoreForReply(type, { ...settings, lorebase_reuse_pick_on_swipe: false });
         }
+        expect(postChatCompletion).toHaveBeenCalledTimes(4);
+    });
+});
+
+describe("reusing the last reply's pick (lorebase-pick-reuse.js)", () => {
+    it('reuses it on a swipe, a regenerate and a continue of the same scene, calling nothing', async () => {
+        postChatCompletion.mockResolvedValue(pickOf(1));
+        const first = await prepareLoreForReply('normal', settings);
+        for (const type of ['swipe', 'regenerate', 'continue']) {
+            afterCommands(type, {});
+            expect(await prepareLoreForReply(type, settings)).toMatchObject({ isReused: true, picks: first.picks, sentPicks: first.sentPicks, pickSeconds: null });
+        }
+        expect(postChatCompletion).toHaveBeenCalledTimes(1);
+        expect(recordReplyReport).toHaveBeenLastCalledWith(expect.objectContaining({ lore: expect.objectContaining({ isReused: true }), type: 'continue' }));
+    });
+
+    it("reuses Jev's rating, with neither a search nor a call", async () => {
+        const fast = { ...settings, lorebase_accuracy: 'fast' };
+        await prepareLoreForReply('normal', fast);
+        afterCommands('swipe', {});
+        expect(await prepareLoreForReply('swipe', fast)).toMatchObject({ isReused: true });
+        expect(askJev).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again once the user sends a new message', async () => {
+        postChatCompletion.mockResolvedValue(pickOf(1));
+        await prepareLoreForReply('normal', settings);
+        host.context.chat.push({ name: 'Keeper Orrin', mes: 'I do.', is_user: false }, { name: 'Wren', mes: 'Then light it.', is_user: true });
+        expect(await prepareLoreForReply('normal', settings)).not.toHaveProperty('isReused');
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks again after another Lore budget', async () => {
+        postChatCompletion.mockResolvedValue(pickOf(1));
+        await prepareLoreForReply('normal', settings);
+        afterCommands('swipe', {});
+        await prepareLoreForReply('swipe', { ...settings, lorebase_lore_budget_tokens: 3000 });
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks again on a swipe after a failed pick, which is never kept', async () => {
+        postChatCompletion.mockRejectedValueOnce(new Error('the provider is down')).mockResolvedValue(pickOf(1));
+        expect(await prepareLoreForReply('normal', settings)).toMatchObject({ failure: expect.anything() });
+        afterCommands('swipe', {});
+        expect(await prepareLoreForReply('swipe', settings)).toMatchObject({ failure: null, picks: [expect.objectContaining({ uid: 0 })] });
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks again while Reuse picks on swipe is off', async () => {
+        postChatCompletion.mockResolvedValue(pickOf(1));
+        const off = { ...settings, lorebase_reuse_pick_on_swipe: false };
+        await prepareLoreForReply('normal', off);
+        afterCommands('swipe', {});
+        await prepareLoreForReply('swipe', off);
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+    });
+
+    it('never reuses a pick for a try, nor keeps a try for a reply', async () => {
+        postChatCompletion.mockResolvedValue(pickOf(1));
+        await prepareLoreForReply('normal', settings);
+        await tryLoreBasePick(settings);
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+        forgetReusablePick();
+        await tryLoreBasePick(settings);
+        await prepareLoreForReply('normal', settings);
         expect(postChatCompletion).toHaveBeenCalledTimes(4);
     });
 
