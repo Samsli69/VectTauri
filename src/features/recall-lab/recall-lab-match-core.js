@@ -1,0 +1,258 @@
+/**
+ * ============================================================================
+ * RECALL LAB — FACT MATCHER
+ * ============================================================================
+ * Two extractions of one chat give its events different IDs, so a label written on one collection is recognised in
+ * another by what the event is: an event matches a labelled one (its fingerprint) when they share a source message
+ * (by message hash; by window overlap when either has none), have the same event_type (unless the dataset sets
+ * sameType: false), and their summaries share enough words (Dice of their 3+ character words, at least
+ * summaryThreshold).
+ *
+ * A question is scored on facts: a fact (one labelled event, or a version-2 group where one is enough) is found when
+ * an injected event matches one of its fingerprints. In rank order, each injected event is given to the label it
+ * matches best among those not found yet (expected, forbidden or stale; an expected fact wins a tie), so one event
+ * never counts twice. Every missed fact says whether its collection stores it at all, which is the case a wrong skip
+ * at extraction leaves.
+ *
+ * Pure: no host, no I/O.
+ * ============================================================================
+ */
+
+import { distinguishRepeats, sourceMessageHashes } from '../eventbase/eventbase-message-hash.js';
+import { evaluateQuestion, expectedFactsOf } from './recall-lab-core.js';
+
+/** How far under the summary threshold a stored event on the same messages, of the same type, is a near miss. */
+export const NEAR_MISS_MARGIN = 0.15;
+
+const MIN_WORD_LENGTH = 3;
+
+/**
+ * @typedef {object} Fingerprint
+ * @property {string} eventId - event_id, else the vector hash
+ * @property {string} eventType
+ * @property {string} summary
+ * @property {string[]} hashes - Source message hashes
+ * @property {number|null} start - Source window start
+ * @property {number|null} end - Source window end
+ */
+
+/**
+ * A summary's words: lowercased, split on anything that is not a letter or a digit, those of 3+ characters.
+ *
+ * @param {unknown} text
+ * @returns {Set<string>}
+ */
+export function summaryWords(text) {
+    return new Set(String(text ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => [...word].length >= MIN_WORD_LENGTH));
+}
+
+const normalized = text => String(text ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * How close two summaries are: the Dice coefficient of their word sets. A summary with no word of 3+ characters is
+ * compared whole instead: 1 when both are equal (case and spacing aside), else 0.
+ *
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {number}
+ */
+export function summaryOverlap(a, b) {
+    const left = summaryWords(a);
+    const right = summaryWords(b);
+    if (!left.size || !right.size) return normalized(a) && normalized(a) === normalized(b) ? 1 : 0;
+    let shared = 0;
+    for (const word of left) if (right.has(word)) shared++;
+    return (2 * shared) / (left.size + right.size);
+}
+
+const windowEdge = value => (Number.isSafeInteger(value) ? value : null);
+
+/**
+ * What a stored or injected event is, for matching.
+ *
+ * @param {object} event - Event metadata (with `_hash` or `hash` when it has no event_id)
+ * @returns {Fingerprint}
+ */
+export function fingerprintOf(event) {
+    const id = event?.event_id ?? event?._hash ?? event?.hash;
+    return {
+        eventId: id == null ? '' : String(id).trim(),
+        eventType: String(event?.event_type ?? ''),
+        summary: String(event?.summary ?? ''),
+        hashes: Array.isArray(event?.source_message_hashes) ? event.source_message_hashes.map(String) : [],
+        start: windowEdge(event?.source_window_start),
+        end: windowEdge(event?.source_window_end),
+    };
+}
+
+function sharesMessagesWith(left, right) {
+    if (left.hashes.length && right.hashes.length) {
+        const hashes = new Set(left.hashes);
+        return right.hashes.some(hash => hashes.has(hash));
+    }
+    if ([left.start, left.end, right.start, right.end].some(edge => edge === null)) return false;
+    return left.start <= right.end && right.start <= left.end;
+}
+
+/**
+ * How an event compares with a labelled one, criterion by criterion.
+ *
+ * @param {object} event
+ * @param {Fingerprint} fingerprint
+ * @param {{summaryThreshold: number, sameType: boolean}} matching
+ * @returns {{matches: boolean, sharesMessages: boolean, sameType: boolean, overlap: number, failed: 'messages'|'type'|'summary'|null}}
+ */
+export function compareEvent(event, fingerprint, matching) {
+    const own = fingerprintOf(event);
+    const sharesMessages = sharesMessagesWith(own, fingerprint);
+    const sameType = own.eventType === fingerprint.eventType;
+    const overlap = summaryOverlap(own.summary, fingerprint.summary);
+    let failed = null;
+    if (!sharesMessages) failed = 'messages';
+    else if (matching.sameType && !sameType) failed = 'type';
+    else if (overlap < matching.summaryThreshold) failed = 'summary';
+    return { matches: failed === null, sharesMessages, sameType, overlap, failed };
+}
+
+const KIND_ORDER = Object.freeze({ expected: 0, forbidden: 1, stale: 2 });
+
+/** The best match of an event among a label's fingerprints, or null. */
+function bestMatch(event, fingerprints, matching) {
+    let best = null;
+    for (const fingerprint of fingerprints) {
+        const comparison = compareEvent(event, fingerprint, matching);
+        if (comparison.matches && (!best || comparison.overlap > best.overlap)) best = comparison;
+    }
+    return best;
+}
+
+/** In rank order, each injected event to the label it matches best among those not found yet. */
+function assignEvents(injectedEvents, labelSets, matching) {
+    const foundAt = labelSets.map(() => -1);
+    const assigned = injectedEvents.map((event, rank) => {
+        let choice = null;
+        labelSets.forEach((label, index) => {
+            if (foundAt[index] >= 0) return;
+            const match = bestMatch(event, label.fingerprints, matching);
+            if (!match) return;
+            if (!choice || match.overlap > choice.overlap
+                || (match.overlap === choice.overlap && KIND_ORDER[label.kind] < KIND_ORDER[labelSets[choice.index].kind])) {
+                choice = { index, overlap: match.overlap };
+            }
+        });
+        if (!choice) return null;
+        foundAt[choice.index] = rank;
+        return choice.index;
+    });
+    return { foundAt, assigned };
+}
+
+/** The event of `events` closest to a fact: sharing a source message with one of its fingerprints, best overlap. */
+function closestTo(fingerprints, events, matching) {
+    let closest = null;
+    for (const event of events) {
+        for (const fingerprint of fingerprints) {
+            const comparison = compareEvent(event, fingerprint, matching);
+            if (!comparison.sharesMessages) continue;
+            if (!closest || comparison.overlap > closest.comparison.overlap) closest = { event, comparison };
+        }
+    }
+    return closest;
+}
+
+function explainMiss(fact, fingerprints, collectionEvents, injectedEvents, matching) {
+    const isStored = collectionEvents.some(event => bestMatch(event, fingerprints, matching));
+    const near = closestTo(fingerprints, collectionEvents.length ? collectionEvents : injectedEvents, matching);
+    const closest = near ? {
+        eventId: fingerprintOf(near.event).eventId,
+        summary: String(near.event.summary ?? ''),
+        overlap: near.comparison.overlap,
+        failed: near.comparison.failed,
+    } : null;
+    const comparison = near?.comparison;
+    const isNearMiss = !isStored && Boolean(comparison) && (
+        (comparison.sameType || !matching.sameType)
+            ? comparison.overlap >= matching.summaryThreshold - NEAR_MISS_MARGIN
+            : comparison.overlap >= matching.summaryThreshold);
+    return { fact, reason: isStored ? 'stored-not-found' : 'not-stored', closest, isNearMiss };
+}
+
+/**
+ * Score one question's injected events against its labelled facts by fingerprint. Gives the fields evaluateQuestion
+ * gives (with real event and label IDs), plus the exact-ID Recall@K of the same events, the facts found only by an
+ * event that is not one of their labels, and why each missed fact was missed.
+ *
+ * @param {object} question - A normalized question (expectedEventIds, forbiddenEventIds, staleEventIds)
+ * @param {object[]} injectedEvents - Injected events, best first, with their stored metadata
+ * @param {object} options
+ * @param {number} options.k
+ * @param {Map<string, Fingerprint>} options.labels - Every labelled ID's fingerprint, read on collection A
+ * @param {object[]} options.collectionEvents - The profile's own collection, every event, for the miss reasons
+ * @param {{summaryThreshold: number, sameType: boolean}} options.matching
+ * @returns {object}
+ */
+export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, collectionEvents, matching }) {
+    const events = Array.isArray(injectedEvents) ? injectedEvents : [];
+    const stored = Array.isArray(collectionEvents) ? collectionEvents : [];
+    const facts = expectedFactsOf(question);
+    const forbidden = (question.forbiddenEventIds ?? []).map(String);
+    const stale = (question.staleEventIds ?? []).map(String);
+    const fingerprintsOf = ids => ids.map(id => labels.get(id)).filter(Boolean);
+    const labelSets = [
+        ...facts.map(ids => ({ kind: 'expected', ids, fingerprints: fingerprintsOf(ids) })),
+        ...forbidden.map(id => ({ kind: 'forbidden', ids: [id], fingerprints: fingerprintsOf([id]) })),
+        ...stale.map(id => ({ kind: 'stale', ids: [id], fingerprints: fingerprintsOf([id]) })),
+    ];
+    const { foundAt, assigned } = assignEvents(events, labelSets, matching);
+    const injectedIds = events.map(event => fingerprintOf(event).eventId);
+    // Each injected event stands for the label it was given, so evaluateQuestion's fact metrics apply as they are.
+    const tokenOf = index => `${labelSets[index].kind}:${index}`;
+    const tokens = assigned.map((index, rank) => (index === null ? `event:${rank}` : tokenOf(index)));
+    const labelIndexes = kind => labelSets.map((label, index) => (label.kind === kind ? index : -1)).filter(index => index >= 0);
+    const scored = evaluateQuestion({
+        expectedFacts: labelIndexes('expected').map(index => [tokenOf(index)]),
+        forbiddenEventIds: labelIndexes('forbidden').map(tokenOf),
+        staleEventIds: labelIndexes('stale').map(tokenOf),
+    }, tokens, { k });
+    const idOfToken = token => injectedIds[tokens.indexOf(token)];
+    const labelIdOfToken = token => labelSets[Number(token.split(':')[1])].ids[0];
+    const injected = new Set(injectedIds);
+    const expectedIndexes = labelIndexes('expected');
+    const exact = evaluateQuestion(question, injectedIds, { k });
+    return {
+        ...scored,
+        injectedEventIds: injectedIds,
+        topKEventIds: injectedIds.slice(0, k),
+        expectedHitsAtK: scored.expectedHitsAtK.map(idOfToken),
+        expectedHitsAll: scored.expectedHitsAll.map(idOfToken),
+        missedExpectedIds: expectedIndexes.filter(index => foundAt[index] < 0).flatMap(index => labelSets[index].ids),
+        forbiddenInjectedIds: scored.forbiddenInjectedIds.map(labelIdOfToken),
+        staleInjectedIds: scored.staleInjectedIds.map(labelIdOfToken),
+        duplicateInjectedCount: injectedIds.length - new Set(injectedIds).size,
+        exactRecallAtK: exact.recallAtK,
+        foundByOtherEvent: expectedIndexes.filter(index => foundAt[index] >= 0 && !labelSets[index].ids.some(id => injected.has(id))).length,
+        misses: expectedIndexes.filter(index => foundAt[index] < 0)
+            .map(index => explainMiss(labelSets[index].ids, labelSets[index].fingerprints, stored, events, matching)),
+    };
+}
+
+/**
+ * How many of a collection's events were read from the chat given: those whose every source message hash is among
+ * the chat's messages (as EventBase hashes them, repeats told apart). Events with no hashes are not checked.
+ *
+ * @param {object[]} collectionEvents
+ * @param {object[]} chatMessages
+ * @returns {{checked: number, found: number, share: number|null}}
+ */
+export function sameChatShare(collectionEvents, chatMessages) {
+    const known = new Set(distinguishRepeats(Array.isArray(chatMessages) ? chatMessages : []).flatMap(sourceMessageHashes));
+    let checked = 0;
+    let found = 0;
+    for (const event of Array.isArray(collectionEvents) ? collectionEvents : []) {
+        const hashes = Array.isArray(event?.source_message_hashes) ? event.source_message_hashes : [];
+        if (!hashes.length) continue;
+        checked++;
+        if (hashes.every(hash => known.has(String(hash)))) found++;
+    }
+    return { checked, found, share: checked ? found / checked : null };
+}
