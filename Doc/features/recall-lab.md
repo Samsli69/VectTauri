@@ -204,6 +204,8 @@ The full table, per-type results and methodological limits are in [recall-lab-ru
 
 **Synthetic `known` test (20/12/2026).** Re-extracting a stored window with its own events in the memory block showed that the skip path works: DeepSeek 1214 base/uncensored skipped both events on 64–65; Gemma 4 IT skipped M2 and linked M1 on 92–93; GLM low skipped both on 92–93. DeepSeek did not skip on 92–93; GLM low returned empty on 64–65. The 0 `known` on real windows was due to the absence of true repeats, not a broken path. The real gain still needs the two-copy protocol. See [the known note](../../Doc/formation/recall-lab-known-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-known-results-2026-12-20.json).
 
+**Headless RP loop (20/12/2026).** Six neutral new turns were generated with DeepSeek 1214-uncensored thinking and extracted in A (memory off) and B (memory on) with DeepSeek 1214-uncensored without thinking. A produced 10 events, B 9, with 0 `known` and 0 `updates`. B had 5–6 memory neighbors per turn, including the relevant promises, but the new turns added new details. The skip is rare in a new RP; explicit callbacks/updates are needed. This is not the TauriTavern RP. See [the headless RP note](../../Doc/formation/recall-lab-rp-headless-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-rp-headless-results-2026-12-20.json).
+
 ## Limits of v0
 
 - **EventBase only.** It measures the EventBase retrieval block; LoreBase picks, Summarizer Injection, Core Facts, Story State and StoryArc are outside it. Agent Mode and Story Arc are forced off and cannot be enabled by overrides.

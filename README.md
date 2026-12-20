@@ -359,6 +359,8 @@ Un **test DeepSeek 4.1 Flash 1214 / 1214-uncensored** (avec/sans `:thinking`, sa
 
 Un **test synthétique `known`** a montré que le chemin de skip **fonctionne** : [test known](Doc/formation/recall-lab-known-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-known-results-2026-12-20.json). DeepSeek 1214 base/uncensored sautent M1/M2 sur 64–65 ; Gemma 4 IT saute M2 et lie M1 sur 92–93 ; GLM low saute M1/M2 sur 92–93. Les 0 `known` des fenêtres réelles venaient de l'absence de vrais doublons, pas d'un chemin cassé. Le gain réel reste à mesurer par le protocole à deux copies.
 
+Une **boucle RP headless** de 6 tours neutres (générés par DeepSeek 1214-uncensored thinking, extraits en A mémoire OFF / B ON) a donné A = 10 événements, B = 9, **0 `known`, 0 `updates`** : [boucle RP headless](Doc/formation/recall-lab-rp-headless-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-rp-headless-results-2026-12-20.json). B avait 5–6 voisins par tour, dont les promesses pertinentes, mais les nouveaux tours ajoutaient des détails nouveaux. Le skip est rare en RP neuf ; ce n'est pas la partie TauriTavern.
+
 Le rapport JSON inclut désormais un **snapshot des réglages effectifs A/B** (`settings` et `settingsHash`), le **hash du dataset**, la **version de l’extension**, le **backend** et le **modèle d’embedding** (ou l’identifiant du profil d’embedding). Les métadonnées de collections et l’état interne sont exclus ; les valeurs qui ressemblent à des secrets sont remplacées par `[redacted]`. Le snapshot contient aussi les prompts, les URL de fournisseurs et les budgets : relis le rapport avant de le partager. Voir [Report snapshot](Doc/features/recall-lab.md#report-snapshot).
 
 Le schéma JSON (v1, et v2 avec groupes et `matching`), les définitions des métriques, la comparaison de deux extractions, la fixture RP (42 questions sur 34 événements) et les limites de la v0 sont dans [Doc/features/recall-lab.md](Doc/features/recall-lab.md).
@@ -1275,6 +1277,8 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/formation/recall-lab-known-2026-12-20.md](Doc/formation/recall-lab-known-2026-12-20.md) | Test synthétique `known` : le skip fonctionne sur 64–65 et 92–93. |
 | [Doc/formation/recall-lab-known-results-2026-12-20.json](Doc/formation/recall-lab-known-results-2026-12-20.json) | Résultats bruts du test `known`. |
 | [Doc/formation/runbook-rp-ab-2026-12-20.md](Doc/formation/runbook-rp-ab-2026-12-20.md) | Runbook TauriTavern pas à pas pour le RP A/B de la mémoire consciente. |
+| [Doc/formation/recall-lab-rp-headless-2026-12-20.md](Doc/formation/recall-lab-rp-headless-2026-12-20.md) | Boucle RP headless A/B : 6 tours neufs, 0 `known`, 0 `updates`. |
+| [Doc/formation/recall-lab-rp-headless-results-2026-12-20.json](Doc/formation/recall-lab-rp-headless-results-2026-12-20.json) | Résultats bruts de la boucle RP headless. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |
