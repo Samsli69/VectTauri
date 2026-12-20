@@ -724,6 +724,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 let rawEvents;
                 // What the window's replies skipped as already known and linked as updates (memory-aware extraction).
                 const memoryCounts = { known: 0, linked: 0 };
+                // Each call of a split window is shown the same stored events: one called known twice counts once.
+                const knownEventIds = new Set();
                 const extractStart = performance.now();
                 // When this window's read starts, before its call waits its turn. A window read again with no event
                 // found replaces only the events written before this; the events it stores carry it (read_started_at).
@@ -736,7 +738,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     const modelSettings = settings.eventbase_input_tokens && !settings.eventbase_context_tokens
                         ? await settingsForExtraction() : settings;
                     const memory = isMemoryAware ? { neighbors: await readWindowNeighbors(win), onOutcome: outcome => {
-                        memoryCounts.known += outcome.known.length;
+                        for (const neighbor of outcome.known) knownEventIds.add(neighbor.event_id);
+                        memoryCounts.known = knownEventIds.size;
                     } } : null;
                     const extract = (signal, options) => extractEvents({
                         messages: win.msgs,

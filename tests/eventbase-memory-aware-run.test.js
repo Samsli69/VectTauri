@@ -44,7 +44,8 @@ vi.mock('../src/features/eventbase/eventbase-extractor.js', () => ({
     extractionConnectionLabel: () => 'openrouter (test)',
     extractEvents: vi.fn(async ({ windowStart, windowEnd, memory }) => {
         state.extractCalls.push({ windowStart, memory });
-        if (memory) memory.onOutcome?.(state.outcomeFor(windowStart));
+        // A window split into several calls hears one outcome per call.
+        for (let part = 0; memory && part < (state.partsOf?.(windowStart) ?? 1); part++) memory.onOutcome?.(state.outcomeFor(windowStart));
         return [{ event_id: `event-${windowStart}`, importance: 5, summary: `event ${windowStart}`, source_window_start: windowStart, source_window_end: windowEnd, ...state.eventFor(windowStart) }];
     }),
 }));
@@ -202,6 +203,14 @@ describe('memory-aware extraction in a run', () => {
         const result = await ingest({ eventbase_memory_aware_extraction: true });
         expect(result).toMatchObject({ memoryKnown: 2, memoryLinked: 1 });
         expect(completeText()).toContain('2 skipped as already known, 1 linked as updates');
+    });
+
+    it('counts a stored event once when several calls of a split window call it known', async () => {
+        state.partsOf = windowStart => (windowStart === 0 ? 2 : 1);
+        state.outcomeFor = windowStart => (windowStart === 0 ? { known: [N1], linked: 0, dropped: [] } : { known: [], linked: 0, dropped: [] });
+        const result = await ingest({ eventbase_memory_aware_extraction: true });
+        state.partsOf = null;
+        expect(result.memoryKnown).toBe(1);
     });
 
     it('the summary has no memory note when both counts are 0', async () => {
