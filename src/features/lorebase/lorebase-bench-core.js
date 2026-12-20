@@ -9,6 +9,7 @@
  * ============================================================================
  */
 import { entryTitle } from './lorebase-splitter.js';
+import { readJsonObject } from '../../shared/lab-report.js';
 
 export const BENCH_KIND = 'lorebase-bench';
 export const SCENES_DEFAULT = 20;
@@ -105,15 +106,9 @@ function readScene(value, path, errors) {
  *   | {ok: false, dataset: null, errors: string[]}} needed as facts: each a list of entries, any of which finds it
  */
 export function validateBenchDataset(input) {
-    let raw = input;
-    if (typeof raw === 'string') {
-        try {
-            raw = JSON.parse(raw);
-        } catch (error) {
-            return { ok: false, dataset: null, errors: [`Invalid JSON: ${error.message}`] };
-        }
-    }
-    if (!isPlainObject(raw)) return { ok: false, dataset: null, errors: ['The dataset must be a JSON object.'] };
+    const read = readJsonObject(input, 'The dataset must be a JSON object.');
+    if (!read.ok) return { ok: false, dataset: null, errors: [read.error] };
+    const raw = read.value;
     const errors = [];
     unknownKeys(raw, TOP_LEVEL_KEYS, 'dataset', errors);
     if (raw.kind !== BENCH_KIND) errors.push(`dataset.kind: must be "${BENCH_KIND}".`);

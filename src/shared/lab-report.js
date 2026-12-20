@@ -14,6 +14,25 @@ const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
     && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
+/**
+ * A lab file's JSON object, from its text or as given.
+ * @param {unknown} input - JSON text, or the parsed value
+ * @param {string} notObjectMessage - What to say when it is not a JSON object
+ * @returns {{ok: true, value: object, error: null}|{ok: false, value: null, error: string}}
+ */
+export function readJsonObject(input, notObjectMessage) {
+    let raw = input;
+    if (typeof raw === 'string') {
+        try {
+            raw = JSON.parse(raw);
+        } catch (error) {
+            return { ok: false, value: null, error: `Invalid JSON: ${error.message}` };
+        }
+    }
+    if (!isPlainObject(raw)) return { ok: false, value: null, error: notObjectMessage };
+    return { ok: true, value: raw, error: null };
+}
+
 /** Deep copy of a settings-shaped value (plain objects and arrays copied; other values kept by reference). */
 export function cloneSettings(value) {
     if (Array.isArray(value)) return value.map(cloneSettings);

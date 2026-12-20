@@ -1,0 +1,132 @@
+import { describe, it, expect, vi } from 'vitest';
+import { proposeLabels, runBench } from '../src/features/lorebase/lorebase-bench-runner.js';
+import { accuracyPresetOf } from '../src/features/lorebase/lorebase-reply-core.js';
+
+const LIGHTHOUSE = { uid: 0, comment: 'Lighthouse of Vell', content: 'A tall white tower on the north cliff.', key: ['lighthouse'] };
+const ORRIN = { uid: 4, comment: 'Keeper Orrin', content: 'Orrin keeps the lamp.', key: ['Orrin'] };
+const BOOKS = [{ bookName: 'Harbor Atlas', entries: [LIGHTHOUSE, ORRIN], keysByUid: {} }];
+const CHAT = [
+    { name: 'Keeper Orrin', is_user: false, mes: 'Welcome to Vell.' },
+    { name: 'Wren', is_user: true, mes: 'Hello.' },
+    { name: 'Keeper Orrin', is_user: false, mes: 'The lamp is lit.' },
+    { name: 'Wren', is_user: true, mes: 'Who keeps the lighthouse tonight?' },
+    { name: 'Keeper Orrin', is_user: false, mes: 'Orrin does.' },
+    { name: 'Wren', is_user: true, mes: 'Then find Orrin.' },
+];
+const asPick = entry => ({ bookName: 'Harbor Atlas', uid: entry.uid, title: entry.comment });
+const lore = entries => ({ picks: entries.map(asPick), sentPicks: entries.map(asPick), failure: null });
+
+function seams(overrides = {}) {
+    return {
+        chat: () => CHAT,
+        chatId: () => 'chat-harbor',
+        sceneAt: index => [{ name: CHAT[index].name, text: CHAT[index].mes }],
+        readBooks: vi.fn(async () => BOOKS),
+        pick: vi.fn(async ({ settings }) => ({
+            lore: lore(settings.isWide ? [LIGHTHOUSE, ORRIN] : [LIGHTHOUSE]), books: BOOKS, tokensSent: 100, seconds: 1,
+        })),
+        judge: vi.fn(async ({ candidates }) => ({ verdicts: new Map(candidates.map((_, index) => [index + 1, { needed: index === 0, why: `reason ${index + 1}` }])), isReadable: true })),
+        judgeConnection: () => ({ ok: true }),
+        modelProblem: () => '',
+        ...overrides,
+    };
+}
+
+const dataset = (scenes = [
+    { id: 's3', messageIndex: 3, lastUserMessage: 'Who keeps the lighthouse tonight?', needed: [{ book: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell' }] },
+    { id: 's5', messageIndex: 5, lastUserMessage: 'Then find Orrin.', needed: [{ book: 'Harbor Atlas', uid: 4, title: 'Keeper Orrin' }] },
+]) => ({ kind: 'lorebase-bench', version: 1, name: 'Harbor', chatId: 'chat-harbor', scenes });
+
+const settings = { lorebase_accuracy: 'high', lorebase_pick_limit: 12, openrouter_api_key: 'secret' };
+
+describe('runBench', () => {
+    it('scores profiles A and B on each scene and compares them', async () => {
+        const report = await runBench({ dataset: dataset(), settings, overridesB: '{"isWide":true}', seams: seams() });
+        expect(report.tool).toBe('vectfox-lorebase-bench');
+        expect(report.perScene.map(row => [row.id, row.A.recall, row.B.recall])).toEqual([['s3', 1, 1], ['s5', 0, 1]]);
+        expect(report.comparison.summary).toEqual({ better: 1, worse: 1, same: 0 });
+        expect(report.comparison.outcomes).toEqual({ s3: 'worse', s5: 'better' });
+        expect(report.profiles.B.overrides).toEqual({ isWide: true });
+        expect(report.profiles.A.settings.openrouter_api_key).toBe('[redacted]');
+        expect(report.datasetHash).toMatch(/^[0-9a-f]{64}$/);
+        expect(report.warnings).toContain('The scene memory budget is not applied: each pick used its full Lore budget.');
+    });
+
+    it('stops before any pick when the dataset was labelled on another chat', async () => {
+        const run = seams({ chatId: () => 'chat-other' });
+        await expect(runBench({ dataset: dataset(), settings, seams: run })).rejects.toThrow(/chat-harbor/);
+        expect(run.readBooks).not.toHaveBeenCalled();
+        expect(run.pick).not.toHaveBeenCalled();
+    });
+
+    it('fails a scene alone when its message is no longer the labelled one', async () => {
+        const changed = dataset();
+        changed.scenes[0].lastUserMessage = 'Something else.';
+        const run = seams();
+        const report = await runBench({ dataset: changed, settings, seams: run });
+        expect(report.perScene[0].A.failure).toBe('The chat changed: message #3 is no longer the labelled one.');
+        expect(report.perScene[1].A.recall).toBe(0);
+        expect(run.pick).toHaveBeenCalledTimes(1);
+    });
+
+    it('warns once about a label whose entry is no longer a ready selected entry, and keeps it in the score', async () => {
+        const scenes = [{ id: 's3', messageIndex: 3, lastUserMessage: 'Who keeps the lighthouse tonight?', needed: [{ book: 'Harbor Atlas', uid: 9, title: 'Gulls' }] }];
+        const report = await runBench({ dataset: dataset(scenes), settings, overridesB: { isWide: true }, seams: seams() });
+        expect(report.warnings.filter(line => line === '"Gulls" in "Harbor Atlas" is no longer a ready selected entry.')).toHaveLength(1);
+        expect(report.perScene[0].A.recall).toBe(0);
+    });
+
+    it('refuses a dataset or overrides it cannot read, listing why', async () => {
+        await expect(runBench({ dataset: { kind: 'other' }, settings, seams: seams() })).rejects.toMatchObject({ issues: expect.arrayContaining([expect.stringMatching(/kind/)]) });
+        await expect(runBench({ dataset: dataset(), settings, overridesB: '{oops', seams: seams() })).rejects.toMatchObject({ issues: [expect.stringMatching(/Invalid JSON/)] });
+    });
+
+    it('rejects with an AbortError once stopped, and picks nothing more', async () => {
+        const controller = new AbortController();
+        const run = seams({ pick: vi.fn(async () => { controller.abort(); return { lore: lore([]), books: BOOKS, tokensSent: 0, seconds: 0 }; }) });
+        await expect(runBench({ dataset: dataset(), settings, signal: controller.signal, seams: run })).rejects.toMatchObject({ name: 'AbortError' });
+        expect(run.pick).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('proposeLabels', () => {
+    it("merges keys', Jev's and High Accuracy's candidates, each pick on its preset, and pre-checks the judge's verdicts", async () => {
+        const run = seams();
+        const progress = vi.fn();
+        const result = await proposeLabels({ count: 20, settings, seams: run, onProgress: progress });
+        expect(result.chatId).toBe('chat-harbor');
+        expect(result.scenes.map(scene => scene.messageIndex)).toEqual([3, 5]);
+        expect(result.scenes[0]).toMatchObject({ id: 's3', lastUserMessage: 'Who keeps the lighthouse tonight?', isCapped: false });
+        expect(result.scenes[0].candidates).toEqual([
+            { book: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell', sources: ['keys', 'jev', 'high'], judged: true, why: 'reason 1' },
+        ]);
+        expect(run.pick.mock.calls.map(([call]) => call.settings.lorebase_accuracy)).toEqual(['fast', 'high', 'fast', 'high']);
+        expect(run.pick.mock.calls[0][0].settings.lorebase_lore_budget_tokens).toBe(accuracyPresetOf('fast').loreBudget);
+        expect(run.pick.mock.calls[1][0].settings.lorebase_pick_limit).toBe(accuracyPresetOf('high').pickLimit);
+        expect(run.judge.mock.calls[0][0].candidates[0]).toEqual({ title: 'Lighthouse of Vell', text: 'A tall white tower on the north cliff.' });
+        expect(result.entries).toEqual([{ book: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell' }, { book: 'Harbor Atlas', uid: 4, title: 'Keeper Orrin' }]);
+        expect(progress).toHaveBeenLastCalledWith({ phase: 'done', done: 2, total: 2, sceneId: 's5' });
+    });
+
+    it('skips Jev when it is not set up, and says so', async () => {
+        const run = seams({ modelProblem: picked => (picked.lorebase_accuracy === 'fast' ? 'No Jev profile.' : '') });
+        const result = await proposeLabels({ count: 1, settings, seams: run });
+        expect(result.notes).toContain('Jev is not set up, so its pick was not a candidate source.');
+        expect(run.pick.mock.calls.every(([call]) => call.settings.lorebase_accuracy === 'high')).toBe(true);
+    });
+
+    it('runs no judge and checks nothing when the LoreBase model is not set up', async () => {
+        const run = seams({ judgeConnection: () => ({ ok: false }) });
+        const result = await proposeLabels({ count: 2, settings, seams: run });
+        expect(result.notes).toContain('The LoreBase model is not set up, so no judge ran: every candidate is unchecked.');
+        expect(run.judge).not.toHaveBeenCalled();
+        expect(result.scenes.flatMap(scene => scene.candidates).every(candidate => candidate.judged === null)).toBe(true);
+    });
+
+    it("leaves a scene's candidates unchecked when the judge's answer cannot be read", async () => {
+        const run = seams({ judge: vi.fn(async () => ({ verdicts: new Map(), isReadable: false })) });
+        const result = await proposeLabels({ count: 1, settings, seams: run });
+        expect(result.notes).toContain("The judge's answer for scene s5 could not be read: its candidates are unchecked.");
+        expect(result.scenes[0].candidates.every(candidate => candidate.judged === null)).toBe(true);
+    });
+});

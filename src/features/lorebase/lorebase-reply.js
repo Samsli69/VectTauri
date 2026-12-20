@@ -39,7 +39,7 @@ import { preparedLoreBytes } from './lorebase-delivery-core.js';
 import { holdLoreForNextScan, initializeLoreBaseDelivery } from './lorebase-delivery.js';
 import { readBookKeys, storedDescriptionsOf } from './lorebase-keys.js';
 import {
-    CALL_TIMEOUT_MS, callFailureDetail, inputFilterRefusalMessage, isReplyGeneration, leftOutLoreMessage, loreBaseAccuracyOf, loreBudgetOf,
+    CALL_TIMEOUT_MS, NO_READY_SELECTION, callFailureDetail, inputFilterRefusalMessage, isReplyGeneration, leftOutLoreMessage, loreBaseAccuracyOf, loreBudgetOf,
     loreForReply, pickCacheShare, pickedEntryOf, unreadyEntriesNotice, wholeEntryTokens,
 } from './lorebase-reply-core.js';
 import { sceneText } from './lorebase-scene-core.js';
@@ -70,7 +70,6 @@ const LOREBASE_MODEL_CALL_ADVICE = Object.freeze({
     whenFailed: 'Test connection on the LoreBase model card of the WorldInfo page tests it.',
 });
 // Why the open chat gives LoreBase nothing to pick from.
-const NO_READY_SELECTION = 'No lorebook locked to this chat or its character has selected entries with their keys and vectors.';
 const NO_USER_MESSAGE = 'The chat holds no user message for a reply to answer.';
 
 // What the last reply said of the selected entries it left out for not being ready (unreadyEntriesNotice).
@@ -394,12 +393,16 @@ async function pickForTurn(settings, turn, { type, isReply, run, onPrepared }) {
  * @template T
  * @param {object} settings - VectFox settings
  * @param {(run: import('../../shared/timed-run.js').TimedRun) => Promise<T>} job
+ * @param {{signal?: AbortSignal|null}} [options] - A signal whose abort ends the run, as the LoreBase bench's Stop does
  * @returns {Promise<{value: T, failure: null}|{value: null, failure: {message: string, error: unknown, steps: string}}>}
  *   failure: the run's message (describeRunEnd), or the job's error's; the error that ended it, null at the limit; and
  *   every step, for the console
  */
-async function inPickRun(settings, job) {
+async function inPickRun(settings, job, { signal = null } = {}) {
     const run = startTimedRun({ name: PICK_RUN_NAME, timeLimitMs: pickTimeLimitMs(settings) });
+    const endOnAbort = () => run.end();
+    signal?.addEventListener('abort', endOnAbort, { once: true });
+    if (signal?.aborted) run.end();
     try {
         return { value: await settleWithinRun(run, job(run), LOREBASE), failure: null };
     } catch (error) {
@@ -407,6 +410,7 @@ async function inPickRun(settings, job) {
         const message = end ? describeRunEnd(run) : `${PICK_RUN_NAME} failed: ${String(error?.message || error).replace(/\s+/g, ' ').trim()}`;
         return { value: null, failure: { message, error: end ? end.error : error, steps: describeRunSteps(run) } };
     } finally {
+        signal?.removeEventListener('abort', endOnAbort);
         run.end();
     }
 }
@@ -487,6 +491,58 @@ export async function tryLoreBasePick(settings) {
     if (!failure) return { problem };
     const lore = tellPickRunEnd(settings, failure, turn, { type: TRY_TYPE, isReply: false, seconds: (performance.now() - startedAt) / 1000 });
     return { problem: lore ? null : failure.message };
+}
+
+/** The LoreBase bench's Stop, as the error a stopped bench run throws. */
+function throwIfBenchStopped(signal) {
+    if (!signal?.aborted) return;
+    const error = new Error('The LoreBase bench was stopped.');
+    error.name = 'AbortError';
+    throw error;
+}
+
+/**
+ * The books taking part for the open chat, read for the LoreBase bench in a run of their own.
+ * @param {{settings: object, signal?: AbortSignal|null}} read - VectFox settings, and the bench's Stop
+ * @returns {Promise<object[]>} As booksTakingPart gives them
+ * @throws {Error} When the keys or vectors cannot be read, and an AbortError once the signal aborts
+ */
+export async function readBenchBooks({ settings, signal = null }) {
+    const { value, failure } = await inPickRun(settings, run => booksTakingPart(settings, run), { signal });
+    throwIfBenchStopped(signal);
+    if (failure) throw new Error(failure.message, { cause: failure.error ?? undefined });
+    return value.books;
+}
+
+/**
+ * A dry pick for the LoreBase bench: the choice's pick on a given scene, with the books, model and Lore budget a reply's
+ * pick reads, but no reply, no tester report, no toast, nothing held for World Info and nothing kept or reused. The scene
+ * memory budget is not applied: the Lore budget runs uncapped.
+ * @param {{settings: object, messages: Array<{name: string, text: string}>, signal?: AbortSignal|null, books?: object[]|null}} scene
+ *   The settings to pick on, the scene's messages (sceneMessagesAt), the bench's Stop, and the books taking part when
+ *   already read (readBenchBooks)
+ * @returns {Promise<{lore: import('./lorebase-reply-core.js').ReplyLore, books: object[], tokensSent: number, seconds: number}>}
+ *   A failed call gives a lore with its failure; seconds counts the pick, the books' read left out
+ * @throws {Error} When the choice's connection cannot run or no entry is ready, and an AbortError once the signal aborts
+ */
+export async function pickForScene({ settings, messages, signal = null, books = null }) {
+    throwIfBenchStopped(signal);
+    const model = replyModel(settings);
+    if (model.problem) throw new Error(model.problem);
+    const takingPart = books ?? await readBenchBooks({ settings, signal });
+    if (!takingPart.length) throw new Error(NO_READY_SELECTION);
+    const loreBudget = loreBudgetOf(settings.lorebase_lore_budget_tokens);
+    const turn = { books: takingPart, scene: sceneText(messages), messages };
+    const startedAt = performance.now();
+    const { value, failure } = await inPickRun(settings, run => pickByModel(settings, turn, run, { model, loreBudget }), { signal });
+    throwIfBenchStopped(signal);
+    const seconds = (performance.now() - startedAt) / 1000;
+    const lore = value ?? {
+        contentCount: tableOfContents(takingPart).length, picks: [], unreadItemCount: 0, pickSeconds: null, sentPicks: [],
+        failure: { detail: failure.message, ...(failure.error ? { error: failure.error } : {}) },
+    };
+    const tokensSent = lore.sentPicks.reduce((total, pick) => total + wholeEntryTokens(pickedEntryOf(takingPart, pick)), 0);
+    return { lore, books: takingPart, tokensSent, seconds };
 }
 
 /**

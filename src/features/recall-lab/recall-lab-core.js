@@ -28,7 +28,7 @@ export const SUPPORTED_DATASET_VERSIONS = Object.freeze([1, 2]);
 /** The fact matcher's options when a version-2 dataset names none (recall-lab-match-core.js). */
 export const DEFAULT_MATCHING = Object.freeze({ summaryThreshold: 0.5, sameType: true });
 import {
-    canonicalJson, cloneSettings, formatDelta, formatNumber, formatPercent, labFileName, mergeSettings as mergeLabSettings, validateOverrides,
+    canonicalJson, cloneSettings, formatDelta, formatNumber, formatPercent, labFileName, mergeSettings as mergeLabSettings, readJsonObject, validateOverrides,
 } from '../../shared/lab-report.js';
 
 export { canonicalJson, cloneSettings, formatDelta, formatNumber, formatPercent, validateOverrides };
@@ -292,15 +292,9 @@ function readQuestion(raw, index, seenIds, errors, version) {
  */
 export function validateDataset(input) {
     const errors = [];
-    let raw = input;
-    if (typeof raw === 'string') {
-        try {
-            raw = JSON.parse(raw);
-        } catch (error) {
-            return { ok: false, dataset: null, errors: [`Invalid JSON: ${error.message}`] };
-        }
-    }
-    if (!isPlainObject(raw)) return { ok: false, dataset: null, errors: ['Dataset must be a JSON object.'] };
+    const read = readJsonObject(input, 'Dataset must be a JSON object.');
+    if (!read.ok) return { ok: false, dataset: null, errors: [read.error] };
+    const raw = read.value;
     for (const key of Object.keys(raw)) if (!TOP_LEVEL_KEYS.has(key)) errors.push(`Unknown top-level key "${key}".`);
     if (!SUPPORTED_DATASET_VERSIONS.includes(raw.version)) {
         errors.push(`version: must be ${SUPPORTED_DATASET_VERSIONS.join(' or ')}${raw.version === undefined ? ' (missing)' : ` (got ${JSON.stringify(raw.version)})`}.`);

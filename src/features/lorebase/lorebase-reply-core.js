@@ -26,6 +26,9 @@ const REASONING_EFFORT = 'low';
  * [Jev], the default, Jev in place of Luna's pick (D16); and High Accuracy, Luna's pick (D18).
  */
 export const FAST_AND_CHEAP = 'fast';
+
+/** Why a pick has nothing to read: no book taking part has a ready selected entry. */
+export const NO_READY_SELECTION = 'No lorebook locked to this chat or its character has selected entries with their keys and vectors.';
 const HIGH_ACCURACY = 'high';
 
 /** The Lore budget on the WorldInfo page, the most tokens a reply's picks send (Q4 of lorebook-multi-vector.md): 4,000 by default, and its bounds. */

@@ -177,7 +177,8 @@ const { askJev } = await import('../src/features/lorebase/lorebase-jev.js');
 const { INPUT_FILTER_REFUSAL } = await import('../src/features/lorebase/lorebase-jev-core.js');
 const { inputFilterRefusalMessage } = await import('../src/features/lorebase/lorebase-reply-core.js');
 const { searchReplyPool } = await import('../src/features/lorebase/lorebase-vectors.js');
-const { initializeLoreBase, prepareLoreBesideRetrieval, prepareLoreForReply, tryLoreBasePick } = await import('../src/features/lorebase/lorebase-reply.js');
+const { initializeLoreBase, pickForScene, prepareLoreBesideRetrieval, prepareLoreForReply, readBenchBooks, tryLoreBasePick } = await import('../src/features/lorebase/lorebase-reply.js');
+const { sceneMessagesAt } = await import('../src/features/lorebase/lorebase-scene.js');
 const { forgetReusablePick } = await import('../src/features/lorebase/lorebase-pick-reuse.js');
 const { followGenerations } = await import('../src/shared/last-generation.js');
 
@@ -507,6 +508,64 @@ describe('Try a pick (§5.10)', () => {
             + "Steps: reading the lorebooks' keys on Qdrant: [0-9.]+ s, failed; listing the lorebooks' vectors on Qdrant: [0-9.]+ s, cancelled\\.$", 'u')), host.keysReadError);
         // A try answers with its problem, and toasts nothing of its own.
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+    });
+});
+
+describe("the LoreBase bench's dry pick for a past scene", () => {
+    beforeEach(() => {
+        host.context.chat = [
+            { name: 'Keeper Orrin', mes: 'The lamp is lit.', is_user: false },
+            { name: 'Wren', mes: 'Who keeps it tonight?', is_user: true },
+            { name: 'Keeper Orrin', mes: 'I do.', is_user: false },
+            { name: 'Wren', mes: 'Then light it.', is_user: true },
+        ];
+    });
+
+    it('reads the scene that ends at an earlier user message', () => {
+        expect(sceneMessagesAt(1)).toEqual([{ name: 'Keeper Orrin', text: 'The lamp is lit.' }, { name: 'Wren', text: 'Who keeps it tonight?' }]);
+        expect(sceneMessagesAt(9)).toBeNull();
+    });
+
+    it("picks on that scene's text, telling no tester, toasting nothing and keeping nothing for a swipe", async () => {
+        postChatCompletion.mockResolvedValue(pickOf(1));
+        const result = await pickForScene({ settings, messages: sceneMessagesAt(1) });
+        expect(userContent(0)).toContain('Who keeps it tonight?');
+        expect(userContent(0)).not.toContain('Then light it.');
+        expect(result.lore.picks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+        expect(result.lore.sentPicks).toHaveLength(1);
+        expect(result.tokensSent).toBeGreaterThan(0);
+        expect(result.books.map(book => book.bookName)).toEqual(['Harbor Atlas']);
+        expect(recordReplyReport).not.toHaveBeenCalled();
+        expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+        await pickForScene({ settings, messages: sceneMessagesAt(3) });
+        afterCommands('swipe', {});
+        await prepareLoreForReply('swipe', settings);
+        expect(postChatCompletion).toHaveBeenCalledTimes(3);
+    });
+
+    it('picks on the books it is given, reading no keys', async () => {
+        postChatCompletion.mockResolvedValue(pickOf(1));
+        const books = await readBenchBooks({ settings });
+        host.keysReadError = new Error('not read again');
+        expect((await pickForScene({ settings, messages: sceneMessagesAt(1), books })).lore.picks).toHaveLength(1);
+    });
+
+    it('answers a failed call with a failed lore, and throws when the choice cannot run', async () => {
+        postChatCompletion.mockRejectedValueOnce(new Error('the provider is down'));
+        const failed = await pickForScene({ settings, messages: sceneMessagesAt(1) });
+        expect(failed.lore.failure.detail).toMatch(/the provider is down/);
+        expect(failed.tokensSent).toBe(0);
+        host.connection = { ok: false, reason: 'no_model', problem: 'No model is set.' };
+        await expect(pickForScene({ settings, messages: sceneMessagesAt(1) })).rejects.toThrow(/No model is set\./);
+    });
+
+    it('stops at once when its signal aborts, cancelling the call', async () => {
+        const controller = new AbortController();
+        postChatCompletion.mockImplementation(request => new Promise((_, reject) => {
+            request.signal?.addEventListener('abort', () => reject(request.signal.reason), { once: true });
+            controller.abort();
+        }));
+        await expect(pickForScene({ settings, messages: sceneMessagesAt(1), signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
     });
 });
 

@@ -25,3 +25,16 @@ function sceneMessageText(text) {
 export function sceneMessagesFromChat() {
     return sceneMessages(chatMessages(), sceneMessageText);
 }
+
+/**
+ * The scene that ended at an earlier message of the open chat, for the LoreBase bench: the chat as it stood once that
+ * message was sent, read as a reply's scene is.
+ * @param {number} messageIndex - The user message's index in the chat
+ * @returns {Array<{name: string, text: string}>|null} Null when the chat has no such message, or no user message with
+ *   text up to it
+ */
+export function sceneMessagesAt(messageIndex) {
+    const chat = chatMessages();
+    if (!Number.isInteger(messageIndex) || messageIndex < 0 || messageIndex >= chat.length) return null;
+    return sceneMessages(chat.slice(0, messageIndex + 1), sceneMessageText);
+}
