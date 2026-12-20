@@ -25,6 +25,10 @@
 
 /** Version written to and required from a Recall Lab dataset file. */
 export const RECALL_LAB_DATASET_VERSION = 1;
+/** The dataset versions read: 2 adds "one of these is enough" groups in expectedEventIds and a matching object. */
+export const SUPPORTED_DATASET_VERSIONS = Object.freeze([1, 2]);
+/** The fact matcher's options when a version-2 dataset names none (recall-lab-match-core.js). */
+export const DEFAULT_MATCHING = Object.freeze({ summaryThreshold: 0.5, sameType: true });
 /** Evaluation K when neither the runner nor the dataset names one. */
 export const DEFAULT_K = 10;
 export const MAX_K = 50;
@@ -35,7 +39,8 @@ const MAX_QUERY_CHARS = 4000;
 const MAX_NOTE_CHARS = 2000;
 const MAX_SCENARIO_EVENTS = 1000;
 
-const TOP_LEVEL_KEYS = new Set(['version', 'name', 'description', 'scenario', 'k', 'questions']);
+const TOP_LEVEL_KEYS = new Set(['version', 'name', 'description', 'scenario', 'k', 'matching', 'questions']);
+const MATCHING_KEYS = new Set(['summaryThreshold', 'sameType']);
 const QUESTION_KEYS = new Set(['id', 'query', 'expectedEventIds', 'forbiddenEventIds', 'staleEventIds', 'type', 'note']);
 const SCENARIO_KEYS = new Set(['name', 'description', 'events']);
 const SCENARIO_EVENT_KEYS = new Set(['event_id', 'event_type', 'summary']);
@@ -113,6 +118,64 @@ function readIdList(value, path, errors, { min = 0 } = {}) {
     return ids;
 }
 
+/**
+ * A version-2 expectedEventIds list: each element an ID (a fact of one event) or a non-empty array of IDs (one fact,
+ * any of them enough). Every ID once in the list.
+ */
+function readExpectedFacts(value, path, errors) {
+    if (!Array.isArray(value)) {
+        errors.push(`${path}: must be an array of event IDs or arrays of event IDs.`);
+        return [];
+    }
+    if (value.length < 1) errors.push(`${path}: at least 1 ID(s).`);
+    const facts = [];
+    const seen = new Set();
+    let idCount = 0;
+    value.forEach((raw, index) => {
+        if (!Array.isArray(raw)) {
+            const [id] = readIdList([raw], `${path}[${index}]`, errors);
+            if (id === undefined) return;
+            if (seen.has(id)) errors.push(`${path}[${index}]: duplicate event ID "${id}".`);
+            else facts.push(Object.assign([id], { written: id }));
+            seen.add(id);
+            idCount++;
+            return;
+        }
+        if (!raw.length) {
+            errors.push(`${path}[${index}]: a group needs at least 1 ID.`);
+            return;
+        }
+        const ids = readIdList(raw, `${path}[${index}]`, errors);
+        const repeated = ids.filter(id => seen.has(id));
+        if (repeated.length) errors.push(`${path}[${index}]: duplicate event ID "${repeated[0]}".`);
+        ids.forEach(id => seen.add(id));
+        idCount += ids.length;
+        if (ids.length) facts.push(Object.assign([...ids], { written: ids }));
+    });
+    if (idCount > MAX_EVENT_IDS_PER_QUESTION) errors.push(`${path}: at most ${MAX_EVENT_IDS_PER_QUESTION} IDs.`);
+    return facts;
+}
+
+function readMatching(value, errors) {
+    if (!isPlainObject(value)) {
+        errors.push('matching: must be an object.');
+        return undefined;
+    }
+    for (const key of Object.keys(value)) if (!MATCHING_KEYS.has(key)) errors.push(`matching: unknown key "${key}".`);
+    const matching = { ...DEFAULT_MATCHING };
+    if (has(value, 'summaryThreshold')) {
+        const threshold = value.summaryThreshold;
+        if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {
+            errors.push('matching.summaryThreshold: must be a number above 0 and at most 1.');
+        } else matching.summaryThreshold = threshold;
+    }
+    if (has(value, 'sameType')) {
+        if (typeof value.sameType !== 'boolean') errors.push('matching.sameType: must be true or false.');
+        else matching.sameType = value.sameType;
+    }
+    return matching;
+}
+
 function readScenarioEvents(value, errors) {
     if (!Array.isArray(value)) {
         errors.push('scenario.events: must be an array.');
@@ -169,7 +232,7 @@ function readScenario(value, errors) {
     };
 }
 
-function readQuestion(raw, index, seenIds, errors) {
+function readQuestion(raw, index, seenIds, errors, version) {
     const path = `questions[${index}]`;
     if (!isPlainObject(raw)) {
         errors.push(`${path}: must be an object.`);
@@ -182,9 +245,13 @@ function readQuestion(raw, index, seenIds, errors) {
         seenIds.add(id);
     }
     const query = readString(raw.query, `${path}.query`, MAX_QUERY_CHARS, errors, { required: true });
-    const expectedEventIds = has(raw, 'expectedEventIds')
-        ? readIdList(raw.expectedEventIds, `${path}.expectedEventIds`, errors, { min: 1 })
-        : (errors.push(`${path}.expectedEventIds: required.`), []);
+    let expectedFacts = [];
+    if (!has(raw, 'expectedEventIds')) errors.push(`${path}.expectedEventIds: required.`);
+    else if (version === 2) expectedFacts = readExpectedFacts(raw.expectedEventIds, `${path}.expectedEventIds`, errors);
+    else expectedFacts = readIdList(raw.expectedEventIds, `${path}.expectedEventIds`, errors, { min: 1 }).map(id => [id]);
+    // A version-2 question keeps its groups as written, so a normalized dataset validates again to itself.
+    const expectedEventIds = version === 2 ? expectedFacts.map(fact => fact.written) : expectedFacts.flat();
+    const expectedIds = expectedFacts.flat();
     const forbiddenEventIds = has(raw, 'forbiddenEventIds')
         ? readIdList(raw.forbiddenEventIds, `${path}.forbiddenEventIds`, errors)
         : [];
@@ -193,7 +260,7 @@ function readQuestion(raw, index, seenIds, errors) {
         : [];
     const type = readString(raw.type, `${path}.type`, 60, errors);
     const note = readString(raw.note, `${path}.note`, MAX_NOTE_CHARS, errors);
-    const expected = new Set(expectedEventIds);
+    const expected = new Set(expectedIds);
     for (const [label, list] of [['forbiddenEventIds', forbiddenEventIds], ['staleEventIds', staleEventIds]]) {
         const overlap = list.filter(eventId => expected.has(eventId));
         if (overlap.length) errors.push(`${path}.${label}: overlaps expectedEventIds (${overlap.join(', ')}).`);
@@ -230,8 +297,14 @@ export function validateDataset(input) {
     }
     if (!isPlainObject(raw)) return { ok: false, dataset: null, errors: ['Dataset must be a JSON object.'] };
     for (const key of Object.keys(raw)) if (!TOP_LEVEL_KEYS.has(key)) errors.push(`Unknown top-level key "${key}".`);
-    if (raw.version !== RECALL_LAB_DATASET_VERSION) {
-        errors.push(`version: must be ${RECALL_LAB_DATASET_VERSION}${raw.version === undefined ? ' (missing)' : ` (got ${JSON.stringify(raw.version)})`}.`);
+    if (!SUPPORTED_DATASET_VERSIONS.includes(raw.version)) {
+        errors.push(`version: must be ${SUPPORTED_DATASET_VERSIONS.join(' or ')}${raw.version === undefined ? ' (missing)' : ` (got ${JSON.stringify(raw.version)})`}.`);
+    }
+    const version = raw.version === 2 ? 2 : 1;
+    let matching;
+    if (has(raw, 'matching')) {
+        if (version === 2) matching = readMatching(raw.matching, errors);
+        else errors.push('matching: needs version 2.');
     }
     const name = readString(raw.name, 'name', 200, errors);
     const description = readString(raw.description, 'description', 4000, errors);
@@ -251,7 +324,7 @@ export function validateDataset(input) {
         if (raw.questions.length > MAX_QUESTIONS) errors.push(`questions: at most ${MAX_QUESTIONS} questions.`);
         const seenIds = new Set();
         raw.questions.forEach((rawQuestion, index) => {
-            const question = readQuestion(rawQuestion, index, seenIds, errors);
+            const question = readQuestion(rawQuestion, index, seenIds, errors, version);
             if (question) questions.push(question);
         });
     }
@@ -259,11 +332,12 @@ export function validateDataset(input) {
     return {
         ok: true,
         dataset: {
-            version: RECALL_LAB_DATASET_VERSION,
+            version,
             ...(name ? { name } : {}),
             ...(description ? { description } : {}),
             ...(scenario !== undefined ? { scenario } : {}),
             ...(k !== undefined ? { k } : {}),
+            ...(matching ? { matching } : {}),
             questions,
         },
         errors: [],
@@ -382,6 +456,19 @@ function idList(value) {
     return Array.isArray(value) ? value.map(String) : [];
 }
 
+/**
+ * A question's expected facts: each element of its expectedEventIds an ID (one event) or an array of IDs (one fact,
+ * any of them enough, dataset version 2). An explicit expectedFacts wins.
+ *
+ * @param {{expectedEventIds?: Array<string|string[]>, expectedFacts?: string[][]}} question
+ * @returns {string[][]}
+ */
+export function expectedFactsOf(question) {
+    if (Array.isArray(question?.expectedFacts)) return question.expectedFacts.map(idList);
+    return (Array.isArray(question?.expectedEventIds) ? question.expectedEventIds : [])
+        .map(element => (Array.isArray(element) ? idList(element) : [String(element)]));
+}
+
 function ratio(hits, total) {
     return total > 0 ? hits / total : 0;
 }
@@ -396,32 +483,33 @@ function ratio(hits, total) {
  * @returns {object}
  */
 export function evaluateQuestion(question, injectedEventIds, { k }) {
-    const expected = idList(question.expectedEventIds);
+    const facts = expectedFactsOf(question);
     const forbidden = idList(question.forbiddenEventIds);
     const stale = idList(question.staleEventIds);
     const injected = idList(injectedEventIds);
     const topK = injected.slice(0, k);
-    const expectedSet = new Set(expected);
     const injectedSet = new Set(injected);
-    const topKSet = new Set(topK);
-    const hitsAtK = expected.filter(id => topKSet.has(id));
-    const hitsAll = expected.filter(id => injectedSet.has(id));
-    const firstRank = injected.findIndex(id => expectedSet.has(id));
-    const mrr = firstRank >= 0 && firstRank < k ? 1 / (firstRank + 1) : 0;
-    const counted = new Set();
-    let dcg = 0;
-    topK.forEach((id, index) => {
-        if (!expectedSet.has(id) || counted.has(id)) return;
-        counted.add(id);
-        dcg += 1 / Math.log2(index + 2);
+    // A fact is found at the first rank of any of its IDs; each fact counts once.
+    const factRanks = facts.map(fact => {
+        const ranks = fact.map(id => injected.indexOf(id)).filter(rank => rank >= 0);
+        return ranks.length ? Math.min(...ranks) : -1;
     });
+    const foundBy = rank => (rank >= 0 ? injected[rank] : null);
+    const hitsAtK = factRanks.filter(rank => rank >= 0 && rank < k).map(foundBy);
+    const hitsAll = factRanks.filter(rank => rank >= 0).map(foundBy);
+    const found = factRanks.filter(rank => rank >= 0);
+    const firstRank = found.length ? Math.min(...found) : -1;
+    const mrr = firstRank >= 0 && firstRank < k ? 1 / (firstRank + 1) : 0;
+    let dcg = 0;
+    for (const rank of factRanks) if (rank >= 0 && rank < k) dcg += 1 / Math.log2(rank + 2);
     let idcg = 0;
-    for (let index = 0; index < Math.min(expected.length, k); index++) idcg += 1 / Math.log2(index + 2);
+    for (let index = 0; index < Math.min(facts.length, k); index++) idcg += 1 / Math.log2(index + 2);
+    const missedExpectedIds = facts.filter((_, index) => factRanks[index] < 0).flat();
     const forbiddenInjected = forbidden.filter(id => injectedSet.has(id));
     const staleInjected = stale.filter(id => injectedSet.has(id));
     const injectedIdsAfterTrim = injected.map(id => id.trim());
     return {
-        expectedCount: expected.length,
+        expectedCount: facts.length,
         forbiddenCount: forbidden.length,
         staleCount: stale.length,
         injectedCount: injected.length,
@@ -429,11 +517,11 @@ export function evaluateQuestion(question, injectedEventIds, { k }) {
         topKEventIds: topK,
         expectedHitsAtK: hitsAtK,
         expectedHitsAll: hitsAll,
-        missedExpectedIds: expected.filter(id => !injectedSet.has(id)),
+        missedExpectedIds,
         forbiddenInjectedIds: forbiddenInjected,
         staleInjectedIds: staleInjected,
-        recallAtK: ratio(hitsAtK.length, expected.length),
-        recallAll: ratio(hitsAll.length, expected.length),
+        recallAtK: ratio(hitsAtK.length, facts.length),
+        recallAll: ratio(hitsAll.length, facts.length),
         mrr,
         firstExpectedRank: firstRank >= 0 ? firstRank + 1 : null,
         ndcgAtK: idcg > 0 ? dcg / idcg : 0,
@@ -511,7 +599,8 @@ export function evaluateRun(dataset, runs, { k = null } = {}) {
             query: question.query,
             type: question.type ?? null,
             note: question.note ?? null,
-            expectedEventIds: [...question.expectedEventIds],
+            expectedEventIds: expectedFactsOf(question).flat(),
+            expectedFacts: expectedFactsOf(question),
             forbiddenEventIds: [...(question.forbiddenEventIds ?? [])],
             staleEventIds: [...(question.staleEventIds ?? [])],
             ...evaluateQuestion(question, injectedEventIds, { k: effectiveK }),

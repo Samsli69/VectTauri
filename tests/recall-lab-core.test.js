@@ -6,12 +6,14 @@
 import { describe, expect, it } from 'vitest';
 import {
     DEFAULT_K,
+    DEFAULT_MATCHING,
     MAX_K,
     RecallLabError,
     aggregateMetrics,
     compareRuns,
     evaluateQuestion,
     evaluateRun,
+    expectedFactsOf,
     formatDelta,
     formatNumber,
     formatPercent,
@@ -71,7 +73,7 @@ describe('dataset validation', () => {
     it('reports invalid JSON, non-objects, wrong versions and unknown keys', () => {
         expect(validateDataset('{nope').errors[0]).toMatch(/Invalid JSON/);
         expect(validateDataset('[]').errors[0]).toMatch(/JSON object/);
-        expect(validateDataset({ ...dataset([question('q1', ['e1'])]), version: 2 }).errors).toContain('version: must be 1 (got 2).');
+        expect(validateDataset({ ...dataset([question('q1', ['e1'])]), version: 3 }).errors).toContain('version: must be 1 or 2 (got 3).');
         expect(validateDataset({ ...dataset([question('q1', ['e1'])]), question: [] }).errors).toContain('Unknown top-level key "question".');
         expect(validateDataset({ version: 1 }).errors).toContain('questions: required array.');
         expect(validateDataset(dataset([])).errors).toContain('questions: at least 1 question.');
@@ -322,3 +324,55 @@ describe('settings overrides and merge', () => {
         expect(aggregateMetrics([])).toMatchObject({ questions: 0, recallAtK: 0, contaminationRate: 0, avgInjectedBytes: 0 });
     });
 });
+
+describe('dataset version 2', () => {
+    const q = extra => ({ id: 'q', query: 'x', expectedEventIds: ['a'], ...extra });
+
+    it('reads a version 2 group as one fact', () => {
+        const { ok, dataset } = validateDataset({ version: 2, questions: [q({ expectedEventIds: [['a', 'b'], 'c'] })] });
+        expect(ok).toBe(true);
+        expect(dataset.version).toBe(2);
+        expect(dataset.questions[0].expectedEventIds).toEqual([['a', 'b'], 'c']);
+        expect(expectedFactsOf(dataset.questions[0])).toEqual([['a', 'b'], ['c']]);
+        expect(validateDataset(dataset).dataset).toEqual(dataset);
+        expect(evaluateRun(dataset, { q: { injectedEventIds: ['b'] } }).perQuery[0]).toMatchObject({ expectedEventIds: ['a', 'b', 'c'], expectedFacts: [['a', 'b'], ['c']] });
+    });
+
+    it('a version 1 question has one fact per ID', () => {
+        const { dataset } = validateDataset({ version: 1, questions: [q({ expectedEventIds: ['a', 'b'] })] });
+        expect(dataset.questions[0].expectedEventIds).toEqual(['a', 'b']);
+        expect(expectedFactsOf(dataset.questions[0])).toEqual([['a'], ['b']]);
+    });
+
+    it('rejects a group in version 1, an empty group, and an ID twice in one question', () => {
+        expect(validateDataset({ version: 1, questions: [q({ expectedEventIds: [['a']] })] }).ok).toBe(false);
+        expect(validateDataset({ version: 2, questions: [q({ expectedEventIds: [[]] })] }).ok).toBe(false);
+        expect(validateDataset({ version: 2, questions: [q({ expectedEventIds: [['a'], 'a'] })] }).ok).toBe(false);
+        expect(validateDataset({ version: 2, questions: [q({ expectedEventIds: [['a', 'b']], forbiddenEventIds: ['b'] })] }).ok).toBe(false);
+        expect(validateDataset({ version: 3, questions: [q()] }).errors).toEqual([expect.stringContaining('version: must be 1 or 2')]);
+    });
+
+    it('reads matching options in version 2 only, within range', () => {
+        const v2 = validateDataset({ version: 2, matching: { summaryThreshold: 0.7 }, questions: [q()] });
+        expect(v2.dataset.matching).toEqual({ summaryThreshold: 0.7, sameType: true });
+        expect(validateDataset({ version: 2, questions: [q()] }).dataset.matching).toBeUndefined();
+        expect(validateDataset({ version: 2, matching: { summaryThreshold: 0 }, questions: [q()] }).ok).toBe(false);
+        expect(validateDataset({ version: 2, matching: { summaryThreshold: 1.5 }, questions: [q()] }).ok).toBe(false);
+        expect(validateDataset({ version: 2, matching: { sameType: 'yes' }, questions: [q()] }).ok).toBe(false);
+        expect(validateDataset({ version: 2, matching: { other: 1 }, questions: [q()] }).ok).toBe(false);
+        expect(validateDataset({ version: 1, matching: {}, questions: [q()] }).ok).toBe(false);
+        expect(DEFAULT_MATCHING).toEqual({ summaryThreshold: 0.5, sameType: true });
+    });
+
+    it('a group is found by any one of its IDs', () => {
+        const question = { expectedFacts: [['a', 'b'], ['c']], expectedEventIds: ['a', 'b', 'c'] };
+        const row = evaluateQuestion(question, ['b', 'x'], { k: 10 });
+        expect(row).toMatchObject({ expectedCount: 2, recallAtK: 0.5, recallAll: 0.5, mrr: 1, expectedHitsAtK: ['b'], missedExpectedIds: ['c'] });
+    });
+
+    it('a group found twice counts once in nDCG', () => {
+        const question = { expectedFacts: [['a', 'b']], expectedEventIds: ['a', 'b'] };
+        expect(evaluateQuestion(question, ['a', 'b'], { k: 10 }).ndcgAtK).toBe(1);
+    });
+});
+
