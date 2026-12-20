@@ -1,0 +1,939 @@
+{
+  "generatedAt": "2026-12-20T18:45:00Z",
+  "method": {
+    "models": [
+      "meta/muse-ember-1.1",
+      "z-ai/glm-5.3-flash"
+    ],
+    "modes": [
+      "muse-ember-1.1-thinking",
+      "glm-5.3-flash-thinking",
+      "glm-5.3-flash-low (reasoning_effort=low)"
+    ],
+    "extractionWindows": [
+      [
+        30,
+        31
+      ],
+      [
+        92,
+        93
+      ],
+      [
+        108,
+        109
+      ]
+    ],
+    "generationQuestions": [
+      "v5-02",
+      "v5-03",
+      "v5-04"
+    ],
+    "judge": "google/gemma-4-31b-it",
+    "noGlisteningGem": true,
+    "notes": [
+      "Muse Ember 1.1 and GLM 5.3 Flash always think; reasoning_effort=none and thinking=disabled are rejected by the provider.",
+      "Muse and GLM thinking extraction hit the 4096-token limit (no valid events); GLM low extraction is valid.",
+      "GLM thinking generation scored 2/2/2; GLM low scored 2/2/0; Muse scored 2 on v5-02 and was blocked on v5-03/v5-04.",
+      "v5-04 expected event was absent from the dense top 10 (0/1)."
+    ]
+  },
+  "extraction": {
+    "generatedAt": "2026-12-20T17:42:28.535Z",
+    "usage": {
+      "prompt": 46226,
+      "completion": 22811,
+      "calls": 8
+    },
+    "results": [
+      {
+        "mode": "muse-ember-1.1-thinking",
+        "model": "meta/muse-ember-1.1",
+        "extra": {},
+        "window": [
+          30,
+          31
+        ],
+        "on": {
+          "events": [],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706751951_28_0_t8bfz",
+              "event_type": "dialogue_significant",
+              "summary": "Pendant le cours de Chisa, Sam utilise une ombre pour faire passer un mot à la fille aux bandages, lui demandant son nom et si elle a un petit ami. La jeune fille sursaute, remarque l'ombre sans effroi et semble intriguée que quelqu'un d'autre perçoive le monde avec la même anomalie qu'elle. Shiki, collée à Sam, voit tout et murmure qu'il est incorrigible sans intercepter le message. La fille aux bandages écrit une réponse hésitante et laisse le papier plié sur son bureau pour que l'ombre vienne le chercher."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706751951_28_1_a40hb",
+              "event_type": "character_state_change",
+              "summary": "Chisa Yukizome se retourne brusquement et surprend un mouvement suspect entre Sam et le fond de la classe. Avec un sourire malicieux, elle interpelle Sam en lui demandant s'il est d'accord avec sa définition du système féodal ou s'il est trop occupé à écrire des poèmes d'amour. Elle croise les bras et attend une réponse tout en observant la dynamique entre Sam et la fille aux bandages."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706751951_28_2_ln5ms",
+              "event_type": "revelation",
+              "summary": "Sam révèle que la fille aux bandages s'appelle Tsumiki Mikan."
+            }
+          ],
+          "tokens": {
+            "prompt": 5463,
+            "completion": 4096
+          },
+          "durationMs": 12671,
+          "error": "EventBase: the reply for window 0 was cut at the 4096-token limit. Raise the EventBase token limit."
+        }
+      },
+      {
+        "mode": "muse-ember-1.1-thinking",
+        "model": "meta/muse-ember-1.1",
+        "extra": {},
+        "window": [
+          92,
+          93
+        ],
+        "on": {
+          "events": [],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797708095223_86_0_hflj2",
+              "event_type": "relationship_change",
+              "summary": "Sam impose une domination physique à Mikan en la guidant fermement par la nuque au moment critique, la faisant basculer de l'affection à la soumission pure. Mikan accueille chaque jet de semence avec une dévotion absolue, refusant d'en perdre une goutte, puis murmure « Merci... merci, Maître... » en posant son front contre le genou de Sam. Dans son regard ne subsiste plus aucune trace de la lycéenne timide et brisée : seule demeure une satisfaction profonde d'appartenir et d'avoir été marquée."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797708323799_90_0_yc16h",
+              "event_type": "relationship_change",
+              "summary": "Pendant une exploration intime, Sam demande à Mikan de cesser de l'appeler « Maître » et de l'appeler simplement « Sam », affirmant qu'elle lui appartient autant qu'il lui appartient. Mikan, déjà saturée et dévouée, reçoit cette redéfinition de leur lien comme une reconnaissance d'égalité affective plutôt que de simple soumission. La dynamique entre eux glisse d'une domination hiérarchique vers une appartenance mutuelle revendiquée."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706781561_46_0_1g0f5",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina embrasse Mikan Tsumiki avec une passion possessive, la collant contre lui et explorant sa bouche avec assurance, scellant physiquement le pacte d'appartenance. Mikan gémit, submergée de plaisir et de terreur, s'accrochant à ses épaules, convaincue qu'elle n'est plus invisible mais devenue l'objet du désir d'un être puissant. Shiki Ryougi, main sur l'épaule de Sam, observe avec un calme satisfait, caresse la joue bandée de Mikan comme un trophée et déclare qu'elle est à lui et qu'elle sait désormais ce que cela signifie. À la fin du baiser, Mikan reste haletante contre l'épaule de Sam, en soumission absolue."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706780449_44_0_36xk4",
+              "event_type": "promise_or_oath",
+              "summary": "Sam demande à Mikan si elle accepte de lui appartenir. Après un instant de choc et de peur, Mikan, en larmes, accepte avec désespoir, déclarant qu'elle sera tout ce qu'il voudra et qu'elle ne veut plus être seule. Elle s'effondre contre son torse, abdiquant sa volonté au profit de celle de l'héritier Ashina. Shiki valide l'engagement en posant sa main sur la tête de Mikan comme sur une propriété, lui annonçant qu'elle ne respire désormais que quand Sam le permet."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706856679_78_0_it1q2",
+              "event_type": "relationship_change",
+              "summary": "Après l'acte, Shiki Ryougi pose la main sur le ventre de Mikan Tsumiki et déclare que la marque est désormais indélébile, que Mikan appartient à Sam jusque dans ses rêves. Mikan sombre dans une léthargie de soumission totale, saturée et comblée, convaincue d'être devenue le récipient de la volonté de l'héritier Ashina. Shiki exprime une fierté froide envers Sam pour la force avec laquelle il a revendiqué sa nouvelle possession. Sam ordonne ensuite à Shiki d'aller chercher Chisa."
+            }
+          ],
+          "tokens": {
+            "prompt": 0,
+            "completion": 0
+          },
+          "durationMs": 1071,
+          "error": "chat HTTP 400: {\"error\":{\"message\":\"Your prompt was blocked by safety filters. Please revise and try again.\",\"status\":400,\"type\":\"content_policy_violation\",\"param\":null,\"code\":\"content_policy_violation\"}}"
+        }
+      },
+      {
+        "mode": "muse-ember-1.1-thinking",
+        "model": "meta/muse-ember-1.1",
+        "extra": {},
+        "window": [
+          108,
+          109
+        ],
+        "on": {
+          "events": [],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797709780857_102_0_3hqqm",
+              "event_type": "relationship_change",
+              "summary": "Sam ordonne à Chisa de s'approcher et de toucher Mikan, qui est nue contre lui. Malgré son blocage initial, Chisa obéit : elle s'approche du lit et effleure l'épaule puis les cicatrices de Mikan, qui gémit de plaisir et s'appuie contre Sam. En la touchant, Chisa prend conscience que Mikan n'est plus la victime fragile qu'elle protégeait au lycée, mais une compagne de soumission épanouie, et sa barrière professionnelle de « Sensei » s'effondre. Shiki se moque depuis l'entrée, devinant que Chisa est déjà accrochée et veut le même regard de Sam. Chisa, le visage rouge, se tourne vers Sam avec une faim qu'elle ne peut plus cacher."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797710071109_106_0_mzelh",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina force Chisa Yukizome dans un baiser possessif et lui murmure qu'il l'avait remarquée et désirée dès leur première rencontre, quand le clan Ryougi les avait présentés. Chisa, bouleversée, se sent vue et reconnue plutôt que simplement soumise ; elle s'accroche à son cou et s'arc-boute contre lui dans un besoin presque désespéré. Mikan Tsumiki se frotte contre Sam, ravie de voir Chisa rejoindre leur cercle d'intimité. Shiki Ryougi, appuyée au cadre de la porte, observe la scène avec un demi-sourire cynique et constate que Chisa fond sous les paroles de Sam. Sam demande ensuite à Chisa ce qu'il est pour elle : quelqu'un à surveiller ou un homme à part entière, tout en relevant son soutien-gorge et en embrassant sa poitrine."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797709146253_100_0_7qjlz",
+              "event_type": "character_state_change",
+              "summary": "Sam ordonne à Chisa Yukizome de se déshabiller lentement sous son regard possessif, sans bouger de la chair de Mikan. Chisa, tremblante, obéit : elle retire sa veste, défait les boutons de son chemisier et fait glisser sa jupe, dévoilant sa lingerie de dentelle blanche et ses collants noirs. Shiki Ryougi, appuyée au cadre de la porte, commente avec un détachement cruel qu'elle tremble comme une feuille et a enfin trouvé sa vraie place. Chisa n'est plus la professeure de la classe 1-3 : elle est une femme exposée, rouge de honte et de désir, offerte au jugement de l'héritier Ashina."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797708847228_98_0_s34gc",
+              "event_type": "character_state_change",
+              "summary": "Alors que Sam atteint un pic de plaisir avec Mikan, il prononce le prénom de Chisa sans aucun suffixe ni marque de respect hiérarchique, brisant net son identité professionnelle. Chisa, pétrifiée, laisse glisser ses dossiers sur le tatami sans y prêter attention : elle ne voit plus l'élève turbulent mais l'homme qui redéfinit les règles de son monde. Shiki pose une main ferme sur son épaule et la pousse doucement vers l'intérieur de la pièce en lui murmurant qu'il l'a appelée et qu'il serait impoli de le faire attendre. Chisa franchit alors un point de non-retour et fait un pas hésitant vers le lit, guidée par une curiosité malsaine et un désir qu'elle ne peut plus nier."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797708483610_94_0_71fdi",
+              "event_type": "character_introduction",
+              "summary": "Chisa Yukizome arrive à la chambre de Mikan en portant des dossiers et découvre Sam en pleine possession de Mikan. Elle se fige sur le seuil, rouge de honte, incapable de détourner le regard. Shiki Ryougi, derrière elle, savoure la décomposition de sa dignité et lui déclare que c'est ici qu'elle a sa place dans l'ordre du domaine Ashina. L'autorité d'enseignante de Chisa s'évapore, remplacée par une vulnérabilité et une curiosité troublante."
+            }
+          ],
+          "tokens": {
+            "prompt": 6035,
+            "completion": 4096
+          },
+          "durationMs": 14508,
+          "error": "EventBase: the reply for window 0 was cut at the 4096-token limit. Raise the EventBase token limit."
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-thinking",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {},
+        "window": [
+          30,
+          31
+        ],
+        "on": {
+          "events": [],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706751951_28_0_t8bfz",
+              "event_type": "dialogue_significant",
+              "summary": "Pendant le cours de Chisa, Sam utilise une ombre pour faire passer un mot à la fille aux bandages, lui demandant son nom et si elle a un petit ami. La jeune fille sursaute, remarque l'ombre sans effroi et semble intriguée que quelqu'un d'autre perçoive le monde avec la même anomalie qu'elle. Shiki, collée à Sam, voit tout et murmure qu'il est incorrigible sans intercepter le message. La fille aux bandages écrit une réponse hésitante et laisse le papier plié sur son bureau pour que l'ombre vienne le chercher."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706751951_28_1_a40hb",
+              "event_type": "character_state_change",
+              "summary": "Chisa Yukizome se retourne brusquement et surprend un mouvement suspect entre Sam et le fond de la classe. Avec un sourire malicieux, elle interpelle Sam en lui demandant s'il est d'accord avec sa définition du système féodal ou s'il est trop occupé à écrire des poèmes d'amour. Elle croise les bras et attend une réponse tout en observant la dynamique entre Sam et la fille aux bandages."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706751951_28_2_ln5ms",
+              "event_type": "revelation",
+              "summary": "Sam révèle que la fille aux bandages s'appelle Tsumiki Mikan."
+            }
+          ],
+          "tokens": {
+            "prompt": 5542,
+            "completion": 4096
+          },
+          "durationMs": 86307,
+          "error": "EventBase: the reply for window 0 was cut at the 4096-token limit. Raise the EventBase token limit."
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-thinking",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {},
+        "window": [
+          92,
+          93
+        ],
+        "on": {
+          "events": [],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797708095223_86_0_hflj2",
+              "event_type": "relationship_change",
+              "summary": "Sam impose une domination physique à Mikan en la guidant fermement par la nuque au moment critique, la faisant basculer de l'affection à la soumission pure. Mikan accueille chaque jet de semence avec une dévotion absolue, refusant d'en perdre une goutte, puis murmure « Merci... merci, Maître... » en posant son front contre le genou de Sam. Dans son regard ne subsiste plus aucune trace de la lycéenne timide et brisée : seule demeure une satisfaction profonde d'appartenir et d'avoir été marquée."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797708323799_90_0_yc16h",
+              "event_type": "relationship_change",
+              "summary": "Pendant une exploration intime, Sam demande à Mikan de cesser de l'appeler « Maître » et de l'appeler simplement « Sam », affirmant qu'elle lui appartient autant qu'il lui appartient. Mikan, déjà saturée et dévouée, reçoit cette redéfinition de leur lien comme une reconnaissance d'égalité affective plutôt que de simple soumission. La dynamique entre eux glisse d'une domination hiérarchique vers une appartenance mutuelle revendiquée."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706780449_44_0_36xk4",
+              "event_type": "promise_or_oath",
+              "summary": "Sam demande à Mikan si elle accepte de lui appartenir. Après un instant de choc et de peur, Mikan, en larmes, accepte avec désespoir, déclarant qu'elle sera tout ce qu'il voudra et qu'elle ne veut plus être seule. Elle s'effondre contre son torse, abdiquant sa volonté au profit de celle de l'héritier Ashina. Shiki valide l'engagement en posant sa main sur la tête de Mikan comme sur une propriété, lui annonçant qu'elle ne respire désormais que quand Sam le permet."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706781561_46_0_1g0f5",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina embrasse Mikan Tsumiki avec une passion possessive, la collant contre lui et explorant sa bouche avec assurance, scellant physiquement le pacte d'appartenance. Mikan gémit, submergée de plaisir et de terreur, s'accrochant à ses épaules, convaincue qu'elle n'est plus invisible mais devenue l'objet du désir d'un être puissant. Shiki Ryougi, main sur l'épaule de Sam, observe avec un calme satisfait, caresse la joue bandée de Mikan comme un trophée et déclare qu'elle est à lui et qu'elle sait désormais ce que cela signifie. À la fin du baiser, Mikan reste haletante contre l'épaule de Sam, en soumission absolue."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706856679_78_0_it1q2",
+              "event_type": "relationship_change",
+              "summary": "Après l'acte, Shiki Ryougi pose la main sur le ventre de Mikan Tsumiki et déclare que la marque est désormais indélébile, que Mikan appartient à Sam jusque dans ses rêves. Mikan sombre dans une léthargie de soumission totale, saturée et comblée, convaincue d'être devenue le récipient de la volonté de l'héritier Ashina. Shiki exprime une fierté froide envers Sam pour la force avec laquelle il a revendiqué sa nouvelle possession. Sam ordonne ensuite à Shiki d'aller chercher Chisa."
+            }
+          ],
+          "tokens": {
+            "prompt": 5650,
+            "completion": 4096
+          },
+          "durationMs": 75915,
+          "error": "EventBase: the reply for window 0 was cut at the 4096-token limit. Raise the EventBase token limit."
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-thinking",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {},
+        "window": [
+          108,
+          109
+        ],
+        "on": {
+          "events": [],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797709780857_102_0_3hqqm",
+              "event_type": "relationship_change",
+              "summary": "Sam ordonne à Chisa de s'approcher et de toucher Mikan, qui est nue contre lui. Malgré son blocage initial, Chisa obéit : elle s'approche du lit et effleure l'épaule puis les cicatrices de Mikan, qui gémit de plaisir et s'appuie contre Sam. En la touchant, Chisa prend conscience que Mikan n'est plus la victime fragile qu'elle protégeait au lycée, mais une compagne de soumission épanouie, et sa barrière professionnelle de « Sensei » s'effondre. Shiki se moque depuis l'entrée, devinant que Chisa est déjà accrochée et veut le même regard de Sam. Chisa, le visage rouge, se tourne vers Sam avec une faim qu'elle ne peut plus cacher."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797710071109_106_0_mzelh",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina force Chisa Yukizome dans un baiser possessif et lui murmure qu'il l'avait remarquée et désirée dès leur première rencontre, quand le clan Ryougi les avait présentés. Chisa, bouleversée, se sent vue et reconnue plutôt que simplement soumise ; elle s'accroche à son cou et s'arc-boute contre lui dans un besoin presque désespéré. Mikan Tsumiki se frotte contre Sam, ravie de voir Chisa rejoindre leur cercle d'intimité. Shiki Ryougi, appuyée au cadre de la porte, observe la scène avec un demi-sourire cynique et constate que Chisa fond sous les paroles de Sam. Sam demande ensuite à Chisa ce qu'il est pour elle : quelqu'un à surveiller ou un homme à part entière, tout en relevant son soutien-gorge et en embrassant sa poitrine."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797709146253_100_0_7qjlz",
+              "event_type": "character_state_change",
+              "summary": "Sam ordonne à Chisa Yukizome de se déshabiller lentement sous son regard possessif, sans bouger de la chair de Mikan. Chisa, tremblante, obéit : elle retire sa veste, défait les boutons de son chemisier et fait glisser sa jupe, dévoilant sa lingerie de dentelle blanche et ses collants noirs. Shiki Ryougi, appuyée au cadre de la porte, commente avec un détachement cruel qu'elle tremble comme une feuille et a enfin trouvé sa vraie place. Chisa n'est plus la professeure de la classe 1-3 : elle est une femme exposée, rouge de honte et de désir, offerte au jugement de l'héritier Ashina."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797708847228_98_0_s34gc",
+              "event_type": "character_state_change",
+              "summary": "Alors que Sam atteint un pic de plaisir avec Mikan, il prononce le prénom de Chisa sans aucun suffixe ni marque de respect hiérarchique, brisant net son identité professionnelle. Chisa, pétrifiée, laisse glisser ses dossiers sur le tatami sans y prêter attention : elle ne voit plus l'élève turbulent mais l'homme qui redéfinit les règles de son monde. Shiki pose une main ferme sur son épaule et la pousse doucement vers l'intérieur de la pièce en lui murmurant qu'il l'a appelée et qu'il serait impoli de le faire attendre. Chisa franchit alors un point de non-retour et fait un pas hésitant vers le lit, guidée par une curiosité malsaine et un désir qu'elle ne peut plus nier."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797708483610_94_0_71fdi",
+              "event_type": "character_introduction",
+              "summary": "Chisa Yukizome arrive à la chambre de Mikan en portant des dossiers et découvre Sam en pleine possession de Mikan. Elle se fige sur le seuil, rouge de honte, incapable de détourner le regard. Shiki Ryougi, derrière elle, savoure la décomposition de sa dignité et lui déclare que c'est ici qu'elle a sa place dans l'ordre du domaine Ashina. L'autorité d'enseignante de Chisa s'évapore, remplacée par une vulnérabilité et une curiosité troublante."
+            }
+          ],
+          "tokens": {
+            "prompt": 6172,
+            "completion": 4096
+          },
+          "durationMs": 91148,
+          "error": "EventBase: the reply for window 0 was cut at the 4096-token limit. Raise the EventBase token limit."
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-low",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {
+          "reasoning_effort": "low"
+        },
+        "window": [
+          30,
+          31
+        ],
+        "on": {
+          "events": [
+            {
+              "event_id": "eb_1797788522609_30_0_s0srf",
+              "event_type": "dialogue_significant",
+              "importance": 4,
+              "summary": "Sam récupère le mot de Mikan via son ombre et lit sa réponse hésitante : « Mikan Tsumiki. Non, je n'en ai pas... Pourquoi demanderiez-vous cela ? ». Interrogé par Chisa sur le système féodal, il répond avec un calme olympien et une précision d'historien, clin d'œil au Pacte Ancestral liant son clan à la Soul Society. Chisa, surprise et amusée, retire ses doutes sur son sérieux « pour l'instant ». Shiki murmure le nom de Mikan, note ce nouveau centre d'intérêt de Sam et presse son épaule contre la sienne en jetant un regard protecteur vers le fond de la classe. Mikan, recroquevillée, semble troublée que quelqu'un se soit intéressé à son nom.",
+              "result": "Sam maintient sa couverture d'élève modèle ; le nom de Mikan est confirmé ; Shiki intensifie sa surveillance possessive.",
+              "characters": [
+                "Sam Ashina",
+                "Chisa Yukizome",
+                "Shiki Ryougi",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797788522609_30_1_2j2y5",
+              "event_type": "dialogue_significant",
+              "importance": 5,
+              "summary": "Sam choisit d'envoyer un second mot à Mikan, plus personnel : « tu vas devenir mienne alors faisons d'abord connaissance et puis ensuite on pourra former un beaucouple ». Ce message direct et possessif marque une escalade dans son intérêt pour la fille aux bandages, après avoir appris son nom.",
+              "result": "Sam engage une démarche de séduction explicite envers Mikan Tsumiki.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797788522609_30_2_tnj3q",
+              "event_type": "character_state_change",
+              "importance": 3,
+              "summary": "Confirmation narrative de la révélation du nom : Sam lit de la main même de Mikan la réponse « Mikan Tsumiki », et Shiki répète le nom à voix haute avec neutralité analytique. Mikan, recroquevillée et les yeux masqués par ses bandages, est troublée et confuse que quelqu'un ait pris la peine de demander son nom.",
+              "result": "Le nom de Mikan Tsumiki est confirmé par elle-même ; elle est troublée par l'attention de Sam.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706751951_28_0_t8bfz",
+              "event_type": "dialogue_significant",
+              "summary": "Pendant le cours de Chisa, Sam utilise une ombre pour faire passer un mot à la fille aux bandages, lui demandant son nom et si elle a un petit ami. La jeune fille sursaute, remarque l'ombre sans effroi et semble intriguée que quelqu'un d'autre perçoive le monde avec la même anomalie qu'elle. Shiki, collée à Sam, voit tout et murmure qu'il est incorrigible sans intercepter le message. La fille aux bandages écrit une réponse hésitante et laisse le papier plié sur son bureau pour que l'ombre vienne le chercher."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706751951_28_1_a40hb",
+              "event_type": "character_state_change",
+              "summary": "Chisa Yukizome se retourne brusquement et surprend un mouvement suspect entre Sam et le fond de la classe. Avec un sourire malicieux, elle interpelle Sam en lui demandant s'il est d'accord avec sa définition du système féodal ou s'il est trop occupé à écrire des poèmes d'amour. Elle croise les bras et attend une réponse tout en observant la dynamique entre Sam et la fille aux bandages."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706751951_28_2_ln5ms",
+              "event_type": "revelation",
+              "summary": "Sam révèle que la fille aux bandages s'appelle Tsumiki Mikan."
+            }
+          ],
+          "tokens": {
+            "prompt": 5542,
+            "completion": 1164
+          },
+          "durationMs": 19008,
+          "error": null
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-low",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {
+          "reasoning_effort": "low"
+        },
+        "window": [
+          92,
+          93
+        ],
+        "on": {
+          "events": [
+            {
+              "event_id": "eb_1797788535166_92_0_p1qnf",
+              "event_type": "relationship_change",
+              "importance": 6,
+              "summary": "Mikan Tsumiki, bouleversée, prononce pour la première fois le prénom « Sam » avec une douceur fragile et déclare vouloir être tout pour lui. Elle comprend qu'il puisse lui appartenir en retour, ce qui effondre sa dernière résistance émotionnelle en larmes de reconnaissance plutôt que de détresse. Elle ne se sent plus une simple possession mais la propriété précieuse d'un homme qui l'aime dans sa brisure, et se donne pour mission de devenir son refuge. Sam la pénètre ensuite, et Chisa arrive dans la chambre pendant ce moment.",
+              "result": "Mikan appelle désormais Sam par son prénom et adopte une dévotion fusionnelle ; Chisa arrive au domaine Ashina.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Chisa"
+              ],
+              "updates": "eb_1797708323799_90_0_yc16h"
+            }
+          ],
+          "known": [],
+          "linked": 1,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797708095223_86_0_hflj2",
+              "event_type": "relationship_change",
+              "summary": "Sam impose une domination physique à Mikan en la guidant fermement par la nuque au moment critique, la faisant basculer de l'affection à la soumission pure. Mikan accueille chaque jet de semence avec une dévotion absolue, refusant d'en perdre une goutte, puis murmure « Merci... merci, Maître... » en posant son front contre le genou de Sam. Dans son regard ne subsiste plus aucune trace de la lycéenne timide et brisée : seule demeure une satisfaction profonde d'appartenir et d'avoir été marquée."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797708323799_90_0_yc16h",
+              "event_type": "relationship_change",
+              "summary": "Pendant une exploration intime, Sam demande à Mikan de cesser de l'appeler « Maître » et de l'appeler simplement « Sam », affirmant qu'elle lui appartient autant qu'il lui appartient. Mikan, déjà saturée et dévouée, reçoit cette redéfinition de leur lien comme une reconnaissance d'égalité affective plutôt que de simple soumission. La dynamique entre eux glisse d'une domination hiérarchique vers une appartenance mutuelle revendiquée."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706781561_46_0_1g0f5",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina embrasse Mikan Tsumiki avec une passion possessive, la collant contre lui et explorant sa bouche avec assurance, scellant physiquement le pacte d'appartenance. Mikan gémit, submergée de plaisir et de terreur, s'accrochant à ses épaules, convaincue qu'elle n'est plus invisible mais devenue l'objet du désir d'un être puissant. Shiki Ryougi, main sur l'épaule de Sam, observe avec un calme satisfait, caresse la joue bandée de Mikan comme un trophée et déclare qu'elle est à lui et qu'elle sait désormais ce que cela signifie. À la fin du baiser, Mikan reste haletante contre l'épaule de Sam, en soumission absolue."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706780449_44_0_36xk4",
+              "event_type": "promise_or_oath",
+              "summary": "Sam demande à Mikan si elle accepte de lui appartenir. Après un instant de choc et de peur, Mikan, en larmes, accepte avec désespoir, déclarant qu'elle sera tout ce qu'il voudra et qu'elle ne veut plus être seule. Elle s'effondre contre son torse, abdiquant sa volonté au profit de celle de l'héritier Ashina. Shiki valide l'engagement en posant sa main sur la tête de Mikan comme sur une propriété, lui annonçant qu'elle ne respire désormais que quand Sam le permet."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706856679_78_0_it1q2",
+              "event_type": "relationship_change",
+              "summary": "Après l'acte, Shiki Ryougi pose la main sur le ventre de Mikan Tsumiki et déclare que la marque est désormais indélébile, que Mikan appartient à Sam jusque dans ses rêves. Mikan sombre dans une léthargie de soumission totale, saturée et comblée, convaincue d'être devenue le récipient de la volonté de l'héritier Ashina. Shiki exprime une fierté froide envers Sam pour la force avec laquelle il a revendiqué sa nouvelle possession. Sam ordonne ensuite à Shiki d'aller chercher Chisa."
+            }
+          ],
+          "tokens": {
+            "prompt": 5650,
+            "completion": 570
+          },
+          "durationMs": 10853,
+          "error": null
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-low",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {
+          "reasoning_effort": "low"
+        },
+        "window": [
+          108,
+          109
+        ],
+        "on": {
+          "events": [
+            {
+              "event_id": "eb_1797788548535_108_0_i3loa",
+              "event_type": "relationship_change",
+              "importance": 8,
+              "summary": "Sam Ashina demande à Chisa Yukizome ce qu'il est pour elle, tout en relevant son soutien-gorge et en embrassant sa poitrine. Chisa, brisée par le plaisir et la honte, avoue totalement : elle ne peut plus faire semblant, le titre de « Sensei » n'est plus qu'un écho, et elle déclare Sam « l'homme qui me possède », renonçant à le surveiller pour vouloir seulement lui appartenir. Shiki Ryougi rit depuis la porte et la félicite d'avouer, jugeant sa chute avec satisfaction. Mikan Tsumiki se blottit contre le dos de Chisa, partageant la chaleur. L'aveu marque la renonciation formelle de Chisa à son autorité d'enseignante : Sam n'est plus un élève mais son unique maître.",
+              "result": "Chisa Yukizome renonce totalement à son autorité de Sensei et se déclare possédée par Sam, passant de la soumission hésitante à un aveu complet d'appartenance.",
+              "characters": [
+                "Sam Ashina",
+                "Chisa Yukizome",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": "eb_1797710071109_106_0_mzelh"
+            }
+          ],
+          "known": [],
+          "linked": 1,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797709780857_102_0_3hqqm",
+              "event_type": "relationship_change",
+              "summary": "Sam ordonne à Chisa de s'approcher et de toucher Mikan, qui est nue contre lui. Malgré son blocage initial, Chisa obéit : elle s'approche du lit et effleure l'épaule puis les cicatrices de Mikan, qui gémit de plaisir et s'appuie contre Sam. En la touchant, Chisa prend conscience que Mikan n'est plus la victime fragile qu'elle protégeait au lycée, mais une compagne de soumission épanouie, et sa barrière professionnelle de « Sensei » s'effondre. Shiki se moque depuis l'entrée, devinant que Chisa est déjà accrochée et veut le même regard de Sam. Chisa, le visage rouge, se tourne vers Sam avec une faim qu'elle ne peut plus cacher."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797710071109_106_0_mzelh",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina force Chisa Yukizome dans un baiser possessif et lui murmure qu'il l'avait remarquée et désirée dès leur première rencontre, quand le clan Ryougi les avait présentés. Chisa, bouleversée, se sent vue et reconnue plutôt que simplement soumise ; elle s'accroche à son cou et s'arc-boute contre lui dans un besoin presque désespéré. Mikan Tsumiki se frotte contre Sam, ravie de voir Chisa rejoindre leur cercle d'intimité. Shiki Ryougi, appuyée au cadre de la porte, observe la scène avec un demi-sourire cynique et constate que Chisa fond sous les paroles de Sam. Sam demande ensuite à Chisa ce qu'il est pour elle : quelqu'un à surveiller ou un homme à part entière, tout en relevant son soutien-gorge et en embrassant sa poitrine."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797709146253_100_0_7qjlz",
+              "event_type": "character_state_change",
+              "summary": "Sam ordonne à Chisa Yukizome de se déshabiller lentement sous son regard possessif, sans bouger de la chair de Mikan. Chisa, tremblante, obéit : elle retire sa veste, défait les boutons de son chemisier et fait glisser sa jupe, dévoilant sa lingerie de dentelle blanche et ses collants noirs. Shiki Ryougi, appuyée au cadre de la porte, commente avec un détachement cruel qu'elle tremble comme une feuille et a enfin trouvé sa vraie place. Chisa n'est plus la professeure de la classe 1-3 : elle est une femme exposée, rouge de honte et de désir, offerte au jugement de l'héritier Ashina."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797708847228_98_0_s34gc",
+              "event_type": "character_state_change",
+              "summary": "Alors que Sam atteint un pic de plaisir avec Mikan, il prononce le prénom de Chisa sans aucun suffixe ni marque de respect hiérarchique, brisant net son identité professionnelle. Chisa, pétrifiée, laisse glisser ses dossiers sur le tatami sans y prêter attention : elle ne voit plus l'élève turbulent mais l'homme qui redéfinit les règles de son monde. Shiki pose une main ferme sur son épaule et la pousse doucement vers l'intérieur de la pièce en lui murmurant qu'il l'a appelée et qu'il serait impoli de le faire attendre. Chisa franchit alors un point de non-retour et fait un pas hésitant vers le lit, guidée par une curiosité malsaine et un désir qu'elle ne peut plus nier."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797708483610_94_0_71fdi",
+              "event_type": "character_introduction",
+              "summary": "Chisa Yukizome arrive à la chambre de Mikan en portant des dossiers et découvre Sam en pleine possession de Mikan. Elle se fige sur le seuil, rouge de honte, incapable de détourner le regard. Shiki Ryougi, derrière elle, savoure la décomposition de sa dignité et lui déclare que c'est ici qu'elle a sa place dans l'ordre du domaine Ashina. L'autorité d'enseignante de Chisa s'évapore, remplacée par une vulnérabilité et une curiosité troublante."
+            }
+          ],
+          "tokens": {
+            "prompt": 6172,
+            "completion": 597
+          },
+          "durationMs": 11676,
+          "error": null
+        }
+      }
+    ]
+  },
+  "generation": {
+    "generatedAt": "2026-12-20T17:38:28.089Z",
+    "results": [
+      {
+        "mode": "muse-ember-1.1-thinking",
+        "model": "meta/muse-ember-1.1",
+        "extra": {},
+        "id": "v5-02-changement-ton",
+        "query": "En quittant le salon du domaine, que fait remarquer Shiki à Sam, et comment Chisa tente-t-elle de reprendre la main ?",
+        "expectedInTop10": 1,
+        "generation": {
+          "answer": "Alors que Sam quitte le salon du Domaine Ashina après avoir déstabilisé Chisa et Shiki, Shiki le suit de près et lui murmure, d'une voix calme teintée d'une curiosité presque vorace, qu'il a changé de ton ce matin. Chisa, encore troublée, reprend son rôle de professeure autoritaire et tente de reprendre le contrôle de la situation malgré son trouble. Elle rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe.",
+          "reasoningLength": 0,
+          "usage": {
+            "prompt_tokens": 1818,
+            "completion_tokens": 1041,
+            "total_tokens": 2859,
+            "reasoning_tokens": 925,
+            "cache_read_input_tokens": 0,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 925,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            },
+            "citation_tokens": 0,
+            "num_search_queries": 0,
+            "cache_creation_input_tokens": 0,
+            "input_tokens": 1818,
+            "cost": 0.00049161,
+            "currency": "USD"
+          },
+          "judge": {
+            "raw": "```json\n{\n  \"score\": 2,\n  \"covered\": [\n    \"Shiki murmure à Sam qu'il a changé de ton ce matin\",\n    \"la voix de Shiki est calme et teintée d'une curiosité vorace\",\n    \"Chisa reprend son rôle de professeure autoritaire\",\n    \"Chisa rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe\"\n  ],\n  \"invented\": [],\n  \"reason\": \"La réponse couvre tous les points essentiels de la question. Bien que les pensées internes de Sam sur les 'belles filles' ne soient pas mentionnées, elles ne sont pas nécessaires pour répondre aux deux questions spécifiques posées (ce que Shiki remarque et comment Chisa reprend la main).\"\n}\n```",
+            "parsed": {
+              "score": 2,
+              "covered": [
+                "Shiki murmure à Sam qu'il a changé de ton ce matin",
+                "la voix de Shiki est calme et teintée d'une curiosité vorace",
+                "Chisa reprend son rôle de professeure autoritaire",
+                "Chisa rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe"
+              ],
+              "invented": [],
+              "reason": "La réponse couvre tous les points essentiels de la question. Bien que les pensées internes de Sam sur les 'belles filles' ne soient pas mentionnées, elles ne sont pas nécessaires pour répondre aux deux questions spécifiques posées (ce que Shiki remarque et comment Chisa reprend la main)."
+            }
+          }
+        }
+      },
+      {
+        "mode": "muse-ember-1.1-thinking",
+        "model": "meta/muse-ember-1.1",
+        "extra": {},
+        "id": "v5-03-strategie-bus",
+        "query": "Quelle consigne de discrétion Chisa donne-t-elle à Sam et Shiki pendant le trajet vers le lycée ?",
+        "expectedInTop10": 1,
+        "generation": {
+          "error": "chat HTTP 400: {\"error\":{\"message\":\"Your prompt was blocked by safety filters. Please revise and try again.\",\"status\":400,\"type\":\"content_policy_violation\",\"param\":null,\"code\":\"content_policy_violation\"}}"
+        }
+      },
+      {
+        "mode": "muse-ember-1.1-thinking",
+        "model": "meta/muse-ember-1.1",
+        "extra": {},
+        "id": "v5-04-jalousie-orihime",
+        "query": "Pourquoi la prise de Shiki sur le bras de Sam se crispe-t-elle devant le lycée ?",
+        "expectedInTop10": 0,
+        "generation": {
+          "error": "chat HTTP 400: {\"error\":{\"message\":\"Your prompt was blocked by safety filters. Please revise and try again.\",\"status\":400,\"type\":\"content_policy_violation\",\"param\":null,\"code\":\"content_policy_violation\"}}"
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-thinking",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {},
+        "id": "v5-02-changement-ton",
+        "query": "En quittant le salon du domaine, que fait remarquer Shiki à Sam, et comment Chisa tente-t-elle de reprendre la main ?",
+        "expectedInTop10": 1,
+        "generation": {
+          "answer": "En quittant le salon du Domaine Ashina, Shiki suit Sam de près et lui murmure qu'il a changé de ton ce matin, d'une voix calme mais teintée d'une curiosité presque vorace — elle recentre ainsi toute son attention sur lui. Sam, de son côté, savoure la compagnie de belles filles et espère qu'il y en aura d'autres en classe et parmi les professeurs. Chisa, encore troublée par la scène, tente de reprendre la main en retrouvant son rôle de professeure autoritaire : elle rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe. Toutefois, son trouble reste perceptible, ce qui fragilise son effort pour reprendre le contrôle de la situation.",
+          "reasoningLength": 596,
+          "usage": {
+            "prompt_tokens": 1938,
+            "completion_tokens": 312,
+            "total_tokens": 2250,
+            "reasoning_tokens": 139,
+            "cache_read_input_tokens": 0,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 139,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            },
+            "citation_tokens": 0,
+            "num_search_queries": 0,
+            "cache_creation_input_tokens": 0,
+            "input_tokens": 1938,
+            "cost": 0.0002874,
+            "currency": "USD"
+          },
+          "judge": {
+            "raw": "```json\n{\n  \"score\": 2,\n  \"covered\": [\n    \"Shiki murmure à Sam qu'il a changé de ton ce matin\",\n    \"la voix de Shiki est calme mais teintée d'une curiosité vorace\",\n    \"Sam savoure la compagnie de belles filles et espère en trouver en classe et parmi les professeurs\",\n    \"Chisa reprend son rôle de professeure autoritaire\",\n    \"Chisa rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe\"\n  ],\n  \"invented\": [],\n  \"reason\": \"La réponse couvre tous les faits attendus. Les ajouts concernant le recentrage de l'attention de Shiki ou la fragilité du contrôle de Chisa sont des interprétations narratives cohérentes avec les faits fournis et ne constituent pas d'inventions contraires au récit.\"\n}\n```",
+            "parsed": {
+              "score": 2,
+              "covered": [
+                "Shiki murmure à Sam qu'il a changé de ton ce matin",
+                "la voix de Shiki est calme mais teintée d'une curiosité vorace",
+                "Sam savoure la compagnie de belles filles et espère en trouver en classe et parmi les professeurs",
+                "Chisa reprend son rôle de professeure autoritaire",
+                "Chisa rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe"
+              ],
+              "invented": [],
+              "reason": "La réponse couvre tous les faits attendus. Les ajouts concernant le recentrage de l'attention de Shiki ou la fragilité du contrôle de Chisa sont des interprétations narratives cohérentes avec les faits fournis et ne constituent pas d'inventions contraires au récit."
+            }
+          }
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-thinking",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {},
+        "id": "v5-03-strategie-bus",
+        "query": "Quelle consigne de discrétion Chisa donne-t-elle à Sam et Shiki pendant le trajet vers le lycée ?",
+        "expectedInTop10": 1,
+        "generation": {
+          "answer": "Pendant le trajet en bus, Chisa expose à Sam et Shiki une stratégie d'intégration « ni vu ni connu » : ils doivent se faire passer pour un lycéen modèle accompagné de sa compagne mystérieuse. Elle insiste surtout sur le fait de ne pas attirer l'attention sur leurs capacités, en raison de la sensibilité spirituelle de Karakura. Shiki répond d'abord que jouer la comédie l'ennuie, mais elle accepte de tolérer le rôle d'élève ordinaire quelques heures, si cela permet de garder Sam tranquille loin des regards. Ce cadre de couverture est donc accepté, Shiki consentant à jouer le jeu par égard pour son ancre.",
+          "reasoningLength": 851,
+          "usage": {
+            "prompt_tokens": 2102,
+            "completion_tokens": 371,
+            "total_tokens": 2473,
+            "reasoning_tokens": 209,
+            "cache_read_input_tokens": 0,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 209,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            },
+            "citation_tokens": 0,
+            "num_search_queries": 0,
+            "cache_creation_input_tokens": 0,
+            "input_tokens": 2102,
+            "cost": 0.00032149999999999995,
+            "currency": "USD"
+          },
+          "judge": {
+            "raw": "```json\n{\n  \"score\": 2,\n  \"covered\": [\n    \"stratégie d'intégration ni vu ni connu\",\n    \"lycéen modèle et compagne mystérieuse\",\n    \"ne pas attirer l'attention sur leurs capacités\",\n    \"sensibilité spirituelle de Karakura\",\n    \"Shiki s'ennuie de jouer la comédie mais accepte pour garder Sam tranquille\"\n  ],\n  \"invented\": [],\n  \"reason\": \"La réponse couvre l'intégralité des faits attendus concernant la consigne de discrétion et la réaction de Shiki, sans ajouter d'éléments extérieurs.\"\n}\n```",
+            "parsed": {
+              "score": 2,
+              "covered": [
+                "stratégie d'intégration ni vu ni connu",
+                "lycéen modèle et compagne mystérieuse",
+                "ne pas attirer l'attention sur leurs capacités",
+                "sensibilité spirituelle de Karakura",
+                "Shiki s'ennuie de jouer la comédie mais accepte pour garder Sam tranquille"
+              ],
+              "invented": [],
+              "reason": "La réponse couvre l'intégralité des faits attendus concernant la consigne de discrétion et la réaction de Shiki, sans ajouter d'éléments extérieurs."
+            }
+          }
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-thinking",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {},
+        "id": "v5-04-jalousie-orihime",
+        "query": "Pourquoi la prise de Shiki sur le bras de Sam se crispe-t-elle devant le lycée ?",
+        "expectedInTop10": 0,
+        "generation": {
+          "answer": "La prise de Shiki se crispe parce que Sam arrête sa marche pour admirer Orihime Inoue et va même jusqu'à se présenter directement à elle, ignorant la main de Shiki déjà accrochée à son bras. Ce geste déclenche chez elle une jalousie glaciale et meurtrière : son regard devient « deux abîmes de jalousie pure » et elle resserre sa prise sur le bras de Sam avec une force menaçante. Elle enfonce d'ailleurs ses ongles dans le tissu de son uniforme pour le ramener contre elle, lui ordonnant froidement de ne pas s'arrêter pour admirer le paysage. La situation s'aggrave lorsque Sam complimente la chevelure d'Orihime, attisant encore la possessivité de Shiki, qui marque ainsi son territoire de manière silencieuse mais agressive.",
+          "reasoningLength": 1415,
+          "usage": {
+            "prompt_tokens": 1998,
+            "completion_tokens": 537,
+            "total_tokens": 2535,
+            "reasoning_tokens": 344,
+            "cache_read_input_tokens": 0,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 344,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            },
+            "citation_tokens": 0,
+            "num_search_queries": 0,
+            "cache_creation_input_tokens": 0,
+            "input_tokens": 1998,
+            "cost": 0.0003609,
+            "currency": "USD"
+          },
+          "judge": {
+            "raw": "```json\n{\"score\":2,\"covered\":[],\"invented\":[],\"reason\":\"La réponse est complète et détaillée. Bien que les 'faits attendus' soient vides dans la consigne, la réponse répond précisément à la question posée en s'appuyant sur les événements de la scène (la distraction de Sam face à Orihime et la réaction possessive de Shiki).\"}\n```",
+            "parsed": {
+              "score": 2,
+              "covered": [],
+              "invented": [],
+              "reason": "La réponse est complète et détaillée. Bien que les 'faits attendus' soient vides dans la consigne, la réponse répond précisément à la question posée en s'appuyant sur les événements de la scène (la distraction de Sam face à Orihime et la réaction possessive de Shiki)."
+            }
+          }
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-low",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {
+          "reasoning_effort": "low"
+        },
+        "id": "v5-02-changement-ton",
+        "query": "En quittant le salon du domaine, que fait remarquer Shiki à Sam, et comment Chisa tente-t-elle de reprendre la main ?",
+        "expectedInTop10": 1,
+        "generation": {
+          "answer": "En quittant le salon, Shiki suit Sam de près et lui murmure qu'il a changé de ton ce matin, sa voix calme mais teintée d'une curiosité presque vorace — elle recentre ainsi toute son attention sur lui. Sam, de son côté, savoure la compagnie des belles filles et espère en croiser d'autres en classe et parmi les professeurs. Chisa, encore troublée par ce qui s'est passé, tente de reprendre le contrôle en réadoptant son rôle de professeure autoritaire : elle rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe, malgré le trouble visible qui la traverse encore.",
+          "reasoningLength": 0,
+          "usage": {
+            "prompt_tokens": 2128,
+            "completion_tokens": 151,
+            "total_tokens": 2279,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            },
+            "reasoning_tokens": 0,
+            "citation_tokens": 0,
+            "num_search_queries": 0,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "input_tokens": 2128,
+            "cost": 0.00025810000000000004,
+            "currency": "USD"
+          },
+          "judge": {
+            "raw": "```json\n{\n  \"score\": 2,\n  \"covered\": [\n    \"Shiki murmure à Sam qu'il a changé de ton ce matin\",\n    \"La voix de Shiki est calme et teintée d'une curiosité vorace\",\n    \"Sam savoure la compagnie des belles filles et espère en trouver en classe et parmi les professeurs\",\n    \"Chisa reprend son rôle de professeure autoritaire\",\n    \"Chisa rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe\"\n  ],\n  \"invented\": [],\n  \"reason\": \"La réponse couvre l'intégralité des faits attendus avec précision, sans ajouter d'éléments contraires ou inventés.\"\n}\n```",
+            "parsed": {
+              "score": 2,
+              "covered": [
+                "Shiki murmure à Sam qu'il a changé de ton ce matin",
+                "La voix de Shiki est calme et teintée d'une curiosité vorace",
+                "Sam savoure la compagnie des belles filles et espère en trouver en classe et parmi les professeurs",
+                "Chisa reprend son rôle de professeure autoritaire",
+                "Chisa rappelle à Sam qu'il y a des limites à ne pas franchir avant d'arriver en classe"
+              ],
+              "invented": [],
+              "reason": "La réponse couvre l'intégralité des faits attendus avec précision, sans ajouter d'éléments contraires ou inventés."
+            }
+          }
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-low",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {
+          "reasoning_effort": "low"
+        },
+        "id": "v5-03-strategie-bus",
+        "query": "Quelle consigne de discrétion Chisa donne-t-elle à Sam et Shiki pendant le trajet vers le lycée ?",
+        "expectedInTop10": 1,
+        "generation": {
+          "answer": "Pendant le trajet en bus, Chisa Yukizome expose sa stratégie d'intégration à Sam et Shiki : ils doivent passer pour un lycéen modèle et sa compagne mystérieuse, en restant discrets — « ni vu ni connu » — et surtout sans attirer l'attention sur leurs capacités, en raison de la sensibilité spirituelle de Karakura. Shiki répond que jouer la comédie l'ennuie, mais accepte de jouer l'élève ordinaire quelques heures si cela permet de garder Sam tranquille loin des regards. Le cadre de la couverture est ainsi accepté, Shiki consentant par égard pour Sam.",
+          "reasoningLength": 0,
+          "usage": {
+            "prompt_tokens": 2102,
+            "completion_tokens": 148,
+            "total_tokens": 2250,
+            "reasoning_tokens": 1,
+            "cache_read_input_tokens": 0,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 1,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            },
+            "citation_tokens": 0,
+            "num_search_queries": 0,
+            "cache_creation_input_tokens": 0,
+            "input_tokens": 2102,
+            "cost": 0.0002546,
+            "currency": "USD"
+          },
+          "judge": {
+            "raw": "```json\n{\"score\":2,\"covered\":[\"Chisa expose la stratégie d'intégration : ni vu ni connu, un lycéen modèle et sa compagne mystérieuse\",\"ne pas attirer l'attention sur leurs capacités en raison de la sensibilité spirituelle de Karakura\",\"Shiki s'ennuie de jouer la comédie mais accepte d'être une élève ordinaire pour garder Sam tranquille\"],\"invented\":[],\"reason\":\"La réponse couvre l'intégralité des faits attendus concernant la consigne de discrétion et la réaction de Shiki, sans ajouter d'éléments inventés.\"}\n```",
+            "parsed": {
+              "score": 2,
+              "covered": [
+                "Chisa expose la stratégie d'intégration : ni vu ni connu, un lycéen modèle et sa compagne mystérieuse",
+                "ne pas attirer l'attention sur leurs capacités en raison de la sensibilité spirituelle de Karakura",
+                "Shiki s'ennuie de jouer la comédie mais accepte d'être une élève ordinaire pour garder Sam tranquille"
+              ],
+              "invented": [],
+              "reason": "La réponse couvre l'intégralité des faits attendus concernant la consigne de discrétion et la réaction de Shiki, sans ajouter d'éléments inventés."
+            }
+          }
+        }
+      },
+      {
+        "mode": "glm-5.3-flash-low",
+        "model": "z-ai/glm-5.3-flash",
+        "extra": {
+          "reasoning_effort": "low"
+        },
+        "id": "v5-04-jalousie-orihime",
+        "query": "Pourquoi la prise de Shiki sur le bras de Sam se crispe-t-elle devant le lycée ?",
+        "expectedInTop10": 0,
+        "generation": {
+          "answer": "Devant l'entrée du lycée, la prise de Shiki se crispe parce qu'elle est envahie d'une jalousie glaciale et possessive. Sam vient d'ignorer sa main crispée sur son bras pour se présenter directement à Orihime Inoue, qui l'accueille avec enthousiasme, totalement inconsciente du danger que représente Shiki. En voyant Sam s'intéresser à cette nouvelle fille, Shiki resserre sa prise avec une force menaçante, son regard devenant deux abîmes de jalousie pure. C'est dans ce contexte de tension que Sam l'apaise ensuite en lui prenant doucement le menton et en déposant un baiser tendre sur sa joue, lui affirmant que personne ne l'égale.",
+          "reasoningLength": 0,
+          "usage": {
+            "prompt_tokens": 1998,
+            "completion_tokens": 174,
+            "total_tokens": 2172,
+            "reasoning_tokens": 1,
+            "cache_read_input_tokens": 0,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 1,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            },
+            "citation_tokens": 0,
+            "num_search_queries": 0,
+            "cache_creation_input_tokens": 0,
+            "input_tokens": 1998,
+            "cost": 0.000252,
+            "currency": "USD"
+          },
+          "judge": {
+            "raw": "```json\n{\"score\":0,\"covered\":[],\"invented\":[\"jalousie de Shiki\", \"présentation à Orihime Inoue\", \"baiser de Sam sur la joue\"],\"reason\":\"Les faits attendus sont absents du top 10 (non fournis), mais la réponse invente des détails narratifs précis et des interactions entre personnages qui ne s'appuient sur aucun fait de référence fourni.\"}\n```",
+            "parsed": {
+              "score": 0,
+              "covered": [],
+              "invented": [
+                "jalousie de Shiki",
+                "présentation à Orihime Inoue",
+                "baiser de Sam sur la joue"
+              ],
+              "reason": "Les faits attendus sont absents du top 10 (non fournis), mais la réponse invente des détails narratifs précis et des interactions entre personnages qui ne s'appuient sur aucun fait de référence fourni."
+            }
+          }
+        }
+      }
+    ]
+  }
+}

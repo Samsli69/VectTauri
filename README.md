@@ -353,6 +353,8 @@ Un **micro-test de génération** a été tenté sur 4 questions v5 avec `gpt-6-
 
 Un **suivi Gemma 4 IT** (`google/gemma-4-31b-it`, sans Glistening Gem/nokeep) a ensuite été exécuté : [Gemma](Doc/formation/recall-lab-gemma-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-gemma-results-2026-12-20.json). Il passe les 4 prompts de génération (v5-01 1/1, v5-02 2/0, v5-03 1/0, v5-04 1/0) et produit 2 `updates` sur les 13 fenêtres d'extraction, toujours 0 `known`. « IT » ne veut pas dire « non censuré » ; c'est un candidat, pas une preuve.
 
+Un **test Muse Ember 1.1 / GLM 5.3 Flash** (avec/sans thinking, sans Glistening Gem/nokeep) a été ajouté : [Muse/GLM](Doc/formation/recall-lab-thinking-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-thinking-results-2026-12-20.json). Les deux modèles pensent obligatoirement. En extraction, le thinking est tronqué à 4 096 jetons ; GLM en `reasoning_effort: low` donne 5 événements, 2 `updates`, 0 `known` sur 3 fenêtres. En génération, GLM thinking obtient 2/2/2, GLM low 2/2/0, Muse 2/bloqué/bloqué.
+
 Le rapport JSON inclut désormais un **snapshot des réglages effectifs A/B** (`settings` et `settingsHash`), le **hash du dataset**, la **version de l’extension**, le **backend** et le **modèle d’embedding** (ou l’identifiant du profil d’embedding). Les métadonnées de collections et l’état interne sont exclus ; les valeurs qui ressemblent à des secrets sont remplacées par `[redacted]`. Le snapshot contient aussi les prompts, les URL de fournisseurs et les budgets : relis le rapport avant de le partager. Voir [Report snapshot](Doc/features/recall-lab.md#report-snapshot).
 
 Le schéma JSON (v1, et v2 avec groupes et `matching`), les définitions des métriques, la comparaison de deux extractions, la fixture RP (42 questions sur 34 événements) et les limites de la v0 sont dans [Doc/features/recall-lab.md](Doc/features/recall-lab.md).
@@ -1262,6 +1264,8 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/formation/recall-lab-generation-results-2026-12-20.json](Doc/formation/recall-lab-generation-results-2026-12-20.json) | Résultats bruts du micro-test de génération. |
 | [Doc/formation/recall-lab-gemma-2026-12-20.md](Doc/formation/recall-lab-gemma-2026-12-20.md) | Suivi Gemma 4 IT : 13 fenêtres d'extraction, 4 questions de génération, sans Glistening Gem/nokeep. |
 | [Doc/formation/recall-lab-gemma-results-2026-12-20.json](Doc/formation/recall-lab-gemma-results-2026-12-20.json) | Résultats bruts du suivi Gemma. |
+| [Doc/formation/recall-lab-thinking-2026-12-20.md](Doc/formation/recall-lab-thinking-2026-12-20.md) | Muse Ember 1.1 et GLM 5.3 Flash, avec/sans thinking, sans Glistening Gem/nokeep. |
+| [Doc/formation/recall-lab-thinking-results-2026-12-20.json](Doc/formation/recall-lab-thinking-results-2026-12-20.json) | Résultats bruts du test Muse/GLM. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |

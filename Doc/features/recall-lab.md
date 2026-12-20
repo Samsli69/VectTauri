@@ -198,6 +198,8 @@ The full table, per-type results and methodological limits are in [recall-lab-ru
 
 **Gemma 4 IT follow-up (20/12/2026).** `google/gemma-4-31b-it` was tested on the same 13 extraction windows and 4 generation questions (no Glistening Gem/nokeep). Extraction: 0 `known`, 2 `updates`, 25 off / 24 on, 145,254/16,817 tokens. Generation: all four prompts passed; with/without scores v5-01 1/1, v5-02 2/0, v5-03 1/0, v5-04 1/0. "IT" does not mean uncensored: Gemma passed the prompts GPT-6 Luna could not, but the GPT-6 Luna judge itself blocked on the explicit v5-04 answer (judged by Gemma). See [the Gemma note](../../Doc/formation/recall-lab-gemma-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-gemma-results-2026-12-20.json).
 
+**Muse Ember 1.1 / GLM 5.3 Flash (20/12/2026).** Both models force thinking; `reasoning_effort: none` and `thinking: disabled` are rejected. On 3 extraction windows, thinking modes truncated at 4,096 tokens (Muse 2/3, GLM 3/3; GLM 76–91 s/call); GLM with `reasoning_effort: low` produced 5 events, 2 `updates`, 0 `known` at ~14 s/call. Generation: GLM thinking 2/2/2, GLM low 2/2/0, Muse 2/blocked/blocked (v5-02/03/04). Muse is not recommended; GLM thinking is the best generation candidate tested, GLM low/Gemma for extraction. No Glistening Gem/nokeep. See [the Muse/GLM note](../../Doc/formation/recall-lab-thinking-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-thinking-results-2026-12-20.json).
+
 ## Limits of v0
 
 - **EventBase only.** It measures the EventBase retrieval block; LoreBase picks, Summarizer Injection, Core Facts, Story State and StoryArc are outside it. Agent Mode and Story Arc are forced off and cannot be enabled by overrides.
