@@ -66,13 +66,44 @@ export function summaryOverlap(a, b) {
 
 const windowEdge = value => (Number.isSafeInteger(value) ? value : null);
 
+// An event's fingerprint and a fingerprint's words, worked out once: a run compares each stored event with many labels.
+const fingerprintCache = new WeakMap();
+const wordCache = new WeakMap();
+
+function wordsOf(fingerprint) {
+    let words = wordCache.get(fingerprint);
+    if (!words) {
+        words = summaryWords(fingerprint.summary);
+        wordCache.set(fingerprint, words);
+    }
+    return words;
+}
+
+/** summaryOverlap of two fingerprints, from their kept words. */
+function fingerprintOverlap(left, right) {
+    const leftWords = wordsOf(left);
+    const rightWords = wordsOf(right);
+    if (!leftWords.size || !rightWords.size) return summaryOverlap(left.summary, right.summary);
+    let shared = 0;
+    for (const word of leftWords) if (rightWords.has(word)) shared++;
+    return (2 * shared) / (leftWords.size + rightWords.size);
+}
+
 /**
- * What a stored or injected event is, for matching.
+ * What a stored or injected event is, for matching. The same event object always gives the same fingerprint.
  *
  * @param {object} event - Event metadata (with `_hash` or `hash` when it has no event_id)
  * @returns {Fingerprint}
  */
 export function fingerprintOf(event) {
+    const isObject = event !== null && typeof event === 'object';
+    if (isObject && fingerprintCache.has(event)) return fingerprintCache.get(event);
+    const fingerprint = readFingerprint(event);
+    if (isObject) fingerprintCache.set(event, fingerprint);
+    return fingerprint;
+}
+
+function readFingerprint(event) {
     const id = event?.event_id ?? event?._hash ?? event?.hash;
     return {
         eventId: id == null ? '' : String(id).trim(),
@@ -85,6 +116,8 @@ export function fingerprintOf(event) {
 }
 
 function sharesMessagesWith(left, right) {
+    // The very event a label names shares its messages, even with no hashes nor window (very old events).
+    if (left.eventId && left.eventId === right.eventId) return true;
     if (left.hashes.length && right.hashes.length) {
         const hashes = new Set(left.hashes);
         return right.hashes.some(hash => hashes.has(hash));
@@ -105,7 +138,7 @@ export function compareEvent(event, fingerprint, matching) {
     const own = fingerprintOf(event);
     const sharesMessages = sharesMessagesWith(own, fingerprint);
     const sameType = own.eventType === fingerprint.eventType;
-    const overlap = summaryOverlap(own.summary, fingerprint.summary);
+    const overlap = fingerprintOverlap(own, fingerprint);
     let failed = null;
     if (!sharesMessages) failed = 'messages';
     else if (matching.sameType && !sameType) failed = 'type';
@@ -146,11 +179,42 @@ function assignEvents(injectedEvents, labelSets, matching) {
     return { foundAt, assigned };
 }
 
+// A collection's events by source message hash and by ID, built once per collection listing.
+const collectionIndexes = new WeakMap();
+
+function indexOf(events) {
+    let index = collectionIndexes.get(events);
+    if (index) return index;
+    index = { byHash: new Map(), byId: new Map(), withoutHashes: [] };
+    const add = (map, key, position) => {
+        const positions = map.get(key);
+        if (positions) positions.push(position);
+        else map.set(key, [position]);
+    };
+    events.forEach((event, position) => {
+        const { eventId, hashes } = fingerprintOf(event);
+        if (eventId) add(index.byId, eventId, position);
+        if (!hashes.length) index.withoutHashes.push(position);
+        for (const hash of new Set(hashes)) add(index.byHash, hash, position);
+    });
+    collectionIndexes.set(events, index);
+    return index;
+}
+
+/** The events that may share a message with a fingerprint, in collection order: the others cannot. */
+function eventsNear(fingerprint, events) {
+    if (!fingerprint.hashes.length) return events;
+    const index = indexOf(events);
+    const positions = new Set([...index.withoutHashes, ...(index.byId.get(fingerprint.eventId) ?? [])]);
+    for (const hash of fingerprint.hashes) for (const position of index.byHash.get(hash) ?? []) positions.add(position);
+    return [...positions].sort((left, right) => left - right).map(position => events[position]);
+}
+
 /** Every comparison of an event of `events` with one of a fact's fingerprints, on a shared source message. */
 function candidatesFor(fingerprints, events, matching) {
     const candidates = [];
-    for (const event of events) {
-        for (const fingerprint of fingerprints) {
+    for (const fingerprint of fingerprints) {
+        for (const event of eventsNear(fingerprint, events)) {
             const comparison = compareEvent(event, fingerprint, matching);
             if (comparison.sharesMessages) candidates.push({ event, fingerprint, comparison });
         }

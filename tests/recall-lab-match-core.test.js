@@ -62,6 +62,16 @@ describe('fingerprints and comparison', () => {
         expect(compareEvent(B1, fingerprintOf(A1), DEFAULT_MATCHING)).toMatchObject({ matches: true, failed: null });
     });
 
+    it('an event with neither hashes nor a window matches its own label', () => {
+        const old = { event_id: 'old1', event_type: 'other', summary: 'Tav meets Dammon' };
+        expect(compareEvent(old, fingerprintOf(old), DEFAULT_MATCHING)).toMatchObject({ matches: true, sharesMessages: true });
+        expect(compareEvent({ ...old, event_id: 'old2' }, fingerprintOf(old), DEFAULT_MATCHING).failed).toBe('messages');
+        const row = evaluateMatchedQuestion({ id: 'q', query: 'x', expectedEventIds: ['old1'] }, [old], {
+            k: 10, labels: new Map([['old1', fingerprintOf(old)]]), collectionEvents: [old], matching: DEFAULT_MATCHING,
+        });
+        expect(row).toMatchObject({ recallAtK: 1, exactRecallAtK: 1, misses: [] });
+    });
+
     it('events without hashes fall back to window overlap', () => {
         const fingerprint = fingerprintOf(ev('a', 'other', 'Tav buys armour', [], 20, 21));
         expect(compareEvent(ev('x', 'other', 'Tav buys armour', undefined, 21, 22), fingerprint, DEFAULT_MATCHING).matches).toBe(true);
@@ -167,3 +177,24 @@ describe('same-chat check', () => {
         expect(sameChatShare([{ summary: 'old' }], ['11']).share).toBeNull();
     });
 });
+
+describe('cost of explaining misses', () => {
+    it('reads each stored event once, however many questions miss', () => {
+        let reads = 0;
+        const stored = Array.from({ length: 2000 }, (_, i) => {
+            const event = { event_id: `s${i}`, event_type: 'other', source_message_hashes: [`m${i}`] };
+            Object.defineProperty(event, 'summary', { get() { reads++; return `Stored event number ${i}`; }, enumerable: true });
+            return event;
+        });
+        const labelled = Array.from({ length: 30 }, (_, i) => ev(`L${i}`, 'item_lost', `Tav loses item ${i}`, [`x${i}`, 'm7'], 0, 0));
+        const labelMap = new Map(labelled.map(event => [event.event_id, fingerprintOf(event)]));
+        for (const label of labelled) {
+            const row = evaluateMatchedQuestion({ id: label.event_id, query: 'x', expectedEventIds: [label.event_id] }, [], {
+                k: 10, labels: labelMap, collectionEvents: stored, matching: DEFAULT_MATCHING,
+            });
+            expect(row.misses[0]).toMatchObject({ reason: 'not-stored', closest: { eventId: 's7' } });
+        }
+        expect(reads).toBeLessThanOrEqual(stored.length + 30);
+    });
+});
+
