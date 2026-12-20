@@ -1,7 +1,7 @@
 # VectTauri — État des lieux fonctionnel, priorités et pistes de recherche
 
 **Date de la revue :** 20 décembre 2026 · **HEAD :** `9fac6e73` · **Version du manifeste :** 2.0.0
-**Documents liés :** [parcours de formation](parcours-ia-llm.md) · [bibliographie annotée](bibliographie-llm-rp.md) · [runs Recall Lab](recall-lab-runs-2026-12-20.md) · [README](../../README.md) · [historique et roadmap](../HISTORIQUE-ET-ROADMAP.md)
+**Documents liés :** [parcours de formation](parcours-ia-llm.md) · [bibliographie annotée](bibliographie-llm-rp.md) · [runs Recall Lab](recall-lab-runs-2026-12-20.md) · [protocole contrôlé](recall-lab-protocol-2026-12-20.md) · [README](../../README.md) · [historique et roadmap](../HISTORIQUE-ET-ROADMAP.md)
 
 > **But de ce document.** Répondre à trois questions : que sait faire VectTauri aujourd'hui, que faut-il améliorer ou ajouter pour le jeu de rôle, et que dit la recherche. Il sert aussi de point d'entrée pédagogique : chaque section renvoie aux concepts et aux expériences du [parcours de formation](parcours-ia-llm.md).
 
@@ -22,15 +22,15 @@
 **Cinq limites.**
 
 1. **Preuve partielle** : 14 runs réels de Recall Lab existent (19–20/12 ; 13 sur la collection de 89 événements, 1 pilote sur 166), mais ils ne couvrent que la recherche EventBase ; l'extraction, la comparaison de deux extractions et la génération ne sont pas mesurées. La baseline A n'est pas constante d'un run à l'autre et les 14 rapports analysés ne contiennent pas le snapshot des réglages ; le format l'ajoute depuis le 20/12.
-2. **Dédup** : sur 89 événements, la règle actuelle a déclaré 80 paires doublons ; le garde-fou par contenu (0,92) ramène à 5 paires. Il est opt-in et **testé en A/B** : il récupère v5-09 sur v5, mais augmente la contamination sur v3. Effet réel, pas encore de règle robuste.
+2. **Dédup** : sur 89 événements, la règle actuelle a déclaré 80 paires doublons ; le garde-fou par contenu (0,92) ramène à 5 paires. Il est opt-in et **testé en A/B** : le run v5 semblait récupérer v5-09, mais le protocole contrôlé attribue ce gain à **gap 2**, pas à la dédup ; l'effet de la dédup n'est pas établi.
 3. **Mises à jour** : `updates` est stocké (schéma 1.7) mais **pas lu au rappel** ; un fait ancien et son remplaçant peuvent être injectés côte à côte.
 4. **Connaissance** : le narrateur lit les souvenirs privés ; `informed_characters`, `state_basis` et les indices de présence sont des **indices**, pas une frontière de connaissance.
 5. **Expérience** : 9 pages, 168 clés par défaut, 49 réglages marqués Advanced ; 6 des 8 options de continuité activées par défaut sont cachées en Advanced. Le joueur doit apprendre une quinzaine de concepts avant de voir un souvenir revenir.
 
 **Cinq priorités.**
 
-1. **Consolider les runs** (2 semaines) : baseline propre, validation croisée v3/v4/v5, puis A/B extraction et génération. Le snapshot des réglages est en place.
-2. **Décider la dédup** sur les chiffres et exploiter `updates` au rappel, sans suppression : versions, liens, « remplacé par ».
+1. **Finaliser le protocole** : le retrieval est fait (v3/v4/v5, gap 2, top-k 6, variété 0, dédup) ; restent l'extraction (deux copies) et la génération.
+2. **Trancher la dédup** sur un A/B propre et exploiter `updates` au rappel, sans suppression : versions, liens, « remplacé par ».
 3. **Premier souvenir + mode simple** : onboarding en 4 étapes, 3 décisions de jeu, presets de campagne.
 4. **Rituels de reprise et de confiance** : « Où en étions-nous ? », reçu de mémoire par réponse, brief de session MJ.
 5. **Connaissance et continuité** : mode « lentille de personnage », contrôle de continuité avec preuves, à mesurer avant de promettre le secret.
@@ -126,7 +126,7 @@ L'inventaire détaillé compte 44 fonctionnalités ; le tableau ci-dessous les r
 |---|---|---|---|
 | **Extraction consciente de la mémoire** (`eventbase_memory_aware_extraction`, schéma 1.7) | Montre au modèle jusqu'à 6 événements proches (3 récents, 3 similaires) ; il peut répondre `{"known": "M1"}` pour sauter ou `"updates": "M1"` pour relier | Tests, prompt, run summary, docs | Aucune mesure réelle ; la comparaison de deux extractions (Profile B collection) reste non mesurée ; `updates` n'est pas lu au rappel ; les fenêtres parallèles ne se voient pas |
 | **Recall Lab v2** (comparaison de deux extractions) | Dataset v2 avec groupes « un des deux suffit », `matching` par messages/type/résumé, choix de la collection B, raisons des manqués | Tests, UI, docs | Runs réels de **retrieval** (v2/v3/v4/v5) ; la comparaison de deux extractions (Profile B collection) reste non mesurée ; pas d'éditeur ni de persistance ; EventBase seul |
-| **Dédup par similarité de contenu** (`eventbase_dedup_content_similarity`) | Ne garde une paire « doublon » que si le cosinus des vecteurs dépasse le seuil | Tests, docs, runs v3/v5 | Défaut 0 (off) ; seuil dépendant du modèle ; testé en A/B (v5 : récupère v5-09 ; v3 : +contamination) ; pas de validation croisée |
+| **Dédup par similarité de contenu** (`eventbase_dedup_content_similarity`) | Ne garde une paire « doublon » que si le cosinus des vecteurs dépasse le seuil | Tests, docs, runs v3/v5, protocole | Défaut 0 (off) ; seuil dépendant du modèle ; testé en A/B mais non reproduit par le protocole contrôlé (gap 2 explique le gain v5) ; pas de validation croisée |
 | **Suggestions de fusion d'entités** | Après un run, propose les noms qui ressemblent à une même personne ; fusionner/refuser/plus tard | Tests, UI, docs | Pas de mesure de précision ; ne détecte pas les surnoms |
 
 **Conclusion.** La frontière du produit est aujourd'hui **la mesure**, pas la fonctionnalité. Ces quatre ajouts sont exactement les bons gestes ; les runs réels existent pour la recherche EventBase, la traçabilité est outillée (snapshot), mais il faut consolider par validation croisée et étendre à l'extraction et à la génération.
@@ -139,22 +139,46 @@ L'inventaire détaillé compte 44 fonctionnalités ; le tableau ci-dessous les r
 |---|---|---|---|---|---:|---:|
 | v3 | 0,947 / 0,658 / 12 / 36-38 | `native_rerank + gap 2` | 1,000 / 0,804 / 10 / 38-38 | +0,053 | −2 |
 | v4 | 0,854 / 0,696 / 13 / 20-24 | `importance 0,05 + recency 0,05` | 0,938 / 0,735 / 12 / 22-24 | +0,084 | −1 |
-| v5 | 0,958 / 0,847 / 4 / 11-12 | `dedup_content_similarity 0,92` | 1,000 / 0,845 / 4 / 12-12 | +0,042 | 0 |
+| v5 | 0,958 / 0,847 / 4 / 11-12 | `gap 2` (protocole ; le run B utilisait `dedup 0,92`) | 1,000 / 0,845 / 4 / 12-12 | +0,042 | 0 |
 
 **Cinq constats.**
 
-1. **Aucun réglage ne gagne sur les trois jeux.** `native_rerank + gap 2` est le meilleur sur v3, mais sur v4 tenu à l'écart il porte la contamination de 13 à 21. `importance + recency 0,05` gagne v4 (0,938 / 0,735 / 12). `dedup 0,92` gagne v5 (1,000 / 0,845 / 4) en récupérant le seul manqué, `v5-09` (thread).
+1. **Aucun réglage ne gagne sur les trois jeux.** `native_rerank + gap 2` est le meilleur sur v3, mais sur v4 tenu à l'écart il porte la contamination de 13 à 21. `importance + recency 0,05` gagne v4 (0,938 / 0,735 / 12–13). Le run v5 attribuait son gain à `dedup 0,92` ; le protocole contrôlé le reproduit avec `gap 2`.
 2. **La contamination reste le point faible.** v3 : 12 labels interdits sur 19 (63 %), 12 questions touchées ; v4 : 13 sur 48 (27 %), 11 questions ; v5 : 4 sur 24 (17 %), 4 questions. Aucun réglage testé ne la fait baisser de façon robuste.
-3. **Les manqués se concentrent sur temporal/thread.** v4 `v17-seuil-0730` (temporal) et `v16-appeler-sam` (thread) résistent aux meilleurs réglages ; v3 `q27-toit` (temporal) est récupéré par `native + gap 2` ; v5 `v5-09` (thread) par `dedup 0,92`. StoryArc est forcé off dans Recall Lab : son effet sur ces manqués n'est pas mesuré.
+3. **Les manqués se concentrent sur temporal/thread.** v4 `v17-seuil-0730` (temporal) et `v16-appeler-sam` (thread) résistent aux meilleurs réglages ; v3 `q27-toit` (temporal) est récupéré par `native + gap 2` ; v5 `v5-09` (thread) par `gap 2` dans le protocole contrôlé. StoryArc est forcé off dans Recall Lab : son effet sur ces manqués n'est pas mesuré.
 4. **La baseline A n'est pas stable d'un run à l'autre.** v3 : 0,947 / 0,658 / 12 à 21:24, puis 0,921 / 0,789 / 8 à 00:12 ; v4 : 0,854 / 0,696 / 13 à 22:09, puis 0,771 / 0,494 / 17 à 22:13. Les 14 rapports n'enregistrent que les overrides de B, pas le snapshot complet de A ; le format l'ajoute depuis le 20/12. Les comparaisons valides restent **à l'intérieur d'un même run**.
 5. **Les runs ne mesurent que le retrieval EventBase.** Pas d'extraction, pas de comparaison de deux extractions, pas de StoryArc/Agent Mode, pas de budget partagé finalisé, pas de génération. `stale` est vide partout : `updates` et la fausse supersession ne sont pas testés.
 
-**Ce que cela change.** La mention « aucun run réel » est retirée. La traçabilité est outillée (snapshot ajouté au rapport) ; la dette se déplace vers **la validation croisée** (v3/v4/v5), **l'extraction** (deux copies) et **la génération**. Les résultats actuels ne justifient pas de changer les défauts : `native_rerank` reste un candidat, pas une évidence ; `dedup 0,92` reste opt-in ; les poids par défaut ne sont pas démontrés optimaux.
+**Ce que cela change.** La mention « aucun run réel » est retirée. La traçabilité est outillée (snapshot ajouté au rapport) ; la dette se déplace vers **la validation croisée** (v3/v4/v5), **l'extraction** (deux copies) et **la génération**. Les résultats actuels ne justifient pas de changer les défauts : `native_rerank` reste un candidat, pas une évidence ; `dedup 0,92` reste opt-in et non démontrée ; les poids par défaut ne sont pas démontrés optimaux.
+
+#### 2.5.1 Protocole contrôlé (20/12/2026)
+
+Le protocole de retrieval a été exécuté avec un harnais headless qui appelle la vraie `retrieveEvents()` contre la collection Qdrant et les embeddings réels. Il reproduit les runs connus (JS baseline, native-default, native+gap2, native-v4w) et explique la dérive de A : v4 22:13 A = JS baseline, v4 22:09/22:35/22:50 A = native + poids par défaut, v3 00:12 A = native + poids 0,05/0,05. Détail : [recall-lab-protocol-2026-12-20.md](recall-lab-protocol-2026-12-20.md) et [résultats bruts](recall-lab-protocol-results-2026-12-20.json).
+
+| Configuration | v3 (38 q) | v4 (24 q) | v5 (12 q) |
+|---|---|---|---|
+| `baseline` (JS, poids défaut, dédup 0) | 0,947 / 0,658 / 12 | 0,771 / 0,494 / 17 | 0,708 / 0,358 / 6 |
+| `native-default` (native, poids défaut) | 0,921 / 0,779 / 8 | 0,854 / 0,696 / 13 | 0,958 / 0,844 / 5 |
+| `native-v4w` (native, 0,05/0,05, gap 10) | 0,921 / 0,789 / 8 | 0,938 / 0,735 / 13 | 0,958 / 0,847 / 4 |
+| `current` (native, 0,05/0,05, dédup 0,92) | 0,921 / 0,789 / 8 | 0,938 / 0,735 / 13 | 0,958 / 0,847 / 4 |
+| `native-v4w-gap2` | **1,000** / 0,814 / 11 | 0,958 / 0,722 / **24** | **1,000** / 0,845 / 4 |
+| `native-v4w-top6` | 0,921 / 0,789 / 9 | 0,854 / 0,722 / 9 | 0,958 / 0,847 / 3 |
+| `native-v4w-variety0` | 0,921 / 0,789 / 9 | 0,938 / 0,735 / 13 | 0,958 / 0,847 / 7 |
+
+**Conclusions.**
+
+1. **Le re-rank natif est un gain sur v4/v5, pas sur v3** : JS → natif (poids défaut) fait passer v4 de 0,771 à 0,854 et v5 de 0,708 à 0,958, mais v3 de 0,947 à 0,921. La contamination baisse (12→8, 17→13, 6→5).
+2. **Le meilleur réglage cohérent est `native-v4w` / `current`** : natif, poids 0,05/0,05, gap 10, variété 0,15. Les réglages actuels donnent exactement les mêmes résultats ; la dédup 0,92 ne change rien sur ces trois jeux.
+3. **`gap 2` est un mode « rappel maximal »** : 1,000 sur v3 et v5, mais 24 contaminations sur v4 (contre 13). À ne pas mettre par défaut.
+4. **La dédup 0,92 n'est pas démontrée** : aucun effet sur les configurations natives ; le 1,000 de v5 est reproduit par gap 2, pas par la dédup. Les anciens runs ne permettent pas de lui attribuer les gains.
+5. **`top-k 6` et `variété 0` ne sont pas recommandés** : top-k 6 coûte 0,084 de rappel sur v4 ; variété 0 augmente la contamination (v3 8→9, v5 4→7).
+
+**Reste à faire** : extraction consciente (deux copies, `Profile B collection`), génération (cohérence, voix, frontières de connaissance), labels `stale`/`updates` et abstention. Le harnais ne couvre que le retrieval.
 
 ### 2.6 Limites structurelles
 
 1. **Preuve partielle et traçabilité.** 14 runs réels de Recall Lab existent (13 sur 89 événements, 1 pilote sur 166 ; qwen3-embedding-8b), mais : (a) ils ne couvrent que le retrieval EventBase, pas l'extraction ni la génération ; (b) la baseline A n'est pas constante d'un run à l'autre (v3 0,947/12 vs 0,921/8 ; v4 0,854/13 vs 0,771/17) ; (c) les 14 rapports n'enregistrent que les overrides de B, pas le snapshot complet de A ; le format l'ajoute depuis le 20/12 ; (d) aucun label `stale`, donc la fausse supersession et `updates` ne sont pas testés.
-2. **Dédup trop large, remède non tranché.** La règle « même type + casting commun ≥ 60 % + fenêtre proche » a déclaré 80 paires doublons sur 89 événements ; elle a écarté un événement attendu. Le garde-fou par contenu (0,92) ramène à 5 paires. En A/B, il récupère `v5-09` sur v5 (rappel 0,958 → 1,000, contamination inchangée) mais ajoute de la contamination sur v3 (8 → 11) et n'a pas été validé sur v4. Il reste opt-in.
+2. **Dédup trop large, remède non tranché.** La règle « même type + casting commun ≥ 60 % + fenêtre proche » a déclaré 80 paires doublons sur 89 événements ; elle a écarté un événement attendu. Le garde-fou par contenu (0,92) ramène à 5 paires. Les runs B semblaient récupérer `v5-09` et ajouter de la contamination sur v3 ; le protocole contrôlé ne reproduit pas ces effets et attribue le `1,000` de v5 à `gap 2`. Il reste opt-in et non démontré.
 3. **`updates` non exploité.** Le schéma 1.7 stocke le lien, mais le rappel ne le lit pas. Un fait périmé et son remplaçant peuvent être injectés ensemble ; il n'y a pas de `valid_from`/`valid_to` ni de « remplacé par ».
 4. **Connaissance par heuristique.** `informed_characters`, `state_basis`, les indices de présence et les audiences guident le modèle, mais le narrateur reçoit quand même les souvenirs privés. Il n'y a pas de mode Strict/Tagged.
 5. **Budgets non durs.** Les minima protégés (premier événement, tête + première ligne StoryArc, dernier récap, premier pick lore) restent entiers et peuvent dépasser la cible ; les octets EventBase incluent cadrage, RAG et XML ; l'estimation 3 octets/jeton est approximative.
@@ -246,8 +270,8 @@ La bibliographie complète (23 fiches détaillées + 10 prépublications) est da
 
 | Priorité | Action | Pourquoi | Effort | Indicateur de succès |
 |---|---|---|---|---|
-| **P0** | **Consolider les runs** : baseline propre, validation croisée v3/v4/v5, puis A/B extraction et génération | Les runs existent, mais A n'est pas constant ; aucun réglage ne gagne sur les trois jeux | S (2 semaines) | 1 rapport reproductible par expérience ; décision écrite |
-| **P0** | **Trancher la dédup** : tester 0,90/0,92/0,94 sur v3/v4/v5 ; seuil par modèle ; ne pas activer par défaut sans validation croisée | v5 : récupère v5-09 ; v3 : +contamination ; 80 paires / 89 événements | S–M | Rappel@10 et contamination mesurés sur les trois jeux |
+| **P0** | **Finaliser le protocole** : A/B extraction (deux copies) et génération ; le retrieval v3/v4/v5 est fait | Le retrieval est validé ; l'extraction et la génération restent non mesurées | S–M | 1 rapport A/B par volet ; décision écrite |
+| **P0** | **Trancher la dédup** : tester 0,90/0,92/0,94 sur v3/v4/v5 ; seuil par modèle ; ne pas activer par défaut sans validation croisée | Le gain v5 est reproduit par gap 2, pas par la dédup ; 80 paires / 89 événements | S–M | Rappel@10 et contamination mesurés sur les trois jeux |
 | **P0** | **Recall Lab : persistance, éditeur, registre d'expériences** (snapshot des réglages fait le 20/12) | JSON-only, pas de bibliothèque ; le snapshot est dans le JSON mais pas encore archivé | S–M | 3 datasets conservés ; runs comparables |
 | **P0** | **Documentation** : traductions périmées, politique de langue (les écarts Method/A2, re-rank A3, schéma 1.7, planner et temps relatif sont corrigés le 20/12) | Les écarts doc↔code font croire à un comportement qui n'est pas celui du code | S | Tests de vérité documentaire verts ; docs cohérentes |
 | **P1** | **Exploiter `updates` au rappel** : « remplacé par », chaîne avant → maintenant, pas de suppression | Faits périmés ; risque de contradiction | M | Fausse supersession en baisse ; pas de perte de rappel |
@@ -258,24 +282,27 @@ La bibliographie complète (23 fiches détaillées + 10 prépublications) est da
 | **P2** | **Qualité StoryArc/LoreBase** : mesurer, pas ajouter | Coûts et latence ; pas de preuve RP | M–L | Bench dédié ; décisions de seuils |
 | **P2** | **Connaissance et continuité** : lentille de personnage, contrôle de continuité | Le narrateur voit tout ; les incohérences sont le sujet | L | Banc de fuites ; précision > 80 % sur set étiqueté |
 
-### 4.2 Le sprint de consolidation (2 semaines)
+### 4.2 Le protocole contrôlé (retrieval fait ; extraction et génération à faire)
 
-**Objectif.** Les premiers chiffres existent (14 runs). Il reste à répondre à trois questions : quel réglage gagne **sur les trois jeux** sans dégrader la contamination ? l'extraction consciente perd-elle des faits ? le passage de 10 à 6 événements par réponse coûte-t-il du rappel ?
+**Objectif.** Les chiffres de retrieval sont produits et validés (voir §2.5.1 et [le protocole](recall-lab-protocol-2026-12-20.md)). Il reste à répondre à deux questions : l'extraction consciente perd-elle des faits ? la génération gagne-t-elle en cohérence, voix et frontières de connaissance ?
 
 **Étapes.**
 
 1. **Le snapshot est ajouté (20/12)** : réglages effectifs A/B, hashes, dataset, backend, embedding, version. Vérifier sur un run réel ; le commit n'est pas embarqué à l'exécution.
-2. **Refaire une baseline propre** sur v3, v4 et v5 avec des réglages connus et identiques ; vérifier que A est stable. Utiliser les runs existants comme historique, pas comme baseline unique.
-3. **Croiser les configurations** sur les trois jeux, sans changer les datasets :
+2. **Baseline propre (faite)** sur v3, v4 et v5 avec des réglages connus et identiques ; le harnais a reproduit les baselines JS et natives, et expliqué la dérive de A.
+3. **Croisement (fait)** sur les trois jeux, sans changer les datasets :
    - `importance 0,05 + recency 0,05` (gagnant v4) ;
    - `native_rerank + gap 2` (gagnant v3, à confirmer sur v4/v5) ;
-   - `dedup_content_similarity 0,92` (gagnant v5) ;
-   - `event_variety 0` (même rappel, −2 contamination sur v3) ;
+   - `gap 2` (gagnant v5/v3, contamination v4) ;
+   - `dedup_content_similarity 0,92` (non démontrée) ;
+   - `event_variety 0` (à tester) ;
    - combinaisons des trois premiers.
-4. **A/B top-k** : profil B `{"eventbase_retrieval_top_k": 6}`. Vérifier `recallAll` avant `recallAtK` (avec K=10, B n'a que 6 événements) et la contamination.
+4. **A/B top-k (fait)** : profil B `{"eventbase_retrieval_top_k": 6}`. Vérifier `recallAll` avant `recallAtK` (avec K=10, B n'a que 6 événements) et la contamination. Résultat : pas un gain net.
 5. **A/B extraction consciente** : dupliquer le chat, lire la copie 1 avec le réglage off et la copie 2 avec on ; lancer Recall Lab v2 avec la collection B. Compter les faits « non stockés » et les « quasi-manqués ».
 6. **Mesurer la génération** sur un petit set : cohérence, frontières de connaissance, voix, agence ; revue humaine ou juge calibré, pas un score unique.
 7. **Écrire une note de décision** : décision, hypothèse, dataset, protocole, tableau A/B, limites, prochaine question. Replier le résultat dans la roadmap §7.
+
+**État.** Les étapes 1–4 sont faites (voir §2.5.1 et [le protocole](recall-lab-protocol-2026-12-20.md)). Restent les étapes 5 et 6, qui demandent TauriTavern et des appels LLM.
 
 **Garde-fous.** Une variable à la fois ; comparaisons A/B **dans un même run** ; v4 et v5 restent tenus à l'écart ; pas de changement de modèle d'embedding en cours de route ; pas de dataset privé ; pas de conclusion statistique sur 12–38 questions ; les embeddings de requête peuvent être facturés.
 
@@ -339,7 +366,7 @@ Les « jobs to be done » les mieux servis sont la cohérence des PNJ (si Qdrant
 
 | Période | Objectif | Livrables | Critère de sortie |
 |---|---|---|---|
-| **0–2 semaines** | Consolider et réparer | Snapshot des réglages ; baseline propre ; croisement v3/v4/v5 ; dédup tranchée ; note de décision ; docs 1.7 | Un rapport A/B reproductible ; dédup décidée sur chiffres ; aucun réglage activé sans validation croisée |
+| **0–2 semaines** | Consolider et réparer | Snapshot (fait) ; protocole retrieval v3/v4/v5 (fait) ; reste A/B extraction et génération ; note de décision ; docs 1.7 | Un rapport A/B reproductible ; aucun réglage activé sans validation croisée |
 | **2–6 semaines** | Rendre la valeur visible | « Premier souvenir » ; mode simple + 3 presets ; reçu de mémoire ; « Où en étions-nous ? » | Un nouvel utilisateur voit un souvenir revenir en <10 min ; le reçu est utilisé |
 | **6–12 semaines** | Continuité et confiance | `updates` au rappel ; brief MJ ; écran « Qui sait quoi » ; carnet de santé ; coût par campagne | Fausse supersession en baisse ; brief utilisé ; incidents visibles |
 | **3–6 mois** | Paris mesurés | Lentille de personnage ; continuité vérifiée ; campagne partagée ; banc RP public | Banc de fuites + set de continuité ; décisions documentées |
@@ -373,7 +400,7 @@ Le parcours complet, avec les 8 modules, les exercices pas à pas, le glossaire 
 
 ## 8. Limites de cette analyse
 
-- **Runs réels mais partiels** : 14 rapports Recall Lab existent (13 sur 89 événements, 1 pilote sur 166 ; Qdrant + qwen3-embedding-8b) ; ils couvrent le retrieval EventBase, pas l'extraction, la génération, StoryArc/Agent Mode, le budget partagé finalisé ni la fausse supersession. La baseline A n'est pas constante ; les 14 rapports n'ont pas de snapshot, le format l'ajoute depuis le 20/12. Les conclusions sur les budgets et l'extraction restent à confirmer.
+- **Runs réels et protocole retrieval** : 14 rapports + un protocole contrôlé 20 configurations × 3 jeux (Qdrant + qwen3-embedding-8b) ; le retrieval est validé et la dérive de A expliquée. Restent l'extraction, la génération, StoryArc/Agent Mode, le budget partagé finalisé et la fausse supersession. Les 14 rapports n'ont pas de snapshot, le format l'ajoute depuis le 20/12.
 - **Pas d'entretiens utilisateurs** : les « jobs to be done » et les frictions sont inférés des docs, du code et de l'expérience de conception ; une étude de 5–10 joueurs/MJ serait utile.
 - **Couverture** : le relevé du 20/12 (85,17/80,41/90,65/85,88) diffère légèrement du relevé épinglé du 18/12 (85,22/84,54/79,99/90,00) ; les tests de vérité documentaire imposent le second. Les deux sont datés.
 - **Littérature** : 23 fiches vérifiées + 10 prépublications ; la plupart des prépublications 2026 ne sont pas évaluées par les pairs (statuts précisés dans la bibliographie) et les benchmarks QA ne se transfèrent pas au RP.
@@ -397,6 +424,8 @@ Le parcours complet, avec les 8 modules, les exercices pas à pas, le glossaire 
 - [parcours-ia-llm.md](parcours-ia-llm.md) — 8 modules, 4 semaines, glossaire, diagnostic.
 - [bibliographie-llm-rp.md](bibliographie-llm-rp.md) — 23 fiches + 10 prépublications 2026.
 - [recall-lab-runs-2026-12-20.md](recall-lab-runs-2026-12-20.md) — 14 runs réels, 5 jeux, résultats par jeu et par type, limites de méthode, prochaines expériences.
+- [recall-lab-protocol-2026-12-20.md](recall-lab-protocol-2026-12-20.md) — protocole contrôlé : validation du harnais, matrice v3/v4/v5, overrides reproductibles, ce qui reste (extraction/génération).
+- [recall-lab-protocol-results-2026-12-20.json](recall-lab-protocol-results-2026-12-20.json) — résultats bruts des 20 configurations × 3 jeux.
 
 **Recherche**
 

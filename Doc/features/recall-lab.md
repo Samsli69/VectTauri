@@ -190,6 +190,8 @@ Fourteen reports were exported: thirteen from the 89-event Sam Ashina collection
 
 The full table, per-type results and methodological limits are in [recall-lab-runs-2026-12-20.md](../../Doc/formation/recall-lab-runs-2026-12-20.md).
 
+**Controlled protocol (20/12/2026).** A headless harness called the real `retrieveEvents()` against Qdrant and real embeddings for 20 configurations × v3/v4/v5. It reproduced the known runs and explained the A drift: v4 22:13 A was the JS baseline; v4 22:09/22:35/22:50 A was native with default weights; v3 00:12 A was native with 0.05/0.05 weights. Best consistent setting: native + weights 0.05/0.05 + gap 10 + variety 0.15 (v3 0.921/0.789/8; v4 0.938/0.735/13; v5 0.958/0.847/4). `gap 2` reaches 1.000 on v3/v5 but raises v4 contamination to 24. `dedup 0.92` showed no effect on these native runs; `top-k 6` and `variety 0` were not net wins. Extraction and generation remain unmeasured. See [the protocol](../../Doc/formation/recall-lab-protocol-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-protocol-results-2026-12-20.json).
+
 ## Limits of v0
 
 - **EventBase only.** It measures the EventBase retrieval block; LoreBase picks, Summarizer Injection, Core Facts, Story State and StoryArc are outside it. Agent Mode and Story Arc are forced off and cannot be enabled by overrides.

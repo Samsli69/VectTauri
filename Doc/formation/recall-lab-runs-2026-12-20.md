@@ -2,6 +2,8 @@
 
 **Objet.** Analyser les 14 rapports Recall Lab produits les 19–20/12/2026 sur le chat Sam Ashina, et remplacer dans l'état des lieux la mention « aucun run réel » par ce que les runs montrent réellement.
 
+> **Mise à jour 20/12/2026.** Ce journal décrit les 14 rapports. Le [protocole contrôlé](recall-lab-protocol-2026-12-20.md) exécuté ensuite montre que le `1,000` de v5 est reproduit par **gap 2**, pas par la dédup 0,92, et que la dédup n'a aucun effet sur les configurations natives testées. L'attribution des gains à la dédup dans les runs ci-dessous n'est donc **pas établie** ; lire les deux documents ensemble.
+
 **Sources.** 14 rapports JSON exportés par l'extension (pièces jointes de la session), 5 jeux de questions dans le dépôt ([pilote 42 q](../../recall-lab-sam-ashina.json), [v2](../../recall-lab-sam-ashina-v2.json), [v3](../../recall-lab-sam-ashina-v3.json), [v4](../../recall-lab-sam-ashina-v4-validation.json), [v5](../../recall-lab-sam-ashina-v5-validation.json)) et l'export de collection du 18/12. Les 14 rapports analysés ne contiennent pas le snapshot complet des réglages A ; le format l'ajoute depuis le 20/12 ; voir « Limites de méthode ».
 
 ---
@@ -57,9 +59,9 @@ Format : **R@10 / MRR / contamination / complet** (complet = questions dont tous
 |---|---|---|---|---|---:|---:|
 | v3 | 0,947 / 0,658 / 12 / 36-38 | `native_rerank + gap 2` | 1,000 / 0,804 / 10 / 38-38 | +0,053 | −2 |
 | v4 | 0,854 / 0,696 / 13 / 20-24 | `importance 0,05 + recency 0,05` | 0,938 / 0,735 / 12 / 22-24 | +0,084 | −1 |
-| v5 | 0,958 / 0,847 / 4 / 11-12 | `dedup_content_similarity 0,92` | 1,000 / 0,845 / 4 / 12-12 | +0,042 | 0 |
+| v5 | 0,958 / 0,847 / 4 / 11-12 | `dedup_content_similarity 0,92` (run) ; `gap 2` (protocole) | 1,000 / 0,845 / 4 / 12-12 | +0,042 | 0 |
 
-**Aucun réglage ne gagne sur les trois jeux.** C'est le résultat le plus important : le réglage qui sauve v3 (`native_rerank + gap 2`) fait exploser la contamination sur v4 (13 → 21) ; le réglage qui gagne v4 (`importance/recency 0,05`) n'a pas été testé sur v3 ; celui qui gagne v5 (`dedup 0,92`) augmente la contamination sur v3 (8 → 11) dans le run où A n'est pas la baseline.
+**Aucun réglage ne gagne sur les trois jeux.** C'est le résultat le plus important : le réglage qui sauve v3 (`native_rerank + gap 2`) fait exploser la contamination sur v4 (13 → 21) ; le réglage qui gagne v4 (`importance/recency 0,05`) n'a pas été testé sur v3 ; le run v5 attribuait son gain à `dedup 0,92`, mais le protocole contrôlé le reproduit avec `gap 2`.
 
 ---
 
@@ -78,7 +80,7 @@ Format : **R@10 / MRR / contamination / complet** (complet = questions dont tous
 
 - v3 : `q04-ichigo-perception` (fact) et `q27-toit` (temporal). `native_rerank + gap 2` récupère les deux.
 - v4 : `v10-shiki-promesse` (relation), `v16-appeler-sam` (thread, 1 attendu sur 2), `v17-seuil-0730` (temporal), `v22-chisa-poemes` (hard-negative). `importance + recency 0,05` récupère v10 et v22 ; v16 et v17 restent manqués. `native + gap 2` récupère v10 et v16, mais casse v01 et augmente fortement la contamination.
-- v5 : `v5-09-nom-bandages` (thread, 1 attendu sur 2) est le seul manqué ; `dedup 0,92` le récupère.
+- v5 : `v5-09-nom-bandages` (thread, 1 attendu sur 2) est le seul manqué ; le run B le récupère avec `dedup 0,92`, mais le protocole contrôlé le reproduit avec `gap 2`.
 
 **Lecture.** Les questions `temporal` et `thread` restent les plus fragiles ; or StoryArc est forcé off dans Recall Lab. On ne sait donc pas si StoryArc résoudrait ces manqués. Les `hard-negative` v4 montrent aussi qu'un top-k 10 peut ramener des distracteurs plausibles.
 
@@ -86,11 +88,11 @@ Format : **R@10 / MRR / contamination / complet** (complet = questions dont tous
 
 ## 5. Ce que les runs ont appris
 
-1. **La dédup par contenu n'est plus « non mesurée ».** Elle a été testée en A/B sur v5 (`0,92`) et sur v3. Sur v5, elle récupère le seul manqué (`v5-09`) sans ajouter de contamination. Sur v3, elle récupère `q14` et `q19` mais ajoute de la contamination (`q09`, `q26`, `q30`). Effet réel, mais dépendant du jeu et du modèle d'embedding.
+1. **La dédup par contenu a été testée, mais son effet n'est pas établi.** Les runs B avec `0,92` montrent un gain sur v5 et une hausse de contamination sur v3 ; le protocole contrôlé ne reproduit aucun de ces effets et attribue le `1,000` de v5 à `gap 2`. Il faut un A/B propre avec snapshot avant de conclure.
 2. **Le re-rank natif Qdrant est un pari risqué.** Sur v3, `native_rerank` seul améliore MRR (0,658 → 0,779) et baisse la contamination (12 → 8), mais perd du rappel (0,947 → 0,921). Avec `gap 2`, v3 atteint 1,000 / 0,804 / 10. Sur v4 tenu à l'écart, le même couple donne 0,875 / 0,692 / 21 : la contamination double. Le jeu v4 a fait son travail : il a attrapé une régression que v3 seule n'aurait pas vue.
 3. **Baisser les poids importance/récence aide v4.** `importance 0,05` seul : 0,896 / 0,728 / 12. Avec `recency 0,05` : 0,938 / 0,735 / 12. C'est le meilleur résultat v4, avec moins de contamination. Mais ce n'est testé que sur un chat et un modèle d'embedding.
 4. **La contamination reste le point faible.** v3 : 12 labels interdits injectés sur 19 (63 %), 12 questions touchées sur 38. v4 : 13 sur 48 (27 %), 11 questions sur 24. v5 : 4 sur 24 (17 %), 4 questions sur 12. Le top-k 10 ramène souvent des distracteurs « tentants ». Aucun réglage testé ne fait baisser la contamination de façon robuste sur les trois jeux.
-5. **Les manqués se concentrent sur temporal/thread.** v4 `v17-seuil-0730` (temporal) et `v16-appeler-sam` (thread) résistent aux meilleurs réglages ; v3 `q27-toit` (temporal) est récupéré par `native + gap 2` ; v5 `v5-09` (thread) par `dedup 0,92`. Il faut mesurer StoryArc, ou au moins un mode « date/thread » dans Recall Lab, avant de conclure.
+5. **Les manqués se concentrent sur temporal/thread.** v4 `v17-seuil-0730` (temporal) et `v16-appeler-sam` (thread) résistent aux meilleurs réglages ; v3 `q27-toit` (temporal) est récupéré par `native + gap 2` ; v5 `v5-09` (thread) par `gap 2` dans le protocole contrôlé. Il faut mesurer StoryArc, ou au moins un mode « date/thread » dans Recall Lab, avant de conclure.
 6. **La baseline A n'est pas stable d'un run à l'autre.** v3 : 0,947 / 0,658 / 12 à 21:24, puis 0,921 / 0,789 / 8 à 00:12. v4 : 0,854 / 0,696 / 13 à 22:09, puis 0,771 / 0,494 / 17 à 22:13. Les 14 rapports n'enregistrent que les overrides de B, pas le snapshot des réglages A. Il est donc impossible de savoir si ces écarts viennent d'un réglage laissé actif, d'un changement de collection ou d'autre chose. **Toute comparaison doit rester dans un même run (A/B), pas entre runs.**
 7. **Les 14 rapports manquent de traçabilité.** Ils contiennent l'ID de collection, le dataset, k, les overrides B et les métriques ; ils ne contiennent ni le snapshot complet de A, ni le modèle d'embedding, ni le backend, ni le commit, ni le hash du dataset. Le format l'ajoute depuis le 20/12 ; les prochains runs seront reproductibles.
 8. **Les runs ne mesurent que la recherche EventBase.** Pas d'extraction, pas de comparaison de deux extractions, pas de StoryArc/Agent Mode, pas de budget partagé finalisé, pas de génération. Les conclusions ne portent donc ni sur la qualité de l'extraction, ni sur la fidélité de la réponse, ni sur le plaisir de jeu.
@@ -129,7 +131,7 @@ Format : **R@10 / MRR / contamination / complet** (complet = questions dont tous
 
 - La mention « aucun run réel » est **fausse** et a été retirée. Les runs existent, sont réels et exploitables.
 - La dette de mesure n'est pas nulle : la traçabilité est outillée (snapshot), mais il reste **la validation croisée** (v3/v4/v5), **l'extraction** (deux copies) et **la génération**.
-- La dédup par contenu n'est plus « non mesurée » : elle est testée, avec un effet positif sur v5 et un effet mitigé sur v3.
+- La dédup par contenu a été testée, mais son effet n'est pas établi : le protocole contrôlé ne reproduit pas les gains des runs B.
 - Le re-rank natif n'est pas un défaut à activer : c'est un candidat à valider, qui a échoué sur v4 (contamination).
 - Les poids par défaut ne sont pas démontrés optimaux : v4 préfère `importance/recency 0,05`, mais un seul chat ne suffit pas.
 - La priorité n°1 devient : **figer un protocole, utiliser le snapshot, puis croiser les réglages sur v3/v4/v5**, avant d'ajouter de nouvelles fonctionnalités coûteuses.

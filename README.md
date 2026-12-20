@@ -345,6 +345,8 @@ Chaque question passe par la **vraie recherche de réponse EventBase en dry-run*
 
 Des **runs réels** ont été produits les 19–20/12/2026 (14 rapports, dont 13 sur la collection de 89 événements et 1 pilote sur 166 ; qwen3-embedding-8b) ; résultats, limites de méthode et prochaines expériences dans [le journal des runs](Doc/formation/recall-lab-runs-2026-12-20.md).
 
+Un **protocole contrôlé** a ensuite été exécuté le 20/12/2026 (20 configurations × 3 jeux, harnais headless appelant la vraie `retrieveEvents()` contre Qdrant et les embeddings réels) : [protocole](Doc/formation/recall-lab-protocol-2026-12-20.md) et [résultats bruts](Doc/formation/recall-lab-protocol-results-2026-12-20.json). Il valide le réglage natif + poids 0,05/0,05 + gap 10, montre que `gap 2` est un mode « rappel maximal » (24 contaminations sur v4) et que la dédup 0,92 n'est pas démontrée.
+
 Le rapport JSON inclut désormais un **snapshot des réglages effectifs A/B** (`settings` et `settingsHash`), le **hash du dataset**, la **version de l’extension**, le **backend** et le **modèle d’embedding** (ou l’identifiant du profil d’embedding). Les métadonnées de collections et l’état interne sont exclus ; les valeurs qui ressemblent à des secrets sont remplacées par `[redacted]`. Le snapshot contient aussi les prompts, les URL de fournisseurs et les budgets : relis le rapport avant de le partager. Voir [Report snapshot](Doc/features/recall-lab.md#report-snapshot).
 
 Le schéma JSON (v1, et v2 avec groupes et `matching`), les définitions des métriques, la comparaison de deux extractions, la fixture RP (42 questions sur 34 événements) et les limites de la v0 sont dans [Doc/features/recall-lab.md](Doc/features/recall-lab.md).
@@ -1246,6 +1248,8 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/formation/parcours-ia-llm.md](Doc/formation/parcours-ia-llm.md) | Parcours de formation IA/LLM en 8 modules, exercices, glossaire et guide de diagnostic. |
 | [Doc/formation/bibliographie-llm-rp.md](Doc/formation/bibliographie-llm-rp.md) | Bibliographie annotée : mémoire longue, RAG, agents et jeu de rôle. |
 | [Doc/formation/recall-lab-runs-2026-12-20.md](Doc/formation/recall-lab-runs-2026-12-20.md) | Runs Recall Lab réels des 19–20/12/2026 : 14 rapports, 5 jeux, résultats et limites. |
+| [Doc/formation/recall-lab-protocol-2026-12-20.md](Doc/formation/recall-lab-protocol-2026-12-20.md) | Protocole contrôlé : validation du harnais, matrice v3/v4/v5, overrides reproductibles, reste extraction/génération. |
+| [Doc/formation/recall-lab-protocol-results-2026-12-20.json](Doc/formation/recall-lab-protocol-results-2026-12-20.json) | Résultats bruts des 20 configurations × 3 jeux. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |

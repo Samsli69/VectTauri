@@ -1,0 +1,198 @@
+# Recall Lab — protocole contrôlé exécuté (20 décembre 2026)
+
+**Objet.** Exécuter le protocole de validation croisée sur v3, v4 et v5 avec la vraie fonction `retrieveEvents`, la collection Qdrant de 89 événements et les embeddings réels, après avoir ajouté le snapshot des réglages.
+
+**Statut.** Le volet **retrieval** est exécuté et validé. Les volets **extraction** (deux copies, `Profile B collection`) et **génération** (cohérence, voix, frontières de connaissance) restent à faire dans TauriTavern : le harnais est headless et ne les couvre pas.
+
+**Résultats bruts.** [`recall-lab-protocol-results-2026-12-20.json`](recall-lab-protocol-results-2026-12-20.json) — 20 configurations × 3 jeux, avec métriques et manqués par question.
+
+---
+
+## 1. Méthode
+
+- **Collection** : `vf_eventbase_qdrant_sam_ashina_assistant_263886d6-3628-4095-9e27-cb132d823a93` (89 événements).
+- **Embedding** : `qwen/qwen3-embedding-8b` via NanoGPT, 4096 dimensions.
+- **Chat** : `Assistant - 2026-12-19@01h09m20s798ms.jsonl` (147 messages), lu comme `sourceChat` ; `chatLength = 147`.
+- **Harnais** : un test Vitest temporaire (non commité) qui appelle la vraie `retrieveEvents()` de l'extension. Seuls les modules hôtes sont simulés (log, chat, backend) ; Qdrant, les vecteurs, le sparse encoder, les poids, le re-rank, la dédup, la variété et `sceneRecall` sont ceux du code. Agent Mode et Story Arc sont off.
+- **Jeux** : v3 (38 q, développement), v4 (24 q, tenu à l'écart), v5 (12 q, confirmation). `k = 10`.
+- **Aucune extraction, aucune génération** : les métriques portent sur le bloc EventBase, pas sur la réponse.
+
+**Validation du harnais.** Il reproduit les runs connus, y compris les changements de baseline A :
+
+| Run connu | Configuration reproduite | Attendu (R@10 / MRR / contamination) | Mesuré |
+|---|---|---|---|
+| v3 baseline 21:24 | `baseline` (JS, poids par défaut, dédup 0) | 0,947 / 0,658 / 12 | 0,9474 / 0,6583 / 12 |
+| v3 `native` seul 21:41 | `native-default` (native, poids par défaut) | 0,921 / 0,779 / 8 | 0,9211 / 0,7785 / 8 |
+| v3 `native + gap 2` 21:43 | `v3-native-gap2` | 1,000 / 0,804 / 10 | 1,0000 / 0,8035 / 10 |
+| v4 baseline 22:09 | `native-default` | 0,854 / 0,696 / 13 | 0,8542 / 0,6962 / 13 |
+| v4 A 22:13 | `baseline` (JS, poids par défaut) | 0,771 / 0,494 / 17 | 0,7708 / 0,4942 / 17 |
+| v4 B 22:50 | `native-v4w` (native, poids 0,05/0,05) | 0,938 / 0,735 / 12 | 0,9375 / 0,7351 / 13* |
+| v5 A | `native-v4w` | 0,958 / 0,847 / 4 | 0,9583 / 0,8472 / 4 |
+| v5 B `dedup 0,92` | `native-v4w-gap2` (gap 2, pas la dédup) | 1,000 / 0,845 / 4 | 1,0000 / 0,8452 / 4 |
+
+\* Un événement limite fait varier la contamination v4 de 12 à 13 selon le run ; c'est du bruit de bordure, pas une régression de rappel.
+
+**Conséquence immédiate.** La « dérive de A » des 14 rapports est expliquée :
+
+- v3 21:24 A = **JS baseline** ; v3 00:12 A = **native + poids 0,05/0,05**.
+- v4 22:13 A = **JS baseline** ; v4 22:09/22:35/22:50 A = **native + poids par défaut**.
+- v5 A = **native + poids 0,05/0,05**.
+
+Le snapshot des réglages aurait rendu ces états explicites ; c'est exactement ce qu'il fallait.
+
+---
+
+## 2. Matrice contrôlée
+
+Format : **R@10 / MRR / contamination / complet**. Les configurations `native-*` utilisent le re-rank natif Qdrant ; `baseline` et `v4+dedup` utilisent le chemin JS.
+
+| Configuration | v3 (38 q) | v4 (24 q) | v5 (12 q) |
+|---|---|---|---|
+| `baseline` (JS, poids défaut, dédup 0) | 0,947 / 0,658 / 12 / 36-38 | 0,771 / 0,494 / 17 / 18-24 | 0,708 / 0,358 / 6 / 8-12 |
+| `native-default` (native, poids défaut, dédup 0) | 0,921 / 0,779 / 8 / 35-38 | 0,854 / 0,696 / 13 / 20-24 | 0,958 / 0,844 / 5 / 11-12 |
+| `native-v4w` (native, 0,05/0,05, gap 10, dédup 0) | 0,921 / 0,789 / 8 / 35-38 | 0,938 / 0,735 / 13 / 22-24 | 0,958 / 0,847 / 4 / 11-12 |
+| `current` (native, 0,05/0,05, gap 10, dédup 0,92) | 0,921 / 0,789 / 8 / 35-38 | 0,938 / 0,735 / 13 / 22-24 | 0,958 / 0,847 / 4 / 11-12 |
+| `native-v4w-gap2` (native, 0,05/0,05, gap 2) | **1,000** / 0,814 / 11 / 38-38 | 0,958 / 0,722 / **24** / 23-24 | **1,000** / 0,845 / 4 / 12-12 |
+| `v3-native-gap2` (native, poids défaut, gap 2) | **1,000** / 0,804 / 10 / 38-38 | 0,875 / 0,692 / 21 / 21-24 | 0,958 / 0,843 / 5 / 11-12 |
+| `native-v4w-top6` (top-k 6) | 0,921 / 0,789 / 9 / 35-38 | 0,854 / 0,722 / 9 / 20-24 | 0,958 / 0,847 / 3 / 11-12 |
+| `native-v4w-variety0` (variété 0) | 0,921 / 0,789 / 9 / 35-38 | 0,938 / 0,735 / 13 / 22-24 | 0,958 / 0,847 / 7 / 11-12 |
+| `native-default-dedup` (native, poids défaut, dédup 0,92) | 0,921 / 0,779 / 8 / 35-38 | 0,854 / 0,696 / 13 / 20-24 | 0,958 / 0,844 / 5 / 11-12 |
+| `v4+dedup` (JS, 0,05/0,05, dédup 0,92) | 0,895 / 0,704 / 12 / 34-38 | 0,771 / 0,609 / 14 / 18-24 | 0,708 / 0,552 / 7 / 8-12 |
+
+---
+
+## 3. Ce que le protocole établit
+
+### 3.1 Le re-rank natif est un vrai gain sur v4/v5, pas sur v3
+
+Passer du JS au natif (poids par défaut, gap 10, dédup 0) :
+
+- v3 : rappel **0,947 → 0,921** (perte de q04 et q27), mais MRR 0,658 → 0,779 et contamination 12 → 8.
+- v4 : rappel **0,771 → 0,854**, MRR 0,494 → 0,696, contamination 17 → 13.
+- v5 : rappel **0,708 → 0,958**, MRR 0,358 → 0,844, contamination 6 → 5.
+
+Le gain est massif sur v4/v5 ; v3 paie un peu de rappel. C'est un arbitrage, pas une victoire universelle.
+
+### 3.2 Le meilleur réglage cohérent est `native-v4w` / `current`
+
+Avec le re-rank natif, les poids **cosinus 0,55 / importance 0,05 / persistance 0,15 / récence 0,05** (normalisés), gap 10, variété 0,15 :
+
+- v3 : 0,921 / 0,789 / 8
+- v4 : 0,938 / 0,735 / 13
+- v5 : 0,958 / 0,847 / 4
+
+Les réglages **actuels** (`current`) donnent exactement les mêmes résultats que `native-v4w` : la dédup 0,92 ne change rien sur ces trois jeux. Les poids actuels (0,707/0,05/0,193/0,05) sont équivalents aux poids 0,55/0,05/0,15/0,05 sur ce chat.
+
+### 3.3 `gap 2` est un mode « rappel maximal » au prix de la contamination
+
+`native-v4w-gap2` atteint **1,000 sur v3 et v5**, mais **24 contaminations sur v4** (contre 13 avec gap 10). C'est le compromis le plus net du protocole :
+
+- v3 : 1,000 / 0,814 / 11
+- v4 : 0,958 / 0,722 / 24
+- v5 : 1,000 / 0,845 / 4
+
+`gap 2` ne doit pas être le défaut. Il peut être proposé comme mode « rappel maximal » pour une campagne où l'on accepte de ramener plus de distracteurs.
+
+### 3.4 La dédup 0,92 n'est pas démontrée
+
+Sur les configurations natives testées, `dedup_content_similarity 0,92` **ne change aucune métrique** (v3, v4, v5). Le résultat v5 1,000 / 0,845 / 4 attribué à la dédup dans le run de 00:24 est reproduit par **gap 2**, pas par la dédup. Le run v3 0,974 / 0,807 / 11 n'est pas reproduit non plus.
+
+Conclusion : **la dédup reste opt-in et non prouvée**. Les anciens runs ne permettent pas de lui attribuer les gains, faute de snapshot de A. Il faut un A/B propre avec le nouveau format avant de la passer par défaut.
+
+### 3.5 `top-k 6` et `variété 0` ne sont pas recommandés
+
+- `top-k 6` : v4 perd 0,084 de rappel (0,938 → 0,854) pour 4 contaminations de moins ; v5 gagne 1 contamination (4 → 3) ; v3 en gagne 1 (8 → 9). Pas un gain net.
+- `variété 0` : v3 +1 contamination (8 → 9), v5 +3 (4 → 7), aucun gain de rappel. À garder à 0,15.
+
+### 3.6 Le snapshot est indispensable
+
+Les anciens runs ne permettent pas de savoir si A était JS ou natif, ni quels poids étaient actifs. Le protocole a dû **reconstruire** les états A par reproduction. Avec le snapshot, chaque run porte `profiles.A.settings`, `settingsHash`, `datasetHash`, `environment` ; ce travail devient inutile.
+
+---
+
+## 4. Ce qui reste du protocole
+
+Le harnais est limité au retrieval. Les deux volets suivants demandent TauriTavern et des appels LLM :
+
+### 4.1 Extraction consciente (A/B)
+
+1. Dupliquer le chat.
+2. Lire la copie A avec **Show stored events to the extractor** off ; la copie B avec on.
+3. Lancer Recall Lab v2 avec **Profile B collection** (collection de la copie B).
+4. Comparer : faits « non stockés » vs « stockés non trouvés », faux skips, liens `updates`, coût.
+5. Ne pas activer par défaut avant un gain mesuré sur v3/v4/v5.
+
+### 4.2 Génération
+
+1. Choisir 10–20 questions (ou 10–20 tours) et générer avec la configuration A puis B.
+2. Évaluer : cohérence, frontières de connaissance, voix, agence, répétition, continuité.
+3. Revue humaine à l'aveugle sur un sous-ensemble ; ne pas se fier à un juge LLM global (Mary, 2026).
+4. Mesurer aussi les jetons, le coût et la latence.
+
+### 4.3 Mises à jour et abstention
+
+1. Ajouter des labels `stale` et des questions de mise à jour.
+2. Mesurer `falseSupersession` et le taux de « je ne sais pas ».
+3. Tester `updates` au rappel avant de le proposer.
+
+---
+
+## 5. Recommandation
+
+1. **Garder les réglages actuels** pour ce chat : natif, poids 0,05/0,05, gap 10, variété 0,15, top-k 10. La dédup 0,92 peut rester à 0 sur ce chat ; elle n'apporte rien ici.
+2. **Ne pas activer `gap 2` par défaut** : il gagne du rappel mais coûte 11 contaminations de plus sur v4.
+3. **Ne pas changer les défauts globaux** sur un seul chat et un seul modèle d'embedding. `native_rerank` reste opt-in ; les poids 0,05/0,05 sont un réglage de campagne.
+4. **Refaire un A/B dédup propre** avec le snapshot, sur v3/v4/v5 et un autre chat, avant de conclure.
+5. **Faire l'extraction et la génération** avant de promettre la mémoire consciente ou la qualité narrative.
+
+---
+
+## 6. Limites
+
+- Un chat, un modèle d'embedding, 89 événements, 38/24/12 questions.
+- Le harnais reproduit la fonction `retrieveEvents` avec des mocks hôte ; il ne prouve pas le comportement de l'UI TauriTavern.
+- Les embeddings du fournisseur peuvent varier légèrement ; la contamination v4 varie de 12 à 13 sur un événement limite.
+- Aucun appel d'extraction, aucune génération, aucun label `stale`.
+- Le commit exact n'est pas dans le rapport ; la version du manifeste l'est.
+
+---
+
+## 7. Overrides pour reproduire dans Recall Lab
+
+À coller dans **Profile B overrides** (les valeurs non citées restent celles de A). Chaque bloc est un JSON valide.
+
+**Baseline JS**
+
+```json
+{"eventbase_native_rerank":false,"eventbase_dedup_content_similarity":0,"eventbase_dedup_window_gap":10,"eventbase_event_variety":0.15,"eventbase_rerank_w_cosine":0.55,"eventbase_rerank_w_importance":0.20,"eventbase_rerank_w_persist":0.15,"eventbase_rerank_w_recency":0.10,"eventbase_retrieval_top_k":10}
+```
+
+**`native-v4w` — meilleur réglage cohérent**
+
+```json
+{"eventbase_native_rerank":true,"eventbase_dedup_content_similarity":0,"eventbase_dedup_window_gap":10,"eventbase_event_variety":0.15,"eventbase_rerank_w_cosine":0.55,"eventbase_rerank_w_importance":0.05,"eventbase_rerank_w_persist":0.15,"eventbase_rerank_w_recency":0.05,"eventbase_retrieval_top_k":10}
+```
+
+**`current` — réglages actuels**
+
+```json
+{"eventbase_native_rerank":true,"eventbase_dedup_content_similarity":0.92,"eventbase_dedup_window_gap":10,"eventbase_event_variety":0.15,"eventbase_rerank_w_cosine":0.707,"eventbase_rerank_w_importance":0.05,"eventbase_rerank_w_persist":0.193,"eventbase_rerank_w_recency":0.05,"eventbase_retrieval_top_k":10}
+```
+
+**`native-v4w + gap 2` — rappel maximal, contamination v4**
+
+```json
+{"eventbase_native_rerank":true,"eventbase_dedup_content_similarity":0,"eventbase_dedup_window_gap":2,"eventbase_event_variety":0.15,"eventbase_rerank_w_cosine":0.55,"eventbase_rerank_w_importance":0.05,"eventbase_rerank_w_persist":0.15,"eventbase_rerank_w_recency":0.05,"eventbase_retrieval_top_k":10}
+```
+
+**`native-v4w + top-k 6`**
+
+```json
+{"eventbase_native_rerank":true,"eventbase_dedup_content_similarity":0,"eventbase_dedup_window_gap":10,"eventbase_event_variety":0.15,"eventbase_rerank_w_cosine":0.55,"eventbase_rerank_w_importance":0.05,"eventbase_rerank_w_persist":0.15,"eventbase_rerank_w_recency":0.05,"eventbase_retrieval_top_k":6}
+```
+
+**`native-v4w + variété 0`**
+
+```json
+{"eventbase_native_rerank":true,"eventbase_dedup_content_similarity":0,"eventbase_dedup_window_gap":10,"eventbase_event_variety":0,"eventbase_rerank_w_cosine":0.55,"eventbase_rerank_w_importance":0.05,"eventbase_rerank_w_persist":0.15,"eventbase_rerank_w_recency":0.05,"eventbase_retrieval_top_k":10}
+```

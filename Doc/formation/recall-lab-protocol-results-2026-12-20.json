@@ -1,0 +1,768 @@
+{
+  "generatedAt": "2026-12-20T16:28:49.276Z",
+  "chatLength": 147,
+  "results": {
+    "v3": {
+      "baseline": {
+        "recallAtK": 0.9473684210526315,
+        "mrr": 0.6583333333333332,
+        "ndcgAtK": 0.7292967998796223,
+        "contaminationCount": 12,
+        "completeRecallAtK": 36,
+        "questions": 38,
+        "misses": [
+          "q04-ichigo-perception",
+          "q27-toit"
+        ]
+      },
+      "v3-native-gap2": {
+        "recallAtK": 1,
+        "mrr": 0.8035087719298245,
+        "ndcgAtK": 0.8500997110753289,
+        "contaminationCount": 10,
+        "completeRecallAtK": 38,
+        "questions": 38,
+        "misses": []
+      },
+      "v4-imp-rec": {
+        "recallAtK": 0.8947368421052632,
+        "mrr": 0.7035087719298246,
+        "ndcgAtK": 0.7467945499174998,
+        "contaminationCount": 12,
+        "completeRecallAtK": 34,
+        "questions": 38,
+        "misses": [
+          "q04-ichigo-perception",
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "v5-A-native": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7894736842105262,
+        "ndcgAtK": 0.8200735220201788,
+        "contaminationCount": 8,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "v5-dedup": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7894736842105262,
+        "ndcgAtK": 0.8200735220201788,
+        "contaminationCount": 8,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "current": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7894736842105262,
+        "ndcgAtK": 0.8200735220201788,
+        "contaminationCount": 8,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "v4+dedup": {
+        "recallAtK": 0.8947368421052632,
+        "mrr": 0.7035087719298246,
+        "ndcgAtK": 0.7467945499174998,
+        "contaminationCount": 12,
+        "completeRecallAtK": 34,
+        "questions": 38,
+        "misses": [
+          "q04-ichigo-perception",
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "v3+dedup": {
+        "recallAtK": 1,
+        "mrr": 0.8035087719298245,
+        "ndcgAtK": 0.8500997110753289,
+        "contaminationCount": 10,
+        "completeRecallAtK": 38,
+        "questions": 38,
+        "misses": []
+      },
+      "variety0+dedup": {
+        "recallAtK": 0.8947368421052632,
+        "mrr": 0.7035087719298246,
+        "ndcgAtK": 0.7467945499174998,
+        "contaminationCount": 10,
+        "completeRecallAtK": 34,
+        "questions": 38,
+        "misses": [
+          "q04-ichigo-perception",
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "current-top6": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7894736842105262,
+        "ndcgAtK": 0.8200735220201788,
+        "contaminationCount": 8,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "baseline-top6": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.6675438596491228,
+        "ndcgAtK": 0.7316518965491617,
+        "contaminationCount": 8,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q04-ichigo-perception",
+          "q27-toit",
+          "q38-hanae-description"
+        ]
+      },
+      "native-default": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7785087719298245,
+        "ndcgAtK": 0.8119823658416606,
+        "contaminationCount": 8,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "native-default-dedup": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7785087719298245,
+        "ndcgAtK": 0.8119823658416606,
+        "contaminationCount": 8,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "native-v4w": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7894736842105262,
+        "ndcgAtK": 0.8200735220201788,
+        "contaminationCount": 8,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "native-v4w-dedup": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7894736842105262,
+        "ndcgAtK": 0.8200735220201788,
+        "contaminationCount": 8,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "native-v4w-variety0": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7894736842105262,
+        "ndcgAtK": 0.8200735220201788,
+        "contaminationCount": 9,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "native-v4w-variety0-dedup": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7894736842105262,
+        "ndcgAtK": 0.8200735220201788,
+        "contaminationCount": 9,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "native-v4w-top6": {
+        "recallAtK": 0.9210526315789473,
+        "mrr": 0.7894736842105262,
+        "ndcgAtK": 0.8200735220201788,
+        "contaminationCount": 9,
+        "completeRecallAtK": 35,
+        "questions": 38,
+        "misses": [
+          "q14-toit-baiser",
+          "q19-chisa-aveu",
+          "q27-toit"
+        ]
+      },
+      "native-v4w-gap2": {
+        "recallAtK": 1,
+        "mrr": 0.8144736842105262,
+        "ndcgAtK": 0.858190867253847,
+        "contaminationCount": 11,
+        "completeRecallAtK": 38,
+        "questions": 38,
+        "misses": []
+      },
+      "native-v4w-gap2-dedup": {
+        "recallAtK": 1,
+        "mrr": 0.8144736842105262,
+        "ndcgAtK": 0.858190867253847,
+        "contaminationCount": 11,
+        "completeRecallAtK": 38,
+        "questions": 38,
+        "misses": []
+      }
+    },
+    "v4": {
+      "baseline": {
+        "recallAtK": 0.7708333333333334,
+        "mrr": 0.49421296296296285,
+        "ndcgAtK": 0.5507109507339555,
+        "contaminationCount": 17,
+        "completeRecallAtK": 18,
+        "questions": 24,
+        "misses": [
+          "v01-chisa-couverture",
+          "v04-ichigo-remarque",
+          "v16-appeler-sam",
+          "v17-seuil-0730",
+          "v18-fin-cours",
+          "v22-chisa-poemes"
+        ]
+      },
+      "v3-native-gap2": {
+        "recallAtK": 0.875,
+        "mrr": 0.6916666666666668,
+        "ndcgAtK": 0.7364223731979377,
+        "contaminationCount": 21,
+        "completeRecallAtK": 21,
+        "questions": 24,
+        "misses": [
+          "v01-chisa-couverture",
+          "v17-seuil-0730",
+          "v22-chisa-poemes"
+        ]
+      },
+      "v4-imp-rec": {
+        "recallAtK": 0.7708333333333334,
+        "mrr": 0.6087962962962963,
+        "ndcgAtK": 0.6374687216192524,
+        "contaminationCount": 14,
+        "completeRecallAtK": 18,
+        "questions": 24,
+        "misses": [
+          "v01-chisa-couverture",
+          "v04-ichigo-remarque",
+          "v16-appeler-sam",
+          "v17-seuil-0730",
+          "v18-fin-cours",
+          "v22-chisa-poemes"
+        ]
+      },
+      "v5-A-native": {
+        "recallAtK": 0.9375,
+        "mrr": 0.7351190476190478,
+        "ndcgAtK": 0.7745110931098149,
+        "contaminationCount": 13,
+        "completeRecallAtK": 22,
+        "questions": 24,
+        "misses": [
+          "v16-appeler-sam",
+          "v17-seuil-0730"
+        ]
+      },
+      "v5-dedup": {
+        "recallAtK": 0.9375,
+        "mrr": 0.7351190476190478,
+        "ndcgAtK": 0.7745110931098149,
+        "contaminationCount": 13,
+        "completeRecallAtK": 22,
+        "questions": 24,
+        "misses": [
+          "v16-appeler-sam",
+          "v17-seuil-0730"
+        ]
+      },
+      "current": {
+        "recallAtK": 0.9375,
+        "mrr": 0.7351190476190478,
+        "ndcgAtK": 0.7745110931098149,
+        "contaminationCount": 13,
+        "completeRecallAtK": 22,
+        "questions": 24,
+        "misses": [
+          "v16-appeler-sam",
+          "v17-seuil-0730"
+        ]
+      },
+      "v4+dedup": {
+        "recallAtK": 0.7708333333333334,
+        "mrr": 0.6087962962962963,
+        "ndcgAtK": 0.6374687216192524,
+        "contaminationCount": 14,
+        "completeRecallAtK": 18,
+        "questions": 24,
+        "misses": [
+          "v01-chisa-couverture",
+          "v04-ichigo-remarque",
+          "v16-appeler-sam",
+          "v17-seuil-0730",
+          "v18-fin-cours",
+          "v22-chisa-poemes"
+        ]
+      },
+      "v3+dedup": {
+        "recallAtK": 0.875,
+        "mrr": 0.6916666666666668,
+        "ndcgAtK": 0.7364223731979377,
+        "contaminationCount": 21,
+        "completeRecallAtK": 21,
+        "questions": 24,
+        "misses": [
+          "v01-chisa-couverture",
+          "v17-seuil-0730",
+          "v22-chisa-poemes"
+        ]
+      },
+      "variety0+dedup": {
+        "recallAtK": 0.8541666666666666,
+        "mrr": 0.6181712962962963,
+        "ndcgAtK": 0.6626574592485698,
+        "contaminationCount": 13,
+        "completeRecallAtK": 20,
+        "questions": 24,
+        "misses": [
+          "v16-appeler-sam",
+          "v17-seuil-0730",
+          "v18-fin-cours",
+          "v22-chisa-poemes"
+        ]
+      },
+      "current-top6": {
+        "recallAtK": 0.8958333333333334,
+        "mrr": 0.7291666666666666,
+        "ndcgAtK": 0.7606222042209261,
+        "contaminationCount": 9,
+        "completeRecallAtK": 21,
+        "questions": 24,
+        "misses": [
+          "v16-appeler-sam",
+          "v17-seuil-0730",
+          "v22-chisa-poemes"
+        ]
+      },
+      "baseline-top6": {
+        "recallAtK": 0.7708333333333334,
+        "mrr": 0.5590277777777778,
+        "ndcgAtK": 0.6009895813430294,
+        "contaminationCount": 14,
+        "completeRecallAtK": 18,
+        "questions": 24,
+        "misses": [
+          "v01-chisa-couverture",
+          "v04-ichigo-remarque",
+          "v16-appeler-sam",
+          "v17-seuil-0730",
+          "v18-fin-cours",
+          "v22-chisa-poemes"
+        ]
+      },
+      "native-default": {
+        "recallAtK": 0.8541666666666666,
+        "mrr": 0.6961805555555557,
+        "ndcgAtK": 0.7242919850796005,
+        "contaminationCount": 13,
+        "completeRecallAtK": 20,
+        "questions": 24,
+        "misses": [
+          "v10-shiki-promesse",
+          "v16-appeler-sam",
+          "v17-seuil-0730",
+          "v22-chisa-poemes"
+        ]
+      },
+      "native-default-dedup": {
+        "recallAtK": 0.8541666666666666,
+        "mrr": 0.6961805555555557,
+        "ndcgAtK": 0.7242919850796005,
+        "contaminationCount": 13,
+        "completeRecallAtK": 20,
+        "questions": 24,
+        "misses": [
+          "v10-shiki-promesse",
+          "v16-appeler-sam",
+          "v17-seuil-0730",
+          "v22-chisa-poemes"
+        ]
+      },
+      "native-v4w": {
+        "recallAtK": 0.9375,
+        "mrr": 0.7351190476190478,
+        "ndcgAtK": 0.7745110931098149,
+        "contaminationCount": 13,
+        "completeRecallAtK": 22,
+        "questions": 24,
+        "misses": [
+          "v16-appeler-sam",
+          "v17-seuil-0730"
+        ]
+      },
+      "native-v4w-dedup": {
+        "recallAtK": 0.9375,
+        "mrr": 0.7351190476190478,
+        "ndcgAtK": 0.7745110931098149,
+        "contaminationCount": 13,
+        "completeRecallAtK": 22,
+        "questions": 24,
+        "misses": [
+          "v16-appeler-sam",
+          "v17-seuil-0730"
+        ]
+      },
+      "native-v4w-variety0": {
+        "recallAtK": 0.9375,
+        "mrr": 0.7351190476190478,
+        "ndcgAtK": 0.7745110931098149,
+        "contaminationCount": 13,
+        "completeRecallAtK": 22,
+        "questions": 24,
+        "misses": [
+          "v16-appeler-sam",
+          "v17-seuil-0730"
+        ]
+      },
+      "native-v4w-variety0-dedup": {
+        "recallAtK": 0.9375,
+        "mrr": 0.7351190476190478,
+        "ndcgAtK": 0.7745110931098149,
+        "contaminationCount": 13,
+        "completeRecallAtK": 22,
+        "questions": 24,
+        "misses": [
+          "v16-appeler-sam",
+          "v17-seuil-0730"
+        ]
+      },
+      "native-v4w-top6": {
+        "recallAtK": 0.8541666666666666,
+        "mrr": 0.7222222222222223,
+        "ndcgAtK": 0.7457802380914252,
+        "contaminationCount": 9,
+        "completeRecallAtK": 20,
+        "questions": 24,
+        "misses": [
+          "v01-chisa-couverture",
+          "v16-appeler-sam",
+          "v17-seuil-0730",
+          "v22-chisa-poemes"
+        ]
+      },
+      "native-v4w-gap2": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.722387566137566,
+        "ndcgAtK": 0.7799870272886665,
+        "contaminationCount": 24,
+        "completeRecallAtK": 23,
+        "questions": 24,
+        "misses": [
+          "v17-seuil-0730"
+        ]
+      },
+      "native-v4w-gap2-dedup": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.722387566137566,
+        "ndcgAtK": 0.7799870272886665,
+        "contaminationCount": 24,
+        "completeRecallAtK": 23,
+        "questions": 24,
+        "misses": [
+          "v17-seuil-0730"
+        ]
+      }
+    },
+    "v5": {
+      "baseline": {
+        "recallAtK": 0.7083333333333334,
+        "mrr": 0.35763888888888884,
+        "ndcgAtK": 0.4324545520583125,
+        "contaminationCount": 6,
+        "completeRecallAtK": 8,
+        "questions": 12,
+        "misses": [
+          "v5-02-changement-ton",
+          "v5-08-systeme-feodal",
+          "v5-09-nom-bandages",
+          "v5-10-sentinelle"
+        ]
+      },
+      "v3-native-gap2": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8425925925925926,
+        "ndcgAtK": 0.8599010463724984,
+        "contaminationCount": 5,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "v4-imp-rec": {
+        "recallAtK": 0.7083333333333334,
+        "mrr": 0.5520833333333334,
+        "ndcgAtK": 0.5654016047216007,
+        "contaminationCount": 7,
+        "completeRecallAtK": 8,
+        "questions": 12,
+        "misses": [
+          "v5-02-changement-ton",
+          "v5-08-systeme-feodal",
+          "v5-09-nom-bandages",
+          "v5-10-sentinelle"
+        ]
+      },
+      "v5-A-native": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8472222222222222,
+        "ndcgAtK": 0.8644991456595018,
+        "contaminationCount": 4,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "v5-dedup": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8472222222222222,
+        "ndcgAtK": 0.8644991456595018,
+        "contaminationCount": 4,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "current": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8472222222222222,
+        "ndcgAtK": 0.8644991456595018,
+        "contaminationCount": 4,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "v4+dedup": {
+        "recallAtK": 0.7083333333333334,
+        "mrr": 0.5520833333333334,
+        "ndcgAtK": 0.5654016047216007,
+        "contaminationCount": 7,
+        "completeRecallAtK": 8,
+        "questions": 12,
+        "misses": [
+          "v5-02-changement-ton",
+          "v5-08-systeme-feodal",
+          "v5-09-nom-bandages",
+          "v5-10-sentinelle"
+        ]
+      },
+      "v3+dedup": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8425925925925926,
+        "ndcgAtK": 0.8599010463724984,
+        "contaminationCount": 5,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "variety0+dedup": {
+        "recallAtK": 0.7083333333333334,
+        "mrr": 0.5509259259259259,
+        "ndcgAtK": 0.5641986979614552,
+        "contaminationCount": 9,
+        "completeRecallAtK": 8,
+        "questions": 12,
+        "misses": [
+          "v5-04-jalousie-orihime",
+          "v5-08-systeme-feodal",
+          "v5-09-nom-bandages",
+          "v5-10-sentinelle"
+        ]
+      },
+      "current-top6": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8472222222222222,
+        "ndcgAtK": 0.8644991456595018,
+        "contaminationCount": 3,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "baseline-top6": {
+        "recallAtK": 0.7083333333333334,
+        "mrr": 0.4305555555555556,
+        "ndcgAtK": 0.48842722404945843,
+        "contaminationCount": 1,
+        "completeRecallAtK": 8,
+        "questions": 12,
+        "misses": [
+          "v5-02-changement-ton",
+          "v5-08-systeme-feodal",
+          "v5-09-nom-bandages",
+          "v5-10-sentinelle"
+        ]
+      },
+      "native-default": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.84375,
+        "ndcgAtK": 0.861103953132644,
+        "contaminationCount": 5,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "native-default-dedup": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.84375,
+        "ndcgAtK": 0.861103953132644,
+        "contaminationCount": 5,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "native-v4w": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8472222222222222,
+        "ndcgAtK": 0.8644991456595018,
+        "contaminationCount": 4,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "native-v4w-dedup": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8472222222222222,
+        "ndcgAtK": 0.8644991456595018,
+        "contaminationCount": 4,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "native-v4w-variety0": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8472222222222222,
+        "ndcgAtK": 0.8644991456595018,
+        "contaminationCount": 7,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "native-v4w-variety0-dedup": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8472222222222222,
+        "ndcgAtK": 0.8644991456595018,
+        "contaminationCount": 7,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "native-v4w-top6": {
+        "recallAtK": 0.9583333333333334,
+        "mrr": 0.8472222222222222,
+        "ndcgAtK": 0.8644991456595018,
+        "contaminationCount": 3,
+        "completeRecallAtK": 11,
+        "questions": 12,
+        "misses": [
+          "v5-09-nom-bandages"
+        ]
+      },
+      "native-v4w-gap2": {
+        "recallAtK": 1,
+        "mrr": 0.8452380952380952,
+        "ndcgAtK": 0.8807936109131248,
+        "contaminationCount": 4,
+        "completeRecallAtK": 12,
+        "questions": 12,
+        "misses": []
+      },
+      "native-v4w-gap2-dedup": {
+        "recallAtK": 1,
+        "mrr": 0.8452380952380952,
+        "ndcgAtK": 0.8807936109131248,
+        "contaminationCount": 4,
+        "completeRecallAtK": 12,
+        "questions": 12,
+        "misses": []
+      }
+    }
+  },
+  "method": {
+    "collection": "vf_eventbase_qdrant_sam_ashina_assistant_263886d6-3628-4095-9e27-cb132d823a93",
+    "embedding": "qwen/qwen3-embedding-8b (NanoGPT)",
+    "k": 10,
+    "chat": "Assistant - 2026-12-19@01h09m20s798ms.jsonl",
+    "sourceChatMessages": 147,
+    "runner": "temporary headless harness calling the real retrieveEvents() against Qdrant; Agent Mode and Story Arc off; no extraction; no generation",
+    "validation": "reproduces known runs: JS baseline, native-default, native+gap2, native-v4w, etc.",
+    "notes": [
+      "v4 contamination can vary by one between runs (12 vs 13) on a borderline event",
+      "embedding provider output may vary slightly between runs",
+      "retrieval-only; extraction and generation are not measured"
+    ]
+  }
+}

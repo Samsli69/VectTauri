@@ -347,7 +347,18 @@ VectTauri est une couche de continuité narrative complète, pas un simple RAG :
 - **Baseline A non constante** : v3 0,947/12 à 21:24 puis 0,921/8 à 00:12 ; v4 0,854/13 à 22:09 puis 0,771/17 à 22:13. Les 14 rapports n'enregistrent que les overrides de B, pas le snapshot de A ; le format l'ajoute depuis le 20/12. Les comparaisons valides restent **à l'intérieur d'un même run**.
 - **Pas d'extraction, pas de génération, pas de `stale`** : `updates`, la fausse supersession, la comparaison de deux extractions et la qualité de réponse ne sont pas testés.
 
-**Décision** : ne pas changer les défauts (`native_rerank`, `dedup 0,92`, poids) sur ces seuls résultats. Le snapshot des réglages est ajouté (20/12) ; refaire une baseline propre, croiser les configurations sur v3/v4/v5, puis tester top-k 6, l'extraction (deux copies) et la génération.
+**Décision** : ne pas changer les défauts (`native_rerank`, `dedup 0,92`, poids) sur ces seuls résultats. Le snapshot est ajouté (20/12) ; le protocole contrôlé ci-dessous a refait la baseline et croisé v3/v4/v5 ; restent l'extraction (deux copies) et la génération.
+
+**Protocole contrôlé (20/12/2026)** : un harnais headless appelant la vraie `retrieveEvents()` contre Qdrant et les embeddings réels a exécuté 20 configurations × 3 jeux et reproduit les runs connus (JS baseline, native-default, native+gap2, native-v4w), ce qui explique la dérive de A : v4 22:13 A = JS baseline, v4 22:09/22:35/22:50 A = native + poids par défaut, v3 00:12 A = native + poids 0,05/0,05.
+
+- **Meilleur réglage cohérent** : `native-v4w` / `current` — natif, poids 0,05/0,05, gap 10, variété 0,15 : v3 0,921/0,789/8 ; v4 0,938/0,735/13 ; v5 0,958/0,847/4.
+- **Re-rank natif** : gain sur v4 (0,771 → 0,854) et v5 (0,708 → 0,958), perte sur v3 (0,947 → 0,921) ; contamination 12→8, 17→13, 6→5.
+- **`gap 2`** : 1,000 sur v3 et v5, mais 24 contaminations sur v4 (contre 13) — mode « rappel maximal », pas défaut.
+- **Dédup 0,92** : aucun effet sur les configurations natives ; le 1,000 de v5 est reproduit par `gap 2`, pas par la dédup ; l'attribution aux anciens runs n'est pas prouvée.
+- **`top-k 6`** : v4 perd 0,084 de rappel ; **`variété 0`** : +1 contamination sur v3, +3 sur v5. Non recommandés.
+- **Reste** : extraction consciente (deux copies, `Profile B collection`), génération (cohérence, voix, frontières), labels `stale`/`updates`, abstention.
+
+Détail : [`recall-lab-protocol-2026-12-20.md`](formation/recall-lab-protocol-2026-12-20.md) et [résultats bruts](formation/recall-lab-protocol-results-2026-12-20.json).
 
 ### 7.3 Inventaire en 7 familles (44 fonctionnalités)
 
@@ -374,7 +385,7 @@ VectTauri est une couche de continuité narrative complète, pas un simple RAG :
 
 | Priorité | Action | Pourquoi | Effort | Indicateur |
 |---|---|---|---|---|
-| **P0** | Consolider les runs : baseline propre, validation croisée v3/v4/v5, puis A/B extraction et génération | Les runs existent, mais A n'est pas constant ; aucun réglage ne gagne sur les trois jeux | S | 1 rapport reproductible par expérience ; décision écrite |
+| **P0** | Finaliser le protocole : A/B extraction (deux copies) et génération ; le retrieval v3/v4/v5 est fait | Le retrieval est validé ; l'extraction et la génération restent non mesurées | S–M | 1 rapport A/B par volet ; décision écrite |
 | **P0** | Trancher la dédup (0,90/0,92/0,94 sur v3/v4/v5, seuil par modèle) | v5 : récupère v5-09 ; v3 : +contamination ; 80 paires / 89 événements | S–M | Rappel@10 et contamination mesurés sur les trois jeux |
 | **P0** | Recall Lab : persistance, éditeur, registre d'expériences (snapshot des réglages fait le 20/12) | JSON-only, pas de bibliothèque ; le snapshot est dans le JSON mais pas encore archivé | S–M | 3 datasets conservés ; runs comparables |
 | **P0** | Corriger les écarts doc↔code restants (traductions, politique de langue) | Fait croire à un comportement qui n'est pas celui du code | S | Docs cohérentes ; tests de vérité |
@@ -415,7 +426,7 @@ Parcours de 8 modules (≈8–9 h, 4 semaines) : LLM/jetons/contexte ; embedding
 
 ### 7.9 Décision proposée
 
-1. **Semaines 1–2** : consolider les runs (baseline propre, croisement v3/v4/v5) + trancher la dédup + finir les écarts doc↔code. Le snapshot est en place ; ne pas ajouter de fonctionnalité coûteuse avant ces chiffres.
+1. **Semaines 1–2** : le protocole retrieval est fait (snapshot, v3/v4/v5, gap 2, top-k 6, variété 0, dédup) ; restent l'A/B extraction et la génération, un A/B dédup propre et les écarts doc↔code. Ne pas ajouter de fonctionnalité coûteuse avant ces chiffres.
 2. **Semaines 2–6** : « Premier souvenir », mode simple/presets, reçu de mémoire, « Où en étions-nous ? ».
 3. **Semaines 6–12** : `updates` au rappel, brief MJ/écran MJ, carnet de santé, coût par campagne.
 4. **Mois 3–6** : lentille de personnage, continuité vérifiée, campagne partagée, banc RP public.
