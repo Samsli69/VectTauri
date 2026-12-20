@@ -2,7 +2,7 @@
 
 **Objet.** Exécuter le protocole de validation croisée sur v3, v4 et v5 avec la vraie fonction `retrieveEvents`, la collection Qdrant de 89 événements et les embeddings réels, après avoir ajouté le snapshot des réglages.
 
-**Statut.** Le volet **retrieval** est exécuté et validé. Les volets **extraction** (deux copies, `Profile B collection`) et **génération** (cohérence, voix, frontières de connaissance) restent à faire dans TauriTavern : le harnais est headless et ne les couvre pas.
+**Statut.** Le volet **retrieval** est exécuté et validé. Un **micro-A/B d'extraction consciente** a été exécuté sur 13 fenêtres (deepseek) et 2 fenêtres (GPT-6 Luna) : voir [`recall-lab-extraction-2026-12-20.md`](recall-lab-extraction-2026-12-20.md). Le protocole complet à deux copies et la **génération** restent à faire.
 
 **Résultats bruts.** [`recall-lab-protocol-results-2026-12-20.json`](recall-lab-protocol-results-2026-12-20.json) — 20 configurations × 3 jeux, avec métriques et manqués par question.
 
@@ -114,13 +114,21 @@ Les anciens runs ne permettent pas de savoir si A était JS ou natif, ni quels p
 
 Le harnais est limité au retrieval. Les deux volets suivants demandent TauriTavern et des appels LLM :
 
-### 4.1 Extraction consciente (A/B)
+### 4.1 Extraction consciente — micro-A/B fait
 
-1. Dupliquer le chat.
-2. Lire la copie A avec **Show stored events to the extractor** off ; la copie B avec on.
-3. Lancer Recall Lab v2 avec **Profile B collection** (collection de la copie B).
-4. Comparer : faits « non stockés » vs « stockés non trouvés », faux skips, liens `updates`, coût.
-5. Ne pas activer par défaut avant un gain mesuré sur v3/v4/v5.
+Le micro-A/B est dans [`recall-lab-extraction-2026-12-20.md`](recall-lab-extraction-2026-12-20.md) : 13 fenêtres deepseek, 2 fenêtres GPT-6 Luna, 30 appels, aucune écriture.
+
+- **`known` : 0** sur toutes les fenêtres, avec les deux modèles. Le chemin de skip n'est pas démontré.
+- **`updates` : 0 avec deepseek, 3 avec GPT-6 Luna.** Le lien fonctionne avec un modèle qui suit le format, pas avec le modèle EventBase actuel.
+- **Événements : 21 → 25 (deepseek), 2 → 3 (Luna).** Pas de réduction ; la mémoire consciente ajoute des liens et parfois des événements.
+- **Coût : +~1 000 jetons d'entrée par fenêtre (deepseek), +~750 (Luna).**
+- **Conclusion :** garder le réglage opt-in ; avec le modèle actuel, c'est un coût sans bénéfice mesuré ; avec GPT-6 Luna, les liens apparaissent, les skips restent à prouver.
+
+**Reste à faire :**
+
+1. **Test synthétique `known`** : repasser une fenêtre déjà stockée avec son propre événement dans le bloc ; vérifier `{"known":"M1"}`.
+2. **Deux copies** : dupliquer le chat, lire A avec le réglage off et B avec on, lancer Recall Lab v2 avec `Profile B collection`, comparer « non stocké » vs « stocké non trouvé », faux skips, liens `updates`, coût.
+3. Ne pas activer par défaut avant un gain mesuré sur v3/v4/v5 et un autre chat.
 
 ### 4.2 Génération
 
@@ -143,7 +151,8 @@ Le harnais est limité au retrieval. Les deux volets suivants demandent TauriTav
 2. **Ne pas activer `gap 2` par défaut** : il gagne du rappel mais coûte 11 contaminations de plus sur v4.
 3. **Ne pas changer les défauts globaux** sur un seul chat et un seul modèle d'embedding. `native_rerank` reste opt-in ; les poids 0,05/0,05 sont un réglage de campagne.
 4. **Refaire un A/B dédup propre** avec le snapshot, sur v3/v4/v5 et un autre chat, avant de conclure.
-5. **Faire l'extraction et la génération** avant de promettre la mémoire consciente ou la qualité narrative.
+5. **Garder l'extraction consciente opt-in.** Avec le modèle EventBase actuel, elle n'a produit ni skip ni lien sur 13 fenêtres ; avec GPT-6 Luna, 3 liens sur 2 fenêtres. Choisir le modèle avant d'activer.
+6. **Faire le protocole complet à deux copies et la génération** avant de promettre la mémoire consciente ou la qualité narrative.
 
 ---
 
@@ -151,6 +160,7 @@ Le harnais est limité au retrieval. Les deux volets suivants demandent TauriTav
 
 - Un chat, un modèle d'embedding, 89 événements, 38/24/12 questions.
 - Le harnais reproduit la fonction `retrieveEvents` avec des mocks hôte ; il ne prouve pas le comportement de l'UI TauriTavern.
+- L'A/B d'extraction porte sur 13 fenêtres deepseek et 2 fenêtres GPT-6 Luna, sans écriture ni collection B ; ce n'est pas le protocole complet à deux copies.
 - Les embeddings du fournisseur peuvent varier légèrement ; la contamination v4 varie de 12 à 13 sur un événement limite.
 - Aucun appel d'extraction, aucune génération, aucun label `stale`.
 - Le commit exact n'est pas dans le rapport ; la version du manifeste l'est.

@@ -1,0 +1,1783 @@
+{
+  "generatedAt": "2026-12-20T17:56:00Z",
+  "method": {
+    "collection": "vf_eventbase_qdrant_sam_ashina_assistant_263886d6-3628-4095-9e27-cb132d823a93",
+    "chat": "Assistant - 2026-12-19@01h09m20s798ms.jsonl (147 messages)",
+    "extractor": "real extractEvents() with the real extraction prompt; memory neighbors from the 89 stored events; no writes",
+    "models": [
+      "deepseek/deepseek-v4.1-flash-1017",
+      "openai/gpt-6-luna"
+    ],
+    "note": "windows 30-31 and 92-93 run with both models; the other 10 windows with deepseek only"
+  },
+  "deepseek": {
+    "generatedAt": "2026-12-20T16:53:35.246Z",
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "usage": {
+      "prompt": 144847,
+      "completion": 17670,
+      "calls": 26
+    },
+    "windows": [
+      {
+        "window": [
+          16,
+          17
+        ],
+        "existingCount": 2,
+        "off": {
+          "window": [
+            16,
+            17
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785459532_16_0_7t0av",
+              "event_type": "character_introduction",
+              "importance": 4,
+              "summary": "Sam Ashina s'arrête brusquement dans la cour du lycée de Karakura, forçant Shiki Ryougi à s'arrêter avec lui, et se présente directement à Orihime Inoue en lui demandant son nom. Orihime, surprise mais ravie, se présente avec enthousiasme et un sourire radieux, totalement inconsciente du danger que représente Shiki. Cette présentation déclenche une jalousie meurtrière chez Shiki, dont le regard noir scrute le corps d'Orihime à la recherche des lignes de la mort.",
+              "result": "Orihime connaît désormais le nom de Sam ; Shiki est plongée dans une jalousie intense et dangereuse envers Orihime.",
+              "characters": [
+                "Sam Ashina",
+                "Orihime Inoue",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785459532_16_1_ka4ne",
+              "event_type": "dialogue_significant",
+              "importance": 4,
+              "summary": "Chisa Yukizome s'interpose physiquement entre Sam et Orihime, posant une main sur l'épaule de Sam pour le pousser vers le bâtiment. Elle met fin à la présentation d'un ton exaspéré et autoritaire, intimant à Orihime d'aller rejoindre ses amis et ordonnant à Sam et Shiki de se mettre en route immédiatement. Son ton laisse entendre qu'elle pourrait recourir à ses propres méthodes de punition si Sam continue à provoquer Shiki.",
+              "result": "Le groupe est guidé vers l'entrée du lycée ; la présentation est interrompue et Orihime est renvoyée vers ses amis.",
+              "characters": [
+                "Chisa Yukizome",
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Orihime Inoue"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5121,
+            "completion": 697
+          },
+          "durationMs": 10772
+        },
+        "on": {
+          "window": [
+            16,
+            17
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785468496_16_0_yjeg6",
+              "event_type": "dialogue_significant",
+              "importance": 5,
+              "summary": "Sam Ashina s'arrête brusquement dans la cour du lycée de Karakura, forçant Shiki Ryougi à s'arrêter avec lui, et se présente directement à Orihime Inoue en lui demandant son nom, ignorant volontairement la main de Shiki crispée sur son bras. Orihime, surprise mais radieuse, se présente avec enthousiasme comme Orihime Inoue et le salue en l'appelant Sam-kun. Shiki répond d'une voix plate et glaciale, ses yeux noirs devenus des abîmes de jalousie pure, et resserre sa prise sur le bras de Sam avec une force menaçante. Chisa Yukizome s'interpose alors physiquement, pousse Sam vers le bâtiment et ordonne au groupe de partir immédiatement, mettant fin à la présentation.",
+              "result": "Orihime connaît désormais le nom de Sam ; la jalousie de Shiki est ouvertement attisée et Chisa impose la reprise du trajet vers le bâtiment.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Orihime Inoue",
+                "Chisa Yukizome"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706710609_12_0_jw2fc",
+              "event_type": "relationship_change",
+              "summary": "Alors que Sam descend du bus et s'arrête pour admirer Orihime Inoue, Shiki Ryougi remarque immédiatement son regard et s'empare brusquement de son bras, enfonçant ses ongles dans le tissu de son uniforme pour le ramener contre elle. Elle lui ordonne froidement de ne pas s'arrêter pour admirer le paysage et de continuer d'avancer, marquant son territoire avec une jalousie silencieuse et agressive. Chisa Yukizome assiste à la scène et taquine Shiki en soulignant que la concurrence sera rude cette année, ce qui ne fait qu'accentuer la tension. Sam, de son côté, complimente la chevelure d'Orihime, attisant davantage la possessivité de Shiki."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706710686_14_0_2432k",
+              "event_type": "dialogue_significant",
+              "summary": "Alors que Shiki l'entraîne vers le lycée, Sam se tourne vers Orihime Inoue et complimente sa belle chevelure d'un ton doux et assuré. Orihime, surprise par l'attention d'un inconnu, s'arrête, rougit et le remercie avec un sourire maladroit, curieuse de cet élève à l'aura tranquille. Shiki réagit immédiatement : sa prise sur le bras de Sam se crispe douloureusement, elle le fixe d'un regard noir et une aura glaciale émane d'elle, faisant frissonner les élèves proches. Chisa observe la scène avec effarement et amusement, prévoyant une guerre dans le cœur de Shiki, et presse le groupe de repartir avant que cela ne dégénère."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706659062_2_0_sbmbe",
+              "event_type": "relationship_change",
+              "summary": "Alors que Sam s'apprête à partir pour sa première journée au lycée Karakura, Shiki Ryougi lui reboutonne son dernier bouton d'uniforme en laissant sa main s'attarder sur son torse, marquant silencieusement sa possession. Chisa Yukizome débarque avec enthousiasme, brandissant les dossiers de la classe 1-3 et rappelant à Shiki de ne pas effrayer ses camarades. Shiki retire sa main et lance un regard glacial à Chisa, réaffirmant que Sam est à elle. Sam répond à cette tension en claquant et malaxant les fesses des deux filles, justifiant son geste comme un moyen de 'lui donner de la force'."
+            }
+          ],
+          "tokens": {
+            "prompt": 5994,
+            "completion": 454
+          },
+          "durationMs": 5557
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 1
+      },
+      {
+        "window": [
+          20,
+          21
+        ],
+        "existingCount": 2,
+        "off": {
+          "window": [
+            20,
+            21
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785474062_20_0_ba0gv",
+              "event_type": "character_introduction",
+              "importance": 4,
+              "summary": "Sam Ashina entre dans la classe 1-3 du lycée de Karakura et découvre un véritable catalogue de beautés et d'étrangetés : les quintuplées Nakano, une élève discrète couverte de bandages et une 'gal' au bronzage doré et à l'uniforme modifié. Chisa Yukizome lui glisse à voix basse qu'il vient de trouver son paradis ou son enfer, tandis que Shiki Ryougi reprend sa position protectrice, le bras presque enroulé autour de lui comme un serpent, observant les autres filles avec un mépris glacial. Ichigo Kurosaki, suspicieux, l'interpelle brusquement pour savoir qui il est, et Orihime Inoue lui fait un signe de la main enthousiaste depuis son bureau.",
+              "result": "Sam est repéré par plusieurs élèves ; Shiki affiche sa possessivité et Ichigo se méfie de lui.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Chisa Yukizome",
+                "Ichigo Kurosaki",
+                "Orihime Inoue",
+                "les quintuplées Nakano"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5053,
+            "completion": 486
+          },
+          "durationMs": 5563
+        },
+        "on": {
+          "window": [
+            20,
+            21
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785485438_20_0_b7g14",
+              "event_type": "character_introduction",
+              "importance": 5,
+              "summary": "Alors que la classe 1-3 s'installe pour le premier cours, Sam Ashina découvre un groupe de cinq jeunes filles presque identiques aux coiffures et expressions subtilement différentes : les quintuplées Nakano, qui discutent avec animation et apportent une énergie vibrante à la salle. Son regard croise aussi une élève discrète au visage et au corps partiellement bandés, à l'air mystérieux et fragile, ainsi qu'une 'gal' au maquillage prononcé, au bronzage doré et à l'uniforme modifié de façon suggestive. Chisa Yukizome, amusée, glisse à Sam qu'il vient de trouver son paradis ou son enfer selon le point de vue de Shiki.",
+              "result": "Sam repère plusieurs camarades marquantes ; Shiki se crispe de jalousie.",
+              "characters": [
+                "Sam Ashina",
+                "Chisa Yukizome",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785485438_20_1_7b2gk",
+              "event_type": "dialogue_significant",
+              "importance": 4,
+              "summary": "Ichigo Kurosaki, assis non loin, observe Sam avec un air suspicieux : il sent chez le nouveau venu une densité de présence qui détonne avec son apparence calme et polie, sans y voir une menace immédiate. Il l'interpelle d'un ton brusque pour savoir qui il est. Pendant ce temps, Orihime Inoue fait un petit signe de la main enthousiaste à Sam depuis son bureau.",
+              "result": "Sam est directement interpellé par Ichigo sous les yeux d'Orihime.",
+              "characters": [
+                "Ichigo Kurosaki",
+                "Sam Ashina",
+                "Orihime Inoue"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706716182_16_1_7kjvu",
+              "event_type": "dialogue_significant",
+              "summary": "Chisa Yukizome s'interpose physiquement entre Sam et Orihime, posant une main sur l'épaule de Sam pour le pousser vers le bâtiment. Elle met fin à la présentation d'un ton autoritaire qui sous-entend des conséquences si Sam continue, et ordonne à Orihime de rejoindre ses amis. Elle guide ensuite le groupe vers l'entrée du lycée, mettant fin à la confrontation naissante."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706736202_18_0_zqkg2",
+              "event_type": "relationship_change",
+              "summary": "Devant l'entrée du lycée, Sam apaise la tension possessive de Shiki en lui prenant doucement le menton et en déposant un baiser tendre sur sa joue, lui affirmant que personne ne l'égale. La rigidité de Shiki s'effondre aussitôt : le froid glacial disparaît, ses joues rougissent et elle détourne le regard, sa main se relâchant sans pour autant lâcher le bras de Sam. Elle murmure, sans son tranchant habituel, une remarque vulnérable sur le fait qu'il croit que ce geste marche à chaque fois. Chisa observe la scène avec un sourire entendu et les invite à entrer en classe 1-3."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706736202_18_1_c21i4",
+              "event_type": "location_change",
+              "summary": "Chisa Yukizome ouvre la porte coulissante de la classe 1-3 et le brouhaha s'arrête instantanément : des dizaines de regards se tournent vers le groupe. Sam perçoit le Reiatsu ambiant s'intensifier, non comme une menace mais comme une concentration d'énergies diverses liée aux élèves spirituellement sensibles et à la position du lycée sur le Jūreichi. Parmi les élèves, Ichigo Kurosaki affiche son air renfrogné tandis qu'Orihime Inoue illumine la pièce de son sourire en voyant Sam entrer."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706659062_2_0_sbmbe",
+              "event_type": "relationship_change",
+              "summary": "Alors que Sam s'apprête à partir pour sa première journée au lycée Karakura, Shiki Ryougi lui reboutonne son dernier bouton d'uniforme en laissant sa main s'attarder sur son torse, marquant silencieusement sa possession. Chisa Yukizome débarque avec enthousiasme, brandissant les dossiers de la classe 1-3 et rappelant à Shiki de ne pas effrayer ses camarades. Shiki retire sa main et lance un regard glacial à Chisa, réaffirmant que Sam est à elle. Sam répond à cette tension en claquant et malaxant les fesses des deux filles, justifiant son geste comme un moyen de 'lui donner de la force'."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706663374_0_0_b08x8",
+              "event_type": "character_introduction",
+              "summary": "Chisa Yukizome arrive au manoir du domaine Ashina, dossiers en main, pour finaliser la couverture scolaire de Sam et Shiki avant leur rentrée en classe 1-3 au lycée de Karakura. Son entrain habituel contraste avec la retenue froide de Shiki, installant une tension subtile entre les deux femmes dès le matin. Sam, bride scellée et Rinnegan masqué, se prépare à une journée qui pourrait mêler quiproquos de classe et premiers signes de Hollow ou d'observateur dans l'ombre."
+            },
+            {
+              "id": "M6",
+              "event_id": "eb_1797706710686_14_0_2432k",
+              "event_type": "dialogue_significant",
+              "summary": "Alors que Shiki l'entraîne vers le lycée, Sam se tourne vers Orihime Inoue et complimente sa belle chevelure d'un ton doux et assuré. Orihime, surprise par l'attention d'un inconnu, s'arrête, rougit et le remercie avec un sourire maladroit, curieuse de cet élève à l'aura tranquille. Shiki réagit immédiatement : sa prise sur le bras de Sam se crispe douloureusement, elle le fixe d'un regard noir et une aura glaciale émane d'elle, faisant frissonner les élèves proches. Chisa observe la scène avec effarement et amusement, prévoyant une guerre dans le cœur de Shiki, et presse le groupe de repartir avant que cela ne dégénère."
+            }
+          ],
+          "tokens": {
+            "prompt": 6459,
+            "completion": 691
+          },
+          "durationMs": 7489
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 2
+      },
+      {
+        "window": [
+          28,
+          29
+        ],
+        "existingCount": 3,
+        "off": {
+          "window": [
+            28,
+            29
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785490759_28_0_8e05j",
+              "event_type": "dialogue_significant",
+              "importance": 4,
+              "summary": "En classe, Sam Ashina utilise une ombre pour glisser un mot à la fille aux bandages, lui demandant son nom et si elle a un petit ami. La jeune fille sursaute, remarque l'ombre avec surprise plutôt que peur, comme si elle reconnaissait en Sam quelqu'un qui voit le monde avec la même anomalie qu'elle. Shiki Ryougi, collée à Sam, observe toute la scène sans intervenir, son regard devenant analytique. La fille aux bandages écrit une réponse hésitante et laisse le papier plié sur son bureau pour que l'ombre de Sam vienne le récupérer. Chisa Yukizome se retourne alors et taquine Sam sur son manque d'attention au cours.",
+              "result": "La fille aux bandages répond par écrit ; Sam révèle ensuite qu'elle s'appelle Tsumiki Mikan.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Chisa Yukizome"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5129,
+            "completion": 436
+          },
+          "durationMs": 5320
+        },
+        "on": {
+          "window": [
+            28,
+            29
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785504642_28_0_8tdvw",
+              "event_type": "dialogue_significant",
+              "importance": 5,
+              "summary": "Sam Ashina utilise discrètement une ombre pour faire parvenir un mot à la fille aux bandages, lui demandant son nom et si elle a un petit ami. La jeune fille sursaute, lit le message et, loin d'être effrayée par la manifestation surnaturelle, semble intriguée comme si elle reconnaissait en Sam une anomalie semblable à la sienne. Shiki Ryougi, collée à Sam, observe toute la scène d'un regard analytique sans intervenir, tandis que Chisa Yukizome surprend le manège et taquine Sam sur ses « poèmes d'amour » en pleine leçon sur le système féodal. La fille aux bandages rédige une réponse hésitante et laisse le papier plié sur son bureau pour que l'ombre de Sam vienne le récupérer.",
+              "result": "Un échange écrit est engagé avec la fille aux bandages ; Chisa a repéré l'attention de Sam et l'interpelle publiquement, et Shiki garde un œil analytique sur la nouvelle venue.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Chisa Yukizome"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785504642_28_1_k26oq",
+              "event_type": "revelation",
+              "importance": 4,
+              "summary": "Sam Ashina révèle que la fille aux bandages s'appelle Tsumiki Mikan. Ce nom est dévoilé alors que la classe est encore en cours et que Chisa attend une réponse de Sam sur le système féodal.",
+              "result": "L'identité de la fille aux bandages est désormais connue : Tsumiki Mikan.",
+              "characters": [
+                "Sam Ashina",
+                "Tsumiki Mikan"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706751493_24_0_7hkqg",
+              "event_type": "relationship_change",
+              "summary": "Sam lance un clin d'œil lent et complice au groupe des quintuplées, provoquant des réactions immédiates : Ichika, amusée, le considère avec une curiosité prédatrice, tandis que Nino, indignée, rougit et lui lance un regard noir sans détourner les yeux. Shiki, sentant son attention se disperser, laisse échapper son Reiatsu et avertit Sam à voix basse qu'elle lui rappellera à qui appartient son attention. Ichigo exprime son exaspération face à ce manège, et Chisa intervient en frappant son bureau pour rétablir le silence, bien qu'elle semble ravie du chaos."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706751493_24_1_vm28j",
+              "event_type": "character_state_change",
+              "summary": "Sam choisit d'ignorer la tension qu'il a lui-même créée pour se concentrer sur le cours de Chisa et observer la fille aux bandages. Ce faisant, il délaisse les quintuplées et la mise en garde de Shiki, orientant son attention vers une nouvelle cible d'intérêt."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706747663_26_0_59v6w",
+              "event_type": "dialogue_significant",
+              "summary": "Pendant le premier cours de Chisa Yukizome, Sam Ashina remarque la fille aux bandages assise dans l'ombre au fond de la classe 1-3. Leurs regards se croisent ; elle le fixe avec une curiosité prudente, surprise qu'un garçon s'intéresse à elle plutôt qu'aux élèves les plus éclatantes. Shiki Ryougi suit la ligne de vue de Sam et murmure à son oreille que la fille a « une odeur de poussière et de vieux secrets », sans jalousie mais intriguée. Sam décide alors de lui envoyer un petit mot griffonné : « comment tu t'appelles et est-ce que t'as un petit ami ? »"
+            }
+          ],
+          "tokens": {
+            "prompt": 5828,
+            "completion": 725
+          },
+          "durationMs": 12005
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 2
+      },
+      {
+        "window": [
+          32,
+          33
+        ],
+        "existingCount": 2,
+        "off": {
+          "window": [
+            32,
+            33
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785511993_32_0_ei6tw",
+              "event_type": "relationship_change",
+              "importance": 6,
+              "summary": "Sam envoie un mot à Mikan Tsumiki par son ombre, lui déclarant qu'elle va devenir sienne et qu'ils formeront un beau couple. Mikan, qui n'a jamais été approchée ainsi, tremble violemment, ne sachant si elle doit être terrifiée ou bouleversée, mais elle serre le papier contre elle sans le repousser. Shiki Ryougi, sans lire le mot, perçoit l'intention possessive de Sam et pose sa main sur sa nuque en une pression ferme, lui rappelant qu'elle reste son ancre. Chisa Yukizome observe la scène avec amusement et rappelle à la classe que la pause déjeuner approche.",
+              "result": "Mikan est profondément troublée et s'accroche au mot ; Shiki réaffirme physiquement sa possessivité envers Sam ; Chisa commente la scène avec légèreté.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi",
+                "Chisa Yukizome"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5173,
+            "completion": 455
+          },
+          "durationMs": 7349
+        },
+        "on": {
+          "window": [
+            32,
+            33
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785525530_32_0_kpmgf",
+              "event_type": "promise_or_oath",
+              "importance": 6,
+              "summary": "Sam Ashina écrit à Mikan Tsumiki un mot où il déclare qu'elle va devenir sienne et propose de faire d'abord connaissance avant de former un beau couple. Il commande à son ombre de déposer le message sur le bureau de Mikan avec une légèreté presque caressante. Mikan, qui se croit un déchet dont tout le monde s'écarte, est bouleversée : elle tremble, se recroqueville, mais serre le papier contre elle comme la seule chose solide de son univers, sans le repousser. Shiki Ryougi, sans lire le mot, comprend l'intention de possession de Sam et pose sa main sur sa nuque en une pression ferme et possessive, lui rappelant qu'il peut chasser d'autres proies mais qu'elle reste son ancre. Chisa Yukizome, amusée, rappelle à la classe que la pause déjeuner approche et qu'il ne faut pas s'embrasser sur les bureaux.",
+              "result": "Mikan est troublée et choquée mais garde le mot ; Shiki affirme sa place d'ancre auprès de Sam ; Chisa prend la scène avec amusement.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi",
+                "Chisa Yukizome"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706751951_28_1_a40hb",
+              "event_type": "character_state_change",
+              "summary": "Chisa Yukizome se retourne brusquement et surprend un mouvement suspect entre Sam et le fond de la classe. Avec un sourire malicieux, elle interpelle Sam en lui demandant s'il est d'accord avec sa définition du système féodal ou s'il est trop occupé à écrire des poèmes d'amour. Elle croise les bras et attend une réponse tout en observant la dynamique entre Sam et la fille aux bandages."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706751951_28_2_ln5ms",
+              "event_type": "revelation",
+              "summary": "Sam révèle que la fille aux bandages s'appelle Tsumiki Mikan."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706760652_30_0_emnf0",
+              "event_type": "dialogue_significant",
+              "summary": "En classe, Sam Ashina utilise son ombre pour récupérer discrètement le petit mot que Mikan Tsumiki lui a renvoyé, y lisant son nom et sa question inquiète. Il range le papier et répond à la professeure Chisa Yukizome avec une précision inhabituelle sur le système féodal, ce qui la surprend et l'amuse. Shiki Ryougi remarque que Sam s'intéresse à Mikan, murmure son nom avec froideur et se rapproche de lui en signe de protection territoriale. Mikan, recroquevillée sur son siège, semble confuse qu'on ait pris la peine de lui demander son nom."
+            }
+          ],
+          "tokens": {
+            "prompt": 5723,
+            "completion": 541
+          },
+          "durationMs": 7935
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 1
+      },
+      {
+        "window": [
+          64,
+          65
+        ],
+        "existingCount": 2,
+        "off": {
+          "window": [
+            64,
+            65
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785534888_64_0_lgf88",
+              "event_type": "promise_or_oath",
+              "importance": 6,
+              "summary": "Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret. Il lui ordonne de l'attendre sagement à son bureau sans s'occuper de personne d'autre, et lui promet une surprise une fois les cours terminés. Mikan frissonne, les yeux écarquillés, et jure de lui obéir en agrippant nerveusement son uniforme. La promesse la lie à Sam par un secret que personne d'autre dans la classe ne comprend.",
+              "result": "Mikan attend avec une excitation mêlée de timidité la surprise promise ; un lien de secret et de dévotion s'installe entre eux.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785534888_64_1_gg2n0",
+              "event_type": "dialogue_significant",
+              "importance": 4,
+              "summary": "Shiki, qui a tout entendu de la promesse de Sam, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, sachant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et jette un regard de défi à Sam en commentant avec ironie son art de la collection.",
+              "result": "Shiki affirme son rôle de gardienne auprès de Mikan et taquine Sam sur ses méthodes de collection.",
+              "characters": [
+                "Shiki Ryougi",
+                "Mikan Tsumiki",
+                "Sam Ashina"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785534888_64_2_jv4py",
+              "event_type": "character_state_change",
+              "importance": 3,
+              "summary": "Alors que Sam et les autres remontent vers la classe 1-3, l'atmosphère du lycée redevient pesante et la vibration du Jūreichi persiste. En franchissant la porte, Sam remarque que les quintuplées et Orihime observent leur retour avec une curiosité croissante, intriguées par le changement d'aura de Mikan, qui semble désormais porter un secret précieux.",
+              "result": "L'attention des quintuplées et d'Orihime se porte sur le changement d'attitude de Mikan.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Orihime"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5041,
+            "completion": 971
+          },
+          "durationMs": 9356
+        },
+        "on": {
+          "window": [
+            64,
+            65
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785547190_64_0_r5y2e",
+              "event_type": "promise_or_oath",
+              "importance": 6,
+              "summary": "Sam Ashina s'approche de l'oreille de Mikan Tsumiki et lui murmure de l'attendre sagement à son bureau sans s'occuper de personne d'autre, lui promettant une surprise une fois les cours terminés. Le mot « surprise » bouleverse Mikan, qui frissonne et s'écarquille derrière ses bandages, trouvant presque trop intense l'idée que Sam ait pris la peine de préparer quelque chose pour elle. Elle hoche la tête frénétiquement et jure de l'attendre et de ne regarder personne, sa voix chargée d'excitation et de timidité. Elle se sent comme une initiée, détentrice d'un secret qui la lie à Sam d'une manière que personne d'autre dans la classe ne comprend.",
+              "result": "Mikan accepte d'attendre sagement à son bureau et de ne s'occuper de personne jusqu'à la fin des cours, en échange de la surprise promise par Sam.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785547190_64_1_ptu8v",
+              "event_type": "dialogue_significant",
+              "importance": 4,
+              "summary": "Shiki Ryougi, qui a tout entendu de la promesse de Sam, laisse échapper un léger bruit de nez, un mélange de divertissement et de possession. Elle ne jalouse pas cette promesse, sachant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle se redresse et reprend son rôle de gardienne en ordonnant à Mikan de retourner à sa place et de ne pas faire de vagues, promettant de vérifier qu'elle ne s'éparpille pas. Elle pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, puis jette un regard en coin à Sam avec un éclat de défi, le taquinant sur son art de la collection.",
+              "result": "Shiki confirme son rôle de gardienne et affirme sa complicité possessive avec Sam, sans hostilité envers Mikan.",
+              "characters": [
+                "Shiki Ryougi",
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785547190_64_2_nrn8y",
+              "event_type": "location_change",
+              "importance": 2,
+              "summary": "Sam Ashina et Shiki Ryougi ramènent Mikan Tsumiki vers la classe 1-3 du lycée de Karakura. En franchissant la porte de la salle, Sam sent l'atmosphère du lycée redevenir pesante, la vibration du Jūreichi toujours présente. Il remarque que les quintuplées et Orihime observent leur retour avec une curiosité croissante, intriguées par le changement d'aura de Mikan, qui semble maintenant porter un secret précieux.",
+              "result": "Le groupe est de retour en classe 1-3 ; les quintuplées et Orihime remarquent le changement d'aura de Mikan.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Mikan Tsumiki",
+                "Orihime",
+                "les quintuplées"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706812327_60_0_p1dlp",
+              "event_type": "dialogue_significant",
+              "summary": "Sam demande à Shiki comment organiser le transfert des affaires de Mikan vers le domaine Ashina. Shiki propose de l'escorter chez elle dès la sonnette, de trier ce qui vaut la peine d'être emporté et d'utiliser un taxi ou un moyen discret pour éviter les questions, ajoutant que personne ne saura où se trouve Mikan sans leur permission. Mikan, terrifiée à l'idée d'être effacée de son ancienne vie, accepte sans s'opposer et murmure qu'elle n'a besoin que de quelques vêtements et de ses livres de médecine."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706810232_62_0_ty6nn",
+              "event_type": "promise_or_oath",
+              "summary": "Sam serre Mikan contre lui et lui promet qu'au domaine Ashina elle aura sa propre chambre, un espace rien qu'à elle où elle pourra se reposer sans crainte, et qu'il veillera à son confort et à ce que personne ne vienne la déranger. Pour Mikan, cette promesse est monumentale : l'idée d'un refuge où elle n'aurait plus à s'excuser d'exister la fait fondre en larmes de soulagement contre lui. Shiki confirme en posant la main sur l'épaule de Mikan que le domaine est vaste et qu'elle ne s'y perdra pas tant qu'elle suivra Sam."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706775451_40_0_jezg8",
+              "event_type": "relationship_change",
+              "summary": "Sam prend Mikan par la main sans hésiter et la conduit, sous la protection silencieuse de Shiki, jusqu'à un recoin isolé du toit du lycée de Karakura, derrière d'épaisses cuves de ventilation. Il la place doucement contre le mur froid et se rapproche pour créer un cocon d'intimité. Mikan, dont les doigts tremblent mais qui s'agrippe à sa main comme à une bouée, lui demande pourquoi il l'a emmenée ici ; pour la première fois, Sam distingue la nuance gris-mauve de ses iris derrière ses bandages. Shiki confirme que personne d'autre n'est présent et signale à Sam, d'un regard, qu'il a le champ libre. Mikan frissonne sous la proximité de Sam, partagée entre confusion et gratitude."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706774416_36_0_n5jmd",
+              "event_type": "dialogue_significant",
+              "summary": "Sam s'approche du bureau de Mikan Tsumiki au fond de la classe et se penche à sa hauteur, envahissant son espace personnel avec une assurance tranquille. Mikan, pétrifiée, s'agrippe aux bords de son pupitre, les jointures blanchies, et murmure son nom pour la première fois d'une voix brisée. Elle s'excuse instinctivement, se décrivant comme « juste un dérangement », persuadée que Sam finira par se moquer d'elle ou partir. Shiki Ryougi observe la scène en sentinelle, notant froidement que Mikan est encore plus brisée qu'elle ne le pensait."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706761002_34_0_6njd8",
+              "event_type": "relationship_change",
+              "summary": "Pendant le cours, Sam pivote la tête vers Mikan au fond de la salle et lui adresse un sourire doux et un hochement de tête assuré, sans aucune pitié. Mikan, habituée à être invisible ou moquée, lève les yeux et croise ce regard déterminé ; ses épaules se redressent légèrement et un espoir terrifiant s'éveille en elle. Sam devient pour elle le centre de gravité de son monde. Shiki, qui observe la scène, resserre sa prise sur la nuque de Sam et murmure qu'il a un don pour collectionner les choses brisées, rappelant qu'elle tient la laisse."
+            }
+          ],
+          "tokens": {
+            "prompt": 6283,
+            "completion": 1133
+          },
+          "durationMs": 10567
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 3
+      },
+      {
+        "window": [
+          66,
+          67
+        ],
+        "existingCount": 3,
+        "off": {
+          "window": [
+            66,
+            67
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785554043_66_0_0lkar",
+              "event_type": "character_state_change",
+              "importance": 4,
+              "summary": "Pendant le cours de Chisa Yukizome, Sam perçoit une pression spirituelle s'éveiller quelque part dans Karakura, peut-être même dans l'enceinte du lycée. Ce n'est pas encore une attaque, mais un signal : un Hollow ou un émissaire de la Soul Society s'approche de la zone. Sam garde son rôle de lycéen modèle tout en visualisant les flux de Reiatsu du bâtiment, conscient que la journée ne se terminera pas par un simple déménagement.",
+              "result": "Sam sait qu'une menace approche et que la fin de journée sera mouvementée.",
+              "characters": [
+                "Sam Ashina",
+                "Chisa Yukizome"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785554043_66_1_ygpdt",
+              "event_type": "dialogue_significant",
+              "importance": 3,
+              "summary": "Alors que Sam reprend sa place, Shiki Ryougi s'installe à ses côtés en sentinelle et lui murmure que le silence lui va bien, que c'est là qu'on sent le mieux son influence. Elle perçoit la curiosité malicieuse d'Ichika, l'agacement latent d'Ichigo et la confusion douce d'Orihime. Sam, de son côté, sent l'attention de Mikan Tsumiki focalisée sur lui, pleine d'attente et d'espoir.",
+              "result": "Shiki affirme son rôle de sentinelle auprès de Sam ; Mikan continue d'attendre son attention.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Mikan Tsumiki",
+                "Ichigo Kurosaki",
+                "Orihime Inoue"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 4946,
+            "completion": 690
+          },
+          "durationMs": 6852
+        },
+        "on": {
+          "window": [
+            66,
+            67
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785562613_66_0_a3y4q",
+              "event_type": "revelation",
+              "importance": 6,
+              "summary": "Pendant le cours de Chisa Yukizome, Sam perçoit une pression spirituelle s'éveiller quelque part dans Karakura, peut-être même dans l'enceinte du lycée. Ce n'est pas encore une attaque, mais un signal : un Hollow ou un émissaire de la Soul Society commence à s'approcher de la zone. Sam garde sa couverture de lycéen modèle tout en visualisant les flux de Reiatsu du bâtiment, conscient que la journée ne se terminera pas simplement par un déménagement.",
+              "result": "Sam sait qu'une menace approche et que la fin de journée pourrait dégénérer ; il reste sur ses gardes sans briser sa couverture.",
+              "characters": [
+                "Sam Ashina"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785562613_66_1_ec8e2",
+              "event_type": "dialogue_significant",
+              "importance": 3,
+              "summary": "Alors que Sam regagne sa place avec nonchalance, Shiki Ryougi s'installe à ses côtés en position de sentinelle. Elle lui murmure d'un ton monocorde que le silence lui va bien et que c'est là qu'on sent le mieux son influence, un léger sourire aux lèvres. Elle savoure ce calme apparent tout en sachant que sous la surface, Sam a déjà tissé des liens de dépendance et de désir.",
+              "result": "Shiki réaffirme son rôle de sentinelle complice auprès de Sam.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706810232_62_0_ty6nn",
+              "event_type": "promise_or_oath",
+              "summary": "Sam serre Mikan contre lui et lui promet qu'au domaine Ashina elle aura sa propre chambre, un espace rien qu'à elle où elle pourra se reposer sans crainte, et qu'il veillera à son confort et à ce que personne ne vienne la déranger. Pour Mikan, cette promesse est monumentale : l'idée d'un refuge où elle n'aurait plus à s'excuser d'exister la fait fondre en larmes de soulagement contre lui. Shiki confirme en posant la main sur l'épaule de Mikan que le domaine est vaste et qu'elle ne s'y perdra pas tant qu'elle suivra Sam."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706818202_64_0_sk8en",
+              "event_type": "promise_or_oath",
+              "summary": "Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706818202_64_1_u72wm",
+              "event_type": "dialogue_significant",
+              "summary": "Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706775451_40_0_jezg8",
+              "event_type": "relationship_change",
+              "summary": "Sam prend Mikan par la main sans hésiter et la conduit, sous la protection silencieuse de Shiki, jusqu'à un recoin isolé du toit du lycée de Karakura, derrière d'épaisses cuves de ventilation. Il la place doucement contre le mur froid et se rapproche pour créer un cocon d'intimité. Mikan, dont les doigts tremblent mais qui s'agrippe à sa main comme à une bouée, lui demande pourquoi il l'a emmenée ici ; pour la première fois, Sam distingue la nuance gris-mauve de ses iris derrière ses bandages. Shiki confirme que personne d'autre n'est présent et signale à Sam, d'un regard, qu'il a le champ libre. Mikan frissonne sous la proximité de Sam, partagée entre confusion et gratitude."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706774416_36_0_n5jmd",
+              "event_type": "dialogue_significant",
+              "summary": "Sam s'approche du bureau de Mikan Tsumiki au fond de la classe et se penche à sa hauteur, envahissant son espace personnel avec une assurance tranquille. Mikan, pétrifiée, s'agrippe aux bords de son pupitre, les jointures blanchies, et murmure son nom pour la première fois d'une voix brisée. Elle s'excuse instinctivement, se décrivant comme « juste un dérangement », persuadée que Sam finira par se moquer d'elle ou partir. Shiki Ryougi observe la scène en sentinelle, notant froidement que Mikan est encore plus brisée qu'elle ne le pensait."
+            },
+            {
+              "id": "M6",
+              "event_id": "eb_1797706663374_0_1_hae58",
+              "event_type": "revelation",
+              "summary": "L'atmosphère de Karakura, bâtie sur l'actuel Jūreichi, laisse percer des ondulations de Reiatsu anormales dès le jour de la rentrée, comme si la ville sentait converger des présences hors normes. Sam garde sa bride scellée et son Rinnegan dissimulé, conscient que la journée peut réserver aussi bien des frottements humains que les premiers signes d'un Hollow ou d'un observateur attentif dans l'ombre."
+            }
+          ],
+          "tokens": {
+            "prompt": 6250,
+            "completion": 658
+          },
+          "durationMs": 7339
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 1,
+        "onNewNotExisting": 1
+      },
+      {
+        "window": [
+          68,
+          69
+        ],
+        "existingCount": 3,
+        "off": {
+          "window": [
+            68,
+            69
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785573629_68_0_7tgpd",
+              "event_type": "discovery",
+              "importance": 5,
+              "summary": "En pleine classe, Sam Ashina relâche discrètement la bride de son pouvoir pour activer son Rinnegan sans éveiller les soupçons. Il perçoit les flux de Reiatsu du lycée : la faible lueur spirituelle d'Orihime, la pression brute et instable d'Ichigo Kurosaki, et le vide abyssal autour de Shiki. À environ trois cents mètres, près des bois bordant l'école, il détecte une déchirure dans la structure du monde : un Hollow de classe inférieure attiré par la concentration d'âmes sensibles de la classe 1-3. Plus inquiétant encore, il repère une seconde signature, fine et disciplinée, celle d'un observateur — probablement un Shinigami en mission de reconnaissance qui surveille si l'anomalie spirituelle déclenche un incident.",
+              "result": "Sam et Shiki savent qu'un Hollow rôde près de l'école et que la Soul Society les observe ; une décision sur l'ordre des priorités est nécessaire.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Orihime",
+                "Ichigo Kurosaki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785573629_68_1_rypku",
+              "event_type": "dialogue_significant",
+              "importance": 4,
+              "summary": "Shiki Ryougi remarque le léger changement dans la densité de l'air autour de Sam et confirme qu'il a trouvé quelque chose. Elle scanne la direction indiquée et identifie elle aussi un Hollow errant et un observateur, devinant que la Soul Society commence à s'intéresser à leur mascarade lycéenne. Loin de s'inquiéter, elle esquisse un sourire glacial, stimulée à l'idée d'être traquée, et se rapproche de Sam en pressant son épaule contre la sienne. Elle lui demande s'ils s'occupent du ménage avant ou après avoir emmené Mikan chez eux.",
+              "result": "Shiki est prête au combat et attend la décision de Sam sur l'ordre des priorités entre la menace et Mikan.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785573629_68_2_3gwfo",
+              "event_type": "other",
+              "importance": 3,
+              "summary": "Sam Ashina choisit d'ignorer la menace pour l'instant : il décide de laisser les cours se dérouler et de rentrer chez lui avec Mikan Tsumiki. Il ne s'absente pas et ne provoque pas l'observateur, remettant à plus tard le traitement du Hollow et du Shinigami en reconnaissance.",
+              "result": "Le Hollow et l'observateur restent non traités ; Mikan rentrera avec Sam après les cours.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5112,
+            "completion": 1206
+          },
+          "durationMs": 11015
+        },
+        "on": {
+          "window": [
+            68,
+            69
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785586699_68_0_tk29g",
+              "event_type": "revelation",
+              "importance": 7,
+              "summary": "Sam relâche très légèrement la bride de son pouvoir pour activer discrètement son Rinnegan sans que sa pupille change visiblement. Le monde physique s'efface et il cartographie les flux de Reiatsu du lycée : la faible lueur spirituelle d'Orihime, la pression brute et instable d'Ichigo Kurosaki, et le vide abyssal autour de Shiki. À environ trois cents mètres du bâtiment, près des bois bordant l'école, il détecte une déchirure dans la structure du monde — une perturbation locale, pas une Garganta — par laquelle un Hollow de classe inférieure s'est manifesté, attiré par la concentration d'âmes sensibles de la classe 1-3. Plus inquiétant encore, il perçoit une seconde signature plus fine et disciplinée : un observateur, probablement un Shinigami en mission de reconnaissance, qui surveille la zone en attendant de voir si l'anomalie provoquée par Sam et Shiki déclenche un incident.",
+              "result": "Sam sait qu'un Hollow rôde près des bois et qu'un Shinigami observe la zone ; la Soul Society commence à s'intéresser à leur présence.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Orihime",
+                "Ichigo Kurosaki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785586699_68_1_15mf3",
+              "event_type": "dialogue_significant",
+              "importance": 5,
+              "summary": "Shiki, ayant senti le léger changement dans la densité de l'air autour de Sam, murmure qu'il a trouvé quelque chose sans quitter le tableau des yeux. Elle scanne la direction indiquée par le regard de Sam et identifie elle aussi les lignes de rupture dans l'air grâce à ses Yeux de la Perception de la Mort. Elle confirme la présence d'un Hollow errant et d'un observateur, et en déduit avec un sourire glacial que la Soul Society commence à s'intéresser à leur mascarade lycéenne — l'idée d'être traquée ne l'effraie pas, elle la stimule. Elle se rapproche de Sam, épaule contre épaule, et lui demande s'ils s'occupent du ménage avant ou après avoir emmené Mikan chez eux.",
+              "result": "Shiki et Sam partagent la même lecture de la menace ; Shiki se prépare au combat et attend la décision de Sam sur l'ordre des priorités.",
+              "characters": [
+                "Sam Ashina",
+                "Shiki Ryougi",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785586699_68_2_cx5k5",
+              "event_type": "other",
+              "importance": 3,
+              "summary": "Sam choisit de laisser les cours se dérouler normalement et décide que Mikan rentrera avec lui à la fin de la journée. Il ne réagit pas immédiatement à la menace du Hollow ni à l'observateur Shinigami, privilégiant la fin des cours et la prise en charge de Mikan.",
+              "result": "La menace du Hollow et de l'observateur reste en suspens ; Mikan est censée rentrer avec Sam après les cours.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706829210_66_0_r5zuc",
+              "event_type": "revelation",
+              "summary": "Pendant le cours, Sam perçoit une vibration du Jūreichi s'intensifier légèrement : une pression spirituelle commence à s'éveiller quelque part dans Karakura, peut-être même dans l'enceinte du lycée. Ce n'est pas encore une attaque, mais un signal — un Hollow ou un émissaire de la Soul Society s'approche de la zone. Sam visualise la structure du bâtiment et les flux de Reiatsu qui s'y croisent, comprenant que la journée ne se terminera pas simplement par un déménagement."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706829210_66_1_9144b",
+              "event_type": "dialogue_significant",
+              "summary": "Alors que Sam reprend sa place et que la classe murmure, Shiki s'installe à ses côtés en position de sentinelle. Elle lui murmure d'un ton monocorde, avec un léger sourire, que le silence lui va bien et que c'est là qu'on sent le mieux son influence. Elle savoure ce calme apparent tout en sachant que sous la surface, Sam a déjà tissé des liens de dépendance et de désir."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706829210_66_2_ll2o1",
+              "event_type": "character_state_change",
+              "summary": "Mikan Tsumiki, rentrée dans sa bulle la tête baissée, garde son attention focalisée sur Sam avec une intensité presque palpable : elle attend, elle espère. De son côté, Sam joue le lycéen modèle pendant les deux heures de cours, prenant des notes avec une application feinte tout en restant conscient de son environnement."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706663374_0_1_hae58",
+              "event_type": "revelation",
+              "summary": "L'atmosphère de Karakura, bâtie sur l'actuel Jūreichi, laisse percer des ondulations de Reiatsu anormales dès le jour de la rentrée, comme si la ville sentait converger des présences hors normes. Sam garde sa bride scellée et son Rinnegan dissimulé, conscient que la journée peut réserver aussi bien des frottements humains que les premiers signes d'un Hollow ou d'un observateur attentif dans l'ombre."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706663374_0_0_b08x8",
+              "event_type": "character_introduction",
+              "summary": "Chisa Yukizome arrive au manoir du domaine Ashina, dossiers en main, pour finaliser la couverture scolaire de Sam et Shiki avant leur rentrée en classe 1-3 au lycée de Karakura. Son entrain habituel contraste avec la retenue froide de Shiki, installant une tension subtile entre les deux femmes dès le matin. Sam, bride scellée et Rinnegan masqué, se prépare à une journée qui pourrait mêler quiproquos de classe et premiers signes de Hollow ou d'observateur dans l'ombre."
+            },
+            {
+              "id": "M6",
+              "event_id": "eb_1797706677793_10_0_l3iri",
+              "event_type": "travel",
+              "summary": "Sam, Shiki Ryougi et Chisa Yukizome prennent le bus municipal de Karakura pour rejoindre le lycée de Karakura. Chisa rappelle le plan : rester discrets, passer pour un lycéen modèle et sa compagne mystérieuse, et éviter d'attirer l'attention sur leurs talents particuliers, surtout avec la sensibilité spirituelle actuelle de la ville. Shiki accepte à contrecœur de jouer le rôle d'élève ordinaire pour préserver le calme de Sam, tout en restant collée à lui. À l'approche de l'établissement, la vibration du Jūreichi devient plus pressante, comme si le lycée concentrait les anomalies spirituelles de la région."
+            }
+          ],
+          "tokens": {
+            "prompt": 6214,
+            "completion": 1297
+          },
+          "durationMs": 11039
+        },
+        "offMatchesExisting": 1,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 3
+      },
+      {
+        "window": [
+          70,
+          71
+        ],
+        "existingCount": 3,
+        "off": {
+          "window": [
+            70,
+            71
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785595273_70_0_pja1x",
+              "event_type": "travel",
+              "importance": 3,
+              "summary": "À la fin des cours, Sam prend Mikan par la main et la conduit hors du lycée Karakura, Shiki fermant la marche. Le trajet se fait dans un silence lourd, Mikan tremblant et collée à Sam comme si elle craignait de s'évaporer. Ils arrivent à son petit appartement pour récupérer ses affaires.",
+              "result": "Mikan quitte le lycée et son ancien logement pour suivre Sam.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785595273_70_1_z2p02",
+              "event_type": "discovery",
+              "importance": 4,
+              "summary": "Shiki inspecte l'appartement de Mikan et le trouve pathétique, le comparant à l'antichambre d'une morgue. Le logement est petit, sombre, d'une propreté clinique, sans aucun objet personnel. Shiki trie les affaires sans demander l'avis de Mikan, gardant quelques livres de médecine et vêtements essentiels et jetant le reste. Mikan ne proteste pas et regarde son ancien monde disparaître avec soulagement plutôt que tristesse.",
+              "result": "Les quelques biens essentiels de Mikan sont emportés ; le reste de son ancienne vie est abandonné.",
+              "characters": [
+                "Shiki Ryougi",
+                "Mikan Tsumiki",
+                "Sam Ashina"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785595273_70_2_0vi1w",
+              "event_type": "location_change",
+              "importance": 4,
+              "summary": "Sam conduit Mikan au domaine Ashina. Le contraste entre son appartement gris et les portes monumentales et jardins immenses du manoir la laisse sans voix ; elle s'arrête sur le seuil, intimidée. Sam la guide jusqu'à une chambre spacieuse baignée par la lumière du couchant, avec un lit confortable et une fenêtre sur la forêt de bambous. Mikan murmure, incrédule, demandant si c'est vraiment pour elle, la reconnaissance et la soumission dans le regard. Shiki annonce que l'installation est terminée et qu'il est temps de donner sa surprise à Mikan.",
+              "result": "Mikan réside désormais au domaine Ashina, consciente que ce foyer a un prix : l'appartenance totale.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5189,
+            "completion": 939
+          },
+          "durationMs": 8571
+        },
+        "on": {
+          "window": [
+            70,
+            71
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785615243_70_0_qxhgs",
+              "event_type": "location_change",
+              "importance": 5,
+              "summary": "À la fin des cours, Sam Ashina prend Mikan Tsumiki par la main et l'entraîne hors du lycée de Karakura, Shiki Ryougi fermant la marche pour écarter toute tentative d'interposition. Le trajet se fait dans un silence lourd de sens, Mikan collée à Sam, sa main tremblant dans la sienne comme si elle craignait de s'évaporer s'il la lâchait.",
+              "result": "Mikan quitte le lycée sous la protection de Sam et Shiki, en route vers son nouveau foyer.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785615243_70_1_4xhxd",
+              "event_type": "other",
+              "importance": 4,
+              "summary": "Arrivés au petit appartement de Mikan, Sam et Shiki découvrent un logement sombre, d'une propreté clinique et stérile, sans aucun objet personnel — l'antre d'une personne qui a passé des années à ne laisser aucune trace. Shiki laisse échapper un bruit de dégoût et compare la pièce à l'antichambre d'une morgue. Sans demander son avis à Mikan, elle trie les quelques livres de médecine et vêtements essentiels et jette le reste avec mépris ; Mikan, immobile, regarde son ancien monde disparaître sans tristesse, seulement avec un profond soulagement.",
+              "result": "Les affaires de Mikan sont réduites à l'essentiel ; son ancienne vie est abandonnée sans regret.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785615243_70_2_k6bsk",
+              "event_type": "location_change",
+              "importance": 5,
+              "summary": "Sam conduit Mikan au domaine Ashina. Le contraste entre le petit appartement gris et les portes monumentales, les jardins immenses et la puissance qui se dégage du manoir laisse Mikan sans voix ; elle s'arrête sur le seuil, intimidée. Sam la guide à travers les couloirs de bois poli jusqu'à une chambre spacieuse baignée par la lumière orangée du couchant, avec un lit confortable et une fenêtre sur la forêt de bambous. Mikan murmure, les yeux écarquillés, demandant si c'est vraiment pour elle, la reconnaissance et la soumission brillant dans son regard ; elle sait que ce foyer a un prix, l'appartenance totale. Shiki apparaît alors dans l'encadrement de la porte et déclare que l'installation est terminée, qu'il est temps de donner à « la petite » sa surprise.",
+              "result": "Mikan découvre sa chambre au domaine Ashina et mesure le prix de son nouveau foyer ; Shiki rappelle qu'il est temps de révéler la surprise.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706833879_68_0_vzee5",
+              "event_type": "discovery",
+              "summary": "Sam active discrètement son Rinnegan en classe et perçoit les flux de Reiatsu du lycée : la faible lueur spirituelle d'Orihime, la pression brute d'Ichigo Kurosaki et le vide abyssal autour de Shiki. À environ trois cents mètres, près des bois bordant l'école, il détecte une déchirure dans la structure du monde : un Hollow de classe inférieure attiré par la concentration d'âmes sensibles de la classe 1-3. Plus inquiétant encore, il repère une seconde signature spirituelle fine et disciplinée — probablement un Shinigami en mission de reconnaissance qui observe la zone."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706833879_68_1_eqs8v",
+              "event_type": "dialogue_significant",
+              "summary": "Shiki murmure à Sam qu'elle a senti le changement dans la densité de l'air et confirme sa lecture : un Hollow errant et un observateur. Elle en déduit que la Soul Society commence à s'intéresser à leur « mascarade lycéenne » et esquisse un sourire glacial, stimulée plutôt qu'effrayée à l'idée d'être traquée. Elle se rapproche de lui, épaule contre épaule, et lui demande s'ils s'occupent du ménage avant ou après avoir emmené Mikan chez eux."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706833879_68_2_2grli",
+              "event_type": "other",
+              "summary": "Sam choisit d'ignorer la menace pour l'instant : les cours se poursuivent normalement et il décide que Mikan rentrera avec lui. Il laisse ainsi le Hollow et l'observateur Shinigami en suspens, Shiki pouvant s'en charger discrètement si nécessaire."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706799060_58_0_o7el8",
+              "event_type": "promise_or_oath",
+              "summary": "Sam Ashina propose à Mikan Tsumiki de venir vivre avec lui au domaine Ashina, lui offrant un foyer et une protection en échange de son appartenance totale. Mikan, bouleversée, accepte et jure de faire tout ce qu'il lui demandera, remettant les clés de sa vie entre ses mains. Shiki Ryougi entérine l'arrivée de la nouvelle recrue en la marquant d'une main sur la tête et en l'avertissant qu'elle devra apprendre vite à servir au domaine Ashina."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706810232_62_0_ty6nn",
+              "event_type": "promise_or_oath",
+              "summary": "Sam serre Mikan contre lui et lui promet qu'au domaine Ashina elle aura sa propre chambre, un espace rien qu'à elle où elle pourra se reposer sans crainte, et qu'il veillera à son confort et à ce que personne ne vienne la déranger. Pour Mikan, cette promesse est monumentale : l'idée d'un refuge où elle n'aurait plus à s'excuser d'exister la fait fondre en larmes de soulagement contre lui. Shiki confirme en posant la main sur l'épaule de Mikan que le domaine est vaste et qu'elle ne s'y perdra pas tant qu'elle suivra Sam."
+            },
+            {
+              "id": "M6",
+              "event_id": "eb_1797706775451_40_0_jezg8",
+              "event_type": "relationship_change",
+              "summary": "Sam prend Mikan par la main sans hésiter et la conduit, sous la protection silencieuse de Shiki, jusqu'à un recoin isolé du toit du lycée de Karakura, derrière d'épaisses cuves de ventilation. Il la place doucement contre le mur froid et se rapproche pour créer un cocon d'intimité. Mikan, dont les doigts tremblent mais qui s'agrippe à sa main comme à une bouée, lui demande pourquoi il l'a emmenée ici ; pour la première fois, Sam distingue la nuance gris-mauve de ses iris derrière ses bandages. Shiki confirme que personne d'autre n'est présent et signale à Sam, d'un regard, qu'il a le champ libre. Mikan frissonne sous la proximité de Sam, partagée entre confusion et gratitude."
+            }
+          ],
+          "tokens": {
+            "prompt": 6468,
+            "completion": 1049
+          },
+          "durationMs": 17484
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 1,
+        "onNewNotExisting": 2
+      },
+      {
+        "window": [
+          30,
+          31
+        ],
+        "existingCount": 1,
+        "off": {
+          "window": [
+            30,
+            31
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785700728_30_0_eqrog",
+              "event_type": "dialogue_significant",
+              "importance": 4,
+              "summary": "Sam Ashina utilise son ombre pour récupérer discrètement le petit mot que Mikan Tsumiki avait laissé, y lit son nom écrit d'une main tremblante et le range dans sa poche. Il répond ensuite à la professeure Chisa Yukizome sur le système féodal avec une précision qui la surprend et l'amuse, tout en gardant une couverture de lycéen modèle. Shiki Ryougi remarque qu'il s'intéresse à Mikan, murmure son nom avec froideur et se rapproche de lui en signe de protection territoriale. Mikan, recroquevillée au fond de la classe, semble troublée que quelqu'un ait pris la peine de lui demander son nom.",
+              "result": "Sam connaît désormais le nom de Mikan Tsumiki ; Shiki a noté ce nouvel intérêt et se montre plus possessive ; Chisa retire ses doutes sur le sérieux de Sam.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Chisa Yukizome",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5111,
+            "completion": 460
+          },
+          "durationMs": 5983
+        },
+        "on": {
+          "window": [
+            30,
+            31
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785712765_30_0_wnopl",
+              "event_type": "revelation",
+              "importance": 5,
+              "summary": "Sam Ashina récupère le papier laissé par la fille aux bandages grâce à son ombre et découvre son nom : Mikan Tsumiki. La réponse, écrite d'une main tremblante, demande pourquoi il s'intéresse à elle et précise qu'elle n'a pas de petit ami. Sam sourit et range le papier dans sa poche, gardant l'information pour lui.",
+              "result": "Sam connaît désormais le nom de Mikan Tsumiki et en sait un peu plus sur sa personnalité timide.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785712765_30_1_ne7of",
+              "event_type": "dialogue_significant",
+              "importance": 4,
+              "summary": "Chisa Yukizome interpelle Sam sur sa définition du système féodal, le taquinant sur ses supposés poèmes d'amour. Sam répond avec une précision et une maturité inhabituelles, évoquant la hiérarchie stricte et les obligations mutuelles du système, un discret clin d'œil au Pacte Ancestral de son clan. Chisa, surprise mais amusée, retire ses doutes sur son sérieux.",
+              "result": "Chisa est impressionnée par la maturité de Sam et retire ses doutes sur son sérieux, renforçant sa couverture de lycéen modèle.",
+              "characters": [
+                "Sam Ashina",
+                "Chisa Yukizome"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785712765_30_2_05qwu",
+              "event_type": "relationship_change",
+              "importance": 5,
+              "summary": "Shiki Ryougi remarque que Sam a lu le nom de Mikan et se rapproche encore de lui, pressant fermement son épaule contre la sienne. Elle murmure le nom de Mikan avec une neutralité analytique, notant ce nouveau centre d'intérêt sans ressentir de menace romantique immédiate. Elle jette un regard froid et protecteur vers le fond de la classe, signalant que le territoire reste surveillé.",
+              "result": "Shiki affirme sa présence et sa possessivité envers Sam tout en surveillant Mikan de loin.",
+              "characters": [
+                "Shiki Ryougi",
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706751951_28_0_t8bfz",
+              "event_type": "dialogue_significant",
+              "summary": "Pendant le cours de Chisa, Sam utilise une ombre pour faire passer un mot à la fille aux bandages, lui demandant son nom et si elle a un petit ami. La jeune fille sursaute, remarque l'ombre sans effroi et semble intriguée que quelqu'un d'autre perçoive le monde avec la même anomalie qu'elle. Shiki, collée à Sam, voit tout et murmure qu'il est incorrigible sans intercepter le message. La fille aux bandages écrit une réponse hésitante et laisse le papier plié sur son bureau pour que l'ombre vienne le chercher."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706751951_28_1_a40hb",
+              "event_type": "character_state_change",
+              "summary": "Chisa Yukizome se retourne brusquement et surprend un mouvement suspect entre Sam et le fond de la classe. Avec un sourire malicieux, elle interpelle Sam en lui demandant s'il est d'accord avec sa définition du système féodal ou s'il est trop occupé à écrire des poèmes d'amour. Elle croise les bras et attend une réponse tout en observant la dynamique entre Sam et la fille aux bandages."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706751951_28_2_ln5ms",
+              "event_type": "revelation",
+              "summary": "Sam révèle que la fille aux bandages s'appelle Tsumiki Mikan."
+            }
+          ],
+          "tokens": {
+            "prompt": 5634,
+            "completion": 1142
+          },
+          "durationMs": 10325
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 3
+      },
+      {
+        "window": [
+          44,
+          45
+        ],
+        "existingCount": 1,
+        "off": {
+          "window": [
+            44,
+            45
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785718634_44_0_cgll5",
+              "event_type": "promise_or_oath",
+              "importance": 8,
+              "summary": "Sur le toit isolé du lycée de Karakura, Sam Ashina propose à Mikan Tsumiki de lui appartenir, non comme une faveur mais comme un contrat d'appartenance. Terrifiée mais désespérée de mettre fin à sa solitude, Mikan accepte en pleurant, se blottit contre son torse et abdique sa volonté au profit de celle de l'héritier Ashina. Shiki Ryougi valide l'engagement en posant sa main sur la tête de Mikan comme sur une propriété, et prévient la jeune fille qu'elle vient de signer son arrêt de mort social et ne respire désormais que quand Sam le permet. Mikan est intégrée au cercle fermé, non comme une égale mais comme une extension de la volonté de Sam.",
+              "result": "Mikan Tsumiki appartient désormais à Sam Ashina et lui est absolument soumise ; Shiki Ryougi approuve et se montre possessive.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5052,
+            "completion": 446
+          },
+          "durationMs": 5868
+        },
+        "on": {
+          "window": [
+            44,
+            45
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785727654_44_0_5nh08",
+              "event_type": "promise_or_oath",
+              "importance": 8,
+              "summary": "Sam Ashina propose explicitement à Mikan Tsumiki de lui appartenir, non comme une faveur mais comme un contrat d'appartenance. Mikan, d'abord terrifiée à l'idée d'être liée à quelqu'un, y voit la fin de son errance et de sa solitude et accepte avec un sanglot étouffé, se laissant retomber contre le torse de Sam, totalement soumise. Elle abdique sa volonté au profit de celle de l'héritier Ashina. Shiki Ryougi entérine l'accord en posant sa main sur la tête de Mikan comme sur une propriété, et l'avertit qu'elle ne respire désormais que quand Sam le permet.",
+              "result": "Mikan appartient désormais à Sam ; elle est intégrée au cercle fermé de Sam et Shiki comme extension de sa volonté, non comme une égale.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706775451_40_0_jezg8",
+              "event_type": "relationship_change",
+              "summary": "Sam prend Mikan par la main sans hésiter et la conduit, sous la protection silencieuse de Shiki, jusqu'à un recoin isolé du toit du lycée de Karakura, derrière d'épaisses cuves de ventilation. Il la place doucement contre le mur froid et se rapproche pour créer un cocon d'intimité. Mikan, dont les doigts tremblent mais qui s'agrippe à sa main comme à une bouée, lui demande pourquoi il l'a emmenée ici ; pour la première fois, Sam distingue la nuance gris-mauve de ses iris derrière ses bandages. Shiki confirme que personne d'autre n'est présent et signale à Sam, d'un regard, qu'il a le champ libre. Mikan frissonne sous la proximité de Sam, partagée entre confusion et gratitude."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706784647_42_0_kzna9",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina réduit la distance avec Mikan Tsumiki et pose son front contre le sien avant de l'embrasser chastement, un geste intime et protecteur. Mikan, submergée, s'effondre presque contre lui, agrippant son uniforme, le visage rouge et le corps tremblant d'une surcharge émotionnelle. Pour elle, ce baiser est un acte de marquage qui lui dit qu'elle n'est plus seule et qu'elle appartient désormais à quelqu'un. Shiki Ryougi observe sans s'interposer, puis pose sa main sur l'épaule de Sam et l'avertit qu'il est dangereux de donner autant d'espoir à quelqu'un d'aussi fragile, car Mikan ne pourra plus jamais se passer de lui. Mikan reste totalement soumise, la tête contre le torse de Sam."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706761002_34_0_6njd8",
+              "event_type": "relationship_change",
+              "summary": "Pendant le cours, Sam pivote la tête vers Mikan au fond de la salle et lui adresse un sourire doux et un hochement de tête assuré, sans aucune pitié. Mikan, habituée à être invisible ou moquée, lève les yeux et croise ce regard déterminé ; ses épaules se redressent légèrement et un espoir terrifiant s'éveille en elle. Sam devient pour elle le centre de gravité de son monde. Shiki, qui observe la scène, resserre sa prise sur la nuque de Sam et murmure qu'il a un don pour collectionner les choses brisées, rappelant qu'elle tient la laisse."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706761276_32_1_m8uvr",
+              "event_type": "relationship_change",
+              "summary": "Shiki Ryougi réagit à l'approche de Sam envers Mikan en posant sa main sur la nuque de Sam, exerçant une pression ferme et presque possessive. Elle lui rappelle physiquement qu'il peut chasser d'autres proies mais ne doit jamais oublier qui est son ancre, et lui dit avec un souffle froid qu'elle espère qu'il a assez de place dans son cœur pour toutes ces fragilités. Sa réaction mêle défi et acceptation du jeu de pouvoir de Sam."
+            }
+          ],
+          "tokens": {
+            "prompt": 6074,
+            "completion": 410
+          },
+          "durationMs": 6135
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 1
+      },
+      {
+        "window": [
+          58,
+          59
+        ],
+        "existingCount": 1,
+        "off": {
+          "window": [
+            58,
+            59
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785731986_58_0_s7740",
+              "event_type": "promise_or_oath",
+              "importance": 8,
+              "summary": "Sam Ashina serre la main de Mikan Tsumiki et lui propose de venir vivre au domaine Ashina, lui offrant un foyer et une protection en échange d'une appartenance totale. Mikan, d'abord figée par le choc, finit par accepter et promet de faire tout ce que Sam lui demandera, remettant les clés de sa vie entre ses mains. Shiki Ryougi accueille la nouvelle recrue avec un sourire narquois, posant sa main sur sa tête et l'avertissant que le domaine n'est pas pour les gens ordinaires.",
+              "result": "Mikan devient résidente du domaine Ashina et se soumet totalement à Sam ; Shiki marque son intégration au cercle.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 5042,
+            "completion": 386
+          },
+          "durationMs": 4332
+        },
+        "on": {
+          "window": [
+            58,
+            59
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785739017_58_0_fieqa",
+              "event_type": "promise_or_oath",
+              "importance": 8,
+              "summary": "Sam Ashina propose à Mikan Tsumiki de venir vivre au domaine Ashina, lui offrant un foyer et une protection en échange de son appartenance totale. Mikan, figée par une offre aussi monumentale, panique puis cède : elle accepte de venir, promettant de faire tout ce qu'il demandera, remettant les clés de sa vie entre les mains de Sam. Shiki Ryougi valide l'engagement en posant sa main sur la tête de Mikan comme sur une nouvelle recrue, l'avertissant que le domaine Ashina n'est pas un endroit pour les gens ordinaires et qu'elle devra apprendre vite à servir.",
+              "result": "Mikan devient membre du domaine Ashina et propriété soumise de Sam ; Shiki la marque comme recrue à former.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706799850_54_0_eniim",
+              "event_type": "dialogue_significant",
+              "summary": "Dans le jardin intérieur du lycée de Karakura, Sam invite Shiki à le nourrir, ce qui surprend Mikan qui n'a jamais vu personne donner d'ordres aussi domestiques à Shiki. Shiki accepte avec un sourire presque imperceptible, prend les baguettes des mains de Mikan d'un geste possessif et nourrit Sam en soutenant son regard, déclarant que c'est un privilège et non un service. Mikan, fascinée et intimidée, murmure que c'est très beau, percevant pour la première fois sans s'en plaindre la force du lien entre Sam et Shiki. Sam demande ensuite à Mikan si elle habite toute seule."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706799307_56_0_ihpz3",
+              "event_type": "dialogue_significant",
+              "summary": "Sam demande à Mikan si elle vit seule. Mikan confirme, d'une voix tremblante, qu'elle habite seule la plupart du temps et s'occupe de tout, mais que c'est très calme, trop calme parfois. La tristesse qui imprègne ses mots révèle une solitude imposée plutôt que choisie, et elle semble gênée d'en parler, comme si son isolement prouvait son insignifiance. Shiki, la main sur l'épaule de Sam, comprend immédiatement l'opportunité : une fille sans attaches est une proie idéale pour être absorbée par le domaine Ashina."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706780449_44_0_36xk4",
+              "event_type": "promise_or_oath",
+              "summary": "Sam demande à Mikan si elle accepte de lui appartenir. Après un instant de choc et de peur, Mikan, en larmes, accepte avec désespoir, déclarant qu'elle sera tout ce qu'il voudra et qu'elle ne veut plus être seule. Elle s'effondre contre son torse, abdiquant sa volonté au profit de celle de l'héritier Ashina. Shiki valide l'engagement en posant sa main sur la tête de Mikan comme sur une propriété, lui annonçant qu'elle ne respire désormais que quand Sam le permet."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706784647_42_0_kzna9",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina réduit la distance avec Mikan Tsumiki et pose son front contre le sien avant de l'embrasser chastement, un geste intime et protecteur. Mikan, submergée, s'effondre presque contre lui, agrippant son uniforme, le visage rouge et le corps tremblant d'une surcharge émotionnelle. Pour elle, ce baiser est un acte de marquage qui lui dit qu'elle n'est plus seule et qu'elle appartient désormais à quelqu'un. Shiki Ryougi observe sans s'interposer, puis pose sa main sur l'épaule de Sam et l'avertit qu'il est dangereux de donner autant d'espoir à quelqu'un d'aussi fragile, car Mikan ne pourra plus jamais se passer de lui. Mikan reste totalement soumise, la tête contre le torse de Sam."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706781561_46_0_1g0f5",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina embrasse Mikan Tsumiki avec une passion possessive, la collant contre lui et explorant sa bouche avec assurance, scellant physiquement le pacte d'appartenance. Mikan gémit, submergée de plaisir et de terreur, s'accrochant à ses épaules, convaincue qu'elle n'est plus invisible mais devenue l'objet du désir d'un être puissant. Shiki Ryougi, main sur l'épaule de Sam, observe avec un calme satisfait, caresse la joue bandée de Mikan comme un trophée et déclare qu'elle est à lui et qu'elle sait désormais ce que cela signifie. À la fin du baiser, Mikan reste haletante contre l'épaule de Sam, en soumission absolue."
+            }
+          ],
+          "tokens": {
+            "prompt": 6275,
+            "completion": 387
+          },
+          "durationMs": 4363
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 1
+      },
+      {
+        "window": [
+          92,
+          93
+        ],
+        "existingCount": 2,
+        "off": {
+          "window": [
+            92,
+            93
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785743864_92_0_pjnd3",
+              "event_type": "relationship_change",
+              "importance": 7,
+              "summary": "Sam demande à Mikan d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan, bouleversée, prononce « Sam » pour la première fois avec une douceur fragile et fond en larmes contre son épaule, non de détresse mais de reconnaissance. Elle déclare vouloir être tout pour lui et accepte un lien d'appartenance mutuelle, se sentant non plus simple possession mais propriété précieuse d'un homme qui l'aime dans sa brisure.",
+              "result": "Le lien entre Sam et Mikan se transforme : Mikan se considère désormais comme son égale dévouée et son refuge, et non plus comme une simple servante.",
+              "characters": [
+                "Sam",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 4656,
+            "completion": 383
+          },
+          "durationMs": 4846
+        },
+        "on": {
+          "window": [
+            92,
+            93
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785751327_92_0_4ymi1",
+              "event_type": "relationship_change",
+              "importance": 7,
+              "summary": "Sam Ashina demande à Mikan Tsumiki de cesser de l'appeler « Maître » et de l'appeler simplement « Sam », affirmant qu'elle lui appartient autant qu'il lui appartient. Mikan se fige, bouleversée : le mot « Maître » était son unique bouclier et la définition de son existence. Elle prononce son prénom pour la première fois avec une douceur fragile, s'accroche à son cou et s'effondre en sanglots de reconnaissance, déclarant qu'elle veut être tout pour lui. Leur lien glisse d'une domination formelle vers une appartenance mutuelle revendiquée.",
+              "result": "Mikan doit désormais appeler Sam par son prénom ; elle se perçoit comme l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure, et non plus comme une simple possession.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797708095223_86_0_hflj2",
+              "event_type": "relationship_change",
+              "summary": "Sam impose une domination physique à Mikan en la guidant fermement par la nuque au moment critique, la faisant basculer de l'affection à la soumission pure. Mikan accueille chaque jet de semence avec une dévotion absolue, refusant d'en perdre une goutte, puis murmure « Merci... merci, Maître... » en posant son front contre le genou de Sam. Dans son regard ne subsiste plus aucune trace de la lycéenne timide et brisée : seule demeure une satisfaction profonde d'appartenir et d'avoir été marquée."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797708323799_90_0_yc16h",
+              "event_type": "relationship_change",
+              "summary": "Pendant une exploration intime, Sam demande à Mikan de cesser de l'appeler « Maître » et de l'appeler simplement « Sam », affirmant qu'elle lui appartient autant qu'il lui appartient. Mikan, déjà saturée et dévouée, reçoit cette redéfinition de leur lien comme une reconnaissance d'égalité affective plutôt que de simple soumission. La dynamique entre eux glisse d'une domination hiérarchique vers une appartenance mutuelle revendiquée."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706781561_46_0_1g0f5",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina embrasse Mikan Tsumiki avec une passion possessive, la collant contre lui et explorant sa bouche avec assurance, scellant physiquement le pacte d'appartenance. Mikan gémit, submergée de plaisir et de terreur, s'accrochant à ses épaules, convaincue qu'elle n'est plus invisible mais devenue l'objet du désir d'un être puissant. Shiki Ryougi, main sur l'épaule de Sam, observe avec un calme satisfait, caresse la joue bandée de Mikan comme un trophée et déclare qu'elle est à lui et qu'elle sait désormais ce que cela signifie. À la fin du baiser, Mikan reste haletante contre l'épaule de Sam, en soumission absolue."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706780449_44_0_36xk4",
+              "event_type": "promise_or_oath",
+              "summary": "Sam demande à Mikan si elle accepte de lui appartenir. Après un instant de choc et de peur, Mikan, en larmes, accepte avec désespoir, déclarant qu'elle sera tout ce qu'il voudra et qu'elle ne veut plus être seule. Elle s'effondre contre son torse, abdiquant sa volonté au profit de celle de l'héritier Ashina. Shiki valide l'engagement en posant sa main sur la tête de Mikan comme sur une propriété, lui annonçant qu'elle ne respire désormais que quand Sam le permet."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706856679_78_0_it1q2",
+              "event_type": "relationship_change",
+              "summary": "Après l'acte, Shiki Ryougi pose la main sur le ventre de Mikan Tsumiki et déclare que la marque est désormais indélébile, que Mikan appartient à Sam jusque dans ses rêves. Mikan sombre dans une léthargie de soumission totale, saturée et comblée, convaincue d'être devenue le récipient de la volonté de l'héritier Ashina. Shiki exprime une fierté froide envers Sam pour la force avec laquelle il a revendiqué sa nouvelle possession. Sam ordonne ensuite à Shiki d'aller chercher Chisa."
+            }
+          ],
+          "tokens": {
+            "prompt": 5771,
+            "completion": 428
+          },
+          "durationMs": 5150
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 1
+      },
+      {
+        "window": [
+          108,
+          109
+        ],
+        "existingCount": 2,
+        "off": {
+          "window": [
+            108,
+            109
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785761385_108_0_cfesq",
+              "event_type": "relationship_change",
+              "importance": 8,
+              "summary": "Sam Ashina déchire le collant de Chisa Yukizome et commence à la pénétrer, du sang s'écoulant de sa fente tant elle est serrée. Chisa cède totalement et avoue que Sam est l'homme qui la possède, renonçant à son autorité d'enseignante et à son rôle de surveillance. Elle ne le voit plus comme un élève mais comme son seul et unique maître. Shiki Ryougi, témoin depuis la porte, rit avec satisfaction et souligne qu'il est plus reposant d'avouer que de faire semblant d'être sérieuse. Mikan Tsumiki reste blottie contre le dos de Chisa, partageant la chaleur de l'instant.",
+              "result": "Chisa Yukizome se soumet entièrement à Sam et renonce à son statut d'enseignante ; elle est intégrée de fait au harem du domaine Ashina.",
+              "characters": [
+                "Sam Ashina",
+                "Chisa Yukizome",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 4942,
+            "completion": 469
+          },
+          "durationMs": 10056
+        },
+        "on": {
+          "window": [
+            108,
+            109
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785776969_108_0_57avq",
+              "event_type": "relationship_change",
+              "importance": 8,
+              "summary": "Sam Ashina pousse Chisa Yukizome à avouer ce qu'il est pour elle en la mordillant et en lui demandant si elle le voit encore comme un élève à surveiller ou comme un homme à part entière. Chisa, submergée, admet qu'elle ne peut plus faire semblant et déclare qu'il est l'homme qui la possède et qu'elle veut être à lui. En prononçant son prénom et en renonçant à son autorité de Sensei, elle signe sa soumission totale. Shiki Ryougi, depuis la porte, ricane et la félicite d'avouer enfin, soulignant que c'est plus reposant que de jouer la professeure sérieuse.",
+              "result": "Chisa renonce à son autorité d'enseignante et se déclare possession de Sam ; elle est désormais totalement soumise.",
+              "characters": [
+                "Sam Ashina",
+                "Chisa Yukizome",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            },
+            {
+              "event_id": "eb_1797785776969_108_1_fta64",
+              "event_type": "character_state_change",
+              "importance": 6,
+              "summary": "Sam Ashina déchire le collant de Chisa Yukizome et commence à la pénétrer ; du sang coule de sa fente tant elle est serrée. Chisa, déjà brisée et totalement soumise, subit cette intrusion dans la chambre de Mikan sous le regard de Shiki Ryougi. La douleur et l'étroitesse marquent la consommation physique de sa reddition.",
+              "result": "Chisa est physiquement possédée par Sam ; sa reddition devient charnelle.",
+              "characters": [
+                "Sam Ashina",
+                "Chisa Yukizome",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797709780857_102_0_3hqqm",
+              "event_type": "relationship_change",
+              "summary": "Sam ordonne à Chisa de s'approcher et de toucher Mikan, qui est nue contre lui. Malgré son blocage initial, Chisa obéit : elle s'approche du lit et effleure l'épaule puis les cicatrices de Mikan, qui gémit de plaisir et s'appuie contre Sam. En la touchant, Chisa prend conscience que Mikan n'est plus la victime fragile qu'elle protégeait au lycée, mais une compagne de soumission épanouie, et sa barrière professionnelle de « Sensei » s'effondre. Shiki se moque depuis l'entrée, devinant que Chisa est déjà accrochée et veut le même regard de Sam. Chisa, le visage rouge, se tourne vers Sam avec une faim qu'elle ne peut plus cacher."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797710071109_106_0_mzelh",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina force Chisa Yukizome dans un baiser possessif et lui murmure qu'il l'avait remarquée et désirée dès leur première rencontre, quand le clan Ryougi les avait présentés. Chisa, bouleversée, se sent vue et reconnue plutôt que simplement soumise ; elle s'accroche à son cou et s'arc-boute contre lui dans un besoin presque désespéré. Mikan Tsumiki se frotte contre Sam, ravie de voir Chisa rejoindre leur cercle d'intimité. Shiki Ryougi, appuyée au cadre de la porte, observe la scène avec un demi-sourire cynique et constate que Chisa fond sous les paroles de Sam. Sam demande ensuite à Chisa ce qu'il est pour elle : quelqu'un à surveiller ou un homme à part entière, tout en relevant son soutien-gorge et en embrassant sa poitrine."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797709146253_100_0_7qjlz",
+              "event_type": "character_state_change",
+              "summary": "Sam ordonne à Chisa Yukizome de se déshabiller lentement sous son regard possessif, sans bouger de la chair de Mikan. Chisa, tremblante, obéit : elle retire sa veste, défait les boutons de son chemisier et fait glisser sa jupe, dévoilant sa lingerie de dentelle blanche et ses collants noirs. Shiki Ryougi, appuyée au cadre de la porte, commente avec un détachement cruel qu'elle tremble comme une feuille et a enfin trouvé sa vraie place. Chisa n'est plus la professeure de la classe 1-3 : elle est une femme exposée, rouge de honte et de désir, offerte au jugement de l'héritier Ashina."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797708847228_98_0_s34gc",
+              "event_type": "character_state_change",
+              "summary": "Alors que Sam atteint un pic de plaisir avec Mikan, il prononce le prénom de Chisa sans aucun suffixe ni marque de respect hiérarchique, brisant net son identité professionnelle. Chisa, pétrifiée, laisse glisser ses dossiers sur le tatami sans y prêter attention : elle ne voit plus l'élève turbulent mais l'homme qui redéfinit les règles de son monde. Shiki pose une main ferme sur son épaule et la pousse doucement vers l'intérieur de la pièce en lui murmurant qu'il l'a appelée et qu'il serait impoli de le faire attendre. Chisa franchit alors un point de non-retour et fait un pas hésitant vers le lit, guidée par une curiosité malsaine et un désir qu'elle ne peut plus nier."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797708483610_94_0_71fdi",
+              "event_type": "character_introduction",
+              "summary": "Chisa Yukizome arrive à la chambre de Mikan en portant des dossiers et découvre Sam en pleine possession de Mikan. Elle se fige sur le seuil, rouge de honte, incapable de détourner le regard. Shiki Ryougi, derrière elle, savoure la décomposition de sa dignité et lui déclare que c'est ici qu'elle a sa place dans l'ordre du domaine Ashina. L'autorité d'enseignante de Chisa s'évapore, remplacée par une vulnérabilité et une curiosité troublante."
+            }
+          ],
+          "tokens": {
+            "prompt": 6307,
+            "completion": 731
+          },
+          "durationMs": 7806
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 2
+      }
+    ]
+  },
+  "luna": {
+    "generatedAt": "2026-12-20T16:57:31.067Z",
+    "model": "openai/gpt-6-luna",
+    "usage": {
+      "prompt": 20498,
+      "completion": 5370,
+      "calls": 4
+    },
+    "windows": [
+      {
+        "window": [
+          30,
+          31
+        ],
+        "existingCount": 1,
+        "off": {
+          "window": [
+            30,
+            31
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785807498_30_0_omrer",
+              "event_type": "dialogue_significant",
+              "importance": 3,
+              "summary": "Sam Ashina choisit d’envoyer un second mot à Mikan Tsumiki, lui disant qu’elle deviendra sienne et qu’ils devraient d’abord faire connaissance avant de former un beau couple. La réaction de Mikan à cette proposition n’est pas encore connue.",
+              "result": "Une proposition de relation est adressée à Mikan ; aucune réponse n’est rapportée.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 4960,
+            "completion": 756
+          },
+          "durationMs": 7209
+        },
+        "on": {
+          "window": [
+            30,
+            31
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785821172_30_0_m330s",
+              "event_type": "dialogue_significant",
+              "importance": 3,
+              "summary": "Sam récupère le billet de Mikan Tsumiki avec son ombre et découvre qu’elle n’a pas de petit ami ; elle lui demande pourquoi il voulait le savoir. Il range le billet en souriant, tandis que Shiki Ryougi se rapproche de lui et surveille Mikan d’un regard protecteur. Mikan se recroqueville, troublée que Sam ait pris la peine de lui demander son nom.",
+              "result": "Sam apprend que Mikan n’a pas de petit ami ; sa question sur ses motivations reste sans réponse.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Shiki Ryougi"
+              ],
+              "updates": "eb_1797706751951_28_0_t8bfz"
+            },
+            {
+              "event_id": "eb_1797785821172_30_1_cx6zh",
+              "event_type": "dialogue_significant",
+              "importance": 3,
+              "summary": "Sam répond à Chisa Yukizome que le système féodal repose sur une hiérarchie stricte, des obligations mutuelles et un équilibre entre protection et loyauté. Sa réponse fait écho aux principes du Pacte Ancestral liant son clan à la Soul Society. Surprise par sa maturité, Chisa rit et retire ses doutes sur son sérieux, du moins pour le moment.",
+              "result": "Chisa reconnaît le sérieux de Sam, tout en le taquinant sur son rôle de poète et d’historien.",
+              "characters": [
+                "Sam Ashina",
+                "Chisa Yukizome"
+              ],
+              "updates": "eb_1797706751951_28_1_a40hb"
+            }
+          ],
+          "known": [],
+          "linked": 2,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797706751951_28_0_t8bfz",
+              "event_type": "dialogue_significant",
+              "summary": "Pendant le cours de Chisa, Sam utilise une ombre pour faire passer un mot à la fille aux bandages, lui demandant son nom et si elle a un petit ami. La jeune fille sursaute, remarque l'ombre sans effroi et semble intriguée que quelqu'un d'autre perçoive le monde avec la même anomalie qu'elle. Shiki, collée à Sam, voit tout et murmure qu'il est incorrigible sans intercepter le message. La fille aux bandages écrit une réponse hésitante et laisse le papier plié sur son bureau pour que l'ombre vienne le chercher."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797706751951_28_1_a40hb",
+              "event_type": "character_state_change",
+              "summary": "Chisa Yukizome se retourne brusquement et surprend un mouvement suspect entre Sam et le fond de la classe. Avec un sourire malicieux, elle interpelle Sam en lui demandant s'il est d'accord avec sa définition du système féodal ou s'il est trop occupé à écrire des poèmes d'amour. Elle croise les bras et attend une réponse tout en observant la dynamique entre Sam et la fille aux bandages."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706751951_28_2_ln5ms",
+              "event_type": "revelation",
+              "summary": "Sam révèle que la fille aux bandages s'appelle Tsumiki Mikan."
+            }
+          ],
+          "tokens": {
+            "prompt": 5456,
+            "completion": 1872
+          },
+          "durationMs": 11721
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 2
+      },
+      {
+        "window": [
+          92,
+          93
+        ],
+        "existingCount": 2,
+        "off": {
+          "window": [
+            92,
+            93
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785838207_92_0_g5rl9",
+              "event_type": "travel",
+              "importance": 2,
+              "summary": "Chisa arrive dans la chambre de Mikan, où se trouvent Sam Ashina et Mikan Tsumiki. Aucun échange ni réaction de leur part à son arrivée n’est décrit.",
+              "result": "Chisa rejoint la chambre de Mikan.",
+              "characters": [
+                "Chisa",
+                "Sam Ashina",
+                "Mikan Tsumiki"
+              ],
+              "updates": null
+            }
+          ],
+          "known": [],
+          "linked": 0,
+          "dropped": [],
+          "memoryNeighbors": [],
+          "tokens": {
+            "prompt": 4534,
+            "completion": 1215
+          },
+          "durationMs": 17032
+        },
+        "on": {
+          "window": [
+            92,
+            93
+          ],
+          "events": [
+            {
+              "event_id": "eb_1797785851065_92_0_oqyb8",
+              "event_type": "other",
+              "importance": 2,
+              "summary": "Chisa arrive dans la chambre de Mikan, où se trouvent Sam Ashina et Mikan Tsumiki. Son arrivée fait suite au fait que Shiki Ryougi était en route avec elle.",
+              "result": "Chisa rejoint Sam Ashina et Mikan Tsumiki dans la chambre de Mikan.",
+              "characters": [
+                "Sam Ashina",
+                "Mikan Tsumiki",
+                "Chisa"
+              ],
+              "updates": "eb_1797706856679_78_0_it1q2"
+            }
+          ],
+          "known": [],
+          "linked": 1,
+          "dropped": [],
+          "memoryNeighbors": [
+            {
+              "id": "M1",
+              "event_id": "eb_1797708095223_86_0_hflj2",
+              "event_type": "relationship_change",
+              "summary": "Sam impose une domination physique à Mikan en la guidant fermement par la nuque au moment critique, la faisant basculer de l'affection à la soumission pure. Mikan accueille chaque jet de semence avec une dévotion absolue, refusant d'en perdre une goutte, puis murmure « Merci... merci, Maître... » en posant son front contre le genou de Sam. Dans son regard ne subsiste plus aucune trace de la lycéenne timide et brisée : seule demeure une satisfaction profonde d'appartenir et d'avoir été marquée."
+            },
+            {
+              "id": "M2",
+              "event_id": "eb_1797708323799_90_0_yc16h",
+              "event_type": "relationship_change",
+              "summary": "Pendant une exploration intime, Sam demande à Mikan de cesser de l'appeler « Maître » et de l'appeler simplement « Sam », affirmant qu'elle lui appartient autant qu'il lui appartient. Mikan, déjà saturée et dévouée, reçoit cette redéfinition de leur lien comme une reconnaissance d'égalité affective plutôt que de simple soumission. La dynamique entre eux glisse d'une domination hiérarchique vers une appartenance mutuelle revendiquée."
+            },
+            {
+              "id": "M3",
+              "event_id": "eb_1797706781561_46_0_1g0f5",
+              "event_type": "relationship_change",
+              "summary": "Sam Ashina embrasse Mikan Tsumiki avec une passion possessive, la collant contre lui et explorant sa bouche avec assurance, scellant physiquement le pacte d'appartenance. Mikan gémit, submergée de plaisir et de terreur, s'accrochant à ses épaules, convaincue qu'elle n'est plus invisible mais devenue l'objet du désir d'un être puissant. Shiki Ryougi, main sur l'épaule de Sam, observe avec un calme satisfait, caresse la joue bandée de Mikan comme un trophée et déclare qu'elle est à lui et qu'elle sait désormais ce que cela signifie. À la fin du baiser, Mikan reste haletante contre l'épaule de Sam, en soumission absolue."
+            },
+            {
+              "id": "M4",
+              "event_id": "eb_1797706780449_44_0_36xk4",
+              "event_type": "promise_or_oath",
+              "summary": "Sam demande à Mikan si elle accepte de lui appartenir. Après un instant de choc et de peur, Mikan, en larmes, accepte avec désespoir, déclarant qu'elle sera tout ce qu'il voudra et qu'elle ne veut plus être seule. Elle s'effondre contre son torse, abdiquant sa volonté au profit de celle de l'héritier Ashina. Shiki valide l'engagement en posant sa main sur la tête de Mikan comme sur une propriété, lui annonçant qu'elle ne respire désormais que quand Sam le permet."
+            },
+            {
+              "id": "M5",
+              "event_id": "eb_1797706856679_78_0_it1q2",
+              "event_type": "relationship_change",
+              "summary": "Après l'acte, Shiki Ryougi pose la main sur le ventre de Mikan Tsumiki et déclare que la marque est désormais indélébile, que Mikan appartient à Sam jusque dans ses rêves. Mikan sombre dans une léthargie de soumission totale, saturée et comblée, convaincue d'être devenue le récipient de la volonté de l'héritier Ashina. Shiki exprime une fierté froide envers Sam pour la force avec laquelle il a revendiqué sa nouvelle possession. Sam ordonne ensuite à Shiki d'aller chercher Chisa."
+            }
+          ],
+          "tokens": {
+            "prompt": 5548,
+            "completion": 1527
+          },
+          "durationMs": 11299
+        },
+        "offMatchesExisting": 0,
+        "onMatchesExisting": 0,
+        "onNewNotExisting": 1
+      }
+    ]
+  }
+}
