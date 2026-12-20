@@ -2,9 +2,9 @@
 
 **Objet.** Exécuter le protocole de validation croisée sur v3, v4 et v5 avec la vraie fonction `retrieveEvents`, la collection Qdrant de 89 événements et les embeddings réels, après avoir ajouté le snapshot des réglages.
 
-**Statut.** Le volet **retrieval** est exécuté et validé. Un **micro-A/B d'extraction consciente** a été exécuté sur 13 fenêtres (deepseek, Gemma 4 IT), 2 fenêtres (GPT-6 Luna), 3 fenêtres (Muse Ember 1.1, GLM 5.3 Flash) et 3 fenêtres (DeepSeek 1214 / 1214-uncensored) : voir [`recall-lab-extraction-2026-12-20.md`](recall-lab-extraction-2026-12-20.md), [`recall-lab-thinking-2026-12-20.md`](recall-lab-thinking-2026-12-20.md) et [`recall-lab-deepseek-1214-2026-12-20.md`](recall-lab-deepseek-1214-2026-12-20.md). Un **micro-test de génération** a été bloqué après 2 questions avec GPT-6 Luna, puis repris avec **Gemma 4 IT** (4 prompts), **GLM 5.3 Flash** (3 questions, 2/2/2 en thinking) et **DeepSeek 1214-uncensored thinking** (2/2/2) : voir [`recall-lab-generation-2026-12-20.md`](recall-lab-generation-2026-12-20.md), [`recall-lab-gemma-2026-12-20.md`](recall-lab-gemma-2026-12-20.md), [`recall-lab-thinking-2026-12-20.md`](recall-lab-thinking-2026-12-20.md) et [`recall-lab-deepseek-1214-2026-12-20.md`](recall-lab-deepseek-1214-2026-12-20.md). Le protocole complet à deux copies et l'évaluation RP restent à faire.
+**Statut.** Le volet **retrieval** est exécuté et validé. Un **micro-A/B d'extraction consciente** a été exécuté sur 13 fenêtres (deepseek, Gemma 4 IT), 2 fenêtres (GPT-6 Luna), 3 fenêtres (Muse Ember 1.1, GLM 5.3 Flash) et 3 fenêtres (DeepSeek 1214 / 1214-uncensored) : voir [`recall-lab-extraction-2026-12-20.md`](recall-lab-extraction-2026-12-20.md), [`recall-lab-thinking-2026-12-20.md`](recall-lab-thinking-2026-12-20.md) et [`recall-lab-deepseek-1214-2026-12-20.md`](recall-lab-deepseek-1214-2026-12-20.md). Un **micro-test de génération** a été bloqué après 2 questions avec GPT-6 Luna, puis repris avec **Gemma 4 IT** (4 prompts), **GLM 5.3 Flash** (3 questions, 2/2/2 en thinking) et **DeepSeek 1214-uncensored thinking** (2/2/2) : voir [`recall-lab-generation-2026-12-20.md`](recall-lab-generation-2026-12-20.md), [`recall-lab-gemma-2026-12-20.md`](recall-lab-gemma-2026-12-20.md), [`recall-lab-thinking-2026-12-20.md`](recall-lab-thinking-2026-12-20.md) et [`recall-lab-deepseek-1214-2026-12-20.md`](recall-lab-deepseek-1214-2026-12-20.md). Un **test synthétique `known`** a montré que le skip fonctionne (DeepSeek 1214 sur 64–65, Gemma et GLM low sur 92–93) : voir [`recall-lab-known-2026-12-20.md`](recall-lab-known-2026-12-20.md). Le protocole complet à deux copies et l'évaluation RP restent à faire.
 
-**Résultats bruts.** [`recall-lab-protocol-results-2026-12-20.json`](recall-lab-protocol-results-2026-12-20.json) — 20 configurations × 3 jeux, avec métriques et manqués par question ; [`recall-lab-extraction-results-2026-12-20.json`](recall-lab-extraction-results-2026-12-20.json) ; [`recall-lab-generation-results-2026-12-20.json`](recall-lab-generation-results-2026-12-20.json) ; [`recall-lab-gemma-results-2026-12-20.json`](recall-lab-gemma-results-2026-12-20.json) ; [`recall-lab-thinking-results-2026-12-20.json`](recall-lab-thinking-results-2026-12-20.json) ; [`recall-lab-deepseek-1214-results-2026-12-20.json`](recall-lab-deepseek-1214-results-2026-12-20.json).
+**Résultats bruts.** [`recall-lab-protocol-results-2026-12-20.json`](recall-lab-protocol-results-2026-12-20.json) — 20 configurations × 3 jeux, avec métriques et manqués par question ; [`recall-lab-extraction-results-2026-12-20.json`](recall-lab-extraction-results-2026-12-20.json) ; [`recall-lab-generation-results-2026-12-20.json`](recall-lab-generation-results-2026-12-20.json) ; [`recall-lab-gemma-results-2026-12-20.json`](recall-lab-gemma-results-2026-12-20.json) ; [`recall-lab-thinking-results-2026-12-20.json`](recall-lab-thinking-results-2026-12-20.json) ; [`recall-lab-deepseek-1214-results-2026-12-20.json`](recall-lab-deepseek-1214-results-2026-12-20.json) ; [`recall-lab-known-results-2026-12-20.json`](recall-lab-known-results-2026-12-20.json).
 
 ---
 
@@ -118,7 +118,7 @@ Le harnais est limité au retrieval. Les deux volets suivants demandent TauriTav
 
 Le micro-A/B est dans [`recall-lab-extraction-2026-12-20.md`](recall-lab-extraction-2026-12-20.md) : 13 fenêtres deepseek, 2 fenêtres GPT-6 Luna, 30 appels, aucune écriture.
 
-- **`known` : 0** sur toutes les fenêtres, avec les deux modèles. Le chemin de skip n'est pas démontré.
+- **`known` : 0** sur les 13 fenêtres réelles. Le test synthétique montre que le skip **fonctionne** quand la fenêtre répète vraiment un événement stocké : DeepSeek 1214 base/uncensored sautent M1/M2 sur 64–65 ; Gemma saute M2 et lie M1 sur 92–93 ; GLM low saute M1/M2 sur 92–93.
 - **`updates` : 0 avec deepseek, 3 avec GPT-6 Luna.** Le lien fonctionne avec un modèle qui suit le format, pas avec le modèle EventBase actuel.
 - **Événements : 21 → 25 (deepseek), 2 → 3 (Luna).** Pas de réduction ; la mémoire consciente ajoute des liens et parfois des événements.
 - **Coût : +~1 000 jetons d'entrée par fenêtre (deepseek), +~750 (Luna).**
@@ -126,10 +126,11 @@ Le micro-A/B est dans [`recall-lab-extraction-2026-12-20.md`](recall-lab-extract
 - **Suivi Gemma 4 IT (13 fenêtres) :** 0 `known`, 2 `updates`, 25 `off` / 24 `on`, 145 254 / 16 817 jetons. Sur les 2 fenêtres communes, 1 lien contre 3 pour GPT-6 Luna. Candidat viable, pas gain décisif.
 - **Muse Ember 1.1 / GLM 5.3 Flash (3 fenêtres) :** thinking obligatoire ; l'extraction en thinking est **tronquée à 4 096 jetons** (Muse 2/3, GLM 3/3) et très lente (76–91 s/appel pour GLM). **GLM low** est valide : 5 événements, 2 `updates`, 0 `known`, ~14 s/appel. Muse n'est pas recommandé.
 - **DeepSeek 1214 (3 fenêtres) :** sans thinking valide : `1214` 6 événements / 1 `updates` ; `1214-uncensored` 7 événements / 2 `updates` ; 0 `known`. En thinking, l'extraction est tronquée (base 2/3, uncensored 1/3) et prend 32–43 s/appel.
+- **Test synthétique `known` (2 fenêtres) :** DeepSeek 1214 base/uncensored sautent 2/2 sur 64–65 ; Gemma saute 1/2 et lie 1 sur 92–93 ; GLM low saute 2/2 sur 92–93. Le comportement dépend du modèle et de la fenêtre ; GLM low sort vide sur 64–65.
 
 **Reste à faire :**
 
-1. **Test synthétique `known`** : repasser une fenêtre déjà stockée avec son propre événement dans le bloc ; vérifier `{"known":"M1"}`.
+1. **Test synthétique `known` (fait)** : le skip fonctionne ; il reste à mesurer son gain réel sur les fenêtres réelles.
 2. **Deux copies** : dupliquer le chat, lire A avec le réglage off et B avec on, lancer Recall Lab v2 avec `Profile B collection`, comparer « non stocké » vs « stocké non trouvé », faux skips, liens `updates`, coût.
 3. Ne pas activer par défaut avant un gain mesuré sur v3/v4/v5 et un autre chat.
 
@@ -166,9 +167,10 @@ Un micro-test QA ancré a été tenté sur v5-01..v5-04 avec `gpt-6-luna` (top 1
 2. **Ne pas activer `gap 2` par défaut** : il gagne du rappel mais coûte 11 contaminations de plus sur v4.
 3. **Ne pas changer les défauts globaux** sur un seul chat et un seul modèle d'embedding. `native_rerank` reste opt-in ; les poids 0,05/0,05 sont un réglage de campagne.
 4. **Refaire un A/B dédup propre** avec le snapshot, sur v3/v4/v5 et un autre chat, avant de conclure.
-5. **Garder l'extraction consciente opt-in.** Avec deepseek 1017, 0 skip et 0 lien sur 13 fenêtres ; avec Gemma 4 IT, 0 skip et 2 liens ; avec GPT-6 Luna, 3 liens sur 2 fenêtres ; avec GLM low, 0 skip et 2 liens sur 3 fenêtres ; avec DeepSeek 1214-uncensored sans thinking, 0 skip et 2 liens sur 3 fenêtres. Choisir le modèle avant d'activer.
+5. **Garder l'extraction consciente opt-in.** Le test synthétique `known` prouve que le skip fonctionne (DeepSeek 1214 saute 2/2 sur 64–65 ; Gemma et GLM low sautent sur 92–93), mais 0 skip sur les 13 fenêtres réelles : le gain réel reste à mesurer. Choisir le modèle avant d'activer.
 6. **Faire le protocole complet à deux copies et l'évaluation RP** avant de promettre la mémoire consciente ou la qualité narrative. La tentative QA est trop petite ; Gemma 4 IT passe les 4 prompts, GLM thinking et DeepSeek 1214-uncensored thinking obtiennent 2/2/2, mais ce n'est pas une évaluation RP.
 7. **Choisir par tâche** : GLM 5.3 Flash thinking ou DeepSeek 1214-uncensored thinking pour la génération (2/2/2, coût/latence à mesurer) ; DeepSeek 1214-uncensored sans thinking, Gemma 4 IT ou GLM low pour l'extraction ; Muse Ember 1.1 n'est pas recommandé (thinking obligatoire, extraction tronquée, génération adulte bloquée).
+8. **Prochaine priorité** : le protocole à deux copies (A sans mémoire, B avec), puis `updates` au rappel et l'évaluation RP. Le `known` étant prouvé, le deux-copies est désormais le seul test qui peut décider si la feature mérite d'être activée.
 
 ---
 
@@ -181,6 +183,7 @@ Un micro-test QA ancré a été tenté sur v5-01..v5-04 avec `gpt-6-luna` (top 1
 - Le suivi Gemma couvre 13 fenêtres d'extraction et 4 questions de génération ; v5-04 a été jugée par Gemma, pas par GPT-6 Luna ; ce n'est toujours pas une évaluation RP.
 - Le suivi Muse/GLM ne couvre que 3 fenêtres et 3 questions ; les modes thinking d'extraction sont invalides à 4 096 jetons (troncature) et n'ont pas été retestés à une limite plus haute ; v5-04 avait `expectedInTop10 = 0/1`.
 - Le suivi DeepSeek 1214 ne couvre que 3 fenêtres et 3 questions ; les modes thinking d'extraction sont invalides à 4 096 jetons (troncature) ; v5-04 avait `expectedInTop10 = 0/1`.
+- Le test `known` ne couvre que 2 fenêtres et 4 modèles ; il prouve le mécanisme, pas le gain réel ; GLM low sort vide sur 64–65 ; DeepSeek ne saute pas sur 92–93.
 - Les embeddings du fournisseur peuvent varier légèrement ; la contamination v4 varie de 12 à 13 sur un événement limite.
 - Aucun appel d'extraction, aucune génération, aucun label `stale`.
 - Le commit exact n'est pas dans le rapport ; la version du manifeste l'est.

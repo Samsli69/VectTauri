@@ -202,6 +202,8 @@ The full table, per-type results and methodological limits are in [recall-lab-ru
 
 **DeepSeek 4.1 Flash 1214 / 1214-uncensored (20/12/2026).** Both base and uncensored have a separate `:thinking` variant; the default is no thinking. On 3 extraction windows, non-thinking modes produced valid events: `1214` 6 events / 1 `updates`, `1214-uncensored` 7 events / 2 `updates`, both 0 `known`; thinking modes truncated at 4,096 tokens (base 2/3, uncensored 1/3) and took 32–43 s/call. Generation: `1214` 1/2/2, `1214:thinking` 2/1/2, `1214-uncensored` 2/2/0, `1214-uncensored:thinking` 2/2/2 (v5-02/03/04); no safety block. No Glistening Gem/nokeep. See [the DeepSeek 1214 note](../../Doc/formation/recall-lab-deepseek-1214-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-deepseek-1214-results-2026-12-20.json).
 
+**Synthetic `known` test (20/12/2026).** Re-extracting a stored window with its own events in the memory block showed that the skip path works: DeepSeek 1214 base/uncensored skipped both events on 64–65; Gemma 4 IT skipped M2 and linked M1 on 92–93; GLM low skipped both on 92–93. DeepSeek did not skip on 92–93; GLM low returned empty on 64–65. The 0 `known` on real windows was due to the absence of true repeats, not a broken path. The real gain still needs the two-copy protocol. See [the known note](../../Doc/formation/recall-lab-known-2026-12-20.md) and [raw results](../../Doc/formation/recall-lab-known-results-2026-12-20.json).
+
 ## Limits of v0
 
 - **EventBase only.** It measures the EventBase retrieval block; LoreBase picks, Summarizer Injection, Core Facts, Story State and StoryArc are outside it. Agent Mode and Story Arc are forced off and cannot be enabled by overrides.

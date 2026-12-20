@@ -1,0 +1,845 @@
+{
+  "generatedAt": "2026-12-20T19:04:22.299Z",
+  "usage": {
+    "prompt": 81053,
+    "completion": 8792,
+    "calls": 16
+  },
+  "results": [
+    {
+      "mode": "deepseek-1214-uncensored",
+      "model": "deepseek/deepseek-v4.1-flash-1214-uncensored",
+      "window": [
+        64,
+        65
+      ],
+      "off": {
+        "existing": [
+          {
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "[dialogue_significant] Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "[promise_or_oath] Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "neighbors": [],
+        "events": [
+          {
+            "event_id": "eb_1797793375642_64_0_npvju",
+            "event_type": "promise_or_oath",
+            "importance": 6,
+            "summary": "Dans le jardin intérieur du lycée, Sam s'écarte doucement de Mikan Tsumiki mais garde le lien émotionnel, puis se penche à son oreille pour lui murmurer un secret. Il lui promet qu'après les cours il aura une surprise pour elle, à condition qu'elle l'attende sagement à son bureau sans s'occuper de personne d'autre. Mikan, bouleversée par l'attention de cet être dominateur et protecteur, hoche la tête avec frénésie et jure de tenir sa promesse. Le mot « surprise » la transforme : elle se sent désormais comme une initiée détenant un secret qui la lie à Sam.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793375642_64_1_fmw9f",
+            "event_type": "relationship_change",
+            "importance": 5,
+            "summary": "Shiki Ryougi, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, sachant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Reprenant son rôle de gardienne, elle ordonne à Mikan de retourner à sa place sans faire de vagues et pose une main ferme sur son épaule pour la diriger vers le bâtiment. Elle jette ensuite un regard en coin à Sam, un éclat de défi dans les yeux, et le taquine sur son art de la « collection ».",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793375642_64_2_cp0xb",
+            "event_type": "location_change",
+            "importance": 2,
+            "summary": "Shiki dirige Mikan vers le bâtiment et le groupe remonte vers la classe 1-3. En franchissant la porte de la salle, Sam sent l'atmosphère du lycée redevenir pesante, la vibration du Jūreichi toujours présente. Il remarque que les quintuplées et Orihime observent leur retour avec une curiosité croissante, intriguées par le changement d'aura de Mikan, qui semble porter un secret précieux.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5041,
+          "completion": 1099
+        },
+        "durationMs": 12299,
+        "error": null
+      },
+      "on": {
+        "existing": [
+          {
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "[dialogue_significant] Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "[promise_or_oath] Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "neighbors": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "events": [
+          {
+            "event_id": "eb_1797793381956_64_0_0he61",
+            "event_type": "location_change",
+            "importance": 2,
+            "summary": "Sam, Mikan et Shiki quittent le jardin intérieur et remontent vers la classe 1-3 du lycée de Karakura. En franchissant la porte, Sam remarque que les quintuplées et Orihime observent leur retour avec une curiosité croissante, intriguées par le changement d'aura de Mikan, qui semble désormais porter un secret précieux. L'atmosphère du lycée redevient pesante autour de lui, la vibration du Jūreichi toujours présente.",
+            "updates": null
+          }
+        ],
+        "known": [
+          {
+            "id": "M2",
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          },
+          {
+            "id": "M1",
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          }
+        ],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5513,
+          "completion": 372
+        },
+        "durationMs": 6312,
+        "error": null
+      }
+    },
+    {
+      "mode": "deepseek-1214-uncensored",
+      "model": "deepseek/deepseek-v4.1-flash-1214-uncensored",
+      "window": [
+        92,
+        93
+      ],
+      "off": {
+        "existing": [
+          {
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "[relationship_change] Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "[character_introduction] Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "neighbors": [],
+        "events": [
+          {
+            "event_id": "eb_1797793390143_92_0_9lajw",
+            "event_type": "relationship_change",
+            "importance": 7,
+            "summary": "Sam demande à Mikan d'abandonner le titre de « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan, bouleversée, prononce « Sam » pour la première fois avec une douceur fragile et fond en larmes de reconnaissance, non de détresse. Elle s'accroche à son cou et déclare vouloir être tout pour lui, acceptant un lien bidirectionnel où elle se sent non plus simple possession mais propriété précieuse d'un homme qui l'aime dans sa brisure.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793390143_92_1_6kxbz",
+            "event_type": "character_state_change",
+            "importance": 5,
+            "summary": "Sam pénètre Mikan dans sa chambre du Domaine Ashina, scellant physiquement le nouveau pacte d'appartenance mutuelle qu'ils viennent d'établir. Au même moment, Chisa arrive sur les lieux, interrompant ou précédant la suite de la scène intime.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 4656,
+          "completion": 655
+        },
+        "durationMs": 8186,
+        "error": null
+      },
+      "on": {
+        "existing": [
+          {
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "[relationship_change] Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "[character_introduction] Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "neighbors": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "events": [
+          {
+            "event_id": "eb_1797793397285_92_0_xenoc",
+            "event_type": "relationship_change",
+            "importance": 7,
+            "summary": "Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793397285_92_1_css66",
+            "event_type": "character_introduction",
+            "importance": 4,
+            "summary": "Chisa arrive dans la chambre de Mikan alors que Sam Ashina est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5091,
+          "completion": 676
+        },
+        "durationMs": 7142,
+        "error": null
+      }
+    },
+    {
+      "mode": "deepseek-1214-base",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "window": [
+        64,
+        65
+      ],
+      "off": {
+        "existing": [
+          {
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "[dialogue_significant] Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "[promise_or_oath] Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "neighbors": [],
+        "events": [
+          {
+            "event_id": "eb_1797793407743_64_0_r5ihv",
+            "event_type": "promise_or_oath",
+            "importance": 6,
+            "summary": "Sam s'approche de Mikan et lui murmure à l'oreille de l'attendre sagement à son bureau sans s'occuper de personne d'autre, promettant qu'une surprise l'attendra après les cours. Le mot « surprise » bouleverse Mikan, qui frissonne et hoche la tête avec une excitation mêlée de timidité. Elle jure de l'attendre et de ne regarder personne, se sentant désormais liée à Sam par un secret que le reste de la classe ignore.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793407743_64_1_4b022",
+            "event_type": "relationship_change",
+            "importance": 5,
+            "summary": "Shiki, qui a tout entendu, laisse échapper un léger bruit de nez mêlant divertissement et possession ; elle ne jalouse pas la promesse faite à Mikan, sachant que Sam joue avec sa psychologie pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment et se charge de vérifier qu'elle ne s'éparpille pas. Elle taquine ensuite Sam sur son « art de la collection », un éclat de défi dans les yeux.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793407743_64_2_iqild",
+            "event_type": "location_change",
+            "importance": 2,
+            "summary": "Shiki dirige Mikan vers le bâtiment et le groupe remonte vers la classe 1-3. En franchissant la porte, Sam retrouve l'atmosphère pesante du lycée, avec la vibration du Jūreichi toujours présente. Les quintuplées et Orihime observent leur retour avec une curiosité croissante, intriguées par le changement d'aura de Mikan, qui semble porter un secret précieux.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5041,
+          "completion": 1067
+        },
+        "durationMs": 10459,
+        "error": null
+      },
+      "on": {
+        "existing": [
+          {
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "[dialogue_significant] Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "[promise_or_oath] Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "neighbors": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "events": [],
+        "known": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5513,
+          "completion": 15
+        },
+        "durationMs": 1806,
+        "error": null
+      }
+    },
+    {
+      "mode": "deepseek-1214-base",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "window": [
+        92,
+        93
+      ],
+      "off": {
+        "existing": [
+          {
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "[relationship_change] Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "[character_introduction] Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "neighbors": [],
+        "events": [
+          {
+            "event_id": "eb_1797793415887_92_0_3v9jf",
+            "event_type": "relationship_change",
+            "importance": 7,
+            "summary": "Sam demande à Mikan d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Bouleversée, Mikan prononce « Sam » pour la première fois avec une douceur fragile et fond en larmes de reconnaissance plutôt que de détresse. Elle s'accroche à lui et déclare vouloir être tout pour lui, passant d'une simple possession obéissante à un lien bidirectionnel où elle se voit comme le refuge de celui qui l'a sauvée.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 4656,
+          "completion": 531
+        },
+        "durationMs": 6338,
+        "error": null
+      },
+      "on": {
+        "existing": [
+          {
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "[relationship_change] Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "[character_introduction] Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "neighbors": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "events": [
+          {
+            "event_id": "eb_1797793421618_92_0_o37sx",
+            "event_type": "relationship_change",
+            "importance": 7,
+            "summary": "Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793421618_92_1_qn0l7",
+            "event_type": "character_introduction",
+            "importance": 4,
+            "summary": "Chisa arrive dans la chambre de Mikan alors que Sam Ashina est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5091,
+          "completion": 653
+        },
+        "durationMs": 5730,
+        "error": null
+      }
+    },
+    {
+      "mode": "gemma-4-it",
+      "model": "google/gemma-4-31b-it",
+      "window": [
+        64,
+        65
+      ],
+      "off": {
+        "existing": [
+          {
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "[dialogue_significant] Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "[promise_or_oath] Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "neighbors": [],
+        "events": [
+          {
+            "event_id": "eb_1797793426192_64_0_tgfd6",
+            "event_type": "promise_or_oath",
+            "importance": 5,
+            "summary": "Sam promet à Mikan Tsumiki de lui offrir une surprise après les cours, à condition qu'elle l'attende sagement à son bureau sans s'occuper d'autrui. Mikan, profondément touchée et excitée, accepte avec ferveur, se sentant désormais liée à Sam par un secret privilégié.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793426192_64_1_k5x6b",
+            "event_type": "dialogue_significant",
+            "importance": 3,
+            "summary": "Shiki Ryougi observe la manipulation de Sam envers Mikan et commente avec amusement son « art de la collection ». Elle agit comme gardienne en raccompagnant Mikan vers la classe tout en maintenant un rapport de défi et de complicité avec Sam.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793426192_64_2_buolk",
+            "event_type": "discovery",
+            "importance": 4,
+            "summary": "En retournant en classe 1-3, Sam ressent à nouveau la vibration du Jūreichi, confirmant la présence persistante de cette anomalie dans l'environnement du lycée.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5091,
+          "completion": 771
+        },
+        "durationMs": 4574,
+        "error": null
+      },
+      "on": {
+        "existing": [
+          {
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "[dialogue_significant] Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "[promise_or_oath] Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "neighbors": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "events": [
+          {
+            "event_id": "eb_1797793431622_64_0_8f9dy",
+            "event_type": "promise_or_oath",
+            "importance": 6,
+            "summary": "Sam murmure un secret à Mikan, lui promettant une surprise après les cours à condition qu'elle l'attende sagement à son bureau sans s'occuper d'autrui. Mikan, owné et excitée, accepte avec ferveur et promet de ne regarder personne, se sentant désormais liée à Sam par ce secret.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793431622_64_1_7wtrk",
+            "event_type": "dialogue_significant",
+            "importance": 4,
+            "summary": "Shiki Ryougi observe la manipulation de Sam envers Mikan avec un mélange de divertissement et de possession. Elle taquine Sam sur son \"art de la collection\" tout en assumant son rôle de gardienne pour diriger Mikan vers la classe.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793431622_64_2_9bt7a",
+            "event_type": "location_change",
+            "importance": 2,
+            "summary": "Sam, Shiki et Mikan quittent le jardin intérieur pour retourner dans la classe 1-3, où ils sont accueillis par les regards curieux d'Orihime et des quintuplées.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5547,
+          "completion": 763
+        },
+        "durationMs": 5431,
+        "error": null
+      }
+    },
+    {
+      "mode": "gemma-4-it",
+      "model": "google/gemma-4-31b-it",
+      "window": [
+        92,
+        93
+      ],
+      "off": {
+        "existing": [
+          {
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "[relationship_change] Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "[character_introduction] Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "neighbors": [],
+        "events": [
+          {
+            "event_id": "eb_1797793434559_92_0_juty9",
+            "event_type": "relationship_change",
+            "importance": 8,
+            "summary": "Sam demande à Mikan Tsumiki d'abandonner le terme « Maître » pour utiliser son prénom, brisant ainsi la barrière formelle entre eux. Mikan, bouleversée par cette reconnaissance et le fait d'être traitée comme l'égale de Sam, s'effondre émotionnellement et exprime son désir d'être tout pour lui. Elle ne se perçoit plus comme une simple possession, mais comme la propriété précieuse d'un homme qui l'aime.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 4719,
+          "completion": 460
+        },
+        "durationMs": 2936,
+        "error": null
+      },
+      "on": {
+        "existing": [
+          {
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "[relationship_change] Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "[character_introduction] Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "neighbors": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "events": [
+          {
+            "event_id": "eb_1797793437494_92_0_nvz65",
+            "event_type": "relationship_change",
+            "importance": 7,
+            "summary": "Mikan Tsumiki abandonne le terme « Maître » pour appeler Sam par son prénom, marquant l'effondrement de ses dernières barrières émotionnelles. Elle exprime son désir d'être « tout » pour lui, passant d'une obéissance servile à une volonté de fusion et d'appartenance mutuelle, se percevant désormais comme la propriété précieuse d'un homme qui l'aime.",
+            "updates": "eb_1797708386370_92_0_j3nhu"
+          }
+        ],
+        "known": [
+          {
+            "id": "M2",
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "linked": 1,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5135,
+          "completion": 272
+        },
+        "durationMs": 2935,
+        "error": null
+      }
+    },
+    {
+      "mode": "glm-5.3-flash-low",
+      "model": "z-ai/glm-5.3-flash",
+      "window": [
+        64,
+        65
+      ],
+      "off": {
+        "existing": [
+          {
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "[dialogue_significant] Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "[promise_or_oath] Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "neighbors": [],
+        "events": [
+          {
+            "event_id": "eb_1797793445412_64_0_y2ww1",
+            "event_type": "promise_or_oath",
+            "importance": 5,
+            "summary": "Sam murmure à Mikan un secret confidentiel : elle doit l'attendre sagement à son bureau sans s'occuper de personne d'autre, et il lui promet une surprise après les cours. Mikan, bouleversée et excitée, promet de ne regarder personne et se sent désormais initiée, liée à Sam par un secret que personne d'autre ne comprend. Shiki, qui a tout entendu, comprend que Sam joue avec la psychologie de Mikan pour sceller son obéissance et reprend son rôle de gardienne.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793445412_64_1_t54o2",
+            "event_type": "location_change",
+            "importance": 2,
+            "summary": "Sam, Shiki et Mikan remontent du jardin intérieur vers la classe 1-3 du lycée de Karakura. En franchissant la porte, Sam remarque que les quintuplées et Orihime observent leur retour avec curiosité, intriguées par le changement d'aura de Mikan, qui semble porter un secret précieux. L'atmosphère du lycée redevient pesante avec la vibration du Jūreichi toujours présente.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 4960,
+          "completion": 660
+        },
+        "durationMs": 7917,
+        "error": null
+      },
+      "on": {
+        "existing": [
+          {
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "[dialogue_significant] Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "[promise_or_oath] Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "neighbors": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797706818202_64_1_u72wm",
+            "event_type": "dialogue_significant",
+            "summary": "Shiki, qui a tout entendu de la promesse murmurée, laisse échapper un léger bruit de nez mêlant divertissement et possession. Elle ne jalouse pas cette promesse, comprenant que Sam joue avec la psychologie de Mikan pour sceller son obéissance. Elle reprend son rôle de gardienne, pose une main ferme sur l'épaule de Mikan pour la diriger vers le bâtiment, et lance à Sam un regard de défi en commentant avec ironie sa créativité dans son art de la collection."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797706818202_64_0_sk8en",
+            "event_type": "promise_or_oath",
+            "summary": "Sam s'écarte doucement de Mikan dans le jardin intérieur du lycée, puis se penche vers son oreille pour lui murmurer un secret : elle doit l'attendre sagement à son bureau sans s'occuper de personne, car après les cours il aura une surprise pour elle. Mikan frissonne, les yeux écarquillés, et accepte avec une excitation mêlée de timidité, promettant de ne regarder personne. Ce secret partagé la lie désormais à Sam d'une manière que le reste de la classe ne comprend pas."
+          }
+        ],
+        "events": [],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5423,
+          "completion": 64
+        },
+        "durationMs": 3782,
+        "error": null
+      }
+    },
+    {
+      "mode": "glm-5.3-flash-low",
+      "model": "z-ai/glm-5.3-flash",
+      "window": [
+        92,
+        93
+      ],
+      "off": {
+        "existing": [
+          {
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "[relationship_change] Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "[character_introduction] Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "neighbors": [],
+        "events": [
+          {
+            "event_id": "eb_1797793458658_92_0_hbmzf",
+            "event_type": "relationship_change",
+            "importance": 7,
+            "summary": "Sam demande à Mikan Tsumiki d'abandonner le titre de « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Bouleversée, Mikan prononce son nom pour la première fois, s'accroche à lui en sanglotant de reconnaissance et déclare vouloir être « tout pour lui », passant de la simple possession à un lien d'appartenance mutuelle. Elle se sent investie d'une mission : devenir le refuge de celui qui l'a sauvée.",
+            "updates": null
+          },
+          {
+            "event_id": "eb_1797793458658_92_1_jd1cr",
+            "event_type": "character_state_change",
+            "importance": 3,
+            "summary": "Alors que Sam consomme son union avec Mikan, Chisa arrive au domaine Ashina, marquant l'expansion annoncée du harem vers elle. Shiki Ryougi est signalée en route avec Chisa.",
+            "updates": null
+          }
+        ],
+        "known": [],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 4575,
+          "completion": 613
+        },
+        "durationMs": 9464,
+        "error": null
+      },
+      "on": {
+        "existing": [
+          {
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "[relationship_change] Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "[character_introduction] Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "neighbors": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "events": [],
+        "known": [
+          {
+            "id": "M1",
+            "event_id": "eb_1797708386370_92_0_j3nhu",
+            "event_type": "relationship_change",
+            "summary": "Sam Ashina demande à Mikan Tsumiki d'abandonner le mot « Maître » et de l'appeler par son prénom, brisant la dernière barrière formelle entre eux. Mikan est bouleversée : elle prononce « Sam » pour la première fois avec une douceur fragile, s'accroche à son cou et fond en larmes de reconnaissance plutôt que de détresse. Elle déclare vouloir être tout pour lui et se sent non plus une simple possession mais l'unique et précieuse propriété d'un homme qui l'aime dans sa brisure. Leur lien passe d'une domination unilatérale à une appartenance mutuelle revendiquée."
+          },
+          {
+            "id": "M2",
+            "event_id": "eb_1797708386370_92_1_s89u4",
+            "event_type": "character_introduction",
+            "summary": "Chisa arrive dans la chambre de Mikan alors que Sam est en pleine intimité avec cette dernière. Son entrée interrompt le moment et introduit un nouveau personnage dans la dynamique du harem en expansion."
+          }
+        ],
+        "linked": 0,
+        "dropped": [],
+        "tokens": {
+          "prompt": 5001,
+          "completion": 121
+        },
+        "durationMs": 3641,
+        "error": null
+      }
+    }
+  ],
+  "method": {
+    "test": "synthetic known: re-extract a stored window with its own stored events in the memory block",
+    "windows": [
+      [
+        64,
+        65
+      ],
+      [
+        92,
+        93
+      ]
+    ],
+    "models": [
+      "deepseek/deepseek-v4.1-flash-1214-uncensored",
+      "deepseek/deepseek-v4.1-flash-1214",
+      "google/gemma-4-31b-it",
+      "z-ai/glm-5.3-flash (reasoning_effort low)"
+    ],
+    "controls": "each window also extracted without memory (off)",
+    "noGlisteningGem": true,
+    "notes": [
+      "Known markers were emitted: DeepSeek 1214 base/uncensored skipped both events on 64-65; Gemma skipped M2 and linked M1 on 92-93; GLM low skipped both on 92-93.",
+      "DeepSeek did not skip on 92-93; GLM low returned empty on 64-65 (0 events, 0 known).",
+      "The skip path is functional; real 13-window test had no exact repeats."
+    ]
+  }
+}
