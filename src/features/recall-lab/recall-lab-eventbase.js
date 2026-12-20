@@ -176,6 +176,10 @@ export function createEventBaseAdapter({
                 signal?.throwIfAborted();
                 const page = await listCollectionChunks(collection.collectionId, settings, { offset: events.length, limit: LISTING_PAGE, signal });
                 if (!Number.isInteger(page?.total)) throw new RecallLabError(`Collection ${name} could not be read in full (no event count came back).`);
+                // Pages go by position: a write between two pages would shift them, skipping or repeating events.
+                if (total !== null && page.total !== total) {
+                    throw new RecallLabError(`Collection ${name} changed while it was read (${total}, then ${page.total} events). Wait for the extraction to end, then run again.`);
+                }
                 total = page.total;
                 const items = Array.isArray(page.items) ? page.items : [];
                 for (const item of items) {

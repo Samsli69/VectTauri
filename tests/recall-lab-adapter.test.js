@@ -130,6 +130,13 @@ describe('createEventBaseAdapter', () => {
         expect(listCollectionChunks.mock.calls.map(call => [call[0], call[2].offset, call[2].limit])).toEqual([['c', 0, 500], ['c', 500, 500]]);
     });
 
+    it('stops when the collection changes while it is read, as an extraction writing to it would', async () => {
+        const listCollectionChunks = vi.fn(async (_, __, { offset }) => (offset === 0 ? { items: page(0, 500), total: 700 } : { items: page(500, 203), total: 703 }));
+        const adapter = createEventBaseAdapter({ listCollectionChunks, readChat: () => chat });
+        await expect(adapter.readCollectionEvents({ collectionId: 'c', name: 'Copy 2' }, {}, {}))
+            .rejects.toThrow('Collection Copy 2 changed while it was read (700, then 703 events). Wait for the extraction to end, then run again.');
+    });
+
     it('stops on a listing shorter than its total', async () => {
         const listCollectionChunks = vi.fn(async (_, __, { offset }) => ({ items: offset === 0 ? page(0, 500) : [], total: 700 }));
         const adapter = createEventBaseAdapter({ listCollectionChunks, readChat: () => chat });
