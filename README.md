@@ -1287,6 +1287,8 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/formation/recall-lab-rp-long-results-2026-12-20.json](Doc/formation/recall-lab-rp-long-results-2026-12-20.json) | Résultats bruts de la boucle RP longue. |
 | [Doc/formation/bug-audit-2026-12-20.md](Doc/formation/bug-audit-2026-12-20.md) | Audit de bugs mémoire consciente/`updates` : correctifs et points restants. |
 | [Doc/formation/updates-au-rappel-2026-12-20.md](Doc/formation/updates-au-rappel-2026-12-20.md) | Lecture de `updates` au rappel : marques `superseded_by`/`updates`, remplaçant tiré, StoryArc, Recall Lab résolu. |
+| [Doc/formation/recall-lab-updates-rp-2026-12-20.md](Doc/formation/recall-lab-updates-rp-2026-12-20.md) | Boucle RP `updates` et rappel : 9 liens, 8 cibles, 8/8 résolues ; limites des branches multiples. |
+| [Doc/formation/recall-lab-updates-rp-results-2026-12-20.json](Doc/formation/recall-lab-updates-rp-results-2026-12-20.json) | Résultats bruts de la boucle RP `updates` et rappel (transcript, événements, liens, blocs). |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |
@@ -1307,8 +1309,8 @@ Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `
 Dernier relevé complet le 20/12/2026 (Node 24.12.0), après la réutilisation du choix LoreBase au swipe :
 
 ```text
-375 fichiers de tests passés, 1 ignoré (376)
-5 964 tests passés, 6 ignorés (5 970)
+374 fichiers de tests passés, 1 ignoré (375)
+5 963 tests passés, 6 ignorés (5 969)
 ```
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.

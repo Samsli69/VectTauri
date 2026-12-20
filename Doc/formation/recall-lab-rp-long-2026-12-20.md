@@ -6,6 +6,10 @@
 
 **Résultats bruts.** [`recall-lab-rp-long-results-2026-12-20.json`](recall-lab-rp-long-results-2026-12-20.json) (vecteurs retirés).
 
+> **Mise à jour (20/12, soir).** `updates` est désormais lu au rappel. Une nouvelle boucle sur un scénario neuf de
+> 15 tours a produit 9 liens et 8 cibles, toutes résolues par le rappel ; voir
+> [`recall-lab-updates-rp-2026-12-20.md`](recall-lab-updates-rp-2026-12-20.md).
+
 ---
 
 ## 1. Méthode
@@ -72,4 +76,3 @@
 2. **Tester un `known` en RP réel** : il faudrait un tour où le joueur et le narrateur ne font que répéter un fait stocké, sans aucun contexte nouveau — difficile à obtenir naturellement.
 3. **Faire le vrai test TauriTavern** avec le runbook, sur ta partie réelle.
 4. **Décider** : si `updates` n'est pas consommé, la mémoire consciente reste un prototype de stockage, pas une amélioration visible du RP.
-

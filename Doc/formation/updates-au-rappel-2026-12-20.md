@@ -69,6 +69,11 @@ Le bandeau du bloc explique les deux marques et le suffixe `— résumé`. En St
 
 ## Preuves
 
+- **Boucle RP `updates` (20/12, soir)** : scénario neuf de 15 tours, A (mémoire OFF) = 25 événements / 0 update,
+  B (mémoire ON) = 29 événements / 0 `known` / 9 `updates` ; 8 cibles, **8/8 résolues** par le rappel. Détail :
+  [`recall-lab-updates-rp-2026-12-20.md`](recall-lab-updates-rp-2026-12-20.md) et
+  [`recall-lab-updates-rp-results-2026-12-20.json`](recall-lab-updates-rp-results-2026-12-20.json). Limites : branches
+  multiples, couverture d'extraction, simulation headless.
 - Tests : `tests/eventbase-updates-core.test.js` (chaîne, plus récent, updaters multiples, cycle, branche, cible
   manquante, plafonds, pas de tirage), `tests/eventbase-updates-recall.test.js` (bloc simple, budget + siège réservé,
   StoryArc, autre collection, résumé de repli), subject index, remplacement de fenêtre, Recall Lab (core, match,
