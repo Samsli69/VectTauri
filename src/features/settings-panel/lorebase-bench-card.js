@@ -194,6 +194,12 @@ function exportDataset() {
         setStatus('Every scene is skipped: there is nothing to export.');
         return;
     }
+    const checked = validateBenchDataset(dataset);
+    if (!checked.ok) {
+        setResult(benchErrorMarkup({ title: 'Load dataset would refuse these labels.', issues: checked.errors }));
+        setStatus('Dataset not exported.');
+        return;
+    }
     download(JSON.stringify(dataset, null, 2), labFileName(DATASET_FILE_PREFIX, dataset.name), 'application/json');
     setStatus('Dataset exported.');
 }

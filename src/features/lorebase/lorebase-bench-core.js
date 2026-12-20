@@ -323,14 +323,15 @@ function meanOf(rows, field) {
 export function aggregateBench(rows) {
     const needed = rows.reduce((total, row) => total + row.neededCount, 0);
     const found = rows.reduce((total, row) => total + row.foundCount, 0);
+    const ran = rows.filter(row => !row.failure);
     return {
         precision: meanOf(rows, 'precision'),
         recall: meanOf(rows, 'recall'),
         f2: meanOf(rows, 'f2'),
         pickedRecall: meanOf(rows, 'pickedRecall'),
         microRecall: needed ? found / needed : null,
-        avgEntriesSent: meanOf(rows, 'entriesSent'),
-        avgTokensSent: meanOf(rows, 'tokensSent'),
+        avgEntriesSent: meanOf(ran, 'entriesSent'),
+        avgTokensSent: meanOf(ran, 'tokensSent'),
         avgSeconds: meanOf(rows, 'seconds'),
         failedScenes: rows.filter(row => row.failure).length,
         sceneCount: rows.length,
@@ -345,6 +346,10 @@ function sign(a, b) {
 }
 
 function outcomeOf(a, b) {
+    if (a.failure || b.failure) {
+        if (a.failure && b.failure) return 'same';
+        return b.failure ? 'worse' : 'better';
+    }
     const recall = sign(a.recall, b.recall);
     if (recall) return recall > 0 ? 'better' : 'worse';
     const precision = sign(a.precision, b.precision);

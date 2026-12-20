@@ -19,7 +19,7 @@ import { FAST_AND_CHEAP, NO_READY_SELECTION, accuracyPresetOf, loreBaseAccuracyO
 import { sceneText } from './lorebase-scene-core.js';
 import { entryTitle } from './lorebase-splitter.js';
 import {
-    canonicalJson, embeddingInfoOf, extensionVersionOf, mergeSettings, sha256Hex, snapshotWithHash, validateOverrides,
+    canonicalJson, cloneSettings, embeddingInfoOf, extensionVersionOf, mergeSettings, sha256Hex, snapshotWithHash, validateOverrides,
 } from '../../shared/lab-report.js';
 
 /**
@@ -38,6 +38,7 @@ import {
 
 const HIGH_ACCURACY = 'high';
 const SCENE_BUDGET_WARNING = 'The scene memory budget is not applied: each pick used its full Lore budget.';
+const CHAT_CHANGED = 'The open chat changed while labels were proposed. Propose them again.';
 const NO_JEV = 'Jev is not set up, so its pick was not a candidate source.';
 const NO_LOREBASE_MODEL = 'The LoreBase model is not set up, so no judge ran: every candidate is unchecked.';
 const NO_HIGH = 'The LoreBase model is not set up, so High Accuracy\'s pick was not a candidate source.';
@@ -83,15 +84,20 @@ function entriesOf(books) {
  * @param {{count?: number, settings: object, signal?: AbortSignal|null,
  *   onProgress?: (progress: {phase: 'start'|'done', done: number, total: number, sceneId: string}) => void,
  *   seams?: BenchSeams|null}} proposal
- * @returns {Promise<{chatId: string|null, scenes: Array<{id: string, messageIndex: number, lastUserMessage: string,
+ * @returns {Promise<{chatId: string|null, scenes: Array<{id: string, messageIndex: number,
+ *   messages: Array<{name: string, text: string}>, lastUserMessage: string,
  *   candidates: Array<{book: string, uid: number, title: string, sources: string[], judged: boolean|null, why: string}>,
  *   isCapped: boolean}>, notes: string[], entries: Array<{book: string, uid: number, title: string}>}>}
- * @throws {Error} When the chat has no scene to label or no ready entry, or the books cannot be read; an AbortError once
- *   stopped
+ * @throws {Error} When the chat has no scene to label or no ready entry, the books cannot be read, or the open chat
+ *   changes during the proposal; an AbortError once stopped
  */
 export async function proposeLabels({ count = SCENES_DEFAULT, settings, signal = null, onProgress = () => {}, seams = null }) {
     const reach = await seamsOf(seams);
     const chat = reach.chat();
+    const chatId = reach.chatId();
+    const throwIfChatChanged = () => {
+        if (reach.chatId() !== chatId) throw new BenchError(CHAT_CHANGED);
+    };
     const wanted = Math.min(SCENES_MAX, Math.max(1, Math.round(Number(count) || SCENES_DEFAULT)));
     const indexes = sceneIndexes(chat, wanted);
     if (!indexes.length) throw new BenchError('The chat has no user message with two messages before it to label.');
@@ -125,6 +131,7 @@ export async function proposeLabels({ count = SCENES_DEFAULT, settings, signal =
     const scenes = [];
     for (const [position, messageIndex] of indexes.entries()) {
         throwIfStopped(signal);
+        throwIfChatChanged();
         const sceneId = `s${messageIndex}`;
         onProgress({ phase: 'start', done: position, total: indexes.length, sceneId });
         const messages = reach.sceneAt(messageIndex);
@@ -155,9 +162,12 @@ export async function proposeLabels({ count = SCENES_DEFAULT, settings, signal =
                 notes.push(`The judge failed on scene ${sceneId}: ${messageOf(error)} Its candidates are unchecked.`);
             }
         }
+        throwIfStopped(signal);
+        throwIfChatChanged();
         scenes.push({
             id: sceneId,
             messageIndex,
+            messages: messages.map(message => ({ name: message.name, text: message.text })),
             lastUserMessage: String(chat[messageIndex].mes ?? '').slice(0, LAST_USER_MESSAGE_CHARS),
             candidates: candidates.map((candidate, index) => ({
                 ...candidate,
@@ -168,7 +178,7 @@ export async function proposeLabels({ count = SCENES_DEFAULT, settings, signal =
         });
         onProgress({ phase: 'done', done: position + 1, total: indexes.length, sceneId });
     }
-    return { chatId: reach.chatId(), scenes, notes, entries: entriesOf(books) };
+    return { chatId, scenes, notes, entries: entriesOf(books) };
 }
 
 const failedLore = failure => ({ picks: [], sentPicks: [], tokensSent: 0, seconds: null, failure });
@@ -202,8 +212,9 @@ export async function runBench({ dataset, settings, overridesB = null, signal = 
         throw new BenchError(`This dataset was labelled on the chat "${labelled.chatId}", not on the open chat "${openChatId ?? 'none'}".`);
     }
 
-    const profiles = [{ key: 'A', settings }];
-    if (checked.overrides) profiles.push({ key: 'B', settings: mergeSettings(settings, checked.overrides) });
+    const settingsA = cloneSettings(settings);
+    const profiles = [{ key: 'A', settings: settingsA }];
+    if (checked.overrides) profiles.push({ key: 'B', settings: mergeSettings(settingsA, checked.overrides) });
     const warnings = [SCENE_BUDGET_WARNING];
     const warned = new Set();
     for (const profile of profiles) {
@@ -265,7 +276,7 @@ export async function runBench({ dataset, settings, overridesB = null, signal = 
         dataset: { name: labelled.name, sceneCount: labelled.scenes.length },
         datasetHash: sha256Hex(canonicalJson(labelled)),
         chatId: labelled.chatId,
-        environment: { extensionVersion: await extensionVersionOf(), embedding: embeddingInfoOf(settings) },
+        environment: { extensionVersion: await extensionVersionOf(), embedding: embeddingInfoOf(settingsA) },
         profiles: {
             A: profileReport(profileA, 'current settings', null),
             B: profileB ? profileReport(profileB, 'overrides', checked.overrides) : null,

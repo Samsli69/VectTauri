@@ -40,6 +40,7 @@ const proposal = () => ({
     scenes: [
         {
             id: 's3', messageIndex: 3, lastUserMessage: 'Who keeps the lighthouse tonight?', isCapped: false,
+            messages: [{ name: 'Keeper Orrin', text: 'The lamp is lit on the north cliff.' }, { name: 'Wren', text: 'Who keeps the lighthouse tonight?' }],
             candidates: [
                 { ...LIGHTHOUSE, sources: ['keys', 'high'], judged: true, why: 'The lighthouse is asked about.' },
                 { ...ORRIN, sources: ['jev'], judged: null, why: '' },
@@ -186,5 +187,24 @@ describe('the LoreBase bench card', () => {
         await settle();
         expect(runBench).not.toHaveBeenCalled();
         expect(status()).toBe('Propose labels or load a dataset first.');
+    });
+
+    it("folds the scene's earlier messages under its last one", async () => {
+        await propose();
+        const folded = card().querySelector('details[data-bench-scene-messages="0"]');
+        expect(folded.open).toBe(false);
+        expect(folded.textContent).toContain('Keeper Orrin: The lamp is lit on the north cliff.');
+    });
+
+    it('refuses to export a dataset that Load dataset would refuse, and lists why', async () => {
+        const crowded = proposal();
+        crowded.scenes = [{ ...crowded.scenes[1], candidates: Array.from({ length: 31 }, (_, uid) => ({ book: 'Harbor Atlas', uid, title: `Entry ${uid}`, sources: ['keys'], judged: true, why: '' })) }];
+        proposeLabels.mockResolvedValueOnce(crowded);
+        click('VectFox_lorebase_bench_propose');
+        await settle();
+        click('VectFox_lorebase_bench_export_dataset');
+        expect(download).not.toHaveBeenCalled();
+        expect(byId('VectFox_lorebase_bench_result').textContent).toContain('needed');
+        expect(status()).toBe('Dataset not exported.');
     });
 });

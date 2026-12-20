@@ -130,3 +130,34 @@ describe('proposeLabels', () => {
         expect(result.scenes[0].candidates.every(candidate => candidate.judged === null)).toBe(true);
     });
 });
+
+describe('the bench against changes made while it runs (final review)', () => {
+    it("runs profile A on the settings as they were when Run was pressed", async () => {
+        const live = { ...settings };
+        const run = seams();
+        run.pick.mockImplementation(async ({ settings: used }) => {
+            live.lorebase_accuracy = 'fast';
+            live.isWide = true;
+            return { lore: lore(used.isWide ? [LIGHTHOUSE, ORRIN] : [LIGHTHOUSE]), books: BOOKS, tokensSent: 100, seconds: 1 };
+        });
+        const report = await runBench({ dataset: dataset(), settings: live, seams: run });
+        expect(run.pick.mock.calls.map(([call]) => call.settings.isWide)).toEqual([undefined, undefined]);
+        expect(report.profiles.A.accuracy).toBe('high');
+        expect(report.profiles.A.settings.isWide).toBeUndefined();
+    });
+
+    it('stops a proposal when the open chat changes, naming why', async () => {
+        let chatId = 'chat-harbor';
+        const run = seams({ chatId: () => chatId });
+        run.pick.mockImplementation(async () => {
+            chatId = 'chat-other';
+            return { lore: lore([LIGHTHOUSE]), books: BOOKS, tokensSent: 100, seconds: 1 };
+        });
+        await expect(proposeLabels({ count: 2, settings, seams: run })).rejects.toThrow('The open chat changed while labels were proposed. Propose them again.');
+    });
+
+    it("gives each proposed scene its messages, for the labeller to read", async () => {
+        const proposal = await proposeLabels({ count: 1, settings, seams: seams() });
+        expect(proposal.scenes[0].messages).toEqual([{ name: 'Wren', text: 'Then find Orrin.' }]);
+    });
+});

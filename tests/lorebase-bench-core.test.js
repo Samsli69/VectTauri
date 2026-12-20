@@ -215,3 +215,22 @@ describe('aggregateBench and compareBench', () => {
         expect(deltas.recall).toBeCloseTo(0.125);
     });
 });
+
+describe('a failed pick in the comparison (final review)', () => {
+    const scene = { needed: [[{ book: 'B', uid: 1, title: 'One' }]] };
+    const wrong = scoreScene(scene, { picks: [{ bookName: 'B', uid: 2 }], sentPicks: [{ bookName: 'B', uid: 2 }], tokensSent: 300, seconds: 1, failure: null });
+    const failed = scoreScene(scene, { picks: [], sentPicks: [], tokensSent: 0, seconds: 1, failure: 'The model timed out.' });
+
+    it('never scores a failed pick better than one that ran, and two failures the same', () => {
+        expect(compareBench([{ id: 's1', ...wrong }], [{ id: 's1', ...failed }]).outcomes.s1).toBe('worse');
+        expect(compareBench([{ id: 's1', ...failed }], [{ id: 's1', ...wrong }]).outcomes.s1).toBe('better');
+        expect(compareBench([{ id: 's1', ...failed }], [{ id: 's1', ...failed }]).outcomes.s1).toBe('same');
+    });
+
+    it('leaves failed scenes out of the average entries and tokens sent', () => {
+        const aggregate = aggregateBench([wrong, failed]);
+        expect(aggregate.avgTokensSent).toBe(300);
+        expect(aggregate.avgEntriesSent).toBe(1);
+        expect(aggregate.failedScenes).toBe(1);
+    });
+});

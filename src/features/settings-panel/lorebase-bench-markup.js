@@ -106,8 +106,17 @@ function addEntryControls(scene, sceneIndex, entries) {
     ];
 }
 
+/** The scene's messages, folded under its last one, for a proposal (a loaded dataset holds only the last). */
+function sceneMessagesMarkup(scene, sceneIndex) {
+    if (!scene.messages?.length) return '';
+    const lines = scene.messages.map(message => `<p class="vfx-lorebase-bench-sub">${esc(message.name)}: ${esc(message.text)}</p>`).join('');
+    return `<details class="vfx-lorebase-bench-messages" data-bench-scene-messages="${sceneIndex}">`
+        + `<summary data-i18n="The scene's messages">The scene's messages</summary>${lines}</details>`;
+}
+
 function sceneMarkup(scene, sceneIndex, entries) {
-    const title = groupTitle({ icon: 'fa-comment', name: `#${scene.messageIndex}: ${scene.lastUserMessage}` });
+    const title = groupTitle({ icon: 'fa-comment', name: `#${scene.messageIndex}: ${scene.lastUserMessage}` })
+        + sceneMessagesMarkup(scene, sceneIndex);
     const skip = button({ text: scene.isSkipped ? 'Include' : 'Skip', kind: 'quiet', data: { 'bench-action': 'skip', 'bench-scene': sceneIndex } });
     if (scene.isSkipped) return `<div class="vfx-stack">${title}${controlRow([statusPill({ text: 'Skipped' }), skip])}</div>`;
     const rows = scene.candidates.length

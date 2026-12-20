@@ -47,9 +47,12 @@ function parsedJsonIn(text) {
     return undefined;
 }
 
+/** `needed` as a judge may write it: a boolean, or the word true or false. */
+const BOOLEAN_WORDS = Object.freeze({ true: true, false: false });
+
 /**
  * The judge's verdicts, by candidate number. Numbers outside 1..count are left out, and a repeated number keeps its
- * first verdict.
+ * first verdict; a number or `needed` written as a string is read. An answer with no usable verdict is unreadable.
  * @param {string} text - The judge's answer
  * @param {number} count - How many candidates it was given
  * @returns {{verdicts: Map<number, {needed: boolean, why: string}>, isReadable: boolean}}
@@ -60,10 +63,11 @@ export function readJudgeAnswer(text, count) {
     const verdicts = new Map();
     if (!Array.isArray(list)) return { verdicts, isReadable: false };
     for (const item of list) {
-        const number = item?.number;
+        const number = typeof item?.number === 'string' && /^\d+$/.test(item.number.trim()) ? Number(item.number) : item?.number;
         if (!Number.isInteger(number) || number < 1 || number > count || verdicts.has(number)) continue;
-        if (typeof item.needed !== 'boolean') continue;
-        verdicts.set(number, { needed: item.needed, why: typeof item.why === 'string' ? item.why.trim().slice(0, WHY_CHARS) : '' });
+        const needed = ['boolean', 'string'].includes(typeof item.needed) ? BOOLEAN_WORDS[String(item.needed).trim().toLowerCase()] : undefined;
+        if (needed === undefined) continue;
+        verdicts.set(number, { needed, why: typeof item.why === 'string' ? item.why.trim().slice(0, WHY_CHARS) : '' });
     }
-    return { verdicts, isReadable: true };
+    return { verdicts, isReadable: verdicts.size > 0 };
 }

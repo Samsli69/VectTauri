@@ -52,3 +52,15 @@ describe('readJudgeAnswer', () => {
         expect(readJudgeAnswer('{"verdicts": "none"}', 2).isReadable).toBe(false);
     });
 });
+
+describe('a judge answer with no usable verdict (final review)', () => {
+    it('reads numbers and booleans written as strings', () => {
+        const { verdicts, isReadable } = readJudgeAnswer('{"verdicts":[{"number":"1","needed":"true","why":"Asked."},{"number":"2","needed":"false"}]}', 2);
+        expect(isReadable).toBe(true);
+        expect([...verdicts.entries()]).toEqual([[1, { needed: true, why: 'Asked.' }], [2, { needed: false, why: '' }]]);
+    });
+
+    it('counts an answer whose verdicts are all unusable as unreadable', () => {
+        expect(readJudgeAnswer('{"verdicts":[{"number":9,"needed":true},{"number":1,"needed":"maybe"}]}', 2).isReadable).toBe(false);
+    });
+});
