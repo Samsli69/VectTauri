@@ -163,7 +163,7 @@ Anything else is written as usual. With nothing stored nearby, the prompt is the
 - **Read again** reads without the list: it replaces the stretch's own events, which would otherwise be shown to it.
 - Windows read side by side do not see each other's events. A bulk run reads up to 3 windows at once and stores one batch while the next is read, so up to 2 × concurrency − 1 windows are unseen: 5 at the default 3, 15 at the maximum 8. Auto-sync reads 1 window at a time, so it sees everything stored before it.
 
-**Is it worth it on your chats?** Read a copy of a chat twice, into 2 separate collections, once with the switch off and once on. Compare the event counts the two runs report, then read the console: each skip is logged with the window's messages and the summary of the event it matched, and the run's summary ends with `K skipped as already known, L linked as updates`.
+**Is it worth it on your chats?** Read a copy of a chat twice, into 2 separate collections, once with the switch off and once on. Compare the event counts the two runs report, then read the console with **Action → Console verbosity** set to **Verbose** (at the default, Off, these lines are not shown): each skip is logged with the window's messages and the summary of the event it matched, and the run's summary ends with `K skipped as already known, L linked as updates`.
 
 ## The settings
 

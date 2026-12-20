@@ -655,7 +655,12 @@ async function extractPart({ messages, windowStart, windowEnd, settings, storyLa
         for (const n of read.known) {
             log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: skipped as already known — ${n.id}: ${n.summary}`);
         }
-        for (const reason of read.dropped) log.verbose(`[EventBase] Window ${windowIndex} ${msgRange}: ignored ${reason}`);
+        for (const reason of read.dropped) log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: ignored ${reason}`);
+        // Markers alone, none of them naming a shown event: the reply skipped what it cannot point to, so the window
+        // is not read as empty, and is read again like any unusable reply.
+        if (read.eventItems.length === 0 && read.known.length === 0 && read.dropped.length > 0) {
+            throw new EventBaseExtractionError(`EventBase: the model's reply names no stored event of the list it was shown (${read.dropped.join('; ')})`, windowIndex);
+        }
         rawArray = read.eventItems.map(item => item.raw);
         updatesOf = new Map(read.eventItems.map((item, i) => [i, item.updates]));
         tellOutcome = (events) => memory.onOutcome?.({ known: read.known, linked: events.filter(event => event.updates).length, dropped: read.dropped });

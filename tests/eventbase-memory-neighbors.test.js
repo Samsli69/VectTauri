@@ -54,6 +54,14 @@ describe('readMemoryNeighbors', () => {
         expect(mocks.fetchWindowRangeItems).toHaveBeenCalledWith('vf_eventbase_chat', expect.any(Object), { gte: 12, lt: 22 }, 'standard', expect.any(AbortSignal));
     });
 
+    it('with overlap, the recent read reaches the windows ending inside this one', async () => {
+        mocks.fetchWindowRangeItems.mockResolvedValue({ items: [], hasMore: false });
+        mocks.searchEventCollection.mockResolvedValue({ hashes: [], metadata: [] });
+        const messages = Array.from({ length: 6 }, (_, i) => ({ name: 'Tav', mes: `m${i}` }));
+        await read({}, { messages, step: 2 });
+        expect(mocks.fetchWindowRangeItems.mock.calls[0][2]).toEqual({ gte: 12, lt: 26 });
+    });
+
     it('searches the window\'s messages without their reasoning, top 10', async () => {
         mocks.fetchWindowRangeItems.mockResolvedValue({ items: [], hasMore: false });
         mocks.searchEventCollection.mockResolvedValue({ hashes: [], metadata: [] });

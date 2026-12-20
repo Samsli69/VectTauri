@@ -25,10 +25,12 @@ const SIMILAR_SEARCH_TOP_K = 10;
 /** The backends whose filtered listing reads events by message position (fetchWindowRangeItems). */
 const RANGE_READ_BACKENDS = Object.freeze({ qdrant: 'qdrant', standard: 'standard', vectra: 'standard' });
 
-async function readRecent({ collectionId, settings, windowStart, step, signal }) {
+async function readRecent({ collectionId, settings, messages, windowStart, step, signal }) {
     const backendName = RANGE_READ_BACKENDS[String(settings?.vector_backend || 'standard').toLowerCase()];
     if (!backendName) return [];
-    const range = { gte: Math.max(0, windowStart - 4 * step), lt: windowStart + step };
+    // By where windows end: with overlap, the windows just before this one end inside it (selectNeighbors keeps only
+    // those that start before it).
+    const range = { gte: Math.max(0, windowStart - 4 * step), lt: windowStart + Math.max(step, messages.length) };
     const { items } = await fetchWindowRangeItems(collectionId, settings, range, backendName, signal);
     return items.map(neighborOf).filter(Boolean);
 }

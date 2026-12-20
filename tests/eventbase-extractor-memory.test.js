@@ -94,6 +94,11 @@ describe('memory-aware extraction in the extractor', () => {
         expect(onOutcome).toHaveBeenCalledWith(expect.objectContaining({ known: [expect.objectContaining({ event_id: 'e1' })], linked: 0 }));
     });
 
+    it('a reply of only markers that name no shown event fails the window, so it is read again', async () => {
+        sent.reply = '[{"known":"M7"}]';
+        await expect(extract({ memory: { neighbors: [N1] } })).rejects.toThrow(/names no stored event/);
+    });
+
     it('without a block, a reply of only known items still fails the window', async () => {
         sent.reply = '[{"known":"M1"}]';
         await expect(extract()).rejects.toThrow();
