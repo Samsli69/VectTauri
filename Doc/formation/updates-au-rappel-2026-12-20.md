@@ -79,7 +79,7 @@ Le bandeau du bloc explique les deux marques et le suffixe `— résumé`. En St
   manquante, plafonds, pas de tirage), `tests/eventbase-updates-recall.test.js` (bloc simple, budget + siège réservé,
   StoryArc, autre collection, résumé de repli), subject index, remplacement de fenêtre, Recall Lab (core, match,
   runner, adapter).
-- `npm test` : 5 972 passés, 6 ignorés (5 978) ; 374 fichiers passés + 1 ignoré (375).
+- `npm test` : 5 980 passés, 6 ignorés (5 986) ; 375 fichiers passés + 1 ignoré (376).
 - Couverture : 85,27 % instructions, 80,51 % branches, 90,66 % fonctions, 86,00 % lignes ; 48 planchers OK.
 - `test:rp` : 283 passés ; `test:rp:long` : 6 passés.
 
