@@ -166,8 +166,9 @@ scenes are counted, and scored as sending nothing.
   being measured. Runs use the profile's own numbers.
 - **No judge available.** When the LoreBase model is not set up, Propose labels still gathers candidates, leaves them
   all unchecked and says the judge could not run.
-- **Judge cost.** The confirm line gives the call count and a token estimate (scene plus the candidates' whole texts,
-  counted with the chat tokenizer). One judge call per scene; an entry's text is sent whole.
+- **Judge cost.** The confirm line gives the call count only: the judge's tokens depend on candidates not known before
+  the picks run. Model usage on the Action page shows them afterwards. One judge call per scene; an entry's text is
+  sent whole.
 - **Scene choice.** Spread evenly over eligible user messages; a dataset loaded from file keeps its own scenes.
 
 ## Calls left to the builder
