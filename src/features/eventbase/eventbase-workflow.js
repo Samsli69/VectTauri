@@ -14,7 +14,7 @@
 import { setExtensionPrompt, extension_prompts } from '../../sillytavern/prompt-injection.js';
 import { getContext, getCurrentChatId, substituteParams } from '../../sillytavern/chat.js';
 import { storyMessages } from '../../shared/chat-messages.js';
-import { getChatUUID, COLLECTION_PREFIXES, buildRegistryKey } from '../../shared/collection-ids.js';
+import { getChatUUID, COLLECTION_PREFIXES, buildRegistryKey, resolveBackendForCollection } from '../../shared/collection-ids.js';
 import { collectionNameOf, isCollectionEnabled } from '../collections/index.js';
 import { getSavedHashes } from '../vector-backend/index.js';
 import { cleanText } from '../text-cleaning/index.js';
@@ -647,28 +647,39 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     }
 
     /**
-     * The stored events a window is shown (memory-aware extraction), read from the run's collection. Inside a timed run
-     * the read is a step of it whose failure leaves the window with no neighbors. Only the run's end or the user's Stop
-     * goes on up, which the window's call would meet too.
+     * The stored events a window is shown (memory-aware extraction), read from the run's collection on its own backend.
+     * A part that could not be read is told in one warning, and the window is shown the rest. Inside a timed run the
+     * read is a step of it, which then fails, so the run's steps show it, and lets the run go on with what was read.
+     * Only the run's end or the user's Stop goes on up, which the window's call would meet too.
      *
      * @param {{start: number, end: number, msgs: object[]}} win
      * @returns {Promise<object[]>}
      */
     async function readWindowNeighbors(win) {
-        const read = signal => readMemoryNeighbors({ collectionId, settings, messages: win.msgs, windowStart: win.start, step, signal });
+        const where = messagesNamed(win.start, win.end);
+        const read = async signal => {
+            const { neighbors, problems } = await readMemoryNeighbors({
+                collectionId, settings, backend: resolveBackendForCollection(registryKey).backend, messages: win.msgs, windowStart: win.start, step, signal,
+            });
+            if (problems.length) {
+                log.warn(`[EventBase] Memory-aware extraction: ${where} is shown only the stored events that could be read (${problems.join('; ')})`);
+                stepOptions.fallback = neighbors;
+                if (run) throw new Error(problems.join('; '));
+            }
+            return neighbors;
+        };
+        const stepOptions = {
+            kind: STEP_KINDS.databaseSearch,
+            onFailure: ON_STEP_FAILURE.continueRun,
+            label: `reading stored events near ${where}`,
+            detail: vectorDatabaseOf(registryKey, settings),
+            fallback: [],
+        };
         try {
-            const neighbors = run
-                ? await run.step({
-                    kind: STEP_KINDS.databaseSearch,
-                    onFailure: ON_STEP_FAILURE.continueRun,
-                    label: `reading stored events near ${messagesNamed(win.start, win.end)}`,
-                    detail: vectorDatabaseOf(registryKey, settings),
-                }, read)
-                : await read(abortSignal);
-            return neighbors ?? [];
+            return (run ? await run.step(stepOptions, read) : await read(abortSignal)) ?? [];
         } catch (error) {
             if (abortSignal?.aborted || error instanceof RunEndedError) throw error;
-            log.warn(`[EventBase] Memory-aware extraction: no stored events read for ${messagesNamed(win.start, win.end)}: ${error?.message || error}`);
+            log.warn(`[EventBase] Memory-aware extraction: no stored events read for ${where}: ${error?.message || error}`);
             return [];
         }
     }
@@ -726,7 +737,6 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                         ? await settingsForExtraction() : settings;
                     const memory = isMemoryAware ? { neighbors: await readWindowNeighbors(win), onOutcome: outcome => {
                         memoryCounts.known += outcome.known.length;
-                        memoryCounts.linked += outcome.linked;
                     } } : null;
                     const extract = (signal, options) => extractEvents({
                         messages: win.msgs,
@@ -792,6 +802,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     log.verbose(`[EventBase] Window ${wIdx}: dropped ${annotated.length - toStore.length} event(s) below minImportance=${minImportanceStore}`);
                 }
 
+                // Linked counts what is stored: not the events the cap or Min importance to store dropped.
+                memoryCounts.linked = toStore.filter(e => e.updates).length;
                 return { skipped: false, events: toStore, sourceHashes, messageHashes, windowStart: win.start, windowEnd: win.end, readStartedAt, memoryCounts };
             }),
         );

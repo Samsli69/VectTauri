@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
     points: [],
     extractCalls: [],
     outcomeFor: () => ({ known: [], linked: 0, dropped: [] }),
+    eventFor: () => ({}),
+    warn: vi.fn(),
     readMemoryNeighbors: vi.fn(),
     complete: vi.fn(),
 }));
@@ -25,7 +27,7 @@ vi.mock('../../../../extensions.js', () => ({ extension_settings: state.extensio
 vi.mock('../src/shared/collection-ids.js', () => ({
     getChatUUID: () => 'memory-uuid', parseRegistryKey: (k) => ({ collectionId: k }),
     COLLECTION_PREFIXES: { VECTFOX_ARCHIVE_EVENT: 'vf_archiveevent_', VECTFOX_EVENTBASE: 'vf_eventbase_' },
-    resolveBackendForCollection: id => ({ backend: null, collectionId: id }), buildRegistryKey: (id) => `qdrant:${id}`, buildEventBaseCollectionId: () => 'vf_eventbase_memory', getRegistryBackend: () => 'qdrant',
+    resolveBackendForCollection: id => (id.includes(':') ? { backend: id.split(':')[0], collectionId: id.split(':')[1] } : { backend: null, collectionId: id }), buildRegistryKey: (id) => `qdrant:${id}`, buildEventBaseCollectionId: () => 'vf_eventbase_memory', getRegistryBackend: () => 'qdrant',
 }));
 vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionRegistry: () => [], registerCollection: vi.fn(), getCollectionListing: vi.fn() }));
 vi.mock('../src/features/vector-backend/vector-api.js', () => ({
@@ -43,7 +45,7 @@ vi.mock('../src/features/eventbase/eventbase-extractor.js', () => ({
     extractEvents: vi.fn(async ({ windowStart, windowEnd, memory }) => {
         state.extractCalls.push({ windowStart, memory });
         if (memory) memory.onOutcome?.(state.outcomeFor(windowStart));
-        return [{ event_id: `event-${windowStart}`, importance: 5, summary: `event ${windowStart}`, source_window_start: windowStart, source_window_end: windowEnd }];
+        return [{ event_id: `event-${windowStart}`, importance: 5, summary: `event ${windowStart}`, source_window_start: windowStart, source_window_end: windowEnd, ...state.eventFor(windowStart) }];
     }),
 }));
 vi.mock('../src/features/eventbase/eventbase-memory-neighbors.js', () => ({ readMemoryNeighbors: state.readMemoryNeighbors }));
@@ -76,7 +78,7 @@ vi.mock('../src/features/collections/collection-metadata.js', async (importOrigi
 }));
 // The progress panel: its opening is counted, the rest does nothing.
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: new Proxy({}, { get: (_, name) => (name === 'complete' ? state.complete : () => {}) }) }));
-vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), enabled: () => false } }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: state.warn, error: vi.fn(), enabled: () => false } }));
 
 // SillyTavern modules the feature barrels reach; nothing this test runs uses them. SECRET_KEYS is
 // read when embedding/providers.js loads.
@@ -109,7 +111,9 @@ describe('memory-aware extraction in a run', () => {
         state.extractCalls.length = 0;
         state.outcomeFor = () => ({ known: [], linked: 0, dropped: [] });
         state.readMemoryNeighbors.mockReset();
-        state.readMemoryNeighbors.mockResolvedValue([N1]);
+        state.readMemoryNeighbors.mockResolvedValue({ neighbors: [N1], problems: [] });
+        state.eventFor = () => ({});
+        state.warn.mockReset();
         state.complete.mockReset();
     });
 
@@ -139,6 +143,46 @@ describe('memory-aware extraction in a run', () => {
         expect(read).toMatchObject({ kind: STEP_KINDS.databaseSearch, onFailure: ON_STEP_FAILURE.continueRun });
     });
 
+    it('passes the read the backend of the run\'s collection', async () => {
+        await ingest({ eventbase_memory_aware_extraction: true, vector_backend: 'standard' });
+        expect(state.readMemoryNeighbors.mock.calls[0][0].backend).toBe('qdrant');
+    });
+
+    it('counts as linked only the events that are stored, not those under Min importance to store', async () => {
+        state.outcomeFor = () => ({ known: [], linked: 1, dropped: [] });
+        state.eventFor = () => ({ updates: 'e1', importance: 1 });
+        const result = await ingest({ eventbase_memory_aware_extraction: true, eventbase_min_importance_store: 3 });
+        expect(result).toMatchObject({ eventsExtracted: 0, memoryLinked: 0 });
+    });
+
+    it('outside a timed run, a part that could not be read is told in one warning, and the rest is shown', async () => {
+        state.readMemoryNeighbors.mockResolvedValue({ neighbors: [N1], problems: ['recent: no answer within 3000 ms', 'similar: embedding failed'] });
+        await ingest({ eventbase_memory_aware_extraction: true }, { messages: chat(2) });
+        expect(state.extractCalls[0].memory.neighbors).toEqual([N1]);
+        const warnings = state.warn.mock.calls.filter(call => String(call[0]).includes('Memory-aware'));
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0][0]).toContain('recent: no answer within 3000 ms; similar: embedding failed');
+    });
+
+    it('inside a timed run, a part that could not be read fails the step, and the window keeps what was read', async () => {
+        state.readMemoryNeighbors.mockResolvedValue({ neighbors: [N1], problems: ['similar: no answer within 3000 ms'] });
+        const failed = [];
+        const run = {
+            signal: new AbortController().signal,
+            step: vi.fn(async (options, work) => {
+                try { return await work(new AbortController().signal); } catch (error) {
+                    failed.push([options.label, error.message]);
+                    expect(options.onFailure).toBe(ON_STEP_FAILURE.continueRun);
+                    return options.fallback;
+                }
+            }),
+        };
+        await ingest({ eventbase_memory_aware_extraction: true }, { run, isAutoSync: true, windowSizeOverride: 2, windowOverlapOverride: 0 });
+        expect(failed.length).toBeGreaterThan(0);
+        expect(failed[0]).toEqual([expect.stringMatching(/^reading stored events near/), 'similar: no answer within 3000 ms']);
+        expect(state.extractCalls[0].memory.neighbors).toEqual([N1]);
+    });
+
     it('on: a failed neighbor read leaves the window with no neighbors', async () => {
         state.readMemoryNeighbors.mockRejectedValue(new Error('backend down'));
         const result = await ingest({ eventbase_memory_aware_extraction: true });
@@ -154,6 +198,7 @@ describe('memory-aware extraction in a run', () => {
 
     it('counts known and linked from onOutcome into the result and the summary', async () => {
         state.outcomeFor = windowStart => (windowStart === 0 ? { known: [N1, N2], linked: 1, dropped: [] } : { known: [], linked: 0, dropped: [] });
+        state.eventFor = windowStart => (windowStart === 0 ? { updates: 'e1' } : {});
         const result = await ingest({ eventbase_memory_aware_extraction: true });
         expect(result).toMatchObject({ memoryKnown: 2, memoryLinked: 1 });
         expect(completeText()).toContain('2 skipped as already known, 1 linked as updates');

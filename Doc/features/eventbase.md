@@ -156,7 +156,7 @@ Only events from earlier windows of the same collection are shown, each as its t
 
 Anything else is written as usual. With nothing stored nearby, the prompt is the same as with the switch off.
 
-**What it costs.** No extra model call. Each window adds 1 database read (recent events, plus 1 embedding for the similar search) before its call, given at most 3 seconds, and a few hundred input tokens for the list. A read that fails or runs out of time shows the window no list and writes a warning to the console; the window is still read. A window with a list always goes to the main **EventBase model**, never to the simple profile.
+**What it costs.** No extra model call. Each window adds 1 database read of recent events and 1 similar search per search piece (a short window has 1), each with its embedding, before its call, all given at most 3 seconds together, and a few hundred input tokens for the list. A part that fails or runs out of time is left out of the list and named in 1 console warning; the window is read with the rest. Before a reply, that read shows as a failed step of the run. **Stop** ends the read at once. A window with a list always goes to the main **EventBase model**, never to the simple profile.
 
 **What it does not cover.**
 
