@@ -135,7 +135,8 @@ function forceModesOff(settings, warnings, overridesWanted) {
  * @param {object|null} [params.adapter] - Injectable adapter; defaults to the real EventBase adapter
  * @param {number|null} [params.k] - Evaluation K; defaults to the dataset's k, then 10
  * @param {number|null} [params.contextSize] - Context window for the dry-run budget; defaults to the host's
- * @param {(progress: {phase: string, done: number, total: number, questionId: string, profile: string}) => void} [params.onProgress]
+ * @param {(progress: {phase: string, done?: number, total?: number, questionId?: string, profile?: string, collectionName?: string}) => void} [params.onProgress]
+ *   phase 'listing' (with collectionName) while comparing two collections, before the questions; then 'start' and 'done'
  * @param {AbortSignal|null} [params.signal]
  * @returns {Promise<object>} The report
  */
@@ -186,7 +187,9 @@ export async function runRecallLab({
         if (!collectionA) throw new RecallLabError('Recall Lab cannot tell which collection this chat uses.');
         const nameA = collectionA.name || collectionA.collectionId;
         const nameB = targetB.name || targetB.collectionId;
+        onProgress?.({ phase: 'listing', collectionName: nameA });
         const eventsA = await raceWithAbort(runAdapter.readCollectionEvents(collectionA, baseSettings, { signal }), signal);
+        onProgress?.({ phase: 'listing', collectionName: nameB });
         const eventsB = await raceWithAbort(runAdapter.readCollectionEvents(targetB, baseSettings, { signal }), signal);
         const labels = labelsOnCollection(parsed.dataset.questions, eventsA, nameA);
         const sameChat = checkSameChat(eventsB, runAdapter.readChatMessageHashes(), nameB, warnings);
@@ -232,13 +235,17 @@ export async function runRecallLab({
     const matchedScore = collectionEvents => (question, run, k) => evaluateMatchedQuestion(question, run.injectedEvents ?? [], {
         k, labels: compared.labels, collectionEvents, matching,
     });
-    const scoredRun = (runs, collectionEvents) => {
+    // The exact-ID figures mean something on A only: B's event IDs are never the labels, read on A.
+    const EXACT_ONLY = { exactRecallAtK: null, foundByOtherEvent: null };
+    const scoredRun = (runs, collectionEvents, { isLabelCollection }) => {
         if (!compared) return evaluateRun(parsed.dataset, runs, { k: effectiveK });
         const run = evaluateRun(parsed.dataset, runs, { k: effectiveK, scoreQuestion: matchedScore(collectionEvents) });
-        return { ...run, aggregate: { ...run.aggregate, ...matchedAggregate(run.perQuery) } };
+        const aggregate = { ...run.aggregate, ...matchedAggregate(run.perQuery), ...(isLabelCollection ? {} : EXACT_ONLY) };
+        const perQuery = isLabelCollection ? run.perQuery : run.perQuery.map(row => ({ ...row, ...EXACT_ONLY }));
+        return { ...run, perQuery, aggregate };
     };
-    const runA = scoredRun(runsA, compared?.eventsA);
-    const runB = profileBSettings ? scoredRun(runsB, compared?.eventsB) : null;
+    const runA = scoredRun(runsA, compared?.eventsA, { isLabelCollection: true });
+    const runB = profileBSettings ? scoredRun(runsB, compared?.eventsB, { isLabelCollection: false }) : null;
     const matchingOf = () => (compared ? { mode: 'fingerprint', ...matching } : { mode: 'exact' });
     const collectionOf = (collection, events) => ({
         collectionId: collection?.collectionId ?? preflight?.collectionId ?? null,

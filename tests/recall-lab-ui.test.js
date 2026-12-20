@@ -288,6 +288,21 @@ describe('Recall Lab dialog', () => {
             await promise;
         });
 
+        it('shows which collection it is reading while it lists them', async () => {
+            const adapter = twoCopies();
+            adapter.collectionFor = vi.fn(key => (key === copyB.registryKey ? copyB : null));
+            adapter.readCollectionEvents = vi.fn(() => new Promise(() => {}));
+            adapter.readChatMessageHashes = vi.fn(() => []);
+            const { root, promise } = await open(adapter);
+            await vi.waitFor(() => expect(collectionSelect(root).options).toHaveLength(3));
+            await fillExample(root);
+            collectionSelect(root).value = copyB.registryKey;
+            click(root, 'run');
+            await vi.waitFor(() => expect(part(root, 'status').textContent).toBe('Reading collection Copy 1…'));
+            await closeDialogs();
+            await promise;
+        });
+
         it('shows the matcher line, the miss reasons and near misses in fingerprint mode', () => {
             const aggregate = { questions: 1, recallAtK: 0.5, recallAll: 0.5, mrr: 1, ndcgAtK: 0.6, completeRecallAtK: 0, contaminationCount: 0, contaminationRate: 0, falseSupersessionCount: 0, falseSupersessionRate: 0, avgInjectedCount: 1, avgInjectedBytes: 10, failedQuestions: 0 };
             const matching = { mode: 'fingerprint', summaryThreshold: 0.5, sameType: true };

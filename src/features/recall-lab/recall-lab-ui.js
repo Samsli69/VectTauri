@@ -184,8 +184,9 @@ export async function openRecallLab({ adapter = null } = {}) {
                 collectionB: root.querySelector(`#${RECALL_LAB_IDS.collectionB}`)?.value || null,
                 adapter: await labAdapter,
                 signal: controller.signal,
-                onProgress: ({ phase, done, total, questionId, profile }) => {
-                    if (phase === 'start') setStatus(root, `Running ${Math.min(done + 1, total)}/${total} (${profile}: ${questionId})…`);
+                onProgress: ({ phase, done, total, questionId, profile, collectionName }) => {
+                    if (phase === 'listing') setStatus(root, `Reading collection ${collectionName}…`);
+                    else if (phase === 'start') setStatus(root, `Running ${Math.min(done + 1, total)}/${total} (${profile}: ${questionId})…`);
                     else setStatus(root, `Ran ${done}/${total} (${profile})…`);
                 },
             });

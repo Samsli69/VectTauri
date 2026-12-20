@@ -248,6 +248,27 @@ describe('runRecallLab', () => {
             expect(report.perQuery[0].expectedFacts).toEqual([['A1', 'A2'], ['A3']]);
         });
 
+        it('says which collection it reads before the first question', async () => {
+            const { A1, A2, A3, B1, B3 } = story();
+            const adapter = twoCopies({ eventsA: [A1, A2, A3], eventsB: [B1, B3], injectedA: [A1, A3], injectedB: [B1, B3] });
+            const phases = [];
+            await runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyB.registryKey, onProgress: event => phases.push(event) });
+            expect(phases.slice(0, 3)).toEqual([
+                { phase: 'listing', collectionName: 'Copy 1' },
+                { phase: 'listing', collectionName: 'Copy 2' },
+                expect.objectContaining({ phase: 'start', profile: 'A' }),
+            ]);
+        });
+
+        it('leaves the exact-ID figures empty on B, whose IDs are never the labels', async () => {
+            const { A1, A2, A3, B1, B3 } = story();
+            const adapter = twoCopies({ eventsA: [A1, A2, A3], eventsB: [B1, B3], injectedA: [A1, A3], injectedB: [B1, B3] });
+            const report = await runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyB.registryKey });
+            expect(report.profiles.B.aggregate).toMatchObject({ exactRecallAtK: null, foundByOtherEvent: null, recallAtK: 1 });
+            expect(report.perQuery[0].B).toMatchObject({ exactRecallAtK: null, foundByOtherEvent: null });
+            expect(report.profiles.A.aggregate).toMatchObject({ exactRecallAtK: 1, foundByOtherEvent: 0 });
+        });
+
         it('reports misses with their reason and the near-miss count', async () => {
             const { A1, A2, A3, B1 } = story();
             const reworded = ev('B3r', 'item_lost', 'Tav sells his old dwarven armour very cheaply', [H[2]]);

@@ -155,7 +155,7 @@ In rank order, each injected event counts for the one label it matches best amon
 
 **The same-chat check.** Collection B's events must come from this chat: under 90 % of its events (those with message hashes) found among the open chat's messages, the run stops; under 100 %, it warns. Events with no message hashes are not checked; when none have any, the check is skipped with a warning.
 
-**Isolation.** In this mode each profile reads its one collection alone: no other collection locked to the chat, no archive. The report's version is 2, with `profiles.*.collectionId`, `collectionName`, `eventCount`, `matching`, the per-question `misses`, and `sameChat`.
+**Isolation.** In this mode each profile reads its one collection alone: no other collection locked to the chat, no archive. The report's version is 2, with `profiles.*.collectionId`, `collectionName`, `eventCount`, `matching`, the per-question `misses`, and `sameChat`. `exactRecallAtK` and `foundByOtherEvent` are `null` on profile B, whose event IDs are never the labels. While the two collections are read, before the first question, the status line names the collection being read.
 
 ## The RP fixture
 
