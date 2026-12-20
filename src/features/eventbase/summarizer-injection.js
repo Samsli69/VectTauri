@@ -23,13 +23,12 @@
 
 import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
 import { getContext } from '../../sillytavern/chat.js';
-import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { getWorldInfoSettings, getSortedEntries } from '../../sillytavern/world-info.js';
 import { chatMessages, openChatStoryOrder } from '../../shared/chat-messages.js';
-import { getBackend, qdrantTarget } from '../vector-backend/index.js';
-import { getModelFromSettings } from '../embedding/index.js';
+import { getBackend } from '../vector-backend/index.js';
 import { NOT_IN_USE_REASON, collectionInUse, noCollectionInUseText } from './eventbase-chat-collections.js';
 import { vectorDatabaseOf } from './eventbase-search.js';
+import { fetchWindowRangeItems } from './eventbase-window-range-read.js';
 import { ensureVectorizationTip, loadEventWindows, messageReadCheckAsItStands, messageReadCheckOf } from './eventbase-store.js';
 import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS } from '../../shared/timed-run.js';
 import { isMessageKnown, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
@@ -397,45 +396,6 @@ function appendRecapEvents(events, items, range = null) {
 const newestFirst = (a, b) => (b.position ?? -1) - (a.position ?? -1);
 
 /**
- * Fetch a disjoint interval of message positions. Scrolling returns point-id order, so we need all its pages.
- *
- * @param {string} collectionId
- * @param {object} settings
- * @param {{gte: number, lt?: number}} range
- * @param {'qdrant'|'standard'} [backendName='qdrant']
- * @param {AbortSignal|null} [signal] - Cancels the request
- * @returns {Promise<{ items: object[], hasMore: boolean }>}
- */
-async function fetchRecentWindowItems(collectionId, settings, range, backendName = 'qdrant', signal = null) {
-    const isQdrant = backendName === 'qdrant';
-    const target = isQdrant ? qdrantTarget(collectionId, settings) : { collectionId, filters: {} };
-    const response = await fetch('/api/plugins/similharity/chunks/list', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({
-            backend: isQdrant ? 'qdrant' : 'vectra',
-            collectionId: target.collectionId,
-            filters: target.filters,
-            filter: { must: [{ key: 'source_window_end', range }] },
-            source: settings?.embedding_provider || 'transformers',
-            model: getModelFromSettings(settings),
-            includeVectors: false,
-            // A larger scroll page keeps a dense recent stretch to one or two round-trips.
-            scrollLimit: 500,
-        }),
-        signal,
-    });
-    if (!response.ok) {
-        throw new Error(`chunks/list ${response.status} ${response.statusText}`);
-    }
-    const data = await response.json();
-    return {
-        items: Array.isArray(data?.items) ? data.items : [],
-        hasMore: data?.hasMore === true,
-    };
-}
-
-/**
  * Read progressively older windows. If the transport truncates a window or the tip is unavailable, the
  * fallback walks the whole collection in pages, retaining at most the best N events between pages.
  *
@@ -458,7 +418,7 @@ async function fetchSummarizerItems(active, settings, count, backendInstance, si
                 for (let span = recentWindowSpan(count); ; span *= 2) {
                     signal?.throwIfAborted();
                     const range = { gte: Math.max(0, tip - span), lt: end };
-                    const { items, hasMore } = await fetchRecentWindowItems(active.collectionId, settings, range, backendName, signal);
+                    const { items, hasMore } = await fetchWindowRangeItems(active.collectionId, settings, range, backendName, signal);
                     signal?.throwIfAborted();
                     if (hasMore) break;
                     appendRecapEvents(events, items, range);
