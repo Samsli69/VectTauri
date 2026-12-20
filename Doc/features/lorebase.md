@@ -229,6 +229,63 @@ If you play in another language than your book, like Chinese against an English 
 
 The rest of this page goes through the Choose entries screen and the **LoreBase books** card, button by button, for when you need it.
 
+## The LoreBase bench
+
+The **LoreBase bench**, under the tester on the **LoreBase tester** tab, measures how well LoreBase picks on your own chat. You tell it which entries some scenes needed, and it scores what each Accuracy choice sends for those scenes.
+
+It works in two steps.
+
+**1. Label scenes.** Set **Scenes** (20 by default, 1 to 50) and press **Propose labels**. The bench takes that many of the chat's user messages, spread evenly from the first one with at least 2 messages before it to the last. For each scene, it gathers candidates:
+
+- **Keys:** the ready entries whose keys, LoreBase's or the author's, are in the scene.
+- **Jev:** what Fast and Cheap would pick, when Jev is set up.
+- **Luna:** what High Accuracy would pick, when the LoreBase model is set up.
+
+At most 30 a scene. Then a judge reads the scene and each candidate's whole text, and says needed or not, with a short reason. A dialog first says how many calls that makes, up to one Jev call, one pick and one judge call a scene, because they may be billed.
+
+The judge is the LoreBase model, the same one High Accuracy picks with. So it tends to agree with High Accuracy, and its marks are only proposals. The checklist shows each candidate with its sources as pills and the judge's reason, the needed ones checked. Read them, check or uncheck, **Add an entry** a scene needed that nobody proposed, or **Skip** a scene you can't judge.
+
+**Export dataset** downloads your labels as a file, and **Load dataset** opens one again. The labels live only in that file. Reload the page without exporting, and they're gone.
+
+**2. Run.** Press **Run**. The bench picks again on each labelled scene, as a reply would, and scores what goes in. Put settings in **Profile B overrides**, like `{"lorebase_accuracy":"fast"}`, and it runs each scene a second time with them, so you can compare. **Stop** cancels the calls under way. **Export report** downloads the whole report, with both profiles' settings.
+
+A dataset looks like this:
+
+```json
+{
+  "kind": "lorebase-bench",
+  "version": 1,
+  "name": "Harbor chat, 20 scenes",
+  "chatId": "Wren - 2026-12-01@10h00m00s",
+  "scenes": [
+    {
+      "id": "s12",
+      "messageIndex": 12,
+      "lastUserMessage": "Who keeps the lamp tonight?",
+      "needed": [
+        { "book": "Harbor Atlas", "uid": 0, "title": "Lighthouse of Vell" },
+        [{ "book": "Harbor Atlas", "uid": 4, "title": "Keeper Orrin" }, { "book": "Keeper Notes", "uid": 7, "title": "Orrin" }]
+      ],
+      "note": "optional"
+    }
+  ]
+}
+```
+
+An entry is found by its book and uid; the title is only for you. An inner list is a group: one of its entries is enough. The run checks that the chat is the same one, and that each scene's message still starts the same way. A message you edited since fails its scene instead of scoring the wrong one.
+
+What the run shows, per profile:
+
+- **Precision:** of the entries sent, how many were needed.
+- **Recall:** of the entries needed, how many were sent.
+- **F2:** both in one number, recall counting more. Leaving out what the reply needs hurts more than sending a little extra.
+- **Recall before the Lore budget:** the same recall on every pick, so you can tell "not picked" from "picked, but over the budget".
+- The entries, tokens and seconds a scene took, and the scenes that failed. A failed scene counts as sending nothing.
+
+With profile B, it adds B against A, and which scenes got better, worse or stayed the same: by recall, then precision, then fewer tokens.
+
+A bench run never replies, never changes your settings, keys or vectors, and leaves the tester's list alone. Each pick gets its whole Lore budget, even where a reply's scene memory would have left it less, and the report says so.
+
 ## The Choose entries screen
 
 **Choose entries**, on the **LoreBase books** card, opens the screen on the first book of your chat, and the list button on a book's row opens that book. Both open on the selection your chat uses, or on the book's first if it uses none. Selections are explained in **More than one selection of a book**, below.
