@@ -18,6 +18,17 @@ export const CANDIDATE_CAP = 30;
 /** How much of a scene's last user message the dataset keeps, to tell the chat was edited. */
 export const LAST_USER_MESSAGE_CHARS = 200;
 
+/**
+ * Throw an AbortError once the bench's signal aborts: a proposal, a run, or the dry pick under them, stopped.
+ * @param {AbortSignal|null} signal
+ */
+export function throwIfBenchStopped(signal) {
+    if (!signal?.aborted) return;
+    const error = new Error('The LoreBase bench was stopped.');
+    error.name = 'AbortError';
+    throw error;
+}
+
 const MAX_SCENES = 100;
 const MAX_NEEDED = 30;
 const MAX_NAME_CHARS = 200;

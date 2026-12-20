@@ -133,8 +133,16 @@ function sceneMarkup(scene, sceneIndex, entries) {
  * @returns {string}
  */
 export function benchChecklistMarkup(labels) {
-    const notes = labels.notes.map(note => notice({ status: 'warning', name: note })).join('');
-    return `<div class="vfx-stack">${notes}${labels.scenes.map((scene, index) => sceneMarkup(scene, index, labels.entries)).join('')}</div>`;
+    return `<div class="vfx-stack">${benchNotesMarkup(labels.notes)}${labels.scenes.map((scene, index) => sceneMarkup(scene, index, labels.entries)).join('')}</div>`;
+}
+
+/**
+ * A proposal's notes: a source or the judge that did not run, a pick or a judge answer that failed.
+ * @param {string[]} notes
+ * @returns {string}
+ */
+export function benchNotesMarkup(notes) {
+    return notes.map(note => notice({ status: 'warning', name: note })).join('');
 }
 
 /**

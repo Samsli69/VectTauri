@@ -28,6 +28,7 @@ import { renamedChatIds } from '../../shared/renamed-chat.js';
 import { resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
 import { ON_STEP_FAILURE, STEP_KINDS, describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { llmConnectionLabel, modelCallQueueOf } from '../llm-provider/index.js';
+import { throwIfBenchStopped } from './lorebase-bench-core.js';
 import { loadDecidedEntries, renameLoreBookCharacter, renameLoreBookChat } from './lorebase-books.js';
 import { chatBookNames, lockTarget, selectionInUseHere } from './lorebase-chat-books.js';
 import { askOnLoreBase } from './lorebase-connection.js';
@@ -491,14 +492,6 @@ export async function tryLoreBasePick(settings) {
     if (!failure) return { problem };
     const lore = tellPickRunEnd(settings, failure, turn, { type: TRY_TYPE, isReply: false, seconds: (performance.now() - startedAt) / 1000 });
     return { problem: lore ? null : failure.message };
-}
-
-/** The LoreBase bench's Stop, as the error a stopped bench run throws. */
-function throwIfBenchStopped(signal) {
-    if (!signal?.aborted) return;
-    const error = new Error('The LoreBase bench was stopped.');
-    error.name = 'AbortError';
-    throw error;
 }
 
 /**

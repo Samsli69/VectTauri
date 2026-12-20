@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     CANDIDATE_CAP, aggregateBench, benchDatasetOf, compareBench, keyCandidates, keyMatches, mergeCandidates, sceneIndexes,
-    scoreScene, validateBenchDataset,
+    scoreScene, throwIfBenchStopped, validateBenchDataset,
 } from '../src/features/lorebase/lorebase-bench-core.js';
 
 const A = { book: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell' };
@@ -232,5 +232,15 @@ describe('a failed pick in the comparison (final review)', () => {
         expect(aggregate.avgTokensSent).toBe(300);
         expect(aggregate.avgEntriesSent).toBe(1);
         expect(aggregate.failedScenes).toBe(1);
+    });
+});
+
+describe('throwIfBenchStopped', () => {
+    it('throws an AbortError once the signal aborts, and nothing before', () => {
+        const controller = new AbortController();
+        expect(() => throwIfBenchStopped(controller.signal)).not.toThrow();
+        expect(() => throwIfBenchStopped(null)).not.toThrow();
+        controller.abort();
+        expect(() => throwIfBenchStopped(controller.signal)).toThrow(expect.objectContaining({ name: 'AbortError', message: 'The LoreBase bench was stopped.' }));
     });
 });

@@ -207,4 +207,30 @@ describe('the LoreBase bench card', () => {
         expect(byId('VectFox_lorebase_bench_result').textContent).toContain('needed');
         expect(status()).toBe('Dataset not exported.');
     });
+
+    it("shows the proposal's notes while it runs", async () => {
+        let finish;
+        proposeLabels.mockImplementationOnce(({ onProgress }) => new Promise(resolve => {
+            onProgress({ phase: 'start', done: 0, total: 2, sceneId: 's3', notes: ['Jev is not set up, so its pick was not a candidate source.'] });
+            finish = () => resolve(proposal());
+        }));
+        click('VectFox_lorebase_bench_propose');
+        await settle();
+        expect(byId('VectFox_lorebase_bench_checklist').textContent).toContain('Jev is not set up');
+        finish();
+        await settle();
+    });
+
+    it('leaves no report to read or export after Stop', async () => {
+        await load(validDataset());
+        runBench.mockImplementationOnce(({ signal }) => new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(Object.assign(new Error('stopped'), { name: 'AbortError' })), { once: true });
+        }));
+        click('VectFox_lorebase_bench_run');
+        await settle();
+        click('VectFox_lorebase_bench_stop');
+        await settle();
+        expect(byId('VectFox_lorebase_bench_result').innerHTML).toBe('');
+        expect(byId('VectFox_lorebase_bench_export_report').disabled).toBe(true);
+    });
 });

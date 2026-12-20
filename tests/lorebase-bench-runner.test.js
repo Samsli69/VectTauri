@@ -105,7 +105,7 @@ describe('proposeLabels', () => {
         expect(run.pick.mock.calls[1][0].settings.lorebase_pick_limit).toBe(accuracyPresetOf('high').pickLimit);
         expect(run.judge.mock.calls[0][0].candidates[0]).toEqual({ title: 'Lighthouse of Vell', text: 'A tall white tower on the north cliff.' });
         expect(result.entries).toEqual([{ book: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell' }, { book: 'Harbor Atlas', uid: 4, title: 'Keeper Orrin' }]);
-        expect(progress).toHaveBeenLastCalledWith({ phase: 'done', done: 2, total: 2, sceneId: 's5' });
+        expect(progress).toHaveBeenLastCalledWith({ phase: 'done', done: 2, total: 2, sceneId: 's5', notes: [] });
     });
 
     it('skips Jev when it is not set up, and says so', async () => {
@@ -159,5 +159,43 @@ describe('the bench against changes made while it runs (final review)', () => {
     it("gives each proposed scene its messages, for the labeller to read", async () => {
         const proposal = await proposeLabels({ count: 1, settings, seams: seams() });
         expect(proposal.scenes[0].messages).toEqual([{ name: 'Wren', text: 'Then find Orrin.' }]);
+    });
+});
+
+describe('the bench while it runs (deferred minors)', () => {
+    it('stops a run when the open chat changes, naming why', async () => {
+        let chatId = 'chat-harbor';
+        const run = seams({ chatId: () => chatId });
+        run.pick.mockImplementation(async () => {
+            chatId = 'chat-other';
+            return { lore: lore([LIGHTHOUSE]), books: BOOKS, tokensSent: 100, seconds: 1 };
+        });
+        await expect(runBench({ dataset: dataset(), settings, seams: run })).rejects.toThrow('The open chat changed during the run. Run it again.');
+        expect(run.pick).toHaveBeenCalledTimes(1);
+    });
+
+    it('names the profile a label is no longer ready for, when only one lacks it', async () => {
+        const run = seams({ readBooks: vi.fn(async ({ settings: used }) => (used.isWide ? [{ ...BOOKS[0], entries: [LIGHTHOUSE] }] : BOOKS)) });
+        const report = await runBench({ dataset: dataset(), settings, overridesB: { isWide: true }, seams: run });
+        expect(report.warnings).toContain('"Keeper Orrin" in "Harbor Atlas" is no longer a ready selected entry for profile B.');
+        expect(report.warnings.filter(line => line.includes('Keeper Orrin'))).toHaveLength(1);
+    });
+
+    it("tells the proposal's notes as it goes, not only at the end", async () => {
+        const run = seams({ modelProblem: used => (used.lorebase_accuracy === 'fast' ? 'Jev has no key.' : '') });
+        const progress = vi.fn();
+        await proposeLabels({ count: 1, settings, seams: run, onProgress: progress });
+        expect(progress.mock.calls[0][0]).toMatchObject({ phase: 'start', notes: ['Jev is not set up, so its pick was not a candidate source.'] });
+    });
+
+    it('stops a proposal when Stop is pressed, before the judge', async () => {
+        const controller = new AbortController();
+        const run = seams();
+        run.pick.mockImplementation(async () => {
+            controller.abort();
+            return { lore: lore([LIGHTHOUSE]), books: BOOKS, tokensSent: 100, seconds: 1 };
+        });
+        await expect(proposeLabels({ count: 2, settings, seams: run, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+        expect(run.judge).not.toHaveBeenCalled();
     });
 });

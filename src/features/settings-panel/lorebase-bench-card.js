@@ -9,7 +9,7 @@ import { download } from '../../sillytavern/extension-runtime.js';
 import { labFileName } from '../../shared/lab-report.js';
 import { pickFiles, pickedFileTooLarge } from '../../shared/pick-files.js';
 import { SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, proposeLabels, runBench, validateBenchDataset } from '../lorebase/index.js';
-import { BENCH_ID, benchChecklistMarkup, benchErrorMarkup, benchReportMarkup } from './lorebase-bench-markup.js';
+import { BENCH_ID, benchChecklistMarkup, benchErrorMarkup, benchNotesMarkup, benchReportMarkup } from './lorebase-bench-markup.js';
 
 /** Ceiling for a dataset file read whole. */
 const MAX_DATASET_BYTES = 2 * 1024 * 1024;
@@ -141,13 +141,17 @@ async function propose(settings) {
             count,
             settings,
             signal,
-            onProgress: ({ phase, done, total }) => setStatus(phase === 'start' ? `Proposing scene ${done + 1}/${total}…` : `Proposed ${done}/${total} scenes…`),
+            onProgress: ({ phase, done, total, notes = [] }) => {
+                setStatus(phase === 'start' ? `Proposing scene ${done + 1}/${total}…` : `Proposed ${done}/${total} scenes…`);
+                if (notes.length) element(BENCH_ID.checklist).innerHTML = benchNotesMarkup(notes);
+            },
         }));
         bench.labels = labelsOfProposal(proposal);
         bench.report = null;
         drawLabels();
         setStatus(`Proposed labels for ${proposal.scenes.length} scenes. Check them, then run or export them.`);
     } catch (error) {
+        drawLabels();
         if (error?.name === 'AbortError') {
             setStatus('Proposal stopped.');
             return;
