@@ -88,7 +88,7 @@ describe('resolveUpdateLinks', () => {
         });
         expect(markOf(result, 'c')).toMatchObject({ updates: { eventId: 'b', position: 20 } });
         expect(markOf(result, 'c').supersededBy).toBeUndefined();
-        expect(result.required.get(a).map(item => item.event_id)).toEqual(['b', 'c']);
+        expect(result.required.get(a).map(item => item.event_id)).toEqual(['c', 'b']);
         expect(result.required.get(eventOf(result, 'b')).map(item => item.event_id)).toEqual(['c']);
         expect(result.required.has(eventOf(result, 'c'))).toBe(false);
     });
@@ -104,20 +104,22 @@ describe('resolveUpdateLinks', () => {
         expect(result.marks.get(c).supersededBy).toBeUndefined();
     });
 
-    it('follows every branch and picks the newest updater, not the first', () => {
+    it('includes every branch and still names the newest updater as current', () => {
         const a = event('a', 10);
         const b = event('b', 20, { updates: 'a' });
         const d = event('d', 40, { updates: 'a' });
         const c = event('c', 50, { updates: 'd' });
         const result = resolve([a], buildIndex(a, b, c, d));
-        expect(result.events.map(item => item.event_id)).toEqual(['c', 'd', 'a']);
-        expect(result.addedIds).toEqual(['c', 'd']);
+        expect(result.events.map(item => item.event_id)).toEqual(['c', 'd', 'b', 'a']);
+        expect(result.addedIds).toEqual(['c', 'd', 'b']);
         expect(result.marks.get(a).supersededBy).toMatchObject({ eventId: 'c', position: 50 });
         expect(markOf(result, 'd')).toMatchObject({
             supersededBy: { eventId: 'c', position: 50 },
             updates: { eventId: 'a', position: 10 },
         });
-        expect(result.events.some(item => item.event_id === 'b')).toBe(false);
+        expect(markOf(result, 'b')).toMatchObject({ updates: { eventId: 'a', position: 10 } });
+        expect(markOf(result, 'b').supersededBy).toBeUndefined();
+        expect(result.required.get(a).map(item => item.event_id)).toEqual(['c', 'd', 'b']);
     });
 
     it('terminates on a cycle instead of walking forever', () => {

@@ -150,19 +150,18 @@ export class UpdateIndex {
 }
 
 /**
- * Follow the events that update an event, from the retrieved one forward, and return the path to the newest
- * reachable event. Every branch is walked to find the newest; the returned path is the chain that reaches it. The
- * path is oldest → newest and holds at most `maxChain - 1` updaters (the retrieved event is the remaining one).
+ * Follow the events that update an event, from the retrieved one forward. Every branch is walked: `all` holds every
+ * reachable updater, newest first, at most `maxChain - 1` of them. The newest one is what `superseded_by` names; the
+ * other branches are shown as earlier updates.
  *
  * @param {string} startId
  * @param {object} options
  * @param {UpdateIndex} options.lookup
  * @param {(record: object, id: string) => boolean} options.isCurrent - Branch check for one updater
  * @param {number} options.maxChain
- * @returns {{path: string[], truncated: boolean}}
+ * @returns {{all: string[], newestId: string|null, truncated: boolean}}
  */
 function forwardChain(startId, { lookup, isCurrent, maxChain }) {
-    const parent = new Map();
     const nodes = new Map();
     const seen = new Set([startId]);
     const queue = [startId];
@@ -178,7 +177,6 @@ function forwardChain(startId, { lookup, isCurrent, maxChain }) {
             const record = lookup.recordOf(updaterId);
             if (!record || record.position == null || !isCurrent(record, updaterId)) continue;
             seen.add(updaterId);
-            parent.set(updaterId, currentId);
             nodes.set(updaterId, record);
             queue.push(updaterId);
         }
@@ -187,23 +185,16 @@ function forwardChain(startId, { lookup, isCurrent, maxChain }) {
             break;
         }
     }
-    if (!nodes.size) return { path: [], truncated };
-    let newestId = null;
-    for (const [id, record] of nodes) {
-        const newest = newestId === null ? null : nodes.get(newestId);
-        if (!newest || record.position > newest.position || (record.position === newest.position && id < newestId)) {
-            newestId = id;
-        }
-    }
-    const path = [];
-    for (let id = newestId; id !== undefined && id !== startId; id = parent.get(id)) {
-        path.push(id);
-    }
-    path.reverse();
+    if (!nodes.size) return { all: [], newestId: null, truncated };
+    const sorted = [...nodes.entries()]
+        .sort((left, right) => right[1].position - left[1].position || left[0].localeCompare(right[0]))
+        .map(([id]) => id);
+    const newestId = sorted[0];
     const limit = Math.max(0, maxChain - 1);
-    if (limit === 0) return { path: [], truncated: path.length > 0 || truncated };
-    if (path.length > limit) return { path: path.slice(-limit), truncated: true };
-    return { path, truncated };
+    if (limit === 0) return { all: [], newestId: null, truncated: true };
+    const all = sorted.slice(0, limit);
+    if (sorted.length > limit) truncated = true;
+    return { all, newestId, truncated };
 }
 
 /**
@@ -248,7 +239,7 @@ export function resolveUpdateLinks(events, {
     }
     const selectedIn = (collectionId, id) => (byId.get(id) ?? []).some(event => collectionIdOf(event) === collectionId);
 
-    /** @type {Map<object, {collectionId: string, lookup: UpdateIndex, path: string[], truncated: boolean}|null>} */
+    /** @type {Map<object, {collectionId: string, lookup: UpdateIndex, all: string[], newestId: string|null, truncated: boolean}|null>} */
     const chainByEvent = new Map();
     let truncated = false;
 
@@ -268,8 +259,8 @@ export function resolveUpdateLinks(events, {
             return null;
         }
         const isCurrent = (record, updaterId) => currentFor({ window: record.window, collectionId, eventId: updaterId });
-        const { path, truncated: cut } = forwardChain(id, { lookup, isCurrent, maxChain });
-        const info = { collectionId, lookup, path, truncated: cut };
+        const { all, newestId, truncated: cut } = forwardChain(id, { lookup, isCurrent, maxChain });
+        const info = { collectionId, lookup, all, newestId, truncated: cut };
         if (cut) truncated = true;
         chainByEvent.set(event, info);
         return info;
@@ -282,7 +273,7 @@ export function resolveUpdateLinks(events, {
     for (const event of list) {
         const info = chainOf(event);
         if (!info) continue;
-        for (const updaterId of info.path) {
+        for (const updaterId of info.all) {
             if (selectedIn(info.collectionId, updaterId)) continue;
             const key = `${info.collectionId}:${updaterId}`;
             if (candidates.has(key)) continue;
@@ -328,7 +319,7 @@ export function resolveUpdateLinks(events, {
             emitted.add(event);
             expanded.push(event);
         };
-        const chainEventsOf = info => info.path.map(updaterId => {
+        const chainEventsOf = info => info.all.map(updaterId => {
             const selected = (byId.get(updaterId) ?? []).find(event => collectionIdOf(event) === info.collectionId);
             return selected ?? addedById.get(`${info.collectionId}:${updaterId}`) ?? null;
         }).filter(Boolean);
@@ -337,7 +328,7 @@ export function resolveUpdateLinks(events, {
             const info = chainOf(event);
             if (info) {
                 const chain = chainEventsOf(info);
-                for (let i = chain.length - 1; i >= 0; i--) emit(chain[i]);
+                for (const chainEvent of chain) emit(chainEvent);
             }
             emit(event);
         }
@@ -356,8 +347,8 @@ export function resolveUpdateLinks(events, {
         const info = chainOf(event);
         if (!info) continue;
         const mark = {};
-        if (info.path.length) {
-            const newestId = info.path.at(-1);
+        if (info.newestId) {
+            const newestId = info.newestId;
             const newest = info.lookup.recordOf(newestId);
             if (newest && newest.position != null) {
                 mark.supersededBy = { eventId: newestId, position: newest.position, summary: newest.summary ?? '' };
@@ -370,8 +361,8 @@ export function resolveUpdateLinks(events, {
             mark.updates = { eventId: targetId, position: target.position, summary: target.summary ?? '' };
         }
         if (mark.supersededBy || mark.updates) marks.set(event, mark);
-        if (addReplacements && info.path.length) {
-            const chain = info.path.map(updaterId => {
+        if (addReplacements && info.all.length) {
+            const chain = info.all.map(updaterId => {
                 const selected = (byId.get(updaterId) ?? []).find(candidate => collectionIdOf(candidate) === info.collectionId);
                 return selected ?? addedById.get(`${info.collectionId}:${updaterId}`) ?? null;
             }).filter(Boolean);

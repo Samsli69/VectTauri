@@ -289,6 +289,7 @@ const NOT_PRESENT_NOTE =
 /** Appended only when an event is marked as superseded or as changing an earlier event. */
 const UPDATE_NOTE =
     'superseded_by names the newest event that changed this one; treat it as current. '
+    + 'Other events that changed it, when shown, are earlier branches. '
     + 'updates names the earlier event a record changes. A summary after "—" belongs to the named event.';
 
 /**

@@ -41,14 +41,15 @@ rewrite of the old event.
 
 For each event selected into the block, in the event's own collection (when that collection is indexed):
 
-1. **Forward chain.** Starting from the event, follow `updates` links forward (the events that update it), at most
-   6 events in the chain, stopping on a cycle or a missing record. Among several updaters of the same event, the
-   newest position wins. A link to an event not on the current branch (own collection, branch isolation) is ignored.
-2. **Pull the replacement.** In the plain block, the missing events of the chain are added to the block, newest first,
-   before the event they supersede. A replacement that was already selected is promoted before the old event. This
-   keeps the current fact inside a byte budget: a prefix trim can drop the old event but not the replacement.
-   At most 8 events are added per block; when a chain is longer than the chain cap, the newest event is still the one
-   named by `superseded_by`.
+1. **Forward chain.** Starting from the event, follow every `updates` branch forward (the events that update it), at
+   most 6 events in total, stopping on a cycle or a missing record. `superseded_by` names the newest reachable
+   event; the other linked branches are shown as earlier updates. A link to an event not on the current branch (own
+   collection, branch isolation) is ignored.
+2. **Pull the replacements.** In the plain block, the missing events of every branch are added to the block, newest
+   first, before the event they supersede. A replacement that was already selected is promoted before the old event.
+   This keeps the current fact inside a byte budget: a prefix trim can drop the old event but not the newest
+   replacement. At most 8 events are added per block; when the branches exceed the cap, the newest events are kept
+   and `superseded_by` still names the newest one.
 3. **Marks.**
    - On a superseded event: `_supersededBy = { eventId, position, summary? }` where the target is the **newest**
      event of its forward chain. The summary is attached only when that event is not in the final block.
@@ -112,7 +113,8 @@ be replayed once a real collection carries those links.
 - A collection not listed into the subject index (or a listing that failed) resolves no links; the block is as before.
 - Only the own collection's listing is guaranteed at reply time. Another chat's locked collection resolves links only
   if that collection was listed in this page load.
-- Multiple updaters of one event: only the newest position is followed; the others are not shown.
+- When several branches update one event, all linked branches are included up to the cap; a branch older than the cap
+  can be cut, and `superseded_by` still names the newest. A link the extractor did not write cannot be shown.
 - Shared-budget finalize and the recap/Core Facts dedup can remove a pulled replacement that is already in another
   block; the old event's mark then still names it, and the model sees it in that other block. No summary is added in
   that case.
@@ -124,7 +126,7 @@ be replayed once a real collection carries those links.
 
 ## Tests
 
-- `tests/eventbase-updates-core.test.js`: chain, newest replacement, intermediate marks, multiple updaters, cycle,
+- `tests/eventbase-updates-core.test.js`: chain, newest replacement, intermediate marks, all branches, cycle,
   missing target, caps, summary fallback, branch filter, ordering.
 - `tests/eventbase-subject-index.test.js`: link projection, edits/removals/rewrites, summary from text.
 - `tests/eventbase-memory-block.test.js`: plain block pulls and marks; budget keeps the replacement when the old
@@ -135,6 +137,6 @@ be replayed once a real collection carries those links.
 
 ## Decision
 
-Implement the forward-only read: pull the newest replacement in the plain block, mark both ends of the chain, give
+Implement the forward-only read: pull the linked branches in the plain block, mark both ends of the chain, name the newest branch in `superseded_by`, give
 StoryArc the summary fallback, and refine Recall Lab's false-supersession count to resolved vs unresolved. No new
 setting and no new model call.

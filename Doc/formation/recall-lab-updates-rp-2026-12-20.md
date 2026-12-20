@@ -24,7 +24,9 @@ narrateur voit tout l'historique de la conversation, pas le retrieval VectTauri.
   remise à Mara ; tour 10 Mara perd la clé et Tomas charge Lina d'accompagner Mara ; tour 12 Lina reste finalement en
   ville ; tour 13 clé retrouvée sous le quai ; tour 14 clé rendue à Mara.
 - **Rappel** : pour chaque cible d'un lien B, `formatRetrievedMemories` est appelé avec le lien, puis avec tous les
-  liens retirés, pour isoler l'effet de la lecture.
+  liens retirés, pour isoler l'effet de la lecture. Les blocs de rappel ont été **rejoués après le correctif
+  « toutes les branches »** : quand une cible a plusieurs branches liées, toutes sont incluses, `superseded_by`
+  nommant la plus récente.
 
 ## 2. Résultats
 
@@ -61,9 +63,9 @@ pas d'updater : l'événement « clé retrouvée » (T13) est lié à la **prome
 
 | Cible | Avec le lien : événements sélectionnés | Résolus | Sans le lien |
 |---|---|---|---|
-| T1 promesse initiale | T7, T4, T1 | T4, T1 | T1 |
+| T1 promesse initiale | T7, T6, T4, T1 | T4, T1 | T1 |
 | T3 dette | T5, T3 | T3 | T3 |
-| T4 rendez-vous déplacé | T7, T4 | T4 | T4 |
+| T4 rendez-vous déplacé | T7, T6, T4 | T4 | T4 |
 | T2 clé acquise | T14, T8, T6, T2 | T8, T6, T2 | T2 |
 | T6 clé rendue à Tomas | T14, T8, T6 | T8, T6 | T6 |
 | T11 départ | T12, T11 | T11 | T11 |
@@ -76,7 +78,8 @@ l'événement le plus récent et marque les deux extrémités. Exemple sur T1 :
 ```text
 # Event 1  message_order: 1   superseded_by: msg 13
 # Event 2  message_order: 7   superseded_by: msg 13   updates: msg 1
-# Event 3  message_order: 13  updates: msg 7
+# Event 3  message_order: 11  updates: msg 7
+# Event 4  message_order: 13  updates: msg 7
 ```
 
 Sur T4 (le rendez-vous déplacé), T1 n'est pas dans le bloc ; la marque porte donc son résumé :
@@ -84,7 +87,8 @@ Sur T4 (le rendez-vous déplacé), T1 n'est pas dans le bloc ; la marque porte d
 ```text
 # Event 1  message_order: 7   superseded_by: msg 13
           updates: msg 1 — Lina promet à Tomas de le retrouver sur le quai nord à l'aube. …
-# Event 2  message_order: 13  updates: msg 7
+# Event 2  message_order: 11  updates: msg 7
+# Event 3  message_order: 13  updates: msg 7
 ```
 
 Deux effets déjà prévus se voient sur les blocs réels :
@@ -100,17 +104,17 @@ Deux effets déjà prévus se voient sur les blocs réels :
    longue (1 lien), mais il montre que le mécanisme suit les changements.
 2. **La lecture au rappel fonctionne sur des événements réels** : 8 cibles sur 8 résolues, chaînes suivies, marques
    posées, `changed_since` supprimé, résumé de repli quand la cible manque.
-3. **Le graphe `updates` est celui du modèle d'extraction, pas une vérité** : la perte de la clé n'est pas liée à la
-   clé retrouvée, et T4 a deux branches. Le rappel suit la branche la plus récente ; il ne répare pas les liens
-   manquants.
+3. **Le graphe `updates` est celui du modèle d'extraction, pas une vérité** : T4 a deux branches liées (T6 `promise`
+   et T7), et le rappel les inclut toutes les deux. En revanche, la perte de la clé n'est pas liée à la clé
+   retrouvée : T10 `item_lost` n'a pas d'updater, et T13 est lié à la promesse de recherche T10. Le rappel ne répare
+   pas les liens manquants.
 4. **Le skip `known` reste rare** : 0 sur 15 tours, même avec des répétitions et des changements.
 
 ## 6. Limites
 
-- **Branches multiples** : quand une cible a plusieurs updaters (T4 : T6 `promise` et T7 ; T2 : T6 `item_lost` et
-  d'autres), le rappel ne suit que la branche la plus récente. La branche « perte/recherche » de la clé n'est pas
-  montrée quand on part de T2 ; la branche « changement de plan » de T4 n'est pas montrée quand on part de T1.
-  C'est la limite « plusieurs updaters → le plus récent » de la spec.
+- **Branches multiples** : corrigé depuis. Le rappel inclut toutes les branches liées (T1 et T4 montrent T6 `promise`
+  et T7) ; `superseded_by` nomme la plus récente. La perte/recherche de la clé reste coupée par l'extraction :
+  T10 `item_lost` n'a pas d'updater et T13 est lié à la promesse de recherche T10.
 - **Couverture d'extraction** : T10 `item_lost` (clé perdue) n'a pas d'updater ; T13 est lié à la promesse de
   recherche. Le rappel ne peut utiliser que les liens écrits.
 - **Transcript** : au tour 14, le narrateur contredit la position de la clé (Tomas la tire de sa poche) ; le message
@@ -123,9 +127,8 @@ Deux effets déjà prévus se voient sur les blocs réels :
 
 1. **TauriTavern A/B** : deux chats jumeaux, `Show stored events` OFF en A / ON en B, mêmes messages ; mesurer
    l'effet RP (cohérence, voix, frontières, contradictions).
-2. **Branches multiples** : montrer toutes les branches d'une cible, ou choisir la branche la plus récente *et* la plus
-   pertinente ; aujourd'hui, la perte/recherche de la clé est invisible depuis la clé initiale.
-3. **Couverture d'extraction** : tester si un modèle ou un prompt mieux guidé lie la perte et la retrouvaille, et la
-   re-promesse du tour 9 (non liée dans ce run).
-4. **Recall Lab** : un dataset réel avec `staleEventIds` sur une collection qui contient des liens, pour mesurer
+2. **Couverture d'extraction** : tester si un modèle ou un prompt mieux guidé lie la perte et la retrouvaille, et la
+   re-promesse du tour 9 (non liée dans ce run). Les branches liées sont maintenant toutes montrées ; reste le lien
+   T10 `item_lost` → T13.
+3. **Recall Lab** : un dataset réel avec `staleEventIds` sur une collection qui contient des liens, pour mesurer
    `resolvedStaleInjectedIds` et la fausse supersession en conditions réelles.

@@ -5,7 +5,7 @@
 
 > **But de ce document.** Répondre à trois questions : que sait faire VectTauri aujourd'hui, que faut-il améliorer ou ajouter pour le jeu de rôle, et que dit la recherche. Il sert aussi de point d'entrée pédagogique : chaque section renvoie aux concepts et aux expériences du [parcours de formation](parcours-ia-llm.md).
 
-> **Addendum du 20/12/2026 (soir).** Depuis cette revue, **`updates` est lu au rappel** : un événement périmé est marqué `superseded_by`, son remplaçant est tiré dans le bloc simple (EventBase et Agent Mode) ou son résumé est mis dans la marque (StoryArc), et Recall Lab distingue un périmé résolu de la fausse supersession non résolue. Les lignes ci-dessous qui disent « pas lu au rappel » datent de la revue initiale ; la [roadmap](../HISTORIQUE-ET-ROADMAP.md) §7.2 et [EventBase](../features/eventbase.md#what-the-recall-does-with-a-link) font foi. Une **boucle RP `updates`** du soir (scénario neuf de 15 tours) a produit **9 liens et 8 cibles, 8/8 résolues** par le rappel : [rapport](recall-lab-updates-rp-2026-12-20.md), [résultats](recall-lab-updates-rp-results-2026-12-20.json). Tests : 5 963 passés, 6 ignorés (5 969), 374 fichiers passés + 1 ignoré (375) ; couverture 85,27 / 80,51 / 90,66 / 86,00 (avant le banc LoreBase), 48 planchers OK. Restent le run Recall Lab sur une collection qui contient des liens et l'évaluation RP TauriTavern.
+> **Addendum du 20/12/2026 (soir).** Depuis cette revue, **`updates` est lu au rappel** : un événement périmé est marqué `superseded_by`, son remplaçant est tiré dans le bloc simple (EventBase et Agent Mode) ou son résumé est mis dans la marque (StoryArc), et Recall Lab distingue un périmé résolu de la fausse supersession non résolue. Les lignes ci-dessous qui disent « pas lu au rappel » datent de la revue initiale ; la [roadmap](../HISTORIQUE-ET-ROADMAP.md) §7.2 et [EventBase](../features/eventbase.md#what-the-recall-does-with-a-link) font foi. Une **boucle RP `updates`** du soir (scénario neuf de 15 tours) a produit **9 liens et 8 cibles, 8/8 résolues** par le rappel : [rapport](recall-lab-updates-rp-2026-12-20.md), [résultats](recall-lab-updates-rp-results-2026-12-20.json). Tests : 5 972 passés, 6 ignorés (5 978), 374 fichiers passés + 1 ignoré (375) ; couverture 85,27 / 80,51 / 90,66 / 86,00 (avant le banc LoreBase), 48 planchers OK. Restent le run Recall Lab sur une collection qui contient des liens et l'évaluation RP TauriTavern.
 
 ---
 
@@ -19,7 +19,7 @@
 2. **Recherche hybride** : dense + BM25/sparse, RRF, re-rank par similarité, importance, persistance et récence ; Qdrant pour les grandes collections, Standard pour démarrer.
 3. **StoryArc, LoreBase, Entity-Lore** : un graphe de liens narratifs, une sélection d'entrées de lorebook par scène, des fiches de personnages écrites automatiquement.
 4. **Observabilité** : Last retrieval, Query Tester, Diagnostics → Context, Memory budget (bytes), Database Browser, Recall Lab, Model usage, Embedding calls & cache.
-5. **Qualité d'ingénierie** : 5 963 tests, 86,00 % de couverture de lignes, 48 modules critiques protégés, CI avec hôte SillyTavern épinglé, replay Chromium, WebKit expérimental, documentation honnête sur ses limites.
+5. **Qualité d'ingénierie** : 5 972 tests, 86,00 % de couverture de lignes, 48 modules critiques protégés, CI avec hôte SillyTavern épinglé, replay Chromium, WebKit expérimental, documentation honnête sur ses limites.
 
 **Cinq limites.**
 
@@ -59,7 +59,7 @@
 | Fichiers source | 402 | `src/`, hors `node_modules` |
 | Lignes source | ≈ 94 350 | Inclut CSS et vendor |
 | Fichiers de tests | 375 `*.test.js` | 387 fichiers dans `tests/` avec fixtures/outils |
-| Tests exécutés | 5 963 passés, 6 ignorés | `npm test` vert, 374 fichiers passés + 1 ignoré |
+| Tests exécutés | 5 972 passés, 6 ignorés | `npm test` vert, 374 fichiers passés + 1 ignoré |
 | Couverture | 85,27 % instructions · 80,51 % branches · 90,66 % fonctions · 86,00 % lignes | Relevé du 20/12 (soir), après `updates` au rappel ; le README épingle le relevé du 18/12 (85,22/84,54/79,99/90,00) |
 | Planchers critiques | 48 modules | `npm run test:coverage` OK ; 10 modules UI/mountless rapportés |
 | Réglages par défaut | 168 clés | `src/index.js` |
@@ -119,7 +119,7 @@ L'inventaire détaillé compte 44 fonctionnalités ; le tableau ci-dessous les r
 4. **La séparation retrieval / génération / budget** : Recall Lab, Last retrieval et Memory budget mesurent des étages différents ; c'est une base saine pour l'évaluation.
 5. **Le local-first** : Qdrant local, Ollama, transport intégré, pas de serveur obligatoire ; les clés restent dans le WebView. C'est un argument fort pour le RP privé.
 6. **Le multi-langue** : tokenizers CJK, mots vides, pas de mots-clés anglais codés en dur ; le français et le chinois ne sont pas des citoyens de seconde classe.
-7. **La discipline de test** : 5 963 tests, 48 planchers de couverture, CI avec hôte épinglé, tests de sécurité des clés, tests de documentation.
+7. **La discipline de test** : 5 972 tests, 48 planchers de couverture, CI avec hôte épinglé, tests de sécurité des clés, tests de documentation.
 8. **L'honnêteté sur les limites** : le README et la roadmap disent ce qui n'est pas mesuré, ce qui est limité, ce qui est abandonné. C'est rare et précieux.
 
 ### 2.4 Les ajouts récents (19–20/12) et leur statut
