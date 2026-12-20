@@ -1274,6 +1274,7 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/formation/recall-lab-deepseek-1214-results-2026-12-20.json](Doc/formation/recall-lab-deepseek-1214-results-2026-12-20.json) | Résultats bruts du test DeepSeek 1214. |
 | [Doc/formation/recall-lab-known-2026-12-20.md](Doc/formation/recall-lab-known-2026-12-20.md) | Test synthétique `known` : le skip fonctionne sur 64–65 et 92–93. |
 | [Doc/formation/recall-lab-known-results-2026-12-20.json](Doc/formation/recall-lab-known-results-2026-12-20.json) | Résultats bruts du test `known`. |
+| [Doc/formation/runbook-rp-ab-2026-12-20.md](Doc/formation/runbook-rp-ab-2026-12-20.md) | Runbook TauriTavern pas à pas pour le RP A/B de la mémoire consciente. |
 | [Doc/developers/public-api.md](Doc/developers/public-api.md) | API publique pour les extensions. |
 | [Doc/getting-started/qdrant-local.md](Doc/getting-started/qdrant-local.md) | Installer Qdrant localement. |
 | [Doc/technical/auto-sync.md](Doc/technical/auto-sync.md) | L’auto-sync, et comment EventBase sait ce qu’il a lu. |
