@@ -160,6 +160,61 @@ export const STORY_LANGUAGE_NOTICE = Object.freeze({
     afterExcerpt: 'Write every field in the language the story\'s narration uses, not in Chinese, Japanese or Korean, even where the excerpt holds a block in one of them.',
 });
 
+const MEMORY_BLOCK_TEXT_IN_ENGLISH = Object.freeze({
+    heading: 'MEMORY — events already stored, for comparison only. They are not part of the excerpt and never a source of events.',
+    rules: [
+        '- If the excerpt shows something one of these events already records, with nothing new, do not write it; add {"known": "M<n>"} to the array instead.',
+        '- If the excerpt changes what one of them records (an object changes hands, someone dies or is freed, moves, a relationship or status flips, a plan succeeds or fails), write the new event as usual and add "updates": "M<n>" to it.',
+        '- Anything else: write events as you would without this list.',
+    ].join('\n'),
+});
+
+const MEMORY_BLOCK_TEXT = Object.freeze({
+    jieba: Object.freeze({
+        heading: '记忆——已存储的事件，仅供对照。它们不属于节选内容，绝不能作为事件来源。',
+        rules: [
+            '- 如果节选内容显示的是其中某个事件已经记录过的内容，且没有任何新信息，不要写出该事件；改为在数组中加入 {"known": "M<n>"}。',
+            '- 如果节选内容改变了其中某个事件所记录的内容（物品易手、有人死亡或获释、迁移、关系或状态发生转变、计划成功或失败），照常写出新事件，并在其中加入 "updates": "M<n>"。',
+            '- 其他情况：按没有此列表时的方式写出事件。',
+        ].join('\n'),
+    }),
+    jieba_tw: Object.freeze({
+        heading: '記憶——已儲存的事件，僅供對照。它們不屬於節選內容，絕不能作為事件來源。',
+        rules: [
+            '- 如果節選內容顯示的是其中某個事件已經記錄過的內容，且沒有任何新資訊，不要寫出該事件；改為在陣列中加入 {"known": "M<n>"}。',
+            '- 如果節選內容改變了其中某個事件所記錄的內容（物品易手、有人死亡或獲釋、遷移、關係或狀態發生轉變、計畫成功或失敗），照常寫出新事件，並在其中加入 "updates": "M<n>"。',
+            '- 其他情況：按沒有此清單時的方式寫出事件。',
+        ].join('\n'),
+    }),
+    tiny_segmenter: Object.freeze({
+        heading: '記憶 — すでに保存されているイベント（比較専用）。抜粋の一部ではなく、イベントの出典には決してしないこと。',
+        rules: [
+            '- 抜粋の内容が、これらのいずれかのイベントにすでに記録されていて新しい情報がない場合は、そのイベントを書かず、代わりに配列に {"known": "M<n>"} を加えること。',
+            '- 抜粋がいずれかのイベントの記録内容を変える場合（物の持ち主が変わる、誰かが死ぬ・解放される、移動する、関係や立場が変わる、計画が成功・失敗する）は、新しいイベントを通常どおり書き、そこに "updates": "M<n>" を加えること。',
+            '- それ以外：このリストがない場合と同じようにイベントを書くこと。',
+        ].join('\n'),
+    }),
+    korean: Object.freeze({
+        heading: '기억 — 이미 저장된 이벤트이며 비교용으로만 제공됩니다. 발췌문의 일부가 아니며 절대 이벤트의 출처가 아닙니다.',
+        rules: [
+            '- 발췌문이 이 이벤트 중 하나에 이미 기록된 내용을 새로운 정보 없이 보여 주면 그 이벤트를 쓰지 말고, 대신 배열에 {"known": "M<n>"}을 추가하세요.',
+            '- 발췌문이 이 이벤트 중 하나에 기록된 내용을 바꾸면(물건의 주인이 바뀜, 누군가 죽거나 풀려남, 이동, 관계나 상태의 반전, 계획의 성공이나 실패) 새 이벤트를 평소처럼 쓰고 그 이벤트에 "updates": "M<n>"을 추가하세요.',
+            '- 그 외: 이 목록이 없을 때처럼 이벤트를 쓰세요.',
+        ].join('\n'),
+    }),
+});
+
+/**
+ * The words of the memory block an extraction prompt carries with memory-aware extraction: the heading above the
+ * stored events and the rules below them, in the language of the prompt mode, English for any mode without its own.
+ *
+ * @param {string} mode - The story's prompt mode (storyLanguageOf)
+ * @returns {{heading: string, rules: string}}
+ */
+export function getMemoryBlockText(mode) {
+    return MEMORY_BLOCK_TEXT[mode] ?? MEMORY_BLOCK_TEXT_IN_ENGLISH;
+}
+
 /**
  * Whether a window's extraction prompt gets STORY_LANGUAGE_NOTICE: its story is not written in Chinese, Japanese or
  * Korean, and its excerpt holds a letter of one of them.
