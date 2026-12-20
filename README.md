@@ -522,6 +522,7 @@ Dans la vue **Advanced** de **ChatHistory**, le profil automatique, le budget pa
 | **Recall open threads** | Une question sur une dette ou une promesse peut réserver une place à un fil encore ouvert parmi les souvenirs déjà retrouvés. |
 | **Recall by date** | Une date unique comme `1620-06-15` donne la priorité à un événement de cette date dans le récit. Elle passe avant un fil ouvert. |
 | **Character state hints** | Ajoute de courtes indications sur les évolutions d’état, les possessions et les relations. Le prompt intégré distingue aussi les croyances et les propos rapportés lors des prochaines extractions. |
+| **Show stored events to the extractor** | Extraction consciente de la mémoire, **désactivée par défaut**. Avant chaque fenêtre, montre au modèle EventBase jusqu’à 6 événements déjà stockés proches (3 récents, 3 similaires). Il saute ce qu’ils contiennent déjà et relie un fait modifié à l’événement qu’il change (`updates`, schéma 1.7). Aucun appel modèle en plus : une lecture de la base et quelques centaines de tokens par fenêtre. La relecture d’une plage s’en passe. Détails et méthode pour en juger : [EventBase](Doc/features/eventbase.md#memory-aware-extraction). |
 
 Avec **Scene-based memory budget**, le profil de groupe suppose que le joueur et au moins deux autres personnages connus apparaissent ou sont mentionnés dans les six derniers messages du récit. Avec **Split memory between blocks**, le résumé, Story State et EventBase disposent alors chacun de 25 % du budget mémoire ; StoryArc n’a pas de part propre et reçoit au finalize la place laissée par les autres blocs, par lignes entières. Le profil de retrouvailles réserve 45 % à EventBase et 20 % à Story State quand un personnage déjà rencontré revient après au moins vingt messages d’absence. Un rappel explicite reste prioritaire.
 
@@ -1250,11 +1251,11 @@ npm test
 
 Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports, les contrôles hôte et la suite Vitest. **La sortie de `npm test` fait foi.**
 
-Dernier relevé complet le 19/12/2026 (Node 24.12.0), après les correctifs de l'audit du 19/12 :
+Dernier relevé complet le 20/12/2026 (Node 24.12.0), après l'extraction consciente de la mémoire :
 
 ```text
-361 fichiers de tests passés, 1 ignoré (362)
-5 719 tests passés, 6 ignorés (5 725)
+365 fichiers de tests passés, 1 ignoré (366)
+5 773 tests passés, 6 ignorés (5 779)
 ```
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.

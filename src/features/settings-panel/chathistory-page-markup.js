@@ -108,6 +108,7 @@ function retrievalCard() {
             ${switchRow({ id: 'VectFox_eventbase_date_recall', title: 'Recall by date', description: 'Favor an event from the exact story date you type (YYYY-MM-DD).', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_state_hints', title: 'Character state hints', description: 'Trace changes in feelings, their direction and who learned private information.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_character_evolution', title: 'Character evolution', description: 'Track turning points in new events and recall changes without rewriting character cards.', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_memory_aware_extraction', title: 'Show stored events to the extractor', description: 'Shows the extractor nearby stored events, to skip repeats and link changes.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_version_labels', title: 'Mark outdated events', description: 'Notes on an event when a later one about the same people or item exists.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_presence_hints', title: 'Presence hints', description: 'Flag characters outside the known audience of a private memory.', isSpan: true, isAdvanced: true })}
             ${field([

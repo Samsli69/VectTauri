@@ -361,6 +361,8 @@ describe('connection defaults at start-up', () => {
             agent_provider: '', agent_connection_profile_id: '',
             embedding_provider: 'custom', embedding_connection_profile_id: '',
         });
+        // Memory-aware extraction is opt-in: a new install extracts as before.
+        expect(extension_settings.vecttauri.eventbase_memory_aware_extraction).toBe(false);
         // No consumer reads an Auto-Reformat connection, so a new install has none.
         expect(Object.keys(extension_settings.vecttauri).filter(key => key.startsWith('reformat_'))).toEqual([]);
     });

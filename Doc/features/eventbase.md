@@ -8,6 +8,7 @@ EventBase is how VectTauri remembers. It reads your chat a few messages at a tim
 - [Why a real vector database](#why-a-real-vector-database)
 - [Next to the other ways to remember](#next-to-the-other-ways-to-remember)
 - [What goes into the prompt](#what-goes-into-the-prompt)
+- [Memory-aware extraction](#memory-aware-extraction)
 - [The settings](#the-settings)
 
 ## Events, not summaries
@@ -138,6 +139,31 @@ With this option on, the built-in extraction prompt asks for an optional `state_
 **Presence hints** is on by default. A note such as “not_present: Aria (may not know this)” asks the model to keep knowledge separate when one narrator voices several characters. Candidates are known characters speaking or mentioned in the last four messages, including aliases merged in StoryArc. Your personas are excluded. For private exchanges, the default extractor can record who actually learned the information in `informed_characters`. With a single named thread, a later explicit disclosure in the indexed chat can lift that warning. Events without an explicit audience use the original cast as a fallback. These are tentative hints. The narrator still receives the event.
 
 To see exactly what a message would bring back, press **Test a query** on the **Action** page. It runs the search for any text you type, and shows the block without sending anything.
+
+## Memory-aware extraction
+
+Off by default. Turn on **Show stored events to the extractor** in the **Advanced** view of the **ChatHistory** page.
+
+Before each window is read, VectTauri looks up the stored events closest to it and puts them in the extraction prompt, above the excerpt, as a short list `M1` … `M6`:
+
+- **Recent**: up to 3 events from the 2 latest stored windows before this one, in story order.
+- **Similar**: up to 3 events whose meaning is closest to the window's messages (reasoning blocks left out), at the **Similarity threshold** when it is above 0.
+
+Only events from earlier windows of the same collection are shown, each as its type, date, characters, summary and result. Then the model can:
+
+- **Skip** an event the list already holds, by answering `{"known": "M1"}`. A skip takes no place in **Max events per window**, and a reply of skips alone is a window with nothing new.
+- **Link** a new event to the one it changes, with `"updates": "M1"`. The new event is stored with `updates` set to that event's `event_id`. Nothing is deleted: both events stay.
+
+Anything else is written as usual. With nothing stored nearby, the prompt is the same as with the switch off.
+
+**What it costs.** No extra model call. Each window adds 1 database read (recent events, plus 1 embedding for the similar search) before its call, given at most 3 seconds, and a few hundred input tokens for the list. A read that fails or runs out of time shows the window no list and writes a warning to the console; the window is still read. A window with a list always goes to the main **EventBase model**, never to the simple profile.
+
+**What it does not cover.**
+
+- **Read again** reads without the list: it replaces the stretch's own events, which would otherwise be shown to it.
+- Windows read side by side do not see each other's events. A bulk run reads up to 3 windows at once and stores one batch while the next is read, so up to 2 × concurrency − 1 windows are unseen: 5 at the default 3, 15 at the maximum 8. Auto-sync reads 1 window at a time, so it sees everything stored before it.
+
+**Is it worth it on your chats?** Read a copy of a chat twice, into 2 separate collections, once with the switch off and once on. Compare the event counts the two runs report, then read the console: each skip is logged with the window's messages and the summary of the event it matched, and the run's summary ends with `K skipped as already known, L linked as updates`.
 
 ## The settings
 

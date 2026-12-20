@@ -370,6 +370,7 @@ const defaultSettings = {
     eventbase_date_recall: true,
     eventbase_state_hints: true,
     eventbase_character_evolution: true,
+    eventbase_memory_aware_extraction: false,     // Show the extractor the nearest stored events (eventbase-memory-neighbors.js)
     ui_language: 'en',
     rp_continuity_defaults_v1: true,
     eventbase_memory_tiers: true,
