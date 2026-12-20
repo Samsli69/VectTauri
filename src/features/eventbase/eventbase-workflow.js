@@ -24,6 +24,7 @@ import { EventBaseFatalError, EventBaseExtractionError } from './eventbase-schem
 import { extractEvents, extractionCallQueue, extractionConnectionLabel } from './eventbase-extractor.js';
 import { eventSimilarityOf, vectorDatabaseOf } from './eventbase-search.js';
 import { readStoryLanguage } from './story-language.js';
+import { readMemoryNeighbors } from './eventbase-memory-neighbors.js';
 import { hashSourceMessage, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { matchRecoveryWindows } from './recovery-windows.js';
 import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js';
@@ -318,6 +319,9 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     //   starts extracting — a diagnostic fallback if a pipelined run loses
     //   events. Only an explicit `true` enables it.
     const disablePipeline = settings?.eventbase_disable_pipeline === true;
+    // Memory-aware extraction: each window is shown the stored events it may repeat or change. A read-again replaces
+    // the stretch's own events, so it reads with none.
+    const isMemoryAware = settings?.eventbase_memory_aware_extraction === true && !isReadingAgain;
 
     if (!messages?.length) return { eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 };
 
@@ -482,6 +486,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     let windowsSkipped = 0;
     let windowsTimedOut = 0;
     let windowsFailed = 0;
+    let memoryKnown = 0;
+    let memoryLinked = 0;
     let firstFailureDetail = null;
     let rejectionCauses = null;
 
@@ -641,6 +647,33 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     }
 
     /**
+     * The stored events a window is shown (memory-aware extraction), read from the run's collection. Inside a timed run
+     * the read is a step of it whose failure leaves the window with no neighbors. Only the run's end or the user's Stop
+     * goes on up, which the window's call would meet too.
+     *
+     * @param {{start: number, end: number, msgs: object[]}} win
+     * @returns {Promise<object[]>}
+     */
+    async function readWindowNeighbors(win) {
+        const read = signal => readMemoryNeighbors({ collectionId, settings, messages: win.msgs, windowStart: win.start, step, signal });
+        try {
+            const neighbors = run
+                ? await run.step({
+                    kind: STEP_KINDS.databaseSearch,
+                    onFailure: ON_STEP_FAILURE.continueRun,
+                    label: `reading stored events near ${messagesNamed(win.start, win.end)}`,
+                    detail: vectorDatabaseOf(registryKey, settings),
+                }, read)
+                : await read(abortSignal);
+            return neighbors ?? [];
+        } catch (error) {
+            if (abortSignal?.aborted || error instanceof RunEndedError) throw error;
+            log.warn(`[EventBase] Memory-aware extraction: no stored events read for ${messagesNamed(win.start, win.end)}: ${error?.message || error}`);
+            return [];
+        }
+    }
+
+    /**
      * Per-batch extractor — moved verbatim from the original loop. Runs N
      * windows in parallel via Promise.allSettled, builds the {events, hashes,
      * ends} packet the finalizer needs. Throws EventBaseFatalError only when
@@ -678,6 +711,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
 
                 // LLM extraction
                 let rawEvents;
+                // What the window's replies skipped as already known and linked as updates (memory-aware extraction).
+                const memoryCounts = { known: 0, linked: 0 };
                 const extractStart = performance.now();
                 // When this window's read starts, before its call waits its turn. A window read again with no event
                 // found replaces only the events written before this; the events it stores carry it (read_started_at).
@@ -689,6 +724,10 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     // call's step, so the call's own limits start with the call.
                     const modelSettings = settings.eventbase_input_tokens && !settings.eventbase_context_tokens
                         ? await settingsForExtraction() : settings;
+                    const memory = isMemoryAware ? { neighbors: await readWindowNeighbors(win), onOutcome: outcome => {
+                        memoryCounts.known += outcome.known.length;
+                        memoryCounts.linked += outcome.linked;
+                    } } : null;
                     const extract = (signal, options) => extractEvents({
                         messages: win.msgs,
                         windowStart: win.start,
@@ -697,6 +736,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                         windowIndex: wIdx,
                         storyLanguage,
                         signal,
+                        ...(memory ? { memory } : {}),
                         ...options,
                     });
                     const queue = call => extractionCalls.run(call, { signal: abortSignal, isUrgent: Boolean(run) });
@@ -752,7 +792,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     log.verbose(`[EventBase] Window ${wIdx}: dropped ${annotated.length - toStore.length} event(s) below minImportance=${minImportanceStore}`);
                 }
 
-                return { skipped: false, events: toStore, sourceHashes, messageHashes, windowStart: win.start, windowEnd: win.end, readStartedAt };
+                return { skipped: false, events: toStore, sourceHashes, messageHashes, windowStart: win.start, windowEnd: win.end, readStartedAt, memoryCounts };
             }),
         );
 
@@ -918,7 +958,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
         // arrive as rejected promises in batchResults). The loop runs to the end of
         // the batch even after a fatal, so every failed window reaches the record
         // before the coordinator stops the run.
-        const tally = { eventsAdded: 0, windowsProcessed: 0, windowsSkipped: 0, windowsTimedOut: 0, windowsFailed: 0, failureDetail: null, rejectionCauses: null, fatalError: null, windowsToResend: [] };
+        const tally = { eventsAdded: 0, windowsProcessed: 0, windowsSkipped: 0, windowsTimedOut: 0, windowsFailed: 0, memoryKnown: 0, memoryLinked: 0, failureDetail: null, rejectionCauses: null, fatalError: null, windowsToResend: [] };
         for (const [position, result] of batchResults.entries()) {
             const win = windowsSlice[position];
             if (result.status === 'rejected') {
@@ -950,6 +990,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 } else {
                     tally.windowsProcessed++;
                     tally.eventsAdded += (result.value?.events?.length || 0);
+                    tally.memoryKnown += result.value?.memoryCounts?.known || 0;
+                    tally.memoryLinked += result.value?.memoryCounts?.linked || 0;
                 }
             }
         }
@@ -1027,7 +1069,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             progressTracker.complete(false, stoppedText);
             // The windows already replaced keep a walk through them, and the listener hears what the run stored.
             const eventIdsWithMovedLinks = await endRun();
-            return { eventsExtracted, windowsProcessed, windowsSkipped, windowsTimedOut, windowsFailed, insertedEventIds, eventIdsWithMovedLinks };
+            return { eventsExtracted, windowsProcessed, windowsSkipped, windowsTimedOut, windowsFailed, memoryKnown, memoryLinked, insertedEventIds, eventIdsWithMovedLinks };
         }
 
         // Decide what can start this iteration. Order is load-bearing:
@@ -1156,7 +1198,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 if (winner.error?.name === 'AbortError' || abortSignal?.aborted) {
                     progressTracker.complete(false, stoppedText);
                     const eventIdsWithMovedLinks = await endRun();
-                    return { eventsExtracted, windowsProcessed, windowsSkipped, windowsTimedOut, windowsFailed, insertedEventIds, eventIdsWithMovedLinks };
+                    return { eventsExtracted, windowsProcessed, windowsSkipped, windowsTimedOut, windowsFailed, memoryKnown, memoryLinked, insertedEventIds, eventIdsWithMovedLinks };
                 }
                 // Surface the Qdrant error to the user. EventBaseFatalError
                 // is caught at the UI layer and turned into a popup.
@@ -1180,6 +1222,8 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             windowsSkipped   += tally.windowsSkipped;
             windowsTimedOut  += tally.windowsTimedOut;
             windowsFailed    += tally.windowsFailed;
+            memoryKnown      += tally.memoryKnown;
+            memoryLinked     += tally.memoryLinked;
             firstFailureDetail ??= tally.failureDetail;
             rejectionCauses ??= tally.rejectionCauses;
             windowsToResend.push(...tally.windowsToResend);
@@ -1255,10 +1299,14 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
         const waitingNote = messagesWaitingForWindow > 0
             ? `; ${messagesWaitingForWindow === 1 ? '1 message waits' : `${messagesWaitingForWindow} messages wait`} for the next window`
             : '';
-        progressTracker.complete(true, `EventBase: extracted ${eventsExtracted} event(s) from ${windowsProcessed} window(s)${waitingNote}`);
+        const memoryNote = memoryKnown > 0 || memoryLinked > 0
+            ? `; ${memoryKnown} skipped as already known, ${memoryLinked} linked as updates`
+            : '';
+        progressTracker.complete(true, `EventBase: extracted ${eventsExtracted} event(s) from ${windowsProcessed} window(s)${memoryNote}${waitingNote}`);
     }
 
-    log.lifecycle(`[EventBase] Ingestion complete: extracted=${eventsExtracted}, processed=${windowsProcessed}, skipped=${windowsSkipped}, timedOut=${windowsTimedOut}, failed=${windowsFailed}`);
+    log.lifecycle(`[EventBase] Ingestion complete: extracted=${eventsExtracted}, processed=${windowsProcessed}, skipped=${windowsSkipped}, timedOut=${windowsTimedOut}, failed=${windowsFailed}`
+        + (isMemoryAware ? `, known=${memoryKnown}, linked=${memoryLinked}` : ''));
 
     // StoryArc links that went to events this run replaced now point at the events that replaced them, and the listener
     // hears what the run stored.
@@ -1294,7 +1342,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
         }));
     }
 
-    return { eventsExtracted, windowsProcessed, windowsSkipped, windowsTimedOut, windowsFailed, firstFailureDetail, rejectionCauses, insertedEventIds, eventIdsWithMovedLinks };
+    return { eventsExtracted, windowsProcessed, windowsSkipped, windowsTimedOut, windowsFailed, memoryKnown, memoryLinked, firstFailureDetail, rejectionCauses, insertedEventIds, eventIdsWithMovedLinks };
 }
 
 // ---------------------------------------------------------------------------
