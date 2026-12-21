@@ -266,6 +266,14 @@ describe("editing one entry's keys", () => {
         expect(keysModule.keyStateOf(BOOK, '2')).toEqual({ status: 'missing' });
     });
 
+    it("rewrites an entry's keys and description from the scenes its pick missed, asking with them, and stores nothing", async () => {
+        const scenes = [{ id: 's1', lastUserMessage: 'Is the tide turning?' }];
+        expect(await keysModule.rewriteKeys(entry(2, 'Tide clock'), { keys: ['tide'], description: 'The clock.' }, scenes, QDRANT))
+            .toEqual({ keys: ['keys from Tide'], description: 'description of Tide' });
+        expect(host.ask.mock.calls.at(-1)[0][1].content).toContain('- Is the tide turning?');
+        expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
     it('regenerates nothing off Qdrant or without the model, and keeps a refused model\'s kind', async () => {
         await expect(keysModule.regenerateKeys(entry(2, 'Tide clock'), { vector_backend: 'standard' })).rejects.toThrow('Choose Qdrant as the vector backend');
         host.ask = vi.fn(async () => { throw Object.assign(new Error('The model openai/gpt-7 does not exist.'), { kind: 'model_config' }); });

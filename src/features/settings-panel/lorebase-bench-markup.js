@@ -223,8 +223,22 @@ function sceneTable(report) {
  * @param {object} report - From runBench
  * @returns {string}
  */
-export function benchReportMarkup(report) {
+export function benchReportMarkup(report, missed = []) {
     const warnings = report.warnings.map(warning => notice({ status: 'warning', name: warning })).join('');
     const profiles = profileMarkup(report.profiles.A, 'A') + (report.profiles.B ? profileMarkup(report.profiles.B, 'B') + deltaMarkup(report.comparison) : '');
-    return `<div class="vfx-stack">${warnings}${profiles}${sceneTable(report)}</div>`;
+    return `<div class="vfx-stack">${warnings}${profiles}${sceneTable(report)}${oftenMissedMarkup(missed)}</div>`;
+}
+
+/** The entries profile A often missed (oftenMissed), each with Propose keys. */
+function oftenMissedMarkup(missed) {
+    if (!missed.length) return '';
+    const rows = missed.map((entry, index) => listRow({
+        icon: 'fa-book',
+        name: entry.title || `entry ${entry.uid}`,
+        sub: { name: `${entry.book} · missed in ${entry.scenes.length} scenes` },
+        actions: [button({ text: 'Propose keys', icon: 'fa-wand-magic-sparkles', data: { 'bench-rewrite': index } })],
+    })).join('');
+    return groupTitle({ icon: 'fa-pen-to-square', text: 'Often missed' })
+        + hint({ text: 'Missed by profile A in 2 scenes or more. Nothing is saved until you press Save.' })
+        + rows;
 }

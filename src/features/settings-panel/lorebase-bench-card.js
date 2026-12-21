@@ -8,7 +8,9 @@ import { confirmPopup } from '../../sillytavern/popup.js';
 import { download } from '../../sillytavern/extension-runtime.js';
 import { labFileName } from '../../shared/lab-report.js';
 import { pickFiles, pickedFileTooLarge } from '../../shared/pick-files.js';
-import { SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, proposeLabels, runBench, testerLabelsHere, validateBenchDataset } from '../lorebase/index.js';
+import {
+    SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, keepRewrite, oftenMissed, proposeLabels, proposeRewrite, runBench, testerLabelsHere, validateBenchDataset,
+} from '../lorebase/index.js';
 import { BENCH_ID, benchChecklistMarkup, benchErrorMarkup, benchNotesMarkup, benchReportMarkup } from './lorebase-bench-markup.js';
 
 /** Ceiling for a dataset file read whole. */
@@ -20,7 +22,7 @@ const REPORT_FILE_PREFIX = 'vectfox-lorebase-bench';
  * The card's state: the labels being checked (null before a proposal or a load), the last report, and the running
  * proposal's or run's controller.
  */
-const bench = { labels: null, report: null, controller: null };
+const bench = { labels: null, report: null, missed: [], controller: null };
 
 const element = id => document.getElementById(id);
 
@@ -245,7 +247,8 @@ async function run(settings) {
             onProgress: ({ phase, done, total, profile }) => setStatus(phase === 'start' ? `Picking ${done + 1}/${total} (profile ${profile})…` : `Picked ${done}/${total}…`),
         }));
         bench.report = report;
-        setResult(benchReportMarkup(report));
+        bench.missed = oftenMissed(report);
+        setResult(benchReportMarkup(report, bench.missed));
         drawButtons();
         setStatus(`Ran ${report.dataset.sceneCount} scenes${report.profiles.B ? ' on profiles A and B' : ''}.`);
     } catch (error) {
@@ -262,6 +265,54 @@ function exportReport() {
     if (!bench.report) return;
     download(JSON.stringify(bench.report, null, 2), labFileName(REPORT_FILE_PREFIX, bench.report.dataset.name), 'application/json');
     setStatus('Report exported.');
+}
+
+const keysLine = keys => (keys.length ? keys.join(', ') : 'none');
+
+/**
+ * Propose keys for an entry the run often missed: after a confirmation, as the call may be billed, ask LoreBase's model
+ * for new keys and a description, show them beside what the entry has now, and save them only on Save.
+ * @param {number} index - In bench.missed
+ * @param {object} settings
+ */
+async function proposeKeys(index, settings) {
+    const missed = bench.missed[index];
+    if (!missed || bench.controller) return;
+    const title = missed.title || `entry ${missed.uid}`;
+    const isAsked = await confirmPopup([
+        { name: `Asks LoreBase's model for new keys and a description for ${title}, from the ${missed.scenes.length} scenes it was missed in.` },
+        { text: 'One call, asked again if its answer cannot be read. It may be billed.' },
+    ], { okButton: 'Propose keys', isCostly: true });
+    if (!isAsked) return;
+    setStatus(`Asking for new keys for ${title}…`);
+    let proposal;
+    try {
+        proposal = await withController(() => proposeRewrite(missed, settings));
+    } catch (error) {
+        showFailure(error, 'Proposing keys failed.');
+        setStatus('Proposing keys failed.');
+        return;
+    }
+    const { current, proposed } = proposal;
+    const isKept = await confirmPopup([
+        { name: `New keys for ${title}` },
+        { text: 'Keys now', name: keysLine(current.keys) },
+        { text: 'Proposed keys', name: keysLine(proposed.keys) },
+        { text: 'Description now', name: current.description || 'none' },
+        { text: 'Proposed description', name: proposed.description || 'none' },
+        { text: "Save replaces the entry's keys and description, as its edit dialog does." },
+    ], { okButton: 'Save' });
+    if (!isKept) {
+        setStatus(`New keys for ${title} not saved.`);
+        return;
+    }
+    try {
+        await keepRewrite(missed.book, proposal.entry, proposed);
+        setStatus(`Saved new keys for ${title}. Run the bench again to see if it is found.`);
+    } catch (error) {
+        showFailure(error, 'Saving the keys failed.');
+        setStatus('Saving the keys failed.');
+    }
 }
 
 /** A click in the checklist: a box checked or unchecked, a scene skipped or included, an entry added. */
@@ -302,6 +353,10 @@ export function bindLoreBaseBench(settings) {
     element(BENCH_ID.stop).addEventListener('click', () => bench.controller?.abort());
     element(BENCH_ID.exportReport).addEventListener('click', exportReport);
     element(BENCH_ID.checklist).addEventListener('click', onChecklistClick);
+    element(BENCH_ID.result).addEventListener('click', event => {
+        const rewrite = event.target.closest('[data-bench-rewrite]');
+        if (rewrite) void proposeKeys(Number(rewrite.dataset.benchRewrite), settings);
+    });
     bench.labels = null;
     bench.report = null;
     drawLabels();

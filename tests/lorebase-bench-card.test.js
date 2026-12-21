@@ -19,13 +19,16 @@ vi.mock('../src/features/lorebase/index.js', async () => {
         proposeLabels: vi.fn(),
         runBench: vi.fn(),
         testerLabelsHere: () => host.testerLabels,
+        oftenMissed: (await vi.importActual('../src/features/lorebase/lorebase-bench-rewrite-core.js')).oftenMissed,
+        proposeRewrite: vi.fn(),
+        keepRewrite: vi.fn(async () => {}),
     };
 });
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(async () => true) }));
 vi.mock('../src/sillytavern/extension-runtime.js', () => ({ download: vi.fn() }));
 vi.mock('../src/shared/pick-files.js', () => ({ pickFiles: vi.fn(async () => [host.pickedFile]), pickedFileTooLarge: () => null }));
 
-const { proposeLabels, runBench } = await import('../src/features/lorebase/index.js');
+const { keepRewrite, proposeLabels, proposeRewrite, runBench } = await import('../src/features/lorebase/index.js');
 const { confirmPopup } = await import('../src/sillytavern/popup.js');
 const { download } = await import('../src/sillytavern/extension-runtime.js');
 const { worldInfoPageMarkup } = await import('../src/features/settings-panel/worldinfo-page-markup.js');
@@ -263,5 +266,60 @@ describe("the bench card's Tester labels", () => {
         host.testerLabels = null;
         click('VectFox_lorebase_bench_load_tester');
         expect(status()).toBe('No scene of this chat is labelled from the tester. In the LoreBase tester, Label for the bench labels one.');
+    });
+});
+
+describe("the bench report's Often missed", () => {
+    const missedTwice = () => {
+        const shown = report(false);
+        const row = shown.perScene[0];
+        const missedRow = { ...row.A, missed: [ORRIN] };
+        shown.perScene = [
+            { ...row, A: missedRow },
+            { ...row, id: 's5', messageIndex: 5, lastUserMessage: 'Then find Orrin.', A: missedRow },
+        ];
+        return shown;
+    };
+
+    beforeEach(() => {
+        document.body.innerHTML = `<div id="VectFox_settings">${worldInfoPageMarkup()}</div>`;
+        bindLoreBaseBench(settings);
+    });
+
+    async function runMissed() {
+        await load(validDataset());
+        runBench.mockResolvedValueOnce(missedTwice());
+        click('VectFox_lorebase_bench_run');
+        await settle();
+    }
+
+    it("offers new keys for an entry missed in 2 scenes, asks before the call, shows them, and saves only on Save", async () => {
+        await runMissed();
+        const propose = card().querySelector('[data-bench-rewrite="0"]');
+        expect(propose.closest('.vfx-row').textContent).toContain('Keeper Orrin');
+        expect(propose.closest('.vfx-row').textContent).toContain('missed in 2 scenes');
+        proposeRewrite.mockResolvedValueOnce({
+            entry: { uid: 4 }, current: { keys: ['Orrin'], description: 'The keeper.' },
+            proposed: { keys: ['Orrin', 'the keeper'], description: 'Keeper Orrin; when the keeper is asked after.' },
+        });
+        confirmPopup.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+        propose.click();
+        await settle();
+        expect(confirmPopup.mock.calls.at(-2)[1]).toMatchObject({ okButton: 'Propose keys', isCostly: true });
+        expect(proposeRewrite).toHaveBeenCalledWith(expect.objectContaining({ book: 'Harbor Atlas', uid: 4 }), settings);
+        expect(JSON.stringify(confirmPopup.mock.calls.at(-1)[0])).toContain('Orrin, the keeper');
+        expect(confirmPopup.mock.calls.at(-1)[1]).toMatchObject({ okButton: 'Save' });
+        expect(keepRewrite).toHaveBeenCalledWith('Harbor Atlas', { uid: 4 }, expect.objectContaining({ keys: ['Orrin', 'the keeper'] }));
+        expect(status()).toBe('Saved new keys for Keeper Orrin. Run the bench again to see if it is found.');
+    });
+
+    it('saves nothing when the proposal is not kept', async () => {
+        await runMissed();
+        proposeRewrite.mockResolvedValueOnce({ entry: { uid: 4 }, current: { keys: [], description: '' }, proposed: { keys: ['x'], description: '' } });
+        confirmPopup.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+        card().querySelector('[data-bench-rewrite="0"]').click();
+        await settle();
+        expect(keepRewrite).not.toHaveBeenCalled();
+        expect(status()).toBe('New keys for Keeper Orrin not saved.');
     });
 });

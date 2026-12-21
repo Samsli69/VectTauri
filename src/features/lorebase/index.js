@@ -46,6 +46,8 @@
 export { onLoreBookChange } from './lorebase-book-changes.js';
 export { SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, validateBenchDataset } from './lorebase-bench-core.js';
 export { labelReportForBench, testerLabelsHere } from './lorebase-bench-labels.js';
+export { oftenMissed } from './lorebase-bench-rewrite-core.js';
+export { keepRewrite, proposeRewrite } from './lorebase-bench-rewrite.js';
 export { proposeLabels, runBench } from './lorebase-bench-runner.js';
 export {
     cleanUpLoreBookLocks, ensureLoreSelection, hasSillyTavernBook, loadBookEntries, loreBookRecords, loreSelectionsOf, newLoreSelection,

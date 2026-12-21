@@ -28,6 +28,7 @@ import { askOnLoreBase, resolveLoreBaseLlmConfig } from './lorebase-connection.j
 import {
     KEYS_ASKS, KEYS_CALL_TIMEOUT_MS, KEYS_MAX_TOKENS, KEYS_REASONING_EFFORT, keyCallsAtOnceOf, keysAskProblemOf, keyCount, keysMessages, readKeysAnswer, writingFailuresMessage,
 } from './lorebase-keys-core.js';
+import { rewriteMessages } from './lorebase-bench-rewrite-core.js';
 import { postLoreBaseRoute } from './lorebase-routes.js';
 import { keyWritingProblem } from './lorebase-setup.js';
 import { entryTitle } from './lorebase-splitter.js';
@@ -174,12 +175,12 @@ export function hasStoredKeys(bookName, uid) {
     return storedKeys.get(bookName)?.has(String(uid)) ?? false;
 }
 
-async function askForKeys(entry, ask) {
+async function askForKeys(entry, ask, messages = keysMessages(entry)) {
     const count = keyCount(entry);
     let lastProblem = UNREADABLE_ANSWER;
     for (let asks = 1; asks <= KEYS_ASKS; asks += 1) {
         try {
-            const answer = readKeysAnswer(await ask(keysMessages(entry), { maxTokens: KEYS_MAX_TOKENS, reasoningEffort: KEYS_REASONING_EFFORT, identKeys: ['keys'] }), count);
+            const answer = readKeysAnswer(await ask(messages, { maxTokens: KEYS_MAX_TOKENS, reasoningEffort: KEYS_REASONING_EFFORT, identKeys: ['keys'] }), count);
             if (answer) return answer;
             lastProblem = UNREADABLE_ANSWER;
         } catch (error) {
@@ -300,6 +301,23 @@ export async function regenerateKeys(entry, settings) {
     const problem = keyWritingProblem(settings);
     if (problem) throw new Error(problem);
     return askForKeys(entry, askOnLoreBase(resolveLoreBaseLlmConfig(settings), { timeoutMs: KEYS_CALL_TIMEOUT_MS }));
+}
+
+/**
+ * The keys and the description LoreBase's model writes for one entry now from the scenes a bench run's picks left it
+ * out of (rewriteMessages), stored nowhere: the bench card shows them before Save keeps them.
+ * @param {object} entry - The book's entry, as loadWorldInfo returns it
+ * @param {{keys: string[], description: string}} current - What the entry has stored now
+ * @param {Array<{lastUserMessage: string}>} scenes - From oftenMissed
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<{keys: string[], description: string}>}
+ * @throws {Error} As regenerateKeys
+ */
+export async function rewriteKeys(entry, current, scenes, settings) {
+    const problem = keyWritingProblem(settings);
+    if (problem) throw new Error(problem);
+    const ask = askOnLoreBase(resolveLoreBaseLlmConfig(settings), { timeoutMs: KEYS_CALL_TIMEOUT_MS });
+    return askForKeys(entry, ask, rewriteMessages(entry, current, scenes));
 }
 
 /**

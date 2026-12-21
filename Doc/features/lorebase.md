@@ -261,7 +261,7 @@ The judge is the LoreBase model, the same one High Accuracy picks with. So it te
 
 **Export dataset** downloads your labels as a file, and **Load dataset** opens one again. The labels live only in that file. Reload the page without exporting, and they're gone.
 
-You can also label scenes as you play. In the **LoreBase tester**, **Label for the bench** under a report keeps its scene in the chat: the user message the pick answered, with the entries that went in ticked and the others not. Labelling the same message again replaces its label, and a chat keeps up to 100. On the bench card, **Tester labels** loads them into the checklist. Untick what the reply didn't need, add what it missed with **Add an entry** (every entry the pick read is there), then run or export them as usual. These labels are saved with the chat, so they stay after a reload until you load them.
+You can also label scenes as you play. In the **LoreBase tester**, **Label for the bench** under a report keeps its scene in the chat: the user message the pick answered, with the entries that went in ticked and the others not. Labelling the same message again replaces its label, and a chat keeps up to 100. On the bench card, **Tester labels** loads them into the checklist. Untick what the reply didn't need, add what it missed with **Add an entry** (every entry the pick read is there), then run or export them as usual. These labels are saved with the chat, so they stay after a reload.
 
 **2. Run.** Press **Run**. The bench picks again on each labelled scene, as a reply would, and scores what goes in. Put settings in **Profile B overrides**, like `{"lorebase_accuracy":"fast"}`, and it runs each scene a second time with them, so you can compare. **Stop** cancels the calls under way. **Export report** downloads the whole report, with both profiles' settings.
 
@@ -300,7 +300,9 @@ What the run shows, per profile:
 
 With profile B, it adds B against A, and which scenes got better, worse or stayed the same: by recall, then precision, then fewer tokens.
 
-A bench run never replies, never changes your settings, keys or vectors, and leaves the tester's list alone. Each pick gets its whole Lore budget, even where a reply's scene memory would have left it less, and the report says so.
+Under the report, **Often missed** lists up to 5 entries profile A's picks missed in 2 scenes or more, the most missed first. **Propose keys** asks the LoreBase model, after you confirm, for new keys and a new description for one, from its text and the last user messages of the scenes it was missed in. It's one call, asked again if the answer can't be read, so it may be billed. You then see its keys and description now beside the proposed ones, and **Save** stores the proposed ones as the entry's edit dialog would. Nothing changes until you press **Save**. Run the bench again to see if it's found.
+
+A bench run never replies, never changes your settings, keys or vectors on its own, and leaves the tester's list alone. Each pick gets its whole Lore budget, even where a reply's scene memory would have left it less, and the report says so.
 
 ## The Choose entries screen
 
