@@ -4,7 +4,7 @@
  * the best point by F2, the fewer tokens on a tie.
  */
 import { describe, expect, it } from 'vitest';
-import { bestTunePoint, rebudgetedLore, tuneCallCount, tuneGrid } from '../src/features/lorebase/lorebase-bench-tune-core.js';
+import { bestTunePoint, rebudgetedLore, tuneCallCount, tuneGrid, tuneModelCallsMost } from '../src/features/lorebase/lorebase-bench-tune-core.js';
 import { jevPicks } from '../src/features/lorebase/lorebase-jev-core.js';
 import { pickedEntryOf, wholeEntryTokens } from '../src/features/lorebase/lorebase-reply-core.js';
 
@@ -21,6 +21,13 @@ describe('the grid', () => {
     it('tries no Pick limit on Fast and Cheap [Jev], which reads none', () => {
         expect(tuneGrid({ lorebase_accuracy: 'fast', lorebase_pick_limit: 6, lorebase_lore_budget_tokens: 4000 }))
             .toEqual({ accuracy: 'fast', pickLimits: [6], loreBudgets: [2000, 4000, 8000] });
+    });
+
+    it("counts up to two model calls a pick when High Accuracy's Second look is on, else one", () => {
+        const grid = { accuracy: 'high', pickLimits: [4, 6, 8], loreBudgets: [2000, 4000, 8000] };
+        expect(tuneModelCallsMost(grid, 20, { lorebase_second_look: true })).toBe(120);
+        expect(tuneModelCallsMost(grid, 20, { lorebase_second_look: false })).toBe(60);
+        expect(tuneModelCallsMost({ ...grid, accuracy: 'fast', pickLimits: [6] }, 20, { lorebase_second_look: true })).toBe(20);
     });
 
     it('costs one pick per Pick limit and scene: the Lore budgets need none', () => {

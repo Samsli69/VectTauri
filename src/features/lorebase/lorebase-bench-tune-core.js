@@ -49,6 +49,19 @@ export function tuneCallCount(grid, sceneCount) {
 }
 
 /**
+ * The most calls to LoreBase's model Tune makes: one a pick, two with High Accuracy's Second look on, which asks again
+ * when the scene names entries the pick left.
+ * @param {{accuracy: 'fast'|'high', pickLimits: number[]}} grid
+ * @param {number} sceneCount
+ * @param {object} settings - VectFox settings
+ * @returns {number}
+ */
+export function tuneModelCallsMost(grid, sceneCount, settings) {
+    const perPick = grid.accuracy === 'high' && settings.lorebase_second_look === true ? 2 : 1;
+    return tuneCallCount(grid, sceneCount) * perPick;
+}
+
+/**
  * A pick's lore as it would go in at another Lore budget: its picks in order within it, as a reply fills it (Fast and
  * Cheap [Jev]'s fill stopping at the first that would pass it), with the tokens they send. A failed pick stays failed.
  * @param {{picks: object[], failure: string|null, seconds: number|null}} lore - As the bench scores it

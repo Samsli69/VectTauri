@@ -24,6 +24,7 @@ vi.mock('../src/features/lorebase/index.js', async () => {
         tuneBench: vi.fn(),
         tuneGrid: (await vi.importActual('../src/features/lorebase/lorebase-bench-tune-core.js')).tuneGrid,
         tuneCallCount: (await vi.importActual('../src/features/lorebase/lorebase-bench-tune-core.js')).tuneCallCount,
+        tuneModelCallsMost: (await vi.importActual('../src/features/lorebase/lorebase-bench-tune-core.js')).tuneModelCallsMost,
         keepRewrite: vi.fn(async () => {}),
     };
 });
@@ -355,6 +356,16 @@ describe("the bench card's Tune", () => {
         card().querySelector('[data-bench-tune-best]').click();
         expect(JSON.parse(byId('VectFox_lorebase_bench_overrides').value)).toEqual({ lorebase_pick_limit: 8, lorebase_lore_budget_tokens: 4000 });
         expect(status()).toBe('Profile B now holds the best point. Run compares it with your settings.');
+    });
+
+    it("names up to twice the calls when High Accuracy's Second look is on", async () => {
+        document.body.innerHTML = `<div id="VectFox_settings">${worldInfoPageMarkup()}</div>`;
+        bindLoreBaseBench({ ...tuneSettings, lorebase_second_look: true });
+        await load(validDataset());
+        confirmPopup.mockResolvedValueOnce(false);
+        click('VectFox_lorebase_bench_tune');
+        await settle();
+        expect(JSON.stringify(confirmPopup.mock.calls.at(-1)[0])).toContain('up to 6 calls to the LoreBase model');
     });
 
     it('runs nothing when the confirmation is declined', async () => {

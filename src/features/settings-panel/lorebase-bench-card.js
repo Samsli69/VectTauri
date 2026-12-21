@@ -10,7 +10,7 @@ import { labFileName } from '../../shared/lab-report.js';
 import { pickFiles, pickedFileTooLarge } from '../../shared/pick-files.js';
 import {
     SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, keepRewrite, oftenMissed, proposeLabels, proposeRewrite, runBench, testerLabelsHere, tuneBench,
-    tuneCallCount, tuneGrid, validateBenchDataset,
+    tuneCallCount, tuneGrid, tuneModelCallsMost, validateBenchDataset,
 } from '../lorebase/index.js';
 import { BENCH_ID, benchChecklistMarkup, benchErrorMarkup, benchNotesMarkup, benchReportMarkup, tuneReportMarkup } from './lorebase-bench-markup.js';
 
@@ -279,11 +279,13 @@ async function tune(settings) {
     }
     const grid = tuneGrid(settings);
     const calls = tuneCallCount(grid, dataset.scenes.length);
+    const callsMost = tuneModelCallsMost(grid, dataset.scenes.length, settings);
+    const secondLook = callsMost > calls ? ` With Second look on, that is up to ${callsMost} calls to the LoreBase model.` : '';
     const tried = grid.accuracy === 'fast'
         ? `Lore budgets ${grid.loreBudgets.join(', ')}`
         : `Pick limits ${grid.pickLimits.join(', ')} and Lore budgets ${grid.loreBudgets.join(', ')}`;
     const isConfirmed = await confirmPopup([
-        { name: `Tunes on ${dataset.scenes.length} scenes: ${tried}. That is ${calls} picks.` },
+        { name: `Tunes on ${dataset.scenes.length} scenes: ${tried}. That is ${calls} picks.${secondLook}` },
         { text: 'Each Lore budget is scored from the same picks, so it needs no call of its own. They may be billed.' },
         { text: 'Your settings are not changed.' },
     ], { okButton: 'Tune', isCostly: true });
