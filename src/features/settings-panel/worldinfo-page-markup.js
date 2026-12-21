@@ -601,5 +601,8 @@ export function loreBaseReportMarkup(report) {
         groupTitle({ icon: 'fa-hand-pointer', text: 'Picks' }),
         ...picks,
         report.skipped.length ? skippedRecord(report) : '',
+        Number.isInteger(report.sceneIndex) && !report.failure
+            ? controlRow([button({ text: 'Label for the bench', icon: 'fa-tags', data: { 'lorebase-label': report.id } })])
+            : '',
     ]);
 }

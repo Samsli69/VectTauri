@@ -265,19 +265,19 @@ describe('Verification section and repository facts', () => {
 
     it('pins the final counters to the folder and carries no stale counters', () => {
         const count = testFiles().length;
-        expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(377);
-        expect(readme).toMatch(/376 fichiers de tests passés, 1 ignoré \(377\)/);
-        expect(readme).toMatch(/6 005 tests passés, 6 ignorés \(6 011\)/);
-        expect(roadmap).toMatch(/376 fichiers passés \+ 1 ignoré \(377\)/);
-        expect(roadmap).toMatch(/6 005 tests passés \+ 6 ignorés \(6 011\)/);
-        expect(readme).not.toMatch(/5 980 tests passés|375 fichiers de tests passés|5 972 tests passés|374 fichiers de tests passés|5 963 tests passés|369 fichiers de tests passés|5 911 tests passés|368 fichiers de tests passés|5 881 tests passés|366 fichiers de tests passés|5 844 tests passés|356 fichiers de tests passés|5 666 tests passés|5 680 tests passés|5 682 tests passés|5 686 tests passés|5 687 tests passés|5 710 tests passés|5 718 tests passés|5 719 tests passés|5 773 tests passés|5 776 tests passés|5 785 tests passés|5 828 tests passés|5 832 tests passés|5 837 tests passés|5 840 tests passés|365 fichiers de tests passés|358 fichiers de tests passés|361 fichiers de tests passés/);
+        expect(count, 'test-file count changed; update README, roadmap and this contract').toBe(378);
+        expect(readme).toMatch(/377 fichiers de tests passés, 1 ignoré \(378\)/);
+        expect(readme).toMatch(/6 031 tests passés, 6 ignorés \(6 037\)/);
+        expect(roadmap).toMatch(/377 fichiers passés \+ 1 ignoré \(378\)/);
+        expect(roadmap).toMatch(/6 031 tests passés \+ 6 ignorés \(6 037\)/);
+        expect(readme).not.toMatch(/5 980 tests passés|6 005 tests passés|376 fichiers de tests passés|375 fichiers de tests passés|5 972 tests passés|374 fichiers de tests passés|5 963 tests passés|369 fichiers de tests passés|5 911 tests passés|368 fichiers de tests passés|5 881 tests passés|366 fichiers de tests passés|5 844 tests passés|356 fichiers de tests passés|5 666 tests passés|5 680 tests passés|5 682 tests passés|5 686 tests passés|5 687 tests passés|5 710 tests passés|5 718 tests passés|5 719 tests passés|5 773 tests passés|5 776 tests passés|5 785 tests passés|5 828 tests passés|5 832 tests passés|5 837 tests passés|5 840 tests passés|365 fichiers de tests passés|358 fichiers de tests passés|361 fichiers de tests passés/);
         expect(readme).toMatch(/La sortie de `npm test` fait foi/);
         expect(readme).not.toMatch(/341 fichiers de tests/);
         expect(readme).not.toMatch(/5406 tests/);
         expect(readme).not.toMatch(/351 fichiers de tests|5 554 tests|5 560 tests|5 607 tests|5 613 tests/);
         expect(roadmap).not.toMatch(/5 400 tests/);
         expect(roadmap).not.toMatch(/345 fichiers/);
-        expect(roadmap).not.toMatch(/5 980 tests passés|375 fichiers passés|5 972 tests passés|374 fichiers passés|5 963 tests passés|369 fichiers passés|5 911 tests passés|366 fichiers passés|5 844 tests passés|351 fichiers passés|5 554 tests|5 560 tests|5 607 tests|5 613 tests/);
+        expect(roadmap).not.toMatch(/5 980 tests passés|6 005 tests passés|376 fichiers passés|375 fichiers passés|5 972 tests passés|374 fichiers passés|5 963 tests passés|369 fichiers passés|5 911 tests passés|366 fichiers passés|5 844 tests passés|351 fichiers passés|5 554 tests|5 560 tests|5 607 tests|5 613 tests/);
         expect(readme).not.toMatch(/85,03 %|84,36 %|79,76 %|89,91 %/);
         expect(roadmap).not.toMatch(/85,03 %|84,36 %|79,76 %|89,91 %/);
         expect(readme).not.toMatch(/à compléter par le Lead/i);

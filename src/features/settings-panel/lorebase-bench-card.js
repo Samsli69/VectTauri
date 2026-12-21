@@ -1,14 +1,14 @@
 /**
  * The WorldInfo page's LoreBase bench card (lorebase-bench-markup.js draws it), on the LoreBase tester tab. Propose
  * labels for scenes of the open chat, after a confirmation, as they may be billed; check, uncheck, add and skip in the
- * checklist; export the labels as a dataset or load one; run it on profile A, and on profile B with overrides; stop a
+ * checklist; export the labels as a dataset, load one, or load the chat's scenes labelled from the tester; run it on profile A, and on profile B with overrides; stop a
  * run; export the report. Labels live in the card until the page reloads: the exported file is what keeps them.
  */
 import { confirmPopup } from '../../sillytavern/popup.js';
 import { download } from '../../sillytavern/extension-runtime.js';
 import { labFileName } from '../../shared/lab-report.js';
 import { pickFiles, pickedFileTooLarge } from '../../shared/pick-files.js';
-import { SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, proposeLabels, runBench, validateBenchDataset } from '../lorebase/index.js';
+import { SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, proposeLabels, runBench, testerLabelsHere, validateBenchDataset } from '../lorebase/index.js';
 import { BENCH_ID, benchChecklistMarkup, benchErrorMarkup, benchNotesMarkup, benchReportMarkup } from './lorebase-bench-markup.js';
 
 /** Ceiling for a dataset file read whole. */
@@ -36,7 +36,7 @@ function setResult(markup) {
 
 function drawButtons() {
     const isBusy = Boolean(bench.controller);
-    for (const id of [BENCH_ID.propose, BENCH_ID.load, BENCH_ID.run]) element(id).disabled = isBusy;
+    for (const id of [BENCH_ID.propose, BENCH_ID.load, BENCH_ID.loadTester, BENCH_ID.run]) element(id).disabled = isBusy;
     element(BENCH_ID.stop).disabled = !isBusy;
     element(BENCH_ID.exportDataset).disabled = isBusy || !bench.labels;
     element(BENCH_ID.exportReport).disabled = isBusy || !bench.report;
@@ -191,6 +191,21 @@ async function loadDataset() {
     setStatus(`Loaded ${file.name}: ${checked.dataset.scenes.length} scenes.`);
 }
 
+/** Tester labels: the scenes of the open chat labelled from the LoreBase tester, as labels to check. */
+function loadTesterLabels() {
+    const labels = testerLabelsHere();
+    if (!labels) {
+        setStatus('No scene of this chat is labelled from the tester. In the LoreBase tester, Label for the bench labels one.');
+        return;
+    }
+    bench.labels = labels;
+    bench.report = null;
+    setResult('');
+    drawLabels();
+    const count = labels.scenes.length;
+    setStatus(`Loaded ${count} ${count === 1 ? 'scene' : 'scenes'} labelled from the tester. Check them, then run or export them.`);
+}
+
 function exportDataset() {
     if (!bench.labels) return;
     const dataset = labelledDataset();
@@ -281,6 +296,7 @@ export function bindLoreBaseBench(settings) {
     scenes.max = String(SCENES_MAX);
     element(BENCH_ID.propose).addEventListener('click', () => { void propose(settings); });
     element(BENCH_ID.load).addEventListener('click', () => { void loadDataset(); });
+    element(BENCH_ID.loadTester).addEventListener('click', loadTesterLabels);
     element(BENCH_ID.exportDataset).addEventListener('click', exportDataset);
     element(BENCH_ID.run).addEventListener('click', () => { void run(settings); });
     element(BENCH_ID.stop).addEventListener('click', () => bench.controller?.abort());

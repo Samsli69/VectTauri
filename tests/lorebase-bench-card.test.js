@@ -7,7 +7,7 @@
 /* global document, Node -- this file runs under the jsdom environment */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ pickedFile: null }));
+const host = vi.hoisted(() => ({ pickedFile: null, testerLabels: null }));
 
 vi.mock('../src/features/lorebase/index.js', async () => {
     const core = await vi.importActual('../src/features/lorebase/lorebase-bench-core.js');
@@ -18,6 +18,7 @@ vi.mock('../src/features/lorebase/index.js', async () => {
         validateBenchDataset: core.validateBenchDataset,
         proposeLabels: vi.fn(),
         runBench: vi.fn(),
+        testerLabelsHere: () => host.testerLabels,
     };
 });
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(async () => true) }));
@@ -232,5 +233,35 @@ describe('the LoreBase bench card', () => {
         await settle();
         expect(byId('VectFox_lorebase_bench_result').innerHTML).toBe('');
         expect(byId('VectFox_lorebase_bench_export_report').disabled).toBe(true);
+    });
+});
+
+describe("the bench card's Tester labels", () => {
+    beforeEach(() => {
+        document.body.innerHTML = `<div id="VectFox_settings">${worldInfoPageMarkup()}</div>`;
+        bindLoreBaseBench(settings);
+    });
+
+    it("loads the chat's tester labels to check, an extra unchecked and a missing entry added, then exports them", async () => {
+        const labels = await vi.importActual('../src/features/lorebase/lorebase-bench-labels-core.js');
+        const scene = labels.testerSceneOf({
+            sceneIndex: 3, lastUserMessage: 'Who keeps the lighthouse tonight?', failure: null,
+            picks: [{ bookName: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell', isSent: true }],
+            skipped: [{ bookName: 'Harbor Atlas', uid: 4, title: 'Keeper Orrin' }],
+        });
+        host.testerLabels = labels.labelsOfTesterScenes([scene], 'chat-harbor');
+        click('VectFox_lorebase_bench_load_tester');
+        expect(status()).toBe('Loaded 1 scene labelled from the tester. Check them, then run or export them.');
+        expect(checks().map(box => box.checked)).toEqual([true]);
+        card().querySelector('[data-bench-action="add"]').click();
+        click('VectFox_lorebase_bench_export_dataset');
+        const exported = JSON.parse(download.mock.calls.at(-1)[0]);
+        expect(exported.scenes[0].needed).toEqual([LIGHTHOUSE, ORRIN]);
+    });
+
+    it('says when the chat has no tester labels', () => {
+        host.testerLabels = null;
+        click('VectFox_lorebase_bench_load_tester');
+        expect(status()).toBe('No scene of this chat is labelled from the tester. In the LoreBase tester, Label for the bench labels one.');
     });
 });

@@ -7,7 +7,7 @@
  * too, with the list of entries not picked kept open when the user opened it.
  */
 import { setCollapsed, setShown } from '../../shared/gui-dna/gene-behaviours.js';
-import { loreBaseReports, measureLoreBaseReport, onLoreBaseReportsChange, tryLoreBasePick } from '../lorebase/index.js';
+import { labelReportForBench, loreBaseReports, measureLoreBaseReport, onLoreBaseReportsChange, tryLoreBasePick } from '../lorebase/index.js';
 import { WORLDINFO_TAB, WORLDINFO_TABS_ID, loreBaseReportMarkup, loreBaseReportOptions } from './worldinfo-page-markup.js';
 import { toast } from '../../shared/toast.js';
 
@@ -55,6 +55,22 @@ async function tryPick(button, settings) {
 }
 
 /**
+ * Label for the bench: keep the report's scene in the chat, for the bench card's Tester labels.
+ * @param {number} reportId
+ */
+async function labelForBench(reportId) {
+    const report = loreBaseReports().find(candidate => candidate.id === reportId);
+    if (!report) return;
+    try {
+        const count = await labelReportForBench(report);
+        if (count === null) return;
+        toast.success(`This chat has ${count} scenes labelled for the bench. On the bench card, Tester labels loads them to check.`, 'VectFox — LoreBase bench', { timeOut: 8000 });
+    } catch (error) {
+        toast.warning(`The label could not be saved: ${error?.message || error}`, 'VectFox — LoreBase bench', { timeOut: 15000 });
+    }
+}
+
+/**
  * Follow the Reply list, Try a pick, each change to the reports and the opening of the tester's tab. Called once, as
  * the panel is mounted.
  * @param {object} settings - The settings panel's settings object, which Try a pick runs on
@@ -70,6 +86,10 @@ export function bindLoreBaseTester(settings) {
     });
     document.getElementById('VectFox_lorebase_try_pick')?.addEventListener('click', event => {
         void tryPick(event.currentTarget, settings);
+    });
+    document.getElementById('VectFox_lorebase_report_body')?.addEventListener('click', event => {
+        const label = event.target.closest('[data-lorebase-label]');
+        if (label) void labelForBench(Number(label.dataset.lorebaseLabel));
     });
     onLoreBaseReportsChange(refreshLoreBaseTester);
 }

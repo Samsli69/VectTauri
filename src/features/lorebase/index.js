@@ -45,6 +45,7 @@
 // Re-exports only. Code outside this folder imports the feature here, never its files (.dependency-cruiser.cjs).
 export { onLoreBookChange } from './lorebase-book-changes.js';
 export { SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, validateBenchDataset } from './lorebase-bench-core.js';
+export { labelReportForBench, testerLabelsHere } from './lorebase-bench-labels.js';
 export { proposeLabels, runBench } from './lorebase-bench-runner.js';
 export {
     cleanUpLoreBookLocks, ensureLoreSelection, hasSillyTavernBook, loadBookEntries, loreBookRecords, loreSelectionsOf, newLoreSelection,

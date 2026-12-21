@@ -599,6 +599,17 @@ describe("the tester's report (§5.10)", () => {
         expect(drawn({ ...measured, picks: [extra('second')] }).records[0].pills).toEqual(['Second look']);
     });
 
+    it('offers to label a report for the bench when it is tied to a user message and its pick did not fail', () => {
+        const labelButton = report => {
+            document.body.innerHTML = loreBaseReportMarkup(report);
+            return document.querySelector('[data-lorebase-label]');
+        };
+        expect(labelButton({ ...measured, sceneIndex: 4 })?.dataset.lorebaseLabel).toBe('7');
+        expect(labelButton({ ...measured, sceneIndex: 4 }).textContent).toContain('Label for the bench');
+        expect(labelButton({ ...measured, sceneIndex: null })).toBeNull();
+        expect(labelButton({ ...measured, sceneIndex: 4, failure: { detail: 'no answer' } })).toBeNull();
+    });
+
     it("says on Fast and Cheap [Jev] how many entries the search kept for Jev, and its seconds beside Jev's", () => {
         const searched = drawn({
             ...measured, accuracy: 'fast', contentCount: 313, search: { seats: 100, poolCount: 100 },

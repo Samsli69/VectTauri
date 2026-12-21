@@ -223,6 +223,15 @@ describe('measuring a report', () => {
         expect(checkWorldInfo).not.toHaveBeenCalled();
     });
 
+    it('ties each report to the user message its pick answered, for a bench label, and to none in a chat with no user message', () => {
+        host.context.chat = [{ mes: 'The lamp is lit.', is_user: false }, { mes: 'Who keeps it tonight?', is_user: true }, { mes: '...', is_user: false }];
+        tester.recordReplyReport({ lore: replyLore(), books, type: 'try', accuracy: 'default', seconds: 1, isReply: false });
+        expect(tester.loreBaseReports()[0]).toMatchObject({ sceneIndex: 1, lastUserMessage: 'Who keeps it tonight?' });
+        host.context.chat = [{ mes: 'The lamp is lit.', is_user: false }];
+        tester.recordReplyReport({ lore: replyLore(), books, type: 'try', accuracy: 'default', seconds: 1, isReply: false });
+        expect(tester.loreBaseReports()[0]).toMatchObject({ sceneIndex: null, lastUserMessage: '' });
+    });
+
     it("makes a try's report with no reply to wait for: measured at once, its picks' tokens only, the keys left unmeasured", async () => {
         tester.recordReplyReport({ lore: replyLore(), books, type: 'try', accuracy: 'default', seconds: 5.6, isReply: false });
         const report = tester.loreBaseReports()[0];

@@ -18,6 +18,7 @@ export const BENCH_ID = Object.freeze({
     checklist: 'VectFox_lorebase_bench_checklist',
     exportDataset: 'VectFox_lorebase_bench_export_dataset',
     load: 'VectFox_lorebase_bench_load',
+    loadTester: 'VectFox_lorebase_bench_load_tester',
     overrides: 'VectFox_lorebase_bench_overrides',
     run: 'VectFox_lorebase_bench_run',
     stop: 'VectFox_lorebase_bench_stop',
@@ -57,6 +58,7 @@ export function loreBaseBenchCard() {
             ${controlRow([
                 buttonWithId({ id: BENCH_ID.exportDataset, text: 'Export dataset', icon: 'fa-file-export' }),
                 buttonWithId({ id: BENCH_ID.load, text: 'Load dataset', icon: 'fa-file-import' }),
+                buttonWithId({ id: BENCH_ID.loadTester, text: 'Tester labels', icon: 'fa-tags' }),
             ])}
             ${field([
                 fieldLabel({ text: 'Profile B overrides', forId: BENCH_ID.overrides }),

@@ -261,6 +261,8 @@ The judge is the LoreBase model, the same one High Accuracy picks with. So it te
 
 **Export dataset** downloads your labels as a file, and **Load dataset** opens one again. The labels live only in that file. Reload the page without exporting, and they're gone.
 
+You can also label scenes as you play. In the **LoreBase tester**, **Label for the bench** under a report keeps its scene in the chat: the user message the pick answered, with the entries that went in ticked and the others not. Labelling the same message again replaces its label, and a chat keeps up to 100. On the bench card, **Tester labels** loads them into the checklist. Untick what the reply didn't need, add what it missed with **Add an entry** (every entry the pick read is there), then run or export them as usual. These labels are saved with the chat, so they stay after a reload until you load them.
+
 **2. Run.** Press **Run**. The bench picks again on each labelled scene, as a reply would, and scores what goes in. Put settings in **Profile B overrides**, like `{"lorebase_accuracy":"fast"}`, and it runs each scene a second time with them, so you can compare. **Stop** cancels the calls under way. **Export report** downloads the whole report, with both profiles' settings.
 
 A dataset looks like this:

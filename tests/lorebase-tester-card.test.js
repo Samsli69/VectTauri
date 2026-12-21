@@ -18,9 +18,10 @@ vi.mock('../src/features/lorebase/index.js', () => ({
     measureLoreBaseReport: vi.fn(async () => {}),
     onLoreBaseReportsChange: listener => { host.listener = listener; },
     tryLoreBasePick: vi.fn(async () => ({ problem: null })),
+    labelReportForBench: vi.fn(async () => 3),
 }));
 
-const { measureLoreBaseReport, tryLoreBasePick } = await import('../src/features/lorebase/index.js');
+const { labelReportForBench, measureLoreBaseReport, tryLoreBasePick } = await import('../src/features/lorebase/index.js');
 const { WORLDINFO_TAB, WORLDINFO_TABS_ID, worldInfoPageMarkup } = await import('../src/features/settings-panel/worldinfo-page-markup.js');
 const { showSubTab } = await import('../src/shared/gui-dna/gene-behaviours.js');
 const { bindLoreBaseTester, refreshLoreBaseTester } = await import('../src/features/settings-panel/lorebase-tester-card.js');
@@ -52,7 +53,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     document.body.innerHTML = `<div id="VectFox_settings">${worldInfoPageMarkup()}</div>`;
     host.reports = [];
-    globalThis.toastr = { warning: vi.fn() };
+    globalThis.toastr = { warning: vi.fn(), success: vi.fn(), info: vi.fn() };
     bindLoreBaseTester(host.settings);
 });
 const settle = () => new Promise(resolve => { setTimeout(resolve, 0); });
@@ -150,5 +151,16 @@ describe('the LoreBase tester card', () => {
         document.getElementById('VectFox_lorebase_try_pick').click();
         await settle();
         expect(globalThis.toastr.warning).toHaveBeenCalledWith('Use LoreBase is off.', 'VectFox — Try a pick', expect.any(Object));
+    });
+});
+
+describe("the tester card's Label for the bench", () => {
+    it("keeps the drawn report's scene as a bench label, and says how many the chat has", async () => {
+        host.reports = [{ ...report(2), sceneIndex: 1, lastUserMessage: 'Who keeps it?' }];
+        refreshLoreBaseTester();
+        document.querySelector('[data-lorebase-label]').click();
+        await settle();
+        expect(labelReportForBench).toHaveBeenCalledWith(host.reports[0]);
+        expect(globalThis.toastr.success).toHaveBeenCalledWith(expect.stringContaining('3 scenes'), expect.any(String), expect.any(Object));
     });
 });

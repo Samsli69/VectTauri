@@ -27,6 +27,7 @@ const KEPT_REPORTS = 20;
  *   id: number, chatId: string|null, type: string, accuracy: string, madeAt: number,
  *   scan: {chatForWorldInfo: string[], maxContext: number, globalScanData: object}|null,
  *   isTry: boolean, isUnderWay: boolean, messageIndex: number|null, swipeId: number|null, promptWorldInfo: string|null,
+ *   sceneIndex: number|null, lastUserMessage: string,
  *   isScanSeen: boolean, isMeasuring: boolean, measureFailure: string|null,
  *   tokens: {sent: number, picked: number, picks: number[], promptWorldInfo: number|null}|null,
  *   keysState: 'unmeasured'|'waiting'|'measured'|'unavailable',
@@ -85,8 +86,12 @@ export function recordReplyReport({ lore, books, type, accuracy, seconds, isRepl
         log.warn("LoreBase: the tester could not make this reply's report:", error);
         return;
     }
+    // The user message the pick answered, which a bench label is of (lorebase-bench-labels-core.js).
+    const messages = chatMessages();
+    const sceneIndex = messages.findLastIndex(message => message?.is_user);
     const report = {
         id: nextReportId++, chatId: getCurrentChatId() ?? null, type, accuracy, madeAt: Date.now(), ...body,
+        sceneIndex: sceneIndex >= 0 ? sceneIndex : null, lastUserMessage: sceneIndex >= 0 ? String(messages[sceneIndex].mes ?? '') : '',
         scan: null, isTry: !isReply, isUnderWay: isReply, messageIndex: null, swipeId: null, promptWorldInfo: null,
         isScanSeen: false, isMeasuring: false, measureFailure: null, tokens: null, keysState: isReply ? 'unmeasured' : 'unavailable',
         keys: null,
