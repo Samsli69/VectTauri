@@ -158,11 +158,11 @@ describe('scoreScene', () => {
         expect(score.missed).toEqual([]);
     });
 
-    it('leaves precision and F2 empty when nothing was sent', () => {
+    it('leaves precision empty but scores F2 0 when nothing was sent, as nothing needed went in', () => {
         const score = scoreScene(scene, { picks: [], sentPicks: [], tokensSent: 0, seconds: 1 });
         expect(score.recall).toBe(0);
         expect(score.precision).toBeNull();
-        expect(score.f2).toBeNull();
+        expect(score.f2).toBe(0);
         expect(score.missed).toEqual([A, B, C]);
         expect(score.missedFacts.map(fact => fact.length)).toEqual(scene.needed.map(fact => fact.length));
     });

@@ -294,7 +294,7 @@ What the run shows, per profile:
 
 - **Precision:** of the entries sent, how many were needed.
 - **Recall:** of the entries needed, how many were sent.
-- **F2:** both in one number, recall counting more. Leaving out what the reply needs hurts more than sending a little extra.
+- **F2:** both in one number, recall counting more. Leaving out what the reply needs hurts more than sending a little extra. A scene where nothing it needed went in scores 0, even when nothing was sent, so a pick that sends too little cannot look better by leaving its scenes out of the average.
 - **Recall before the Lore budget:** the same recall on every pick, so you can tell "not picked" from "picked, but over the budget".
 - The entries, tokens and seconds a scene took, and the scenes that failed. A failed scene counts as sending nothing.
 

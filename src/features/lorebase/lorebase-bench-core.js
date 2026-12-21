@@ -273,14 +273,16 @@ function recallOf(facts, sent) {
 }
 
 /**
- * F2, recall weighted: 5PR / (4P + R); 0 when both are 0, empty when either is.
+ * F2, recall weighted: 5PR / (4P + R); 0 when recall is 0, sent or not; empty when the scene needed nothing.
  * @param {number|null} precision
  * @param {number|null} recall
  * @returns {number|null}
  */
 function f2Of(precision, recall) {
-    if (precision === null || recall === null) return null;
-    if (precision === 0 && recall === 0) return 0;
+    if (recall === null) return null;
+    // Nothing the scene needed went in: F2 is 0, as by its definition, even with nothing sent and so no precision.
+    if (recall === 0) return 0;
+    if (precision === null) return null;
     return (5 * precision * recall) / (4 * precision + recall);
 }
 
