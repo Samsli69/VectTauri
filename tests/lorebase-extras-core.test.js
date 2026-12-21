@@ -4,7 +4,7 @@
  * between; and the pins kept in a chat's metadata, read back as book and uid.
  */
 import { describe, expect, it } from 'vitest';
-import { SECOND_LOOK_SEATS, carriedFrom, carryRepliesOf, pinsOf, secondLookBooks, withSecondLook, recentSendsOf, withSendsRecorded, withExtraPicks } from '../src/features/lorebase/lorebase-extras-core.js';
+import { CARRY_DROP_BELOW, SECOND_LOOK_SEATS, carriedFrom, carryRepliesOf, pinsOf, secondLookBooks, withSecondLook, recentSendsOf, withSendsRecorded, withExtraPicks } from '../src/features/lorebase/lorebase-extras-core.js';
 import { wholeEntryTokens } from '../src/features/lorebase/lorebase-reply-core.js';
 
 const entry = (uid, comment, words) => ({ uid, comment, content: Array(words).fill('word').join(' ') });
@@ -37,6 +37,17 @@ describe('a reply with entries pinned in its chat', () => {
         const merged = withExtraPicks(failed, { pinned: [{ bookName: 'Harbor Atlas', uid: 0 }], carried: [{ bookName: 'Harbor Atlas', uid: 2 }] }, books, 10 * size);
         expect(merged.sentPicks.map(item => item.title)).toEqual(['Lighthouse']);
         expect(merged.failure).toEqual(failed.failure);
+    });
+
+    it("stops carrying an entry Jev was asked about this turn and rated clearly no, but keeps one it wasn't asked about or doubted", () => {
+        const rated = { ...lore, jevRatings: [
+            { bookName: 'Harbor Atlas', uid: 2, title: 'Bells', yes: CARRY_DROP_BELOW - 0.01 },
+            { bookName: 'Harbor Atlas', uid: 3, title: 'Market', yes: 0.2 },
+        ] };
+        const carried = [{ bookName: 'Harbor Atlas', uid: 2 }, { bookName: 'Harbor Atlas', uid: 3 }, { bookName: 'Harbor Atlas', uid: 0 }];
+        const merged = withExtraPicks(rated, { carried }, books, 10 * size);
+        expect(merged.sentPicks.map(item => [item.title, item.via ?? 'pick'])).toEqual([['Orrin', 'pick'], ['Market', 'carry'], ['Lighthouse', 'carry']]);
+        expect(CARRY_DROP_BELOW).toBe(0.1);
     });
 
     it('gives back the same lore when nothing is pinned or carried', () => {

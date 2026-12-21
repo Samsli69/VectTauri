@@ -40,6 +40,18 @@ function extraPicksOf(list, books, via) {
 }
 
 /**
+ * Below this chance of yes, Jev asked about a carried entry this turn and said it is clearly not in the scene, so its
+ * carry stops there: the scene has moved on. Under the 0.25 a pick needs, so a doubt still carries it.
+ */
+export const CARRY_DROP_BELOW = 0.1;
+
+// The carried entries Jev did not rule out this turn (CARRY_DROP_BELOW); on High Accuracy, which rates none, all.
+function stillCarried(carried, lore) {
+    const ruledOut = new Set((lore.jevRatings ?? []).filter(rating => rating.yes < CARRY_DROP_BELOW).map(rating => scanKey(rating.bookName, rating.uid)));
+    return carried.filter(({ bookName, uid }) => !ruledOut.has(scanKey(bookName, uid)));
+}
+
+/**
  * A reply's lore with its pinned and carried-over entries.
  * @param {import('./lorebase-reply-core.js').ReplyLore} lore - The pick's lore
  * @param {{pinned?: Array<{bookName: string, uid: number}>, carried?: Array<{bookName: string, uid: number}>}} extras
@@ -49,7 +61,7 @@ function extraPicksOf(list, books, via) {
  */
 export function withExtraPicks(lore, { pinned = [], carried = [] }, books, loreBudget) {
     const pins = extraPicksOf(pinned, books, 'pin');
-    const carriedOver = lore.failure ? [] : extraPicksOf(carried, books, 'carry');
+    const carriedOver = lore.failure ? [] : extraPicksOf(stillCarried(carried, lore), books, 'carry');
     if (!pins.length && !carriedOver.length) return lore;
     const once = items => {
         const seen = new Set();

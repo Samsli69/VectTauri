@@ -136,7 +136,7 @@ On **High Accuracy**, a crowded scene can name more entries than the **Pick limi
 
 A pick reads the last 6 messages, so an entry can go in on one reply and drop out on the next while the scene is still about it. **Carry over**, in the Advanced view of the model card, keeps an entry the pick sent going in on that many next replies, after the pick's own, while the **Lore budget** has room. It's 0, off, by default, and goes up to 5 replies. The **LoreBase tester** marks such an entry **Carried over**.
 
-Only a reply's own pick counts: what a pin or Carry over added doesn't carry over again, so nothing stays forever. A swipe or a regenerate answers the same message again, so it carries over what the replies before it sent, not what the reply it replaces sent. **Try a pick** never counts. TauriTavern's own Sticky doesn't do this for LoreBase: an entry with a Sticky or a Cooldown stays TauriTavern's (see [the pills on a row](#the-pills-on-a-row)).
+Only a reply's own pick counts: what a pin or Carry over added doesn't carry over again, so nothing stays forever. A swipe or a regenerate answers the same message again, so it carries over what the replies before it sent, not what the reply it replaces sent. **Try a pick** never counts. On **Fast and Cheap [Jev]**, a carried entry stops carrying as soon as Jev, asked about it again, gives it under a 10% chance: the scene has moved on. One Jev only doubts, under the 25% a pick needs, still carries. **High Accuracy** rates no entry, so there it always carries for its replies. TauriTavern's own Sticky doesn't do this for LoreBase: an entry with a Sticky or a Cooldown stays TauriTavern's (see [the pills on a row](#the-pills-on-a-row)).
 
 ### When a call fails
 
