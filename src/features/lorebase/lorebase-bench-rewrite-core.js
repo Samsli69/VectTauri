@@ -23,9 +23,13 @@ export function oftenMissed(report) {
     const byKey = new Map();
     for (const scene of report.perScene ?? []) {
         if (!scene.A || scene.A.failure) continue;
-        for (const entry of scene.A.missed ?? []) {
+        // A missed group counts once, under its first entry; a report from before missedFacts counts each entry.
+        const facts = Array.isArray(scene.A.missedFacts) ? scene.A.missedFacts : (scene.A.missed ?? []).map(entry => [entry]);
+        for (const [entry, ...others] of facts.filter(fact => fact.length)) {
             const key = `${entry.book}\u0000${entry.uid}`;
-            const missed = byKey.get(key) ?? { book: entry.book, uid: entry.uid, title: entry.title, scenes: [] };
+            const missed = byKey.get(key) ?? {
+                book: entry.book, uid: entry.uid, title: entry.title, ...(others.length ? { others: others.map(other => other.title) } : {}), scenes: [],
+            };
             if (!missed.scenes.some(other => other.id === scene.id)) missed.scenes.push({ id: scene.id, lastUserMessage: scene.lastUserMessage });
             byKey.set(key, missed);
         }

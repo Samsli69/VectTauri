@@ -237,7 +237,7 @@ function oftenMissedMarkup(missed) {
     const rows = missed.map((entry, index) => listRow({
         icon: 'fa-book',
         name: entry.title || `entry ${entry.uid}`,
-        sub: { name: `${entry.book} · missed in ${entry.scenes.length} scenes` },
+        sub: { name: `${entry.book} · missed in ${entry.scenes.length} scenes${entry.others?.length ? ` · or ${entry.others.join(', ')}` : ''}` },
         actions: [button({ text: 'Propose keys', icon: 'fa-wand-magic-sparkles', data: { 'bench-rewrite': index } })],
     })).join('');
     return groupTitle({ icon: 'fa-pen-to-square', text: 'Often missed' })

@@ -297,6 +297,16 @@ describe("the bench report's Often missed", () => {
         await settle();
     }
 
+    it('names the other entries of a missed group, any one of which the scene needed', async () => {
+        await load(validDataset());
+        const shown = missedTwice();
+        for (const sceneRow of shown.perScene) sceneRow.A = { ...sceneRow.A, missedFacts: [[ORRIN, { book: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell' }]] };
+        runBench.mockResolvedValueOnce(shown);
+        click('VectFox_lorebase_bench_run');
+        await settle();
+        expect(card().querySelector('[data-bench-rewrite="0"]').closest('.vfx-row').textContent).toContain('or Lighthouse of Vell');
+    });
+
     it("offers new keys for an entry missed in 2 scenes, asks before the call, shows them, and saves only on Save", async () => {
         await runMissed();
         const propose = card().querySelector('[data-bench-rewrite="0"]');

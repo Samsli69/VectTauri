@@ -290,7 +290,8 @@ function f2Of(precision, recall) {
  * @param {{picks: object[], sentPicks: object[], tokensSent?: number|null, seconds?: number|null, failure?: string|null}} lore
  * @returns {{recall: number|null, precision: number|null, f2: number|null, pickedRecall: number|null, entriesSent: number,
  *   tokensSent: number|null, seconds: number|null, failure: string|null, neededCount: number, foundCount: number,
- *   found: object[], missed: object[], extra: object[]}}
+ *   found: object[], missed: object[], missedFacts: object[][], extra: object[]}} missedFacts holds each missed fact,
+ *   the group of entries any one of which the scene needed; missed, their entries flat
  */
 export function scoreScene(scene, lore) {
     const failure = lore.failure ?? null;
@@ -302,6 +303,7 @@ export function scoreScene(scene, lore) {
     const sentEntries = [...sent.entries()];
     const found = sentEntries.filter(([key]) => neededKeys.has(key)).map(([, entry]) => entry);
     const precision = sent.size ? found.length / sent.size : null;
+    const missedFacts = facts.filter(fact => !fact.some(entry => sent.has(entryKey(entry.book, entry.uid)))).map(fact => fact.map(plainEntry));
     return {
         recall,
         precision,
@@ -314,7 +316,8 @@ export function scoreScene(scene, lore) {
         neededCount: facts.length,
         foundCount,
         found,
-        missed: facts.filter(fact => !fact.some(entry => sent.has(entryKey(entry.book, entry.uid)))).flat().map(plainEntry),
+        missed: missedFacts.flat(),
+        missedFacts,
         extra: sentEntries.filter(([key]) => !neededKeys.has(key)).map(([, entry]) => entry),
     };
 }

@@ -33,6 +33,16 @@ describe('the entries the bench shows are often missed', () => {
     });
 });
 
+describe('a missed group of entries, any one of which the scene needed', () => {
+    it('counts once a scene, under its first entry, naming the others', () => {
+        const BELLS = { book: 'Harbor Atlas', uid: 2, title: 'Harbor Bells' };
+        const grouped = (id, text) => ({ id, lastUserMessage: text, A: { missed: [ORRIN, BELLS], missedFacts: [[ORRIN, BELLS]], failure: null } });
+        expect(oftenMissed({ perScene: [grouped('s1', 'one'), grouped('s2', 'two')] })).toEqual([
+            { ...ORRIN, others: ['Harbor Bells'], scenes: [{ id: 's1', lastUserMessage: 'one' }, { id: 's2', lastUserMessage: 'two' }] },
+        ]);
+    });
+});
+
 describe('the ask for new keys and a description', () => {
     it("asks as the keys writer does, with the entry's keys and description now and the scenes that needed it", () => {
         const messages = rewriteMessages(

@@ -164,6 +164,7 @@ describe('scoreScene', () => {
         expect(score.precision).toBeNull();
         expect(score.f2).toBeNull();
         expect(score.missed).toEqual([A, B, C]);
+        expect(score.missedFacts.map(fact => fact.length)).toEqual(scene.needed.map(fact => fact.length));
     });
 
     it('leaves recall empty when the scene needed nothing', () => {
