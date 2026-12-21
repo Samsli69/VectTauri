@@ -110,6 +110,7 @@ function loreBaseModelCard() {
                     sliderNumber({ id: 'VectFox_lorebase_pick_limit', min: 1, max: 12, step: 1, title: 'Entries' }),
                     hint({ text: 'The most entries the pick names for a reply. More keeps more lore and costs more.' }),
                 ])}
+                ${switchRow({ id: 'VectFox_lorebase_second_look', title: 'Second look', description: 'Asks once more about up to 8 entries the last 2 messages name that the pick left.', isSpan: true, isAdvanced: true })}
             </div>
             ${field([
                 fieldLabel({ text: 'Lore budget', forId: 'VectFox_lorebase_lore_budget_tokens' }),
@@ -529,6 +530,7 @@ function pickPills(pick) {
     const pills = [];
     if (pick.via === 'pin') pills.push(statusPill({ text: 'Pinned in this chat', icon: 'fa-thumbtack', status: 'neutral' }));
     if (pick.via === 'carry') pills.push(statusPill({ text: 'Carried over', icon: 'fa-clock-rotate-left', status: 'neutral' }));
+    if (pick.via === 'second') pills.push(statusPill({ text: 'Second look', icon: 'fa-binoculars', status: 'neutral' }));
     if (pick.certain === true) pills.push(statusPill({ text: 'Certain', status: 'success' }));
     if (pick.certain === false) pills.push(statusPill({ text: 'Might', status: 'neutral' }));
     if (!pick.isSent) pills.push(statusPill({ text: 'Over the Lore budget', icon: 'fa-scale-unbalanced', status: 'warning' }));

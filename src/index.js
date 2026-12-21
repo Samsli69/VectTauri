@@ -283,6 +283,7 @@ const defaultSettings = {
     lorebase_jev_descriptions: false,       // Jev reads descriptions on the WorldInfo page: each of Jev's questions ends with the entry's description (lorebase-jev-core.js)
     lorebase_jev_scene_keys: false,         // Scene keys in Jev's pool on the WorldInfo page: above 100 entries, up to 20 entries the scene names by their keys join the search's pool (lorebase-jev-core.js)
     lorebase_carry_replies: 0,              // Carry over on the WorldInfo page: how many replies an entry the pick sent keeps going in after it, 0 to 5, 0 off (lorebase-carry.js)
+    lorebase_second_look: false,            // Second look on the WorldInfo page: High Accuracy asks once more about the entries the last 2 messages name by their keys that its pick left (lorebase-extras-core.js)
     lorebase_key_calls_at_once: KEY_CALLS_AT_ONCE_DEFAULT, // Entries at once on the WorldInfo page: entries keyed at once, 1 to 8
 
     // Entity-Lore (entity-lore plan §8): its switch on the WorldInfo page's Entity-Lore tab, off until the user turns it on, and its two counts

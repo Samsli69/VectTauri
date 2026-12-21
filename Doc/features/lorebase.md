@@ -128,6 +128,10 @@ It's slower than Jev because of how it picks. For every pick, it thinks first, t
 
 High Accuracy never searches, so it never uses the vectors. Every entry still needs them, though, so you can switch between the 2 any time and no entry drops out.
 
+### Second look
+
+On **High Accuracy**, a crowded scene can name more entries than the **Pick limit** holds, and the pick drops some. **Second look**, in the Advanced view under **Pick limit**, asks the LoreBase model once more about the entries the last 2 messages name by one of their keys, as a whole word, that the pick left: up to 8 of them, in a table of their own, and it picks up to 3. What it picks goes in after the first pick's, while the **Lore budget** has room, and the **LoreBase tester** marks it **Second look**. It's off by default. It costs one more call on a reply where the last messages name such an entry, and none on the others. If that call fails, the first pick goes in as it was.
+
 ### Carry over
 
 A pick reads the last 6 messages, so an entry can go in on one reply and drop out on the next while the scene is still about it. **Carry over**, in the Advanced view of the model card, keeps an entry the pick sent going in on that many next replies, after the pick's own, while the **Lore budget** has room. It's 0, off, by default, and goes up to 5 replies. The **LoreBase tester** marks such an entry **Carried over**.

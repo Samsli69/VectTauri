@@ -7,6 +7,8 @@
  * SillyTavern, no network.
  */
 import { scanKey } from './lorebase-delivery-core.js';
+import { entriesNamedInScene } from './lorebase-jev-core.js';
+import { tableOfContents } from './lorebase-pick-core.js';
 import { pickedEntryOf, sentPickOf, wholeEntryTokens, withinLoreBudget } from './lorebase-reply-core.js';
 import { entryTitle } from './lorebase-splitter.js';
 
@@ -114,4 +116,54 @@ export function carriedFrom(records, at, replies) {
 export function carryRepliesOf(value) {
     const replies = Math.round(Number(value));
     return Number.isFinite(replies) ? Math.min(CARRY_REPLIES_MAX, Math.max(0, replies)) : 0;
+}
+
+/** On Second look, the most entries the last messages name that the second look reads. */
+export const SECOND_LOOK_SEATS = 8;
+/** On Second look, the most entries the second look picks. */
+export const SECOND_LOOK_PICKS = 3;
+// The messages a second look reads names in: the last 2, the user's and the one before it, as the search reads them.
+const SECOND_LOOK_MESSAGES = 2;
+
+/**
+ * The books a second look reads (Second look, High Accuracy): each with only the entries the last 2 messages name by
+ * one of their keys, as a whole word (entriesNamedInScene), that the first pick did not pick; at most SECOND_LOOK_SEATS
+ * in all. A crowded scene names more than a Pick limit holds, and these are what the first pick may have dropped.
+ * @param {Array<{bookName: string, entries: object[], keysByUid?: object, descriptionsByUid?: object}>} books
+ * @param {{picks: Array<{bookName: string, uid: number}>}} lore - The first pick's
+ * @param {Array<{name: string, text: string}>} messages - The scene's messages
+ * @returns {Array<object>} The books with entries left to look at, none when there are none
+ */
+export function secondLookBooks(books, lore, messages) {
+    const contents = tableOfContents(books);
+    const picked = new Set(lore.picks.map(pick => scanKey(pick.bookName, pick.uid)));
+    const pickedNumbers = new Set(contents.filter(item => picked.has(scanKey(item.bookName, item.uid))).map(item => item.number));
+    const text = messages.slice(-SECOND_LOOK_MESSAGES).map(({ name, text: said }) => `${name}: ${said}`).join('\n');
+    const named = new Set(entriesNamedInScene(contents, text, pickedNumbers, SECOND_LOOK_SEATS).map(item => scanKey(item.bookName, item.uid)));
+    return books
+        .map(book => ({ ...book, entries: book.entries.filter(entry => named.has(scanKey(book.bookName, entry.uid))) }))
+        .filter(book => book.entries.length);
+}
+
+/**
+ * The first pick's lore with the second look's picks after its own, marked `via: 'second'`, each whole within what the
+ * lore budget leaves; the first pick as it was when the second look failed.
+ * @param {import('./lorebase-reply-core.js').ReplyLore} lore - The first pick's
+ * @param {import('./lorebase-reply-core.js').ReplyLore} second - The second look's, over secondLookBooks
+ * @param {Array<{bookName: string, entries: object[]}>} books - The books taking part, whole
+ * @param {number} loreBudget
+ * @returns {import('./lorebase-reply-core.js').ReplyLore}
+ */
+export function withSecondLook(lore, second, books, loreBudget) {
+    if (second.failure) return lore;
+    const looked = second.picks.map(pick => ({ ...pick, via: 'second' }));
+    const known = new Set(lore.picks.map(pick => scanKey(pick.bookName, pick.uid)));
+    const added = looked.filter(pick => !known.has(scanKey(pick.bookName, pick.uid)));
+    const kept = withinLoreBudget([...lore.sentPicks, ...added], item => wholeEntryTokens(pickedEntryOf(books, item)), loreBudget);
+    return {
+        ...lore,
+        picks: [...lore.picks, ...added],
+        sentPicks: kept.map(item => (item.via ? { ...sentPickOf(item, books), via: item.via } : item)),
+        pickSeconds: (lore.pickSeconds ?? 0) + (second.pickSeconds ?? 0),
+    };
 }

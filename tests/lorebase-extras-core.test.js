@@ -4,7 +4,7 @@
  * between; and the pins kept in a chat's metadata, read back as book and uid.
  */
 import { describe, expect, it } from 'vitest';
-import { carriedFrom, carryRepliesOf, pinsOf, recentSendsOf, withSendsRecorded, withExtraPicks } from '../src/features/lorebase/lorebase-extras-core.js';
+import { SECOND_LOOK_SEATS, carriedFrom, carryRepliesOf, pinsOf, secondLookBooks, withSecondLook, recentSendsOf, withSendsRecorded, withExtraPicks } from '../src/features/lorebase/lorebase-extras-core.js';
 import { wholeEntryTokens } from '../src/features/lorebase/lorebase-reply-core.js';
 
 const entry = (uid, comment, words) => ({ uid, comment, content: Array(words).fill('word').join(' ') });
@@ -91,5 +91,33 @@ describe("what the last replies sent, as the chat's metadata keeps it", () => {
 describe('Carry over, in replies', () => {
     it('is a whole number from 0 to 5, 0 when unset or unreadable', () => {
         expect([undefined, null, 'x', -1, 0, 2, '3', 2.6, 9].map(carryRepliesOf)).toEqual([0, 0, 0, 0, 0, 2, 3, 3, 5]);
+    });
+});
+
+describe('Second look, on High Accuracy', () => {
+    const keyed = [{ ...books[0], keysByUid: { 0: ['lighthouse'], 1: ['Orrin'], 2: ['bells'], 3: ['market'] } }];
+    const messages = [{ name: 'Wren', text: 'Old talk of the market.' }, { name: 'Keeper Orrin', text: 'The lighthouse.' }, { name: 'Wren', text: 'Ring the bells!' }];
+
+    it("looks again at the entries the last 2 messages name by their keys that the pick didn't pick, and nothing else", () => {
+        const looked = secondLookBooks(keyed, lore, messages);
+        expect(looked.map(book => [book.bookName, book.entries.map(item => item.comment)])).toEqual([['Harbor Atlas', ['Lighthouse', 'Bells']]]);
+        expect(looked[0].keysByUid).toBe(keyed[0].keysByUid);
+    });
+
+    it('has nothing to look at when the last messages name nothing new', () => {
+        expect(secondLookBooks(keyed, lore, [{ name: 'Wren', text: 'Orrin?' }])).toEqual([]);
+        expect(SECOND_LOOK_SEATS).toBe(8);
+    });
+
+    it("sends the second look's picks after the first's, within what the budget leaves, marked as such", () => {
+        const second = { contentCount: 2, picks: [pick(2, 'Bells'), pick(0, 'Lighthouse')], sentPicks: [sent(2, 'Bells'), sent(0, 'Lighthouse')], failure: null, pickSeconds: 1 };
+        const merged = withSecondLook({ ...lore, pickSeconds: 2 }, second, books, 2 * size);
+        expect(merged.sentPicks.map(item => [item.title, item.via ?? 'pick'])).toEqual([['Orrin', 'pick'], ['Bells', 'second']]);
+        expect(merged.picks.map(item => [item.title, item.via ?? 'pick'])).toEqual([['Orrin', 'pick'], ['Bells', 'second'], ['Lighthouse', 'second']]);
+        expect(merged.pickSeconds).toBe(3);
+    });
+
+    it("keeps the first pick as it was when the second look fails", () => {
+        expect(withSecondLook(lore, { picks: [], sentPicks: [], failure: { detail: 'no answer' } }, books, 2 * size)).toBe(lore);
     });
 });

@@ -1544,6 +1544,14 @@ function bindSettingsEvents(settings, callbacks) {
             saveSettingsDebounced();
         });
 
+    // Second look — High Accuracy asks once more about the entries the last messages name that its pick left (lorebase-extras-core.js).
+    $('#VectFox_lorebase_second_look')
+        .prop('checked', settings.lorebase_second_look === true)
+        .on('change', function () {
+            settings.lorebase_second_look = $(this).prop('checked');
+            saveSettingsDebounced();
+        });
+
     // Scene keys in Jev's pool — above 100 entries, the entries the scene names join the search's pool (lorebase-jev-core.js).
     $('#VectFox_lorebase_jev_scene_keys')
         .prop('checked', settings.lorebase_jev_scene_keys === true)

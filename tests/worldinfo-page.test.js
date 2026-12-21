@@ -61,6 +61,13 @@ describe('WorldInfo page markup', () => {
         expect(document.getElementById('VectFox_lorebase_jev_group').contains(document.getElementById('VectFox_lorebase_jev_test_connection'))).toBe(true);
     });
 
+    it("holds Second look in High Accuracy's group, off, as an advanced switch", () => {
+        const second = document.getElementById('VectFox_lorebase_second_look');
+        expect(second.closest('#VectFox_lorebase_pick_limit_group')).not.toBeNull();
+        expect(second.checked).toBe(false);
+        expect(second.closest('.is-advanced')).not.toBeNull();
+    });
+
     it('holds Carry over as an advanced slider from 0 to 5 replies', () => {
         const slider = document.getElementById('VectFox_lorebase_carry_replies');
         expect([slider.min, slider.max, slider.step]).toEqual(['0', '5', '1']);
@@ -589,6 +596,7 @@ describe("the tester's report (§5.10)", () => {
         });
         expect(drawn({ ...measured, accuracy: 'fast', picks: [extra('pin')] }).records[0].pills).toEqual(['Pinned in this chat']);
         expect(drawn({ ...measured, accuracy: 'fast', picks: [extra('carry')] }).records[0].pills).toEqual(['Carried over']);
+        expect(drawn({ ...measured, picks: [extra('second')] }).records[0].pills).toEqual(['Second look']);
     });
 
     it("says on Fast and Cheap [Jev] how many entries the search kept for Jev, and its seconds beside Jev's", () => {

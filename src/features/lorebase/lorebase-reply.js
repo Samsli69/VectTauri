@@ -35,7 +35,7 @@ import { askOnLoreBase } from './lorebase-connection.js';
 import { askJev } from './lorebase-jev.js';
 import { keepPick, pickReuseKey, reusablePick, reusedLore } from './lorebase-pick-reuse.js';
 import { INPUT_FILTER_REFUSAL, JEV_PICK_CUT, loreForReplyByJev } from './lorebase-jev-core.js';
-import { carryRepliesOf, withExtraPicks } from './lorebase-extras-core.js';
+import { SECOND_LOOK_PICKS, carryRepliesOf, secondLookBooks, withExtraPicks, withSecondLook } from './lorebase-extras-core.js';
 import { answeredMessageIndex, carriedHere, recordSendsHere } from './lorebase-carry.js';
 import { pinnedHere } from './lorebase-pins.js';
 import { pickLimitOf, tableOfContents } from './lorebase-pick-core.js';
@@ -345,14 +345,16 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
         });
     }
     const pickCall = { label: "the LoreBase model's call", detail: llmConnectionLabel(model.connection), advice: LOREBASE_MODEL_CALL_ADVICE };
-    return loreForReply({
-        scene,
-        books,
-        // Its answer is read after the step, so one that cannot be read leaves the run going and is told as before.
-        ask: askOnLoreBase(model.connection, { asStep: call => callStep(run, pickCall, call), signal: run.signal, isUrgent: true }),
-        pickLimit: pickLimitOf(settings.lorebase_pick_limit),
-        loreBudget,
-    });
+    // Its answer is read after the step, so one that cannot be read leaves the run going and is told as before.
+    const ask = askOnLoreBase(model.connection, { asStep: call => callStep(run, pickCall, call), signal: run.signal, isUrgent: true });
+    const lore = await loreForReply({ scene, books, ask, pickLimit: pickLimitOf(settings.lorebase_pick_limit), loreBudget });
+    if (settings.lorebase_second_look !== true || lore.failure) return lore;
+    // Second look: a crowded scene names more entries than a Pick limit holds, so those the last messages name by
+    // their keys and the pick left are asked about once more, in a table of their own.
+    const lookedBooks = secondLookBooks(books, lore, messages);
+    if (!lookedBooks.length) return lore;
+    const second = await loreForReply({ scene, books: lookedBooks, ask, pickLimit: SECOND_LOOK_PICKS, loreBudget });
+    return withSecondLook(lore, second, books, loreBudget);
 }
 
 /**

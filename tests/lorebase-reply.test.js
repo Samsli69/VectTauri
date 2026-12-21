@@ -396,6 +396,30 @@ describe('entries pinned in the chat', () => {
     });
 });
 
+describe('Second look, on High Accuracy', () => {
+    const naming = () => host.context.chat.push({ name: 'Keeper Orrin', mes: 'Aye.', is_user: false }, { name: 'Wren', mes: 'Ask the keys of Tidewardens.', is_user: true });
+
+    it("asks again about the entries the last messages name that the pick didn't pick, and sends what it picks after", async () => {
+        naming();
+        postChatCompletion.mockResolvedValueOnce(pickOf(1)).mockResolvedValueOnce(pickOf(1));
+        const lore = await prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+        expect(pickTable(1)).toBe('1. Tidewardens (keys of Tidewardens) — description of Tidewardens');
+        expect(lore.sentPicks.map(pick => [pick.title, pick.via ?? 'pick'])).toEqual([['Lighthouse of Vell', 'pick'], ['Tidewardens', 'second']]);
+    });
+
+    it('asks once with Second look off, or when the last messages name nothing the pick left', async () => {
+        naming();
+        postChatCompletion.mockResolvedValue(pickOf(1));
+        await prepareLoreForReply('normal', settings);
+        expect(postChatCompletion).toHaveBeenCalledTimes(1);
+        postChatCompletion.mockClear();
+        postChatCompletion.mockResolvedValue(pickOf(1, 2));
+        await prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
+        expect(postChatCompletion).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('Carry over', () => {
     const fast = { lorebase_accuracy: 'fast', lorebase_reuse_pick_on_swipe: false };
     const nextTurn = () => host.context.chat.push({ name: 'Keeper Orrin', mes: 'Aye.', is_user: false }, { name: 'Wren', mes: 'And the bells?', is_user: true });
