@@ -9,9 +9,10 @@ import { download } from '../../sillytavern/extension-runtime.js';
 import { labFileName } from '../../shared/lab-report.js';
 import { pickFiles, pickedFileTooLarge } from '../../shared/pick-files.js';
 import {
-    SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, keepRewrite, oftenMissed, proposeLabels, proposeRewrite, runBench, testerLabelsHere, validateBenchDataset,
+    SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, keepRewrite, oftenMissed, proposeLabels, proposeRewrite, runBench, testerLabelsHere, tuneBench,
+    tuneCallCount, tuneGrid, validateBenchDataset,
 } from '../lorebase/index.js';
-import { BENCH_ID, benchChecklistMarkup, benchErrorMarkup, benchNotesMarkup, benchReportMarkup } from './lorebase-bench-markup.js';
+import { BENCH_ID, benchChecklistMarkup, benchErrorMarkup, benchNotesMarkup, benchReportMarkup, tuneReportMarkup } from './lorebase-bench-markup.js';
 
 /** Ceiling for a dataset file read whole. */
 const MAX_DATASET_BYTES = 2 * 1024 * 1024;
@@ -22,7 +23,7 @@ const REPORT_FILE_PREFIX = 'vectfox-lorebase-bench';
  * The card's state: the labels being checked (null before a proposal or a load), the last report, and the running
  * proposal's or run's controller.
  */
-const bench = { labels: null, report: null, missed: [], controller: null };
+const bench = { labels: null, report: null, missed: [], tune: null, controller: null };
 
 const element = id => document.getElementById(id);
 
@@ -38,7 +39,7 @@ function setResult(markup) {
 
 function drawButtons() {
     const isBusy = Boolean(bench.controller);
-    for (const id of [BENCH_ID.propose, BENCH_ID.load, BENCH_ID.loadTester, BENCH_ID.run]) element(id).disabled = isBusy;
+    for (const id of [BENCH_ID.propose, BENCH_ID.load, BENCH_ID.loadTester, BENCH_ID.run, BENCH_ID.tune]) element(id).disabled = isBusy;
     element(BENCH_ID.stop).disabled = !isBusy;
     element(BENCH_ID.exportDataset).disabled = isBusy || !bench.labels;
     element(BENCH_ID.exportReport).disabled = isBusy || !bench.report;
@@ -261,6 +262,61 @@ async function run(settings) {
     }
 }
 
+/**
+ * Tune: after a confirmation naming how many picks it runs, as they may be billed, run the labels over a small grid of
+ * Pick limits and Lore budgets and show each point, the best marked. No setting changes.
+ * @param {object} settings
+ */
+async function tune(settings) {
+    if (!bench.labels) {
+        setStatus('Propose labels or load a dataset first.');
+        return;
+    }
+    const dataset = labelledDataset();
+    if (!dataset.scenes.length) {
+        setStatus('Every scene is skipped: there is nothing to tune on.');
+        return;
+    }
+    const grid = tuneGrid(settings);
+    const calls = tuneCallCount(grid, dataset.scenes.length);
+    const tried = grid.accuracy === 'fast'
+        ? `Lore budgets ${grid.loreBudgets.join(', ')}`
+        : `Pick limits ${grid.pickLimits.join(', ')} and Lore budgets ${grid.loreBudgets.join(', ')}`;
+    const isConfirmed = await confirmPopup([
+        { name: `Tunes on ${dataset.scenes.length} scenes: ${tried}. That is ${calls} picks.` },
+        { text: 'Each Lore budget is scored from the same picks, so it needs no call of its own. They may be billed.' },
+        { text: 'Your settings are not changed.' },
+    ], { okButton: 'Tune', isCostly: true });
+    if (!isConfirmed) return;
+    setResult('');
+    setStatus(`Tuning on ${dataset.scenes.length} scenes…`);
+    try {
+        bench.tune = await withController(signal => tuneBench({
+            dataset, settings, signal,
+            onProgress: ({ phase, done, total }) => setStatus(phase === 'start' ? `Picking ${done + 1}/${total}…` : `Picked ${done}/${total}…`),
+        }));
+        setResult(tuneReportMarkup(bench.tune));
+        setStatus(bench.tune.best
+            ? `Tuned: the best is ${grid.accuracy === 'fast' ? '' : `Pick limit ${bench.tune.best.pickLimit}, `}Lore budget ${bench.tune.best.loreBudget}.`
+            : 'Tuned, but every pick failed.');
+    } catch (error) {
+        if (error?.name === 'AbortError') {
+            setStatus('Tune stopped.');
+            return;
+        }
+        showFailure(error, 'Tune failed.');
+        setStatus('Tune failed.');
+    }
+}
+
+/** Put Tune's best point in profile B's overrides, for Run to compare with the current settings. */
+function putBestInProfileB() {
+    const best = bench.tune?.best;
+    if (!best) return;
+    element(BENCH_ID.overrides).value = JSON.stringify({ lorebase_pick_limit: best.pickLimit, lorebase_lore_budget_tokens: best.loreBudget });
+    setStatus('Profile B now holds the best point. Run compares it with your settings.');
+}
+
 function exportReport() {
     if (!bench.report) return;
     download(JSON.stringify(bench.report, null, 2), labFileName(REPORT_FILE_PREFIX, bench.report.dataset.name), 'application/json');
@@ -350,12 +406,14 @@ export function bindLoreBaseBench(settings) {
     element(BENCH_ID.loadTester).addEventListener('click', loadTesterLabels);
     element(BENCH_ID.exportDataset).addEventListener('click', exportDataset);
     element(BENCH_ID.run).addEventListener('click', () => { void run(settings); });
+    element(BENCH_ID.tune).addEventListener('click', () => { void tune(settings); });
     element(BENCH_ID.stop).addEventListener('click', () => bench.controller?.abort());
     element(BENCH_ID.exportReport).addEventListener('click', exportReport);
     element(BENCH_ID.checklist).addEventListener('click', onChecklistClick);
     element(BENCH_ID.result).addEventListener('click', event => {
         const rewrite = event.target.closest('[data-bench-rewrite]');
         if (rewrite) void proposeKeys(Number(rewrite.dataset.benchRewrite), settings);
+        if (event.target.closest('[data-bench-tune-best]')) putBestInProfileB();
     });
     bench.labels = null;
     bench.report = null;

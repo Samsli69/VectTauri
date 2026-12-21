@@ -48,7 +48,8 @@ export { SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, validateBenchDataset } from
 export { labelReportForBench, testerLabelsHere } from './lorebase-bench-labels.js';
 export { oftenMissed } from './lorebase-bench-rewrite-core.js';
 export { keepRewrite, proposeRewrite } from './lorebase-bench-rewrite.js';
-export { proposeLabels, runBench } from './lorebase-bench-runner.js';
+export { tuneCallCount, tuneGrid } from './lorebase-bench-tune-core.js';
+export { proposeLabels, runBench, tuneBench } from './lorebase-bench-runner.js';
 export {
     cleanUpLoreBookLocks, ensureLoreSelection, hasSillyTavernBook, loadBookEntries, loreBookRecords, loreSelectionsOf, newLoreSelection,
     onLoreBookChatLocksMoved, renameLoreSelection, selectedLoreBookNames, selectionInUse, setLoreBookSelection, setLoreSelectionLock,

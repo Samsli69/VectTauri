@@ -1,0 +1,55 @@
+/**
+ * The LoreBase bench's Tune (src/features/lorebase/lorebase-bench-tune-core.js): a small grid of Pick limits and Lore
+ * budgets around the current ones, a pick per Pick limit and scene, each Lore budget scored from those same picks, and
+ * the best point by F2, the fewer tokens on a tie.
+ */
+import { describe, expect, it } from 'vitest';
+import { bestTunePoint, rebudgetedLore, tuneCallCount, tuneGrid } from '../src/features/lorebase/lorebase-bench-tune-core.js';
+
+describe('the grid', () => {
+    it('tries the Pick limit 2 below and above, and half and twice the Lore budget, on High Accuracy, within their bounds', () => {
+        expect(tuneGrid({ lorebase_accuracy: 'high', lorebase_pick_limit: 6, lorebase_lore_budget_tokens: 4000 }))
+            .toEqual({ accuracy: 'high', pickLimits: [4, 6, 8], loreBudgets: [2000, 4000, 8000] });
+        expect(tuneGrid({ lorebase_accuracy: 'high', lorebase_pick_limit: 12, lorebase_lore_budget_tokens: 9000 }))
+            .toEqual({ accuracy: 'high', pickLimits: [10, 12], loreBudgets: [4500, 9000, 12000] });
+        expect(tuneGrid({ lorebase_accuracy: 'high', lorebase_pick_limit: 1, lorebase_lore_budget_tokens: 1000 }))
+            .toEqual({ accuracy: 'high', pickLimits: [1, 3], loreBudgets: [1000, 2000] });
+    });
+
+    it('tries no Pick limit on Fast and Cheap [Jev], which reads none', () => {
+        expect(tuneGrid({ lorebase_accuracy: 'fast', lorebase_pick_limit: 6, lorebase_lore_budget_tokens: 4000 }))
+            .toEqual({ accuracy: 'fast', pickLimits: [6], loreBudgets: [2000, 4000, 8000] });
+    });
+
+    it('costs one pick per Pick limit and scene: the Lore budgets need none', () => {
+        expect(tuneCallCount({ pickLimits: [4, 6, 8], loreBudgets: [2000, 4000, 8000] }, 20)).toBe(60);
+    });
+});
+
+describe('a Lore budget scored from the same picks', () => {
+    const books = [{ bookName: 'Harbor Atlas', entries: [
+        { uid: 0, content: 'word '.repeat(400) }, { uid: 1, content: 'word '.repeat(400) }, { uid: 2, content: 'short' },
+    ] }];
+    const lore = { picks: [0, 1, 2].map(uid => ({ bookName: 'Harbor Atlas', uid, title: `E${uid}` })), failure: null, seconds: 1 };
+
+    it('sends the picks in order within it, skipping one that would pass it on High Accuracy and stopping there on Fast', () => {
+        const small = rebudgetedLore(lore, books, 600, 'high');
+        expect(small.sentPicks.map(pick => pick.uid)).toEqual([0, 2]);
+        expect(small.tokensSent).toBeGreaterThan(0);
+        expect(rebudgetedLore(lore, books, 600, 'fast').sentPicks.map(pick => pick.uid)).toEqual([0]);
+        expect(rebudgetedLore(lore, books, 12000, 'high').sentPicks).toHaveLength(3);
+    });
+
+    it('keeps a failed pick failed', () => {
+        const failed = { picks: [], failure: 'no answer', seconds: null };
+        expect(rebudgetedLore(failed, books, 4000, 'high')).toMatchObject({ sentPicks: [], failure: 'no answer' });
+    });
+});
+
+describe('the best point', () => {
+    it('is the highest F2, the fewer tokens sent on a tie, and none when no point scored', () => {
+        const point = (pickLimit, loreBudget, f2, avgTokensSent) => ({ pickLimit, loreBudget, aggregate: { f2, avgTokensSent } });
+        expect(bestTunePoint([point(4, 2000, 0.5, 900), point(6, 4000, 0.7, 2100), point(8, 4000, 0.7, 1800)])).toMatchObject({ pickLimit: 8 });
+        expect(bestTunePoint([point(4, 2000, null, null)])).toBeNull();
+    });
+});

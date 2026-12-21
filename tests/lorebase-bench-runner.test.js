@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { proposeLabels, runBench } from '../src/features/lorebase/lorebase-bench-runner.js';
+import { proposeLabels, runBench, tuneBench } from '../src/features/lorebase/lorebase-bench-runner.js';
 import { accuracyPresetOf } from '../src/features/lorebase/lorebase-reply-core.js';
 
 const LIGHTHOUSE = { uid: 0, comment: 'Lighthouse of Vell', content: 'A tall white tower on the north cliff.', key: ['lighthouse'] };
@@ -197,5 +197,34 @@ describe('the bench while it runs (deferred minors)', () => {
         });
         await expect(proposeLabels({ count: 2, settings, seams: run, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
         expect(run.judge).not.toHaveBeenCalled();
+    });
+});
+
+describe('tuneBench', () => {
+    const tuneSettings = { lorebase_accuracy: 'high', lorebase_pick_limit: 6, lorebase_lore_budget_tokens: 4000 };
+    // A wider Pick limit picks Orrin too: the scene that needs him finds him.
+    const tunePick = () => vi.fn(async ({ settings: used }) => ({
+        lore: lore(used.lorebase_pick_limit >= 8 ? [LIGHTHOUSE, ORRIN] : [LIGHTHOUSE]), books: BOOKS, tokensSent: 0, seconds: 1,
+    }));
+
+    it('picks once per Pick limit and scene, at its widest Lore budget, scores every point, and names the best', async () => {
+        const run = seams({ pick: tunePick() });
+        const tune = await tuneBench({ dataset: dataset(), settings: tuneSettings, seams: run });
+        expect(run.pick).toHaveBeenCalledTimes(6);
+        expect(run.pick.mock.calls.map(([call]) => [call.settings.lorebase_pick_limit, call.settings.lorebase_lore_budget_tokens]))
+            .toEqual([[4, 8000], [4, 8000], [6, 8000], [6, 8000], [8, 8000], [8, 8000]]);
+        expect(tune).toMatchObject({ tool: 'vectfox-lorebase-bench-tune', accuracy: 'high', current: { pickLimit: 6, loreBudget: 4000 }, calls: 6 });
+        expect(tune.points.map(point => [point.pickLimit, point.loreBudget])).toEqual([
+            [4, 2000], [4, 4000], [4, 8000], [6, 2000], [6, 4000], [6, 8000], [8, 2000], [8, 4000], [8, 8000],
+        ]);
+        expect(tune.points.find(point => point.pickLimit === 8 && point.loreBudget === 4000).aggregate.recall).toBe(1);
+        expect(tune.points.find(point => point.pickLimit === 6 && point.loreBudget === 4000).aggregate.recall).toBe(0.5);
+        expect(tune.best).toMatchObject({ pickLimit: 8 });
+    });
+
+    it('stops before any pick when the dataset was labelled on another chat', async () => {
+        const run = seams({ chatId: () => 'chat-other', pick: tunePick() });
+        await expect(tuneBench({ dataset: dataset(), settings: tuneSettings, seams: run })).rejects.toThrow(/chat-harbor/);
+        expect(run.pick).not.toHaveBeenCalled();
     });
 });

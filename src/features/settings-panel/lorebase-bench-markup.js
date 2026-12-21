@@ -21,6 +21,7 @@ export const BENCH_ID = Object.freeze({
     loadTester: 'VectFox_lorebase_bench_load_tester',
     overrides: 'VectFox_lorebase_bench_overrides',
     run: 'VectFox_lorebase_bench_run',
+    tune: 'VectFox_lorebase_bench_tune',
     stop: 'VectFox_lorebase_bench_stop',
     exportReport: 'VectFox_lorebase_bench_export_report',
     status: 'VectFox_lorebase_bench_status',
@@ -67,6 +68,7 @@ export function loreBaseBenchCard() {
             ])}
             ${controlRow([
                 buttonWithId({ id: BENCH_ID.run, text: 'Run', icon: 'fa-play', isPrimary: true }),
+                buttonWithId({ id: BENCH_ID.tune, text: 'Tune', icon: 'fa-sliders' }),
                 buttonWithId({ id: BENCH_ID.stop, text: 'Stop', icon: 'fa-stop' }),
                 buttonWithId({ id: BENCH_ID.exportReport, text: 'Export report', icon: 'fa-file-export' }),
             ])}
@@ -241,4 +243,29 @@ function oftenMissedMarkup(missed) {
     return groupTitle({ icon: 'fa-pen-to-square', text: 'Often missed' })
         + hint({ text: 'Missed by profile A in 2 scenes or more. Nothing is saved until you press Save.' })
         + rows;
+}
+
+/**
+ * A Tune's report: each point of the grid with its F2, recall, precision and tokens sent, the best marked, and a button
+ * that puts the best in profile B's overrides.
+ * @param {{current: {pickLimit: number, loreBudget: number}, accuracy: string, calls: number,
+ *   points: Array<{pickLimit: number, loreBudget: number, aggregate: object}>, best: object|null}} tune
+ * @returns {string}
+ */
+export function tuneReportMarkup(tune) {
+    const isBest = point => tune.best && point.pickLimit === tune.best.pickLimit && point.loreBudget === tune.best.loreBudget;
+    const isCurrent = point => point.pickLimit === tune.current.pickLimit && point.loreBudget === tune.current.loreBudget;
+    const label = point => (tune.accuracy === 'fast' ? `Lore budget ${point.loreBudget}` : `Pick limit ${point.pickLimit}, Lore budget ${point.loreBudget}`);
+    const lines = tune.points.map(point => ({
+        ...(isBest(point) ? { status: 'success' } : {}),
+        text: `${label(point)}${isBest(point) ? ' · Best' : ''}${isCurrent(point) ? ' · Now' : ''}`,
+        name: `F2 ${formatPercent(point.aggregate.f2)} · recall ${formatPercent(point.aggregate.recall)} · precision ${formatPercent(point.aggregate.precision)}`
+            + ` · ${formatNumber(point.aggregate.avgTokensSent, 0)} tokens sent`,
+    }));
+    const best = tune.best
+        ? controlRow([button({ text: 'Put the best in profile B', icon: 'fa-right-to-bracket', data: { 'bench-tune-best': '' } })])
+        : notice({ status: 'warning', name: 'No point scored: every pick failed.' });
+    return `<div class="vfx-stack">${groupTitle({ icon: 'fa-sliders', text: 'Tune' })}`
+        + `${hint({ text: 'Each Lore budget is scored from the same picks. Your settings are unchanged.' })}`
+        + `${resultList({ lines })}${best}</div>`;
 }

@@ -15,7 +15,9 @@ import {
     LAST_USER_MESSAGE_CHARS, SCENES_DEFAULT, SCENES_MAX, aggregateBench, compareBench, entryKey, keyCandidates, mergeCandidates,
     sceneIndexes, scoreScene, throwIfBenchStopped, validateBenchDataset,
 } from './lorebase-bench-core.js';
-import { FAST_AND_CHEAP, NO_READY_SELECTION, accuracyPresetOf, loreBaseAccuracyOf, pickedEntryOf } from './lorebase-reply-core.js';
+import { FAST_AND_CHEAP, NO_READY_SELECTION, accuracyPresetOf, loreBaseAccuracyOf, loreBudgetOf, pickedEntryOf } from './lorebase-reply-core.js';
+import { bestTunePoint, rebudgetedLore, tuneCallCount, tuneGrid } from './lorebase-bench-tune-core.js';
+import { pickLimitOf } from './lorebase-pick-core.js';
 import { sceneText } from './lorebase-scene-core.js';
 import { entryTitle } from './lorebase-splitter.js';
 import {
@@ -185,6 +187,23 @@ function isLabelledMessage(chat, scene) {
         && String(message.mes ?? '').slice(0, LAST_USER_MESSAGE_CHARS) === scene.lastUserMessage);
 }
 
+/** The dataset as validateBenchDataset reads it, or a BenchError with its issues. */
+function readDataset(dataset) {
+    const parsed = validateBenchDataset(dataset);
+    if (!parsed.ok) throw new BenchError('The dataset cannot be read.', parsed.errors);
+    return parsed.dataset;
+}
+
+/** The bench's seams and the open chat's id, which must be the chat the dataset was labelled on. */
+async function openChatOf(labelled, seams) {
+    const reach = await seamsOf(seams);
+    const openChatId = reach.chatId();
+    if (openChatId !== labelled.chatId) {
+        throw new BenchError(`This dataset was labelled on the chat "${labelled.chatId}", not on the open chat "${openChatId ?? 'none'}".`);
+    }
+    return { reach, openChatId };
+}
+
 /**
  * Run a labelled dataset on the open chat: each scene picked dry on profile A, and on profile B with overrides, scored.
  * @param {{dataset: unknown, settings: object, overridesB?: unknown, signal?: AbortSignal|null,
@@ -196,16 +215,10 @@ function isLabelledMessage(chat, scene) {
  *   chat, the books cannot be read, or the open chat changes during the run; an AbortError once stopped
  */
 export async function runBench({ dataset, settings, overridesB = null, signal = null, onProgress = () => {}, seams = null }) {
-    const parsed = validateBenchDataset(dataset);
-    if (!parsed.ok) throw new BenchError('The dataset cannot be read.', parsed.errors);
+    const labelled = readDataset(dataset);
     const checked = validateOverrides(overridesB);
     if (!checked.ok) throw new BenchError("Profile B's overrides cannot be read.", checked.errors);
-    const labelled = parsed.dataset;
-    const reach = await seamsOf(seams);
-    const openChatId = reach.chatId();
-    if (openChatId !== labelled.chatId) {
-        throw new BenchError(`This dataset was labelled on the chat "${labelled.chatId}", not on the open chat "${openChatId ?? 'none'}".`);
-    }
+    const { reach, openChatId } = await openChatOf(labelled, seams);
     const throwIfRunChatChanged = () => {
         if (reach.chatId() !== openChatId) throw new BenchError(RUN_CHAT_CHANGED);
     };
@@ -296,5 +309,75 @@ export async function runBench({ dataset, settings, overridesB = null, signal = 
             A: profileA.rows[index],
             ...(profileB ? { B: profileB.rows[index] } : {}),
         })),
+    };
+}
+
+/**
+ * Tune a labelled dataset's Pick limit and Lore budget on the open chat (lorebase-bench-tune-core.js): each scene
+ * picked dry once per Pick limit of the grid, at its widest Lore budget, and each Lore budget scored from those picks.
+ * Changes no setting: the report names the best point, for the user to set or run as profile B.
+ * @param {{dataset: unknown, settings: object, signal?: AbortSignal|null,
+ *   onProgress?: (progress: {phase: 'start'|'done', done: number, total: number}) => void, seams?: BenchSeams|null}} run
+ * @returns {Promise<{tool: string, version: number, generatedAt: string, dataset: object, chatId: string,
+ *   accuracy: 'fast'|'high', current: {pickLimit: number, loreBudget: number}, grid: object, calls: number,
+ *   points: Array<{pickLimit: number, loreBudget: number, aggregate: object}>, best: object|null}>}
+ * @throws {Error} As runBench
+ */
+export async function tuneBench({ dataset, settings, signal = null, onProgress = () => {}, seams = null }) {
+    const labelled = readDataset(dataset);
+    const { reach, openChatId } = await openChatOf(labelled, seams);
+    const grid = tuneGrid(settings);
+    const widest = grid.loreBudgets.at(-1);
+    const chat = reach.chat();
+    const total = tuneCallCount(grid, labelled.scenes.length);
+    const rowsByPoint = new Map();
+    let books = null;
+    let done = 0;
+    for (const pickLimit of grid.pickLimits) {
+        const pointSettings = { ...cloneSettings(settings), lorebase_pick_limit: pickLimit, lorebase_lore_budget_tokens: widest };
+        books ??= await reach.readBooks({ settings: pointSettings, signal });
+        for (const scene of labelled.scenes) {
+            throwIfBenchStopped(signal);
+            if (reach.chatId() !== openChatId) throw new BenchError(RUN_CHAT_CHANGED);
+            onProgress({ phase: 'start', done, total });
+            const messages = isLabelledMessage(chat, scene) ? reach.sceneAt(scene.messageIndex) : null;
+            let lore;
+            let pickBooks = books;
+            if (!messages) lore = failedLore(`Message #${scene.messageIndex} is no longer the labelled one, or has no text for a scene.`);
+            else {
+                try {
+                    const result = await reach.pick({ settings: pointSettings, messages, signal, books });
+                    pickBooks = result.books ?? books;
+                    lore = { picks: result.lore.picks, seconds: result.seconds, failure: result.lore.failure ? messageOf(result.lore.failure.detail) : null };
+                } catch (error) {
+                    throwIfBenchStopped(signal);
+                    lore = failedLore(messageOf(error));
+                }
+            }
+            for (const loreBudget of grid.loreBudgets) {
+                const key = `${pickLimit}/${loreBudget}`;
+                const rows = rowsByPoint.get(key) ?? [];
+                rows.push({ id: scene.id, ...scoreScene(scene, rebudgetedLore(lore, pickBooks, loreBudget, grid.accuracy)) });
+                rowsByPoint.set(key, rows);
+            }
+            done += 1;
+            onProgress({ phase: 'done', done, total });
+        }
+    }
+    const points = grid.pickLimits.flatMap(pickLimit => grid.loreBudgets.map(loreBudget => ({
+        pickLimit, loreBudget, aggregate: aggregateBench(rowsByPoint.get(`${pickLimit}/${loreBudget}`)),
+    })));
+    return {
+        tool: 'vectfox-lorebase-bench-tune',
+        version: 1,
+        generatedAt: new Date().toISOString(),
+        dataset: { name: labelled.name, sceneCount: labelled.scenes.length },
+        chatId: labelled.chatId,
+        accuracy: grid.accuracy,
+        current: { pickLimit: pickLimitOf(settings.lorebase_pick_limit), loreBudget: loreBudgetOf(settings.lorebase_lore_budget_tokens) },
+        grid,
+        calls: total,
+        points,
+        best: bestTunePoint(points),
     };
 }

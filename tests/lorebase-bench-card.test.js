@@ -21,6 +21,9 @@ vi.mock('../src/features/lorebase/index.js', async () => {
         testerLabelsHere: () => host.testerLabels,
         oftenMissed: (await vi.importActual('../src/features/lorebase/lorebase-bench-rewrite-core.js')).oftenMissed,
         proposeRewrite: vi.fn(),
+        tuneBench: vi.fn(),
+        tuneGrid: (await vi.importActual('../src/features/lorebase/lorebase-bench-tune-core.js')).tuneGrid,
+        tuneCallCount: (await vi.importActual('../src/features/lorebase/lorebase-bench-tune-core.js')).tuneCallCount,
         keepRewrite: vi.fn(async () => {}),
     };
 });
@@ -28,7 +31,7 @@ vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(async () => 
 vi.mock('../src/sillytavern/extension-runtime.js', () => ({ download: vi.fn() }));
 vi.mock('../src/shared/pick-files.js', () => ({ pickFiles: vi.fn(async () => [host.pickedFile]), pickedFileTooLarge: () => null }));
 
-const { keepRewrite, proposeLabels, proposeRewrite, runBench } = await import('../src/features/lorebase/index.js');
+const { keepRewrite, proposeLabels, proposeRewrite, runBench, tuneBench } = await import('../src/features/lorebase/index.js');
 const { confirmPopup } = await import('../src/sillytavern/popup.js');
 const { download } = await import('../src/sillytavern/extension-runtime.js');
 const { worldInfoPageMarkup } = await import('../src/features/settings-panel/worldinfo-page-markup.js');
@@ -321,5 +324,44 @@ describe("the bench report's Often missed", () => {
         await settle();
         expect(keepRewrite).not.toHaveBeenCalled();
         expect(status()).toBe('New keys for Keeper Orrin not saved.');
+    });
+});
+
+describe("the bench card's Tune", () => {
+    const tuneSettings = { lorebase_accuracy: 'high', lorebase_pick_limit: 6, lorebase_lore_budget_tokens: 4000 };
+    const aggregate = (f2, avgTokensSent) => ({ precision: 0.5, recall: 0.75, f2, avgTokensSent, failedScenes: 0, sceneCount: 1 });
+    const tuned = () => ({
+        tool: 'vectfox-lorebase-bench-tune', accuracy: 'high', current: { pickLimit: 6, loreBudget: 4000 }, calls: 3,
+        points: [{ pickLimit: 6, loreBudget: 4000, aggregate: aggregate(0.6, 2000) }, { pickLimit: 8, loreBudget: 4000, aggregate: aggregate(0.7, 2500) }],
+        best: { pickLimit: 8, loreBudget: 4000, aggregate: aggregate(0.7, 2500) },
+    });
+
+    beforeEach(() => {
+        document.body.innerHTML = `<div id="VectFox_settings">${worldInfoPageMarkup()}</div>`;
+        bindLoreBaseBench(tuneSettings);
+    });
+
+    it('asks first with how many picks it runs, shows every point and the best, and puts the best in profile B on request', async () => {
+        await load(validDataset());
+        tuneBench.mockResolvedValueOnce(tuned());
+        confirmPopup.mockResolvedValueOnce(true);
+        click('VectFox_lorebase_bench_tune');
+        await settle();
+        expect(JSON.stringify(confirmPopup.mock.calls.at(-1)[0])).toContain('3 picks');
+        expect(confirmPopup.mock.calls.at(-1)[1]).toMatchObject({ okButton: 'Tune', isCostly: true });
+        expect(tuneBench).toHaveBeenCalledWith(expect.objectContaining({ settings: tuneSettings, dataset: expect.objectContaining({ chatId: 'chat-harbor' }) }));
+        const shown = byId('VectFox_lorebase_bench_result').textContent;
+        for (const words of ['Pick limit 8, Lore budget 4000', '70.0%', 'Best']) expect(shown).toContain(words);
+        card().querySelector('[data-bench-tune-best]').click();
+        expect(JSON.parse(byId('VectFox_lorebase_bench_overrides').value)).toEqual({ lorebase_pick_limit: 8, lorebase_lore_budget_tokens: 4000 });
+        expect(status()).toBe('Profile B now holds the best point. Run compares it with your settings.');
+    });
+
+    it('runs nothing when the confirmation is declined', async () => {
+        await load(validDataset());
+        confirmPopup.mockResolvedValueOnce(false);
+        click('VectFox_lorebase_bench_tune');
+        await settle();
+        expect(tuneBench).not.toHaveBeenCalled();
     });
 });
