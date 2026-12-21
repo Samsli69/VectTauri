@@ -325,6 +325,7 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
             searchPool: contents => searchReplyPool(books, contents, messages, settings, run),
             loreBudget,
             withDescriptions: settings.lorebase_jev_descriptions === true,
+            sceneKeys: settings.lorebase_jev_scene_keys === true,
         });
     }
     const pickCall = { label: "the LoreBase model's call", detail: llmConnectionLabel(model.connection), advice: LOREBASE_MODEL_CALL_ADVICE };

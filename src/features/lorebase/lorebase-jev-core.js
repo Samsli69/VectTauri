@@ -17,6 +17,11 @@ export const JEV_PICK_CUT = 0.25;
 /** The search's seats (§5 of lorebook-multi-vector.md): Jev is asked about the search's this many best entries, and
  * about every entry when the books taking part have no more, as a search would then keep them all. */
 export const POOL_SEATS = 100;
+/** With Scene keys in Jev's pool on, the most entries the scene names by their keys that join the search's pool. */
+export const SCENE_KEY_SEATS = 20;
+// A key shorter than this is too common a word to bring an entry in by itself.
+const SCENE_KEY_MIN_LENGTH = 3;
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The kind of askJev's error when Google's input filter blocked Jev's request, which regenerating sends again. */
 export const INPUT_FILTER_REFUSAL = 'input_filter_refusal';
 // Similharity's words for a request Google's input filter blocked, with the filter's reason (blockedError in its
@@ -43,6 +48,27 @@ export function jevState(scene) {
 }
 
 const questionName = number => `e${number}`;
+
+/**
+ * The entries of the table of contents the scene names by one of their keys, as a whole word whatever its case, keys of
+ * fewer than 3 letters left aside: those the search may have left out of Jev's pool when they are named in so many
+ * words (Scene keys in Jev's pool). The ones naming more of their keys first, then the table's order; at most `seats`.
+ * @param {Array<{number: number, keys: string[]}>} contents - From tableOfContents
+ * @param {string} scene - The scene Jev reads (sceneText)
+ * @param {Set<number>} asked - The numbers of the entries already in the pool
+ * @param {number} seats
+ * @returns {Array<object>} The items, as the table holds them
+ */
+export function entriesNamedInScene(contents, scene, asked, seats) {
+    const named = [];
+    for (const item of contents) {
+        if (asked.has(item.number)) continue;
+        const keys = [...new Set((item.keys ?? []).map(key => key.trim()).filter(key => key.length >= SCENE_KEY_MIN_LENGTH))];
+        const count = keys.filter(key => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(key)}(?![\\p{L}\\p{N}])`, 'iu').test(scene)).length;
+        if (count) named.push({ item, count });
+    }
+    return named.sort((a, b) => b.count - a.count || a.item.number - b.item.number).slice(0, seats).map(({ item }) => item);
+}
 
 /**
  * Jev's questions: one per entry of the table of contents, named by its number. With Jev reads descriptions on, an
@@ -125,9 +151,11 @@ const secondsSince = startedAt => (performance.now() - startedAt) / 1000;
  *   each item with its searchRank (searchReplyPool); throws when the search fails
  * @param {number} turn.loreBudget - In tokens, from loreBudgetOf
  * @param {boolean} [turn.withDescriptions] - Jev reads descriptions: each question ends with the entry's description
+ * @param {boolean} [turn.sceneKeys] - Scene keys in Jev's pool: above POOL_SEATS entries, the entries the scene names by
+ *   their keys join the search's pool, at most SCENE_KEY_SEATS (entriesNamedInScene), their count kept as keyCount
  * @returns {Promise<import('./lorebase-reply-core.js').ReplyLore>}
  */
-export async function loreForReplyByJev({ scene, books, ask, searchPool, loreBudget, withDescriptions = false }) {
+export async function loreForReplyByJev({ scene, books, ask, searchPool, loreBudget, withDescriptions = false, sceneKeys = false }) {
     const contents = tableOfContents(books);
     const search = { seats: POOL_SEATS, poolCount: null, seconds: null };
     const failed = (detail, error, pickSeconds) => ({
@@ -144,7 +172,12 @@ export async function loreForReplyByJev({ scene, books, ask, searchPool, loreBud
         }
         search.seconds = secondsSince(searchStartedAt);
         search.poolCount = asked.length;
-        // A search that found no part of a ready entry leaves Jev nothing to be asked.
+        if (sceneKeys) {
+            const named = entriesNamedInScene(contents, scene, new Set(asked.map(item => item.number)), SCENE_KEY_SEATS);
+            search.keyCount = named.length;
+            asked = [...asked, ...named].sort((a, b) => a.number - b.number);
+        }
+        // A search that found no part of a ready entry, and no entry the scene names, leaves Jev nothing to be asked.
         if (!asked.length) return jevReplyLore({ picks: [], books, contentCount: contents.length, pickSeconds: null, search });
     }
     const startedAt = performance.now();

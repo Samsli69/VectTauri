@@ -72,6 +72,8 @@ describe("a reply's report", () => {
         const searched = replyReport({ lore: { ...lore, search: { seats: 100, poolCount: 100, seconds: 0.6 } }, books, seconds: 1.8 });
         expect(searched.search).toEqual({ seats: 100, poolCount: 100 });
         expect(searched.seconds.search).toBe(0.6);
+        const named = replyReport({ lore: { ...lore, search: { seats: 100, poolCount: 100, keyCount: 4, seconds: 0.6 } }, books, seconds: 1.8 });
+        expect(named.search).toEqual({ seats: 100, poolCount: 100, keyCount: 4 });
         const unsearched = replyReport({ lore: { ...lore, search: { seats: 100, poolCount: null, seconds: null } }, books, seconds: 1.2 });
         expect(unsearched.search).toEqual({ seats: 100, poolCount: null });
         expect(unsearched.seconds.search).toBeNull();

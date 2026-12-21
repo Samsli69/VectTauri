@@ -34,7 +34,7 @@ import { entryTitle } from './lorebase-splitter.js';
  * @property {Array<{bookName: string, uid: number, title: string}>} skipped - Selected entries the pick left out
  * @property {number} unreadItemCount - Items of the pick's answer that named no entry
  * @property {{detail: string}|null} failure - What the failed pick reported, or null
- * @property {{seats: number, poolCount: number|null}|null} search - On Fast and Cheap [Jev], the search before Jev:
+ * @property {{seats: number, poolCount: number|null, keyCount?: number}|null} search - On Fast and Cheap [Jev], the search before Jev:
  *   the most entries Jev is asked about, and how many the search kept, null when nothing was searched; null on High
  *   Accuracy
  * @property {{prompt: number|null, cached: number|null}|null} pickTokens - On High Accuracy, the pick's prompt tokens
@@ -70,7 +70,7 @@ export function replyReport({ lore, books, seconds }) {
         skipped,
         unreadItemCount: lore.unreadItemCount,
         failure: lore.failure ? { detail: lore.failure.detail } : null,
-        search: lore.search ? { seats: lore.search.seats, poolCount: finiteOrNull(lore.search.poolCount) } : null,
+        search: lore.search ? { seats: lore.search.seats, poolCount: finiteOrNull(lore.search.poolCount), ...(Number.isFinite(lore.search.keyCount) ? { keyCount: lore.search.keyCount } : {}) } : null,
         pickTokens: lore.pickTokens ? { prompt: finiteOrNull(lore.pickTokens.prompt), cached: finiteOrNull(lore.pickTokens.cached) } : null,
         seconds: { search: finiteOrNull(lore.search?.seconds), pick: finiteOrNull(lore.pickSeconds), total: seconds },
         isReused: lore.isReused === true,

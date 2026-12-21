@@ -584,6 +584,8 @@ describe("the tester's report (§5.10)", () => {
         expect(searched.summary).toEqual(expect.arrayContaining([
             'Searched: Jev was asked about the 100 best of 313 entries', 'Time: search 0.6 s, pick 0.5 s, 1.1 s in all',
         ]));
+        const named = drawn({ ...measured, accuracy: 'fast', contentCount: 313, search: { seats: 100, poolCount: 100, keyCount: 3 } });
+        expect(named.summary).toContain('Searched: Jev was asked about the 100 best of 313 entries, and 3 more the scene names by their keys');
         const few = drawn({ ...measured, accuracy: 'fast', contentCount: 21, search: { seats: 100, poolCount: null } });
         expect(few.summary).toContain('No search: Jev was asked about all 21 entries, as a search runs above 100');
         // A search that failed says so in the pick's failure, not as no search.

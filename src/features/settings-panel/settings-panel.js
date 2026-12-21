@@ -1541,6 +1541,14 @@ function bindSettingsEvents(settings, callbacks) {
             saveSettingsDebounced();
         });
 
+    // Scene keys in Jev's pool — above 100 entries, the entries the scene names join the search's pool (lorebase-jev-core.js).
+    $('#VectFox_lorebase_jev_scene_keys')
+        .prop('checked', settings.lorebase_jev_scene_keys === true)
+        .on('change', function () {
+            settings.lorebase_jev_scene_keys = $(this).prop('checked');
+            saveSettingsDebounced();
+        });
+
     // Jev reads descriptions — each of Jev's questions ends with the entry's description (lorebase-jev-core.js).
     $('#VectFox_lorebase_jev_descriptions')
         .prop('checked', settings.lorebase_jev_descriptions === true)

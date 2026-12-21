@@ -448,6 +448,14 @@ describe('Fast and Cheap [Jev] (D16)', () => {
             expect(lore.search).toMatchObject({ seats: 100, poolCount: 2 });
         });
 
+        it("looks for the entries the scene names by their keys only with Scene keys in Jev's pool on", async () => {
+            host.jevAnswer = { yes: { e100: 0.9, e101: 0.1 } };
+            const on = await prepareLoreForReply('normal', { ...settings, lorebase_accuracy: 'fast', lorebase_jev_scene_keys: true, lorebase_reuse_pick_on_swipe: false });
+            expect(on.search.keyCount).toBe(0);
+            const off = await prepareLoreForReply('normal', { ...settings, lorebase_accuracy: 'fast', lorebase_reuse_pick_on_swipe: false });
+            expect(off.search).not.toHaveProperty('keyCount');
+        });
+
         it('leaves every selected entry out when the search fails, with the toast that asks to regenerate', async () => {
             host.searchError = new Error('[Qdrant] Hybrid query of 1 collections in vf_lorebase_heron failed: 500');
             const lore = await prepareLoreForReply('normal', { ...settings, lorebase_accuracy: 'fast' });

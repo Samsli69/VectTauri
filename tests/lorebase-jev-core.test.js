@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
-    JEV_PICK_CUT, POOL_SEATS, inputFilterReasonOf, jevPicks, jevQuestions, jevState, loreForReplyByJev,
+    JEV_PICK_CUT, POOL_SEATS, SCENE_KEY_SEATS, entriesNamedInScene, inputFilterReasonOf, jevPicks, jevQuestions, jevState, loreForReplyByJev,
 } from '../src/features/lorebase/lorebase-jev-core.js';
 import { tableOfContents } from '../src/features/lorebase/lorebase-pick-core.js';
 import { wholeEntryTokens } from '../src/features/lorebase/lorebase-reply-core.js';
@@ -56,6 +56,28 @@ describe("Jev's question with the entry's description (Jev reads descriptions)",
         const ask = vi.fn(async () => ({ yes: { e1: 0.9 } }));
         await loreForReplyByJev({ scene: 'Wren: Mara?', books, ask, searchPool: vi.fn(), loreBudget: 3000, withDescriptions: true });
         expect(ask.mock.calls[0][1].e1.instructions).toBe('Does the next reply need the lorebook entry "Mara" (about: Mara)? Its description: Her sheet.');
+    });
+});
+
+describe('the entries a scene names by their keys (Scene keys in Jev\'s pool)', () => {
+    const item = (number, keys) => ({ number, bookName: 'Harbor Atlas', uid: number - 1, title: `Entry ${number}`, keys });
+
+    it('matches a key as a whole word, whatever its case, and never a key under 3 letters', () => {
+        const contents = [item(1, ['Orrin']), item(2, ['bell']), item(3, ['ox']), item(4, ['Vell'])];
+        expect(entriesNamedInScene(contents, 'Wren: orrin rang the bells by the ox in Vell.', new Set(), 20).map(found => found.number)).toEqual([1, 4]);
+    });
+
+    it('leaves out the entries already asked about, and keeps at most the seats, the ones naming more keys first', () => {
+        const contents = [item(1, ['Orrin']), item(2, ['lamp', 'Orrin']), item(3, ['lamp']), item(4, ['cliff'])];
+        expect(entriesNamedInScene(contents, 'Orrin lit the lamp on the cliff.', new Set([4]), 2).map(found => found.number)).toEqual([2, 1]);
+    });
+
+    it('reads a key with signs in it as written', () => {
+        expect(entriesNamedInScene([item(1, ['C.O.R.E. (unit)'])], 'Ask C.O.R.E. (unit) now.', new Set(), 20).map(found => found.number)).toEqual([1]);
+    });
+
+    it('keeps 20 seats for them', () => {
+        expect(SCENE_KEY_SEATS).toBe(20);
     });
 });
 
@@ -171,6 +193,23 @@ describe('a reply on Fast and Cheap [Jev]', () => {
                 search: { seats: POOL_SEATS, poolCount: null, seconds: expect.any(Number) }, sentPicks: [],
                 failure: { detail: 'the search failed: Query embedding failed', error },
             });
+        });
+
+        it("with Scene keys in Jev's pool on, also asks about the entries whose keys the scene names that the search left out", async () => {
+            const keyed = [{ bookName: 'Harbor Atlas', entries: many, keysByUid: { 50: ['Orrin', 'keeper'], 60: ['bells'] } }];
+            const searchPool = async contents => [{ ...contents[2], searchRank: 1 }];
+            const ask = vi.fn(async () => ({ yes: { e3: 0.4, e51: 0.9 } }));
+            const lore = await loreForReplyByJev({ scene: 'Wren: Is Orrin the keeper tonight?', books: keyed, ask, searchPool, loreBudget: 3000, sceneKeys: true });
+            expect(Object.keys(ask.mock.calls[0][1])).toEqual(['e3', 'e51']);
+            expect(lore.search).toEqual({ seats: POOL_SEATS, poolCount: 1, keyCount: 1, seconds: expect.any(Number) });
+            expect(lore.picks.map(pick => pick.title)).toEqual(['Entry 50', 'Entry 2']);
+        });
+
+        it('asks Jev about the entries the scene names even when the search finds none', async () => {
+            const keyed = [{ bookName: 'Harbor Atlas', entries: many, keysByUid: { 50: ['Orrin'] } }];
+            const ask = vi.fn(async () => ({ yes: { e51: 0.9 } }));
+            await loreForReplyByJev({ scene: 'Wren: Orrin?', books: keyed, ask, searchPool: async () => [], loreBudget: 3000, sceneKeys: true });
+            expect(Object.keys(ask.mock.calls[0][1])).toEqual(['e51']);
         });
 
         it('asks Jev nothing when the search finds no part of a ready entry', async () => {

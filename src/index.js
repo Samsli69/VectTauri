@@ -281,6 +281,7 @@ const defaultSettings = {
     lorebase_enabled: false,                // LoreBase's switch on the WorldInfo page: off until the user turns it on
     lorebase_reuse_pick_on_swipe: true,     // Reuse picks on swipe on the WorldInfo page: a swipe or regenerate reuses the last reply's pick when nothing it read changed (lorebase-pick-reuse.js)
     lorebase_jev_descriptions: false,       // Jev reads descriptions on the WorldInfo page: each of Jev's questions ends with the entry's description (lorebase-jev-core.js)
+    lorebase_jev_scene_keys: false,         // Scene keys in Jev's pool on the WorldInfo page: above 100 entries, up to 20 entries the scene names by their keys join the search's pool (lorebase-jev-core.js)
     lorebase_key_calls_at_once: KEY_CALLS_AT_ONCE_DEFAULT, // Entries at once on the WorldInfo page: entries keyed at once, 1 to 8
 
     // Entity-Lore (entity-lore plan §8): its switch on the WorldInfo page's Entity-Lore tab, off until the user turns it on, and its two counts

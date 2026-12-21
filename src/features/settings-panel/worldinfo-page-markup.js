@@ -128,6 +128,7 @@ function loreBaseModelCard() {
                     ])}
                 </div>
                 ${testConnectionButton('VectFox_lorebase_jev', { hintText: 'Asks Jev one made-up question, never your chat.' })}
+                ${switchRow({ id: 'VectFox_lorebase_jev_scene_keys', title: "Scene keys in Jev's pool", description: 'Above 100 entries, Jev is also asked about up to 20 entries the scene names.', isSpan: true, isAdvanced: true })}
                 ${switchRow({ id: 'VectFox_lorebase_jev_descriptions', title: 'Jev reads descriptions', description: "Each of Jev's questions ends with the entry's description. Costs more tokens.", isSpan: true, isAdvanced: true })}
             </div>
             ${field([
@@ -493,12 +494,14 @@ function tokenLines(report) {
     return lines;
 }
 
-// Fast and Cheap [Jev]'s search before Jev: how many entries it kept of how many, or that the entries were few enough
+// Fast and Cheap [Jev]'s search before Jev: how many entries it kept of how many, with those the scene named by their keys
+// (Scene keys in Jev's pool), or that the entries were few enough
 // for Jev to be asked about every one. A search that failed says so in the failure's line instead.
 function searchLines({ search, contentCount }) {
     if (!search) return [];
     if (search.poolCount !== null) {
-        return [{ icon: 'fa-magnifying-glass', text: 'Searched', name: `Jev was asked about the ${formatCount(search.poolCount)} best of ${formatCount(contentCount)} entries` }];
+        const named = search.keyCount ? `, and ${formatCount(search.keyCount)} more the scene names by their keys` : '';
+        return [{ icon: 'fa-magnifying-glass', text: 'Searched', name: `Jev was asked about the ${formatCount(search.poolCount)} best of ${formatCount(contentCount)} entries${named}` }];
     }
     if (contentCount > search.seats) return [];
     return [{ icon: 'fa-magnifying-glass', text: 'No search', name: `Jev was asked about all ${formatCount(contentCount)} entries, as a search runs above ${formatCount(search.seats)}` }];
