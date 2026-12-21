@@ -388,6 +388,15 @@ describe('Fast and Cheap [Jev] (D16)', () => {
         expect(lore.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
     });
 
+    it("ends each of Jev's questions with the entry's description when Jev reads descriptions is on, and only then", async () => {
+        await prepareLoreForReply('normal', { ...settings, lorebase_accuracy: 'fast', lorebase_jev_descriptions: true, lorebase_reuse_pick_on_swipe: false });
+        expect(askJev.mock.calls[0][2].e1.instructions)
+            .toBe('Does the next reply need the lorebook entry "Lighthouse of Vell" (about: keys of Lighthouse of Vell)? Its description: description of Lighthouse of Vell');
+        askJev.mockClear();
+        await prepareLoreForReply('normal', { ...settings, lorebase_accuracy: 'fast', lorebase_reuse_pick_on_swipe: false });
+        expect(askJev.mock.calls[0][2].e1.instructions).not.toContain('Its description');
+    });
+
     it("asks Jev after its urgent turn on Jev's profile, with every call on that profile, the pick's run ending the wait", async () => {
         host.connectionQueueRuns.length = 0;
         let turnsTakenWhenAsked = null;

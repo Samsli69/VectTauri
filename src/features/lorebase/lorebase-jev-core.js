@@ -45,15 +45,19 @@ export function jevState(scene) {
 const questionName = number => `e${number}`;
 
 /**
- * Jev's questions: one per entry of the table of contents, named by its number.
- * @param {Array<{number: number, title: string, keys: string[]}>} contents - From tableOfContents
+ * Jev's questions: one per entry of the table of contents, named by its number. With Jev reads descriptions on, an
+ * entry's question ends with the description LoreBase's model wrote for it, as High Accuracy's table line does; an
+ * entry without one is asked as before.
+ * @param {Array<{number: number, title: string, keys: string[], description?: string}>} contents - From tableOfContents
+ * @param {{withDescriptions?: boolean}} [options]
  * @returns {Record<string, {type: string, instructions: string}>}
  */
-export function jevQuestions(contents) {
-    return Object.fromEntries(contents.map(item => [questionName(item.number), {
-        type: 'noul',
-        instructions: `Does the next reply need the lorebook entry "${item.title}"${item.keys.length ? ` (about: ${item.keys.join(', ')})` : ''}?`,
-    }]));
+export function jevQuestions(contents, { withDescriptions = false } = {}) {
+    return Object.fromEntries(contents.map(item => {
+        const question = `Does the next reply need the lorebook entry "${item.title}"${item.keys.length ? ` (about: ${item.keys.join(', ')})` : ''}?`;
+        const description = withDescriptions ? (item.description ?? '').trim() : '';
+        return [questionName(item.number), { type: 'noul', instructions: description ? `${question} Its description: ${description}` : question }];
+    }));
 }
 
 // Two entries Jev rates the same, as its chances come in hundredths: the search's better first when it ranked both
@@ -112,16 +116,18 @@ const secondsSince = startedAt => (performance.now() - startedAt) / 1000;
  * sharing it. A failed search, as a failed request to Jev, is a failed pick, which leaves every selected entry out (D14).
  * @param {object} turn
  * @param {string} turn.scene - From sceneText
- * @param {Array<{bookName: string, entries: object[], keysByUid?: Record<string, string[]>}>} turn.books - The books
- *   taking part, in book order, each with its ready entries and their keys
+ * @param {Array<{bookName: string, entries: object[], keysByUid?: Record<string, string[]>,
+ *   descriptionsByUid?: Record<string, string>}>} turn.books - The books taking part, in book order, each with its ready
+ *   entries and their keys and descriptions
  * @param {(state: string, questions: object) => Promise<{yes: Record<string, number>}>} turn.ask - Asks Jev; throws
  *   when the request fails
  * @param {(contents: object[]) => Promise<object[]>} turn.searchPool - The search's pool of the table of contents,
  *   each item with its searchRank (searchReplyPool); throws when the search fails
  * @param {number} turn.loreBudget - In tokens, from loreBudgetOf
+ * @param {boolean} [turn.withDescriptions] - Jev reads descriptions: each question ends with the entry's description
  * @returns {Promise<import('./lorebase-reply-core.js').ReplyLore>}
  */
-export async function loreForReplyByJev({ scene, books, ask, searchPool, loreBudget }) {
+export async function loreForReplyByJev({ scene, books, ask, searchPool, loreBudget, withDescriptions = false }) {
     const contents = tableOfContents(books);
     const search = { seats: POOL_SEATS, poolCount: null, seconds: null };
     const failed = (detail, error, pickSeconds) => ({
@@ -143,7 +149,7 @@ export async function loreForReplyByJev({ scene, books, ask, searchPool, loreBud
     }
     const startedAt = performance.now();
     try {
-        const { yes } = await ask(jevState(scene), jevQuestions(asked));
+        const { yes } = await ask(jevState(scene), jevQuestions(asked, { withDescriptions }));
         const picks = jevPicks(yes, asked, item => wholeEntryTokens(pickedEntryOf(books, item)), loreBudget);
         return jevReplyLore({ picks, books, contentCount: contents.length, pickSeconds: secondsSince(startedAt), search, rated: ratedByJev(yes, asked) });
     } catch (error) {

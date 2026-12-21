@@ -476,7 +476,7 @@ export function keysEditorLines(title) {
     return [
         { icon: 'fa-key', text: 'LoreBase keys:', name: title },
         { text: "One key per line. The pick reads them beside the entry's title, and on Fast and Cheap [Jev], Jev's question names them." },
-        { text: "The description says in one line what the entry is and when a reply needs it. High Accuracy's pick reads it after the keys; Jev never sees it." },
+        { text: "The description says in one line what the entry is and when a reply needs it. High Accuracy's pick reads it after the keys; Jev only with Jev reads descriptions on." },
         { text: "Regenerate asks LoreBase's model for new keys and a new description and puts them in the boxes; nothing is kept until Save keys." },
     ];
 }

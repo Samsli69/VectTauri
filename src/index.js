@@ -280,6 +280,7 @@ const defaultSettings = {
     lorebase_pick_limit: PICK_LIMIT_DEFAULT, // Pick limit on the WorldInfo page: the most entries the pick names a reply, 1 to 12, read only on 'high'; choosing one sets its own
     lorebase_enabled: false,                // LoreBase's switch on the WorldInfo page: off until the user turns it on
     lorebase_reuse_pick_on_swipe: true,     // Reuse picks on swipe on the WorldInfo page: a swipe or regenerate reuses the last reply's pick when nothing it read changed (lorebase-pick-reuse.js)
+    lorebase_jev_descriptions: false,       // Jev reads descriptions on the WorldInfo page: each of Jev's questions ends with the entry's description (lorebase-jev-core.js)
     lorebase_key_calls_at_once: KEY_CALLS_AT_ONCE_DEFAULT, // Entries at once on the WorldInfo page: entries keyed at once, 1 to 8
 
     // Entity-Lore (entity-lore plan §8): its switch on the WorldInfo page's Entity-Lore tab, off until the user turns it on, and its two counts

@@ -1541,6 +1541,14 @@ function bindSettingsEvents(settings, callbacks) {
             saveSettingsDebounced();
         });
 
+    // Jev reads descriptions — each of Jev's questions ends with the entry's description (lorebase-jev-core.js).
+    $('#VectFox_lorebase_jev_descriptions')
+        .prop('checked', settings.lorebase_jev_descriptions === true)
+        .on('change', function () {
+            settings.lorebase_jev_descriptions = $(this).prop('checked');
+            saveSettingsDebounced();
+        });
+
     // LoreBase model (WorldInfo page). Its Provider and Profile dropdowns are wired with every consumer's (connection-rows.js).
     $('#VectFox_lorebase_model')
         .val(settings.lorebase_model)

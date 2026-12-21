@@ -37,6 +37,28 @@ describe("Jev's question for an entry with no keys", () => {
     });
 });
 
+describe("Jev's question with the entry's description (Jev reads descriptions)", () => {
+    const item = { number: 1, title: 'Mara', keys: ['Mara', 'rival'], description: "Mara's character sheet, needed whenever she is in the scene." };
+
+    it('adds the description after the question when asked to, and only then', () => {
+        expect(jevQuestions([item], { withDescriptions: true }).e1.instructions)
+            .toBe('Does the next reply need the lorebook entry "Mara" (about: Mara, rival)? Its description: Mara\'s character sheet, needed whenever she is in the scene.');
+        expect(jevQuestions([item]).e1.instructions).toBe('Does the next reply need the lorebook entry "Mara" (about: Mara, rival)?');
+    });
+
+    it('asks as before about an entry with no description', () => {
+        expect(jevQuestions([{ ...item, description: '' }], { withDescriptions: true }).e1.instructions)
+            .toBe('Does the next reply need the lorebook entry "Mara" (about: Mara, rival)?');
+    });
+
+    it("puts each entry's stored description in the questions of a reply", async () => {
+        const books = [{ bookName: 'Harbor Atlas', entries: [{ uid: 0, comment: 'Mara', content: 'Mara.' }], keysByUid: { 0: ['Mara'] }, descriptionsByUid: { 0: 'Her sheet.' } }];
+        const ask = vi.fn(async () => ({ yes: { e1: 0.9 } }));
+        await loreForReplyByJev({ scene: 'Wren: Mara?', books, ask, searchPool: vi.fn(), loreBudget: 3000, withDescriptions: true });
+        expect(ask.mock.calls[0][1].e1.instructions).toBe('Does the next reply need the lorebook entry "Mara" (about: Mara)? Its description: Her sheet.');
+    });
+});
+
 describe("Jev's picks", () => {
     const contents = Array.from({ length: 9 }, (_, index) => ({ number: index + 1, bookName: 'Harbor Atlas', uid: index, title: `Entry ${index}`, keys: ['harbor'] }));
     const yesOf = values => Object.fromEntries(values.map((value, index) => [`e${index + 1}`, value]));

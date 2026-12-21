@@ -61,6 +61,13 @@ describe('WorldInfo page markup', () => {
         expect(document.getElementById('VectFox_lorebase_jev_group').contains(document.getElementById('VectFox_lorebase_jev_test_connection'))).toBe(true);
     });
 
+    it("holds Jev reads descriptions in Jev's group, off, as an advanced switch", () => {
+        const box = document.getElementById('VectFox_lorebase_jev_descriptions');
+        expect(document.getElementById('VectFox_lorebase_jev_group').contains(box)).toBe(true);
+        expect(box.checked).toBe(false);
+        expect(box.closest('.vfx-switch-row').textContent).toContain('Jev reads descriptions');
+    });
+
     it("opens the model card's body on its setup notice, hidden and empty until drawn, and ends it on the Vectors line and its button to the Core page (§7.2)", () => {
         const body = document.querySelector('#VectFox_lorebase_model_card .vfx-card-body');
         const setupNotice = document.getElementById('VectFox_lorebase_setup_notice');

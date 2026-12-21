@@ -128,6 +128,7 @@ function loreBaseModelCard() {
                     ])}
                 </div>
                 ${testConnectionButton('VectFox_lorebase_jev', { hintText: 'Asks Jev one made-up question, never your chat.' })}
+                ${switchRow({ id: 'VectFox_lorebase_jev_descriptions', title: 'Jev reads descriptions', description: "Each of Jev's questions ends with the entry's description. Costs more tokens.", isSpan: true, isAdvanced: true })}
             </div>
             ${field([
                 fieldLabel({ text: 'Vectors' }),
