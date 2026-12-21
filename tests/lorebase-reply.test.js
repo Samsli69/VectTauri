@@ -408,6 +408,16 @@ describe('Second look, on High Accuracy', () => {
         expect(lore.sentPicks.map(pick => [pick.title, pick.via ?? 'pick'])).toEqual([['Lighthouse of Vell', 'pick'], ['Tidewardens', 'second']]);
     });
 
+    it('sends the first pick as it was, with no toast, when the second call fails', async () => {
+        naming();
+        postChatCompletion.mockResolvedValueOnce(pickOf(1)).mockRejectedValueOnce(new Error('provider down'));
+        const lore = await prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+        expect(lore.failure).toBeNull();
+        expect(lore.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+        expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+    });
+
     it('asks once with Second look off, or when the last messages name nothing the pick left', async () => {
         naming();
         postChatCompletion.mockResolvedValue(pickOf(1));

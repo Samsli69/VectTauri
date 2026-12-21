@@ -26,6 +26,9 @@ function uniqueEntries(entries) {
     });
 }
 
+// Pins and carried entries the bench never sends, so a label leaves them unchecked for the user to tick if needed.
+const BENCH_UNSENT_VIAS = new Set(['pin', 'carry']);
+
 /**
  * A report's scene as a bench label, or null when its pick failed or no user message ties it to the chat.
  * @param {{sceneIndex?: number|null, lastUserMessage?: string, failure: object|null,
@@ -41,7 +44,7 @@ export function testerSceneOf(report) {
         id: `s${report.sceneIndex}`,
         messageIndex: report.sceneIndex,
         lastUserMessage: String(report.lastUserMessage ?? '').slice(0, LAST_USER_MESSAGE_CHARS),
-        candidates: report.picks.filter(pick => isIndex(pick.uid)).map(pick => ({ ...entryOf(pick), isChecked: pick.isSent === true })),
+        candidates: report.picks.filter(pick => isIndex(pick.uid)).map(pick => ({ ...entryOf(pick), isChecked: pick.isSent === true && !BENCH_UNSENT_VIAS.has(pick.via) })),
         entries: uniqueEntries([...report.picks, ...report.skipped].map(entryOf)),
     };
 }

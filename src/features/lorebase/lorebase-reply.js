@@ -151,6 +151,25 @@ function callStep(run, { label, detail, advice }, call) {
         signal => call(signal).catch(throwCallFailure));
 }
 
+// What Second look's call gives when it fails: its run goes on, so the first pick still goes in.
+const SECOND_LOOK_FAILED = Symbol('second look failed');
+
+/**
+ * Second look's call as a step of the pick's run that, unlike callStep's, lets the run go on when it fails: the call
+ * then throws for loreForReply to read as a failed pick, which withSecondLook leaves out.
+ * @param {import('../../shared/timed-run.js').TimedRun} run
+ * @param {{label: string, detail: string, advice: object}} step
+ * @param {(signal: AbortSignal) => Promise<unknown>} call
+ * @returns {Promise<unknown>}
+ */
+async function secondLookStep(run, { label, detail, advice }, call) {
+    const answer = await run.step({
+        kind: STEP_KINDS.modelCall, label: `${label} (second look)`, detail, advice, onFailure: ON_STEP_FAILURE.continueRun, fallback: SECOND_LOOK_FAILED,
+    }, signal => call(signal).catch(throwCallFailure));
+    if (answer === SECOND_LOOK_FAILED) throw new Error('the second look failed');
+    return answer;
+}
+
 /**
  * The books taking part in this reply (D11): those SillyTavern loads with a selection in use here, locked to this chat
  * or character, each with the entries LoreBase decides in that selection that are ready (isEntryReady: their keys,
@@ -353,7 +372,8 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
     // their keys and the pick left are asked about once more, in a table of their own.
     const lookedBooks = secondLookBooks(books, lore, messages);
     if (!lookedBooks.length) return lore;
-    const second = await loreForReply({ scene, books: lookedBooks, ask, pickLimit: SECOND_LOOK_PICKS, loreBudget });
+    const askAgain = askOnLoreBase(model.connection, { asStep: call => secondLookStep(run, pickCall, call), signal: run.signal, isUrgent: true });
+    const second = await loreForReply({ scene, books: lookedBooks, ask: askAgain, pickLimit: SECOND_LOOK_PICKS, loreBudget });
     return withSecondLook(lore, second, books, loreBudget);
 }
 

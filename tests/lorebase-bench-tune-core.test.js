@@ -5,6 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { bestTunePoint, rebudgetedLore, tuneCallCount, tuneGrid } from '../src/features/lorebase/lorebase-bench-tune-core.js';
+import { jevPicks } from '../src/features/lorebase/lorebase-jev-core.js';
+import { pickedEntryOf, wholeEntryTokens } from '../src/features/lorebase/lorebase-reply-core.js';
 
 describe('the grid', () => {
     it('tries the Pick limit 2 below and above, and half and twice the Lore budget, on High Accuracy, within their bounds', () => {
@@ -38,6 +40,17 @@ describe('a Lore budget scored from the same picks', () => {
         expect(small.tokensSent).toBeGreaterThan(0);
         expect(rebudgetedLore(lore, books, 600, 'fast').sentPicks.map(pick => pick.uid)).toEqual([0]);
         expect(rebudgetedLore(lore, books, 12000, 'high').sentPicks).toHaveLength(3);
+    });
+
+    it("sends at a smaller budget what Jev itself would pick at it, from Jev's picks at the widest", () => {
+        const contents = [0, 1, 2].map(uid => ({ number: uid + 1, bookName: 'Harbor Atlas', uid, title: `E${uid}`, keys: [] }));
+        const yes = { e1: 0.9, e2: 0.8, e3: 0.7 };
+        const tokensOf = pick => wholeEntryTokens(pickedEntryOf(books, pick));
+        const widest = { picks: jevPicks(yes, contents, tokensOf, 12000), failure: null, seconds: 1 };
+        for (const budget of [600, 1000, 12000]) {
+            expect(rebudgetedLore(widest, books, budget, 'fast').sentPicks.map(pick => pick.uid))
+                .toEqual(jevPicks(yes, contents, tokensOf, budget).map(pick => pick.uid));
+        }
     });
 
     it('keeps a failed pick failed', () => {

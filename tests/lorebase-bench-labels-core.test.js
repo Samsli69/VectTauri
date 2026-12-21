@@ -37,6 +37,18 @@ describe("a tester report's scene, as a bench label", () => {
         });
     });
 
+    it("leaves a pinned or carried entry unchecked, as the bench never sends those, and checks Second look's", () => {
+        const scene = testerSceneOf({
+            sceneIndex: 5, lastUserMessage: 'Then find Orrin.', failure: null, skipped: [],
+            picks: [
+                { bookName: 'Harbor Atlas', uid: 1, title: 'Tidewardens', isSent: true, via: 'pin' },
+                { bookName: 'Harbor Atlas', uid: 2, title: 'Bells', isSent: true, via: 'carry' },
+                { bookName: 'Harbor Atlas', uid: 4, title: 'Keeper Orrin', isSent: true, via: 'second' },
+            ],
+        });
+        expect(scene.candidates.map(candidate => [candidate.title, candidate.isChecked])).toEqual([['Tidewardens', false], ['Bells', false], ['Keeper Orrin', true]]);
+    });
+
     it('is none for a failed pick, or one with no user message to tie it to', () => {
         expect(testerSceneOf(report({ failure: { detail: 'no answer' } }))).toBeNull();
         expect(testerSceneOf(report({ sceneIndex: null }))).toBeNull();
