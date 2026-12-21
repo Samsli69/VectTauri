@@ -128,6 +128,12 @@ It's slower than Jev because of how it picks. For every pick, it thinks first, t
 
 High Accuracy never searches, so it never uses the vectors. Every entry still needs them, though, so you can switch between the 2 any time and no entry drops out.
 
+### Carry over
+
+A pick reads the last 6 messages, so an entry can go in on one reply and drop out on the next while the scene is still about it. **Carry over**, in the Advanced view of the model card, keeps an entry the pick sent going in on that many next replies, after the pick's own, while the **Lore budget** has room. It's 0, off, by default, and goes up to 5 replies. The **LoreBase tester** marks such an entry **Carried over**.
+
+Only a reply's own pick counts: what a pin or Carry over added doesn't carry over again, so nothing stays forever. A swipe or a regenerate answers the same message again, so it carries over what the replies before it sent, not what the reply it replaces sent. **Try a pick** never counts. TauriTavern's own Sticky doesn't do this for LoreBase: an entry with a Sticky or a Cooldown stays TauriTavern's (see [the pills on a row](#the-pills-on-a-row)).
+
 ### When a call fails
 
 The reply goes on without that lore, and a toast tells you which step failed or was too slow, and what to check. A failed search, Jev call or pick leaves out every entry you turned on, for that reply. Jev and the LoreBase model get 30 seconds to answer, and the whole pick gets your **Retrieval timeout**, on the Core page in the **Advanced** view, plus 30 seconds, so a stuck search or call never holds your reply longer than that. Regenerating the message tries again, as a failed pick is never [reused](#on-a-swipe). The one exception is Google's input filter on Gemini Decision: it refuses the same messages again, so its toast tells you to switch to Jev instead.

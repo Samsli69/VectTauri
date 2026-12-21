@@ -55,6 +55,7 @@ export {
     selectionInUseHere, useLoreSelectionHere,
 } from './lorebase-chat-books.js';
 export { LOREBOOK_TAG } from './lorebase-delivery-core.js';
+export { carryRepliesOf } from './lorebase-extras-core.js';
 export { loreBasePicksCarriedBy } from './lorebase-delivery.js';
 export { editLoreBookEntry } from './lorebase-entry-editor.js';
 export { askTextOnLoreBase, resolveLoreBaseLlmConfig, testLoreBaseConnection } from './lorebase-connection.js';

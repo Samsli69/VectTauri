@@ -61,6 +61,12 @@ describe('WorldInfo page markup', () => {
         expect(document.getElementById('VectFox_lorebase_jev_group').contains(document.getElementById('VectFox_lorebase_jev_test_connection'))).toBe(true);
     });
 
+    it('holds Carry over as an advanced slider from 0 to 5 replies', () => {
+        const slider = document.getElementById('VectFox_lorebase_carry_replies');
+        expect([slider.min, slider.max, slider.step]).toEqual(['0', '5', '1']);
+        expect(slider.closest('.vfx-field').classList.contains('is-advanced')).toBe(true);
+    });
+
     it("holds Jev reads descriptions in Jev's group, off, as an advanced switch", () => {
         const box = document.getElementById('VectFox_lorebase_jev_descriptions');
         expect(document.getElementById('VectFox_lorebase_jev_group').contains(box)).toBe(true);

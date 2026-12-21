@@ -35,7 +35,8 @@ import { askOnLoreBase } from './lorebase-connection.js';
 import { askJev } from './lorebase-jev.js';
 import { keepPick, pickReuseKey, reusablePick, reusedLore } from './lorebase-pick-reuse.js';
 import { INPUT_FILTER_REFUSAL, JEV_PICK_CUT, loreForReplyByJev } from './lorebase-jev-core.js';
-import { withExtraPicks } from './lorebase-extras-core.js';
+import { carryRepliesOf, withExtraPicks } from './lorebase-extras-core.js';
+import { answeredMessageIndex, carriedHere, recordSendsHere } from './lorebase-carry.js';
 import { pinnedHere } from './lorebase-pins.js';
 import { pickLimitOf, tableOfContents } from './lorebase-pick-core.js';
 import { preparedLoreBytes } from './lorebase-delivery-core.js';
@@ -297,16 +298,27 @@ async function askForReplyLore(settings, turn, run, isReply) {
             settings,
         })
         : null;
-    // The chat's pins go in on every reply, a reused pick's too, so a pick is kept without them.
-    const withPins = lore => withExtraPicks(lore, { pinned: pinnedHere() }, turn.books, loreBudget);
+    // The chat's pins go in on every reply, a reused pick's too, so a pick is kept without them; on a reply with Carry
+    // over on, what the last replies' picks sent goes in after the pick's own, and this pick's sends are recorded.
+    const carryReplies = carryRepliesOf(settings.lorebase_carry_replies);
+    const answered = isReply && carryReplies ? answeredMessageIndex() : null;
+    const withExtras = lore => {
+        // Saved with the chat without holding up the reply: the record is in the chat's metadata as soon as it's made.
+        if (answered !== null && !lore.failure && run.isCurrent()) {
+            recordSendsHere(answered, lore.sentPicks.map(({ bookName, uid }) => ({ bookName, uid })))
+                .catch(error => log.warn('LoreBase: could not save what this reply sent, for Carry over', error));
+        }
+        const carried = answered !== null ? carriedHere(answered, carryReplies) : [];
+        return withExtraPicks(lore, { pinned: pinnedHere(), carried }, turn.books, loreBudget);
+    };
     const kept = reuseKey ? reusablePick(reuseKey) : null;
     if (kept) {
         log.lifecycle("LoreBase: reusing the last reply's pick: nothing it read has changed");
-        return withPins(reusedLore(kept));
+        return withExtras(reusedLore(kept));
     }
     const lore = await pickByModel(settings, turn, run, { model, loreBudget });
     if (reuseKey && run.isCurrent()) keepPick(reuseKey, lore);
-    return withPins(lore);
+    return withExtras(lore);
 }
 
 /**

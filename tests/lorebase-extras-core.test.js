@@ -4,7 +4,7 @@
  * between; and the pins kept in a chat's metadata, read back as book and uid.
  */
 import { describe, expect, it } from 'vitest';
-import { pinsOf, withExtraPicks } from '../src/features/lorebase/lorebase-extras-core.js';
+import { carriedFrom, carryRepliesOf, pinsOf, recentSendsOf, withSendsRecorded, withExtraPicks } from '../src/features/lorebase/lorebase-extras-core.js';
 import { wholeEntryTokens } from '../src/features/lorebase/lorebase-reply-core.js';
 
 const entry = (uid, comment, words) => ({ uid, comment, content: Array(words).fill('word').join(' ') });
@@ -58,5 +58,38 @@ describe("a chat's pins as its metadata holds them", () => {
         expect(pinsOf([{ bookName: 'Harbor Atlas', uid: 0 }, { bookName: 'Harbor Atlas', uid: 0 }, { bookName: '', uid: 1 }, 'x', { bookName: 'B', uid: '2' }, null]))
             .toEqual([{ bookName: 'Harbor Atlas', uid: 0 }, { bookName: 'B', uid: 2 }]);
         expect(pinsOf(undefined)).toEqual([]);
+    });
+});
+
+describe("what the last replies sent, as the chat's metadata keeps it", () => {
+    const a = { bookName: 'Harbor Atlas', uid: 0 };
+    const b = { bookName: 'Harbor Atlas', uid: 1 };
+    const c = { bookName: 'Harbor Atlas', uid: 2 };
+
+    it('keeps one record for each user message a reply answered, a swipe of it replacing it, and the 5 latest only', () => {
+        let records = [];
+        for (const at of [1, 3, 5, 7, 9, 11]) records = withSendsRecorded(records, at, [a]);
+        expect(records.map(record => record.at)).toEqual([3, 5, 7, 9, 11]);
+        records = withSendsRecorded(records, 11, [b]);
+        expect(records.map(record => [record.at, record.entries])).toEqual([[3, [a]], [5, [a]], [7, [a]], [9, [a]], [11, [b]]]);
+    });
+
+    it('carries what the last replies before this user message sent, the latest first, never the reply it answers again', () => {
+        const records = [{ at: 1, entries: [a] }, { at: 3, entries: [b, a] }, { at: 5, entries: [c] }];
+        expect(carriedFrom(records, 5, 2)).toEqual([b, a]);
+        expect(carriedFrom(records, 7, 1)).toEqual([c]);
+        expect(carriedFrom(records, 7, 2)).toEqual([c, b, a]);
+        expect(carriedFrom(records, 7, 0)).toEqual([]);
+    });
+
+    it('reads back only well-formed records', () => {
+        expect(recentSendsOf([{ at: 2, entries: [a, 'x'] }, { at: 'x', entries: [] }, null])).toEqual([{ at: 2, entries: [a] }]);
+        expect(recentSendsOf(undefined)).toEqual([]);
+    });
+});
+
+describe('Carry over, in replies', () => {
+    it('is a whole number from 0 to 5, 0 when unset or unreadable', () => {
+        expect([undefined, null, 'x', -1, 0, 2, '3', 2.6, 9].map(carryRepliesOf)).toEqual([0, 0, 0, 0, 0, 2, 3, 3, 5]);
     });
 });

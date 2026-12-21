@@ -63,3 +63,55 @@ export function withExtraPicks(lore, { pinned = [], carried = [] }, books, loreB
     const sentPicks = kept.map(item => (item.via ? { ...sentPickOf(item, books), via: item.via } : item));
     return { ...lore, picks: once([...pins, ...lore.picks, ...carriedOver]), sentPicks };
 }
+
+/** The most replies a record of what LoreBase sent is kept for, and so the most an entry is carried over. */
+export const CARRY_REPLIES_MAX = 5;
+
+/**
+ * What the last replies sent, as the chat's metadata keeps it: one record per user message a reply answered, by its
+ * index in the chat, with the entries the pick sent; what is not one is skipped.
+ * @param {unknown} raw
+ * @returns {Array<{at: number, entries: Array<{bookName: string, uid: number}>}>}
+ */
+export function recentSendsOf(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw
+        .filter(record => Number.isInteger(record?.at) && Array.isArray(record.entries))
+        .map(record => ({ at: record.at, entries: pinsOf(record.entries) }));
+}
+
+/**
+ * The records with what a reply to the user message at `at` sent, in place of what an earlier reply to it sent, as a
+ * swipe or a regenerate answers that same message; the latest CARRY_REPLIES_MAX kept.
+ * @param {Array<{at: number, entries: object[]}>} records - From recentSendsOf
+ * @param {number} at - The index in the chat of the user message the reply answers
+ * @param {Array<{bookName: string, uid: number}>} entries - What the pick sent
+ * @returns {Array<{at: number, entries: Array<{bookName: string, uid: number}>}>}
+ */
+export function withSendsRecorded(records, at, entries) {
+    const others = records.filter(record => record.at !== at);
+    return [...others, { at, entries: pinsOf(entries) }].sort((a, b) => a.at - b.at).slice(-CARRY_REPLIES_MAX);
+}
+
+/**
+ * The entries a reply to the user message at `at` carries over: those the picks of the last `replies` replies before it
+ * sent, the latest first, each once.
+ * @param {Array<{at: number, entries: object[]}>} records - From recentSendsOf
+ * @param {number} at
+ * @param {number} replies - 0 carries nothing
+ * @returns {Array<{bookName: string, uid: number}>}
+ */
+export function carriedFrom(records, at, replies) {
+    const before = records.filter(record => record.at < at).sort((a, b) => b.at - a.at).slice(0, Math.max(0, replies));
+    return pinsOf(before.flatMap(record => record.entries));
+}
+
+/**
+ * The Carry over setting: how many replies an entry the pick sent keeps going in after it, 0 to CARRY_REPLIES_MAX.
+ * @param {unknown} value
+ * @returns {number}
+ */
+export function carryRepliesOf(value) {
+    const replies = Math.round(Number(value));
+    return Number.isFinite(replies) ? Math.min(CARRY_REPLIES_MAX, Math.max(0, replies)) : 0;
+}

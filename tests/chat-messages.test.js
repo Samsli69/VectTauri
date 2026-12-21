@@ -243,6 +243,7 @@ describe('the one read path', () => {
             'features/eventbase/agentic-retrieval.js': ['chatMessages'],
             'features/eventbase/eventbase-reply.js': ['chatMessages'],
             'features/entity-lore/entity-lore.js': ['chatMessages'],
+            'features/lorebase/lorebase-carry.js': ['chatMessages'],   // the user message a reply answers, for Carry over
             'features/lorebase/lorebase-scene.js': ['chatMessages'],
             'features/lorebase/lorebase-tester.js': ['chatMessages'],
             // The chat by its message IDs: /vf-vectorize's end= held to its last.

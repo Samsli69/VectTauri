@@ -30,7 +30,7 @@ import {
 import { getHealthPillHtml, refreshHealthPill } from '../diagnostics/index.js';
 import { bindRpOptions, rpOptionsMarkup } from './rp-options.js';
 import { editMemoryProfiles } from './memory-profiles.js';
-import { keyCallsAtOnceOf } from '../lorebase/index.js';
+import { carryRepliesOf, keyCallsAtOnceOf } from '../lorebase/index.js';
 import { PANEL_TABS, panelNavMarkup, panelPageMarkup, vectfoxOffNoticeMarkup } from './panel-shell-markup.js';
 import { wireSettingsPanel } from './panel-shell.js';
 import { drawerLauncherMarkup } from './drawer-launcher-markup.js';
@@ -1532,6 +1532,9 @@ function bindSettingsEvents(settings, callbacks) {
     eventSource.on(event_types.CHAT_CHANGED, refreshEntityLoreCard);
     // LoreBase's Entries at once: how many entries' keys are written at once, read by each call as it starts.
     bindNumberSetting(settings, { id: 'VectFox_lorebase_key_calls_at_once', key: 'lorebase_key_calls_at_once', initial: keyCallsAtOnceOf(settings.lorebase_key_calls_at_once), isInteger: true });
+
+    // Carry over — how many replies an entry a pick sent keeps going in after it (lorebase-carry.js).
+    bindNumberSetting(settings, { id: 'VectFox_lorebase_carry_replies', key: 'lorebase_carry_replies', initial: carryRepliesOf(settings.lorebase_carry_replies), isInteger: true });
 
     // Reuse picks on swipe — a reply whose pick reads what the last reply's read reuses it (lorebase-pick-reuse.js).
     $('#VectFox_lorebase_reuse_pick_on_swipe')

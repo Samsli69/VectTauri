@@ -49,6 +49,10 @@ vi.mock('../src/sillytavern/chat.js', () => ({
     getContext: () => host.context,
     getCurrentChatId: () => host.chatId,
     substituteParams: text => text,
+    saveChatMetadataField: vi.fn(async (key, value) => {
+        if (value === undefined) delete host.context.chatMetadata[key];
+        else host.context.chatMetadata[key] = value;
+    }),
 }));
 vi.mock('../src/sillytavern/events.js', () => ({
     eventSource: {
@@ -389,6 +393,38 @@ describe('entries pinned in the chat', () => {
         const swiped = await prepareLoreForReply('swipe', fast);
         expect(swiped.isReused).toBe(true);
         expect(swiped.sentPicks.map(pick => pick.title)).toEqual(['Tidewardens', 'Lighthouse of Vell']);
+    });
+});
+
+describe('Carry over', () => {
+    const fast = { lorebase_accuracy: 'fast', lorebase_reuse_pick_on_swipe: false };
+    const nextTurn = () => host.context.chat.push({ name: 'Keeper Orrin', mes: 'Aye.', is_user: false }, { name: 'Wren', mes: 'And the bells?', is_user: true });
+
+    it("keeps sending what a reply's pick sent on the next replies, after the pick's own, while Carry over lasts", async () => {
+        const carry = { ...settings, ...fast, lorebase_carry_replies: 1 };
+        host.jevAnswer = { yes: { e1: 0.64, e2: 0.1 } };
+        await prepareLoreForReply('normal', carry);
+        nextTurn();
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.9 } };
+        const next = await prepareLoreForReply('normal', carry);
+        expect(next.sentPicks.map(pick => [pick.title, pick.via ?? 'pick'])).toEqual([['Tidewardens', 'pick'], ['Lighthouse of Vell', 'carry']]);
+        nextTurn();
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.1 } };
+        const third = await prepareLoreForReply('normal', carry);
+        // Only the reply before carries over at 1: Tidewardens, which that reply's own pick sent.
+        expect(third.sentPicks.map(pick => pick.title)).toEqual(['Tidewardens']);
+    });
+
+    it('carries nothing from a swipe of the same reply, and records nothing with Carry over off', async () => {
+        const carry = { ...settings, ...fast, lorebase_carry_replies: 2 };
+        host.jevAnswer = { yes: { e1: 0.64, e2: 0.1 } };
+        await prepareLoreForReply('normal', carry);
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.1 } };
+        const swiped = await prepareLoreForReply('swipe', carry);
+        expect(swiped.sentPicks).toEqual([]);
+        delete host.context.chatMetadata.vectfox_lorebase_recent;
+        await prepareLoreForReply('normal', { ...settings, ...fast });
+        expect(host.context.chatMetadata).not.toHaveProperty('vectfox_lorebase_recent');
     });
 });
 

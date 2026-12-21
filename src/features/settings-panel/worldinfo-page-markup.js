@@ -116,6 +116,11 @@ function loreBaseModelCard() {
                 sliderNumber({ id: 'VectFox_lorebase_lore_budget_tokens', min: 1000, max: 12000, step: 500, title: 'Tokens' }),
                 hint({ text: "The most tokens a reply's picks send, each whole. More keeps more lore and costs more." }),
             ])}
+            ${field([
+                fieldLabel({ text: 'Carry over', forId: 'VectFox_lorebase_carry_replies' }),
+                sliderNumber({ id: 'VectFox_lorebase_carry_replies', min: 0, max: 5, step: 1, title: 'Replies' }),
+                hint({ text: 'An entry a pick sent stays in this many next replies, after the pick. 0 is off.' }),
+            ], { isAdvanced: true })}
             ${switchRow({ id: 'VectFox_lorebase_reuse_pick_on_swipe', title: 'Reuse picks on swipe', description: 'A swipe or regenerate reuses the last pick when the scene and entries are the same.', isSpan: true, isAdvanced: true })}
             <div id="VectFox_lorebase_jev_group" class="vfx-grid vfx-span" style="display:none;">
                 ${groupTitle({ icon: 'fa-bolt', text: 'Jev' })}
