@@ -61,6 +61,13 @@ describe("a reply's report", () => {
         expect(report.search).toBeNull();
     });
 
+    it('keeps where a pinned or carried-over pick came from, and nothing of the kind on a pick of its own', () => {
+        const withPin = { ...lore, picks: [{ ...lore.picks[0], via: 'pin' }, lore.picks[1]] };
+        const report = replyReport({ lore: withPin, books, seconds: 1 });
+        expect(report.picks[0].via).toBe('pin');
+        expect(report.picks[1]).not.toHaveProperty('via');
+    });
+
     it("says whether the reply reused the last reply's pick", () => {
         expect(replyReport({ lore, books, seconds: 3.2 }).isReused).toBe(false);
         expect(replyReport({ lore: { ...lore, isReused: true, pickSeconds: null }, books, seconds: 0.1 })).toMatchObject({

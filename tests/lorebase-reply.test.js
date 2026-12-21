@@ -373,6 +373,25 @@ describe("LoreBase's switch and Vector Storage's World Info search (§5.9)", () 
     });
 });
 
+describe('entries pinned in the chat', () => {
+    it('sends each pin first, whole, on every reply of its chat, beside the pick', async () => {
+        host.context.chatMetadata.vectfox_lorebase_pins = [{ bookName: 'Harbor Atlas', uid: 1 }];
+        host.jevAnswer = { yes: { e1: 0.64, e2: 0.1 } };
+        const lore = await prepareLoreForReply('normal', { ...settings, lorebase_accuracy: 'fast', lorebase_reuse_pick_on_swipe: false });
+        expect(lore.sentPicks.map(pick => [pick.title, pick.via ?? 'pick'])).toEqual([['Tidewardens', 'pin'], ['Lighthouse of Vell', 'pick']]);
+    });
+
+    it('also adds them to a reused pick, which was kept without them', async () => {
+        host.jevAnswer = { yes: { e1: 0.64, e2: 0.1 } };
+        const fast = { ...settings, lorebase_accuracy: 'fast' };
+        await prepareLoreForReply('normal', fast);
+        host.context.chatMetadata.vectfox_lorebase_pins = [{ bookName: 'Harbor Atlas', uid: 1 }];
+        const swiped = await prepareLoreForReply('swipe', fast);
+        expect(swiped.isReused).toBe(true);
+        expect(swiped.sentPicks.map(pick => pick.title)).toEqual(['Tidewardens', 'Lighthouse of Vell']);
+    });
+});
+
 describe('Fast and Cheap [Jev] (D16)', () => {
     it('asks Jev once about every keyed entry, asks Luna nothing, and sends its picks above 0.25 whole', async () => {
         const lore = await prepareLoreForReply('normal', { ...settings, lorebase_accuracy: 'fast' });

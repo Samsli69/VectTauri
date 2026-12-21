@@ -522,6 +522,8 @@ function pickCacheLines({ accuracy, pickTokens, failure, isReused }) {
 
 function pickPills(pick) {
     const pills = [];
+    if (pick.via === 'pin') pills.push(statusPill({ text: 'Pinned in this chat', icon: 'fa-thumbtack', status: 'neutral' }));
+    if (pick.via === 'carry') pills.push(statusPill({ text: 'Carried over', icon: 'fa-clock-rotate-left', status: 'neutral' }));
     if (pick.certain === true) pills.push(statusPill({ text: 'Certain', status: 'success' }));
     if (pick.certain === false) pills.push(statusPill({ text: 'Might', status: 'neutral' }));
     if (!pick.isSent) pills.push(statusPill({ text: 'Over the Lore budget', icon: 'fa-scale-unbalanced', status: 'warning' }));

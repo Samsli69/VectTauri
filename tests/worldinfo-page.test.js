@@ -576,6 +576,15 @@ describe("the tester's report (§5.10)", () => {
         expect(summary).toContain('LoreBase sent: 9 tokens');
     });
 
+    it('marks an entry pinned in the chat, and one carried over from the last replies, with a pill of its own', () => {
+        const extra = via => ({
+            bookName: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell', yes: null, via,
+            wholeText: 'The lighthouse stands on the north cliff.', isSent: true, isInPrompt: true,
+        });
+        expect(drawn({ ...measured, accuracy: 'fast', picks: [extra('pin')] }).records[0].pills).toEqual(['Pinned in this chat']);
+        expect(drawn({ ...measured, accuracy: 'fast', picks: [extra('carry')] }).records[0].pills).toEqual(['Carried over']);
+    });
+
     it("says on Fast and Cheap [Jev] how many entries the search kept for Jev, and its seconds beside Jev's", () => {
         const searched = drawn({
             ...measured, accuracy: 'fast', contentCount: 313, search: { seats: 100, poolCount: 100 },

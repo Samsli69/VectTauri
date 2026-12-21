@@ -336,7 +336,7 @@ The row under the locks narrows the list. Filters only change what you see. They
 
 ### The entries list
 
-Each row shows the entry's title, its category, its size in tokens, how many keys it has in TauriTavern, and its pills. Its buttons: the **eye** shows the whole entry, with what each of its pills means. The **pencil** opens its LoreBase keys and description, on an entry you turned on. And the **wand** turns it on or off.
+Each row shows the entry's title, its category, its size in tokens, how many keys it has in TauriTavern, and its pills. Its buttons: the **eye** shows the whole entry, with what each of its pills means. The **pencil** opens its LoreBase keys and description, on an entry you turned on. The **thumbtack** pins an entry you turned on in the open chat (see below). And the **wand** turns it on or off.
 
 An entry you turned on also shows where its keys and vectors stand: **Writing keys** or **Vectorizing** while a run writes them, **No keys or vectors yet**, **No keys yet** or **No vectors yet** before that, and **Vectors from another model** after you switch your embedding model. If its writing failed, it says **Keys failed** or **Vectors failed**, with the reason under the title. A ready entry shows the keys the LoreBase model wrote for it instead, or **No keys found** when the model found nothing in it to key.
 
@@ -357,6 +357,12 @@ One thing to watch. A tick stays when a filter hides its row. If you tick 10 ent
 The list draws 100 entries at a time. **Show more** draws the next 100. A search starts again from its first 100, and once you clear it, the list comes back as far as you had scrolled.
 
 At the bottom, a line says what your entries cost each reply, counting the ready ones, the only ones a reply sends. On High Accuracy, it's how many titles the LoreBase model reads from this book, each with its keys and its description, and about how many tokens that adds to every pick. On Fast and Cheap [Jev], it's how many ready entries Jev is asked about: every one while the books locked to this chat have 100 or fewer ready, and above that the 100 a search finds best. If the selection you see isn't the one this chat uses, the line says it takes no part here. After it, the screen counts where the keys and vectors stand, like `Keys and vectors: 300 ready, 13 not written yet.`
+
+### Pinned in a chat
+
+Some entries belong in every reply of a chat, like the world's rules or the main character's sheet. Press an entry's **thumbtack** with that chat open, and LoreBase sends it on every reply there, whatever the pick chose, first and whole. Pins come out of the **Lore budget** first, so they leave less room for the pick's own. A pin goes in even when the pick fails.
+
+Pins belong to the chat, not the book: they're saved with the chat, a branch keeps its chat's pins, and other chats aren't touched. A pinned entry needs to be one LoreBase decides in that chat, ready, or it isn't sent. The **LoreBase tester** marks it **Pinned in this chat**. Press the thumbtack again to take the pin out.
 
 ### The pills on a row
 

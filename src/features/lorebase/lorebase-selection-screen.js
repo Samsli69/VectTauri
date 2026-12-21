@@ -25,6 +25,7 @@
  * each of its selections, and reads its vectors from Qdrant again, so edits made while SillyTavern was closed are found.
  * While it is open, it says which book it shows (selectionScreenBookName), whose selections the public API leaves alone.
  */
+import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { log } from '../../sillytavern/log.js';
 import { formPopup, noticePopup, openPanelPopup } from '../../sillytavern/popup.js';
 import { notifyInvalidModel } from '../../shared/model-config-notifier.js';
@@ -38,6 +39,7 @@ import {
 } from './lorebase-books.js';
 import { chatBookLocks, chatBookNames, lockTarget, newLoreSelectionHere, selectionInUseHere, whereFor } from './lorebase-chat-books.js';
 import { deleteLoreSelectionAfterConfirm } from './lorebase-removal.js';
+import { isPinnedHere, setPinnedHere } from './lorebase-pins.js';
 import { editedDescription, editedKeys } from './lorebase-keys-core.js';
 import { keyStateOf, onKeyStateChange, readBookKeys, regenerateKeys, saveEditedKeys, storedDescriptionsOf } from './lorebase-keys.js';
 import { keyWritingProblem } from './lorebase-setup.js';
@@ -96,7 +98,20 @@ const readinessText = readiness => (readiness ? JSON.stringify(readiness) : '');
 function rowMarkup(session, row) {
     const readiness = readinessFor(session, row);
     session.shownReadiness.set(row.uid, readinessText(readiness));
-    return entryRowMarkup(row, { isTicked: session.ticked.has(row.uid), readiness });
+    const pin = getCurrentChatId() ? { isPinned: isPinnedHere(session.bookName, row.uid) } : null;
+    return entryRowMarkup(row, { isTicked: session.ticked.has(row.uid), readiness, pin });
+}
+
+/** Pins an entry in the open chat, or takes its pin out, and redraws its row. */
+async function togglePin(root, session, uid) {
+    const row = session.rows.find(candidate => candidate.uid === uid);
+    if (!row || !getCurrentChatId()) return;
+    await setPinnedHere(session.bookName, uid, !isPinnedHere(session.bookName, uid));
+    const element = entryElementOf(root, uid);
+    if (element) {
+        element.outerHTML = rowMarkup(session, row);
+        entryElementOf(root, uid)?.querySelector('[data-lorebase-action="toggle-pin"]')?.focus();
+    }
 }
 
 /** The entries of the book shown with these uids, as loadWorldInfo returned them. */
@@ -590,6 +605,8 @@ function onAction(root, session, element, event) {
         toggleEntry(root, session, element.dataset.lorebaseUid);
     } else if (name === 'show-entry') {
         void showEntry(session, element.dataset.lorebaseUid);
+    } else if (name === 'toggle-pin') {
+        void togglePin(root, session, element.dataset.lorebaseUid);
     } else if (name === 'edit-keys') {
         void editKeys(session, element.dataset.lorebaseUid);
     } else if (name === 'tick-suggested') {

@@ -387,11 +387,12 @@ function failureLine(readiness) {
  * LoreBase toggle. An entry LoreBase cannot decide (SillyTavern keeps it, or it is empty) cannot be turned on, only off
  * when it was selected before it became one.
  * @param {import('./lorebase-selection-core.js').SelectionRow} row
- * @param {{isTicked: boolean, readiness?: ReturnType<typeof import('./lorebase-selection-core.js').entryReadiness>|null}}
- *   view - readiness is the entry's state, for a selected entry LoreBase decides only
+ * @param {{isTicked: boolean, readiness?: ReturnType<typeof import('./lorebase-selection-core.js').entryReadiness>|null,
+ *   pin?: {isPinned: boolean}|null}} view - readiness is the entry's state, for a selected entry LoreBase decides only;
+ *   pin whether it is pinned in the open chat, null with no chat open, which offers no thumbtack
  * @returns {string}
  */
-export function entryRowMarkup(row, { isTicked, readiness = null }) {
+export function entryRowMarkup(row, { isTicked, readiness = null, pin = null }) {
     const canToggle = canToggleRow(row);
     const pill = readinessPill(readiness);
     const body = listRow({
@@ -412,6 +413,13 @@ export function entryRowMarkup(row, { isTicked, readiness = null }) {
                 title: 'Edit LoreBase keys',
                 isDisabled: readiness?.status === 'writing-keys',
                 data: action('edit-keys', { 'lorebase-uid': row.uid }),
+            }) : '',
+            // An entry LoreBase decides can be pinned in the open chat, which sends it on every reply there.
+            isDecidedRow(row) && pin ? iconButton({
+                icon: 'fa-thumbtack',
+                title: pin.isPinned ? 'Pinned in this chat: sent on every reply' : 'Pin in this chat',
+                isPressed: pin.isPinned,
+                data: action('toggle-pin', { 'lorebase-uid': row.uid }),
             }) : '',
             iconButton({
                 icon: 'fa-wand-magic-sparkles',

@@ -35,6 +35,8 @@ import { askOnLoreBase } from './lorebase-connection.js';
 import { askJev } from './lorebase-jev.js';
 import { keepPick, pickReuseKey, reusablePick, reusedLore } from './lorebase-pick-reuse.js';
 import { INPUT_FILTER_REFUSAL, JEV_PICK_CUT, loreForReplyByJev } from './lorebase-jev-core.js';
+import { withExtraPicks } from './lorebase-extras-core.js';
+import { pinnedHere } from './lorebase-pins.js';
 import { pickLimitOf, tableOfContents } from './lorebase-pick-core.js';
 import { preparedLoreBytes } from './lorebase-delivery-core.js';
 import { holdLoreForNextScan, initializeLoreBaseDelivery } from './lorebase-delivery.js';
@@ -295,14 +297,16 @@ async function askForReplyLore(settings, turn, run, isReply) {
             settings,
         })
         : null;
+    // The chat's pins go in on every reply, a reused pick's too, so a pick is kept without them.
+    const withPins = lore => withExtraPicks(lore, { pinned: pinnedHere() }, turn.books, loreBudget);
     const kept = reuseKey ? reusablePick(reuseKey) : null;
     if (kept) {
         log.lifecycle("LoreBase: reusing the last reply's pick: nothing it read has changed");
-        return reusedLore(kept);
+        return withPins(reusedLore(kept));
     }
     const lore = await pickByModel(settings, turn, run, { model, loreBudget });
     if (reuseKey && run.isCurrent()) keepPick(reuseKey, lore);
-    return lore;
+    return withPins(lore);
 }
 
 /**

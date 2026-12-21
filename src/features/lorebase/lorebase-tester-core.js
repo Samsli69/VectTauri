@@ -55,9 +55,10 @@ import { entryTitle } from './lorebase-splitter.js';
 export function replyReport({ lore, books, seconds }) {
     const entryOf = (bookName, uid) => books.find(book => book.bookName === bookName)?.entries.find(entry => entry.uid === uid);
     const sent = new Set(lore.sentPicks.map(pick => scanKey(pick.bookName, pick.uid)));
-    const picks = lore.picks.map(({ bookName, uid, title, basis, certain, why, needs, yes }) => ({
+    const picks = lore.picks.map(({ bookName, uid, title, basis, certain, why, needs, yes, via }) => ({
         bookName, uid, title, basis, certain, why, needs, yes: Number.isFinite(yes) ? yes : null,
         wholeText: withoutDecoratorLines(entryOf(bookName, uid)?.content), isSent: sent.has(scanKey(bookName, uid)), isInPrompt: null,
+        ...(via ? { via } : {}),
     }));
     const picked = new Set(picks.map(pick => scanKey(pick.bookName, pick.uid)));
     const skipped = books.flatMap(({ bookName, entries }) => entries

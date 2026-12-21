@@ -59,7 +59,14 @@ vi.mock('../src/sillytavern/world-info.js', () => ({
     selected_world_info: host.globalBooks,
     world_names: host.worldNames,
 }));
-vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => host.context, getCurrentChatId: () => host.chatId }));
+vi.mock('../src/sillytavern/chat.js', () => ({
+    getContext: () => host.context,
+    getCurrentChatId: () => host.chatId,
+    saveChatMetadataField: vi.fn(async (key, value) => {
+        if (value === undefined) delete host.context.chatMetadata[key];
+        else host.context.chatMetadata[key] = value;
+    }),
+}));
 vi.mock('../src/sillytavern/identifiers.js', () => ({ getCharaFilename: () => 'keeper-orrin' }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: host.settings, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/features/lorebase/lorebase-keys.js', () => ({
@@ -292,6 +299,24 @@ describe('keys (D17)', () => {
         actionButton('regenerate-keys').click();
         expect(host.regenerateKeysOfEntries).not.toHaveBeenCalled();
         expect(host.noticePopup.mock.calls[0][0][0].text).toContain('LoreBase writes keys only for entries it decides.');
+    });
+
+    it("pins an entry LoreBase decides in the open chat with its thumbtack, and takes the pin out again", async () => {
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['0'] }) };
+        await openScreen();
+        expect(actionButton('toggle-pin', '[data-lorebase-uid="1"]')).toBeNull();
+        actionButton('toggle-pin', '[data-lorebase-uid="0"]').click();
+        await vi.waitFor(() => expect(host.context.chatMetadata.vectfox_lorebase_pins).toEqual([{ bookName: 'Harbor Atlas', uid: 0 }]));
+        await vi.waitFor(() => expect(actionButton('toggle-pin', '[data-lorebase-uid="0"]').getAttribute('aria-pressed')).toBe('true'));
+        actionButton('toggle-pin', '[data-lorebase-uid="0"]').click();
+        await vi.waitFor(() => expect(host.context.chatMetadata).not.toHaveProperty('vectfox_lorebase_pins'));
+    });
+
+    it('offers no thumbtack with no chat open', async () => {
+        host.chatId = null;
+        host.settings.vecttauri.lorebase_books = { 'Harbor Atlas': oneSelectionRecord({ selectedUids: ['0'] }) };
+        await openScreen();
+        expect(actionButton('toggle-pin')).toBeNull();
     });
 
     it('says why Regenerate keys did not run, as when another run is on the progress panel', async () => {
