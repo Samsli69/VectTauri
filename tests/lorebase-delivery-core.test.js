@@ -124,6 +124,21 @@ describe('armScan', () => {
         expect(keysOf(loaded.chatLore)).toEqual([['lighthouse']]);
     });
 
+    it("clears the Delay of every entry LoreBase decides, as a scan would hold back LoreBase's whole block for it, and no other's", () => {
+        const loaded = loadedScan();
+        loaded.globalLore[1].delay = 40;
+        loaded.globalLore[2].delay = 40;
+        armScan(loaded, { takingPartUidsOf, deliveries: null });
+        expect(loaded.globalLore.map(entry => entry.delay)).toEqual([undefined, 0, 40, undefined, undefined]);
+    });
+
+    it('leads no block with the Delay of the entry it is made from', () => {
+        const loaded = loadedScan();
+        loaded.globalLore[1].delay = 40;
+        const { forced } = armScan(loaded, { takingPartUidsOf, deliveries: new Map([['Harbor Atlas.1', whole('Tides')]]) });
+        expect(forced[0].delay).toBe(0);
+    });
+
     it("gives a blanked entry a new key list, leaving the list SillyTavern's cached book shares with it", () => {
         const loaded = loadedScan();
         armScan(loaded, { takingPartUidsOf, deliveries: null });

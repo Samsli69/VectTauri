@@ -115,6 +115,15 @@ function lorebookBlock(picks) {
     return [`<${LOREBOOK_TAG}>`, ...lines, `</${LOREBOOK_TAG}>`].join('\n');
 }
 
+// An entry's Delay (SillyTavern's world-info.js, WorldInfoTimedEffects): a scan holds back an entry in its Delay before
+// it looks for a forced activation, so LoreBase's block, which takes the place of the entry it leads with, would be held
+// back whole, every pick in it, until the chat reached that many messages. Sticky and Cooldown keep an entry
+// SillyTavern's (undecidableReasonOf); a Delay does not, so in the scan's copy an entry LoreBase decides has none.
+function withoutDelay(entry) {
+    if (entry.delay) entry.delay = 0;
+    return entry;
+}
+
 /**
  * Arm one scan: blank the keys of every entry LoreBase decides in it, and return the forced activations of the picks
  * it holds. Keys are blanked by giving the entry a new empty list, as the scan's entries share their key lists with
@@ -142,8 +151,9 @@ export function armScan(loaded, { takingPartUidsOf, deliveries }) {
             const key = scanKey(entry.world, entry.uid);
             const delivery = deliveries?.get(key);
             // Copied before its keys are blanked, so the block keeps the entry as the scan loaded it.
-            if (delivery) sent.set(key, { entry: { ...entry }, delivery });
+            if (delivery) sent.set(key, { entry: withoutDelay({ ...entry }), delivery });
             entry.key = [];
+            withoutDelay(entry);
         }
     }
     const blocks = new Map();

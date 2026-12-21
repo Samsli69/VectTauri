@@ -383,6 +383,8 @@ Some pills say why an entry can't be turned on. The rest are there to help you c
 | Long | 1,000 tokens or more. Every pick goes in whole, so it takes a big bite of the lore budget. |
 | No title | The pick sees it only as "entry" and its UID, with its keys and its description, so it has less to go on. Give it a title in World Info first. |
 
+An entry's **Delay** is different: it doesn't keep the entry from LoreBase, and LoreBase doesn't follow it. Turned on, the entry can go in on any reply the pick chooses it, even before the chat has that many messages. TauriTavern would hold the entry back, and LoreBase's whole block with it, so LoreBase clears the Delay in its own copy of the scan. The book keeps it.
+
 If an entry was on before TauriTavern kept it, or before it went empty, you can still turn it off.
 
 Engine, Code keys and Mostly code are what I call engine entries. They drive a game rather than tell lore, so Tick all matching, Invert and a category's wand skip them. You can still turn one on with its own wand, or tick it by hand.
