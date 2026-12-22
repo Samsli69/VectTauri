@@ -40,6 +40,9 @@ const french = new Map(Object.entries({
     Character: 'Personnage', 'Feels about': 'Envers', 'Load pair': 'Charger le duo', 'Relationship in one line': 'Relation en une ligne',
     'Save relationship': 'Enregistrer la relation', 'Remove relationship': 'Supprimer la relation',
     'Compare by meaning sends up to 8 memories and 16 World Info passages to your embedding provider. Charges may apply.': 'La comparaison envoie jusqu’à 8 souvenirs et 16 passages d’univers au fournisseur d’embeddings. Des frais sont possibles.',
+    'Where were we?': 'Où en étions-nous ?', 'Latest events': 'Derniers événements', 'Open threads': 'Fils en suspens',
+    'Current situation': 'Situation actuelle', 'Select an EventBase collection for this chat.': 'Choisissez une collection EventBase pour ce chat.',
+    'The memory could not be read.': 'La mémoire n’a pas pu être lue.', 'No memories yet in this chat.': 'Aucun souvenir dans ce chat pour l’instant.',
 }));
 
 export function localizePanel(root, language) {

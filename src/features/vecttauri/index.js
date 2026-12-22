@@ -2,6 +2,7 @@
 export { fetchCoreFacts } from './eventbase-core-facts.js';
 export {
     clearStoryState,
+    currentStoryStateText,
     getStoryStateRecord,
     getStoryStateText,
     onExtractionRun,

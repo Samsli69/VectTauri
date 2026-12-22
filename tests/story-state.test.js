@@ -67,7 +67,7 @@ import {
     resolveStoryStateConfig, truncateAtLine, parseStoryStateReply, isSuspectShrink, buildStoryStateBlock,
     getStoryStateRecord, getStoryStateText, setStoryStateText, clearStoryState, undoStoryState,
     updateStoryState, onExtractionRun, runStoryStateInjection, rewindStoryState,
-    rebuildStoryState, takeBackfillChunk, estimateRebuildCalls, onFullIngestionRun,
+    rebuildStoryState, takeBackfillChunk, currentStoryStateText, estimateRebuildCalls, onFullIngestionRun,
 } from '../src/features/vecttauri/story-state.js';
 import { STORY_STATE_PROMPT_TAG } from '../src/shared/constants.js';
 import { clearContextReport, contextReport, finishContextReport, recordMemoryBlocks, startContextReport } from '../src/shared/context-report.js';
@@ -1080,5 +1080,24 @@ describe('Story State after cutting the end of a chat', () => {
         await first;
         expect((await queued).reason).toBe('rewound');
         expect(mocks.postChatCompletion).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('currentStoryStateText', () => {
+    const chat = n => Array.from({ length: n }, (_, i) => ({ name: 'Tav', mes: `message ${i}` }));
+
+    it('answers the note while the messages it was written from are there', () => {
+        mocks.live = chat(4);
+        setStoryStateText('uuid-1', 'At the gate.');
+        expect(currentStoryStateText('uuid-1', chat(6))).toBe('At the gate.');
+    });
+
+    it('answers nothing for a note from before a rewind, and writes nothing', () => {
+        mocks.live = chat(4);
+        setStoryStateText('uuid-1', 'At the gate.');
+        mocks.saveSettingsDebounced.mockClear();
+        expect(currentStoryStateText('uuid-1', chat(2))).toBe('');
+        expect(mocks.saveSettingsDebounced).not.toHaveBeenCalled();
+        expect(getStoryStateText('uuid-1')).toBe('At the gate.');
     });
 });

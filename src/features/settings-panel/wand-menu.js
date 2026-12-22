@@ -1,10 +1,12 @@
 /**
- * VectFox's row in SillyTavern's wand menu. Clicking it opens two rows under it, and keeps the menu open: Menu opens
+ * VectFox's row in SillyTavern's wand menu. Clicking it opens three rows under it, and keeps the menu open: Menu opens
  * VectFox's panel, and Last reply's lore shows the lorebook entries in the latest reply's prompt, LoreBase's picks in
- * blue and SillyTavern's own in green (features/reply-lore). Either closes the menu as SillyTavern's own rows do, and
- * any click elsewhere folds the two rows again.
+ * blue and SillyTavern's own in green (features/reply-lore), and Where were we? shows what the memory holds of the chat
+ * (features/recap). Each closes the menu as SillyTavern's own rows do, and
+ * any click elsewhere folds the three rows again.
  */
 import { addWandMenuRow } from '../../sillytavern/wand-menu.js';
+import { openRecap } from '../recap/index.js';
 import { openReplyLore } from '../reply-lore/index.js';
 import { openSettingsPanel } from './panel-shell.js';
 import { wandMenuMarkup } from './wand-menu-markup.js';
@@ -28,11 +30,12 @@ export function mountWandMenu() {
         chevron.classList.toggle('fa-chevron-right', !isShown);
     };
     toggle.addEventListener('click', event => {
-        // SillyTavern closes the menu on a click that reaches the page; this one only opens or folds the two rows.
+        // SillyTavern closes the menu on a click that reaches the page; this one only opens or folds the three rows.
         event.stopPropagation();
         showOptions(toggle.getAttribute('aria-expanded') !== 'true');
     });
     root.querySelector('[data-vectfox-wand="menu"]').addEventListener('click', () => void openSettingsPanel());
     root.querySelector('[data-vectfox-wand="last-reply-lore"]').addEventListener('click', () => void openReplyLore());
+    root.querySelector('[data-vectfox-wand="recap"]').addEventListener('click', () => void openRecap());
     document.addEventListener('click', () => showOptions(false));
 }

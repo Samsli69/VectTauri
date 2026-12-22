@@ -333,6 +333,20 @@ export function getStoryStateText(uuid) {
 }
 
 /**
+ * The note, unless the messages it was written from are gone (a rewind or a swipe): the test checkHistory makes before
+ * it restores the earlier note, made here without restoring or saving anything.
+ * @param {string} uuid
+ * @param {object[]} messages
+ * @returns {string}
+ */
+export function currentStoryStateText(uuid, messages) {
+    const record = getStoryStateRecord(uuid);
+    if (!Array.isArray(messages)) return record.text;
+    const stale = record.anchor ? !matches(record.anchor, messages) : record.coveredIdx != null && record.coveredIdx > messages.length;
+    return stale ? '' : record.text;
+}
+
+/**
  * Save a hand-edited note. It becomes the base of the next incremental update.
  * Capped like auto-updates; the previous text is kept for undo.
  * @param {string} uuid

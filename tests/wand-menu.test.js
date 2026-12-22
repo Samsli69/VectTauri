@@ -15,9 +15,12 @@ vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn() } }));
 vi.mock('../src/features/settings-panel/panel-shell.js', () => ({ openSettingsPanel: vi.fn(async () => {}) }));
 vi.mock('../src/features/reply-lore/index.js', () => ({ openReplyLore: vi.fn(async () => {}) }));
 
+vi.mock('../src/features/recap/index.js', () => ({ openRecap: vi.fn(async () => {}) }));
+
 const { log } = await import('../src/sillytavern/log.js');
 const { openSettingsPanel } = await import('../src/features/settings-panel/panel-shell.js');
 const { openReplyLore } = await import('../src/features/reply-lore/index.js');
+const { openRecap } = await import('../src/features/recap/index.js');
 const { mountWandMenu } = await import('../src/features/settings-panel/wand-menu.js');
 const { addWandMenuRow } = await import('../src/sillytavern/wand-menu.js');
 
@@ -56,13 +59,13 @@ describe("VectFox's row in the wand menu", () => {
         expect(menuOrder()).toEqual(['gallery_wand_container', 'mvuh_wand_button', 'VectFox_wand', 'same_rank_row']);
     });
 
-    it('goes into the wand menu with its two options folded, each a row of the menu itself, as SillyTavern stacks its own', () => {
+    it('goes into the wand menu with its three options folded, each a row of the menu itself, as SillyTavern stacks its own', () => {
         mountWandMenu();
         expect(menuOrder()).toEqual(['gallery_wand_container', 'VectFox_wand']);
         expect($id('VectFox_wand_toggle').textContent).toContain('VectFox');
         expect([...$id('VectFox_wand').children].map(row => row.id || row.dataset.vectfoxWand))
-            .toEqual(['VectFox_wand_toggle', 'menu', 'last-reply-lore']);
-        expect(optionRows().map(row => row.hidden)).toEqual([true, true]);
+            .toEqual(['VectFox_wand_toggle', 'menu', 'last-reply-lore', 'recap']);
+        expect(optionRows().map(row => row.hidden)).toEqual([true, true, true]);
     });
 
     it("opens Menu and Last reply's lore under it and folds them again, keeping its clicks from the page, where SillyTavern closes the menu", () => {
@@ -70,12 +73,12 @@ describe("VectFox's row in the wand menu", () => {
         const reachedPage = vi.fn();
         document.documentElement.addEventListener('click', reachedPage);
         $id('VectFox_wand_toggle').click();
-        expect(optionRows().map(row => row.hidden)).toEqual([false, false]);
+        expect(optionRows().map(row => row.hidden)).toEqual([false, false, false]);
         expect($id('VectFox_wand_toggle').getAttribute('aria-expanded')).toBe('true');
-        expect(optionRows().map(row => row.textContent.trim())).toEqual(['Menu', "Last reply's lore"]);
+        expect(optionRows().map(row => row.textContent.trim())).toEqual(['Menu', "Last reply's lore", 'Where were we?']);
 
         $id('VectFox_wand_toggle').click();
-        expect(optionRows().map(row => row.hidden)).toEqual([true, true]);
+        expect(optionRows().map(row => row.hidden)).toEqual([true, true, true]);
         expect($id('VectFox_wand_toggle').getAttribute('aria-expanded')).toBe('false');
         expect(reachedPage).not.toHaveBeenCalled();
         document.documentElement.removeEventListener('click', reachedPage);
@@ -86,12 +89,12 @@ describe("VectFox's row in the wand menu", () => {
         $id('VectFox_wand_toggle').click();
         option('menu').click();
         expect(openSettingsPanel).toHaveBeenCalledTimes(1);
-        expect(optionRows().map(row => row.hidden)).toEqual([true, true]);
+        expect(optionRows().map(row => row.hidden)).toEqual([true, true, true]);
 
         $id('VectFox_wand_toggle').click();
         option('last-reply-lore').click();
         expect(openReplyLore).toHaveBeenCalledTimes(1);
-        expect(optionRows().map(row => row.hidden)).toEqual([true, true]);
+        expect(optionRows().map(row => row.hidden)).toEqual([true, true, true]);
     });
 
     it('says in the console when SillyTavern has no wand menu, and adds nothing', () => {
@@ -99,5 +102,17 @@ describe("VectFox's row in the wand menu", () => {
         mountWandMenu();
         expect($id('VectFox_wand')).toBeNull();
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('wand menu'));
+    });
+});
+
+describe('Where were we?', () => {
+    it('is the third row, folded, and opens the recap', () => {
+        mountWandMenu();
+        const rows = optionRows();
+        expect(rows.map(row => row.dataset.vectfoxWand)).toEqual(['menu', 'last-reply-lore', 'recap']);
+        expect(rows[2].hidden).toBe(true);
+        expect(rows[2].textContent.trim()).toBe('Where were we?');
+        option('recap').click();
+        expect(openRecap).toHaveBeenCalledTimes(1);
     });
 });
