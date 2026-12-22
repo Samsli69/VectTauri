@@ -269,7 +269,8 @@ export function clearStateOfDeletedOrImportedCollection(collectionId) {
 }
 
 /**
- * COMPLETE collection deletion - removes from ALL THREE stores:
+ * COMPLETE collection deletion - removes from ALL THREE stores, the vectors first: when they cannot be deleted (Qdrant
+ * stopped, say), the collection stays registered with its locks, name and settings, so it can be deleted again.
  * 1. Vector backend (actual embeddings)
  * 2. Registry (collection tracking)
  * 3. Metadata (display names, settings, chunk info)
@@ -293,14 +294,14 @@ export async function deleteCollection(collectionId, settings, registryKey = nul
 
     // Step 1: Delete vectors from backend (most important - actual data).
     // purgeVectorIndex logs its own error and returns false instead of throwing.
-    // Registry/metadata cleanup continues either way.
-    if (await purgeVectorIndex(collectionId, settings)) {
-        vectorsDeleted = true;
-        log.verbose(`VectFox: ✓ Deleted vectors for ${collectionId}`);
-    } else {
-        errors.push('Vectors: purge failed (see console)');
-        log.warn(`VectFox: ✗ Failed to delete vectors for ${collectionId}`);
+    if (!await purgeVectorIndex(collectionId, settings)) {
+        log.warn(`VectFox: ✗ Failed to delete vectors for ${collectionId}: it is kept, with its locks and settings`);
+        // Some of its vectors may be gone (one source folder of two), so what is held in memory is read again.
+        clearStateOfDeletedOrImportedCollection(collectionId);
+        return { success: false, errors: ['Vectors: purge failed (see console)'], vectorsDeleted, registryDeleted, metadataDeleted };
     }
+    vectorsDeleted = true;
+    log.verbose(`VectFox: ✓ Deleted vectors for ${collectionId}`);
 
     // Step 2: Unregister from registry (try both formats)
     try {
@@ -344,10 +345,6 @@ export async function deleteCollection(collectionId, settings, registryKey = nul
         // VEC-28: Warn about partial deletion to prevent zombie collections
         const warningMsg = `VectFox: ⚠️ PARTIAL DELETION of ${collectionId} - may create zombie collection. Errors: ${errors.join(', ')}`;
         log.error(warningMsg);
-        // Only treat as critical failure if ALL steps failed
-        if (!vectorsDeleted && !registryDeleted && !metadataDeleted) {
-            throw new Error(`Complete deletion failure for ${collectionId}: ${errors.join(', ')}`);
-        }
     }
 
     return {

@@ -39,7 +39,9 @@ vi.mock('../../../../textgen-settings.js', () => ({}));
 import { extension_settings } from '../../../../extensions.js';
 import { purgeVectorIndex } from '../src/features/vector-backend/vector-api.js';
 import { log } from '../src/sillytavern/log.js';
+import { getCollectionMeta, setCollectionMeta } from '../src/features/collections/collection-metadata.js';
 import {
+    deleteCollection,
     deleteCollectionWhereDiscovered,
     discoverExistingCollections,
     getCollectionRegistry,
@@ -125,6 +127,22 @@ describe('deleteCollectionWhereDiscovered', () => {
 
         expect(isGone).toBe(false);
         expect(log.warn).toHaveBeenCalledWith(`LoreBase: the collection ${DISCOVERED_ID} was only partly deleted:`, ['Vectors: purge failed (see console)']);
+    });
+
+    it('keeps the collection listed, with its locks and its name, when its vectors could not be deleted', async () => {
+        setCollectionMeta(DISCOVERED_KEY, { displayName: 'Harbor', lockedToChatIds: ['chat-1'] });
+        purgeVectorIndex.mockResolvedValueOnce(false);
+
+        await expect(deleteCollection(DISCOVERED_ID, SETTINGS, DISCOVERED_KEY)).resolves.toMatchObject({
+            success: false, vectorsDeleted: false, registryDeleted: false, metadataDeleted: false,
+        });
+        expect(getCollectionRegistry()).toContain(DISCOVERED_KEY);
+        expect(getCollectionMeta(DISCOVERED_KEY)).toMatchObject({ displayName: 'Harbor', lockedToChatIds: ['chat-1'] });
+
+        // Tried again once the backend answers, it goes everywhere.
+        await expect(deleteCollection(DISCOVERED_ID, SETTINGS, DISCOVERED_KEY)).resolves.toMatchObject({ success: true });
+        expect(getCollectionRegistry()).not.toContain(DISCOVERED_KEY);
+        expect(extension_settings.vecttauri.collections[DISCOVERED_KEY]).toBeUndefined();
     });
 
     it('reads a delete that throws as not gone, logs it under the caller\'s label, and never throws', async () => {

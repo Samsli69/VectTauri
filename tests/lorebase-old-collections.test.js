@@ -15,6 +15,8 @@ vi.mock('../src/features/collections/index.js', () => ({
     deleteCollectionWhereDiscovered: vi.fn(async () => true),
     getCollectionCharacterLocks: vi.fn(key => host.locks[key]?.characters ?? []),
     getCollectionLocks: vi.fn(key => host.locks[key]?.chats ?? []),
+    removeCollectionLock: vi.fn((key, id) => { host.locks[key].chats = host.locks[key].chats.filter(kept => kept !== id); }),
+    removeCollectionCharacterLock: vi.fn((key, id) => { host.locks[key].characters = host.locks[key].characters.filter(kept => kept !== id); }),
     getCollectionRegistry: vi.fn(() => host.registry),
 }));
 vi.mock('../src/sillytavern/chat.js', () => ({
@@ -31,7 +33,7 @@ const { deleteCollectionWhereDiscovered, getCollectionRegistry } = await import(
 const { log } = await import('../src/sillytavern/log.js');
 const { noticePopup } = await import('../src/sillytavern/popup.js');
 const { extension_settings } = await import('../src/sillytavern/settings.js');
-const { getLoreBook } = await import('../src/features/lorebase/lorebase-books.js');
+const { getLoreBook, setLoreSelectionLock } = await import('../src/features/lorebase/lorebase-books.js');
 const { deleteOldLorebookCollections } = await import('../src/features/lorebase/lorebase-old-collections.js');
 
 const SETTINGS = { vector_backend: 'standard', embedding_provider: 'transformers' };
@@ -76,6 +78,17 @@ describe('deleting the old lorebook collections at start', () => {
         expect(getLoreBook('Harbor Atlas').selections).toEqual([expect.objectContaining({ name: 'Harbor Atlas', lockedToChatIds: ['chat-1'], lockedToCharacterAvatars: ['keeper_orrin.png'] })]);
         // No character sits at place 5 in SillyTavern's list, so that lock has no one to move to.
         expect(getLoreBook('Tide Tables').selections[0]).toMatchObject({ lockedToChatIds: ['chat-2'], lockedToCharacterAvatars: [] });
+    });
+
+    it('moves the locks once: a lock the user took off the book stays off when the deletion is tried again', async () => {
+        vi.mocked(deleteCollectionWhereDiscovered).mockResolvedValue(false);
+        await deleteOldLorebookCollections(SETTINGS);
+        const [selection] = getLoreBook('Harbor Atlas').selections;
+        setLoreSelectionLock('Harbor Atlas', selection.id, { chatId: 'chat-1' }, false);
+        setLoreSelectionLock('Harbor Atlas', selection.id, { characterAvatar: 'keeper_orrin.png' }, false);
+
+        await deleteOldLorebookCollections(SETTINGS);
+        expect(getLoreBook('Harbor Atlas').selections[0]).toMatchObject({ lockedToChatIds: [], lockedToCharacterAvatars: [] });
     });
 
     it('returns the notice lines, naming each book once, and shows nothing itself', async () => {

@@ -3,7 +3,8 @@
  *
  * Compact collection in the Database Browser (src/features/database-browser/database-browser.js), pressed as a user
  * would: only EventBase collections in Qdrant get the button; it says when there is nothing to compact, counts what it
- * removes before it runs, removes nothing on Cancel, and shows the collection's new count once it ran.
+ * removes before it runs, removes nothing on Cancel, and shows the collection's new count once it ran. Delete keeps the
+ * row of a collection whose storage did not delete it, and says so.
  *
  * The real browser and its markup run; the collections, the EventBase compaction, the dialogs it opens over itself and
  * the host modules are stubbed, and its dialog is the page.
@@ -17,6 +18,7 @@ const host = vi.hoisted(() => ({ answer: true, close: null, collections: [] }));
 const compaction = vi.hoisted(() => ({ planCollectionCompaction: vi.fn(), compactCollection: vi.fn() }));
 
 vi.mock('../src/features/collections/index.js', () => ({
+    deleteCollection: vi.fn(),
     loadAllCollections: async () => host.collections.map(collection => ({ ...collection })),
     getCollectionListing: () => [],
     cleanupOrphanedMeta: () => ({ removed: 0 }),
@@ -50,6 +52,7 @@ vi.mock('../src/features/database-browser/size-inspector.js', () => ({ bindSizeI
 vi.mock('../src/features/database-browser/collection-dialogs.js', () => ({ editCollectionSettings: vi.fn(), renameCollection: vi.fn(), switchCollectionModel: vi.fn() }));
 
 const { initializeDatabaseBrowser, openDatabaseBrowser } = await import('../src/features/database-browser/database-browser.js');
+const { deleteCollection } = await import('../src/features/collections/index.js');
 const { confirmPopup } = await import('../src/sillytavern/popup.js');
 
 const MIRA = { id: 'vf_eventbase_qdrant_rook_mira_aaaa', registryKey: 'qdrant:vf_eventbase_qdrant_rook_mira_aaaa', name: 'Mira', type: 'chat', backend: 'qdrant', chunkCount: 9, enabled: true, scope: 'chat' };
@@ -151,5 +154,34 @@ describe('Compact collection', () => {
         await openBrowser();
         compactButton(MIRA).click();
         await vi.waitFor(() => expect(toastr.error).toHaveBeenCalledWith('Compact collection failed: Could not read this collection\'s events. See the console.', 'VectFox'));
+    });
+});
+
+describe('Delete', () => {
+    const NOTHING_WENT = { success: false, errors: ['Vectors: purge failed (see console)'], vectorsDeleted: false };
+    const deleteButton = collection => document.querySelector(`[data-collection-action="delete"][data-collection-key="${collection.registryKey}"]`);
+
+    it('keeps the row of a collection its storage did not delete, and says it was not deleted', async () => {
+        deleteCollection.mockResolvedValue(NOTHING_WENT);
+        await openBrowser();
+        deleteButton(MIRA).click();
+        await vi.waitFor(() => expect(toastr.error).toHaveBeenCalledWith(expect.stringContaining('Mira was not deleted'), 'VectFox'));
+        expect(rowOf(MIRA)).not.toBeNull();
+    });
+
+    it('takes the row away once the collection is deleted', async () => {
+        deleteCollection.mockResolvedValue({ success: true, errors: [], vectorsDeleted: true });
+        await openBrowser();
+        deleteButton(MIRA).click();
+        await vi.waitFor(() => expect(rowOf(MIRA)).toBeNull());
+        expect(toastr.error).not.toHaveBeenCalled();
+    });
+
+    it('counts it as failed, not as partly deleted, among the ticked ones', async () => {
+        deleteCollection.mockImplementation(async id => (id === MIRA.id ? NOTHING_WENT : { success: true, errors: [], vectorsDeleted: true }));
+        await openBrowser();
+        $('#vectfox_bulk_select_all').prop('checked', true).trigger('change');
+        $('[data-browser-action="bulk-delete"]').trigger('click');
+        await vi.waitFor(() => expect(toastr.warning).toHaveBeenCalledWith('Deleted 3, partly deleted 0, failed 1. The console has the reason.', 'VectFox'));
     });
 });

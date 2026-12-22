@@ -6,19 +6,26 @@
  * choose entries for again. It asks nothing (D5): no old collection can serve LoreBase. A collection that could not be
  * deleted is tried again at the next start, and when none could be, there are no lines.
  */
-import { deleteCollectionWhereDiscovered, getCollectionCharacterLocks, getCollectionLocks, getCollectionRegistry } from '../collections/index.js';
+import {
+    deleteCollectionWhereDiscovered, getCollectionCharacterLocks, getCollectionLocks, getCollectionRegistry, removeCollectionCharacterLock,
+    removeCollectionLock,
+} from '../collections/index.js';
 import { getContext } from '../../sillytavern/chat.js';
 import { log } from '../../sillytavern/log.js';
 import { world_names } from '../../sillytavern/world-info.js';
 import { ensureLoreSelection, setLoreSelectionLock } from './lorebase-books.js';
 import { oldCollectionsNoticeLines, oldLorebookCollections } from './lorebase-old-collections-core.js';
 
+// A collection that cannot be deleted keeps its record, so its locks leave it here: moved again at the next start, they
+// would lock the book where the user has unlocked it since.
 function moveLocksToBooks(collections) {
-    for (const { bookName, chatIds, characterAvatars } of collections) {
+    for (const { registryKey, bookName, chatIds, characterAvatars } of collections) {
         if (!bookName) continue;
         const { id } = ensureLoreSelection(bookName);
         for (const chatId of chatIds) setLoreSelectionLock(bookName, id, { chatId }, true);
         for (const characterAvatar of characterAvatars) setLoreSelectionLock(bookName, id, { characterAvatar }, true);
+        for (const chatId of getCollectionLocks(registryKey)) removeCollectionLock(registryKey, chatId);
+        for (const characterId of getCollectionCharacterLocks(registryKey)) removeCollectionCharacterLock(registryKey, String(characterId));
     }
 }
 

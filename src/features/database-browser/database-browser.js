@@ -1534,6 +1534,10 @@ async function deleteOneCollection(collection) {
 
   try {
     const result = await deleteCollectionEverywhere(collection);
+    if (!result.vectorsDeleted) {
+      toast.error(`${collection.name} was not deleted: its storage did not answer or refused. It keeps its locks and settings. The console has the reason.`, "VectFox");
+      return;
+    }
     browserState.collections = browserState.collections.filter((c) => collectionKey(c) !== key);
     browserState.storyLinkReads.delete(key);
     browserState.storyLinkDescriptions.delete(key);
@@ -1558,7 +1562,7 @@ async function deleteOneCollection(collection) {
  * index the plugin found on disk, so the Standard backend purges the real {source}/{collectionId}/{model}/ paths, not
  * the current embedding provider's, which may not match what is on disk.
  * @param {object} collection
- * @returns {Promise<{success: boolean, errors: string[]}>}
+ * @returns {Promise<{success: boolean, errors: string[], vectorsDeleted: boolean}>} vectorsDeleted false: nothing went
  */
 function deleteCollectionEverywhere(collection) {
   const collectionSettings = {
@@ -1743,7 +1747,7 @@ async function deleteTicked() {
     try {
       const result = await deleteCollectionEverywhere(collection);
       if (result.success) successCount++;
-      else partialCount++;
+      else if (result.vectorsDeleted) partialCount++;
     } catch (error) {
       log.error(`VectFox: Failed to delete ${collection.id}`, error);
     }
