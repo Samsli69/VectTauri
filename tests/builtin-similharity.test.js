@@ -1653,3 +1653,78 @@ describe('builtin shim batched record loads', () => {
         expect(data.items.map(i => i.text)).toEqual(['in lru_x', 'slow', 'queued']);
     });
 });
+
+// The rules of TauriTavern's vector_service.rs (SourceContext::from_request): a source it does not know is refused, and a
+// server the user runs is named by its URL, which is part of where its vectors are kept.
+describe('deleting and editing on Standard, on a host that answers as TauriTavern does', () => {
+    const KNOWN = ['transformers', 'openrouter', 'electronhub', 'ollama', 'llamacpp', 'vllm', 'koboldcpp'];
+    const NEEDS_URL = ['ollama', 'llamacpp', 'vllm', 'koboldcpp'];
+    const URL_FIELD = { apiUrl: 'http://127.0.0.1:11434' };
+    let realFetch;
+    let native;
+
+    const scopeOf = body => JSON.stringify([body.collectionId, body.source, body.model, body.apiUrl ?? '']);
+    const refuse = message => ({ ok: false, status: 400, text: async () => JSON.stringify({ error: true, message }) });
+    const patchText = (hash, body) => builtinFetch(`${H}/chunks/${hash}/text`, { method: 'PATCH', body: JSON.stringify(body) });
+    const listed = async collectionId => (await (await post(`${H}/chunks/list`, { collectionId })).json()).items.map(item => item.text);
+
+    beforeEach(() => {
+        resetBuiltinStoreProbe();
+        native = new Map();
+        realFetch = globalThis.fetch;
+        globalThis.fetch = async (url, init) => {
+            const body = JSON.parse(init.body);
+            if (!KNOWN.includes(body.source)) return refuse(`Unknown vector source: ${body.source}`);
+            if (NEEDS_URL.includes(body.source) && !body.apiUrl) return refuse('apiUrl is required');
+            if (body.source === 'koboldcpp' && !body.model) return refuse('model is required');
+            if (body.source === 'koboldcpp' && body.items && !body.embeddings) return refuse('KoboldCpp embeddings and reported model are required');
+            const kept = native.get(scopeOf(body)) ?? new Set();
+            if (String(url).endsWith('/insert')) body.items.forEach(item => kept.add(item.hash));
+            if (String(url).endsWith('/delete')) body.hashes.forEach(hash => kept.delete(hash));
+            native.set(scopeOf(body), kept);
+            return { ok: true, status: 200, text: async () => '' };
+        };
+    });
+    afterEach(() => { globalThis.fetch = realFetch; });
+
+    const CASES = [
+        ['transformers', {}], ['openrouter', {}], ['ollama', URL_FIELD], ['llamacpp', URL_FIELD], ['vllm', URL_FIELD],
+        ['custom', URL_FIELD], ['electronhub', {}],
+    ];
+    const itemsOf = () => [
+        { hash: 1, text: 'forget me', index: 0, vector: [1, 0], metadata: {} }, { hash: 2, text: 'keep me', index: 1, vector: [0, 1], metadata: {} },
+    ];
+
+    it.each([...CASES, ['koboldcpp', URL_FIELD]])('deletes a memory on %s, from the store and from the host', async (source, fields) => {
+        const request = { collectionId: `c-del-${source}`, source, model: 'm', ...fields };
+        expect((await post(`${H}/chunks/insert`, { ...request, items: itemsOf() })).ok).toBe(true);
+        const answer = await post(`${H}/chunks/delete`, { ...request, hashes: [1] });
+        expect(await answer.json()).toEqual({ success: true, deleted: 1 });
+        expect(await listed(request.collectionId)).toEqual(['keep me']);
+        expect([...native.values()].flatMap(kept => [...kept])).not.toContain(1);
+    });
+
+    it.each(CASES)('replaces a memory\'s text on %s, leaving no copy of the old one', async (source, fields) => {
+        const request = { collectionId: `c-edit-${source}`, source, model: 'm', ...fields };
+        await post(`${H}/chunks/insert`, { ...request, items: itemsOf() });
+        const answer = await patchText(1, { ...request, text: 'new words', vector: [1, 1] });
+        expect(answer.ok).toBe(true);
+        expect((await listed(request.collectionId)).sort()).toEqual(['keep me', 'new words']);
+        expect([...native.values()].flatMap(kept => [...kept])).not.toContain(1);
+    });
+
+    it('deletes on a KoboldCPP profile that names no model, under which the host can hold nothing', async () => {
+        const collectionId = 'c-del-kobold-no-model';
+        await post(`${H}/chunks/insert`, { collectionId, source: 'transformers', model: 'm', items: itemsOf() });
+        expect((await post(`${H}/chunks/delete`, { collectionId, source: 'koboldcpp', model: '', ...URL_FIELD, hashes: [1] })).ok).toBe(true);
+        expect(await listed(collectionId)).toEqual(['keep me']);
+    });
+
+    it('still fails, and keeps the memory, when the host refuses the deletion', async () => {
+        const request = { collectionId: 'c-del-refused', source: 'ollama', model: 'm', ...URL_FIELD };
+        await post(`${H}/chunks/insert`, { ...request, items: itemsOf() });
+        const answer = await post(`${H}/chunks/delete`, { ...request, apiUrl: undefined, hashes: [1] });
+        expect(answer.ok).toBe(false);
+        expect(await listed(request.collectionId)).toEqual(['forget me', 'keep me']);
+    });
+});

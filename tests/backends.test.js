@@ -127,6 +127,7 @@ vi.mock('../src/shared/constants.js', () => ({
 import { StandardBackend } from '../src/features/vector-backend/standard.js';
 import { QdrantBackend, setInsertedCollectionRegistrar } from '../src/features/vector-backend/qdrant.js';
 import { qdrantTarget } from '../src/features/vector-backend/qdrant-target.js';
+import { embeddingProfileRequestFields } from '../src/features/embedding/providers.js';
 import { getPluginProbe, similharityStanding } from '../src/shared/similharity-plugin.js';
 import { buildRegistryKey } from '../src/shared/collection-ids.js';
 import { VectorBackend } from '../src/features/vector-backend/backend-interface.js';
@@ -465,6 +466,25 @@ describe('StandardBackend', () => {
                     method: 'POST',
                 })
             );
+        });
+
+        it('names the server of an embedding profile to the plugin, whose host keeps the vectors under its URL', async () => {
+            backend.pluginAvailable = true;
+            embeddingProfileRequestFields.mockResolvedValueOnce({ apiUrl: 'http://lantern:8080' });
+            fetchMock.mockResolvedValueOnce(mockFetchResponse({ success: true }));
+            await backend.deleteVectorItems('test-collection', [12345], { ...defaultSettings, embedding_provider: 'llamacpp' });
+            const [url, request] = fetchMock.mock.calls[0];
+            expect(url).toBe('/api/plugins/similharity/chunks/delete');
+            expect(JSON.parse(request.body)).toMatchObject({ source: 'llamacpp', hashes: [12345], apiUrl: 'http://lantern:8080' });
+        });
+
+        it('deletes on a Custom source even when its profile can no longer be used: its vectors are in our own store', async () => {
+            backend.pluginAvailable = true;
+            embeddingProfileRequestFields.mockClear();
+            fetchMock.mockResolvedValueOnce(mockFetchResponse({ success: true }));
+            await backend.deleteVectorItems('test-collection', [12345], { ...defaultSettings, embedding_provider: 'custom' });
+            expect(embeddingProfileRequestFields).not.toHaveBeenCalled();
+            expect(fetchMock).toHaveBeenCalledOnce();
         });
 
         it('should throw on delete failure', async () => {

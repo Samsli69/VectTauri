@@ -397,6 +397,17 @@ async function nativeVector(endpoint, body, signal = null) {
     }
 }
 
+/**
+ * Delete hashes from the host's vectors, in the place the request's source, model and server URL name. A client-side
+ * source has none there: its vectors are only in the built-in store, and the host refuses a source it does not know.
+ * Nor has KoboldCPP with no model: the host refuses that for an insert and a deletion alike.
+ */
+async function deleteNativeVectors(collectionId, hashes, body) {
+    if (CLIENT_SIDE_SOURCES.includes(body?.source)) return;
+    if (body?.source === 'koboldcpp' && !String(body.model ?? '').trim()) return;
+    await nativeVector('delete', { ...nativeBody(body), source: body?.source || 'transformers', collectionId, hashes });
+}
+
 // ---------------------------------------------------------------------------
 // Endpoint implementations
 // ---------------------------------------------------------------------------
@@ -785,7 +796,7 @@ async function handleQuery(body, { signal = null } = {}) {
  * POST /chunks/delete — native delete + drop stored metadata per hash.
  */
 async function handleDelete(body) {
-    const { hashes, source, model } = body ?? {};
+    const { hashes } = body ?? {};
     const collectionId = bareCollectionId(body?.collectionId);
     if (!collectionId || !Array.isArray(hashes)) {
         return fail(400, 'chunks/delete: collectionId and hashes[] are required');
@@ -794,7 +805,7 @@ async function handleDelete(body) {
     writeOrder.overtake(writeKey, { hashes });
     try {
         await writeOrder.queueWrite(writeKey, async () => {
-            await nativeVector('delete', { collectionId, source: source || 'transformers', model, hashes });
+            await deleteNativeVectors(collectionId, hashes, body);
             const ns = chunkNamespace(collectionId);
             for (const hash of hashes) {
                 await storeDeleteJson(ns, hash);
@@ -1215,14 +1226,7 @@ async function handlePatchText(hash, body) {
         cacheUpsertRecord(collectionId, newHash, updatedRecord);
 
         if (String(newHash) !== String(oldHash)) {
-            if (!isClientSide) {
-                await nativeVector('delete', {
-                    collectionId,
-                    source: body?.source || 'transformers',
-                    model: body?.model,
-                    hashes: [oldHash],
-                });
-            }
+            await deleteNativeVectors(collectionId, [oldHash], body);
             await storeDeleteJson(ns, found.hash);
             cacheDeleteRecords(collectionId, [found.hash]);
             _hashAliases.set(_aliasKey(collectionId, hash), { newHash, ts: Date.now() });

@@ -48,6 +48,14 @@ import { CLIENT_SIDE_SOURCES } from './builtin-embedding.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 
 
+const BACKEND_PREFIXES = ['standard', 'vectra', 'qdrant'];
+
+/** A registry key ("backend:collectionId") as the bare collection ID Similharity expects; a bare ID as it is. */
+function withoutBackendPrefix(collectionId) {
+    const parts = collectionId.split(':');
+    return parts.length >= 2 && BACKEND_PREFIXES.includes(parts[0]) ? parts.slice(1).join(':') : collectionId;
+}
+
 /**
  * Build provider-specific parameters for API requests: a URL-based provider's server URL, and on a llama.cpp,
  * KoboldCPP or Custom profile its key's ID.
@@ -487,12 +495,7 @@ export class StandardBackend extends VectorBackend {
         const source = settings.embedding_provider || 'transformers';
 
         // Strip backend prefix from registry keys (same as queryCollection)
-        const knownBackends = ['standard', 'vectra', 'qdrant'];
-        const parts = collectionId.split(':');
-        let bareCollectionId = collectionId;
-        if (parts.length >= 2 && knownBackends.includes(parts[0])) {
-            bareCollectionId = parts.slice(1).join(':');
-        }
+        const bareCollectionId = withoutBackendPrefix(collectionId);
 
         // Storage path is vectors/{source}/{collectionId}/{model}/. Both the plugin
         // and ST's native /api/vector/delete honor `model` when it's in the body —
@@ -500,6 +503,8 @@ export class StandardBackend extends VectorBackend {
         // in the same partition the insert wrote to (e2e TEST 009 covers the
         // native path).
         if (this.pluginAvailable) {
+            // The host keeps a user-run server's vectors under its URL. A client-side source's are in our own store.
+            const providerParams = CLIENT_SIDE_SOURCES.includes(source) ? {} : await getProviderSpecificParams(settings, false);
             const response = await fetch('/api/plugins/similharity/chunks/delete', {
                 method: 'POST',
                 headers: getRequestHeaders(),
@@ -509,6 +514,7 @@ export class StandardBackend extends VectorBackend {
                     hashes,
                     source,
                     model,
+                    ...providerParams,
                 }),
             });
 
@@ -574,12 +580,7 @@ export class StandardBackend extends VectorBackend {
 
         // Registry keys arrive as "backend:collectionId". Strip the backend prefix
         // to get the bare ID the Similharity plugin expects.
-        const knownBackends = ['standard', 'vectra', 'qdrant'];
-        const parts = collectionId.split(':');
-        let bareCollectionId = collectionId;
-        if (parts.length >= 2 && knownBackends.includes(parts[0])) {
-            bareCollectionId = parts.slice(1).join(':');
-        }
+        const bareCollectionId = withoutBackendPrefix(collectionId);
 
         // When the Similharity plugin is available, data was inserted via the plugin's
         // path: vectors/{source}/{collectionId}/{model}/

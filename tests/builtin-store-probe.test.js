@@ -212,3 +212,29 @@ describe('parallelInSlices failure settling', () => {
         await expect(parallelInSlices([], 2, async v => v)).resolves.toEqual([]);
     });
 });
+
+// TauriTavern refuses to delete an entry that is not there: a deletion cut halfway could then never be finished.
+describe('deleting an entry the host no longer has', () => {
+    const failing = (keys) => {
+        const store = ttStoreFake();
+        store.deleteJson = vi.fn(async () => { throw new Error('Extension store entry not found: ns:main/k1'); });
+        store.listKeys = vi.fn(keys);
+        vi.stubGlobal('window', { __TAURITAVERN__: { api: { extension: { store } } } });
+    };
+
+    it('is done already when the host lists no such key', async () => {
+        failing(async () => ['k2']);
+        await expect(storeDeleteJson('ns', 'k1')).resolves.toBeUndefined();
+    });
+
+    it('fails when the entry is still there, or when the host cannot tell', async () => {
+        failing(async () => ['k1', 'k2']);
+        await expect(storeDeleteJson('ns', 'k1')).rejects.toThrow(/entry not found/);
+        resetBuiltinStoreProbe();
+        failing(async () => { throw new Error('locked'); });
+        await expect(storeDeleteJson('ns', 'k1')).rejects.toThrow(/entry not found/);
+        resetBuiltinStoreProbe();
+        failing(async () => null);
+        await expect(storeDeleteJson('ns', 'k1')).rejects.toThrow(/entry not found/);
+    });
+});

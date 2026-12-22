@@ -248,8 +248,19 @@ export async function storeGetJson(namespace, key) {
     return getFallbackTree()[namespace]?.[key] ?? null;
 }
 
+/** Whether the host's own list shows a key is not there; false when it cannot tell. */
+async function isKeyAbsent(store, namespace, key) {
+    try {
+        const keys = await store.listKeys({ namespace });
+        return Array.isArray(keys) && !keys.includes(key);
+    } catch {
+        return false; // EXPECTED: the deletion's own error is the one to show
+    }
+}
+
 /**
- * Deletes a key from a namespace.
+ * Deletes a key from a namespace. A key already gone is deleted: TauriTavern refuses to delete one it does not have,
+ * and a deletion cut halfway must still be finished by the next one.
  * @param {string} namespace
  * @param {string} key
  * @returns {Promise<void>}
@@ -259,7 +270,11 @@ export async function storeDeleteJson(namespace, key) {
     key = sanitizeStoreComponent(key);
     const store = await ttStoreOrFallback();
     if (store) {
-        await store.deleteJson({ namespace, key });
+        try {
+            await store.deleteJson({ namespace, key });
+        } catch (error) {
+            if (!await isKeyAbsent(store, namespace, key)) throw error;
+        }
         return;
     }
     if (tauriStoreUnresolved(store)) throw STORE_UNRESOLVED();
