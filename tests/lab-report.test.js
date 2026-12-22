@@ -25,4 +25,13 @@ describe('shared lab report helpers', () => {
         expect(validateOverrides('{"__proto__":{"x":1}}').ok).toBe(false);
         expect(canonicalJson({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
     });
+
+    it('removes a password or key written into a stored URL, and leaves an ordinary URL as it is', () => {
+        const { settings } = snapshotWithHash({
+            qdrant_url: 'https://bob:hunter2@q.example', embedding_vllm_url: 'https://e.example/v1?key=SECRET123', chat_vllm_url: 'http://127.0.0.1:8000/v1',
+            nested: { custom_url: 'https://p.example/?token=SECRET456' }, note: 'see ?page=2',
+        });
+        expect(JSON.stringify(settings)).not.toMatch(/hunter2|SECRET/);
+        expect(settings).toMatchObject({ chat_vllm_url: 'http://127.0.0.1:8000/v1', note: 'see ?page=2' });
+    });
 });

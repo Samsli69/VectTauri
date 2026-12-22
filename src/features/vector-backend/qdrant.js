@@ -45,7 +45,7 @@ import { ensureTokenizerModeLoaded, invalidateCollectionMetadata, settleTokenize
 import { buildRegistryKey } from '../../shared/collection-ids.js';
 import { chunkPayload, textWithKeywordSuffix } from './stored-chunk.js';
 import { indexOfListing } from './listing-index.js';
-import { readErrorBody } from '../../shared/server-error-text.js';
+import { readErrorBody, redactUrl } from '../../shared/server-error-text.js';
 import { PLUGIN_UPDATE_INSTRUCTIONS, getPluginProbe, isSimilharityVersionBehind, similharityStanding } from '../../shared/similharity-plugin.js';
 import { TENANTS_ANY_FILTER, TENANT_FIELD, qdrantTarget, stripRegistryPrefix } from './qdrant-target.js';
 import { resolveQdrantApiKey } from './builtin-credentials.js';
@@ -362,7 +362,7 @@ export class QdrantBackend extends VectorBackend {
                 host: null,
                 port: null,
             };
-            log.verbose('VectFox: Initializing Qdrant Cloud:', config.url);
+            log.verbose('VectFox: Initializing Qdrant Cloud:', redactUrl(config.url));
         } else {
             // Local mode: use host and port
             config = {
@@ -375,8 +375,8 @@ export class QdrantBackend extends VectorBackend {
             log.verbose('VectFox: Initializing local Qdrant:', `${config.host}:${config.port}`);
         }
 
-        // The key travels in the config; never log it.
-        const loggedConfig = { ...config, apiKey: config.apiKey ? '[key stored]' : null };
+        // The key travels in the config, or in the URL; never log it.
+        const loggedConfig = { ...config, url: config.url && redactUrl(config.url), apiKey: config.apiKey ? '[key stored]' : null };
         log.trace('VectFox: Sending Qdrant config to Similharity plugin:', JSON.stringify(loggedConfig));
 
         const response = await fetch('/api/plugins/similharity/backend/init/qdrant', {

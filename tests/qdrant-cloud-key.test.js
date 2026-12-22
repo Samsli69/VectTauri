@@ -144,4 +144,17 @@ describe('QdrantBackend.initialize on Qdrant Cloud', () => {
         expect(body.apiKey).toBeNull();
         expect(JSON.stringify(globalThis.fetch.mock.calls)).not.toContain(CLOUD_KEY);
     });
+
+    it('never logs a key or password written into the URL, which the config still carries', async () => {
+        stubTauriStore(new Map());
+        const spies = ['verbose', 'trace', 'lifecycle'].map(level => vi.spyOn(log, level).mockImplementation(() => {}));
+        const qdrant_url = 'https://cluster.example/?api-key=SECRET123';
+        await new QdrantBackend().initialize({ ...cloudSettings(), qdrant_url });
+        const initCall = globalThis.fetch.mock.calls.find(([url]) => url === INIT_URL);
+        expect(JSON.parse(initCall[1].body).url).toBe(qdrant_url);
+        const logged = JSON.stringify(spies.map(spy => spy.mock.calls));
+        expect(logged).toContain('cluster.example');
+        expect(logged).not.toContain('SECRET123');
+        for (const spy of spies) spy.mockRestore();
+    });
 });

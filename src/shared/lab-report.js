@@ -8,6 +8,7 @@
  * ============================================================================
  */
 import { loadExtensionManifest } from './extension-manifest.js';
+import { redactUrl } from './server-error-text.js';
 import { sha256 } from './sha256.js';
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -155,6 +156,9 @@ const SNAPSHOT_OMIT_KEYS = Object.freeze([
 /** A setting name that looks like a credential is redacted rather than copied. */
 const SECRET_KEY = /(^|[_-])(api[_-]?key|secret|token|password|authorization)(?=$|[_-])/i;
 
+/** A setting name that holds an address, which can carry a password or a key itself. */
+const URL_KEY = /(^|_)(url|host)$/i;
+
 const EMBEDDING_MODEL_FIELDS = Object.freeze({
     openrouter: 'embedding_openrouter_model',
     ollama: 'embedding_ollama_model',
@@ -164,13 +168,18 @@ const EMBEDDING_MODEL_FIELDS = Object.freeze({
 
 const encoder = new TextEncoder();
 
-/** Copy a settings value, replacing secret-looking entries with a marker. */
+function redactEntry(key, item) {
+    if (SECRET_KEY.test(key)) return '[redacted]';
+    return URL_KEY.test(key) && typeof item === 'string' ? redactUrl(item) : redactSnapshot(item);
+}
+
+/** Copy a settings value, replacing secret-looking entries with a marker, and what an address holds of one. */
 function redactSnapshot(value) {
     if (Array.isArray(value)) return value.map(redactSnapshot);
     if (value && typeof value === 'object') {
         const copy = {};
         for (const [key, item] of Object.entries(value)) {
-            copy[key] = SECRET_KEY.test(key) ? '[redacted]' : redactSnapshot(item);
+            copy[key] = redactEntry(key, item);
         }
         return copy;
     }
