@@ -35,7 +35,7 @@ import {
     validateOverrides,
 } from './recall-lab-core.js';
 import { evaluateMatchedQuestion, fingerprintOf, matchedAggregate, sameChatShare } from './recall-lab-match-core.js';
-import { embeddingInfoOf, extensionVersionOf, sha256Hex, snapshotWithHash } from '../../shared/lab-report.js';
+import { embeddingInfoOf, extensionVersionOf, redactFailureText, redactSnapshot, sha256Hex, snapshotWithHash } from '../../shared/lab-report.js';
 
 /** Under this share of collection B's events read from the open chat, the comparison stops. */
 export const SAME_CHAT_MIN_SHARE = 0.9;
@@ -87,7 +87,7 @@ function normalizeRunOutput(raw) {
         injectedEvents: Array.isArray(value.injectedEvents) ? value.injectedEvents.filter(event => event && typeof event === 'object') : [],
         injectedBytes: bytes,
         injectionText: typeof value.injectionText === 'string' ? value.injectionText : '',
-        failureMessage: typeof value.failureMessage === 'string' ? value.failureMessage : '',
+        failureMessage: typeof value.failureMessage === 'string' ? redactFailureText(value.failureMessage) : '',
     };
 }
 
@@ -237,7 +237,7 @@ export async function runRecallLab({
                 }), signal));
             } catch (error) {
                 if (signal?.aborted || error?.name === 'AbortError') throw abortError();
-                output = { injectedEventIds: [], injectedEvents: [], injectedBytes: 0, injectionText: '', failureMessage: '', error: String(error?.message || error) };
+                output = { injectedEventIds: [], injectedEvents: [], injectedBytes: 0, injectionText: '', failureMessage: '', error: redactFailureText(error?.message || error) };
             }
             if (profile.key === 'A') runsA.set(question.id, output);
             else runsB.set(question.id, output);
@@ -308,7 +308,7 @@ export async function runRecallLab({
             A: { name: 'current settings', overrides: null, ...snapshotA, aggregate: runA.aggregate, ...collectionOf(collectionA, compared?.eventsA) },
             B: runB ? {
                 name: nameOfB(),
-                overrides: checkedB.overrides,
+                overrides: redactSnapshot(checkedB.overrides),
                 ...snapshotB,
                 aggregate: runB.aggregate,
                 ...collectionOf(compared ? compared.targetB : collectionA, compared?.eventsB),

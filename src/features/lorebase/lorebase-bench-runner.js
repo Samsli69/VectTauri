@@ -21,7 +21,8 @@ import { pickLimitOf } from './lorebase-pick-core.js';
 import { sceneText } from './lorebase-scene-core.js';
 import { entryTitle } from './lorebase-splitter.js';
 import {
-    canonicalJson, cloneSettings, embeddingInfoOf, extensionVersionOf, mergeSettings, sha256Hex, snapshotWithHash, validateOverrides,
+    canonicalJson, cloneSettings, embeddingInfoOf, extensionVersionOf, mergeSettings, redactFailureText, redactSnapshot, sha256Hex,
+    snapshotWithHash, validateOverrides,
 } from '../../shared/lab-report.js';
 
 /**
@@ -67,7 +68,7 @@ function presetSettings(settings, accuracy) {
     return { ...settings, lorebase_accuracy: accuracy, lorebase_pick_limit: preset.pickLimit, lorebase_lore_budget_tokens: preset.loreBudget };
 }
 
-const messageOf = error => String(error?.message || error).replace(/\s+/g, ' ').trim();
+const messageOf = error => redactFailureText(error?.message || error).replace(/\s+/g, ' ').trim();
 
 /** Every ready selected entry of the books, for the card's Add an entry. */
 function entriesOf(books) {
@@ -296,7 +297,7 @@ export async function runBench({ dataset, settings, overridesB = null, signal = 
         environment: { extensionVersion: await extensionVersionOf(), embedding: embeddingInfoOf(settingsA) },
         profiles: {
             A: profileReport(profileA, 'current settings', null),
-            B: profileB ? profileReport(profileB, 'overrides', checked.overrides) : null,
+            B: profileB ? profileReport(profileB, 'overrides', redactSnapshot(checked.overrides)) : null,
         },
         comparison: profileB ? compareBench(profileA.rows, profileB.rows) : null,
         warnings,

@@ -8,7 +8,7 @@
  * ============================================================================
  */
 import { loadExtensionManifest } from './extension-manifest.js';
-import { redactUrl } from './server-error-text.js';
+import { redactKeyMaterial, redactUrl } from './server-error-text.js';
 import { sha256 } from './sha256.js';
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -144,20 +144,23 @@ export function mergeSettings(settings, overrides) {
     return mergeOverrideInto(settings, overrides);
 }
 
-/** Internal state and collection metadata that do not belong in a settings snapshot. */
-const SNAPSHOT_OMIT_KEYS = Object.freeze([
-    'collections',
-    'vecttauri_collection_registry',
-    'chat_lock_index',
-    'superadmin',
-    'forced_setting_values_applied',
-]);
+/**
+ * The only objects and lists a snapshot keeps. Every other one is a store the settings also hold: collections, the
+ * chats' Story State notes, LoreBase's books, former character names. A store added later is left out unless named here.
+ */
+const SNAPSHOT_KEPT_OBJECTS = new Set(['cleaning', 'debug_domain']);
+
+/** Single values that are internal state, not settings. */
+const SNAPSHOT_OMIT_KEYS = new Set(['superadmin']);
+
+const isSnapshotEntry = ([key, item]) => !SNAPSHOT_OMIT_KEYS.has(key)
+    && (item === null || typeof item !== 'object' || SNAPSHOT_KEPT_OBJECTS.has(key));
 
 /** A setting name that looks like a credential is redacted rather than copied. */
 const SECRET_KEY = /(^|[_-])(api[_-]?key|secret|token|password|authorization)(?=$|[_-])/i;
 
 /** A setting name that holds an address, which can carry a password or a key itself. */
-const URL_KEY = /(^|_)(url|host)$/i;
+const URL_KEY = /(^|_)(url|host|address)$/i;
 
 const EMBEDDING_MODEL_FIELDS = Object.freeze({
     openrouter: 'embedding_openrouter_model',
@@ -173,8 +176,11 @@ function redactEntry(key, item) {
     return URL_KEY.test(key) && typeof item === 'string' ? redactUrl(item) : redactSnapshot(item);
 }
 
-/** Copy a settings value, replacing secret-looking entries with a marker, and what an address holds of one. */
-function redactSnapshot(value) {
+/**
+ * Copy a settings value, or profile B's overrides, replacing secret-looking entries with a marker, and what an address
+ * holds of one.
+ */
+export function redactSnapshot(value) {
     if (Array.isArray(value)) return value.map(redactSnapshot);
     if (value && typeof value === 'object') {
         const copy = {};
@@ -187,18 +193,27 @@ function redactSnapshot(value) {
 }
 
 /**
- * The settings a profile actually ran with, ready to put in the report. Collection metadata
- * and internal state are left out, and credential-looking values are replaced by
- * `[redacted]`; every other effective setting is kept, including the ones that decide
- * retrieval, ranking, dedup and budgets.
+ * A failure's text as a report holds it. It can quote a stored URL, so the value of each query parameter is removed too,
+ * and the words after the URL stay.
+ *
+ * @param {unknown} text
+ * @returns {string}
+ */
+export function redactFailureText(text) {
+    return redactKeyMaterial(text).replace(/([?&][^=&#\s"']+=)[^&#\s"']*/g, '$1[removed]');
+}
+
+/**
+ * The settings a profile actually ran with, ready to put in the report. What the settings
+ * hold about chats, characters, books and collections is left out, and credential-looking
+ * values are replaced by `[redacted]`; every single-value setting is kept, including the
+ * ones that decide retrieval, ranking, dedup and budgets.
  *
  * @param {object} settings
  * @returns {object}
  */
 function settingsSnapshot(settings) {
-    const copy = cloneSettings(settings);
-    for (const key of SNAPSHOT_OMIT_KEYS) delete copy[key];
-    return redactSnapshot(copy);
+    return redactSnapshot(Object.fromEntries(Object.entries(settings).filter(isSnapshotEntry)));
 }
 
 /** The SHA-256 hex digest of some text, with the same bytes in a secure context and on plain http. */

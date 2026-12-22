@@ -44,6 +44,7 @@ const settings = () => ({
     collections: { chat: { chatId: 'chat-1' } },
     qdrant_api_key: 'super-secret',
     nested: { keep: true },
+    debug_domain: { agent: true },
 });
 
 function adapterWith(handler) {
@@ -79,8 +80,9 @@ describe('runRecallLab', () => {
             story_arc_mode_enabled: false,
             embedding_provider: 'custom',
             embedding_vllm_model: 'embed-test',
-            nested: { keep: true },
+            debug_domain: { agent: true },
         });
+        expect(report.profiles.A.settings.nested).toBeUndefined();
         expect(report.profiles.A.settings.collections).toBeUndefined();
         expect(report.profiles.A.settings.qdrant_api_key).toBe('[redacted]');
         expect(report.profiles.A.settingsHash).toMatch(/^[0-9a-f]{64}$/);
@@ -111,6 +113,24 @@ describe('runRecallLab', () => {
         expect(report.profiles.A.aggregate.falseSupersessionCount).toBe(0);
     });
 
+    it('redacts a key and an address\'s password in the overrides the report repeats, and runs on them as given', async () => {
+        const adapter = adapterWith(async () => ({ injectedEventIds: [], injectedBytes: 0 }));
+        const overridesB = { qdrant_api_key: 'SECRET1', qdrant_url: 'https://bob:SECRET2@q.example', eventbase_retrieval_top_k: 5 };
+        const report = await runRecallLab({ dataset, settings: settings(), overridesB, adapter });
+        expect(report.profiles.B.overrides).toMatchObject({ qdrant_api_key: '[redacted]', eventbase_retrieval_top_k: 5 });
+        expect(JSON.stringify(report)).not.toMatch(/SECRET/);
+        expect(adapter.runQuery.mock.calls.find(([, options]) => options.profile === 'B')[1].settings).toMatchObject(overridesB);
+    });
+
+    it.each([
+        ['thrown', async () => { throw new Error('"e.example/v1?key=SECRET1" is not a URL.'); }],
+        ['reported', async () => ({ injectedEventIds: [], injectedBytes: 0, failureMessage: '"e.example/v1?key=SECRET1" is not a URL.' })],
+    ])('keeps a key out of a failure\'s text, %s', async (_, runQuery) => {
+        const report = await runRecallLab({ dataset, settings: settings(), adapter: adapterWith(runQuery) });
+        expect(JSON.stringify(report)).toContain('is not a URL.');
+        expect(JSON.stringify(report)).not.toMatch(/SECRET/);
+    });
+
     it('deep-merges profile B overrides without mutating settings, and reports B - A deltas', async () => {
         const current = settings();
         const adapter = adapterWith(async () => ({ injectedEventIds: [], injectedBytes: 0 }));
@@ -118,7 +138,7 @@ describe('runRecallLab', () => {
             expect(effective.agentic_retrieval_enabled).toBe(false);
             return { injectedEventIds: profile === 'B' ? [...question.expectedEventIds, 'x'] : ['a'], injectedBytes: profile === 'B' ? 200 : 100 };
         });
-        const overridesB = { eventbase_retrieval_top_k: 5, nested: { added: true } };
+        const overridesB = { eventbase_retrieval_top_k: 5, nested: { added: true }, debug_domain: { qdrant: true } };
         const report = await runRecallLab({ dataset, settings: current, overridesB, adapter });
         expect(adapter.runQuery).toHaveBeenCalledTimes(6);
         const bCall = adapter.runQuery.mock.calls.find(([, options]) => options.profile === 'B');
@@ -127,11 +147,11 @@ describe('runRecallLab', () => {
         expect(bCall[1].settings.nested).toEqual({ keep: true, added: true });
         expect(current.nested).toEqual({ keep: true });
         expect(current.eventbase_retrieval_top_k).toBe(2);
-        expect(overridesB).toEqual({ eventbase_retrieval_top_k: 5, nested: { added: true } });
+        expect(overridesB).toEqual({ eventbase_retrieval_top_k: 5, nested: { added: true }, debug_domain: { qdrant: true } });
         expect(report.profiles.B.overrides).toEqual(overridesB);
         expect(report.profiles.B.settings).toMatchObject({
             eventbase_retrieval_top_k: 5,
-            nested: { keep: true, added: true },
+            debug_domain: { agent: true, qdrant: true },
         });
         expect(report.profiles.B.settings.qdrant_api_key).toBe('[redacted]');
         expect(report.profiles.B.settingsHash).not.toBe(report.profiles.A.settingsHash);

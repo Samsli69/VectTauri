@@ -52,6 +52,22 @@ describe('runBench', () => {
         expect(report.warnings).toContain('The scene memory budget is not applied: each pick used its full Lore budget.');
     });
 
+    it('keeps a key in the overrides, and the chats\' notes, out of the report', async () => {
+        const overridesB = { isWide: true, openrouter_api_key: 'SECRET1' };
+        const report = await runBench({
+            dataset: dataset(), settings: { ...settings, story_state_by_chat: { chat: { text: 'PRIVATE note' } } }, overridesB, seams: seams(),
+        });
+        expect(report.profiles.B.overrides).toEqual({ isWide: true, openrouter_api_key: '[redacted]' });
+        expect(JSON.stringify(report)).not.toMatch(/SECRET|PRIVATE/);
+    });
+
+    it('keeps a key out of a failed pick\'s text', async () => {
+        const pick = vi.fn(async () => { throw new Error('"e.example/v1?key=SECRET1" is not a URL.'); });
+        const text = JSON.stringify(await runBench({ dataset: dataset(), settings, seams: seams({ pick }) }));
+        expect(text).toContain('is not a URL.');
+        expect(text).not.toMatch(/SECRET/);
+    });
+
     it('stops before any pick when the dataset was labelled on another chat', async () => {
         const run = seams({ chatId: () => 'chat-other' });
         await expect(runBench({ dataset: dataset(), settings, seams: run })).rejects.toThrow(/chat-harbor/);
