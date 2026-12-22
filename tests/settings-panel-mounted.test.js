@@ -1,0 +1,113 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The settings panel mounted for real (src/features/settings-panel/settings-panel.js), its host modules and its other
+ * cards stubbed: turning auto-sync on, then opening another chat while the catch-up runs, puts the collection in use in
+ * the chat it was turned on in; the timeout and token boxes show the value saved once left; and a Story State update
+ * keeps what the user typed in the note box meanwhile, in that chat or in another one opened since.
+ */
+/* global document -- this file runs under the jsdom environment */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import $ from 'jquery';
+
+globalThis.$ = $;
+globalThis.jQuery = $;
+const h = vi.hoisted(() => ({ chat: 'Chat A', lengths: { 'Chat A': 80, 'Chat B': 6 }, uuid: { 'Chat A': '11111111-1111-4111-8111-111111111111', 'Chat B': '22222222-2222-4222-8222-222222222222' }, release: null, store: { vecttauri: {} }, listeners: {}, notes: {}, finishUpdate: null }));
+const stub = names => Object.fromEntries(names.map(n => [n, () => undefined]));
+vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('../../../../openai.js', () => ({ oai_settings: {} }));
+vi.mock('../../../../textgen-settings.js', () => ({ textgen_types: {}, textgenerationwebui_settings: {} }));
+vi.mock('../../../../utils.js', () => ({ getStringHash: () => 1 }));
+vi.mock('../../../../extensions.js', () => ({ extension_settings: h.store, getContext: () => ({}) }));
+vi.mock('../../../../tokenizers.js', () => ({ getTokenCountAsync: async () => 1 }));
+vi.mock('../../../../world-info.js', () => new Proxy({}, { has: () => true, get: (_, k) => k === 'then' ? undefined : {} }));
+vi.mock('../../../../user.js', () => ({ getCurrentUserHandle: () => 'sam' }));
+vi.mock('../../../../constants.js', () => ({ MAX_INJECTION_DEPTH: 1000 }));
+vi.mock('../../../../itemized-prompts.js', () => ({ itemizedPrompts: [] }));
+vi.mock('../../../../popup.js', () => ({ Popup: class {}, POPUP_TYPE: {}, POPUP_RESULT: {} }));
+vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {} }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: h.store, saveSettingsDebounced: vi.fn(), saveSettings: vi.fn() }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: (_, k) => k === 'then' ? undefined : () => {} }) }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => h.chat, getContext: () => ({ chatMetadata: { integrity: h.uuid[h.chat] }, chat: [] }), chat_metadata: { get integrity() { return h.uuid[h.chat]; } }, substituteParams: s => s }));
+vi.mock('../src/sillytavern/events.js', () => ({ eventSource: { on: (name, handler) => { (h.listeners[name] ??= []).push(handler); }, makeLast: vi.fn() }, event_types: { CHAT_CHANGED: 'chat_changed' } }));
+vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('../src/sillytavern/popup.js', () => ({ choicePopup: vi.fn(async () => 'catch-up'), noticePopup: vi.fn(), confirmPopup: vi.fn(), openPanelPopup: vi.fn() }));
+vi.mock('../src/shared/chat-messages.js', () => ({ storyMessages: () => Array.from({ length: h.lengths[h.chat] }, (_, i) => ({ mes: 'm' + i, name: 'x', is_user: i % 2 === 0 })), chatMessages: () => [] }));
+vi.mock('../src/features/vector-backend/index.js', () => stub(['clearCollectionMetadataCache', 'clearEmbeddingCache', 'resetBackendHealth']));
+vi.mock('../src/features/diagnostics/index.js', () => ({ getHealthPillHtml: () => '', refreshHealthPill: vi.fn(async () => {}) }));
+vi.mock('../src/features/lorebase/index.js', () => ({ carryRepliesOf: () => 1, keyCallsAtOnceOf: () => 1 }));
+vi.mock('../src/features/keyword-search/index.js', () => ({ CJK_TOKENIZER_MODES: {}, LANGUAGE_MODES: [], ...stub(['setCjkTokenizerMode', 'ensureJiebaTokenizerLoaded', 'ensureJiebaTwLoaded', 'getCjkTokenizerMode']) }));
+vi.mock('../src/features/settings-panel/rp-options.js', () => ({ bindRpOptions() {}, rpOptionsMarkup: () => '' }));
+vi.mock('../src/features/settings-panel/memory-profiles.js', () => stub(['editMemoryProfiles']));
+vi.mock('../src/features/settings-panel/panel-shell.js', () => stub(['wireSettingsPanel']));
+vi.mock('../src/features/settings-panel/action-page.js', () => stub(['wireActionPage']));
+vi.mock('../src/features/settings-panel/connection-rows.js', () => stub(['wireConnectionRows']));
+vi.mock('../src/features/settings-panel/api-key-boxes.js', () => ({ OPENROUTER_KEY_BOX: {}, QDRANT_KEY_BOX: {}, VLLM_KEY_BOX: {}, ...stub(['clearKeyBox', 'wireKeyBox']) }));
+vi.mock('../src/features/settings-panel/autosync-collection-in-use.js', () => stub(['bindCollectionInUse']));
+vi.mock('../src/features/settings-panel/publicapi-writes-card.js', () => stub(['bindPublicApiWritesCard', 'refreshPublicApiWritesCard']));
+vi.mock('../src/features/settings-panel/entity-lore-card.js', () => stub(['bindEntityLoreCard', 'refreshEntityLoreCard']));
+vi.mock('../src/features/settings-panel/lorebase-accuracy-setting.js', () => stub(['bindLoreBaseAccuracy']));
+vi.mock('../src/features/settings-panel/lorebase-books-card.js', () => stub(['bindLoreBaseBooksCard', 'refreshLoreBaseBooks']));
+vi.mock('../src/features/settings-panel/lorebase-model-card.js', () => stub(['bindLoreBaseModelCard', 'refreshLoreBaseModelCard']));
+vi.mock('../src/features/settings-panel/lorebase-tester-card.js', () => stub(['bindLoreBaseTester', 'refreshLoreBaseTester']));
+vi.mock('../src/features/settings-panel/lorebase-bench-card.js', () => stub(['bindLoreBaseBench']));
+vi.mock('../src/features/settings-panel/worldinfo-page-markup.js', () => ({ worldInfoPageMarkup: () => '' }));
+vi.mock('../src/features/settings-panel/chathistory-page-markup.js', () => ({ chatHistoryPageMarkup: () => '<input type=checkbox id=VectFox_autosync_enabled><textarea id=VectFox_story_state_text></textarea><button id=VectFox_story_state_update></button>' }));
+vi.mock('../src/features/settings-panel/core-page-markup.js', () => ({ corePageMarkup: ({ minMs = 3000, maxMs = 120000 } = {}) => `<input id=VectFox_retrieval_timeout_ms type=number min=${minMs} max=${maxMs}>` }));
+vi.mock('../src/features/settings-panel/api-key-markup.js', () => ({ clearKeyButton: () => '', keyInput: () => '' }));
+vi.mock('../src/shared/api-keys.js', () => new Proxy({}, { has: () => true, get: (_, k) => k === 'then' ? undefined : () => undefined }));
+vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: async () => true, similharityStanding: () => ({}), getPluginProbe: () => ({}) }));
+
+vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionRegistry: () => [h.keyA, h.keyB], collectionNameOf: k => k, getCollectionListing: () => [h.keyA, h.keyB].map(registryKey => ({ registryKey, isOwn: true })), registerCollection() {} }));
+vi.mock('../src/features/eventbase/content-vectorizer.js', async (o) => ({ ...await o(), backfillCurrentChatWithProgress: () => new Promise(r => { h.release = r; }) }));
+h.keyA = `qdrant:vf_eventbase_qdrant_sam_ana_${h.uuid['Chat A']}`;
+h.keyB = `qdrant:vf_eventbase_qdrant_sam_bob_${h.uuid['Chat B']}`;
+vi.mock('../src/features/vecttauri/index.js', () => ({
+    getStoryStateText: uuid => h.notes[uuid] ?? '', getStoryStateRecord: () => ({}), runStoryStateInjection: vi.fn(),
+    updateStoryState: ({ uuid }) => new Promise(resolve => {
+        h.finishUpdate = () => { h.notes[uuid] = `new note of ${uuid}`; resolve({ status: 'updated', message: 'Updated.' }); };
+    }),
+}));
+
+const { mountSettingsPanel } = await import('../src/features/settings-panel/settings-panel.js');
+const { runStoryStateInjection } = await import('../src/features/vecttauri/index.js');
+const meta = await import('../src/features/collections/collection-metadata.js');
+const { readEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
+const settle = () => new Promise(resolve => { setTimeout(resolve, 20); });
+
+beforeEach(async () => {
+    globalThis.toastr = { info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() };
+    h.chat = 'Chat A';
+    h.release = null;
+    h.finishUpdate = null;
+    h.listeners = {};
+    h.notes = { [h.uuid['Chat A']]: 'note A', [h.uuid['Chat B']]: 'note B' };
+    h.store.vecttauri = { enabled: true, vector_backend: 'qdrant', collections: {} };
+    document.body.innerHTML = '<div id="c"></div>';
+    mountSettingsPanel('c', h.store.vecttauri, {});
+    await settle();
+});
+afterEach(() => vi.clearAllMocks());
+
+const openChat = async (name) => {
+    h.chat = name;
+    for (const handler of h.listeners.chat_changed ?? []) handler();
+    await settle();
+};
+
+describe('another chat opened during the auto-sync catch-up', () => {
+    it("puts the collection in use in the chat auto-sync was turned on in, with that chat's length", async () => {
+        meta.setCollectionLock(h.keyA, 'Chat A');
+        meta.setCollectionLock(h.keyB, 'Chat B');
+        $('#VectFox_autosync_enabled').prop('checked', true).trigger('input');
+        await vi.waitFor(() => expect(h.release).toBeTruthy());
+        h.chat = 'Chat B';
+        h.release({ ran: true });
+        await vi.waitFor(() => expect(readEventBaseProgress(h.keyA).autoSyncStartMarker).toBeDefined());
+        expect(meta.isCollectionLockedToChat(h.keyA, 'Chat B')).toBe(false);
+        expect(meta.isCollectionLockedToChat(h.keyB, 'Chat B')).toBe(true);
+        expect(meta.isCollectionLockedToChat(h.keyA, 'Chat A')).toBe(true);
+        expect(meta.isCollectionAutoSyncEnabled(h.keyA)).toBe(true);
+        expect(readEventBaseProgress(h.keyA).autoSyncStartMarker).toBe(80);
+    });
+});

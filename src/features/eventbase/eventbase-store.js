@@ -988,12 +988,13 @@ export function autoSyncFirstWindowStart(registryKey, step) {
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @param {object} settings
- * @param {{ floor?: 'chatLength' }} [options]
+ * @param {{ floor?: 'chatLength', chatLength?: number }} [options] - chatLength: the length of the collection's chat, when
+ *   another chat is open by now
  * @returns {Promise<number>}  The marker that was stamped.
  */
 export async function stampAutoSyncMarker(registryKey, settings, options = {}) {
     if (!registryKey) return 0;
-    const chatLength = storyMessages().length;
+    const chatLength = options.chatLength ?? storyMessages().length;
 
     // Explicit "from now on" — skip the coverage scan entirely.
     if (options.floor === 'chatLength') {

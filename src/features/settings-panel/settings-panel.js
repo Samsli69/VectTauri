@@ -459,6 +459,8 @@ function bindSettingsEvents(settings, callbacks) {
                     return;
                 }
                 // Collection exists (partial or fully-vectorized).
+                // Counted now: the messages are another chat's once one is opened.
+                const lengthAtStart = storyMessages().length;
                 // Use registry-key form ("backend:id") so metadata writes land in the
                 // same bucket as the loader/import path.
                 const lockKey = status.registryKey || status.collectionId;
@@ -513,7 +515,8 @@ function bindSettingsEvents(settings, callbacks) {
                 }
 
                 // In use in this chat, the chat's other collections unlocked there, and enabled (every non-revert path).
-                useChatCollection(lockKey);
+                // In the chat the switch was turned on in: another may have been opened during the catch-up.
+                useChatCollection(lockKey, { chatId });
                 setCollectionAutoSync(lockKey, true);
 
                 // Stamp the collection's auto-sync start marker, so auto-sync reads
@@ -525,7 +528,10 @@ function bindSettingsEvents(settings, callbacks) {
                 // forces from-now-on when the user chose "just keep up from here".
                 try {
                     const { stampAutoSyncMarker } = await import('../eventbase/index.js');
-                    await stampAutoSyncMarker(lockKey, settings, markerFloorOverride ? { floor: markerFloorOverride } : {});
+                    await stampAutoSyncMarker(lockKey, settings, {
+                        ...(markerFloorOverride ? { floor: markerFloorOverride } : {}),
+                        ...(getCurrentChatId() === chatId ? {} : { chatLength: lengthAtStart }),
+                    });
                 } catch (err) {
                     log.warn('[VectFox] Failed to stamp auto-sync marker on enable:', err?.message || err);
                 }
