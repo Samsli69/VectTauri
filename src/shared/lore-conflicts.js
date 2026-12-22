@@ -20,7 +20,7 @@ const ROLES = [
     ['Ownership', /^(.+?) (?:owns|possède) (.+)$/u, 'object'],
     ['Ownership', /^(.+?) (?:belongs to|appartient à) (.+)$/u, 'subject'],
     ['Trust', /^(.+?) (?:trusts|fait confiance à|a confiance en) (.+)$/u, true],
-    ['Trust', /^(.+?) (?:distrusts|no longer trusts|se méfie de|ne fait plus confiance à) (.+)$/u, false],
+    ['Trust', /^(.+?) (?:(?:distrusts|no longer trusts|se méfie de|ne fait plus confiance à) |se méfie d')(.+)$/u, false],
     ['Allegiance', /^(.+?) (?:is loyal to|est fidèle à) (.+)$/u, true],
     ['Allegiance', /^(.+?) (?:is disloyal to|n'est plus fidèle à) (.+)$/u, false],
 ];

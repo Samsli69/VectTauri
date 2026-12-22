@@ -94,4 +94,11 @@ describe('local relationship and knowledge evidence', () => {
         expect(rows).toHaveLength(36);
         expect(rows.at(-1).text).toContain('Msg 499');
     });
+
+    it("reads the direction of a French sentence whose name takes d'", () => {
+        const read = summary => socialReport([event(1, summary)])[0];
+        expect(read("Bo se méfie d'Ana.")).toEqual({ text: 'Msg 1 · Bo → Ana', name: 'Distrust · Observed' });
+        expect(read('Bo est amoureux d’Ana.')).toEqual({ text: 'Msg 1 · Bo → Ana', name: 'Love · Observed' });
+        expect(read("Bo n'a plus peur d'Ana.")).toEqual({ text: 'Msg 1 · Bo → Ana', name: 'Fear subsided · Observed' });
+    });
 });

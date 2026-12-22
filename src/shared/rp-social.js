@@ -41,6 +41,12 @@ function names(values) {
     return byName;
 }
 
+/** What a statement says before a name, French "d'" before a vowel read as "de"; null when it does not end on the name. */
+function verbBefore(statement, name) {
+    if (statement.endsWith(" d'" + name)) return statement.slice(0, -name.length - 3) + ' de';
+    return statement.endsWith(' ' + name) ? statement.slice(0, -name.length - 1) : null;
+}
+
 function relation(event, cast) {
     const [a, b] = cast.keys();
     const found = new Map();
@@ -50,8 +56,8 @@ function relation(event, cast) {
         for (const sentence of field.split(/\.\s+/u)) {
             const statement = normalized(sentence).toLowerCase().replace(/\.$/u, '');
             for (const [from, to] of [[a, b], [b, a]]) {
-                if (!statement.startsWith(from + ' ') || !statement.endsWith(' ' + to)) continue;
-                const verb = statement.slice(from.length + 1, -to.length - 1);
+                if (!statement.startsWith(from + ' ')) continue;
+                const verb = verbBefore(statement.slice(from.length + 1), to);
                 for (const [dimension, feeling, verbs] of FEELINGS) {
                     if (verbs.includes(verb)) found.set(JSON.stringify([from, to, feeling]), { from, to, dimension, feeling });
                 }

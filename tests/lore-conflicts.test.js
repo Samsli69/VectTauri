@@ -35,4 +35,8 @@ describe('possible canon conflicts', () => {
         expect(loreConflicts(Array(100).fill('').concat('Ana is alive.'), 'Ana is dead.')).toEqual([]);
         expect(loreConflicts(['Ana is alive.'], ' '.repeat(200000) + 'Ana is dead.')).toEqual([]);
     });
+
+    it("reads distrust before a name that takes d'", () => {
+        expect(loreConflicts(['Bo se méfie d’Ana.', "Marc se méfie d'Ana."], 'Bo trusts Ana.')).toEqual([{ rank: 1, kind: 'Trust' }]);
+    });
 });
