@@ -1009,6 +1009,28 @@ describe('Story State after cutting the end of a chat', () => {
         expect(getStoryStateRecord(uuid).excludedText).toBe(NOTE_A);
     });
 
+    it('keeps the note when only the markup of a message it covers changed', () => {
+        mocks.live = msgs(3);
+        mocks.live[1].mes = 'He waited. <img src="one.png">';
+        setStoryStateText(uuid, NOTE_A);
+        mocks.live[1].mes = 'He waited.  <img src="two.png" title="again">';
+        expect(runStoryStateInjection(settings).injected).toBe(true);
+        mocks.live[1].mes = 'He left. <img src="two.png">';
+        expect(runStoryStateInjection(settings).injected).toBe(false);
+    });
+
+    // An anchor of an earlier version covers the messages' whole text (FNV-1a over speaker, NUL and text).
+    it('takes over a note anchored by an earlier version, then keeps it through a markup change', () => {
+        const fnv = (parts, seed = 0x811c9dc5) => [...parts.join('')].reduce((hash, c) => Math.imul(hash ^ c.charCodeAt(0), 0x01000193), seed);
+        mocks.live = msgs(3);
+        mocks.live[1].mes = 'He waited. <img src="one.png">';
+        const wholeText = mocks.live.reduce((hash, message) => Math.imul(hash ^ fnv([message.name || (message.is_user ? 'User' : 'Assistant'), '\0', message.mes]), 0x01000193) >>> 0, 0x811c9dc5);
+        mocks.extensionSettings.vecttauri.story_state_by_chat = { [uuid]: { text: NOTE_A, coveredIdx: 2, anchor: { end: 3, fingerprint: wholeText } } };
+        expect(runStoryStateInjection(settings).injected).toBe(true);
+        mocks.live[1].mes = 'He waited. <img src="two.png">';
+        expect(runStoryStateInjection(settings).injected).toBe(true);
+    });
+
     it('discards the running and queued walks and rejects late ingestion of the deleted text', async () => {
         let finish;
         mocks.postChatCompletion.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

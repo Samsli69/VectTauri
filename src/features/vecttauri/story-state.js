@@ -29,7 +29,7 @@
 import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { storyMessages } from '../../shared/chat-messages.js';
-import { historyOf, matches } from './story-state-history.js';
+import { historyOf, matches, upgradedAnchor } from './story-state-history.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
 import { CONNECTION_PROFILE_PROVIDER, STORY_STATE_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
@@ -263,9 +263,20 @@ function historyForRun(uuid, snapshot) {
     return uuid === getChatUUID() ? storyMessages() ?? snapshot : snapshot;
 }
 
+/** The record with the anchors an earlier version saved made again, where they match the chat, and saved so. */
+function withCurrentAnchors(uuid, record, messages) {
+    const anchor = upgradedAnchor(record.anchor, messages);
+    const prevAnchor = upgradedAnchor(record.prevAnchor, messages);
+    const draftAnchor = upgradedAnchor(record.rebuildDraft?.anchor, messages);
+    if (anchor === record.anchor && prevAnchor === record.prevAnchor && draftAnchor === record.rebuildDraft?.anchor) return record;
+    const next = { ...record, anchor, prevAnchor, ...(draftAnchor ? { rebuildDraft: { ...record.rebuildDraft, anchor: draftAnchor } } : {}) };
+    _saveRecord(uuid, next);
+    return next;
+}
+
 function checkHistory(uuid, messages, deletion = false) {
     if (!Array.isArray(messages)) return;
-    const record = getStoryStateRecord(uuid);
+    const record = withCurrentAnchors(uuid, getStoryStateRecord(uuid), messages);
     const beyondEnd = record.coveredIdx != null && record.coveredIdx > messages.length;
     const stale = record.text && (record.anchor ? !matches(record.anchor, messages)
         : beyondEnd || (deletion && record.coveredIdx == null));

@@ -11,22 +11,7 @@
  * whether a message was read accepts that hash too (sourceMessageHashes).
  */
 
-/** An HTML comment, as <!-- a note -->. */
-const COMMENT = /<!--[\s\S]*?-->/g;
-/**
- * An HTML tag, opening, closing or self-closing, with its attributes, a quoted value holding ">" included: "<" then a
- * letter, so "<3" or "a < b" are words.
- */
-const TAG = /<\/?[A-Za-z][^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*>/g;
-
-/**
- * A message's words: its text without its comments and tags, each run of white space as one space, trimmed.
- * @param {string} text
- * @returns {string}
- */
-function wordsOf(text) {
-    return String(text ?? '').replace(COMMENT, ' ').replace(TAG, ' ').replace(/\s+/g, ' ').trim();
-}
+import { wordsOf } from '../../shared/message-words.js';
 
 // Only reuse hashes while both inputs still match. Host messages can be edited
 // in place or replaced on a swipe. Weak keys do not retain closed chats.
