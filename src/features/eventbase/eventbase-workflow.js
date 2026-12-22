@@ -1595,6 +1595,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             additionalCandidates,
             skipLiveQuery: !queryEventbase,
             skipContextDedup: isCrossChat,
+            isPreview: dryRun,
             run,
         });
     } catch (error) {
@@ -1650,7 +1651,8 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
                 : String(droppedEvents.length);
             log.domain?.('injection', 'trace', `[${label}] Memory budget kept ${selected.length}/${allEvents.length} ${unit}(s), ${target}${over}; dropped ${dropped}`);
         }
-        if (!traceToken || traceChatKey === null) return;
+        // A test search that reused the last reply's search carries that reply's token: the trace stays the reply's.
+        if ((dryRun && reusedSearch) || !traceToken || traceChatKey === null) return;
         const currentChatKey = String(getChatUUID() || getCurrentChatId() || '');
         if (currentChatKey !== traceChatKey) return;
         // A StoryArc block whose budget kept fewer lines is trimmed by the budget; one

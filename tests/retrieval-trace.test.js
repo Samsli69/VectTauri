@@ -485,3 +485,25 @@ describe('a finalized trace', () => {
         vi.useRealTimers();
     });
 });
+
+describe('the reply\'s trace, beside a test search', async () => {
+    const traces = await import('../src/shared/retrieval-trace.js');
+
+    it('is still finalized, and read, after a test search was recorded over it', () => {
+        traces.clearRetrievalTraces();
+        const token = traces.recordRetrievalTrace('chat-r', { candidates: [] });
+        const testToken = traces.recordRetrievalTrace('chat-r', { candidates: [] }, { isPreview: true });
+
+        expect(traces.finalizeRetrievalTrace('chat-r', token, { injectedCount: 3, injectedEventIds: [] })).toBe(true);
+        expect(traces.finalizeRetrievalTrace('chat-r', testToken, { injectedCount: 9, injectedEventIds: [] })).toBe(true);
+
+        expect(traces.getReplyRetrievalTrace('chat-r').injectedCount).toBe(3);
+        expect(traces.getLastRetrievalTrace('chat-r').injectedCount).toBe(9);
+    });
+
+    it('is absent for a chat that only ran a test search', () => {
+        traces.clearRetrievalTraces();
+        traces.recordRetrievalTrace('chat-t', { candidates: [] }, { isPreview: true });
+        expect(traces.getReplyRetrievalTrace('chat-t')).toBeNull();
+    });
+});

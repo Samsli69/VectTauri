@@ -262,6 +262,8 @@ function _applyFinalization(trace, overlay) {
 
 const _traces = new Map();
 const _tokens = new Map();
+// Each chat's last trace that was not a test search's, with its token: what the memory receipt counts.
+const _replies = new Map();
 let _tokenSequence = 0;
 
 function _newTraceToken() {
@@ -276,9 +278,10 @@ function _newTraceToken() {
  *
  * @param {unknown} chatId
  * @param {object} trace
+ * @param {{isPreview?: boolean}} [options] - isPreview: a test search's, which leaves the reply's trace in place
  * @returns {string|null} The trace's token, or null when nothing was recorded
  */
-export function recordRetrievalTrace(chatId, trace) {
+export function recordRetrievalTrace(chatId, trace, { isPreview = false } = {}) {
     try {
         if (!trace || typeof trace !== 'object' || Array.isArray(trace)) return null;
         const key = String(chatId ?? '');
@@ -286,6 +289,7 @@ export function recordRetrievalTrace(chatId, trace) {
         _traces.delete(key);            // re-insert to keep Map order = recency
         _traces.set(key, trace);
         _tokens.set(key, token);
+        if (!isPreview) _replies.set(key, { trace, token });
         try {
             Object.defineProperty(trace, 'token', { value: token, enumerable: false, configurable: true, writable: true });
         } catch {
@@ -295,6 +299,7 @@ export function recordRetrievalTrace(chatId, trace) {
             const oldest = _traces.keys().next().value;
             _traces.delete(oldest);
             _tokens.delete(oldest);
+            _replies.delete(oldest);
         }
         return token;
     } catch {
@@ -304,7 +309,7 @@ export function recordRetrievalTrace(chatId, trace) {
 
 /**
  * Overlay the final injected block on a chat's trace, only when `token` still identifies
- * that chat's current trace. A replaced trace, a different chat and malformed input all
+ * that chat's latest trace or its latest reply's. A replaced trace, a different chat and malformed input all
  * answer false without changing anything. Never throws.
  *
  * @param {unknown} chatId
@@ -316,8 +321,11 @@ export function finalizeRetrievalTrace(chatId, token, overlay) {
     try {
         if (typeof token !== 'string' || !token || !overlay || typeof overlay !== 'object') return false;
         const key = String(chatId ?? '');
-        const trace = _traces.get(key);
-        if (!trace || _tokens.get(key) !== token) return false;
+        const reply = _replies.get(key);
+        let trace = null;
+        if (_tokens.get(key) === token) trace = _traces.get(key);
+        else if (reply?.token === token) trace = reply.trace;
+        if (!trace) return false;
         if (Object.isFrozen(trace)) return false;
         return _applyFinalization(trace, overlay);
     } catch {
@@ -330,8 +338,14 @@ export function getLastRetrievalTrace(chatId) {
     return _traces.get(String(chatId ?? '')) || null;
 }
 
+/** @returns {object|null} The chat's last trace that was not a test search's */
+export function getReplyRetrievalTrace(chatId) {
+    return _replies.get(String(chatId ?? ''))?.trace || null;
+}
+
 /** @internal Resets module state between tests. */
 export function clearRetrievalTraces() {
     _traces.clear();
     _tokens.clear();
+    _replies.clear();
 }

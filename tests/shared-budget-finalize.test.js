@@ -226,6 +226,22 @@ describe('trace finalized after formatting', () => {
 });
 
 describe('a changed chat or a newer trace is left alone', () => {
+    it('leaves the reply\'s trace alone when a test search reuses its search', async () => {
+        const { trace, turn } = turnWith(events());
+        state.turn = turn;
+        const settingsOverride = { eventbase_adaptive_budget: true };
+        await retrieve({ params: { contextSize: 8 }, settingsOverride });
+        const { finalizedAt } = trace;
+        trace.finalizedAt = 0;
+        retrieveEventsForTurn.mockClear();
+
+        await retrieve({ params: { dryRun: true, contextSize: 8 }, settingsOverride });
+
+        expect(retrieveEventsForTurn).not.toHaveBeenCalled();
+        expect(finalizedAt).toBeGreaterThan(0);
+        expect(trace.finalizedAt).toBe(0);
+    });
+
     it('does not finalize the old chat\'s trace when the chat changed during the search', async () => {
         const list = events();
         const { trace, turn } = turnWith(list, { traceChatKey: 'trace-chat-uuid' });

@@ -291,6 +291,12 @@ describe('an EventBase search inside its time limit', () => {
 });
 
 describe('a preview, as the Query Tester runs it', () => {
+    it('asks for a search marked as a test', async () => {
+        await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS });
+
+        expect(retrieveEventsForTurn).toHaveBeenLastCalledWith(expect.objectContaining({ isPreview: true }));
+    });
+
     it('returns what it found, its events among it, and neither injects it nor says it was injected', async () => {
         const preview = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel' });
 

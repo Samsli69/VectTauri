@@ -167,4 +167,20 @@ describe('the memory receipt', () => {
         receipts()[0].click();
         expect(openRetrievalInspector).toHaveBeenCalledWith(expect.objectContaining({ injectedCount: 3 }));
     });
+
+    it('counts its own reply, not a test search run while it was written', () => {
+        start();
+        const token = retrieve(3);
+        const tested = recordRetrievalTrace('chat-a', { candidates: [] }, { isPreview: true });
+        finalizeRetrievalTrace('chat-a', tested, { injectedCount: 9, injectedEventIds: [] });
+        emit('rendered', 2, 'normal');
+        expect(receipts()[0].textContent).toBe('3 memories used');
+
+        emit('swiped');
+        vi.advanceTimersByTime(1000);
+        start('swipe');
+        finalizeRetrievalTrace('chat-a', token, { injectedCount: 3, injectedEventIds: [] });
+        emit('rendered', 2, 'swipe');
+        expect(receipts()[0].textContent).toBe('3 memories used');
+    });
 });

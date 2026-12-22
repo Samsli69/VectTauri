@@ -8,7 +8,7 @@ import { eventSource, event_types } from '../../sillytavern/events.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
 import { generationPastCommands } from '../../shared/last-generation-core.js';
-import { getLastRetrievalTrace } from '../../shared/retrieval-trace.js';
+import { getReplyRetrievalTrace } from '../../shared/retrieval-trace.js';
 import { isReplyGeneration } from '../lorebase/index.js';
 import { openRetrievalInspector } from '../vecttauri/index.js';
 
@@ -33,7 +33,7 @@ function showReceipt(messageId, type) {
     const since = startedAt;
     startedAt = null;
     removeReceipt();
-    const trace = getLastRetrievalTrace(getChatUUID() || getCurrentChatId() || '');
+    const trace = getReplyRetrievalTrace(getChatUUID() || getCurrentChatId() || '');
     if (!(trace?.finalizedAt >= since) || !(trace.injectedCount > 0)) return;
     const block = document.querySelector(`#chat .mes[mesid="${Number(messageId)}"][is_user="false"] .mes_block`);
     if (!block) return;

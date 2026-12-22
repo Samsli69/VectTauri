@@ -200,7 +200,7 @@ vi.mock('../src/features/eventbase/eventbase-chat-sync.js', () => ({
 }));
 
 const { CORE_FACTS_PROMPT_TAG, STORY_STATE_PROMPT_TAG, EVENTBASE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } = await import('../src/shared/constants.js');
-const { clearRetrievalTraces, getLastRetrievalTrace } = await import('../src/shared/retrieval-trace.js');
+const { clearRetrievalTraces, getLastRetrievalTrace, getReplyRetrievalTrace } = await import('../src/shared/retrieval-trace.js');
 const { getCachedCoreFacts, invalidateCoreFactsCache, pinSignature, setCachedCoreFacts } = await import('../src/shared/core-facts-cache.js');
 const { getPinnedHashes, isEventPinned, setEventsPinned } = await import('../src/features/collections/index.js');
 const { fetchCoreFacts } = await import('../src/features/vecttauri/eventbase-core-facts.js');
@@ -260,6 +260,23 @@ afterEach(() => {
 });
 
 describe('P0-1: Last Retrieval key alignment, HTML escape & score components', () => {
+    it('shows a test search in Last retrieval, and keeps the reply\'s trace apart', async () => {
+        state.queryCollection.mockResolvedValue({ hashes: [1], metadata: [ev('e1', { score: 0.85 })] });
+        const search = extra => retrieveEvents({
+            searchText: 'Tell me about Nora', keywordQuery: 'Nora', chatLength: 100,
+            settings: { vector_backend: 'standard' }, liveCollectionIds: ['standard:vf_eventbase_c1'],
+            skipLiveQuery: false, ...extra,
+        });
+
+        await search({});
+        const ofReply = getLastRetrievalTrace('uuid-h0');
+        await search({ isPreview: true });
+
+        expect(ofReply).not.toBeNull();
+        expect(getLastRetrievalTrace('uuid-h0')).not.toBe(ofReply);
+        expect(getReplyRetrievalTrace('uuid-h0')).toBe(ofReply);
+    });
+
     it('records and reads trace using the same chat key (getChatUUID || getCurrentChatId) and includes recency/anchor/formula', async () => {
         state.chatUUID = '';
         state.chatId = 'fallback-chat-id';

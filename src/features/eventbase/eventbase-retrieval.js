@@ -862,8 +862,9 @@ function _tagFrame(events, frame) {
  * @param {import('../../shared/timed-run.js').TimedRun} params.run - The search's run: each embedding and each
  *   collection's search is a step of it
  * @returns {Promise<{events: object[], poolEvents: object[], debug: object}>}
+ * @param {boolean} [params.isPreview] - A test search: Last retrieval shows it, and the reply's own trace stays
  */
-export async function retrieveEvents({ searchText, keywordQuery, chatLength, sourceChat, settings, liveCollectionIds, ownCollectionKey = null, additionalCandidates, skipLiveQuery, skipContextDedup = false, entityMerges = null, run }) {
+export async function retrieveEvents({ searchText, keywordQuery, chatLength, sourceChat, settings, liveCollectionIds, ownCollectionKey = null, additionalCandidates, skipLiveQuery, skipContextDedup = false, entityMerges = null, isPreview = false, run }) {
     const topK = (settings.eventbase_retrieval_top_k || 8) * 2; // overfetch for re-rank
     const minImportance = settings.eventbase_retrieval_min_importance || 1;
 
@@ -1221,7 +1222,7 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
                     anchor: event._anchorBoost ?? null,
                     ...adjustments(event),
                 }])),
-        }));
+        }), { isPreview });
         if (!traceToken) traceChatKey = null;
     }
     if (log.enabled('verbose')) {

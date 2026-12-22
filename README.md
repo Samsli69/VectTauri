@@ -956,7 +956,7 @@ Le menu baguette de TauriTavern (à côté de la zone de saisie) contient une li
 - **Last reply’s lore** : les entrées de lorebook présentes dans le prompt de la dernière réponse (Reply Lore), pour vérifier ce que l’IA avait sous les yeux.
 - **Where were we?** (« Où en étions-nous ? ») : à la reprise d’une partie, les 10 derniers événements mémorisés de la branche, les fils encore en suspens (12 au plus) et la note Story State si elle est activée. Aucun appel modèle, rien n’est écrit.
 
-Sous la dernière réponse, une ligne **N memories used** (« N souvenirs utilisés ») compte les événements injectés ; un clic ouvre **Last retrieval**. Elle ne vit qu’à l’écran : un rechargement, un changement de chat ou un swipe la retire. Elle n’apparaît pas si la trace de Last retrieval est désactivée.
+Sous la dernière réponse, une ligne **N memories used** (« N souvenirs utilisés ») compte les événements injectés dans cette réponse (une recherche de test ne la change pas) ; un clic ouvre **Last retrieval** sur sa recherche. Elle ne vit qu’à l’écran : un rechargement, un changement de chat ou un swipe la retire. Elle n’apparaît pas si la trace de Last retrieval est désactivée.
 
 ---
 
@@ -1313,7 +1313,7 @@ Dernier relevé complet le 22/12/2026 (Node 24.12.0), après les correctifs de l
 
 ```text
 388 fichiers de tests passés, 1 ignoré (389)
-6 197 tests passés, 6 ignorés (6 203)
+6 203 tests passés, 6 ignorés (6 209)
 ```
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.
