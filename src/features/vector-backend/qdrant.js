@@ -42,12 +42,12 @@ import { VECTOR_LIST_LIMIT } from '../../shared/constants.js';
 import { readEveryPage } from '../../shared/paged-listing.js';
 import { log } from '../../sillytavern/log.js';
 import { ensureTokenizerModeLoaded, invalidateCollectionMetadata, settleTokenizerMismatch } from './tokenizer-lock.js';
-import { buildRegistryKey } from '../../shared/collection-ids.js';
+import { COLLECTION_PREFIXES, buildRegistryKey } from '../../shared/collection-ids.js';
 import { chunkPayload, textWithKeywordSuffix } from './stored-chunk.js';
 import { indexOfListing } from './listing-index.js';
 import { readErrorBody, redactUrl } from '../../shared/server-error-text.js';
 import { PLUGIN_UPDATE_INSTRUCTIONS, getPluginProbe, isSimilharityVersionBehind, similharityStanding } from '../../shared/similharity-plugin.js';
-import { TENANTS_ANY_FILTER, TENANT_FIELD, qdrantTarget, stripRegistryPrefix } from './qdrant-target.js';
+import { MULTITENANCY_COLLECTION, TENANTS_ANY_FILTER, TENANT_FIELD, qdrantTarget, stripRegistryPrefix } from './qdrant-target.js';
 import { resolveQdrantApiKey } from './builtin-credentials.js';
 
 // What a successful insert calls with the collection's registry key, so the collection
@@ -791,7 +791,34 @@ export class QdrantBackend extends VectorBackend {
         return results;
     }
 
+    /**
+     * Empty a collection where "One shared collection" puts it now. `_isDeletedEverywhere`, which deleteCollection()
+     * sets, takes it from the other place too: its points stay where the option put them when they were written, and
+     * Qdrant answers a deletion that finds nothing as one that worked.
+     */
     async purgeVectorIndex(collectionId, settings) {
+        // The other place first: when it refuses, the points in use are all still there.
+        if (settings?._isDeletedEverywhere) await this._purgeWhereOptionPointed(collectionId, settings);
+        await this._purgeWhereOptionPoints(collectionId, settings);
+    }
+
+    /** Empty a collection where the option put it before it was switched, if it can be there. */
+    async _purgeWhereOptionPointed(collectionId, settings) {
+        const isInShared = !settings.qdrant_multitenancy;
+        if (isInShared) {
+            // A plugin known to be too old lists no collection of the shared one, so none is deleted from it.
+            const { version, requiredVersion } = similharityStanding();
+            if (version && requiredVersion && isSimilharityVersionBehind(version, requiredVersion)) return;
+        } else {
+            // This purge deletes the whole Qdrant collection of that name: never one that holds other collections'
+            // points, nor the one Similharity reads after a colon, which no ID VectTauri makes has.
+            const ownId = stripRegistryPrefix(collectionId);
+            if (ownId === MULTITENANCY_COLLECTION || ownId.startsWith(COLLECTION_PREFIXES.VECTFOX_LOREBASE) || ownId.includes(':')) return;
+        }
+        await this._purgeWhereOptionPoints(collectionId, { ...settings, qdrant_multitenancy: isInShared, qdrant_shared_collection: null });
+    }
+
+    async _purgeWhereOptionPoints(collectionId, settings) {
         const target = qdrantTarget(collectionId, settings);
         const actualCollectionId = target.collectionId;
 

@@ -296,7 +296,8 @@ export async function deleteCollection(collectionId, settings, registryKey = nul
 
     // Step 1: Delete vectors from backend (most important - actual data).
     // purgeVectorIndex logs its own error and returns false instead of throwing.
-    if (!await purgeVectorIndex(collectionId, settings)) {
+    // In Qdrant it is deleted from both places "One shared collection" can have put it in (purgeVectorIndex in qdrant.js).
+    if (!await purgeVectorIndex(collectionId, { ...settings, _isDeletedEverywhere: true })) {
         log.warn(`VectFox: ✗ Failed to delete vectors for ${collectionId}: it is kept, with its locks and settings`);
         // Some of its vectors may be gone (one source folder of two), so what is held in memory is read again.
         clearStateOfDeletedOrImportedCollection(collectionId);
