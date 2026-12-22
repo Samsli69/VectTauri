@@ -32,6 +32,8 @@ const freshStats = (totalItems) => ({
     embeddedChunks: 0,
     totalChunksToEmbed: 0,
     startTime: Date.now(),
+    // When the run ended, so the time stands still from then on.
+    endTime: null,
     lastBatchTime: null,
     lastBatchSize: 0,
     lastBatchStartTime: Date.now(),
@@ -98,13 +100,11 @@ export class ProgressTracker {
     }
 
     /**
-     * Hide the panel. A run still going keeps its Stop handler; complete() clears it.
+     * Hide the panel, which reopen() shows again as it stands: its title, its Stopping and its Stop handler are kept.
      */
     hide() {
         showPart(this.panel, false);
         this.isVisible = false;
-        this.currentOperation = null;
-        this.isCancelling = false;
         this.refreshCancelButton();
     }
 
@@ -238,7 +238,8 @@ export class ProgressTracker {
         this.clearCancelHandler();
         this.stopTimeUpdater();
 
-        const seconds = ((Date.now() - this.stats.startTime) / 1000).toFixed(1);
+        this.stats.endTime = Date.now();
+        const seconds = this.elapsedSeconds().toFixed(1);
         const words = message || (success ? 'Done' : 'Failed');
         this.panel?.setAttribute('data-progress-outcome', success ? 'success' : 'failure');
         this.finalStatus = `${words} (${seconds} s)`;
@@ -301,21 +302,26 @@ export class ProgressTracker {
         return 0;
     }
 
+    /** How long the run has gone on, or took. */
+    elapsedSeconds() {
+        return ((this.stats.endTime ?? Date.now()) - this.stats.startTime) / 1000;
+    }
+
     /**
      * Units written a second: over the last batch, or the run's average when that batch took no real time. Under a
      * second in, an average says nothing, so there is none.
      */
     unitsPerSecond() {
-        const { lastBatchTime, lastBatchSize, embeddedChunks, startTime } = this.stats;
+        const { lastBatchTime, lastBatchSize, embeddedChunks } = this.stats;
         if (lastBatchTime >= MIN_BATCH_TIME_MS && lastBatchSize > 0) return lastBatchSize / (lastBatchTime / 1000);
-        const elapsed = (Date.now() - startTime) / 1000;
+        const elapsed = this.elapsedSeconds();
         return embeddedChunks > 0 && elapsed >= 1 ? embeddedChunks / elapsed : 0;
     }
 
     /** What each pill says, '' for a pill with nothing to say. */
     pillTexts() {
         const { itemLabel, unitLabel, foundLabel } = this.labels;
-        const { totalItems, processedItems, totalChunks, embeddedChunks, totalChunksToEmbed, startTime } = this.stats;
+        const { totalItems, processedItems, totalChunks, embeddedChunks, totalChunksToEmbed } = this.stats;
         const units = totalChunksToEmbed > 0 ? `${unitLabel} ${embeddedChunks} of ${totalChunksToEmbed}`
             : (!foundLabel && totalChunks > 0 ? `${unitLabel} ${totalChunks}` : '');
         const speed = this.unitsPerSecond();
@@ -324,7 +330,7 @@ export class ProgressTracker {
             // A run whose items are its units says it once.
             units: unitLabel === itemLabel ? '' : units,
             found: foundLabel ? `${foundLabel} ${totalChunks}` : '',
-            time: `${((Date.now() - startTime) / 1000).toFixed(1)} s`,
+            time: `${this.elapsedSeconds().toFixed(1)} s`,
             speed: speed > 0 ? `${speed.toFixed(1)} ${unitLabel.toLowerCase()}/s` : '',
         };
     }

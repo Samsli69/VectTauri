@@ -140,6 +140,37 @@ describe('the progress panel', () => {
         expect(part('status').textContent).toContain('1 message waits for the next window');
     });
 
+    it('keeps its title and the time it took when closed and opened again later', () => {
+        vi.useFakeTimers();
+        try {
+            tracker = new ProgressTracker();
+            tracker.show('EventBase Extraction', 2, 'Windows');
+            vi.advanceTimersByTime(12000);
+            tracker.complete(true, 'Done');
+            click('close');
+            vi.advanceTimersByTime(600000);
+            tracker.reopen();
+            expect(part('title').textContent).toBe('EventBase Extraction');
+            expect(part('time').textContent).toBe('12.0 s');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('still says Stopping when closed and opened again meanwhile, and stops once', () => {
+        const stop = vi.fn();
+        tracker = new ProgressTracker();
+        tracker.show('EventBase Extraction', 2, 'Windows');
+        tracker.setCancelHandler(stop);
+        click('stop');
+        click('close');
+        tracker.reopen();
+        expect(part('status').textContent).toBe('Stopping…');
+        expect(panel().querySelector('[data-progress-action="stop"]')).toBeNull();
+        tracker.requestCancel();
+        expect(stop).toHaveBeenCalledTimes(1);
+    });
+
     it('lists the errors a run met as text, never as markup', () => {
         tracker = new ProgressTracker();
         tracker.show('Importing Collection', 3, 'Steps');
