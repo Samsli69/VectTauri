@@ -113,6 +113,7 @@ const NAME_CHECK_REQUEST = { maxTokens: 2000 + THINKING_TOKEN_ALLOWANCE, reasoni
 const ENTRY_REQUEST = { maxTokens: 6000 + THINKING_TOKEN_ALLOWANCE, reasoningEffort: null };
 
 const WRITING_ALREADY = 'Entity-Lore is writing already; the progress panel shows it.';
+const OTHER_CHAT_OPENED = 'Another chat was opened, so nothing was written. Open the chat again, then run it there.';
 const TOAST_TITLE = 'VectFox Entity-Lore';
 // What the progress panel says a run does to each entry it picks.
 const PICK_DOING = Object.freeze({ [ENTITY_STATE.due]: 'Writing', [ENTITY_STATE.catchUpDue]: 'Catching up', [ENTITY_STATE.rewriteDue]: 'Rewriting' });
@@ -213,12 +214,16 @@ export function onEventBaseRunEnded({ collectionId, eventsAdded }) {
  *   with isDeclined when the answer was no, or the run's outcome once it ended (runEntityLore)
  */
 export async function runEntityLoreNow({ askToRun = confirmPopup } = {}) {
+    const chatId = getCurrentChatId();
     const { problem, settings, chat } = await chatToRunNow();
     if (problem) return { problem };
     const counts = dueCounts(chat.states);
     if (!counts.newCount && !counts.catchUpCount && !counts.rewriteCount) return { problem: 'No entry is due now.', isNothingDue: true };
     const question = runNowQuestion({ ...counts, bookName: chat.record.bookName || npcBookName(getCurrentChatId()), isBookMade: Boolean(chat.record.bookName) });
     if (!await askToRun(question, { okButton: runNowButtonOf(counts), isCostly: true })) return { problem: null, isDeclined: true };
+    // While the question waited, a run may have started, a switch been turned off, or another chat been opened.
+    const lateProblem = whyNoRunIn(chatId, settings);
+    if (lateProblem) return { problem: lateProblem };
     return { problem: null, outcome: await runEntityLore(settings, wholeRun(Number.POSITIVE_INFINITY)) };
 }
 
@@ -243,6 +248,11 @@ function whyNoRunNow(settings) {
     return entityLoreProblem(settings);
 }
 
+/** Why no run starts now for the chat it was asked in: another chat open, or whyNoRunNow's reasons; null when one can. */
+function whyNoRunIn(chatId, settings) {
+    return getCurrentChatId() === chatId ? whyNoRunNow(settings) : OTHER_CHAT_OPENED;
+}
+
 /**
  * The live settings and the open chat's characters (readChatEntities) for Run now or a row's Catch up, or why no run
  * starts (whyNoRunNow) or the chat cannot be read.
@@ -252,8 +262,10 @@ async function chatToRunNow() {
     const settings = extension_settings.vecttauri;
     const problem = whyNoRunNow(settings);
     if (problem) return { problem };
+    const chatId = getCurrentChatId();
     const chat = await readChatEntities(settings);
-    return chat.problem ? { problem: chat.problem } : { problem: null, settings, chat };
+    const lateProblem = chat.problem ?? whyNoRunIn(chatId, settings);
+    return lateProblem ? { problem: lateProblem } : { problem: null, settings, chat };
 }
 
 /**
@@ -497,7 +509,8 @@ async function runEntityLore(settings, scope) {
     await recordChanges.run(() => {});
     tellRunEnded();
     tellChanged(chatUUID);
-    if (isRunAgain) {
+    // A run started since then takes the follow-up over.
+    if (isRunAgain && !activeRun) {
         isRunAgain = false;
         // A run the user stopped, or that another chat ended, holds its Stop: no follow-up starts in its wake. A run
         // a call failed in, its run still current, runs its follow-up as before.

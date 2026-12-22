@@ -644,6 +644,36 @@ describe('Run now (§4.1)', () => {
         expect(confirmPopup).not.toHaveBeenCalled();
     });
 
+    it('writes nothing once another chat is opened while its question waits', async () => {
+        host.events = eventsNaming('Ash', 12);
+        const askToRun = vi.fn(async () => { host.chatId = 'Another Tale'; return true; });
+        expect((await runEntityLoreNow({ askToRun })).problem).toMatch(/chat/u);
+        expect(host.ask).not.toHaveBeenCalled();
+    });
+
+    it('starts no second run when one started while its question waited, and leaves that one its Stop', async () => {
+        host.events = eventsNaming('Ash', 12);
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        const model = answering();
+        host.ask = vi.fn(async (messages) => { await held; return model(messages); });
+        const askToRun = vi.fn(async () => {
+            onEventBaseRunEnded({ collectionId: 'harbor-collection', eventsAdded: 3 });
+            await vi.waitFor(() => expect(host.ask).toHaveBeenCalled());
+            return true;
+        });
+        const answer = runEntityLoreNow({ askToRun });
+        await vi.waitFor(() => expect(host.ask).toHaveBeenCalled());
+        await askToRun.mock.results[0].value;
+        expect(isEntityLoreWriting()).toBe(true);
+        release();
+        expect((await answer).problem).toMatch(/writing already/u);
+        await settle();
+        expect(isEntityLoreWriting()).toBe(false);
+        expect(host.ask.mock.calls.filter(([messages]) => isCheck(messages))).toHaveLength(1);
+        expect(createLorebookEntry).toHaveBeenCalledTimes(1);
+    });
+
     it('asks about the catch-ups alone, with Catch up, and the rewrites alone, with Rewrite, when no new entry is due', async () => {
         host.events = eventsNaming('Tamsin', 45);
         host.worldNames.push(BOOK);
