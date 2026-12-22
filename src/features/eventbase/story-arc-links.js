@@ -541,7 +541,9 @@ async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
             findCandidates: async (event) => {
                 const earlierEvents = earlierEventsOf(event, ordered);
                 // Link candidates are not retrieval, so no similarity threshold cuts them.
-                const { hashes } = earlierEvents.length ? await searchEventCollection(collectionId, event.text, NEW_EVENT_POOL_SIZE, settings, { threshold: 0, signal: run.signal }) : { hashes: [] };
+                // The search ranks the whole collection, and an event left undecided for long has many later ones.
+                const poolSize = Math.min(NEW_EVENT_POOL_LIMIT, Math.max(NEW_EVENT_POOL_SIZE, ordered.length - earlierEvents.length + LINK_NEAREST_COUNT));
+                const { hashes } = earlierEvents.length ? await searchEventCollection(collectionId, event.text, poolSize, settings, { threshold: 0, signal: run.signal }) : { hashes: [] };
                 const nearest = (hashes ?? [])
                     .map(hash => eventByHash.get(Number(hash)))
                     .filter(hit => hit && hit.source_window_start < event.source_window_start)

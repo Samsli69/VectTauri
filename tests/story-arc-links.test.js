@@ -596,6 +596,36 @@ describe('linkNewStoryEvents', () => {
         expect(Object.keys(writtenLinks()).map(Number).sort((a, b) => a - b)).toEqual([200, 201, 202, 203, 204, 300]);
     });
 
+    it('does not decide twice an event a run still under way is deciding', async () => {
+        const events = [...Array.from({ length: 20 }, (_, i) => stored(i + 1, (i + 1) * 10, { story_links: [] })), stored(50, 500)];
+        listStoryEventsMock.mockImplementation(async () => events.map(item => ({ ...item })));
+        updateChunkMetadataMock.mockImplementation(async (_, hash, metadata) => { Object.assign(events.find(item => item._hash === hash), metadata); });
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        let answerFirst;
+        callLlmForJsonMock.mockImplementationOnce(() => new Promise(resolve => { answerFirst = () => resolve({ links: [] }); }));
+        const first = run(['id50']);
+        await vi.waitFor(() => expect(callLlmForJsonMock).toHaveBeenCalledTimes(1));
+        events.push(stored(51, 510));
+        const second = run(['id51']);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        answerFirst();
+        await Promise.all([first, second]);
+        expect(updateChunkMetadataMock.mock.calls.map(([, hash]) => hash)).toEqual([50, 51]);
+    });
+
+    it('finds the earlier event nearest one left undecided, however many later events are nearer', async () => {
+        const events = [
+            ...Array.from({ length: 30 }, (_, i) => stored(i + 1, i + 1, { story_links: [] })), stored(100, 100),
+            ...Array.from({ length: 60 }, (_, i) => stored(200 + i, 200 + i, { story_links: [] })), stored(300, 5000),
+        ];
+        listStoryEventsMock.mockResolvedValue(events);
+        const ranking = [...Array.from({ length: 60 }, (_, i) => 200 + i), 7];
+        queryCollectionMock.mockImplementation(async (_, text, topK) => ({ hashes: ranking.slice(0, topK) }));
+        await run(['id300']);
+        const asked = callLlmForJsonMock.mock.calls.map(([call]) => call.userMessage).find(message => message.includes('event 100'));
+        expect(asked).toContain('(message 7)');
+    });
+
     it('searches for link candidates with no similarity threshold, whatever the ChatHistory page sets', async () => {
         listStoryEventsMock.mockResolvedValue([...decidedOlder, stored(3, 30)]);
         queryCollectionMock.mockResolvedValue({ hashes: [1, 2], metadata: [{ score: 0.1 }, { score: 0.2 }] });
