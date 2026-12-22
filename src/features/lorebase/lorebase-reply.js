@@ -281,9 +281,12 @@ function reportReplyLore(lore, books, seconds) {
     if (!lore.failure) return;
     log.warn('LoreBase: the pick failed:', lore.failure.error ?? lore.failure.detail);
     if (isConfigurationFailure(lore.failure)) notifyInvalidModel(lore.failure.error.message);
-    else if (lore.failure.error?.kind === INPUT_FILTER_REFUSAL) showLeftOutLoreToast(inputFilterRefusalMessage(lore.failure.error.filterReason));
-    else showLeftOutLoreToast(leftOutLoreMessage(lore.failure.detail));
+    else if (lore.failure.error?.kind === INPUT_FILTER_REFUSAL) showLeftOutLoreToast(inputFilterRefusalMessage(lore.failure.error.filterReason, lore.sentPicks.length));
+    else showLeftOutLoreToast(leftOutLoreMessage(lore.failure.detail, lore.sentPicks.length));
 }
+
+/** The Lore budget of a reply, as the scene memory budget leaves it, in tokens. */
+const replyLoreBudget = settings => capLoreTokens(loreBudgetOf(settings.lorebase_lore_budget_tokens), settings._sceneBudget);
 
 /**
  * A reply's lore on the dropdown's choice (loreBaseAccuracyOf): Jev's picks on Fast and Cheap [Jev] (D16), above 100
@@ -306,7 +309,7 @@ async function askForReplyLore(settings, turn, run, isReply) {
         notifySetupIncomplete(LOREBASE, model.problem);
         return null;
     }
-    const loreBudget = capLoreTokens(loreBudgetOf(settings.lorebase_lore_budget_tokens), settings._sceneBudget);
+    const loreBudget = replyLoreBudget(settings);
     if (loreBudget <= 0) {
         log.verbose('LoreBase: the scene memory budget leaves the lore no room, so this reply asks for no pick');
         return null;
@@ -482,6 +485,14 @@ async function inPickRun(settings, job, { signal = null } = {}) {
     }
 }
 
+/** A failed pick's lore for a reply: the chat's pins, which go in on every reply, within the Lore budget. */
+function withPinsAlone(settings, failed, turn, onPrepared) {
+    const loreBudget = replyLoreBudget(settings);
+    if (loreBudget <= 0 || getCurrentChatId() !== turn.chatId) return failed;
+    const lore = withExtraPicks(failed, { pinned: pinnedHere() }, turn.books, loreBudget);
+    return { ...lore, preparedBytes: preparedLoreBytes(turn.books, lore.sentPicks, onPrepared) };
+}
+
 /**
  * Tell a pick whose run ended before it settled, or that threw: in the console with every step; then, once the books
  * taking part were read, as a failed pick (tellTurnLore), with the toast or the sticky popup and the tester's report;
@@ -490,10 +501,10 @@ async function inPickRun(settings, job, { signal = null } = {}) {
  * @param {{message: string, error: unknown, steps: string}} failure - From inPickRun
  * @param {{books?: object[]}|null} turn - From openChatTurn, null when the run ended before it
  * @param {{type: string, isReply: boolean, seconds: number}} kind
- * @returns {import('./lorebase-reply-core.js').ReplyLore|null} The failed pick's lore, which sends no selected entry;
+ * @returns {import('./lorebase-reply-core.js').ReplyLore|null} The failed pick's lore, which sends a reply's pins alone;
  *   null when the books taking part were not read
  */
-function tellPickRunEnd(settings, failure, turn, { type, isReply, seconds }) {
+function tellPickRunEnd(settings, failure, turn, { type, isReply, seconds, onPrepared }) {
     const line = `LoreBase: ${isReply ? 'preparing the lore for this reply' : 'trying a pick'} failed. ${failure.message} Steps: ${failure.steps}.`;
     const cause = failure.error ? [failure.error] : [];
     if (isReply) log.error(line, ...cause);
@@ -502,10 +513,11 @@ function tellPickRunEnd(settings, failure, turn, { type, isReply, seconds }) {
         if (isReply) showLeftOutLoreToast(leftOutLoreMessage(failure.message));
         return null;
     }
-    const lore = {
+    const failed = {
         contentCount: tableOfContents(turn.books).length, picks: [], unreadItemCount: 0, pickSeconds: null, sentPicks: [],
         failure: { detail: failure.message, ...(failure.error ? { error: failure.error } : {}) },
     };
+    const lore = isReply ? withPinsAlone(settings, failed, turn, onPrepared) : failed;
     tellTurnLore(settings, lore, turn, { type, isReply, seconds });
     return lore;
 }
@@ -534,7 +546,7 @@ export async function prepareLoreForReply(type, settings, onPrepared) {
         return pickForTurn(settings, turn, { type, isReply: true, run, onPrepared });
     });
     if (!failure) return lore;
-    return tellPickRunEnd(settings, failure, turn, { type, isReply: true, seconds: (performance.now() - startedAt) / 1000 });
+    return tellPickRunEnd(settings, failure, turn, { type, isReply: true, seconds: (performance.now() - startedAt) / 1000, onPrepared });
 }
 
 /**

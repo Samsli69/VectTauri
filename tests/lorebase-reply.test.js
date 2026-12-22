@@ -396,6 +396,26 @@ describe('entries pinned in the chat', () => {
     });
 });
 
+describe('a pick whose run ends before it answers', () => {
+    const heldUntilAborted = signal => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    afterEach(() => vi.useRealTimers());
+
+    it('still sends the entries pinned in the chat, and says so', async () => {
+        vi.useFakeTimers();
+        host.context.chatMetadata.vectfox_lorebase_pins = [{ bookName: 'Harbor Atlas', uid: 1 }];
+        postChatCompletion.mockImplementationOnce(({ signal }) => heldUntilAborted(signal));
+        const preparing = prepareLoreForReply('normal', settings);
+        await vi.advanceTimersByTimeAsync(45000);
+        const lore = await preparing;
+        expect(lore.failure).not.toBeNull();
+        expect(lore.sentPicks.map(pick => [pick.title, pick.via])).toEqual([['Tidewardens', 'pin']]);
+        expect(lore.preparedBytes).toBeGreaterThan(0);
+        const [message] = globalThis.toastr.warning.mock.calls.at(-1);
+        expect(message).toContain('only the 1 entry pinned in this chat goes in');
+        expect(message).not.toContain('none of the entries');
+    });
+});
+
 describe('another chat opened while the pick runs', () => {
     it("neither records its sends in that chat nor adds that chat's pins, and holds nothing for its scan", async () => {
         const carry = { ...settings, lorebase_accuracy: 'fast', lorebase_reuse_pick_on_swipe: false, lorebase_carry_replies: 1 };

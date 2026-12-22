@@ -326,14 +326,20 @@ export async function loreForReply({ scene, books, ask, pickLimit, loreBudget })
     };
 }
 
+/** Which selected entries a reply with a failed pick still sends: those pinned in its chat. */
+const entriesGoingIn = pinCount => (pinCount
+    ? `only the ${pinCount} ${pinCount === 1 ? 'entry pinned in this chat goes' : 'entries pinned in this chat go'} in`
+    : 'none of the entries selected for LoreBase go in');
+
 /**
  * The toast for a turn that left lore out because its pick failed (D14, §5.8): what the reply goes on without, and
  * that regenerating the message tries again.
  * @param {string} detail - What failed, from callFailureDetail
+ * @param {number} [pinCount] - How many entries pinned in the chat go in all the same
  * @returns {string}
  */
-export function leftOutLoreMessage(detail) {
-    return 'LoreBase could not pick the lore for this reply, so none of the entries selected for LoreBase go in. '
+export function leftOutLoreMessage(detail, pinCount = 0) {
+    return `LoreBase could not pick the lore for this reply, so ${entriesGoingIn(pinCount)}. `
         + `Regenerate the message to try again. Details: ${detail.slice(0, DETAIL_CHARACTERS)}`;
 }
 
@@ -341,11 +347,12 @@ export function leftOutLoreMessage(detail) {
  * The toast for a turn whose pick Google's input filter blocked, on Gemini Decision: regenerating sends the same
  * messages, so it names the profile that answers instead.
  * @param {string} filterReason - The filter's reason, such as `prohibited_content`
+ * @param {number} [pinCount] - How many entries pinned in the chat go in all the same
  * @returns {string}
  */
-export function inputFilterRefusalMessage(filterReason) {
-    return `Google's input filter refused LoreBase's request for this reply (${filterReason}), so none of the entries selected `
-        + 'for LoreBase go in. Regenerating sends the same messages, which it refuses again. Jev on OpenRouter or Typesafe '
+export function inputFilterRefusalMessage(filterReason, pinCount = 0) {
+    return `Google's input filter refused LoreBase's request for this reply (${filterReason}), so ${entriesGoingIn(pinCount)}. `
+        + 'Regenerating sends the same messages, which it refuses again. Jev on OpenRouter or Typesafe '
         + 'does not go through that filter: choose such a profile in the Jev group of the LoreBase model card on the WorldInfo page.';
 }
 
