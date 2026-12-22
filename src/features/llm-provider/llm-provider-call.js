@@ -51,7 +51,8 @@ import {
     LLM_CALL_CONNECTIONS, LLM_CALL_FEATURES, LLM_CALL_OUTCOMES, isLlmCallFeature, outcomeOfFailedCall, ownRequestSignal,
     reportLlmCallFinished,
 } from './llm-call-report.js';
-import { readErrorBody, redactUrl } from '../../shared/server-error-text.js';
+import { namesKeyProblem } from '../../shared/connection-profile-key-failure.js';
+import { readErrorBody, redactKeyMaterial, redactUrl } from '../../shared/server-error-text.js';
 
 /**
  * Neutral error from a shared LLM call. Callers switch on `kind` to map this
@@ -61,8 +62,9 @@ import { readErrorBody, redactUrl } from '../../shared/server-error-text.js';
  *  - 'auth'          401/403 (only when authBranch=true)
  *  - 'model_config'  getModelConfigErrorMessage matched (bad/retired model, etc.),
  *                    or the model returned reasoning with an empty answer
- *                    (see _budgetSpentWithoutAnswerDetail) — both fail on every call
- *                    until the user changes a setting, so both must be fatal
+ *                    (see _budgetSpentWithoutAnswerDetail), or TauriTavern's text
+ *                    says the key was refused — all fail on every call until the
+ *                    user changes a setting, so all must be fatal
  *  - 'connection'    isConnectionError matched (endpoint unreachable)
  *  - 'http'          any other non-2xx
  *  - 'upstream_error' 2xx whose body is really an upstream failure ST downgraded
@@ -469,7 +471,9 @@ async function _postOnManualConnection({
 }, sending) {
     const label = _providerLabel(provider);
 
-    const body = { model, messages, [tokenLimitParameter]: maxTokens };
+    // SillyTavern's own field, which its server ignores here. Without it TauriTavern writes a failure as an assistant
+    // reply, with HTTP 200; with it, a failure is one (see _throwForFailedRequest).
+    const body = { type: 'quiet', model, messages, [tokenLimitParameter]: maxTokens };
     if (sendTemperature) body.temperature = temperature;
     if (responseFormat) body.response_format = responseFormat;
     // Top-level OpenAI-standard field, NOT OpenRouter's `reasoning` object, which
@@ -511,39 +515,14 @@ async function _postOnManualConnection({
         signal: ownRequestSignal(timeoutMs, feature, signal),
     });
 
+    const failed = { contextLabel, label, model, provider, vllmUrl, authBranch, shouldNotifyProviderFailure };
     if (!response.ok) {
-        const errText = await readErrorBody(response, response.statusText);
-
-        if (authBranch && (response.status === 401 || response.status === 403)) {
-            throw new LlmCallError(
-                `${contextLabel}: ${label} authentication failed (${response.status}). Check your API key.`,
-                { kind: 'auth', status: response.status, provider },
-            );
-        }
-
-        const modelConfigError = getModelConfigErrorMessage({
-            contextLabel, provider: label, model, status: response.status, responseText: errText,
-        });
-        if (modelConfigError) {
-            throw new LlmCallError(modelConfigError, { kind: 'model_config', status: response.status, provider });
-        }
-
-        if (isConnectionError(errText)) {
-            const shownUrl = vllmUrl ? redactUrl(vllmUrl) : '';
-            if (shouldNotifyProviderFailure) notifyConnectionError(contextLabel, shownUrl || null, errText);
-            throw new LlmCallError(
-                `${contextLabel}: couldn't reach ${shownUrl || label} — ${errText}`,
-                { kind: 'connection', status: response.status, provider },
-            );
-        }
-
-        throw new LlmCallError(
-            `${contextLabel}: ${label} HTTP ${response.status}: ${String(errText).slice(0, 300)}`,
-            { kind: 'http', status: response.status, provider },
-        );
+        _throwForFailedRequest({ ...failed, status: response.status, errText: await readErrorBody(response, response.statusText) });
     }
 
     const data = await response.json();
+    const hostError = _errorWrittenAsReply(data);
+    if (hostError !== null) _throwForFailedRequest({ ...failed, status: HOST_FAILURE_STATUS, errText: hostError });
     _recordReply(sending, data);
     const content = data?.choices?.[0]?.message?.content?.trim() || null;
 
@@ -555,6 +534,80 @@ async function _postOnManualConnection({
     }
 
     return _completionResult(content, data, { contextLabel, label, model });
+}
+
+// TauriTavern answers every failed quiet request with this status, whatever the provider's was. Its text then states the
+// provider's status ("OpenRouter endpoint failed with status 503: …"), except for a 400, 401 or 403.
+const HOST_FAILURE_STATUS = 502;
+const STATED_STATUS = /\bfailed with status (\d{3})\b/i;
+
+// OpenRouter's words for a key it does not know, which would otherwise read as a wrong model.
+const UNKNOWN_KEY_OWNER = /\buser not found\b/i;
+
+// TauriTavern's codes for a server it could not reach: the text beside them is in the user's language.
+const HOST_UNREACHABLE = /"code":\s*"network\.(connect_failed|proxy_failed|dns_failed|tls_failed|redirect_rejected)"/;
+
+/**
+ * The error TauriTavern wrote as an assistant reply, with HTTP 200 and finish_reason "stop", or null for a real reply.
+ * It does so for a request that is not `quiet`; the first line is a label in the user's language.
+ * @param {any} data - The parsed reply
+ * @returns {string|null}
+ */
+function _errorWrittenAsReply(data) {
+    if (!String(data?.id ?? '').startsWith('tauritavern-error-')) return null;
+    const text = String(data.choices?.[0]?.message?.content ?? '');
+    return redactKeyMaterial(text.slice(text.indexOf('\n') + 1).trim());
+}
+
+/**
+ * Throw for a request that failed on a manual connection, with the kind its callers act on. Behind a 502 that states no
+ * provider status, the text alone tells an unreachable server, a refused key and a wrong model apart. That refused key
+ * is model_config, as on a profile: the kind that raises the sticky toast and pauses auto-sync, where auth is silent.
+ *
+ * @param {object} failure
+ * @param {number} failure.status - The HTTP status of the answer
+ * @param {string} failure.errText - Its body, with anything key-shaped removed
+ * @throws {LlmCallError}
+ */
+function _throwForFailedRequest({ status, errText, contextLabel, label, model, provider, vllmUrl, authBranch, shouldNotifyProviderFailure }) {
+    const stated = status === HOST_FAILURE_STATUS ? Number(STATED_STATUS.exec(errText)?.[1] ?? 0) : status;
+    const isToldByText = stated === 0;
+    // A provider that gave a status was reached, whatever its own text says of a connection behind it.
+    const isUnreachable = (isToldByText || status !== HOST_FAILURE_STATUS) && (isConnectionError(errText) || HOST_UNREACHABLE.test(errText));
+
+    if (authBranch && (stated === 401 || stated === 403)) {
+        throw new LlmCallError(
+            `${contextLabel}: ${label} authentication failed (${stated}). Check your API key.`,
+            { kind: 'auth', status, provider },
+        );
+    }
+
+    // Not for a server not reached: its URL, in the text, can hold any of these words.
+    if (isToldByText && !isUnreachable && (namesKeyProblem(errText) || UNKNOWN_KEY_OWNER.test(errText))) {
+        log.warn(`[${contextLabel}] ${label} refused the API key: ${errText.slice(0, 300)}`);
+        throw new LlmCallError(`${contextLabel}: ${label} refused the API key. Check your API key.`, { kind: 'model_config', status, provider });
+    }
+
+    const modelConfigError = isToldByText && isUnreachable ? null : getModelConfigErrorMessage({
+        contextLabel, provider: label, model, status: stated || status, responseText: errText, enforceStatusGate: !isToldByText,
+    });
+    if (modelConfigError) {
+        throw new LlmCallError(modelConfigError, { kind: 'model_config', status, provider });
+    }
+
+    if (isUnreachable) {
+        const shownUrl = vllmUrl ? redactUrl(vllmUrl) : '';
+        if (shouldNotifyProviderFailure) notifyConnectionError(contextLabel, shownUrl || null, errText);
+        throw new LlmCallError(
+            `${contextLabel}: couldn't reach ${shownUrl || label} — ${errText}`,
+            { kind: 'connection', status, provider },
+        );
+    }
+
+    throw new LlmCallError(
+        `${contextLabel}: ${label} HTTP ${status}: ${String(errText).slice(0, 300)}`,
+        { kind: 'http', status, provider },
+    );
 }
 
 /**
