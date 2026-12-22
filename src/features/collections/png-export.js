@@ -21,6 +21,7 @@
  */
 
 import { log } from '../../sillytavern/log.js';
+import { utf8ByteLength } from '../../shared/byte-size.js';
 
 // ============================================================================
 // CONSTANTS
@@ -588,6 +589,7 @@ export async function createDefaultPNG(width = 512, height = 512, text = 'VectFo
  * @param {object} exportData - VectFox export data object
  * @param {Uint8Array|null} pngData - Base PNG image (null = use default)
  * @returns {Promise<Uint8Array>} PNG with embedded data
+ * @throws {Error} When the data is larger than an import reads back
  */
 export async function embedDataInPNG(exportData, pngData = null) {
     // Use default image if none provided
@@ -599,6 +601,11 @@ export async function embedDataInPNG(exportData, pngData = null) {
 
     // Convert export data to JSON string
     const jsonString = JSON.stringify(exportData);
+    // An import reads no further than this (extractDataFromPNG), so a larger card could never be read back.
+    const jsonByteLength = utf8ByteLength(jsonString);
+    if (jsonByteLength > MAX_DECOMPRESSED_PNG_BYTES) {
+        throw new Error(`its data takes ${Math.ceil(jsonByteLength / 1024 / 1024)} MiB, over the 128 MiB a PNG card can be imported from. Export it as JSON instead`);
+    }
 
     // Create zTXt chunk with compressed data
     const textChunk = await createZTXtChunk(VectFox_KEYWORD, jsonString);

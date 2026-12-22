@@ -31,7 +31,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
     },
 }));
 
-const { extractDataFromPNG } = await import('../src/features/collections/png-export.js');
+const { embedDataInPNG, extractDataFromPNG } = await import('../src/features/collections/png-export.js');
 
 const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
 const CEILING = 128 * 1024 * 1024;
@@ -227,5 +227,12 @@ describe('PNG zTXt decompression bound', () => {
         const png = concat(PNG_SIGNATURE, new Uint8Array([0, 0, 0]));
 
         await expect(extractDataFromPNG(png)).rejects.toThrow(/truncated|invalid png chunk/i);
+    });
+
+    it('refuses to write a PNG card it could not read back, naming the JSON export', async () => {
+        const wide = '\u00e9'.repeat(1024 * 1024);
+        const exportData = { chunks: Array.from({ length: 65 }, () => ({ text: wide })) };
+
+        await expect(embedDataInPNG(exportData, PNG_SIGNATURE)).rejects.toThrow(/128 MiB.*JSON/);
     });
 });
