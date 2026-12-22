@@ -133,3 +133,39 @@ describe('the timeout and token boxes', () => {
         expect(box.val()).toBe(String(highest));
     });
 });
+
+describe('typing in the note box while Update now runs', () => {
+    const type = text => $('#VectFox_story_state_text').val(text).trigger('input');
+    const shown = () => $('#VectFox_story_state_text').val();
+    const update = async () => {
+        $('#VectFox_story_state_update').trigger('click');
+        await vi.waitFor(() => expect(h.finishUpdate).toBeTruthy());
+    };
+
+    it('shows the new note when nothing was typed since', async () => {
+        type('unsaved before the click');
+        await update();
+        h.finishUpdate();
+        await settle();
+        expect(shown()).toBe(`new note of ${h.uuid['Chat A']}`);
+    });
+
+    it('keeps the typed text and says the note changed', async () => {
+        await update();
+        type('note A, edited');
+        h.finishUpdate();
+        await settle();
+        expect(shown()).toBe('note A, edited');
+        expect(JSON.stringify(globalThis.toastr.info.mock.calls)).toContain('your text is still in the box');
+        expect(runStoryStateInjection).toHaveBeenCalled();
+    });
+
+    it("leaves another chat's box alone", async () => {
+        await update();
+        await openChat('Chat B');
+        type('note B, edited');
+        h.finishUpdate();
+        await settle();
+        expect(shown()).toBe('note B, edited');
+    });
+});

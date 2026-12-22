@@ -1842,11 +1842,16 @@ function bindSettingsEvents(settings, callbacks) {
         const { story, uuid } = await storyStateOfThisChat();
         // The list Auto-sync hands Story State (storyMessages), so the note's covered-message cursor counts in one list.
         const messages = storyMessages();
+        const textAtClick = $('#VectFox_story_state_text').val();
         const result = mode === 'rebuild'
             ? await story.rebuildStoryState({ uuid, messages, settings })
             : await story.updateStoryState({ uuid, messages, settings });
         if (result?.message) toast[result.status === 'updated' ? 'success' : 'info'](result.message, 'VectTauri Story State');
-        await afterStoryStateChange(story);
+        story.runStoryStateInjection(settings);
+        // Another chat's box shows another note, which this call did not change.
+        if ((await storyStateOfThisChat()).uuid !== uuid) return;
+        if ($('#VectFox_story_state_text').val() === textAtClick) await showStoryStateNote();
+        else if (result?.status === 'updated') toast.info('The note changed while you were typing; your text is still in the box. Save replaces the new note with it.', 'VectTauri Story State');
     };
     $('#VectFox_story_state_update').on('click', () => void runStoryStateAction('update'));
     $('#VectFox_story_state_rebuild').on('click', () => void runStoryStateAction('rebuild'));
