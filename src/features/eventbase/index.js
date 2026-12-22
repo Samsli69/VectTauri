@@ -24,7 +24,7 @@ export { recoverFailedWindows, backfillCurrentChatWithProgress, openContentVecto
 export { READ_OUTCOME } from './content-vectorizer-core.js';
 export { setEventBaseListeners } from './eventbase-announcements.js';
 export {
-    askWhichChatCollection, branchParentChatId, chatOwnCollections, collectionInUse, followCollectionInUse,
+    NOT_IN_USE_REASON, askWhichChatCollection, branchParentChatId, chatOwnCollections, collectionInUse, followCollectionInUse,
     lockCollectionToOpenChat, noticeBranchWithoutCollection, openChatCollectionInUse, showNoCollectionInUse,
     useChatCollection,
 } from './eventbase-chat-collections.js';

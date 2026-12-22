@@ -7,10 +7,11 @@
 /* global document -- this file runs under the jsdom environment */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ settings: {}, chatIds: ['chat-a'], inUse: null, events: [], note: '' }));
+const host = vi.hoisted(() => ({ settings: {}, chatIds: ['chat-a'], inUse: null, reason: null, events: [], note: '' }));
 
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { get vecttauri() { return host.settings; } } }));
 vi.mock('../src/sillytavern/popup.js', () => ({ noticePopup: vi.fn(async () => {}) }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn() } }));
 // The barrel also exports the receipt, whose own tests are memory-receipt.test.js.
 vi.mock('../src/features/recap/memory-receipt.js', () => ({ initializeMemoryReceipt: vi.fn() }));
 vi.mock('../src/shared/chat-messages.js', () => ({ storyMessages: () => ['messages'] }));
@@ -21,7 +22,11 @@ vi.mock('../src/features/vecttauri/index.js', () => ({ currentStoryStateText: vi
 vi.mock('../src/features/eventbase/index.js', async () => ({
     ThreadIndex: (await vi.importActual('../src/features/eventbase/eventbase-threads-core.js')).ThreadIndex,
     inTimelineOrder: (await vi.importActual('../src/features/eventbase/story-arc-links-core.js')).inTimelineOrder,
-    collectionInUse: vi.fn(() => ({ collection: host.inUse })),
+    collectionInUse: vi.fn(() => ({ collection: host.inUse, reason: host.reason })),
+    NOT_IN_USE_REASON: {
+        NO_CHAT: 'no-chat', NO_COLLECTION: 'no-collection', NONE_IN_USE: 'none-in-use',
+        SEVERAL_IN_USE: 'several-in-use', OTHER_BACKEND: 'other-backend',
+    },
     listWholeStoryEvents: vi.fn(async () => host.events),
     branchCheck: vi.fn(() => () => true),
     currentMemory: vi.fn(() => event => event.summary !== 'from elsewhere'),
@@ -47,6 +52,7 @@ beforeEach(() => {
     host.inUse = { collectionId: 'col', registryKey: 'qdrant:col' };
     host.events = [event(1, { summary: 'Tav bought armour', open_threads: ['Prepare the expedition'] })];
     host.note = 'At the gate of Baldur.';
+    host.reason = null;
 });
 
 describe('Where were we?', () => {
@@ -79,10 +85,46 @@ describe('Where were we?', () => {
         expect(listWholeStoryEvents).toHaveBeenCalledWith('col', host.settings);
     });
 
-    it('says there is no collection', async () => {
+    it.each([
+        ['no-chat', 'Open a chat first.'],
+        ['no-collection', 'No memories yet in this chat.'],
+        ['none-in-use', 'No collection is in use in this chat. Choose one on the AutoSync page.'],
+        ['several-in-use', 'Several collections are locked to this chat. Keep one on the AutoSync page.'],
+        ['other-backend', 'The collection of this chat is on another vector backend. Switch back on the Core page.'],
+    ])('says why no collection is in use: %s', async (reason, words) => {
         host.inUse = null;
-        expect((await shown()).text).toBe('Where were we?Select an EventBase collection for this chat.');
+        host.reason = reason;
+        expect((await shown()).text).toBe(`Where were we?${words}`);
         expect(listWholeStoryEvents).not.toHaveBeenCalled();
+    });
+
+    it('says a paused collection is not read by replies', async () => {
+        host.inUse = { ...host.inUse, isPaused: true };
+        expect((await shown()).text).toContain('This collection is paused: replies do not read it.');
+    });
+
+    it('opens at once and says it is reading, then shows the memory', async () => {
+        let answer;
+        listWholeStoryEvents.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+        const opening = openRecap();
+        const { body } = noticePopup.mock.calls.at(-1)[1];
+        expect(body.textContent).toBe('Where were we?Reading the memory…');
+        answer(host.events);
+        await opening;
+        expect(body.textContent).toContain('Tav bought armour');
+        expect(body.textContent).not.toContain('Reading the memory…');
+    });
+
+    it('opens one dialog however many times the row is clicked', async () => {
+        await Promise.all([openRecap(), openRecap()]);
+        expect(noticePopup).toHaveBeenCalledTimes(1);
+        await openRecap();
+        expect(noticePopup).toHaveBeenCalledTimes(2);
+    });
+
+    it('says the memory could not be read when reading throws', async () => {
+        listWholeStoryEvents.mockRejectedValueOnce(new Error('boom'));
+        expect((await shown()).text).toBe('Where were we?The memory could not be read.');
     });
 
     it('says the memory could not be read', async () => {
@@ -111,10 +153,9 @@ describe('Where were we?', () => {
         expect((await shown()).text).toContain('1 souvenir enregistré ne correspond plus aux messages de ce chat et n’est pas affiché. Les fils en suspens peuvent être dépassés.');
     });
 
-    it('shows nothing after a chat change', async () => {
+    it('shows nothing of a chat left while it was read', async () => {
         host.chatIds = ['chat-a', 'chat-b'];
-        await openRecap();
-        expect(noticePopup).not.toHaveBeenCalled();
+        expect((await shown()).text).toBe('Where were we?The chat changed while the memory was read.');
     });
 
     it('shows stored text as text', async () => {

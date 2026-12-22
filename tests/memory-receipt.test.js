@@ -43,7 +43,7 @@ function reply(count) {
     vi.advanceTimersByTime(10);
     start();
     if (count !== undefined) retrieve(count);
-    emit('rendered');
+    emit('rendered', 2, 'normal');
 }
 
 beforeEach(() => {
@@ -83,12 +83,12 @@ describe('the memory receipt', () => {
     it('shows on a swipe that reuses the search', () => {
         start();
         const token = retrieve(2);
-        emit('rendered');
+        emit('rendered', 2, 'normal');
         emit('swiped');
         vi.advanceTimersByTime(1000);
         start('swipe');
         finalizeRetrievalTrace('chat-a', token, { injectedCount: 2, injectedEventIds: [] });
-        emit('rendered');
+        emit('rendered', 2, 'normal');
         expect(receipts()[0].textContent).toBe('2 memories used');
     });
 
@@ -108,7 +108,7 @@ describe('the memory receipt', () => {
         vi.advanceTimersByTime(10);
         start('quiet');
         start('normal', true);
-        emit('rendered');
+        emit('rendered', 2, 'normal');
         expect(receipts()).toEqual([]);
     });
 
@@ -116,7 +116,7 @@ describe('the memory receipt', () => {
         start();
         retrieve(3);
         start('quiet');
-        emit('rendered');
+        emit('rendered', 2, 'normal');
         expect(receipts()).toHaveLength(1);
     });
 
@@ -133,7 +133,7 @@ describe('the memory receipt', () => {
 
     it('shows none for a chat just opened', () => {
         retrieve(3);
-        emit('rendered');
+        emit('rendered', 2, 'normal');
         expect(receipts()).toEqual([]);
     });
 
@@ -141,5 +141,30 @@ describe('the memory receipt', () => {
         reply(3);
         receipts()[0].click();
         expect(openRetrievalInspector).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives no count to a /sendas message after a failed reply', () => {
+        start();
+        retrieve(3);
+        emit('rendered', 2, 'command');
+        expect(receipts()).toEqual([]);
+    });
+
+    it('keeps the reply under way past a command message, and lands on the message rendered', () => {
+        start();
+        retrieve(3);
+        document.getElementById('chat').insertAdjacentHTML('beforeend',
+            '<div class="mes" mesid="3" is_user="false"><div class="mes_block">sent as</div></div>');
+        emit('rendered', 3, 'command');
+        emit('rendered', 2, 'normal');
+        expect(document.querySelector('[mesid="2"] .vfx-memory-receipt')).not.toBeNull();
+        expect(receipts()).toHaveLength(1);
+    });
+
+    it('opens the retrieval it counted, not a later search', () => {
+        reply(3);
+        retrieve(9);
+        receipts()[0].click();
+        expect(openRetrievalInspector).toHaveBeenCalledWith(expect.objectContaining({ injectedCount: 3 }));
     });
 });

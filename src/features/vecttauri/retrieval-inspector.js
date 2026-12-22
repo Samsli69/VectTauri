@@ -92,9 +92,10 @@ export function renderTraceRows(trace, { text = '', onlyDropped = false, strateg
     </tr>`).join('');
 }
 
-/** Open the Last retrieval popup for the current chat. */
-export async function openRetrievalInspector() {
-    const trace = getLastRetrievalTrace(getChatUUID() || getCurrentChatId() || '');
+/** Open the Last retrieval popup for the current chat. * @param {object|null} [shown] - The trace to show, rather than the chat's latest
+ */
+export async function openRetrievalInspector(shown = null) {
+    const trace = shown ?? getLastRetrievalTrace(getChatUUID() || getCurrentChatId() || '');
     if (!trace) {
         const empty = document.createElement('div');
         empty.className = 'vfx-trace';

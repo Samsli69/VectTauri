@@ -6,8 +6,11 @@ import { noticePopup } from '../../sillytavern/popup.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { storyMessages } from '../../shared/chat-messages.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
+import { log } from '../../sillytavern/log.js';
 import { localizePanel } from '../../shared/rp-locale.js';
-import { branchCheck, collectionInUse, currentMemory, listWholeStoryEvents } from '../eventbase/index.js';
+import {
+    branchCheck, collectionInUse, currentMemory, listWholeStoryEvents, NOT_IN_USE_REASON,
+} from '../eventbase/index.js';
 import { currentStoryStateText } from '../vecttauri/index.js';
 import { buildRecap } from './recap-core.js';
 
@@ -36,10 +39,23 @@ function hiddenNotice(count, hasThreads, language) {
         + (hasThreads ? ' Open threads may be out of date.' : '');
 }
 
+// Why the chat has no collection to recap (collectionInUse), each a fixed label. Read when asked, not as the module
+// loads: the eventbase barrel is still filling then.
+function noCollectionWords(reason) {
+    return {
+        [NOT_IN_USE_REASON.NO_CHAT]: 'Open a chat first.',
+        [NOT_IN_USE_REASON.NO_COLLECTION]: 'No memories yet in this chat.',
+        [NOT_IN_USE_REASON.NONE_IN_USE]: 'No collection is in use in this chat. Choose one on the AutoSync page.',
+        [NOT_IN_USE_REASON.SEVERAL_IN_USE]: 'Several collections are locked to this chat. Keep one on the AutoSync page.',
+        [NOT_IN_USE_REASON.OTHER_BACKEND]: 'The collection of this chat is on another vector backend. Switch back on the Core page.',
+    }[reason];
+}
+
 /** @returns {Promise<Node[]>} The dialog's content under its title */
 async function recapContent(settings, uuid) {
-    const own = collectionInUse(settings).collection;
-    if (!own) return [element('p', 'Select an EventBase collection for this chat.', true)];
+    const inUse = collectionInUse(settings);
+    const own = inUse.collection;
+    if (!own) return [element('p', noCollectionWords(inUse.reason), true)];
     const records = await listWholeStoryEvents(own.collectionId, settings);
     if (!records) return [element('p', 'The memory could not be read.', true)];
 
@@ -52,6 +68,7 @@ async function recapContent(settings, uuid) {
     const hidden = records.filter(record => !current(record)).length;
 
     const content = [];
+    if (own.isPaused) content.push(element('p', 'This collection is paused: replies do not read it.', true));
     if (hidden) content.push(element('p', hiddenNotice(hidden, threads.length > 0, settings.ui_language)));
     if (events.length) content.push(element('h4', 'Latest events', true), list(events.map(e => `${e.when} — ${e.summary}`)));
     if (threads.length) content.push(element('h4', 'Open threads', true), list(threads));
@@ -60,18 +77,40 @@ async function recapContent(settings, uuid) {
         block.className = 'vfx-recap-note';
         content.push(element('h4', 'Current situation', true), block);
     }
-    return content.length ? content : [element('p', 'No memories yet in this chat.', true)];
+    // A paused collection's line alone would leave an empty memory unsaid.
+    if (content.length === (own.isPaused ? 1 : 0)) content.push(element('p', 'No memories yet in this chat.', true));
+    return content;
 }
 
-/** Show the open chat's recap; nothing when the chat changes while it is read. */
+// A second click while the dialog is up opens nothing.
+let isOpen = false;
+
+/** Show the open chat's recap, the dialog at once and the memory once read. */
 export async function openRecap() {
-    const settings = extension_settings.vecttauri;
-    const uuid = getChatUUID();
-    const content = await recapContent(settings, uuid);
-    if (getChatUUID() !== uuid) return;
-    const body = document.createElement('div');
-    body.className = 'vfx-recap';
-    body.append(element('h3', 'Where were we?', true), ...content);
-    localizePanel(body, settings.ui_language);
-    await noticePopup([], { body });
+    if (isOpen) return;
+    isOpen = true;
+    try {
+        const settings = extension_settings.vecttauri;
+        const uuid = getChatUUID();
+        const body = document.createElement('div');
+        body.className = 'vfx-recap';
+        const show = content => {
+            body.replaceChildren(element('h3', 'Where were we?', true), ...content);
+            localizePanel(body, settings.ui_language);
+        };
+        show([element('p', 'Reading the memory…', true)]);
+        const closed = noticePopup([], { body });
+        let content;
+        try {
+            content = await recapContent(settings, uuid);
+        } catch (error) {
+            log.warn('[VectFox] Where were we? could not read the memory:', error);
+            content = [element('p', 'The memory could not be read.', true)];
+        }
+        if (getChatUUID() !== uuid) content = [element('p', 'The chat changed while the memory was read.', true)];
+        show(content);
+        await closed;
+    } finally {
+        isOpen = false;
+    }
 }

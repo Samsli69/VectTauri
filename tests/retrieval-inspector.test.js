@@ -116,3 +116,17 @@ describe('openRetrievalInspector', () => {
         expect(html).not.toContain('before formatting/budget');
     });
 });
+
+describe('openRetrievalInspector with a trace given', () => {
+    it('shows that one, not the latest', async () => {
+        const counted = makeTrace();
+        recordRetrievalTrace('chat-uuid', counted);
+        recordRetrievalTrace('chat-uuid', buildRetrievalTrace({
+            queryText: 'a later test search', backend: 'qdrant', rejected: [],
+            scored: [], deduped: [], contextDeduped: [], final: [],
+        }));
+        await openRetrievalInspector(counted);
+        expect(host.popup.innerHTML).toContain('where is the key');
+        expect(host.popup.innerHTML).not.toContain('a later test search');
+    });
+});

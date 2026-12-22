@@ -41,7 +41,13 @@ const french = new Map(Object.entries({
     'Save relationship': 'Enregistrer la relation', 'Remove relationship': 'Supprimer la relation',
     'Compare by meaning sends up to 8 memories and 16 World Info passages to your embedding provider. Charges may apply.': 'La comparaison envoie jusqu’à 8 souvenirs et 16 passages d’univers au fournisseur d’embeddings. Des frais sont possibles.',
     'Where were we?': 'Où en étions-nous ?', 'Latest events': 'Derniers événements', 'Open threads': 'Fils en suspens',
-    'Current situation': 'Situation actuelle', 'Select an EventBase collection for this chat.': 'Choisissez une collection EventBase pour ce chat.',
+    'Current situation': 'Situation actuelle', 
+    'Open a chat first.': 'Ouvrez d’abord un chat.', 'Reading the memory…': 'Lecture de la mémoire…',
+    'No collection is in use in this chat. Choose one on the AutoSync page.': 'Aucune collection n’est utilisée dans ce chat. Choisissez-en une sur la page AutoSync.',
+    'Several collections are locked to this chat. Keep one on the AutoSync page.': 'Plusieurs collections sont verrouillées sur ce chat. N’en gardez qu’une sur la page AutoSync.',
+    'The collection of this chat is on another vector backend. Switch back on the Core page.': 'La collection de ce chat est sur un autre stockage vectoriel. Revenez-y sur la page Core.',
+    'This collection is paused: replies do not read it.': 'Cette collection est en pause : les réponses ne la lisent pas.',
+    'The chat changed while the memory was read.': 'Le chat a changé pendant la lecture de la mémoire.',
     'The memory could not be read.': 'La mémoire n’a pas pu être lue.', 'No memories yet in this chat.': 'Aucun souvenir dans ce chat pour l’instant.',
 }));
 

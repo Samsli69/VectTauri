@@ -1,7 +1,7 @@
 // wand-menu-markup.js — VectFox's row in SillyTavern's wand menu, by the send box, and the three rows it opens: Menu,
-// which opens VectFox's panel, and Last reply's lore, the lorebook entries in the latest reply's prompt, and Where were we?, the memory's recap of the chat. It keeps
-// SillyTavern's look, as the menu around it does, so guard G6 leaves this file out. All four are rows of the menu
-// itself, so SillyTavern stacks and styles them as it does its own rows.
+// which opens VectFox's panel; Last reply's lore, the lorebook entries in the latest reply's prompt; and Where were
+// we?, the memory's recap of the chat. It keeps SillyTavern's look, as the menu around it does, so guard G6 leaves this
+// file out. All four are rows of the menu itself, so SillyTavern stacks and styles them as it does its own rows.
 
 /** The VectFox row, with its three options folded under it. */
 export function wandMenuMarkup() {
