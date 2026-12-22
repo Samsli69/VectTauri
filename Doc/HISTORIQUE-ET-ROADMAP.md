@@ -233,9 +233,39 @@ Classées par le consensus des sources. Les listes énumérées d'origine (annex
 9. **Hiérarchie scène→arc→saga + curation humaine** (Merge/Split/Pin/Mark Superseded/View Source/Undo dans le visualiseur) — Merge/Split/Hide d'entités, le graphe StoryArc et Pin (Core Facts) existent ; pas de hiérarchie scène/arc/saga, de Mark Superseded, de View Source ni d'Undo. Les nœuds routent, ne remplacent jamais les événements (consolidation agressive = perte de rappel mesurée).
 10. **Préservation du cache KV du prompt principal** (zones, gel par époque/swipe) — le swipe-reuse livré est une première marche ; zones et détecteur par bloc non faits.
 
-### 3.2 Réductions de coûts déterministes (R1–R13, 12/12 — état au 17/12)
+### 3.2 Réductions de coûts déterministes (R1–R13, 12/12 — état relu dans le code le 22/12)
 
-R1 **partiel** (reuse de la recherche EventBase au swipe, pas le pick LoreBase) · R2 gate déterministe avant routeur/planner · R3 **livré** sous forme de découpage par budget de tokens (`eventbase_input_tokens`, `eventbase_context_tokens`, Estimate full read) · R4 ledger par feature et plafonds/menus de dépenses globaux, pas de budgets durs par feature ; embeddings : compteurs, cache exact (Phase 1A) et tokens rapportés (Phase 1B), toujours hors ledger et sans tarif ni USD · R5 StoryState gaté par types + feed cappé · R6 gate « aucun lien plausible » StoryArc · R7 pré-filtrage LoreBase ≤100 entrées + early-exit · R8 early-exit planner · R9 mémoïsation par hash au-delà du cache d'embedding · R10 **partiel** (profil d'extraction secondaire pour extraits courts, pas un smallest-model par complexité mesurée) · R11 budget total de tentatives d'embedding partagé · R12 gate zéro-événement heuristique (shadow ≥99 % exigé seulement) · R13 `max_tokens` proportionnels à la tâche. Garde-fous communs : métriques par feature, taux de `[]`, accord gate↔LLM ; « mode zéro-LLM » dégradé comme plancher de résilience (BM25-only, pre-search seul, clés natives ST…).
+Relecture du code seulement : aucun test ni mesure de coût. Les économies chiffrées de l'audit d'origine sont des modèles, pas des mesures.
+
+**Fait ou partiel**
+
+- **R1 fait** : la recherche EventBase et le choix LoreBase (`lorebase-pick-reuse.js`, activé par défaut) sont réutilisés au swipe/regenerate.
+- **R4 partiel** : usage par feature et plafonds de dépenses globaux, pas de budgets durs par feature ; embeddings : compteurs, cache exact (Phase 1A) et tokens rapportés (Phase 1B), toujours hors ledger et sans tarif ni USD.
+
+**Reste, résultat identique par construction**
+
+- **R9** mémoïsation par hash au-delà du cache d'embedding (clé exacte : modèle, template, texte). Pas pour Read again, qui demande une nouvelle réponse.
+- **R11** budget total de tentatives d'embedding partagé : à l'insertion, les réessais du workflow (3), ceux de l'API vectorielle (4) et le hedge s'empilent encore. Ne pèse qu'en panne.
+- **R13** `max_tokens` proportionnels à la tâche : les clés et le choix LoreBase ajoutent toujours l'allocation de réflexion. Garder un plancher pour les modèles qui réfléchissent ; le gain porte sur les appels ratés.
+- Hors liste R : aucun `cache_control` explicite. Le bloc mémoire étant inséré devant l'extrait, le template reste en préfixe ; le gain dépend du fournisseur (`cached_tokens` dans Model usage).
+
+**Reste, sûr après un essai à blanc** (le filtre décide, l'appel part quand même, on compare)
+
+- **R2** aucun filtre déterministe avant le routeur StoryArc et le planner (seule la requête vide évite le routeur).
+- **R5** Story State se met à jour au nombre de fenêtres, sans filtre par type d'événement ; prévoir un retard maximal forcé.
+- **R6** liens StoryArc : aucun seuil de similarité, l'appel part dès qu'il existe un événement antérieur.
+- **R7** Jev est interrogé sur toutes les entrées jusqu'à 100.
+- **R8** pas de sortie anticipée du planner quand la pré-recherche suffit.
+
+**Touche à la qualité, A/B d'abord**
+
+- **R3, le plus gros levier, à faire.** Le découpage par budget de tokens (`eventbase_input_tokens`, `eventbase_context_tokens`, Estimate full read) ne fait que scinder les fenêtres trop grosses ; la fenêtre reste de 2 messages par défaut et le template est repayé à chaque fois. Essai possible sans code : deux extractions du même chat (taille de fenêtre de Vectorize Content, **Max events per window** relevé) comparées dans Recall Lab.
+- **R10 partiel** : profil d'extraction secondaire pour extraits courts, pas de choix du plus petit modèle par complexité mesurée.
+- **R5, seconde moitié** : alimenter Story State avec les événements structurés au lieu du texte brut.
+
+**Écarté de la voie sans perte** : **R12** (filtre heuristique zéro-événement) — une fenêtre sautée à tort n'est plus lue ; à n'activer qu'après une précision ≥ 99 % mesurée à blanc.
+
+Garde-fous communs : métriques par feature, taux de `[]`, accord gate↔LLM ; « mode zéro-LLM » dégradé comme plancher de résilience (BM25-only, pre-search seul, clés natives ST…).
 
 ### 3.3 Alternatives algorithmiques (12, N10 — pré-requis commun : banc étiqueté 30–50 requêtes/chat)
 
