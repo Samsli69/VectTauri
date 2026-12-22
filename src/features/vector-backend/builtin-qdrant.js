@@ -618,12 +618,11 @@ function buildFilter(body = {}, collectionId = '', extraMust = [], { allowTenant
     if (simple.importance_gte !== undefined) add('importance', { range: { gte: simple.importance_gte } });
     if (simple.timestampAfter !== undefined) add('timestamp', { range: { gte: simple.timestampAfter } });
     if (Array.isArray(body.hashes) && body.hashes.length > 0) {
-        const hasIdValues = body.hashes
+        const hashes = body.hashes
             .filter(h => h !== undefined && h !== null && h !== '')
             .map(h => (typeof h === 'string' && /^\d+$/.test(h) ? Number(h) : h));
-        if (hasIdValues.length > 0) {
-            must.push({ has_id: hasIdValues });
-        }
+        // In the payload, not by point ID: a copy in the shared collection is stored under a UUID (copiedPointId).
+        if (hashes.length > 0) add('hash', { match: { any: hashes } });
     }
 
     const anyMap = {

@@ -647,7 +647,7 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
             }
         });
 
-        it('supports H0.2 hashes (has_id), H0.3 selective withPayload, and Qdrant\'s own RRF constant on Qdrant >= 1.16', async () => {
+        it('supports H0.2 hashes (matched in the payload), H0.3 selective withPayload, and Qdrant\'s own RRF constant on Qdrant >= 1.16', async () => {
             const qdrantBodies = [];
             globalThis.fetch = vi.fn(async (url, init) => {
                 const path = String(url);
@@ -702,7 +702,8 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
                 embedding_provider: 'transformers',
             };
 
-            // H0.2: listChunks with targeted hashes uses Qdrant has_id filter
+            // H0.2: listChunks with targeted hashes filters on the payload's hash: a copy in the shared collection is
+            // stored under a UUID, which a has_id clause never matches
             qdrantBodies.length = 0;
             const pinnedPage = await backend.listChunks('vf_eventbase_1', settings, {
                 hashes: ['101', 202],
@@ -711,7 +712,7 @@ describe('H0 Backends, Shim, Cache & Corpus Stats', () => {
             expect(pinnedPage.items).toHaveLength(2);
             const scrollCall = qdrantBodies.find(c => c.path.endsWith('/points/scroll'));
             expect(scrollCall.body.with_payload).toBe(true);
-            expect(scrollCall.body.filter.must).toContainEqual({ has_id: [101, 202] });
+            expect(scrollCall.body.filter.must).toContainEqual({ key: 'hash', match: { any: [101, 202] } });
 
             // H0.3: getSavedHashes requests selective with_payload: ['hash']
             qdrantBodies.length = 0;
