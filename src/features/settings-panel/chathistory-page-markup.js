@@ -176,7 +176,7 @@ function storyStateCard() {
             ${field([
                 fieldLabel({ text: 'Max note characters', forId: 'VectFox_story_state_max_chars' }),
                 sliderNumber({ id: 'VectFox_story_state_max_chars', min: 300, max: 8000, step: 100, title: 'Characters' }),
-                hint({ text: 'The note is cut at a line boundary, never mid-sentence.' }),
+                hint({ text: 'The model\'s note is cut at a line end. Save refuses a longer one you typed.' }),
             ])}
             ${field([
                 fieldLabel({ text: 'Max update tokens', forId: 'VectFox_story_state_max_tokens' }),

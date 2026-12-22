@@ -4,7 +4,8 @@
  * The settings panel mounted for real (src/features/settings-panel/settings-panel.js), its host modules and its other
  * cards stubbed: turning auto-sync on, then opening another chat while the catch-up runs, puts the collection in use in
  * the chat it was turned on in; the timeout and token boxes show the value saved once left; and a Story State update
- * keeps what the user typed in the note box meanwhile, in that chat or in another one opened since.
+ * keeps what the user typed in the note box meanwhile, in that chat or in another one opened since; and Save refuses a
+ * note over its limit instead of cutting it.
  */
 /* global document -- this file runs under the jsdom environment */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,7 +53,7 @@ vi.mock('../src/features/settings-panel/lorebase-model-card.js', () => stub(['bi
 vi.mock('../src/features/settings-panel/lorebase-tester-card.js', () => stub(['bindLoreBaseTester', 'refreshLoreBaseTester']));
 vi.mock('../src/features/settings-panel/lorebase-bench-card.js', () => stub(['bindLoreBaseBench']));
 vi.mock('../src/features/settings-panel/worldinfo-page-markup.js', () => ({ worldInfoPageMarkup: () => '' }));
-vi.mock('../src/features/settings-panel/chathistory-page-markup.js', () => ({ chatHistoryPageMarkup: () => '<input type=checkbox id=VectFox_autosync_enabled><textarea id=VectFox_story_state_text></textarea><button id=VectFox_story_state_update></button>' }));
+vi.mock('../src/features/settings-panel/chathistory-page-markup.js', () => ({ chatHistoryPageMarkup: () => '<input type=checkbox id=VectFox_autosync_enabled><textarea id=VectFox_story_state_text></textarea><button id=VectFox_story_state_update></button><button id=VectFox_story_state_save></button>' }));
 vi.mock('../src/features/settings-panel/core-page-markup.js', () => ({ corePageMarkup: ({ minMs = 3000, maxMs = 120000 } = {}) => `<input id=VectFox_retrieval_timeout_ms type=number min=${minMs} max=${maxMs}>` }));
 vi.mock('../src/features/settings-panel/api-key-markup.js', () => ({ clearKeyButton: () => '', keyInput: () => '' }));
 vi.mock('../src/shared/api-keys.js', () => new Proxy({}, { has: () => true, get: (_, k) => k === 'then' ? undefined : () => undefined }));
@@ -62,12 +63,18 @@ vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollecti
 vi.mock('../src/features/eventbase/content-vectorizer.js', async (o) => ({ ...await o(), backfillCurrentChatWithProgress: () => new Promise(r => { h.release = r; }) }));
 h.keyA = `qdrant:vf_eventbase_qdrant_sam_ana_${h.uuid['Chat A']}`;
 h.keyB = `qdrant:vf_eventbase_qdrant_sam_bob_${h.uuid['Chat B']}`;
-vi.mock('../src/features/vecttauri/index.js', () => ({
+// The note's own limit and cut are the real ones: Save must not lose text to them.
+vi.mock('../src/features/vecttauri/index.js', async () => {
+    const { resolveStoryStateConfig, truncateAtLine } = await vi.importActual('../src/features/vecttauri/story-state.js');
+    return {
+    resolveStoryStateConfig,
+    setStoryStateText: (uuid, text, maxChars) => (h.notes[uuid] = truncateAtLine(text, maxChars)),
     getStoryStateText: uuid => h.notes[uuid] ?? '', getStoryStateRecord: () => ({}), runStoryStateInjection: vi.fn(),
     updateStoryState: ({ uuid }) => new Promise(resolve => {
         h.finishUpdate = () => { h.notes[uuid] = `new note of ${uuid}`; resolve({ status: 'updated', message: 'Updated.' }); };
     }),
-}));
+    };
+});
 
 const { mountSettingsPanel } = await import('../src/features/settings-panel/settings-panel.js');
 const { runStoryStateInjection } = await import('../src/features/vecttauri/index.js');
@@ -167,5 +174,40 @@ describe('typing in the note box while Update now runs', () => {
         h.finishUpdate();
         await settle();
         expect(shown()).toBe('note B, edited');
+    });
+});
+
+describe('Save on the note box', () => {
+    const save = async text => {
+        $('#VectFox_story_state_text').val(text).trigger('input');
+        $('#VectFox_story_state_save').trigger('click');
+        await settle();
+    };
+    const shown = () => $('#VectFox_story_state_text').val();
+    const stored = () => h.notes[h.uuid['Chat A']];
+
+    it.each([
+        ['whose first line alone is over the limit', 'x'.repeat(301)],
+        ['whose last line goes over the limit', `${'x'.repeat(290)}\nMy last line.`],
+    ])('refuses a note %s: the stored note and the typed text both stay', async (_, text) => {
+        h.store.vecttauri.story_state_max_chars = 300;
+        await save(text);
+        expect(stored()).toBe('note A');
+        expect(shown()).toBe(text);
+        expect(globalThis.toastr.success).not.toHaveBeenCalled();
+        expect(globalThis.toastr.warning.mock.calls[0][0]).toContain(`${text.length}/300`);
+    });
+
+    it('saves a note exactly at the limit, spaces around it not counted', async () => {
+        h.store.vecttauri.story_state_max_chars = 300;
+        await save(`\n${'x'.repeat(300)}\n`);
+        expect(stored()).toBe('x'.repeat(300));
+        expect(globalThis.toastr.success).toHaveBeenCalled();
+    });
+
+    it('saves a note emptied on purpose', async () => {
+        await save('');
+        expect(stored()).toBe('');
+        expect(globalThis.toastr.success).toHaveBeenCalled();
     });
 });

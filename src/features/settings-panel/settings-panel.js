@@ -1862,7 +1862,13 @@ function bindSettingsEvents(settings, callbacks) {
             return;
         }
         const { maxChars } = story.resolveStoryStateConfig(settings);
-        story.setStoryStateText(uuid, String($('#VectFox_story_state_text').val() ?? ''), maxChars);
+        // Saving cuts at a line end, down to nothing when the first line alone is over: refuse, so no typed text is lost.
+        const text = String($('#VectFox_story_state_text').val() ?? '').trim();
+        if (text.length > maxChars) {
+            toast.warning(`Not saved: the note has ${text.length}/${maxChars} characters. Shorten it, or raise Max note characters. Your text is still in the box.`, 'VectTauri Story State');
+            return;
+        }
+        story.setStoryStateText(uuid, text, maxChars);
         await afterStoryStateChange(story);
         toast.success('Story State note saved.', 'VectTauri Story State');
     });
