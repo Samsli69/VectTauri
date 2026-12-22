@@ -79,6 +79,10 @@ const NEW_EVENT_PARALLEL_CALLS = 3;
 const LINK_WRITES_AT_ONCE = LINK_PARALLEL_CALLS_MAX;
 /** Hits a new event's candidates come from. Older events far outnumber newer ones, so few hits are lost as later events. */
 const NEW_EVENT_POOL_SIZE = 40;
+/** Most hits that search asks for, when many later events may stand before the earlier ones. */
+const NEW_EVENT_POOL_LIMIT = 1000;
+/** @type {Map<string, Promise<void>>} The last linkNewStoryEvents run of each collection, while it goes on. */
+const _newEventLinkTurns = new Map();
 
 /**
  * One LLM decision, without storing it, in its turn on the link model's connection. Events with nothing earlier need no
@@ -490,7 +494,19 @@ export async function runStoryLinkPass({ collectionId, settings, shouldRelinkDec
  * @param {object} params.settings
  * @returns {Promise<void>}
  */
-export async function linkNewStoryEvents({ collectionId, newEventIds, settings }) {
+export function linkNewStoryEvents(params) {
+    const { collectionId } = params;
+    // One run at a time in a collection: the next lists its events once this one has stored its decisions, so an
+    // event is never decided twice at once.
+    const turn = (_newEventLinkTurns.get(collectionId) ?? Promise.resolve()).then(() => _linkNewStoryEvents(params));
+    _newEventLinkTurns.set(collectionId, turn);
+    return turn.finally(() => {
+        if (_newEventLinkTurns.get(collectionId) === turn) _newEventLinkTurns.delete(collectionId);
+    });
+}
+
+/** linkNewStoryEvents' work, in its turn. It never throws. */
+async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
     try {
         if (!isStoryArcActive(settings) || !newEventIds.length) return;
         if (newEventIds.length > NEW_EVENT_LINK_LIMIT) {
