@@ -163,13 +163,18 @@ export function isProviderServerFailure(detail) {
         || /\bfailed with status (5\d\d|429)\b/i.test(detail);
 }
 
+// TauriTavern's words for a key ID no secret has, said before any request. SillyTavern sends such a request with no key,
+// which is what the ID of a profile with no stored key is for (sillytavern/connection-profiles.js).
+const HOST_REFUSED_KEY_ID = /^secret id not found\b/i;
+
 /**
  * What a failed profile request means (plan §4), first match wins:
  *   1. Not SillyTavern's 'API request failed' (Connection Manager off, profile gone, unknown API): model_config.
  *   2. A timeout or abort: rethrow its cause, as the manual path does.
  *   3. 'Response not OK', all a Text Completion failure or a missing key leaves: model_config, the key message when
  *      the profile stores no key, else a pointer to the SillyTavern server console.
- *   4. Text naming a key problem, authorization included: model_config with the key message.
+ *   4. Text naming a key problem, authorization included: model_config with the key message, or with what to save when
+ *      TauriTavern refused a profile that stores no key.
  *   5. Text saying the reply was not JSON, as when the profile's URL serves a web page: model_config, pointing at
  *      the URL.
  *   6. A model or configuration error: model_config.
@@ -201,6 +206,14 @@ export function classifyConnectionProfileFailure(error, { feature, profileName, 
             message: storesKey
                 ? `${feature}: SillyTavern got no usable reply on profile "${profileName}". The reason is in the SillyTavern server console.`
                 : connectionProfileKeyMessage({ feature, profileName, storesKey }),
+        };
+    }
+    if (!storesKey && HOST_REFUSED_KEY_ID.test(detail)) {
+        return {
+            kind: 'model_config',
+            detail,
+            message: `${feature}: TauriTavern sends nothing on a profile with no stored key, and "${profileName}" stores none. `
+                + 'Save a key for it in TauriTavern and update the profile: the provider\'s key, or any word, such as "none", if its server needs no key.',
         };
     }
     if (namesKeyProblem(detail)) {

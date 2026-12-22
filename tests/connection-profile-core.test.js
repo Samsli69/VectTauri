@@ -145,6 +145,18 @@ describe('what a failed profile call means', () => {
             .toMatch(/stores none, so VectFox sent none/);
     });
 
+    it.each(['api_key_custom', 'api_key_llamacpp'])('4: TauriTavern refusing a profile with no stored key says nothing was sent, and what to save (%s)', (slot) => {
+        const refused = failed(causeOf(`Secret id not found for ${slot}: vectfox-no-key`));
+        expect(classifyConnectionProfileFailure(refused, { ...context, storesKey: false })).toMatchObject({
+            kind: 'model_config',
+            message: 'EventBase: TauriTavern sends nothing on a profile with no stored key, and "Harbor chat" stores none. '
+                + 'Save a key for it in TauriTavern and update the profile: the provider\'s key, or any word, such as "none", if its server needs no key.',
+        });
+        // A profile that stores a key gets the same words from the host when that key was deleted.
+        expect(classifyConnectionProfileFailure(failed(causeOf(`Secret id not found for ${slot}: 1b2c`)), context).message)
+            .toMatch(/or that key was deleted in SillyTavern/);
+    });
+
     it('4: a server\'s own wording of a 401 that names authorization gives the key message too', () => {
         expect(classifyConnectionProfileFailure(failed(causeOf('Authorization Required')), { ...context, storesKey: false }))
             .toMatchObject({ kind: 'model_config', message: 'EventBase: the provider needs an API key, and profile "Harbor chat" stores none, so VectFox sent none. Select the key in SillyTavern and update the profile.' });
