@@ -1004,20 +1004,41 @@ describe('postChatCompletion — circuit breaker', () => {
         await expect(postChatCompletion(args)).resolves.toMatchObject({ content: 'ok' });
     });
 
-    it('a model_config failure opens the breaker at once, until the model (fingerprint) changes', async () => {
+    it('a model_config failure opens the breaker at once, for its model alone', async () => {
         mockGetModelConfigError.mockReturnValue('model retired');
         const fetchMock = vi.fn(async () => errorResponse(400, 'bad model'));
         vi.stubGlobal('fetch', fetchMock);
         const args = baseArgs({ model: 'breaker/retired-model' });
 
         await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'model_config' });
+        now += 59_000;
         await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'circuit_open' });
         expect(fetchMock).toHaveBeenCalledTimes(1);
 
-        // Changing the model changes the fingerprint: the call reaches the network again.
+        // Another model is another breaker: the call reaches the network at once.
         await expect(postChatCompletion(baseArgs({ model: 'breaker/other-model' })))
             .rejects.toMatchObject({ kind: 'model_config' });
         expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    // A key corrected under the same profile, or a raised token limit, changes nothing the breaker sees.
+    it('tries again once a cooldown after a model_config failure, so a corrected key or limit is found', async () => {
+        mockGetModelConfigError.mockReturnValue('model retired');
+        const fetchMock = vi.fn(async () => errorResponse(400, 'bad model'));
+        vi.stubGlobal('fetch', fetchMock);
+        const args = baseArgs({ model: 'breaker/corrected-model' });
+        await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'model_config' });
+
+        // Still wrong: one trial goes out, and the breaker opens for a further cooldown.
+        now += 60_001;
+        await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'model_config' });
+        await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'circuit_open' });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+
+        now += 60_001;
+        fetchMock.mockImplementation(async () => okResponse({ content: 'ok' }));
+        await expect(postChatCompletion(args)).resolves.toMatchObject({ content: 'ok' });
+        await expect(postChatCompletion(args)).resolves.toMatchObject({ content: 'ok' });
     });
 
     it('does not count a caller-aborted call toward the breaker', async () => {

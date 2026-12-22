@@ -211,6 +211,27 @@ describe('a chat consumer\'s Provider dropdown', () => {
         }
     });
 
+    it('rearms an open LLM circuit breaker when Test connection is pressed, so the test is sent', async () => {
+        mount(baseSettings());
+        resetLlmCallCircuitBreakers();
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, statusText: 'down', text: async () => 'down', json: async () => ({}) })));
+        const args = {
+            feature: 'eventbase', messages: [{ role: 'user', content: 'hi' }], model: 'rows/tested-model',
+            provider: 'openrouter', maxTokens: 100, temperature: 0.3, timeoutMs: 5000, contextLabel: 'EventBase',
+        };
+        try {
+            for (let i = 0; i < 5; i++) await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+            await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'circuit_open' });
+
+            element('VectFox_summarize_test_connection').click();
+            await settle();
+
+            await expect(postChatCompletion(args)).rejects.toMatchObject({ kind: 'http' });
+        } finally {
+            resetLlmCallCircuitBreakers();
+        }
+    });
+
     it('lists the profiles SillyTavern can send on, in its order, under a Disabled that clears the profile; a choice is saved and read out', () => {
         const settings = mount({ ...baseSettings(), chat_provider: 'connection_profile' });
         expect(optionsOf('VectFox_summarize_connection_profile')).toEqual([

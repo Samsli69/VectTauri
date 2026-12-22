@@ -95,9 +95,11 @@ export class LlmCallError extends Error {
 // Circuit breaker: a repeated failure on one (connection, model) must not be
 // paid for again on every turn. Opens after 5 consecutive classified failures
 // for 60 s, then lets one half-open trial through; a `model_config` failure
-// latches it open at once, until the provider+model fingerprint changes (a
-// different model is a different key, a profile whose source changed is caught
-// by the fingerprint check at the gate). A success resets the streak. Only
+// opens it at once, for the same 60 s: what corrects it (a key replaced under
+// the same profile, a raised token limit) may show nowhere here, so only a
+// trial finds it. A different model is a different key, and a profile whose
+// source changed is caught by the fingerprint check at the gate. A success
+// resets the streak. Only
 // classified failures count (`http`/`upstream_error`/`connection`/`empty`/
 // `parse`/`model_config`): a caller abort, a run's time limit, or a call's own
 // timeout is no failure of the provider, so those never count — and a trial an
@@ -110,14 +112,14 @@ const CIRCUIT_FAILURE_THRESHOLD = 5;
 const CIRCUIT_COOLDOWN_MS = 60_000;
 const CIRCUIT_COUNTED_KINDS = new Set(['http', 'upstream_error', 'connection', 'empty', 'parse', 'model_config']);
 
-/** @type {Map<string, {fingerprint: string, failures: number, openUntil: number, configOpen: boolean, trialInFlight: boolean}>} */
+/** @type {Map<string, {fingerprint: string, failures: number, openUntil: number, trialInFlight: boolean}>} */
 const circuitByKey = new Map();
 
 /**
  * Forget every breaker, so the next call on each (connection, model) is sent at once. The settings panel calls it
- * when the user changes a chat connection (settings-panel/connection-rows.js): correcting the connection must
- * rearm a breaker its failures opened — a latched `model_config` one included — without waiting out the cooldown
- * or changing the model. Tests call it too, to isolate cases sharing this module.
+ * when the user changes a chat connection or tests it (settings-panel/connection-rows.js): correcting the connection
+ * must rearm a breaker its failures opened without waiting out the cooldown or changing the model. Tests call it too,
+ * to isolate cases sharing this module.
  */
 export function resetLlmCallCircuitBreakers() {
     circuitByKey.clear();
@@ -140,8 +142,7 @@ function _circuitKeyOfManual(provider, vllmUrl, model) {
  * Whether a call on this key may be sent. Throws a `circuit_open` LlmCallError — the call was never sent — while the
  * breaker is open; once the cooldown passes it admits exactly one trial until that trial ends.
  * @param {string} key
- * @param {string} fingerprint - Provider+model; a changed fingerprint starts a fresh breaker (a latched
- *        `model_config` breaker included)
+ * @param {string} fingerprint - Provider+model; a changed fingerprint starts a fresh breaker
  * @param {string} contextLabel
  * @param {string} modelLabel - The model as the branch names it, for the message
  * @param {string|null} provider
@@ -151,7 +152,7 @@ function _circuitKeyOfManual(provider, vllmUrl, model) {
 function _circuitGate(key, fingerprint, contextLabel, modelLabel, provider) {
     let state = circuitByKey.get(key);
     if (!state || state.fingerprint !== fingerprint) {
-        state = { fingerprint, failures: 0, openUntil: 0, configOpen: false, trialInFlight: false };
+        state = { fingerprint, failures: 0, openUntil: 0, trialInFlight: false };
         circuitByKey.set(key, state);
     }
     const refused = reason => new LlmCallError(
@@ -160,9 +161,6 @@ function _circuitGate(key, fingerprint, contextLabel, modelLabel, provider) {
         { kind: 'circuit_open', provider },
     );
     const nowMs = Date.now();
-    if (state.configOpen) {
-        throw refused('the model configuration failed on every call until it changes');
-    }
     if (state.openUntil > nowMs) {
         throw refused(`retry in ${Math.ceil((state.openUntil - nowMs) / 1000)} s`);
     }
@@ -176,7 +174,7 @@ function _circuitGate(key, fingerprint, contextLabel, modelLabel, provider) {
 
 /**
  * Records how a sent call ended against its breaker gate: a success closes the breaker, a classified failure counts
- * toward opening it (a trial's failure reopens it for a further cooldown, a `model_config` latches it), and anything
+ * toward opening it (a trial's failure or a `model_config` opens it at once for a cooldown), and anything
  * else — a caller abort, a timeout — only frees a half-open trial.
  * @param {{key: string, trial: boolean}|null} gate - From _circuitGate, null when no call was sent on this key
  * @param {Error|null} error - Null on success
@@ -189,18 +187,13 @@ function _circuitRecord(gate, error) {
         circuitByKey.delete(gate.key);
         return;
     }
-    if (error.kind === 'model_config') {
-        state.configOpen = true;
-        state.trialInFlight = false;
-        return;
-    }
     if (!CIRCUIT_COUNTED_KINDS.has(error.kind)) {
         state.trialInFlight = false;
         return;
     }
     state.failures++;
     state.trialInFlight = false;
-    if (gate.trial || state.failures >= CIRCUIT_FAILURE_THRESHOLD) {
+    if (gate.trial || error.kind === 'model_config' || state.failures >= CIRCUIT_FAILURE_THRESHOLD) {
         state.openUntil = Date.now() + CIRCUIT_COOLDOWN_MS;
     }
 }
@@ -376,8 +369,7 @@ export function resolveModelParameterStyle(settings = {}) {
  *          `cutReason` says why the provider cut a reply that has text, null when the model finished it. The caller
  *          decides what a cut reply is worth, since only it knows whether part of its answer is any use.
  * @throws {LlmCallError} With kind `circuit_open`, without sending anything, while the breaker of this
- *         (connection, model) is open after repeated classified failures (a `model_config` failure opens it at once,
- *         until the provider+model fingerprint changes)
+ *         (connection, model) is open after repeated classified failures (a `model_config` failure opens it at once)
  * @throws {TypeError} When `feature` is not one of LLM_CALL_FEATURES
  */
 export async function postChatCompletion({

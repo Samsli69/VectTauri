@@ -259,8 +259,8 @@ export function wireConnectionRows(settings, { onEmbeddingProviderChange }) {
             .on('change', function () {
                 settings[consumer.providerKey] = String($(this).val());
                 save(settings);
-                // The user just corrected this connection: forget the breakers its failures opened (a latched
-                // `model_config` one included), so the corrected connection is tried at once.
+                // The user just corrected this connection: forget the breakers its failures opened, so the
+                // corrected connection is tried at once.
                 resetLlmCallCircuitBreakers();
                 refreshChatConsumers();
             });
@@ -271,6 +271,8 @@ export function wireConnectionRows(settings, { onEmbeddingProviderChange }) {
             refreshChatConsumers();
         });
         $(`#${ids.testButton}`).on('click', function () {
+            // What was corrected may not show here (a key under the same profile), so a test is always sent.
+            resetLlmCallCircuitBreakers();
             runConnectionTest(this, consumer.feature, () => consumer.test(settings));
         });
     }
