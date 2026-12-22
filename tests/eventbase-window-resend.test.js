@@ -388,6 +388,49 @@ describe('window re-send', () => {
             expect(unfinishedCount(chatUUID)).toBe(1);
         });
 
+        describe('while the circuit breaker holds the calls back', () => {
+            const refusal = () => Object.assign(new EventBaseExtractionError('EventBase: the circuit breaker is open'), { refusedForMs: 60000 });
+            const hasWaitedOut = () => requestedDelays.some(delay => delay > 59000);
+
+            it('waits until the breaker lets calls through, then reads every window it had refused', async () => {
+                let failures = 0;
+                state.failureFor = (start) => {
+                    if (start < 6 || hasWaitedOut()) return null;
+                    failures += 1;
+                    return failures <= 5 ? extractionError() : refusal();
+                };
+                const result = await manualRun(buildChat(40), newChatUUID(), { parallelWindows: 3 });
+                expect(result).toMatchObject({ windowsProcessed: 20, windowsFailed: 0 });
+                expect(requestedDelays).toHaveLength(1);
+            });
+
+            it('does not take refused windows for failed ones when nothing got through', async () => {
+                state.failureFor = () => (hasWaitedOut() ? null : refusal());
+                expect(await manualRun(buildChat(40), newChatUUID())).toMatchObject({ windowsProcessed: 20, windowsFailed: 0 });
+            });
+
+            it('sends once more what was refused beside the trial call, after the last counted pass', async () => {
+                // 6 windows read, 6 failed, then refused; past the wait, one call is let through and its neighbours refused.
+                const sends = new Map();
+                let trials = 0;
+                state.failureFor = (start) => {
+                    if (start < 12) return null;
+                    sends.set(start, (sends.get(start) ?? 0) + 1);
+                    if (sends.get(start) === 1) return extractionError();
+                    if (!hasWaitedOut()) return refusal();
+                    trials += 1;
+                    return trials === 2 || trials === 3 ? Object.assign(refusal(), { refusedForMs: 0 }) : null;
+                };
+                expect(await manualRun(buildChat(24), newChatUUID(), { parallelWindows: 3 })).toMatchObject({ windowsProcessed: 12, windowsFailed: 0 });
+            });
+
+            it('gives up after two waits that got nothing through', async () => {
+                state.failureFor = () => refusal();
+                expect(await manualRun(buildChat(40), newChatUUID())).toMatchObject({ windowsProcessed: 0, windowsFailed: 20 });
+                expect(requestedDelays).toHaveLength(2);
+            });
+        });
+
         it('does not repeat a run where nothing came back and more than 8 windows failed', async () => {
             state.failureFor = () => extractionError();
 

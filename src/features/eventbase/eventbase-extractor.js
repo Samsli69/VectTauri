@@ -99,6 +99,8 @@ function _mapEventBaseError(e, windowIndex) {
         case 'auth': return new EventBaseFatalError(e.message, 'invalid_api_key');
         case 'model_config': return new EventBaseFatalError(e.message, 'invalid_model_config');
         case 'connection': return new EventBaseFatalError(e.message, 'connection_failed');
+        // Never sent: the run waits for the breaker and sends the window then.
+        case 'circuit_open': return new EventBaseExtractionError(e.message, windowIndex, null, e.retryAfterMs ?? 0);
         // 'http' | 'upstream_error' | 'empty' — per-window skip, not run-fatal. An
         // upstream rejection is only distinguishable from a per-window refusal
         // (context length, content policy) by text ST does not forward, and a

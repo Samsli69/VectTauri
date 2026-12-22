@@ -108,12 +108,15 @@ export class EventBaseExtractionError extends Error {
      * @param {number} [windowIndex]
      * @param {string|null} [rejectionCauses] - For a request the provider rejected, what commonly causes that
      *        (LlmCallError's rejectionCauses), named by the end-of-run notice if the window still fails
+     * @param {number|null} [refusedForMs] - For a call the circuit breaker kept from being sent, how long it still holds
+     *        calls back; null for a window that was sent
      */
-    constructor(message, windowIndex = -1, rejectionCauses = null) {
+    constructor(message, windowIndex = -1, rejectionCauses = null, refusedForMs = null) {
         super(message);
         this.name = 'EventBaseExtractionError';
         this.windowIndex = windowIndex;
         this.rejectionCauses = rejectionCauses;
+        this.refusedForMs = refusedForMs;
     }
 }
 

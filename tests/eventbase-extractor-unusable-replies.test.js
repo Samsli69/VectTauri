@@ -76,6 +76,11 @@ describe.each(['openrouter', 'vllm'])('extractEvents through %s', (providerName)
         expect(postChatCompletion).toHaveBeenLastCalledWith(expect.objectContaining({ shouldNotifyUpstreamRejection: false }));
     });
 
+    it('keeps how long the circuit breaker holds calls back on a window it refused', async () => {
+        provider.error = new LlmCallError('EventBase: the circuit breaker is open', { kind: 'circuit_open', retryAfterMs: 42000 });
+        await expect(extract(providerName)).rejects.toMatchObject({ name: 'EventBaseExtractionError', refusedForMs: 42000 });
+    });
+
     // Auto-sync before a reply cancels a call still running when its run ends (§3.7 of reply-search-steps-and-cancel.md).
     it('hands the call its signal, and a call that signal cancelled throws its reason, unmapped', async () => {
         const controller = new AbortController();

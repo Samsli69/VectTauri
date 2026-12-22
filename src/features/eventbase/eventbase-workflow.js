@@ -794,7 +794,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     // genuinely held no events (issue #14).
                     if (err instanceof EventBaseExtractionError) {
                         log.warn(`[EventBase] Window ${wIdx}: extraction error (unfinished) — ${err.message}`);
-                        return { skipped: false, events: [], failed: true, failureDetail: err.message, rejectionCauses: err.rejectionCauses ?? null };
+                        return { skipped: false, events: [], failed: true, failureDetail: err.message, rejectionCauses: err.rejectionCauses ?? null, refusedUntil: Number.isFinite(err.refusedForMs) ? Date.now() + err.refusedForMs : null };
                     }
                     log.warn(`[EventBase] Window ${wIdx}: unexpected error (unfinished) — ${err.message}`);
                     return { skipped: false, events: [], failed: true, failureDetail: err.message };
@@ -929,12 +929,14 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
      * @param {object}  win
      * @param {boolean} wasTimedOut
      * @param {object}  tally
+     * @param {number|null} [refusedUntil] - When the circuit breaker that kept the window from being sent lets calls
+     *   through; null for a window that was sent
      */
-    function _recordUnfinishedWindow(win, wasTimedOut, tally) {
+    function _recordUnfinishedWindow(win, wasTimedOut, tally, refusedUntil = null) {
         markWindowUnfinished(win.msgs.map(hashSourceMessage), registryKey, windowOverlap > 0);
         if (splitAttempts.has(win)) return;
         if (!recovery && !windowFingerprintsOf(win.msgs.map(sourceMessageHashes)).some(fingerprint => unfinishedFingerprints.has(fingerprint))) {
-            tally.windowsToResend.push({ win, wasTimedOut });
+            tally.windowsToResend.push({ win, wasTimedOut, refusedUntil });
         }
     }
 
@@ -1004,7 +1006,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     // Same reasoning as timedOut: no events, not marked extracted,
                     // so it must not inflate the processed count that the final
                     // success message reports.
-                    _recordUnfinishedWindow(win, false, tally);
+                    _recordUnfinishedWindow(win, false, tally, result.value.refusedUntil ?? null);
                     tally.windowsFailed++;
                     tally.failureDetail ??= result.value.failureDetail || null;
                     tally.rejectionCauses ??= result.value.rejectionCauses ?? null;
@@ -1055,8 +1057,10 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // Coordinator — single-slot pipelined loop.
     // -----------------------------------------------------------------------
     let dispatchWindows = windows; // the windows of the current pass
-    let windowsToResend = [];      // failed in the current pass: { win, wasTimedOut }
+    let windowsToResend = [];      // failed in the current pass: { win, wasTimedOut, refusedUntil }
     let resendPassesDone = 0;
+    // The passes that count toward the limit: all but those that follow a pass the circuit breaker cut short.
+    let resendPassesCounted = 0;
     let windowsProcessedBeforePass = 0;
     let nextBatchFirstIdx = fastForwardSkipped;
     let pendingExtract = null;  // Promise<ExtractResult> | null
@@ -1176,15 +1180,24 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
 
         // End of a pass: nothing pending, nothing queued, no more windows in it.
         if (!pendingExtract && !pendingInsert) {
-            const hasPassLeft = resendPassesDone < WINDOW_RESEND_BACKOFF_MS.length;
-            const isPassWithoutProgress = windowsProcessed === windowsProcessedBeforePass
-                && windowsToResend.length > MAX_WINDOWS_TO_RESEND_WITHOUT_PROGRESS;
+            // Windows the circuit breaker refused were never sent, so they say nothing of the provider now: the next pass
+            // waits until it lets calls through. Auto-sync before a reply has no time for that wait.
+            const refusedUntil = run ? [] : windowsToResend.map(each => each.refusedUntil).filter(Number.isFinite);
+            const hasProgressed = windowsProcessed > windowsProcessedBeforePass;
+            // Each uncounted pass follows one that read a window, so the passes still end.
+            const isCounted = !(refusedUntil.length && hasProgressed);
+            const hasPassLeft = !isCounted || resendPassesCounted < WINDOW_RESEND_BACKOFF_MS.length;
+            const isPassWithoutProgress = !hasProgressed
+                && windowsToResend.length - refusedUntil.length > MAX_WINDOWS_TO_RESEND_WITHOUT_PROGRESS;
             if (windowsToResend.length === 0 || !hasPassLeft || isPassWithoutProgress) break;
 
-            const pass = resendPassesDone + 1;
-            const backoffMs = WINDOW_RESEND_BACKOFF_MS[resendPassesDone];
-            log.warn(`[EventBase] Sending ${windowsToResend.length} failed window(s) again in ${backoffMs / 1000}s, pass ${pass}/${WINDOW_RESEND_BACKOFF_MS.length}`);
-            progressTracker.updateProgress(windows.length, `Sending ${windowsToResend.length} failed window(s) again, pass ${pass}/${WINDOW_RESEND_BACKOFF_MS.length}...`);
+            const backoffMs = Math.max(WINDOW_RESEND_BACKOFF_MS[resendPassesCounted] ?? WINDOW_RESEND_BACKOFF_MS.at(-1), ...refusedUntil.map(until => until - Date.now()));
+            if (isCounted) resendPassesCounted += 1;
+            const passText = isCounted ? `, pass ${resendPassesCounted}/${WINDOW_RESEND_BACKOFF_MS.length}` : '';
+            log.warn(`[EventBase] Sending ${windowsToResend.length} failed window(s) again in ${Math.ceil(backoffMs / 1000)}s${passText}`);
+            progressTracker.updateProgress(windows.length, refusedUntil.length
+                ? `The provider refused several calls: waiting ${Math.ceil(backoffMs / 1000)} s, then sending ${windowsToResend.length} window(s) again...`
+                : `Sending ${windowsToResend.length} failed window(s) again${passText}...`);
             await waitUnlessAborted(backoffMs, abortSignal);
             if (abortSignal?.aborted) continue; // the top of the loop ends the run
 
@@ -1199,7 +1212,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             dispatchWindows = windowsToResend.map(({ win }) => win);
             windowsToResend = [];
             nextBatchFirstIdx = 0;
-            resendPassesDone = pass;
+            resendPassesDone += 1;
             continue;
         }
 

@@ -944,7 +944,7 @@ describe('postChatCompletion — circuit breaker', () => {
         expect(fetchMock).toHaveBeenCalledTimes(5);
 
         await expect(postChatCompletion(args)).rejects.toMatchObject({
-            kind: 'circuit_open', message: expect.stringContaining('circuit'),
+            kind: 'circuit_open', message: expect.stringContaining('circuit'), retryAfterMs: 60_000,
         });
         expect(fetchMock).toHaveBeenCalledTimes(5);
         // A short-circuited call was never sent, so it is not reported.

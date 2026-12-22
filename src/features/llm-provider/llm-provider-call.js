@@ -77,17 +77,20 @@ import { readErrorBody, redactUrl } from '../../shared/server-error-text.js';
 export class LlmCallError extends Error {
     /**
      * @param {string} message
-     * @param {{kind: string, status?: number|null, provider?: string|null, rejectionCauses?: string|null}} meta -
+     * @param {{kind: string, status?: number|null, provider?: string|null, rejectionCauses?: string|null,
+     *        retryAfterMs?: number|null}} meta -
      *        rejectionCauses: for a request the provider rejected, what commonly causes that and where its full
-     *        error is (describeUpstreamRejectionCauses), for a caller that names them once it is done; null otherwise
+     *        error is (describeUpstreamRejectionCauses), for a caller that names them once it is done; null otherwise.
+     *        retryAfterMs: for `circuit_open`, how long the breaker still holds calls back; null otherwise
      */
-    constructor(message, { kind, status = null, provider = null, rejectionCauses = null } = {}) {
+    constructor(message, { kind, status = null, provider = null, rejectionCauses = null, retryAfterMs = null } = {}) {
         super(message);
         this.name = 'LlmCallError';
         this.kind = kind;
         this.status = status;
         this.provider = provider;
         this.rejectionCauses = rejectionCauses;
+        this.retryAfterMs = retryAfterMs;
     }
 }
 
@@ -155,17 +158,17 @@ function _circuitGate(key, fingerprint, contextLabel, modelLabel, provider) {
         state = { fingerprint, failures: 0, openUntil: 0, trialInFlight: false };
         circuitByKey.set(key, state);
     }
-    const refused = reason => new LlmCallError(
+    const refused = (reason, retryAfterMs) => new LlmCallError(
         `${contextLabel}: the circuit breaker is open for model "${modelLabel}" (${reason}); the call was not sent. `
         + 'Check the connection and model settings, then try again.',
-        { kind: 'circuit_open', provider },
+        { kind: 'circuit_open', provider, retryAfterMs },
     );
     const nowMs = Date.now();
     if (state.openUntil > nowMs) {
-        throw refused(`retry in ${Math.ceil((state.openUntil - nowMs) / 1000)} s`);
+        throw refused(`retry in ${Math.ceil((state.openUntil - nowMs) / 1000)} s`, state.openUntil - nowMs);
     }
     if (state.openUntil) {
-        if (state.trialInFlight) throw refused('a trial call is already in progress');
+        if (state.trialInFlight) throw refused('a trial call is already in progress', 0);
         state.trialInFlight = true;
         return { key, trial: true };
     }
