@@ -112,6 +112,14 @@ describe('describeImportOverCollection', () => {
         expect(describeImportOverCollection(NOTHING_HERE, { settings: RELEASED_FILE_SETTINGS })).toEqual({ replaced: [], kept: [] });
     });
 
+    it('names the pinned events the file replaces, and says they are kept when it carries none', () => {
+        const here = { ...NOTHING_HERE, meta: { pinnedEventHashes: [1, 2] } };
+        expect(describeImportOverCollection(here, { settings: { ...RELEASED_FILE_SETTINGS, pinnedEventHashes: [3] } }).replaced)
+            .toEqual([{ text: 'Events pinned to Core Facts:', name: "2, with the file's 1" }]);
+        expect(describeImportOverCollection(here, { settings: RELEASED_FILE_SETTINGS }).kept)
+            .toEqual([{ text: 'Kept, as the file carries none:', name: '2 pinned events' }]);
+    });
+
     it('names everything of the collection here that the import writes over', () => {
         const here = {
             chunkCount: 1100,

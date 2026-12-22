@@ -49,6 +49,18 @@ export function storyArcListsOfFile(fileSettings) {
 }
 
 /**
+ * The events pinned to Core Facts a file carries, by the hash each is stored under: undefined when it carries none, so
+ * the collection's own stay.
+ *
+ * @param {object|undefined} fileSettings - The file's `settings`
+ * @returns {number[]|undefined}
+ */
+export function pinnedHashesOfFile(fileSettings) {
+    if (!Array.isArray(fileSettings?.pinnedEventHashes)) return undefined;
+    return fileSettings.pinnedEventHashes.filter(Number.isSafeInteger);
+}
+
+/**
  * The name a file gives its collection when someone typed one. An export of a collection with no typed name carries
  * its ID as the name, so no ID is a typed name: neither the file's, nor the one it is imported under, nor any other
  * VectFox collection ID (parseCollectionId), as a file whose ID was changed by hand still carries the old one as its
@@ -467,6 +479,11 @@ export function describeImportOverCollection(here, file) {
     if (meta.entityLore && entityLoreOfFile(file.settings)) {
         replaced.push({ text: "Entity-Lore's record of the entries it wrote:", name: "with the file's" });
     }
+    const herePinnedCount = meta.pinnedEventHashes?.length ?? 0;
+    const filePins = pinnedHashesOfFile(file.settings);
+    if (herePinnedCount && filePins) {
+        replaced.push({ text: 'Events pinned to Core Facts:', name: `${herePinnedCount}, with the file's ${filePins.length}` });
+    }
     if (meta.displayName && meta.displayName !== file.typedName) {
         replaced.push({ text: 'Name:', name: `${meta.displayName}, with ${file.typedName ?? 'the automatic name'}` });
     }
@@ -481,6 +498,7 @@ export function describeImportOverCollection(here, file) {
     const keptWords = [
         storyArcListWords(fileLists.storyEntityMerges ? undefined : meta.storyEntityMerges, fileLists.storyEntityHiddenNames ? undefined : meta.storyEntityHiddenNames),
         meta.entityLore && !entityLoreOfFile(file.settings) ? "Entity-Lore's record of the entries it wrote" : '',
+        herePinnedCount && !filePins ? counted(herePinnedCount, 'pinned event') : '',
     ].filter(Boolean);
     const kept = keptWords.length ? [{ text: 'Kept, as the file carries none:', name: keptWords.join(', ') }] : [];
     return { replaced, kept };

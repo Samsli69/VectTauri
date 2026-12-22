@@ -68,6 +68,7 @@ import { buildRegistryKey } from '../src/shared/collection-ids.js';
 import { buildStoryLinkGraph, measureStoryLinkCoverage } from '../src/features/eventbase/story-arc-links-core.js';
 
 const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter' };
+const REGISTRY_KEY = buildRegistryKey(COLLECTION_ID, SETTINGS);
 const FIRST_HASH = 9007199254740001;
 const SECOND_HASH = 9007199254740002;
 const THIRD_HASH = 9007199254740003;
@@ -153,6 +154,20 @@ describe('a Database Browser export and import of a linked collection', () => {
         await importCollection(fileWithoutHashes, SETTINGS, { overwrite: true });
 
         expect(eventsAsRetrievalReadsThem().map(event => event._hash)).toEqual(['the gate opens', 'the guard falls', 'the city answers'].map(getStringHash));
+    });
+
+    it("carries the events pinned to Core Facts, those the file's chunks hold, and leaves a collection's pins when the file has none", async () => {
+        setCollectionMeta(REGISTRY_KEY, { pinnedEventHashes: [SECOND_HASH] });
+        const pinned = JSON.parse(JSON.stringify(await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' })));
+        pinned.settings.pinnedEventHashes.push(12345, 'x');
+        extension_settings.vecttauri.collections = {};
+
+        await importCollection(pinned, SETTINGS, { overwrite: true });
+        expect(getCollectionMeta(REGISTRY_KEY).pinnedEventHashes).toEqual([SECOND_HASH]);
+
+        setCollectionMeta(REGISTRY_KEY, { pinnedEventHashes: [THIRD_HASH] });
+        await importCollection(exportFile, SETTINGS, { overwrite: true });
+        expect(getCollectionMeta(REGISTRY_KEY).pinnedEventHashes).toEqual([THIRD_HASH]);
     });
 
     it('keeps every link walkable after the import', async () => {

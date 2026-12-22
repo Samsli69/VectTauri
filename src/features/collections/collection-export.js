@@ -38,6 +38,7 @@ import {
     chunkMetadataAudit,
     entityLoreOfFile,
     importSettingsWarnings,
+    pinnedHashesOfFile,
     sanitizedChunkMetadata,
     storyArcListsOfFile,
     typedNameOfFile,
@@ -373,6 +374,8 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
                 ...(collectionMeta.eventbaseProgress ? { eventbaseProgress: exportedEventBaseProgress(collectionMeta.eventbaseProgress, chunks) } : {}),
                 // Entity-Lore's record of the entries written from these events, and of the names it checked
                 ...(collectionMeta.entityLore ? { entityLore: collectionMeta.entityLore } : {}),
+                // The events pinned to Core Facts, by the hash an import stores each under again
+                ...(collectionMeta.pinnedEventHashes?.length ? { pinnedEventHashes: collectionMeta.pinnedEventHashes } : {}),
             },
 
             // Chunks (text + metadata + vectors)
@@ -1063,6 +1066,8 @@ export async function importCollection(exportData, settings, options = {}) {
             // record that is not an object writes none, so the collection's own record stands.
             const entityLore = entityLoreOfFile(exportData.settings);
             if (entityLore) importedMeta.entityLore = entityLore;
+            const pinnedHashes = pinnedHashesOfFile(exportData.settings);
+            if (pinnedHashes) importedMeta.pinnedEventHashes = pinnedHashes.filter(hash => chunkByHash.has(hash));
             // Every chunk is in, so the collection carries on from the file's pointer. A file made before
             // EventBase's pointer was exported has none: the collection's first run then carries on from the
             // furthest window stored.
