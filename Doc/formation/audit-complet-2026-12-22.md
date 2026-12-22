@@ -88,13 +88,13 @@ Si la première ligne dépasse « Max note characters » (2 000), la note enregi
 
 | | Défaut | Condition | Où | Effort |
 |---|---|---|---|---|
-| A1 | Un fork écrit dans le chat ouvert au moment du clic ; un Stop efface alors toute la collection de ce chat | Fermer le panneau et changer de chat pendant la recherche du parent | `eventbase-fork.js:168` | S |
-| B2 | Verrous et épingles effacés ; la collection commune apparaît comme une ligne supprimable | Collection commune désactivée, et lecture des locataires Qdrant en échec | `collection-loader.js:685` | S |
+| A1 | Un fork écrit dans le chat ouvert au moment du clic ; un Stop efface alors toute la collection de ce chat. **Corrigé le 22/12, après l'audit.** | Fermer le panneau et changer de chat pendant la recherche du parent | `eventbase-fork.js:168` | S |
+| B2 | Verrous et épingles effacés ; la collection commune apparaît comme une ligne supprimable. **Corrigé le 22/12, après l'audit.** | Collection commune désactivée, et lecture des locataires Qdrant en échec | `collection-loader.js:685` | S |
 | A2 | Les épingles Core Facts et les liens `updates` passent au premier événement de la fenêtre relue | Message édité, « Read again » ou Compact, avec ces options actives | `eventbase-window-replacement-core.js:112` | M |
 | C1 | Texte retouché pendant une réécriture Entity-Lore perdu | « Rewrite anyway » ou « Catch up anyway » en cours | `entity-lore.js:1179` | S |
 | C3 | Une entrée personnelle prise pour la fiche d'un personnage supprimé, puis réécrite ou effacée | Suppression puis création dans le même livre, sans passage entre les deux | `entity-lore.js:386` | M |
 | B4 | Export incomplet non signalé (confirmé en partie) | Lecture du magasin TauriTavern en échec deux fois de suite | `builtin-store.js:244` | M |
-| B5 | Une suppression ratée efface quand même verrous et épingles ; une collection retirée n'est pas réessayée malgré la promesse | Qdrant arrêté pendant la suppression | `collection-loader.js:322` | S |
+| B5 | Une suppression ratée efface quand même verrous et épingles ; une collection retirée n'est pas réessayée malgré la promesse. **Corrigé le 22/12, après l'audit.** | Qdrant arrêté pendant la suppression | `collection-loader.js:322` | S |
 
 ### 3.3 Autres défauts mineurs
 
@@ -102,12 +102,12 @@ Si la première ligne dépasse « Max note characters » (2 000), la note enregi
 
 | | Défaut | Où | Effort |
 |---|---|---|---|
-| A3 | Changer de chat pendant un fork active l'auto-sync de l'autre chat et le verrouille dans la branche | `settings-panel.js:436` | S |
+| A3 | Changer de chat pendant un fork active l'auto-sync de l'autre chat et le verrouille dans la branche. **Corrigé le 22/12, après l'audit.** | `settings-panel.js:436` | S |
 | A4 | Supprimer tous les événements fait tout relire et repayer au prochain « Catch up » | `eventbase-workflow.js:348` | S |
 | A5 | Après un fork, les fenêtres sans événement du parent sont repayées ; l'estimation annonce 11 appels pour 14 fenêtres non lues | `eventbase-fork-core.js:160`, `settings-panel.js:487` | S |
 | A7 | Lien `updates` perdu de l'index s'il est réécrit pendant le premier listage, jusqu'au rechargement | `eventbase-subject-index.js:212` | S |
 | C5 | Note Story State écartée puis repayée après un renommage, en groupe | `story-state-history.js:63` | M |
-| — | La balise `<planning>` seule n'est jamais nettoyée : un plan du modèle peut devenir un faux souvenir | `text-cleaning.js:25` | S |
+| — | La balise `<planning>` seule n'est jamais nettoyée : un plan du modèle peut devenir un faux souvenir. **Corrigé le 22/12, après l'audit.** | `text-cleaning.js:25` | S |
 
 **LoreBase**
 
@@ -124,7 +124,7 @@ Si la première ligne dépasse « Max note characters » (2 000), la note enregi
 
 | | Défaut | Où | Effort |
 |---|---|---|---|
-| B1 | Après bascule de « One shared collection », la suppression d'une ancienne collection annonce un succès sans rien effacer dans Qdrant | `collection-loader.js:1227` | M |
+| B1 | Après bascule de « One shared collection », la suppression d'une ancienne collection annonce un succès sans rien effacer dans Qdrant, et efface ses verrous et réglages ; elle revient au balayage suivant. **Corrigé le 22/12, après l'audit** : la suppression vise les deux emplacements. | `collection-loader.js:1227` | M |
 | B3, D7 | Un export peut dépasser la limite d'import de 400 Mio sans avertissement : vers 4 600 souvenirs en 4 096 dimensions, 17 500 en 1 024 | `collection-export.js:432` | S |
 | B6 | Un mot-clé contenant `]` empile des suffixes, jusque dans les fils ouverts lors d'une édition | `stored-chunk.js:8` | S |
 | B7 | Les fusions de noms refusées ne sont pas exportées | `collection-export.js:372` | S |
@@ -161,6 +161,16 @@ Tous établis par lecture des deux sources.
 - Statistiques de mots limitées à 10 000 morceaux, sans le dire (`corpus-stats.js:107`).
 - Réessais empilés à l'insertion : 3 fois 4, plus une requête doublée.
 - Refus de purge oublié au rechargement (`eventbase-store.js:680`).
+
+### 3.6 Trouvés en corrigeant A1, A3, B2 et B5
+
+Corrigés avec eux : changer de chat pendant la question « Catch up now » lançait la lecture payante de l'autre chat ; pendant « Which collection should this chat use? », la collection était verrouillée dans l'autre chat.
+
+Encore ouverts, tous rares :
+
+- Un fork arrêté ou en échec efface toute la collection visée, y compris des événements qu'elle contiendrait déjà sans être listée (`eventbase-fork.js`).
+- Renommer la branche pendant la copie laisse le verrou sur l'ancien nom.
+- Éteindre l'auto-sync puis changer de chat aussitôt peut éteindre celui de l'autre chat.
 
 ## 4. Concurrence
 
