@@ -3,7 +3,7 @@
  *
  * The settings panel mounted for real (src/features/settings-panel/settings-panel.js), its host modules and its other
  * cards stubbed: turning auto-sync on, then opening another chat while the catch-up runs, puts the collection in use in
- * the chat it was turned on in; the timeout and token boxes show the value saved once left; and a Story State update
+ * the chat it was turned on in, and during a fork touches neither chat; the timeout and token boxes show the value saved once left; and a Story State update
  * keeps what the user typed in the note box meanwhile, in that chat or in another one opened since; and Save refuses a
  * note over its limit instead of cutting it.
  */
@@ -59,7 +59,7 @@ vi.mock('../src/features/settings-panel/api-key-markup.js', () => ({ clearKeyBut
 vi.mock('../src/shared/api-keys.js', () => new Proxy({}, { has: () => true, get: (_, k) => k === 'then' ? undefined : () => undefined }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: async () => true, similharityStanding: () => ({}), getPluginProbe: () => ({}) }));
 
-vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionRegistry: () => [h.keyA, h.keyB], collectionNameOf: k => k, getCollectionListing: () => [h.keyA, h.keyB].map(registryKey => ({ registryKey, isOwn: true })), registerCollection() {} }));
+vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionRegistry: () => [h.keyA, h.keyB], collectionNameOf: k => k, getCollectionListing: () => h.listed.map(registryKey => ({ registryKey, isOwn: true })), registerCollection() {} }));
 vi.mock('../src/features/eventbase/content-vectorizer.js', async (o) => ({ ...await o(), backfillCurrentChatWithProgress: () => new Promise(r => { h.release = r; }) }));
 h.keyA = `qdrant:vf_eventbase_qdrant_sam_ana_${h.uuid['Chat A']}`;
 h.keyB = `qdrant:vf_eventbase_qdrant_sam_bob_${h.uuid['Chat B']}`;
@@ -76,6 +76,13 @@ vi.mock('../src/features/vecttauri/index.js', async () => {
     };
 });
 
+vi.mock('../src/features/eventbase/eventbase-fork.js', () => ({
+    findEventBaseForkSource: vi.fn(async () => ({ source: { chatMessageCount: 80, sharedPrefixLength: 40, collectionId: 'parent' }, problem: null })),
+    forkEventBaseFromSource: vi.fn(async () => ({ eventCount: 3 })),
+}));
+
+const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../src/features/eventbase/eventbase-fork.js');
+const { choicePopup } = await import('../src/sillytavern/popup.js');
 const { mountSettingsPanel } = await import('../src/features/settings-panel/settings-panel.js');
 const { runStoryStateInjection } = await import('../src/features/vecttauri/index.js');
 const meta = await import('../src/features/collections/collection-metadata.js');
@@ -87,6 +94,7 @@ beforeEach(async () => {
     h.chat = 'Chat A';
     h.release = null;
     h.finishUpdate = null;
+    h.listed = [h.keyA, h.keyB];
     h.listeners = {};
     h.notes = { [h.uuid['Chat A']]: 'note A', [h.uuid['Chat B']]: 'note B' };
     h.store.vecttauri = { enabled: true, vector_backend: 'qdrant', collections: {} };
@@ -116,6 +124,68 @@ describe('another chat opened during the auto-sync catch-up', () => {
         expect(meta.isCollectionLockedToChat(h.keyA, 'Chat A')).toBe(true);
         expect(meta.isCollectionAutoSyncEnabled(h.keyA)).toBe(true);
         expect(readEventBaseProgress(h.keyA).autoSyncStartMarker).toBe(80);
+    });
+
+    it.each(['catch-up', 'keep-up'])('reads nothing and turns nothing on when it was opened while the question was shown, then answered %s', async (answer) => {
+        meta.setCollectionLock(h.keyA, 'Chat A');
+        meta.setCollectionLock(h.keyB, 'Chat B');
+        choicePopup.mockImplementationOnce(async () => { h.chat = 'Chat B'; return answer; });
+        $('#VectFox_autosync_enabled').prop('checked', true).trigger('input');
+        await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining('Another chat was opened'), expect.anything()));
+        await settle();
+        expect(h.release).toBeNull(); // the catch-up, which reads the open chat with the model, never started
+        expect(meta.isCollectionAutoSyncEnabled(h.keyA)).toBe(false);
+        expect(meta.isCollectionAutoSyncEnabled(h.keyB)).toBe(false);
+    });
+});
+
+describe('another chat opened during a fork', () => {
+    const FOUND = { source: { chatMessageCount: 80, sharedPrefixLength: 40, collectionId: 'parent' }, problem: null };
+    const openChatB = () => { h.chat = 'Chat B'; };
+    const turnOn = () => $('#VectFox_autosync_enabled').prop('checked', true).trigger('input');
+    const expectChatsUntouched = () => {
+        expect(meta.isCollectionAutoSyncEnabled(h.keyB)).toBe(false);
+        expect(meta.isCollectionLockedToChat(h.keyB, 'Chat A')).toBe(false);
+        expect(meta.isCollectionLockedToChat(h.keyA, 'Chat B')).toBe(false);
+        expect(readEventBaseProgress(h.keyB)?.autoSyncStartMarker).toBeUndefined();
+        expect($('#VectFox_autosync_enabled').prop('checked')).toBe(false);
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
+    };
+    beforeEach(() => {
+        h.listed = [h.keyB]; // Chat A, the branch, has no collection of its own yet
+        meta.setCollectionLock(h.keyB, 'Chat B');
+    });
+
+    it('asks nothing and copies nothing when it was opened while the parent was looked up', async () => {
+        findEventBaseForkSource.mockImplementationOnce(async () => { openChatB(); return FOUND; });
+        turnOn();
+        await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining('Another chat was opened'), expect.anything()));
+        expect(choicePopup).not.toHaveBeenCalled();
+        expect(forkEventBaseFromSource).not.toHaveBeenCalled();
+        expectChatsUntouched();
+    });
+
+    it("shows no fork problem of the chat it left in the one opened since", async () => {
+        findEventBaseForkSource.mockImplementationOnce(async () => { openChatB(); return { source: null, problem: 'None is in use in its parent chat.' }; });
+        turnOn();
+        await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining('Another chat was opened'), expect.anything()));
+        expectChatsUntouched();
+    });
+
+    it('copies nothing when it was opened while the choice was shown', async () => {
+        choicePopup.mockImplementationOnce(async () => { openChatB(); return 'fork'; });
+        turnOn();
+        await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining('Another chat was opened'), expect.anything()));
+        expect(forkEventBaseFromSource).not.toHaveBeenCalled();
+        expectChatsUntouched();
+    });
+
+    it('turns auto-sync on in neither chat when it was opened during the copy, and says the copy is there', async () => {
+        choicePopup.mockResolvedValueOnce('fork');
+        forkEventBaseFromSource.mockImplementationOnce(async () => { openChatB(); return { eventCount: 3 }; });
+        turnOn();
+        await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining("The parent's events were copied into Chat A"), expect.anything()));
+        expectChatsUntouched();
     });
 });
 

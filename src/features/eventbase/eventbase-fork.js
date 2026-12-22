@@ -55,6 +55,7 @@ import { log } from '../../sillytavern/log.js';
  * @property {number} sharedPrefixLength - Split point: messages shared with the parent
  * @property {number} chatMessageCount - Messages in this chat
  * @property {Array|null} chunks - The parent's chunks when already read (locked-collection origin)
+ * @property {{chatId: string, chatUUID: string}} branch - The chat it was looked up for, the only one it may be copied into
  */
 
 /**
@@ -110,6 +111,7 @@ export async function findEventBaseForkSource(settings) {
                 sharedPrefixLength: best.sharedPrefixLength,
                 chatMessageCount: messages.length,
                 chunks: null,
+                branch: { chatId, chatUUID },
             },
             problem: null,
         };
@@ -131,6 +133,7 @@ export async function findEventBaseForkSource(settings) {
                 sharedPrefixLength,
                 chatMessageCount: messages.length,
                 chunks,
+                branch: { chatId, chatUUID },
             },
             problem: null,
         };
@@ -149,7 +152,7 @@ export async function findEventBaseForkSource(settings) {
 }
 
 /**
- * Copy the source's events for the shared messages into this chat's own
+ * Copy the source's events for the shared messages into the branch's own
  * EventBase collection, then make that collection the chat's active one: locked
  * here, the source unlocked here (its later events belong to the parent's story),
  * and its pointer set from what was copied — the copied windows and their tip —
@@ -161,13 +164,15 @@ export async function findEventBaseForkSource(settings) {
  * @param {object} settings - extension_settings.vectfox
  * @param {EventBaseForkSource} source - From findEventBaseForkSource
  * @returns {Promise<{ collectionId: string, registryKey: string, eventCount: number, tip: number }>}
- * @throws {Error} When nothing can be copied, vectors are missing, the embedding
+ * @throws {Error} When another chat than the source's branch is open, nothing can be copied, vectors are missing, the embedding
  *   model differs, the backend write fails, or the user stops it (AbortError).
  */
 export async function forkEventBaseFromSource(settings, source) {
-    const chatUUID = getChatUUID();
-    const chatId = getCurrentChatId();
-    if (!chatUUID || !chatId) throw new Error('No chat is open');
+    // Another chat opened since would be written into, and lose its whole collection if the copy stops halfway.
+    const { chatId, chatUUID } = source.branch;
+    if (getCurrentChatId() !== chatId || getChatUUID() !== chatUUID) {
+        throw new Error(`Another chat was opened, so nothing was forked. Open ${chatId} and turn auto-sync on there again.`);
+    }
 
     const targetCollectionId = buildEventBaseCollectionId(chatUUID, settings?.vector_backend);
     const targetRegistryKey = buildRegistryKey(targetCollectionId, settings);

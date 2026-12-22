@@ -223,9 +223,9 @@ async function _runStoryLinkButton(settings) {
  * @returns {Promise<'forked'|'vectorize'|'cancel'>}
  *   'forked' — this chat now has its own collection; continue enabling.
  *   'vectorize' — no parent to fork from, or the user chose to start over.
- *   'cancel' — the user closed the popup, stopped the fork, or it failed.
+ *   'cancel' — the user closed the popup, stopped the fork, it failed, or another chat than `chatId` was opened.
  */
-async function _offerEventBaseFork(settings) {
+async function _offerEventBaseFork(settings, chatId) {
     const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../eventbase/index.js');
 
     let found;
@@ -236,6 +236,7 @@ async function _offerEventBaseFork(settings) {
         toast.error(err?.message || String(err), 'Could not check for a parent chat');
         return 'cancel';
     }
+    if (getCurrentChatId() !== chatId) return 'cancel';
     // Collections holding this branch's history, none in use in its parent chat: never read (D18), and said in red.
     if (found.problem) {
         log.warn(`[AutoSync][fork] ${found.problem}`);
@@ -258,7 +259,7 @@ async function _offerEventBaseFork(settings) {
     ], { choices: [{ text: 'Fork from parent', value: 'fork' }, { text: 'Vectorize from scratch', value: 'vectorize' }] });
 
     if (choice === 'vectorize') return 'vectorize';
-    if (choice !== 'fork') return 'cancel';
+    if (choice !== 'fork' || getCurrentChatId() !== chatId) return 'cancel';
 
     try {
         const result = await forkEventBaseFromSource(settings, source);
@@ -396,13 +397,22 @@ function bindSettingsEvents(settings, callbacks) {
         .on('input', async function() {
             const enabling = $(this).prop('checked');
             const $checkbox = $(this);
+            const chatId = getCurrentChatId();
 
             const { askWhichChatCollection, getChatAutoSyncStatus, useChatCollection, resetNewChatStart } = await import('../eventbase/index.js');
             resetNewChatStart();
             const { setCollectionAutoSync } = await import('../collections/index.js');
             let status = await getChatAutoSyncStatus(settings);
-            const chatId = getCurrentChatId();
             log.verbose(`[AutoSync][checkbox] ${enabling ? 'CHECK' : 'UNCHECK'} → status.state=${status.state}, chatId=${chatId || '(none)'}, collection=${status.registryKey || status.collectionId || '(none)'}`);
+
+            // What was read is of the chat now open: nothing of it goes to the chat the switch was turned on in.
+            const isChatLeft = async (whatWasDone = 'Auto-sync was not turned on') => {
+                if (getCurrentChatId() === chatId) return false;
+                toast.info(`Another chat was opened. ${whatWasDone}. Open ${chatId} and turn it on there.`, 'Auto-sync');
+                await refreshAutoSyncCheckbox(settings);
+                return true;
+            };
+            if (enabling && chatId && await isChatLeft()) return;
 
             if (status.state === 'no-chat') {
                 toast.warning('Open a chat first before enabling auto-sync');
@@ -415,7 +425,9 @@ function bindSettingsEvents(settings, callbacks) {
             if (enabling) {
                 if (status.state === 'none-locked') {
                     // The chat has collections, none locked to it: ask which one auto-sync writes.
-                    if (!await askWhichChatCollection(settings)) {
+                    const isChosen = await askWhichChatCollection(settings);
+                    if (await isChatLeft()) return;
+                    if (!isChosen) {
                         $checkbox.prop('checked', false);
                         _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
                         await refreshAutoSyncCheckbox(settings);
@@ -426,7 +438,8 @@ function bindSettingsEvents(settings, callbacks) {
                 if (status.state === 'no-collection') {
                     // A branch or checkpoint can take its parent's events instead of
                     // re-extracting the shared history.
-                    const forkChoice = await _offerEventBaseFork(settings);
+                    const forkChoice = await _offerEventBaseFork(settings, chatId);
+                    if (await isChatLeft(forkChoice === 'forked' ? `The parent's events were copied into ${chatId}, with auto-sync still off` : undefined)) return;
                     if (forkChoice === 'cancel') {
                         $checkbox.prop('checked', false);
                         _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
@@ -446,6 +459,7 @@ function bindSettingsEvents(settings, callbacks) {
                         }
                     }
                 }
+                if (await isChatLeft()) return; // opened while the status was read again
                 if (status.state === 'no-collection') {
                     // No collection for this chat yet — send the user to vectorize first.
                     log.lifecycle('[AutoSync][checkbox] state=no-collection → redirecting to Vectorize Content (collectionInUse found no collection of this chat on this backend)');
@@ -493,6 +507,8 @@ function bindSettingsEvents(settings, callbacks) {
                             { text: 'Extraction calls, about:', name: String(pendingWindows) },
                             { text: 'Catch up now reads them with a progress bar you can stop. Keep up from here skips them. Cancel leaves auto-sync off.' },
                         ], { choices: [{ text: 'Catch up now', value: 'catch-up' }, { text: 'Keep up from here', value: 'keep-up' }] });
+                        // The catch-up would read the chat now open, with the model.
+                        if (await isChatLeft()) return;
                         if (choice === 'catch-up') {
                             // Run the backfill now with the progress panel. Resolves at
                             // extraction completion; the marker then lands at the

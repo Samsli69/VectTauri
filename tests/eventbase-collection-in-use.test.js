@@ -424,6 +424,14 @@ describe('the question asked while none is in use', () => {
         expect(lockedHere()).toEqual([LATER]);
     });
 
+    it.each([['a collection', LATER], ['New collection', '+new']])('answers nothing and locks nothing when another chat was opened before %s was chosen', async (_, chosenKey) => {
+        host.chosenKey = chosenKey;
+        const answer = formPopup.getMockImplementation();
+        formPopup.mockImplementationOnce(async (...args) => { host.chatId = 'Another chat'; return answer(...args); });
+        expect(await chatCollections.askWhichChatCollection(SETTINGS, { canMakeNew: true })).toBeNull();
+        expect([...host.locks.values()].flat()).toEqual([]);
+    });
+
     it('locks nothing on Cancel, and asks nothing with one in use or none to choose', async () => {
         host.answer = false;
         expect(await chatCollections.askWhichChatCollection(SETTINGS)).toBeNull();

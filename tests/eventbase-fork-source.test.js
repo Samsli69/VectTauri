@@ -11,25 +11,29 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ids = vi.hoisted(() => ({ branch: '5d7e9f1a-2b4c-4d6e-8f0a-1b3c5d7e9f2a', parent: '3f2a9c1e-7b4d-4e8a-9c61-2d5f8e0b7a43' }));
-const host = vi.hoisted(() => ({ listing: [], windows: {}, lockedToBranch: [], lockedToParent: new Set(), chunks: {} }));
+const host = vi.hoisted(() => ({ openChat: null, listing: [], windows: {}, lockedToBranch: [], lockedToParent: new Set(), chunks: {} }));
 
 vi.mock('../src/sillytavern/chat.js', () => ({
-    getCurrentChatId: () => 'Harbor Night - branch',
+    getCurrentChatId: () => host.openChat.id,
     getContext: () => ({
+        name1: 'wren',
+        name2: 'keeper',
         chatMetadata: { main_chat: 'Harbor Night' },
         chat: [101, 102, 103, 104].map(hash => ({ name: 'Wren', mes: `Message ${hash}`, hash })),
     }),
-    chat_metadata: { integrity: ids.branch },
+    chat_metadata: { get integrity() { return host.openChat.uuid; } },
 }));
 vi.mock('../src/features/collections/index.js', () => ({
     getCollectionListing: () => host.listing,
-    getCollectionMeta: vi.fn(),
+    getCollectionMeta: () => ({}),
     registerCollection: vi.fn(),
     // A lock as the Database Browser's Active here reads it: here, to the parent chat.
     isCollectionActiveHere: (key, { chatId }) => chatId === 'Harbor Night' && host.lockedToParent.has(key),
     removeCollectionLock: vi.fn(),
     setCollectionLock: vi.fn(),
     setCollectionMeta: vi.fn(),
+    getPinnedHashes: () => [],
+    setEventsPinned: vi.fn(),
     fetchPortableChunks: async collectionId => host.chunks[collectionId] ?? [],
     insertChunksWithVectors: vi.fn(),
 }));
@@ -53,12 +57,15 @@ vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     }),
     useChatCollection: vi.fn(),
 }));
-vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: {} }));
+vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: new Proxy({}, { get: () => () => {} }) }));
 vi.mock('../src/sillytavern/log.js', () => ({
     log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const { findEventBaseForkSource } = await import('../src/features/eventbase/eventbase-fork.js');
+const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../src/features/eventbase/eventbase-fork.js');
+const { insertChunksWithVectors, removeCollectionLock } = await import('../src/features/collections/index.js');
+const { purgeVectorIndex } = await import('../src/features/vector-backend/index.js');
+const { useChatCollection } = await import('../src/features/eventbase/eventbase-chat-collections.js');
 
 const SETTINGS = { vector_backend: 'qdrant' };
 const BRANCH_FIRST = `vf_eventbase_qdrant_wren_keeper_${ids.branch}`;
@@ -68,6 +75,8 @@ const PARENT_LATER = `${PARENT_FIRST}_mh3k2x1b`;
 const listed = collectionId => ({ registryKey: `qdrant:${collectionId}`, collectionId, backend: 'qdrant', isOwn: true });
 
 beforeEach(() => {
+    vi.clearAllMocks();
+    host.openChat = { id: 'Harbor Night - branch', uuid: ids.branch };
     host.listing = [listed(BRANCH_FIRST), listed(BRANCH_LATER), listed(PARENT_LATER)];
     // The branch's own collections have read its 4 messages; the parent's later collection the 2 the branch shares.
     host.windows = {
@@ -117,5 +126,41 @@ describe("a branch chat's fork source", () => {
             source: { origin: 'locked-collection', collectionId: PARENT_LATER, registryKey: `qdrant:${PARENT_LATER}`, sharedPrefixLength: 2 },
             problem: null,
         });
+    });
+});
+
+// A copy stopped halfway deletes the whole collection it writes: it must never be another chat's.
+describe('the chat a fork writes into', () => {
+    const OTHER_CHAT = { id: 'Lantern Street', uuid: '7a1b3c5d-9e2f-4a6b-8c0d-2e4f6a8b0c1d' };
+    const EVENTS = [{ hash: 1, text: 'They met.', vector: [1, 0], metadata: { source_message_hashes: [101, 102], source_window_end: 1 } }];
+
+    beforeEach(() => { host.chunks = { [PARENT_LATER]: EVENTS }; });
+
+    it('is the branch the parent was looked up for', async () => {
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}`, eventCount: 1 });
+        expect(insertChunksWithVectors.mock.calls[0][0]).toBe(BRANCH_FIRST);
+        expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: 'Harbor Night - branch' });
+    });
+
+    it.each([
+        ['another chat', OTHER_CHAT],
+        ['no chat', { id: undefined, uuid: undefined }],
+        ['the branch, its metadata not loaded yet', { id: 'Harbor Night - branch', uuid: OTHER_CHAT.uuid }],
+    ])('is never %s, opened since: nothing is written, and nothing deleted', async (_, openChat) => {
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        host.openChat = openChat;
+        await expect(forkEventBaseFromSource(SETTINGS, source)).rejects.toThrow('Another chat was opened, so nothing was forked. Open Harbor Night - branch');
+        expect(insertChunksWithVectors).not.toHaveBeenCalled();
+        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(useChatCollection).not.toHaveBeenCalled();
+        expect(removeCollectionLock).not.toHaveBeenCalled();
+    });
+
+    it('stays the branch when another chat is opened during the copy', async () => {
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        insertChunksWithVectors.mockImplementationOnce(async () => { host.openChat = OTHER_CHAT; });
+        await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}` });
+        expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: 'Harbor Night - branch' });
     });
 });

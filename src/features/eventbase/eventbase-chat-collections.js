@@ -373,7 +373,7 @@ export function resolveEventBaseRunTarget(settings, chatUUID) {
  * @param {object} settings - VectFox settings
  * @param {{canMakeNew?: boolean}} [options] - canMakeNew: New collection is offered
  * @returns {Promise<string|null>} The registry key of the collection in use: the one in use already, the one chosen;
- *   NEW_COLLECTION when New collection is chosen; null on Cancel, or when the chat has no own collection, which its
+ *   NEW_COLLECTION when New collection is chosen; null on Cancel, when another chat was opened meanwhile, or when the chat has no own collection, which its
  *   first run makes
  */
 export async function askWhichChatCollection(settings, { canMakeNew = false } = {}) {
@@ -381,6 +381,7 @@ export async function askWhichChatCollection(settings, { canMakeNew = false } = 
     if (inUse.collection) return inUse.collection.registryKey;
     const { collections } = inUse;
     if (!collections.length) return null;
+    const chatId = getCurrentChatId();
     // Loaded when asked, so the modules that read a chat's collections load no dialog.
     const { formPopup } = await import('../../sillytavern/popup.js');
     const form = document.createElement('div');
@@ -398,7 +399,7 @@ export async function askWhichChatCollection(settings, { canMakeNew = false } = 
         { text: noCollectionInUseText(inUse, 'EventBase reads and writes nothing here', { isWhereToChooseSaid: false }) },
         { text: 'The one you choose is locked to this chat, and EventBase reads and writes it here.' },
     ], form, { okButton: 'Use', focusSelector: `#${QUESTION_LIST_ID}` });
-    if (!isChosen) return null;
+    if (!isChosen || getCurrentChatId() !== chatId) return null;
     const registryKey = form.querySelector(`#${QUESTION_LIST_ID}`).value;
     if (registryKey === NEW_COLLECTION) return NEW_COLLECTION;
     useChatCollection(registryKey);
