@@ -17,8 +17,11 @@ const DAYS_PER_YEAR = 365;
 /** Beyond this many years the exact figure is noise (fictional/garbled dates). */
 const MAX_YEARS = 1000;
 
+/** A date and a time with no time zone, which Date.parse would read in the computer's own zone. */
+const ZONELESS_DATE_TIME = /^(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
+
 /**
- * Parse an ISO-ish DateTime into epoch milliseconds.
+ * Parse an ISO-ish DateTime into epoch milliseconds; a time with no time zone is read as UTC, as the story wrote it.
  * @param {unknown} value
  * @returns {number|null} null when missing or unparseable
  */
@@ -26,7 +29,7 @@ export function parseStoryTime(value) {
     if (typeof value !== 'string') return null;
     const s = value.trim();
     if (!s) return null;
-    const ms = Date.parse(s);
+    const ms = Date.parse(s.replace(ZONELESS_DATE_TIME, '$1T$2Z'));
     return Number.isNaN(ms) ? null : ms;
 }
 

@@ -10,9 +10,10 @@
  *   - a reply without sub_tags stores no marks, and a factions list is not stored.
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 
-import { validateEvent } from '../src/features/eventbase/eventbase-schema.js';
+import { buildExtractionPrompt, validateEvent } from '../src/features/eventbase/eventbase-schema.js';
+import { parseStoryTime } from '../src/shared/story-time.js';
 
 const replyEvent = fields => ({ event_type: 'dialogue_significant', importance: 5, summary: 'Aria bows to the Tide Queen at Grey Harbor.', ...fields });
 
@@ -108,5 +109,33 @@ describe('private exchange audience', () => {
         expect(event.informed_characters).toEqual(['Ana', 'Bo']);
         expect(parseEmbedText(buildEmbedText(event)).informed_characters).toEqual(['Ana', 'Bo']);
         expect(validateEvent(replyEvent({ characters: ['Ana'], informed_characters: ['Stranger'] })).event).not.toHaveProperty('informed_characters');
+    });
+});
+
+describe('buildExtractionPrompt', () => {
+    it('sends the excerpt as written, dollar signs included', () => {
+        const excerpt = "It costs $$5, she said. He took '100$' and $& left $`x";
+        expect(buildExtractionPrompt(excerpt, 3, 'Read: {{text}} End.')).toBe(`Read: ${excerpt} End.`);
+    });
+});
+
+describe('validateEvent, a DateTime with no time zone, on a computer away from UTC', () => {
+    const computerZone = process.env.TZ;
+    afterEach(() => {
+        if (computerZone === undefined) delete process.env.TZ;
+        else process.env.TZ = computerZone;
+    });
+
+    it.each(['Europe/Paris', 'America/Los_Angeles'])('keeps the story\'s day and hour in %s', zone => {
+        process.env.TZ = zone;
+        expect(new Date(2024, 2, 5).getTimezoneOffset()).not.toBe(0);
+        for (const written of ['2024-03-05T00:30:00', '2024-03-05 00:30']) {
+            const { event } = validateEvent(replyEvent({ DateTime: written }));
+            expect(event.DateTime, written).toBe('2024-03-05T00:30:00.000Z');
+            expect(event.source_datetime, written).toBeUndefined();
+        }
+        expect(validateEvent(replyEvent({ DateTime: '2024-03-05T00:30:00+02:00' })).event.DateTime).toBe('2024-03-04T22:30:00.000Z');
+        expect(parseStoryTime('2024-03-05T00:30')).toBe(Date.UTC(2024, 2, 5, 0, 30));
+        expect(parseStoryTime('2024-03-05')).toBe(Date.UTC(2024, 2, 5));
     });
 });

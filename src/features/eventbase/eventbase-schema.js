@@ -17,6 +17,7 @@ import { evolutionOf } from '../../shared/character-evolution.js';
 import { threadKey } from './eventbase-threads-core.js';
 import { getEventBaseExtractionPrompt } from './prompts-i18n.js';
 import { normalizeStringList } from '../../shared/string-list.js';
+import { parseStoryTime } from '../../shared/story-time.js';
 
 /**
  * Controlled vocabulary for event_type field.
@@ -181,8 +182,8 @@ function ensureDateTime(raw, errors) {
         errors.push(`DateTime "${s}" is not valid ISO-8601 — dropped`);
         return null;
     }
-    const ms = Date.parse(s);
-    if (Number.isNaN(ms)) {
+    const ms = parseStoryTime(s);
+    if (ms === null) {
         errors.push(`DateTime "${s}" is not valid ISO-8601 — dropped`);
         return null;
     }
