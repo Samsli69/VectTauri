@@ -165,6 +165,30 @@ describe('discoverViaPlugin × the shared Qdrant collection', () => {
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('the tenants of the shared Qdrant collection were not listed'));
     });
 
+    // Switched off, the option leaves the collections already in the shared one there.
+    it.each([
+        ['switched off', { vector_backend: 'qdrant', qdrant_multitenancy: false }],
+        ['on', SHARED_SETTINGS],
+    ])('with the option %s, a failed tenant listing loses no lock, and never shows the shared collection as one of yours', async (_, settings) => {
+        const locks = { lockedToChatIds: ['chat-1'], displayName: 'Harbor' };
+        extension_settings.vecttauri.collections[QDRANT_KEY] = { ...locks };
+        seedRegistry([QDRANT_KEY, 'qdrant:vecttauri_main']);
+        mockPluginFetch({
+            success: true,
+            qdrantScanned: true,
+            qdrantTenantsScanned: false,
+            collections: [VECTRA_LIVE, { id: 'vecttauri_main', backend: 'qdrant', source: 'custom', chunkCount: 300 }],
+        });
+
+        const discovered = await discoverExistingCollections(settings);
+        cleanupOrphanedMeta(getCollectionRegistry());
+
+        expect(discovered).not.toContain('qdrant:vecttauri_main');
+        expect(getCollectionRegistry()).not.toContain('qdrant:vecttauri_main');
+        expect(getCollectionRegistry()).toContain(QDRANT_KEY);
+        expect(extension_settings.vecttauri.collections[QDRANT_KEY]).toMatchObject(locks);
+    });
+
     it('registers the tenants the plugin lists, and prunes an entry no tenant answers for', async () => {
         seedRegistry([QDRANT_KEY, GONE_KEY]);
         mockPluginFetch({

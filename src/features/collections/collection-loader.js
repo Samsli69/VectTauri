@@ -11,7 +11,7 @@
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { getContext, characters, getCurrentChatId } from '../../sillytavern/chat.js';
 import { getRequestHeaders } from '../../sillytavern/requests.js';
-import { getSavedHashes, noticeQdrantFailure, purgeVectorIndex } from '../vector-backend/index.js';
+import { MULTITENANCY_COLLECTION, getSavedHashes, noticeQdrantFailure, purgeVectorIndex } from '../vector-backend/index.js';
 import {
     isCollectionEnabled,
     deleteCollectionMeta,
@@ -46,7 +46,9 @@ const PLUGIN_FETCH_TIMEOUT_MS = 60_000;
 /**
  * Detect collection IDs that VECTFOX should NOT register or query.
  * Four categories:
- *   1. Internal system collections — IDs starting with "__vectfox_" (health checks, test indexes).
+ *   1. Internal system collections — IDs starting with "__vectfox_" (health checks, test indexes), and the shared
+ *      Qdrant collection itself: discovery lists it by that name when it could not list the collections inside, and
+ *      deleting it would delete them all.
  *   2. LoreBase's vectors — IDs starting with "vf_lorebase_": each lorebook's points and the account's own Qdrant
  *      collection that holds them when "One shared collection" is off. LoreBase's tab keeps them; a collection of the
  *      registry would show in the Database Browser with locks and a Delete that mean nothing to them.
@@ -65,8 +67,8 @@ const PLUGIN_FETCH_TIMEOUT_MS = 60_000;
 export function getCollectionFilterReason(collectionId) {
     if (!collectionId || typeof collectionId !== 'string') return null;
 
-    // (1) Internal VECTFOX system collections (health checks, test indexes).
-    if (collectionId.startsWith('__vectfox_')) {
+    // (1) Internal VECTFOX system collections (health checks, test indexes, the shared Qdrant collection).
+    if (collectionId.startsWith('__vectfox_') || collectionId === MULTITENANCY_COLLECTION) {
         return 'internal-system';
     }
 
@@ -678,15 +680,22 @@ async function discoverViaPlugin(settings) {
             // With "One shared collection" on, Qdrant's physical names say nothing about VectFox's collections: they
             // all live in vectfox_main. The plugin lists each of its tenants as a collection and says so with
             // qdrantTenantsScanned; without that (a plugin before 3.4.8, or a Qdrant before 1.12), no qdrant entry
-            // is pruned, since that would drop every collection in it, with its locks.
-            const qdrantVerified = data.qdrantScanned === true
+            // is pruned, since that would drop every collection in it, with its locks. Nor with the option off while the
+            // shared collection is listed by its own name: the collections inside, made while it was on, were not.
+            const isSharedListedWhole = data.collections.some(({ id, backend }) => backend === 'qdrant'
+                && parseRegistryKey(id).collectionId === MULTITENANCY_COLLECTION);
+            const qdrantVerified = data.qdrantScanned === true && !isSharedListedWhole
                 && (!settings?.qdrant_multitenancy || data.qdrantTenantsScanned === true);
             const updatedRegistry = getCollectionRegistry();
             // A new chat's collection is listed only once its first insert lands (isMadeForNewChat).
             const staleCandidates = updatedRegistry.filter(key => !pluginKeySet.has(key) && !isMadeForNewChat(key));
             const staleEntries = qdrantVerified
                 ? staleCandidates
-                : staleCandidates.filter(key => parseRegistryKey(key).backend !== 'qdrant');
+                : staleCandidates.filter(key => {
+                    const { backend, collectionId } = parseRegistryKey(key);
+                    // An entry an earlier version made for the shared collection itself is none of the user's.
+                    return backend !== 'qdrant' || collectionId === MULTITENANCY_COLLECTION;
+                });
             const preservedUnverified = staleCandidates.length - staleEntries.length;
             if (preservedUnverified > 0) {
                 const why = data.qdrantScanned === true

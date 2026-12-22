@@ -45,6 +45,7 @@ vi.mock('../src/shared/progress-tracker.js', () => ({
     },
 }));
 vi.mock('../src/features/vector-backend/index.js', async () => ({
+    MULTITENANCY_COLLECTION: 'vecttauri_main',
     clearCollectionMetadataCache: vi.fn(),
     insertVectorItems: vi.fn(),
     purgeVectorIndex: vi.fn(),
