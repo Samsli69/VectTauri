@@ -42,7 +42,7 @@ export const BUILTIN_PATTERNS = {
     strip_font_tags: {
         id: 'strip_font_tags',
         name: 'Strip Font Tags (keep text)',
-        pattern: '<font[^>]*>(.*?)</font>',
+        pattern: '<font[^>]*>([\\s\\S]*?)</font>',
         replacement: '$1',
         flags: 'gi',
         builtin: true,
@@ -50,7 +50,7 @@ export const BUILTIN_PATTERNS = {
     strip_color_spans: {
         id: 'strip_color_spans',
         name: 'Strip Color Spans (keep text)',
-        pattern: '<span[^>]*style="[^"]*color[^"]*"[^>]*>(.*?)</span>',
+        pattern: '<span[^>]*style="[^"]*color[^"]*"[^>]*>([\\s\\S]*?)</span>',
         replacement: '$1',
         flags: 'gi',
         builtin: true,
@@ -74,7 +74,7 @@ export const BUILTIN_PATTERNS = {
     strip_details_blocks: {
         id: 'strip_details_blocks',
         name: 'Strip Details/Summary Blocks',
-        pattern: '<details>[\\s\\S]*?</details>',
+        pattern: '<details\\b[^>]*>[\\s\\S]*?</details>',
         replacement: '',
         flags: 'gi',
         builtin: true,

@@ -468,6 +468,15 @@ describe('presets', () => {
 });
 
 describe('MVU preset', () => {
+    it('keeps the text of font and colour tags that span lines, and removes a <details> with attributes', () => {
+        const patterns = Object.values(BUILTIN_PATTERNS).filter(each => ['strip_font_tags', 'strip_color_spans', 'strip_details_blocks'].includes(each.id));
+        const clean = text => patterns.reduce((out, { pattern, flags, replacement }) => out.replace(new RegExp(pattern, flags), replacement), text);
+        expect(clean('<font color="red">One.\n\nTwo.</font>')).toBe('One.\n\nTwo.');
+        expect(clean('<span style="color: teal">One,\ntwo.</span>')).toBe('One,\ntwo.');
+        expect(clean('Before <details open>\nstatus\n</details>after <details class="x">y</details>.')).toBe('Before after .');
+        expect(clean('<detailsview>kept</detailsview>')).toBe('<detailsview>kept</detailsview>');
+    });
+
     it('is the fresh-install default', () => {
         expect(getCleaningSettings().selectedPreset).toBe('mvu_game_maker');
         expect(CLEANING_PRESETS.mvu_game_maker.name).toBe('MVU');
