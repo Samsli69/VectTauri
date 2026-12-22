@@ -19,6 +19,9 @@
 
 import { getBackend, getQueryVector, listChunks } from '../vector-backend/index.js';
 import { dedupeEventsByIdentity, removeEventsVisibleInContext, searchFailureMessageOf, searchPiecesWithinCap, setupFailureMessageOf } from './eventbase-retrieval.js';
+import { branchCheck } from './eventbase-message-hash.js';
+import { collectionIdOfFrame } from './eventbase-updates-core.js';
+import { retainedMemory } from './memory-tiers.js';
 import { databaseSearchStepOf, eventSearchSettings, searchEventCollection, vectorDatabaseOf } from './eventbase-search.js';
 import { STORY_POOL_SIZE, STORY_ROUTE_RULE, cutBlockToSeats, hasRecipe, hasThreadPick, isBlockCutNeeded, selectStoryRecipeEvents, storyBlockLimits } from './story-arc-core.js';
 import { buildEntityNameWriter, entityNamesInMessage, entitySearchText, hasEntityMerges, withKeptEntityNames } from './story-arc-entity-core.js';
@@ -321,7 +324,7 @@ export function startStoryRecipeReads(params) {
  * @returns {Promise<{events: object[], blockShape: string, ruleName: string, cutRuleName: string, pickedThreadCount: number, entityNames: {name: string, keptName: string}[], failedSearchCount: number, searchFailureMessage: string, setupFailureMessage: string}>} blockShape says which block the events suit, entityNames which other names the question used, failedSearchCount how many of the recipe's searches failed, so its events may be missing some, and setupFailureMessage the first that failed on its setup
  */
 export async function retrieveStoryRecipeEvents(route, params) {
-    const { chatLength, settings, storyArcCollectionKey, skipContextDedup, startedReads, pickThreads = async () => [], chooseBlockEvents, shouldCutByRule = false } = params;
+    const { chatLength, sourceChat, settings, storyArcCollectionKey, skipContextDedup, startedReads, pickThreads = async () => [], chooseBlockEvents, shouldCutByRule = false } = params;
     const reads = hasRecipe(route.shape) ? (startedReads ?? startStoryRecipeReads(params)) : null;
     if (!reads) {
         return { events: [], blockShape: route.shape, ruleName: STORY_ROUTE_RULE.RECIPE_FOUND_NOTHING, cutRuleName: '', pickedThreadCount: 0, entityNames: [] };
@@ -340,7 +343,15 @@ export async function retrieveStoryRecipeEvents(route, params) {
         return { events: [], blockShape: route.shape, ruleName: STORY_ROUTE_RULE.LISTING_FAILED, cutRuleName: '', pickedThreadCount: 0, entityNames: [] };
     }
     const writeName = buildEntityNameWriter(merges, stored.flat());
-    const readable = events => (isMerging ? withKeptEntityNames(events, writeName) : events);
+    // The memory block refuses a StoryArc block holding one event whose messages are gone (formatRetrievedMemories), so
+    // those are left out before the recipe picks.
+    const isRetained = Array.isArray(sourceChat)
+        ? retainedMemory(sourceChat, [storyArcCollectionKey, collectionIdOfFrame(storyArcCollectionKey)], branchCheck(sourceChat))
+        : () => true;
+    const readable = (events) => {
+        const retained = events.filter(isRetained);
+        return isMerging ? withKeptEntityNames(retained, writeName) : retained;
+    };
     const poolEvents = readable(_mergeHitsByPlace(pools));
     const storedEvents = readable(stored.flat());
     const keptNames = { question: writeName(queryText), subject: writeName(route.subject) };

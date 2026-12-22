@@ -311,6 +311,22 @@ describe('retrieveStoryRecipeEvents', () => {
         expect(starts(events)).toEqual([100]);
     });
 
+    // One edited message emptied the whole block: the formatter refuses a StoryArc block holding a withheld event.
+    it('leaves out an event whose last message was edited since, and keeps the others', async () => {
+        const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+        const messages = Array.from({ length: 8 }, (_, i) => ({ name: 'Nora', mes: `line ${i}` }));
+        const windowEvent = start => event(start, `event at ${start}`, {
+            read_started_at: 1, source_message_ids: [start, start + 1],
+            source_message_hashes: [messages[start], messages[start + 1]].map(hashSourceMessage),
+        });
+        const stored = [windowEvent(0), windowEvent(2), windowEvent(4)];
+        listReturns(stored);
+        queryReturns(stored);
+        const sourceChat = messages.map((message, i) => (i === 3 ? { ...message, mes: 'rewritten' } : message));
+        const { events } = await retrieveStoryRecipeEvents({ shape: 'chain', subject: '' }, { ...baseParams, sourceChat });
+        expect(starts(events)).toEqual([0, 4]);
+    });
+
     it('does nothing without a recipe, a collection or a query', async () => {
         for (const [route, params] of [
             [{ shape: 'scene', subject: '' }, baseParams],
