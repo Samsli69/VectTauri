@@ -71,13 +71,14 @@ export async function openDiagnostics(pageName = 'checks') {
     const template = document.createElement('template');
     template.innerHTML = diagnosticsMarkup(page);
     const root = template.content.firstElementChild;
-    dialog = { root, page: null, results: null, filter: 'all', healthTimer: null, historyPage: 0, isRunning: false, isQuerying: false };
+    dialog = { root, page: null, results: null, filter: 'all', healthTimer: null, historyPage: 0, isQuerying: false };
     if (extension_settings.vecttauri?.ui_language === 'fr') localizePanel(root, 'fr');
     bindGeneBehaviours(root);
     bindDialog(root);
     const stopReview = bindReview(root, extension_settings.vecttauri);
     bindEditor(root, extension_settings.vecttauri);
     showPage(page);
+    if (runGoing) showRunGoing();
     try {
         await openPanelPopup(root);
     } finally {
@@ -152,45 +153,60 @@ function bindDialog(root) {
 
 // ── Checks ──────────────────────────────────────────────────────────────────────────────────────────
 
-let capturedConsoleLogs = [];
-let originalConsoleError = null;
-let originalConsoleWarn = null;
+/** The run of the checks going on, which outlasts the dialog it was started in. @type {{includesProduction: boolean}|null} */
+let runGoing = null;
 
-const consoleText = args => args.map(each => (typeof each === 'object' ? JSON.stringify(each) : String(each))).join(' ');
+/** One argument of a console call as text: an Error by its message, which JSON leaves out. */
+function consoleArgumentText(each) {
+    if (each instanceof Error) return String(each);
+    if (typeof each !== 'object') return String(each);
+    try {
+        return JSON.stringify(each);
+    } catch {
+        // EXPECTED: an object that holds itself has no JSON.
+        return String(each);
+    }
+}
 
-/** Catch what the console says while the checks run, so the results list it. */
+/**
+ * Catch what the console says while the checks run, so the results list it.
+ * @returns {() => object[]} Gives the console back, with what it said meanwhile
+ */
 function startConsoleCapture() {
-    capturedConsoleLogs = [];
-    originalConsoleError = console.error;
-    originalConsoleWarn = console.warn;
-    console.error = function (...args) {
-        capturedConsoleLogs.push({ type: 'error', message: consoleText(args), timestamp: new Date().toISOString(), stack: new Error().stack });
-        originalConsoleError.apply(console, args);
+    const said = [];
+    let isCapturing = true;
+    const capture = (method, type) => {
+        const original = console[method];
+        const wrapper = (...args) => {
+            original.apply(console, args);
+            if (isCapturing) said.push({ type, message: args.map(consoleArgumentText).join(' '), timestamp: new Date().toISOString(), ...(type === 'error' ? { stack: new Error().stack } : {}) });
+        };
+        console[method] = wrapper;
+        // Another extension may have wrapped it since: its wrapper stays, and this one only passes calls on.
+        return () => { if (console[method] === wrapper) console[method] = original; };
     };
-    console.warn = function (...args) {
-        capturedConsoleLogs.push({ type: 'warning', message: consoleText(args), timestamp: new Date().toISOString() });
-        originalConsoleWarn.apply(console, args);
+    const restores = [capture('error', 'error'), capture('warn', 'warning')];
+    return () => {
+        isCapturing = false;
+        for (const restore of restores) restore();
+        return said;
     };
 }
 
-/** Give the console back, with what it said meanwhile. */
-function stopConsoleCapture() {
-    if (originalConsoleError) console.error = originalConsoleError;
-    if (originalConsoleWarn) console.warn = originalConsoleWarn;
-    originalConsoleError = null;
-    originalConsoleWarn = null;
-    return capturedConsoleLogs;
+/** Show in the open dialog that the checks run: no second run starts, and no report is copied meanwhile. */
+function showRunGoing() {
+    for (const button of [...actionButtons('run'), ...actionButtons('copy')]) button.disabled = true;
+    setText('run-state', runGoing.includesProduction ? 'Running checks and Production tests…' : 'Running checks…');
 }
 
 async function runChecks() {
-    if (dialog.isRunning) return;
+    if (runGoing) return;
     const includesProduction = dialog.root.querySelector(`#${DIAGNOSTICS_IDS.production}`).checked;
-    dialog.isRunning = true;
-    for (const button of [...actionButtons('run'), ...actionButtons('copy')]) button.disabled = true;
-    setText('run-state', includesProduction ? 'Running checks and Production tests…' : 'Running checks…');
+    runGoing = { includesProduction };
+    showRunGoing();
     let runnerResults = null;
     let consoleLogs = [];
-    startConsoleCapture();
+    const stopConsoleCapture = startConsoleCapture();
     try {
         // The runner and its checks load on the first run, so they stay out of startup.
         const { runDiagnostics } = await import('./diagnostics-runner.js');
@@ -200,9 +216,10 @@ async function runChecks() {
         toast.error(`Diagnostics failed: ${error.message}`, 'VectFox');
     } finally {
         consoleLogs = stopConsoleCapture();
+        runGoing = null;
     }
+    // The dialog open now, which may have been opened since the run started.
     if (!dialog) return;
-    dialog.isRunning = false;
     for (const button of actionButtons('run')) button.disabled = false;
     if (!runnerResults) {
         setText('run-state', 'The run failed; the console has more.');

@@ -149,6 +149,58 @@ describe('the Diagnostics dialog', () => {
         await vi.waitFor(() => expect(part('results').textContent).toContain('Production tests'));
     });
 
+    it('goes on with one run when the dialog is closed and opened again, shows its results there, and gives the console back', async () => {
+        const ours = console.error;
+        const spy = vi.fn();
+        console.error = spy;
+        try {
+            let finish;
+            runDiagnostics.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(host.runner); }));
+            void openDiagnostics('checks');
+            click('run');
+            await vi.waitFor(() => expect(finish).toBeTruthy());
+            await closeDialog();
+            void openDiagnostics('checks');
+            const run = document.querySelector('[data-diag-action="run"]');
+            expect(run.disabled).toBe(true);
+            expect(part('run-state').textContent).toContain('Running checks');
+            run.disabled = false;
+            click('run');
+            await settle();
+            expect(runDiagnostics).toHaveBeenCalledTimes(1);
+            console.error('heard');
+            finish();
+            await vi.waitFor(() => expect(part('results').textContent).toContain('Results'));
+            expect(document.querySelector('[data-diag-action="run"]').disabled).toBe(false);
+            expect(console.error).toBe(spy);
+            expect(spy).toHaveBeenCalledWith('heard');
+        } finally {
+            console.error = ours;
+        }
+    });
+
+    it('lists an Error by its message, and passes on what cannot be written as JSON', async () => {
+        const ours = console.error;
+        const spy = vi.fn();
+        console.error = spy;
+        try {
+            const circular = {};
+            circular.self = circular;
+            runDiagnostics.mockImplementationOnce(async () => {
+                console.error('failed:', new Error('Qdrant refused'));
+                console.error('odd', circular);
+                return host.runner;
+            });
+            void openDiagnostics('checks');
+            click('run');
+            await vi.waitFor(() => expect(part('results').textContent).toContain('Results'));
+            expect(part('results').textContent).toContain('failed: Error: Qdrant refused');
+            expect(spy).toHaveBeenCalledWith('odd', circular);
+        } finally {
+            console.error = ours;
+        }
+    });
+
     it('filters the results by status', async () => {
         void openDiagnostics('checks');
         click('run');
