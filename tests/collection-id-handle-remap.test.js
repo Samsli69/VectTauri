@@ -88,6 +88,11 @@ describe('remapCollectionIdToHandle', () => {
         expect(remapCollectionIdToHandle(id, 'heron')).toBe(id);
     });
 
+    it('is a no-op when a handle that holds underscores already matches', () => {
+        const id = 'vf_eventbase_qdrant_mary_jane_tamsin_uuid123';
+        expect(remapCollectionIdToHandle(id, 'Mary Jane')).toBe(id);
+    });
+
     it('leaves unknown-format IDs untouched', () => {
         expect(remapCollectionIdToHandle('legacy_collection_42', 'heron')).toBe('legacy_collection_42');
         expect(remapCollectionIdToHandle('', 'heron')).toBe('');

@@ -156,8 +156,8 @@ export function remapCollectionIdToBackend(collectionId, targetBackend) {
  * the DB-browser persona filter hides it as foreign (see collection-loader.js
  * `registerCollection` and database-browser.js `_filterCollectionsByCurrentPersona`).
  *
- * The handle is treated as a single underscore-delimited segment — the same parse
- * convention used everywhere else (database-browser.js `_extractHandleFromCollectionId`).
+ * Another persona's handle is taken as a single underscore-delimited segment, as the ID
+ * alone does not say where one that holds underscores ends.
  * The authoritative ownership signal is the `creatorHandle` metadata stamp, which the
  * import path sets explicitly; this remap only keeps the ID human-consistent.
  *
@@ -170,15 +170,14 @@ export function remapCollectionIdToBackend(collectionId, targetBackend) {
  */
 export function remapCollectionIdToHandle(collectionId, targetHandle) {
     const sanitizedTarget = sanitizeHandleId(targetHandle);
+    if (isCollectionIdOfHandle(collectionId, sanitizedTarget)) return collectionId; // no-op, underscores in the handle included
     const split = splitAtHandle(collectionId);
     if (!split) return collectionId; // unknown format — leave unchanged
 
     const sepIdx = split.rest.indexOf('_');
     if (sepIdx <= 0) return collectionId; // no handle segment (legacy / malformed)
     const oldHandle = split.rest.slice(0, sepIdx);
-    return oldHandle === sanitizedTarget
-        ? collectionId // no-op
-        : split.head + sanitizedTarget + split.rest.slice(oldHandle.length);
+    return split.head + sanitizedTarget + split.rest.slice(oldHandle.length);
 }
 
 /**
