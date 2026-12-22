@@ -1,8 +1,9 @@
 /**
  * Clean up corrupted (the Action page's button, cleanupCorruptedCollections in collection-loader.js): every collection
- * the discovery filter skips, a stacked backend prefix or one of SillyTavern's file_ attachments, is purged through
- * Similharity, and its registry entry goes with it, under the key discovery registers a plugin collection by
- * (buildRegistryKey). The other collections and their entries stay.
+ * its confirm names, a stacked backend prefix or one of SillyTavern's file_ attachments, is purged through Similharity,
+ * and its registry entry goes with it, under the key discovery registers a plugin collection by (buildRegistryKey).
+ * The other collections and their entries stay, those discovery skips for another reason included: LoreBase's vectors
+ * and VectFox's internal collections.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -77,5 +78,17 @@ describe('Clean up corrupted', () => {
             { key: `standard:${ATTACHMENT_ID}`, ok: true },
         ]);
         expect(getCollectionRegistry()).toEqual([`qdrant:${LIVE_ID}`]);
+    });
+
+    it('leaves LoreBase\'s vectors and the internal collections, which discovery skips too', async () => {
+        const purged = mockPlugin([
+            { id: 'vf_lorebase_default-user', backend: 'qdrant', source: 'openrouter', chunkCount: 120 },
+            { id: '__vectfox_changes', backend: 'qdrant', source: 'openrouter', chunkCount: 5 },
+        ]);
+
+        const result = await cleanupCorruptedCollections();
+
+        expect(purged).toEqual([]);
+        expect(result).toEqual({ purged: [], total: 0, corruption: 0, stFile: 0 });
     });
 });

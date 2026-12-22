@@ -770,12 +770,17 @@ export async function deleteVectorsFolder() {
     }
 }
 
+// The reasons discovery skips a collection for (getCollectionFilterReason) that Clean up corrupted deletes it for.
+const CLEANUP_REASONS = new Set(['corrupted-prefix-stacked', 'st-native-file']);
+
 /**
  * Cleanup corrupted/ST-native collections from disk.
  *
  * Re-fetches the raw plugin discovery list (bypasses the discovery filter so we
  * can SEE the corrupted entries), then calls the plugin's /chunks/purge endpoint
- * for each one. Also clears any matching registry entries.
+ * for each one. Also clears any matching registry entries. Only the two kinds the
+ * confirm names go: discovery also skips LoreBase's vectors and VectFox's internal
+ * collections, which are in use.
  *
  * @returns {Promise<{purged: Array<{key: string, ok: boolean, error?: string}>, total: number, corruption: number, stFile: number}>}
  */
@@ -815,7 +820,7 @@ export async function cleanupCorruptedCollections() {
             }
 
             const reason = getCollectionFilterReason(collectionId);
-            if (reason) {
+            if (CLEANUP_REASONS.has(reason)) {
                 targets.push({
                     backend,
                     source: collection.source || 'transformers',
