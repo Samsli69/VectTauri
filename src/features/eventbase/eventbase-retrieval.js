@@ -1151,7 +1151,8 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
     let coreFactsRead = [];
     if (!settings.eventbase_branch_isolation && settings?.eventbase_core_facts_max > 0 && liveCollectionIds?.length) {
         const { fetchCoreFacts } = await import('../vecttauri/index.js');
-        const coreCollections = liveCollectionIds.map(registryKey => ({
+        // The Core Facts block sends the pins of the collection in use alone (eventbase-reply.js).
+        const coreCollections = liveCollectionIds.filter(id => id === ownCollectionKey).map(registryKey => ({
             registryKey,
             collectionId: parseRegistryKey(registryKey).collectionId || registryKey,
         }));

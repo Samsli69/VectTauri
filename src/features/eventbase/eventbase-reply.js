@@ -130,13 +130,15 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
     const vecttauri = await import('../vecttauri/index.js');
     if (!run.isCurrent()) return;
     if (settings.story_state_enabled === true) vecttauri.runStoryStateInjection(settings);
-    if (!inUse.collections?.length || !(settings.eventbase_core_facts_max > 0)) return;
+    // The collection in use alone, as every other reader of the chat's events: not one unlocked or paused.
+    const active = inUse.collection;
+    if (!active || active.isPaused || !(settings.eventbase_core_facts_max > 0)) return;
     const core = await run.step({
         kind: STEP_KINDS.databaseListing,
         label: 'reading the pinned events (Core Facts)',
         onFailure: ON_STEP_FAILURE.continueRun,
         fallback: null,
-    }, signal => vecttauri.fetchCoreFacts(inUse.collections, settings, { signal }));
+    }, signal => vecttauri.fetchCoreFacts([active], settings, { signal }));
     if (!core || !run.isCurrent()) return;
     const pinsCap = settings._sceneBudget?.caps?.pins;
     const block = formatCoreFactsBlock(core.events, settings, pinsCap ?? Infinity);
@@ -153,13 +155,9 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
     if (settings.eventbase_shared_budget !== true || !block.text) return;
     // A split scene budget can leave pins out from the end; only those sent count as delivered.
     const sent = core.events.slice(0, block.includedCount);
-    const active = inUse.collection;
-    if (!active?.collectionId) return;
-    // Pins use the bare ID as their frame. Two backends can have a collection
-    // of the same name, in which case only an explicit registry key is safe.
-    const ambiguous = inUse.collections.some(col => col.collectionId === active.collectionId && col.registryKey !== active.registryKey);
+    if (!active.collectionId) return;
     return [...new Set(sent.filter(event => event._sortFrame && (
-        event._sortFrame === active.registryKey || (!ambiguous && event._sortFrame === active.collectionId)
+        event._sortFrame === active.registryKey || event._sortFrame === active.collectionId
     )).map(event => event.event_id).filter(id => typeof id === 'string' && id.trim()))];
 }
 

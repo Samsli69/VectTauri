@@ -220,12 +220,23 @@ describe('identity handoff after the independent reads', () => {
         expect(finalize).not.toHaveBeenCalled();
     });
 
-    it('rejects ambiguous bare frames shared by two backends', async () => {
+    it('reads the pins of the collection in use alone, not those of the chat\'s other collections', async () => {
         const other = { ...active, registryKey: 'standard:vf_eventbase_c1' };
-        mocks.collectionInUse.mockReturnValue({ ...IN_USE, collection: active, collections: [active, other] });
-        mocks.fetchCoreFacts.mockResolvedValueOnce({ events: [pin('ambiguous', active.collectionId), pin('own', active.registryKey)] });
-        const result = await runEventBaseReplyStep(CHAT, settings, 'normal');
-        expect(result.pinnedIds).toEqual(['own']);
+        const paused = { collectionId: 'vf_eventbase_old', registryKey: 'qdrant:vf_eventbase_old', isPaused: true };
+        mocks.collectionInUse.mockReturnValue({ ...IN_USE, collection: active, collections: [active, other, paused] });
+        await runEventBaseReplyStep(CHAT, settings, 'normal');
+        expect(mocks.fetchCoreFacts.mock.calls.map(([collections]) => collections)).toEqual([[active]]);
+    });
+
+    it('reads no pins when no collection is in use, or the one in use is paused, and still sets Story State', async () => {
+        const paused = { ...active, isPaused: true };
+        const storyState = { ...settings, story_state_enabled: true };
+        for (const collection of [null, paused]) {
+            mocks.collectionInUse.mockReturnValue({ ...IN_USE, collection, collections: [paused] });
+            await runEventBaseReplyStep(CHAT, storyState, 'normal');
+        }
+        expect(mocks.fetchCoreFacts).not.toHaveBeenCalled();
+        expect(mocks.runStoryStateInjection).toHaveBeenCalledTimes(2);
     });
 
     it('keeps retrieval eligible when recap and pin reads fail', async () => {

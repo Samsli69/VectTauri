@@ -456,6 +456,7 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
             chatLength: 50,
             settings: { vector_backend: 'standard', eventbase_retrieval_top_k: 4, eventbase_core_facts_max: 4 },
             liveCollectionIds: [regKey],
+            ownCollectionKey: regKey,
             additionalCandidates: [],
             skipLiveQuery: false,
         });
@@ -463,6 +464,21 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
         expect(events.map(e => e.event_id)).toEqual(['e2']);
         // The pinned events it left out go with the result, for StoryArc's block and Agent Mode's seats to leave out too.
         expect(coreFacts.map(e => e.event_id)).toEqual(['e1']);
+    });
+
+    // Core Facts sends the pins of the collection in use alone, so another chat's pin left out here would be lost.
+    it('leaves a pin of another chat\'s collection among the results', async () => {
+        const regKey = 'standard:vf_eventbase_c1';
+        setEventsPinned(regKey, [1], true);
+        state.listChunks.mockResolvedValue({ items: [{ hash: 1, text: '[fact] pinned', metadata: ev('e1') }] });
+        state.queryCollection.mockResolvedValue({ hashes: [1], metadata: [ev('e1', { score: 0.95 })] });
+        const { events, coreFacts } = await retrieveEvents({
+            searchText: 'Nora', keywordQuery: 'Nora', chatLength: 50,
+            settings: { vector_backend: 'standard', eventbase_retrieval_top_k: 4, eventbase_core_facts_max: 4 },
+            liveCollectionIds: [regKey], ownCollectionKey: 'standard:vf_eventbase_own', additionalCandidates: [], skipLiveQuery: false,
+        });
+        expect(events.map(e => e.event_id)).toEqual(['e1']);
+        expect(coreFacts).toEqual([]);
     });
 
     it('keeps a pinned event its split scene budget leaves out of Core Facts among the results', async () => {
@@ -485,6 +501,7 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
                 _sceneBudget: { caps: { eventBase: 3000, recap: 3000, pins: 10, state: 3000, lore: 3000 } },
             },
             liveCollectionIds: [regKey],
+            ownCollectionKey: regKey,
             additionalCandidates: [],
             skipLiveQuery: false,
         });
