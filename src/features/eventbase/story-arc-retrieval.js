@@ -197,6 +197,26 @@ export async function listStoryEvents(collectionId, settings) {
 }
 
 /**
+ * listStoryEvents for a reader that shows the listing: an incomplete one (hashes alone, as Standard lists when its own
+ * listing is out of reach) answers null like a failed one, rather than as a collection with no event.
+ *
+ * @param {string} collectionId
+ * @param {object} settings
+ * @returns {Promise<object[]|null>}
+ */
+export async function listWholeStoryEvents(collectionId, settings) {
+    const cached = getCachedStoryEvents(collectionId, { source: storyEventsSourceOf(settings) });
+    if (cached) return cached;
+    try {
+        const { events, isWholeListing } = await _readStoryEvents(collectionId, settings);
+        return isWholeListing ? events : null;
+    } catch (error) {
+        log.warn(`[VectFox] Could not list events (${collectionId}):`, error);
+        return null;
+    }
+}
+
+/**
  * One collection's events from the cache, or read and then cached unless the collection changed meanwhile. A read in a
  * reply does not join another caller's load, so cancelling it never fails that caller.
  *

@@ -20,14 +20,15 @@ vi.mock('../src/shared/collection-ids.js', () => ({
 vi.mock('../src/features/vecttauri/index.js', () => ({ currentStoryStateText: vi.fn(() => host.note) }));
 vi.mock('../src/features/eventbase/index.js', async () => ({
     ThreadIndex: (await vi.importActual('../src/features/eventbase/eventbase-threads-core.js')).ThreadIndex,
+    inTimelineOrder: (await vi.importActual('../src/features/eventbase/story-arc-links-core.js')).inTimelineOrder,
     collectionInUse: vi.fn(() => ({ collection: host.inUse })),
-    listStoryEvents: vi.fn(async () => host.events),
+    listWholeStoryEvents: vi.fn(async () => host.events),
     branchCheck: vi.fn(() => () => true),
     currentMemory: vi.fn(() => event => event.summary !== 'from elsewhere'),
 }));
 
 const { noticePopup } = await import('../src/sillytavern/popup.js');
-const { listStoryEvents, currentMemory } = await import('../src/features/eventbase/index.js');
+const { listWholeStoryEvents, currentMemory } = await import('../src/features/eventbase/index.js');
 const { openRecap } = await import('../src/features/recap/index.js');
 
 const event = (n, extra = {}) => ({ event_id: `e${n}`, source_window_end: n, summary: `s${n}`, ...extra });
@@ -75,13 +76,13 @@ describe('Where were we?', () => {
         expect(text).not.toContain('from elsewhere');
         expect(currentMemory).toHaveBeenCalledWith(['messages'], ['qdrant:col', 'col']);
         // The listing carries no frame; the filter needs the collection's own.
-        expect(listStoryEvents).toHaveBeenCalledWith('col', host.settings);
+        expect(listWholeStoryEvents).toHaveBeenCalledWith('col', host.settings);
     });
 
     it('says there is no collection', async () => {
         host.inUse = null;
         expect((await shown()).text).toBe('Where were we?Select an EventBase collection for this chat.');
-        expect(listStoryEvents).not.toHaveBeenCalled();
+        expect(listWholeStoryEvents).not.toHaveBeenCalled();
     });
 
     it('says the memory could not be read', async () => {
@@ -93,6 +94,21 @@ describe('Where were we?', () => {
         host.events = [];
         host.note = '';
         expect((await shown()).text).toBe('Where were we?No memories yet in this chat.');
+    });
+
+    it('says how many memories no longer match the chat, rather than that there are none', async () => {
+        host.settings = { eventbase_branch_isolation: true };
+        host.events = [event(1, { summary: 'from elsewhere' }), event(2, { summary: 'from elsewhere' })];
+        const { text } = await shown();
+        expect(text).toBe('Where were we?2 stored memories no longer match this chat’s messages and are not shown.');
+    });
+
+    it('warns that the open threads may be out of date when a memory is left out', async () => {
+        host.settings.eventbase_branch_isolation = true;
+        host.events = [event(1, { open_threads: ['Pay Voss'] }), event(2, { summary: 'from elsewhere' })];
+        expect((await shown()).text).toContain('1 stored memory no longer matches this chat’s messages and is not shown. Open threads may be out of date.');
+        host.settings.ui_language = 'fr';
+        expect((await shown()).text).toContain('1 souvenir enregistré ne correspond plus aux messages de ce chat et n’est pas affiché. Les fils en suspens peuvent être dépassés.');
     });
 
     it('shows nothing after a chat change', async () => {

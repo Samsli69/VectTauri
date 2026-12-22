@@ -120,7 +120,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
     },
 }));
 
-const { findStoryWebEvents, listStoryEvents, retrieveStoryRecipeEvents } = await import('../src/features/eventbase/story-arc-retrieval.js');
+const { findStoryWebEvents, listStoryEvents, listWholeStoryEvents, retrieveStoryRecipeEvents } = await import('../src/features/eventbase/story-arc-retrieval.js');
 const { invalidateStoryEventsCache } = await import('../src/features/eventbase/story-arc-events-cache.js');
 const { describeLlmSetupProblem, resolveStoryLinkLlmConfig, retrieveEventsForTurn } = await import('../src/features/eventbase/agentic-retrieval.js');
 const { buildBlockCutPrompt } = await import('../src/features/eventbase/story-arc-core.js');
@@ -1323,5 +1323,26 @@ describe('retrieveEventsForTurn with StoryArc mode', () => {
                 'database-search searching events for StoryArc ok', 'model-call StoryArc\'s thread pick ok', 'model-call StoryArc\'s block cut ok',
             ]));
         });
+    });
+});
+
+describe('listWholeStoryEvents', () => {
+    // What Standard lists when its own listing is out of reach: hashes alone.
+    it('answers null for a listing of hashes alone, which listStoryEvents reads as no event', async () => {
+        listChunksMock.mockResolvedValue({ items: [{ hash: 1, text: '', metadata: {} }] });
+        expect(await listWholeStoryEvents(COLLECTION, baseParams.settings)).toBeNull();
+    });
+
+    it('answers the events of a whole listing, and an empty list for an empty collection', async () => {
+        listReturns([event(2)]);
+        expect(starts(await listWholeStoryEvents(COLLECTION, baseParams.settings))).toEqual([2]);
+        invalidateStoryEventsCache();
+        listReturns([]);
+        expect(await listWholeStoryEvents(COLLECTION, baseParams.settings)).toEqual([]);
+    });
+
+    it('answers null when the listing fails', async () => {
+        listChunksMock.mockRejectedValue(new Error('list failed'));
+        expect(await listWholeStoryEvents(COLLECTION, baseParams.settings)).toBeNull();
     });
 });

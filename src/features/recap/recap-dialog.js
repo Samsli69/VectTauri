@@ -7,7 +7,7 @@ import { extension_settings } from '../../sillytavern/settings.js';
 import { storyMessages } from '../../shared/chat-messages.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
 import { localizePanel } from '../../shared/rp-locale.js';
-import { branchCheck, collectionInUse, currentMemory, listStoryEvents } from '../eventbase/index.js';
+import { branchCheck, collectionInUse, currentMemory, listWholeStoryEvents } from '../eventbase/index.js';
 import { currentStoryStateText } from '../vecttauri/index.js';
 import { buildRecap } from './recap-core.js';
 
@@ -25,11 +25,22 @@ function list(lines) {
     return node;
 }
 
+// Stored events the chat no longer proves, after an old message was deleted or edited, a swipe or a rewind.
+function hiddenNotice(count, hasThreads, language) {
+    const isOne = count === 1;
+    if (language === 'fr') {
+        return `${isOne ? '1 souvenir enregistré ne correspond' : `${count} souvenirs enregistrés ne correspondent`} plus aux messages de ce chat et ${isOne ? 'n’est pas affiché' : 'ne sont pas affichés'}.`
+            + (hasThreads ? ' Les fils en suspens peuvent être dépassés.' : '');
+    }
+    return `${isOne ? '1 stored memory no longer matches' : `${count} stored memories no longer match`} this chat’s messages and ${isOne ? 'is' : 'are'} not shown.`
+        + (hasThreads ? ' Open threads may be out of date.' : '');
+}
+
 /** @returns {Promise<Node[]>} The dialog's content under its title */
 async function recapContent(settings, uuid) {
     const own = collectionInUse(settings).collection;
     if (!own) return [element('p', 'Select an EventBase collection for this chat.', true)];
-    const records = await listStoryEvents(own.collectionId, settings);
+    const records = await listWholeStoryEvents(own.collectionId, settings);
     if (!records) return [element('p', 'The memory could not be read.', true)];
 
     const messages = storyMessages();
@@ -38,7 +49,10 @@ async function recapContent(settings, uuid) {
     const { events, threads } = buildRecap(records, current);
     const note = settings.story_state_enabled === true && !isolated ? currentStoryStateText(uuid, messages).trim() : '';
 
+    const hidden = records.filter(record => !current(record)).length;
+
     const content = [];
+    if (hidden) content.push(element('p', hiddenNotice(hidden, threads.length > 0, settings.ui_language)));
     if (events.length) content.push(element('h4', 'Latest events', true), list(events.map(e => `${e.when} — ${e.summary}`)));
     if (threads.length) content.push(element('h4', 'Open threads', true), list(threads));
     if (note) {

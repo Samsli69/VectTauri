@@ -3,7 +3,7 @@
  * the filter lets through.
  */
 import { eventSummaryFromText } from '../../shared/eventbase-injection-core.js';
-import { ThreadIndex } from '../eventbase/index.js';
+import { inTimelineOrder, ThreadIndex } from '../eventbase/index.js';
 
 function whenOf(event) {
     const date = event.DateTime || event.scene_time;
@@ -18,7 +18,8 @@ function whenOf(event) {
  *   most recently opened first
  */
 export function buildRecap(records, current, { limit = 10, threadLimit = 12 } = {}) {
-    const verified = records.filter(current).sort((a, b) => a.source_window_end - b.source_window_end);
+    // A listing has no order of its own, and the events of one window share their message numbers.
+    const verified = inTimelineOrder(records.filter(current));
     const index = new ThreadIndex();
     // openLabels answers in the order threads were added; a closure compares positions, whatever that order.
     for (let i = verified.length - 1; i >= 0; i--) index.add(verified[i], verified[i]);

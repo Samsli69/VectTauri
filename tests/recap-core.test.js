@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../src/features/eventbase/index.js', async () => ({
     ThreadIndex: (await vi.importActual('../src/features/eventbase/eventbase-threads-core.js')).ThreadIndex,
+    inTimelineOrder: (await vi.importActual('../src/features/eventbase/story-arc-links-core.js')).inTimelineOrder,
 }));
 
 const { buildRecap } = await import('../src/features/recap/recap-core.js');
@@ -12,6 +13,12 @@ describe('buildRecap', () => {
         const records = Array.from({ length: 12 }, (_, i) => event(i)).reverse();
         const { events } = buildRecap(records, r => r.source_window_end !== 11);
         expect(events.map(e => e.summary)).toEqual(['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10']);
+    });
+    it('orders the events of one window as they happened, whatever the listing gave', () => {
+        const inWindow = order => event(5, { event_id: `w${order}`, summary: `w${order}`, source_window_start: 4, window_event_order: order });
+        const records = [inWindow(2), inWindow(0), inWindow(1)];
+        expect(buildRecap(records, () => true).events.map(e => e.summary)).toEqual(['w0', 'w1', 'w2']);
+        expect(buildRecap(records, () => true, { limit: 2 }).events.map(e => e.summary)).toEqual(['w1', 'w2']);
     });
     it('writes the message number, with the story date when there is one', () => {
         const { events } = buildRecap([event(3), event(4, { DateTime: '1492-08-15T14:00:00' })], () => true);
