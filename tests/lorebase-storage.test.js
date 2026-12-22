@@ -421,6 +421,30 @@ describe('writing on the progress panel', () => {
         expect(host.panel.complete).toHaveBeenCalledWith(true, 'Wrote the keys of 2 entries and the vectors of 3 entries');
     });
 
+    it('writes the vectors of each entry as its book holds it then, not as it stood before the keys were written', async () => {
+        await selectBooks({ isVectorized: false });
+        const { loadWorldInfo } = await import('../src/sillytavern/world-info.js');
+        const { writeBookVectors } = await import('../src/features/lorebase/lorebase-vectors.js');
+        const before = host.ask;
+        let isEdited = false;
+        host.ask = vi.fn(async (...args) => {
+            if (!isEdited) {
+                isEdited = true;
+                const entries = structuredClone((await loadWorldInfo(BOOK)).entries);
+                entries[0].content = 'The lighthouse burned down.';
+                delete entries[1];
+                host.savedBooks[BOOK] = { entries };
+            }
+            return before(...args);
+        });
+        const outcome = await storage.writeMissing(QDRANT, kinds.BOTH_KINDS, { bookNames: [BOOK] });
+        const [, decided, written] = writeBookVectors.mock.calls[0];
+        expect(written.map(each => [each.uid, each.content])).toEqual([[0, 'The lighthouse burned down.']]);
+        expect(decided.map(each => each.content)).toContain('The lighthouse burned down.');
+        expect(outcome).toMatchObject({ vectorsWritten: 1, failed: 0, stopped: 0 });
+        expect(host.panel.updateProgress.mock.calls.at(-1)[0]).toBe(2);
+    });
+
     it("moves the bar with each entry's keys and each entry's vectors, so it moves while it writes keys, and names the book and what it writes there under the pills", async () => {
         await selectBooks({ isVectorized: false });
         await storage.writeMissing(QDRANT, kinds.BOTH_KINDS);

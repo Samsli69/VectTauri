@@ -353,6 +353,21 @@ export async function readBookEntryStates(bookName, settings) {
 }
 
 /**
+ * The entries LoreBase decides in a book as it stands now, or as the run first read them when it cannot be read again.
+ * @param {string} bookName
+ * @param {object[]} entriesRead - As the run read them
+ * @returns {Promise<object[]>}
+ */
+async function decidedEntriesNow(bookName, entriesRead) {
+    try {
+        return await loadDecidedEntries(bookName);
+    } catch (error) {
+        log.warn(`LoreBase: could not read lorebook "${bookName}" again before writing its vectors, so they are written as it stood when the run started:`, error);
+        return entriesRead;
+    }
+}
+
+/**
  * Write each book's keys, then its vectors, as `pending` names them, under VectFox's progress panel, brought to the
  * front with its Stop, which ends the run (src/shared/timed-run.js) and so drops what is not yet sent, an ask included,
  * while what was sent is written; then lock each book it wrote keys for where `lockPlace` says
@@ -429,18 +444,24 @@ async function runOnPanel(settings, { books, count, unreadBooks = 0 }, { kinds, 
             }
             // An entry whose keys failed or were stopped is counted already, and gets no vectors.
             const vectorsToWrite = vectorEntries.filter(entry => !keysAsked.has(uidOf(entry)) || keyStateOf(bookName, uidOf(entry)).status === 'ready');
+            // The user may have edited the book while its keys were written, or while an earlier book was.
+            const bookNow = vectorsToWrite.length ? await decidedEntriesNow(bookName, decidedEntries) : decidedEntries;
+            const entriesNow = new Map(bookNow.map(entry => [uidOf(entry), entry]));
+            const currentToWrite = vectorsToWrite.map(entry => entriesNow.get(uidOf(entry))).filter(Boolean);
             // The keys never asked for, as a refused run's, and the vectors left out pass on the bar.
-            const skippedSteps = (keyEntries.length - keysDone) + (vectorEntries.length - vectorsToWrite.length);
+            const skippedSteps = (keyEntries.length - keysDone) + (vectorEntries.length - currentToWrite.length);
             if (skippedSteps) advanceSteps(skippedSteps);
-            if (!vectorsToWrite.length) continue;
+            // An entry deleted or deselected meanwhile has nothing left to write.
+            for (let gone = vectorsToWrite.length - currentToWrite.length; gone > 0; gone -= 1) advance(null);
+            if (!currentToWrite.length) continue;
             let vectorsDone = 0;
-            showStep({ bookName, kind: VECTORS, done: 0, total: vectorsToWrite.length });
-            const result = await writeBookVectors(bookName, decidedEntries, vectorsToWrite, settings, {
+            showStep({ bookName, kind: VECTORS, done: 0, total: currentToWrite.length });
+            const result = await writeBookVectors(bookName, bookNow, currentToWrite, settings, {
                 run,
                 vectorSetup,
                 onEntryDone: (_entry, failure) => {
                     vectorsDone += 1;
-                    showStep({ bookName, kind: VECTORS, done: vectorsDone, total: vectorsToWrite.length });
+                    showStep({ bookName, kind: VECTORS, done: vectorsDone, total: currentToWrite.length });
                     advanceSteps(1);
                     advance(failure);
                 },
