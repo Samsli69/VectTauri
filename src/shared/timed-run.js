@@ -468,18 +468,24 @@ export async function settleWithinRun(run, working, contextLabel) {
  * @param {string} options.contextLabel - What reads, for the toast's title: 'EventBase', 'Summarizer', 'Ghosting'
  * @param {string} options.sourceName - What it reads, in the user's words: 'event memory'
  * @param {number|null} options.timeLimitMs
+ * @param {AbortSignal|null} [options.signal] - The user's Stop (src/shared/reply-stop.js): it ends the run with nothing
+ *   told
  * @returns {Promise<T|undefined>} What the job gave, undefined when it did not settle in its run
  */
-export async function runWithinTimeLimit(work, { name, contextLabel, sourceName, timeLimitMs }) {
+export async function runWithinTimeLimit(work, { name, contextLabel, sourceName, timeLimitMs, signal = null }) {
+    if (signal?.aborted) return undefined;
     const run = startTimedRun({ name, timeLimitMs });
+    signal?.addEventListener('abort', run.end, { once: true });
     try {
         const value = await settleWithinRun(run, (async () => work(run))(), contextLabel);
         if (log.enabled('verbose')) log.verbose(`[VectFox ${contextLabel}] ${run.name}: ${describeRunSteps(run)}`);
         return value;
     } catch (error) {
-        reportRunFailure(run, error, { contextLabel, sourceName });
+        if (signal?.aborted) log.verbose(`[VectFox ${contextLabel}] ${run.name} stopped by the user: ${describeRunSteps(run)}`);
+        else reportRunFailure(run, error, { contextLabel, sourceName });
         return undefined;
     } finally {
+        signal?.removeEventListener('abort', run.end);
         run.end();
     }
 }

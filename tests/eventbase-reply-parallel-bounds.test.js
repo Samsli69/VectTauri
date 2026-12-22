@@ -247,4 +247,22 @@ describe('identity handoff after the independent reads', () => {
         expect(await runEventBaseReplyStep(CHAT, settings, 'normal')).toMatchObject({ finalize, recapIds: [], pinnedIds: [] });
         expect(mocks.applyGhosting).toHaveBeenCalledOnce();
     });
+
+    it.each([
+        ['the search', 'runEventBaseRetrieval', BASE],
+        ['the auto-sync before the reply', 'runAutoSyncBeforeReply', { ...BASE, eventbase_ghost_enabled: true, summarizer_injection_enabled: true }],
+        ['the Summarizer read', 'runSummarizerInjection', BASE],
+    ])("ends at once on the user's Stop during %s, starting nothing more, ghosting nothing and saying nothing", async (_name, held, settings) => {
+        const stop = new AbortController();
+        mocks[held].mockImplementationOnce(() => new Promise(() => {}));
+        const step = runEventBaseReplyStep(CHAT, settings, 'normal', 8000, undefined, { signal: stop.signal });
+        await vi.waitFor(() => expect(mocks[held]).toHaveBeenCalled());
+        if (held !== 'runSummarizerInjection') await new Promise(resolve => { setTimeout(resolve, 0); });
+        stop.abort();
+        expect(await step).toBeUndefined();
+        if (held !== 'runSummarizerInjection') expect(mocks.runSummarizerInjection).not.toHaveBeenCalled();
+        expect(mocks.applyGhosting).not.toHaveBeenCalled();
+        expect(mocks.notifyRetrievalFailure).not.toHaveBeenCalled();
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
+    });
 });

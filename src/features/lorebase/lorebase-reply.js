@@ -530,9 +530,10 @@ function tellPickRunEnd(settings, failure, turn, { type, isReply, seconds, onPre
  * @param {string} type - The generation's type, as SillyTavern passes the generation interceptor
  * @param {object} settings - VectFox settings
  * @param {(text: string) => void} [onPrepared] - Handed the block as the scan sends it
+ * @param {{signal?: AbortSignal|null}} [options] - The user's Stop, which ends the pick with nothing told
  * @returns {Promise<import('./lorebase-reply-core.js').ReplyLore|null>}
  */
-export async function prepareLoreForReply(type, settings, onPrepared) {
+export async function prepareLoreForReply(type, settings, onPrepared, { signal = null } = {}) {
     if (!isLoreBaseActive(settings) || !isReplyGeneration(type, lastGenerationPastCommands())) return null;
     const startedAt = performance.now();
     let turn = null;
@@ -544,7 +545,11 @@ export async function prepareLoreForReply(type, settings, onPrepared) {
             return null;
         }
         return pickForTurn(settings, turn, { type, isReply: true, run, onPrepared });
-    });
+    }, { signal });
+    if (signal?.aborted) {
+        log.verbose('LoreBase: the user stopped the reply, so its pick ended');
+        return null;
+    }
     if (!failure) return lore;
     return tellPickRunEnd(settings, failure, turn, { type, isReply: true, seconds: (performance.now() - startedAt) / 1000, onPrepared });
 }
@@ -630,17 +635,20 @@ export async function pickForScene({ settings, messages, signal = null, books = 
  * @param {{chat: Array<{name: string, mes: string}>, maxContext: number}} replyScan - The interceptor's chat and
  *   context size
  * @param {(text: string) => void} [onPrepared] - Handed the block as the scan sends it
+ * @param {{signal?: AbortSignal|null}} [options] - The user's Stop (src/shared/reply-stop.js)
  * @returns {Promise<number>} UTF-8 bytes for the context report and shared budget, zero without picks
  */
-export async function prepareLoreBesideRetrieval(type, settings, retrieve, replyScan, onPrepared) {
+export async function prepareLoreBesideRetrieval(type, settings, retrieve, replyScan, onPrepared, { signal = null } = {}) {
     holdLoreForNextScan(null);
     const chatId = getCurrentChatId();
-    const lore = prepareLoreForReply(type, settings, onPrepared);
+    const lore = prepareLoreForReply(type, settings, onPrepared, { signal });
     let replyLore;
     try {
         await retrieve();
     } finally {
         replyLore = await lore;
+        // A Stop during the retrieval, the pick already made: nothing is held for a later scan.
+        if (signal?.aborted) replyLore = null;
         holdLoreForNextScan(replyLore, chatId);
         keepReplyScan(replyLore, { ...replyScan, type });
     }

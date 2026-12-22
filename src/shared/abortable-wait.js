@@ -27,3 +27,25 @@ export function waitUnlessAborted(delayMs, abortSignal = null) {
         }, delayMs);
     });
 }
+
+/**
+ * Waits for work until a signal aborts, whichever comes first. The work itself goes on.
+ * @template T
+ * @param {Promise<T>} work
+ * @param {AbortSignal|null} signal - null: waits for the work alone
+ * @returns {Promise<T|undefined>} What the work gives, or undefined once the signal aborted
+ */
+export async function settledUnlessAborted(work, signal) {
+    if (!signal) return work;
+    let stopWaiting;
+    const aborted = new Promise(resolve => {
+        stopWaiting = () => resolve(undefined);
+        if (signal.aborted) stopWaiting();
+        else signal.addEventListener('abort', stopWaiting, { once: true });
+    });
+    try {
+        return await Promise.race([work, aborted]);
+    } finally {
+        signal.removeEventListener('abort', stopWaiting);
+    }
+}

@@ -26,6 +26,7 @@ import { lastGenerationPastCommands } from '../../shared/last-generation.js';
 import { isQuietPrompt } from '../../shared/last-generation-core.js';
 import { resolveEventBaseRetrievalTimeoutMs, resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
 import { noteMemoryBlockBudget } from '../../shared/context-report.js';
+import { settledUnlessAborted } from '../../shared/abortable-wait.js';
 import { ON_STEP_FAILURE, STEP_KINDS, runWithinTimeLimit } from '../../shared/timed-run.js';
 import { cleanText } from '../text-cleaning/index.js';
 import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
@@ -172,10 +173,12 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
  * @param {string} type - SillyTavern's generation type
  * @param {number} [contextSize] - Context available to the generation interceptor
  * @param {Function} [onSelected] - Receives the events kept after trimming for this reply.
+ * @param {{signal?: AbortSignal|null}} [options] - The user's Stop (src/shared/reply-stop.js): it ends the step at once,
+ *   with nothing told
  * @returns {Promise<void|{recapIds: string[], pinnedIds: string[], collectionId: string|null, registryKey: string|null, finalize?: Function}>}
  *   When sharing the budget, the caller can finalize the search once all other prompt slots have settled.
  */
-export async function runEventBaseReplyStep(chat, settings, type, contextSize, onSelected) {
+export async function runEventBaseReplyStep(chat, settings, type, contextSize, onSelected, { signal = null } = {}) {
     try {
         clearInterceptorPrompts(settings);
         if (isQuietPrompt(type, lastGenerationPastCommands())) {
@@ -216,7 +219,8 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
         const retrievalTimeoutMs = resolveRetrievalTimeoutMs(settings);
         // Memories of messages deleted at the chat's end are removed before the search, not beside it: the search
         // would otherwise still find them on the reply right after the resend.
-        await purgeDeletedTailEventsBeforeReply(settings, inUse, retrievalTimeoutMs);
+        await settledUnlessAborted(purgeDeletedTailEventsBeforeReply(settings, inUse, retrievalTimeoutMs), signal);
+        if (signal?.aborted) return;
         const autoSyncBeforeReply = isGhostingOn(settings) ? runAutoSyncBeforeReply(settings, retrievalTimeoutMs) : null;
         let retrieval;
         if (queryText) {
@@ -230,11 +234,14 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
                     contextLabel: 'EventBase',
                     sourceName: 'event memory',
                     timeLimitMs: resolveEventBaseRetrievalTimeoutMs(settings),
+                    signal,
                 },
             );
         }
 
-        if (autoSyncBeforeReply) await autoSyncBeforeReply;
+        // What auto-sync reads is kept, so a stopped reply leaves it to finish.
+        if (autoSyncBeforeReply) await settledUnlessAborted(autoSyncBeforeReply, signal);
+        if (signal?.aborted) return;
 
         // Which messages EventBase has read (its window record says with the windows its events show, listed once a
         // page load), the recap and the Core Facts / Story State blocks are independent of each other, so they start
@@ -245,6 +252,7 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
             contextLabel: 'Ghosting',
             sourceName: 'which messages EventBase has read',
             timeLimitMs: retrievalTimeoutMs,
+            signal,
         });
         const isMessageReadToBe = ghostingRead.then(() => messagesReadForGhosting(settings, inUse));
 
@@ -254,6 +262,7 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
             contextLabel: 'Summarizer',
             sourceName: 'recent event summaries',
             timeLimitMs: retrievalTimeoutMs,
+            signal,
         });
         const coreFactsInjection = !settings.eventbase_branch_isolation && (settings.eventbase_core_facts_max > 0 || settings.story_state_enabled === true)
             ? runWithinTimeLimit(run => injectCoreFactsAndStoryState(settings, inUse, run), {
@@ -261,10 +270,12 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
                 contextLabel: 'Core Facts',
                 sourceName: 'core facts',
                 timeLimitMs: retrievalTimeoutMs,
+                signal,
             })
             : Promise.resolve();
 
         const [isMessageRead, recap, pinnedIds] = await Promise.all([isMessageReadToBe, summarizerInjection, coreFactsInjection]);
+        if (signal?.aborted) return;
         // Takes the oldest messages EventBase had read out of this prompt only, after the search text was read.
         try {
             if (!settings.eventbase_branch_isolation) applyGhosting(chat, settings, inUse, isMessageRead);
@@ -281,6 +292,7 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
             };
         }
     } catch (error) {
+        if (signal?.aborted) return;
         toast.error(`Generation interceptor aborted: ${error.message}`, 'VectFox');
         log.error('VectFox: the reply step failed', error);
     }

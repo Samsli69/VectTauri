@@ -509,7 +509,7 @@ describe('Dead code is removed (cleanup contract)', () => {
             const replyStep = 'src/features/eventbase/eventbase-reply.js';
             expect(existsRel(replyStep)).toBe(true);
             expect(readRel(replyStep)).toMatch(/export\s+async\s+function\s+runEventBaseReplyStep\b/);
-            expect(readRel('src/index.js')).toMatch(/\brunEventBaseReplyStep\(chat, replySettings, type, contextSize, onSelected\)/);
+            expect(readRel('src/index.js')).toMatch(/\brunEventBaseReplyStep\(chat, replySettings, type, contextSize, onSelected, \{ signal \}\)/);
             // SillyTavern calls the interceptor by the global the manifest names.
             expect(JSON.parse(readRel('manifest.json')).generate_interceptor).toBe('vecttauri_rearrangeChat');
             expect(readRel('src/index.js')).toMatch(/window\[['"]vecttauri_rearrangeChat['"]\]\s*=/);

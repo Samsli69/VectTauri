@@ -10,6 +10,7 @@
  */
 
 import { applyMemoryProfile } from './shared/memory-profiles.js';
+import { untilReplyStopped } from './shared/reply-stop.js';
 import { previewMemory } from './shared/memory-preview.js';
 import { eventSource, event_types } from './sillytavern/events.js';
 import { itemizedPrompts } from './sillytavern/itemized-prompts.js';
@@ -549,6 +550,12 @@ const onChatEvent = debounce(() => runAutoSync(settings, _lastChatTriggerEvent),
  */
 async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
     const isReply = isVectFoxEnabled(settings) && !isQuietPrompt(type, lastGenerationPastCommands());
+    if (isReply) await untilReplyStopped(signal => prepareReplyMemory(chat, contextSize, type, { isReply, signal }));
+    else await prepareReplyMemory(chat, contextSize, type, { isReply, signal: null });
+}
+
+/** The interceptor's work, which the user's Stop on the reply ends through the signal. */
+async function prepareReplyMemory(chat, contextSize, type, { isReply, signal }) {
     const ticket = isReply ? startContextReport(itemizedPrompts) : null;
     // Planned before LoreBase and the search start, from the last reply's report of this chat.
     let preferences = settings;
@@ -568,8 +575,9 @@ async function vecttauri_rearrangeChat(chat, contextSize, _abort, type) {
     let selectedEvents;
     const onSelected = events => { selectedEvents = events; };
     const loreBytes = await prepareLoreBesideRetrieval(type, replySettings, async () => {
-        prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize, onSelected);
-    }, { chat, maxContext: contextSize }, preview ? text => { loreText = text; } : undefined);
+        prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize, onSelected, { signal });
+    }, { chat, maxContext: contextSize }, preview ? text => { loreText = text; } : undefined, { signal });
+    if (signal?.aborted) return;
     prepared?.finalize?.(prepared, loreBytes);
     const memoryBudget = recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes, selectedEvents, settings.eventbase_compress_lore === true, replySettings);
     for (const line of memoryBudgetLogLines(memoryBudget)) log.lifecycle(line);

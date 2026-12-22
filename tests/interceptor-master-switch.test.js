@@ -196,9 +196,9 @@ describe('runEventBaseReplyStep with the master switch ON', () => {
         expect(mocks.collectionInUse).toHaveBeenCalledTimes(1);
         expect(mocks.runEventBaseRetrieval).toHaveBeenCalledWith({ chat, searchText: 'Under the cart, I think.\nWhere did we leave the map?', settings, chatUUID: 'uuid-1', inUse: IN_USE, run: mocks.run });
         expect(mocks.runWithinTimeLimit.mock.calls.map(([, options]) => options)).toEqual([
-            { name: 'EventBase search', contextLabel: 'EventBase', sourceName: 'event memory', timeLimitMs: 15000 },
-            { name: 'Ghosting read', contextLabel: 'Ghosting', sourceName: 'which messages EventBase has read', timeLimitMs: 12000 },
-            { name: 'Summarizer read', contextLabel: 'Summarizer', sourceName: 'recent event summaries', timeLimitMs: 12000 },
+            { name: 'EventBase search', contextLabel: 'EventBase', sourceName: 'event memory', timeLimitMs: 15000, signal: null },
+            { name: 'Ghosting read', contextLabel: 'Ghosting', sourceName: 'which messages EventBase has read', timeLimitMs: 12000, signal: null },
+            { name: 'Summarizer read', contextLabel: 'Summarizer', sourceName: 'recent event summaries', timeLimitMs: 12000, signal: null },
         ]);
         expect(mocks.runSummarizerInjection).toHaveBeenCalledWith(settings, IN_USE, mocks.run);
         expect(mocks.loadMessagesReadForGhosting).toHaveBeenCalledWith(settings, IN_USE, mocks.run);

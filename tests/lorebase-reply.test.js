@@ -414,6 +414,19 @@ describe('a pick whose run ends before it answers', () => {
         expect(message).toContain('only the 1 entry pinned in this chat goes in');
         expect(message).not.toContain('none of the entries');
     });
+
+    it('ends at once, holding and saying nothing, when the user stops the reply', async () => {
+        host.context.chatMetadata.vectfox_lorebase_pins = [{ bookName: 'Harbor Atlas', uid: 1 }];
+        const stop = new AbortController();
+        postChatCompletion.mockImplementationOnce(({ signal }) => heldUntilAborted(signal));
+        const preparing = prepareLoreBesideRetrieval('normal', settings, async () => {}, {}, undefined, { signal: stop.signal });
+        await vi.waitFor(() => expect(postChatCompletion).toHaveBeenCalled());
+        stop.abort();
+        expect(await preparing).toBe(0);
+        expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+        expect(recordReplyReport).not.toHaveBeenCalled();
+        expect(log.error).not.toHaveBeenCalled();
+    });
 });
 
 describe('another chat opened while the pick runs', () => {

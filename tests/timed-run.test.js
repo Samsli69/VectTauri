@@ -356,6 +356,19 @@ describe('runWithinTimeLimit', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it("ends at once and tells nobody when the caller's own signal stops it", async () => {
+        const stop = new AbortController();
+        const waiting = runWithinTimeLimit(run => run.step({ ...SEARCH, onFailure: ON_STEP_FAILURE.endRun }, untilCancelled), { ...OPTIONS, signal: stop.signal });
+        stop.abort();
+        expect(await waiting).toBeUndefined();
+        const work = vi.fn(async () => 'late');
+        expect(await runWithinTimeLimit(work, { ...OPTIONS, signal: stop.signal })).toBeUndefined();
+        expect(work).not.toHaveBeenCalled();
+        expect(notifyRetrievalFailure).not.toHaveBeenCalled();
+        expect(log.error).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('cancels a step the job left running once the job settled', async () => {
         let leftSignal;
         await runWithinTimeLimit(async run => {
