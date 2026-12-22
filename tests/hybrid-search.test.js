@@ -27,9 +27,9 @@ vi.mock('../src/features/vector-backend/backend-registry.js', () => ({
 
 // Mock the bm25-scorer - provide a working implementation
 vi.mock('../src/features/keyword-search/bm25-scorer.js', () => ({
-    // porterStemmer: identity function in tests (real one stems English Latin tokens).
+    // stemToken: identity function in tests (real one stems English Latin tokens).
     // hybrid-search.js calls it on every query token after extraction.
-    porterStemmer: vi.fn((token) => token),
+    stemToken: vi.fn((token) => token),
     createBM25Scorer: vi.fn((documents) => {
         // Simple mock BM25 scorer that scores based on query term overlap
         const docs = documents.map(d => {
@@ -1058,5 +1058,16 @@ describe('Integration: RRF vs Weighted Comparison', () => {
         // Both should rank hash 1 first
         expect(rrfResults[0].result.hash).toBe(1);
         expect(weightedResults[0].hash).toBe(1);
+    });
+});
+
+describe('hybridSearch with weighted fusion, on a backend with no hybrid search of its own', () => {
+    it('gives each result its real similarity, not its place between the best and the worst', async () => {
+        getBackend.mockResolvedValue({
+            supportsHybridSearch: () => false,
+            queryCollection: async () => ({ hashes: [1, 2], metadata: [{ text: 'red fox', score: 0.42 }, { text: 'old barn', score: 0.4 }] }),
+        });
+        const results = await hybridSearch('col', 'fox', 2, { vector_backend: 'standard', hybrid_fusion_method: 'weighted' }, { fusionMethod: 'weighted' });
+        expect(results.metadata.map(meta => [meta.fusionMethod, meta.vectorScore])).toEqual([['weighted', 0.42], ['weighted', 0.4]]);
     });
 });

@@ -340,4 +340,21 @@ describe('Ingest/query stop-word parity', () => {
 
         setCjkTokenizerMode('intl'); // restore default for any later tests
     });
+
+    it('cuts and stems a Latin query word as the index does: elisions, hyphens and short words', async () => {
+        const { stemToken, tokenize, setCjkTokenizerMode } = await import('../src/features/keyword-search/bm25-scorer.js');
+        const { extractQueryKeywords } = await import('../src/features/keyword-search/query-keyword-extractor.js');
+        setCjkTokenizerMode('intl');
+
+        for (const [text, words] of [
+            ["l'auberge d'H\u00e9l\u00e8ne", ['auberg', 'h\u00e9l\u00e8ne']],
+            ['half-elf ranger', ['half', 'elf', 'ranger']],
+            ["Sarah's locket", ['sarah', 'locket']],
+            ['gas mask', ['gas', 'mask']],
+        ]) {
+            const queryTokens = extractQueryKeywords(text, 50, 'intl').map(stemToken);
+            expect(queryTokens.sort(), text).toEqual(words.sort());
+            expect(tokenize(text), text).toEqual(expect.arrayContaining(queryTokens));
+        }
+    });
 });

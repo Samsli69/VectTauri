@@ -15,7 +15,7 @@ import { getBackend, getBackendForCollection } from './backend-registry.js';
 import { parseRegistryKey, COLLECTION_PREFIXES } from '../../shared/collection-ids.js';
 import {
     createBM25Scorer,
-    porterStemmer,
+    stemToken,
     extractQueryKeywords,
     RETRIEVAL_KEYWORD_LEVELS,
     isCJKToken,
@@ -269,7 +269,8 @@ async function clientSideHybridSearch(backend, collectionId, searchText, topK, s
             text: r.result?.text ?? r.text,
             hash: r.result?.hash ?? r.hash,
             score: r.rrfScore ?? r.combinedScore ?? 0,
-            vectorScore: r.vectorScore ?? 0,
+            // Weighted fusion ranks on a normalised vectorScore and keeps the real one beside it.
+            vectorScore: r.similarity ?? r.vectorScore ?? 0,
             textScore: r.textScore ?? r.bm25Score ?? 0,
             vectorRank: r.ranks?.vector,
             textRank: r.ranks?.text,
@@ -421,6 +422,7 @@ export function weightedCombination(vectorResults, textResults, alpha = 0.5, bet
             text: r.text,
             metadata: r.metadata,
             vectorScore: r.normalizedScore,
+            similarity: r.score,
             textScore: 0,
             combinedScore: alpha * r.normalizedScore
         });
@@ -499,7 +501,7 @@ function performBM25Search(results, query, options = {}) {
     const level = settings?.hybrid_keyword_level || 'balance';
     const maxKeywords = RETRIEVAL_KEYWORD_LEVELS[level]?.maxKeywords ?? 50;
     const rawKeywords = extractQueryKeywords(query, maxKeywords, settings?.cjk_tokenizer_mode);
-    const queryTokens = rawKeywords.map(token => isCJKToken(token) ? token : porterStemmer(token));
+    const queryTokens = rawKeywords.map(token => isCJKToken(token) ? token : stemToken(token));
     log.verbose(`[HybridSearch] BM25 query tokens (${queryTokens.length})`);
     if (log.enabled('trace')) log.trace(`[HybridSearch] BM25 query tokens: [${queryTokens.join(', ')}]`);
     const scoredResults = results.map((result, idx) => {

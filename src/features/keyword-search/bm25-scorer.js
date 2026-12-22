@@ -411,6 +411,16 @@ function porterStemmer(word) {
 }
 
 /**
+ * The stem a word is indexed under, for a query word to match it: words of 3 characters or fewer and numbers stay as
+ * they are, and so do CJK words.
+ * @param {string} token
+ * @returns {string}
+ */
+function stemToken(token) {
+    return token.length <= 3 || /^\d+$/.test(token) ? token : porterStemmer(token);
+}
+
+/**
  * Enhanced tokenizer with stemming and stop word removal
  * @param {string} text - Text to tokenize
  * @param {object} options - Tokenization options
@@ -457,13 +467,7 @@ function tokenize(text, options = {}) {
     }
 
     // Apply Porter stemming (CJK tokens are returned unchanged by porterStemmer)
-    if (stem) {
-        tokens = tokens.map(token => {
-            // Don't stem very short words or numbers
-            if (token.length <= 3 || /^\d+$/.test(token)) return token;
-            return porterStemmer(token);
-        });
-    }
+    if (stem) tokens = tokens.map(stemToken);
 
     // Deduplicate (preserve order). Skip when caller needs raw TF (sparse-vector encoder).
     return dedupe ? [...new Set(tokens)] : tokens;
@@ -1035,6 +1039,7 @@ function extractCJKTokens(text) {
  */
 export {
     porterStemmer,
+    stemToken,
     tokenize,
     extractCJKTokens,
     CJK_TOKENIZER_MODES,

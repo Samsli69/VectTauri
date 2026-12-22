@@ -64,7 +64,8 @@ export function extractQueryKeywords(searchText, maxKeywords = 50, mode = null) 
         }
 
         const latinMatches = sourceText.match(LATIN_TOKEN_RE) || [];
-        for (const tok of latinMatches) {
+        // The index cuts words at apostrophes and hyphens (tokenize), so "l'auberge" is looked for as "auberge".
+        for (const tok of latinMatches.flatMap(match => match.split(/['-]/)).filter(piece => piece.length > 2)) {
             if (!isStopWord(tok, locales)) {
                 latinFreq.set(tok, (latinFreq.get(tok) || 0) + 1);
             }

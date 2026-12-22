@@ -33,7 +33,7 @@ import { readErrorBody } from '../../shared/server-error-text.js';
 import {
     getOverfetchAmount,
     applyBM25Scoring,
-    porterStemmer,
+    stemToken,
     extractQueryKeywords,
     RETRIEVAL_KEYWORD_LEVELS,
     isCJKToken,
@@ -936,7 +936,7 @@ async function scoreResults(resultsForBoost, searchText, topK, settings, collect
     const level = settings?.hybrid_keyword_level || 'balance';
     const maxKeywords = RETRIEVAL_KEYWORD_LEVELS[level]?.maxKeywords ?? 50;
     const rawKeywords = extractQueryKeywords(searchText, maxKeywords, settings?.cjk_tokenizer_mode);
-    const queryTokens = rawKeywords.map(token => isCJKToken(token) ? token : porterStemmer(token));
+    const queryTokens = rawKeywords.map(token => isCJKToken(token) ? token : stemToken(token));
 
     // Optional: full-corpus IDF (A/B toggle in Core → Hybrid Search & BM25).
     // Fetches and tokenizes every chunk of the collection on first use, then

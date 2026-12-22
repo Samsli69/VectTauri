@@ -26,7 +26,7 @@ vi.mock('../src/shared/model-config-notifier.js', () => ({ isConnectionError: ()
 vi.mock('../src/features/keyword-search/index.js', () => ({
     getOverfetchAmount: topK => topK,
     applyBM25Scoring: vi.fn(),
-    porterStemmer: token => token,
+    stemToken: token => token,
     extractQueryKeywords: () => [],
     RETRIEVAL_KEYWORD_LEVELS: {},
     isCJKToken: () => false,

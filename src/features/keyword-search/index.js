@@ -13,8 +13,8 @@ export {
     getCjkTokenizerMode,
     getEffectiveCjkTokenizerMode,
     getOverfetchAmount,
-    porterStemmer,
     setCjkTokenizerMode,
+    stemToken,
     tokenize,
 } from './bm25-scorer.js';
 export { LANGUAGE_MODES, languageModeLabel } from './language-modes.js';
