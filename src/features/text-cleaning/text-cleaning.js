@@ -20,9 +20,9 @@ import { log } from '../../sillytavern/log.js';
 
 // The narrator's thinking, by the names mvu-helper reads it: <think>, <thinking> and <thinking_*>.
 const THINKING_TAG_NAMES = 'think|thinking(?:_[a-z0-9]+)*';
-// A planning wrapper a model adds, any tag whose name holds "planning", such as <konatan_planning~>.
+// A planning wrapper a model adds, any tag whose name holds "planning", such as <planning> or <konatan_planning~>.
 // A name can end in ~, which is not a word character, so this has no \b.
-const PLANNING_WRAPPER_NAME = '[A-Za-z][\\w~-]*planning[\\w~-]*';
+const PLANNING_WRAPPER_NAME = '(?:[A-Za-z][\\w~-]*)?planning[\\w~-]*';
 
 /**
  * A pattern for closed thinking blocks and planning wrappers. A block needs its closing tag, since only that

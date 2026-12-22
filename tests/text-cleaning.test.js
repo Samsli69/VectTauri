@@ -233,6 +233,16 @@ describe('strip_thinking_tags builtin', () => {
         expect(strip('<think>\n列車停下的動靜很輕。\n<think>草稿</think>\n她下了車。')).toBe('<think>\n列車停下的動靜很輕。\n\n她下了車。');
     });
 
+    it.each(['planning', 'Planning', 'planning~', 'planning_notes'])('removes a closed <%s> block, a plan being no story', (tag) => {
+        const raw = `<${tag}>She will betray him in the next scene.</${tag}>The door opened.`;
+        expect(strip(raw)).toBe('The door opened.');
+        expect(stripReasoningBlocks(raw)).toBe('The door opened.');
+    });
+
+    it('leaves a <planning> with no partner, and the word in the story', () => {
+        for (const text of ['<planning>The door opened.', 'The door opened.</planning>', 'They were planning a heist.']) expect(strip(text)).toBe(text);
+    });
+
     it('needs the closing tag of the same name', () => {
         const text = '<thinking_left>列車停下的動靜很輕。</thinking_right>';
         expect(strip(text)).toBe(text);
