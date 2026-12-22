@@ -624,6 +624,20 @@ describe('StandardBackend', () => {
             ]);
         });
 
+        it('fails, naming what is left, when only some of the indexes are purged', async () => {
+            fetchMock.mockImplementation((url, opts) => (JSON.parse(opts.body).source === 'openrouter'
+                ? mockFetchError(500, 'EBUSY') : mockFetchResponse({ success: true })));
+
+            await expect(backend.purgeVectorIndex('col', {
+                ...defaultSettings,
+                _discoveredSources: [
+                    { source: 'openrouter', models: [{ path: 'bge-m3' }] },
+                    { source: 'transformers', models: [{ path: 'jina' }] },
+                ],
+            })).rejects.toThrow(/source="openrouter" model="bge-m3"/);
+            expect(purgeBodies()).toHaveLength(2);
+        });
+
         it('targets the current provider when no discovery data is passed', async () => {
             await backend.purgeVectorIndex('col', defaultSettings);
 

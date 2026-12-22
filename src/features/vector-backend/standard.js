@@ -877,12 +877,10 @@ export class StandardBackend extends VectorBackend {
                     errors.push(`source="${source}" model="${model}": ${e.message}`);
                 }
             }
-            if (errors.length === targets.length) {
-                // All purge attempts failed — surface the error
-                throw new Error(`Failed to purge collection via plugin: ${errors.join('; ')}`);
-            }
+            // An index left behind brings the collection back on the next scan, so a purge that missed one failed.
             if (errors.length > 0) {
-                log.warn(`VectFox Standard: partial purge of ${collectionId}:`, errors);
+                const scope = errors.length < targets.length ? `${errors.length} of ${targets.length} indexes left: ` : '';
+                throw new Error(`Failed to purge collection via plugin: ${scope}${errors.join('; ')}`);
             }
             return;
         }
