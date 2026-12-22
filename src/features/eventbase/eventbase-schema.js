@@ -472,5 +472,6 @@ export function buildExtractionPrompt(text, maxCount, customPrompt = '', mode = 
     return template
         .replace(/\{\{maxCount\}\}/g, String(maxCount))
         .replace(/\{\{storyLanguageNotice\}\}/g, storyLanguageNotice ? `${storyLanguageNotice} ` : '')
-        .replace(/\{\{text\}\}/g, text);
+        // A function, as a replacement string gives "$&" or "$'" in the excerpt a meaning of its own.
+        .replace(/\{\{text\}\}/g, () => text);
 }
