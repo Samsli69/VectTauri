@@ -82,7 +82,7 @@ Extension SillyTavern/TauriTavern sans serveur : EventBase extrait des événeme
 - **Pipeline de lecture** : écriture en pipeline ≈ 35 % plus rapide que le mode série ; chat de 2 382 messages ≈ 25 min au lieu de 40 ; lecture LLM médiane 10–12 s/fenêtre. Le hedge d'insertion avait produit des 500 de 2,1 Mo et un index Vectra cassé (12 POST parallèles) — d'où la file d'écritures par collection (issue #25).
 - **Budget partagé** (benchmark du 14/12, voir 1.3) : à 5 000 msgs, budget partagé+adaptatif 8 904 octets contre 10 554 sans, sans perdre de faits de référence.
 - **Tests (relevé final du 18/12/2026, après Phase 1B)** : `npm test` vert sous Node 24.12.0 et Node 26.15.1 (~22,5 s) — 356 fichiers passés + 1 ignoré (357), 5 666 tests passés + 6 ignorés (5 672). Couverture (`npm run test:coverage`, Node 24.12.0) : lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 % hors vendor ; 48 modules critiques gatés par `tools/check-coverage-floors.mjs` (42 + `eventbase-deleted-messages-core.js` + 5 `recall-lab/*`, dont `retrieval-trace.js` mesuré 100 % lignes / 98,7 % branches), 10 modules UI/mountless rapportés sans plancher. Suite passée de 4 464 tests (H0, 6 déc.) à ces 5 672.
-- **Tests (relevé du 22/12/2026, après « Où en étions-nous ? »)** : `npm test` vert sous Node 24.12.0 — 388 fichiers passés + 1 ignoré (389), 6 203 tests passés + 6 ignorés (6 209). Couverture remesurée le 20/12, avant le banc : 85,27 % instructions, 80,51 % branches, 90,66 % fonctions, 86,00 % lignes ; 48 planchers OK, 10 modules UI/mountless rapportés.
+- **Tests (relevé du 22/12/2026, après les cinq correctifs de l’audit)** : `npm test` vert sous Node 24.12.0 — 389 fichiers passés + 1 ignoré (390), 6 275 tests passés + 6 ignorés (6 281). Couverture remesurée le 20/12, avant le banc : 85,27 % instructions, 80,51 % branches, 90,66 % fonctions, 86,00 % lignes ; 48 planchers OK, 10 modules UI/mountless rapportés.
 - **Tests (relevé du 19/12/2026, après les correctifs de l'audit)** : `npm test` vert sous Node 24.12.0 — 361 fichiers passés + 1 ignoré (362), 5 719 tests passés + 6 ignorés (5 725). Couverture non remesurée depuis le 18/12.
 
 ### 1.8 Phase 0 — 17/12/2026 (contrat de vérité documentaire et durcissement)
@@ -344,7 +344,7 @@ Ces fichiers restent la documentation produit et de référence — ce document 
 - **`Doc/features/`** (eventbase, search, recent-memory, vectorizing, multi-language, slash-commands, lorebase, entity-lore, story-arc, recall-lab, action-page-tools) — documentation des fonctionnalités. Défauts périmés de `eventbase.md`, fausse mention de Pick limit 12 et liste « 4 tools » corrigés le 17/12 (Phase 0), `recall-lab.md` ajouté ; Phase 1A : `action-page-tools.md` couvre la carte `Embedding calls & cache` ; Phase 1B : `eventbase.md` décrit StoryArc dans le budget, `action-page-tools.md` couvre `Memory budget (bytes)`, les tokens d'embeddings et les pastilles de refus ; gardés par `tests/docs-truth.test.js`.
 - **`Doc/developers/public-api.md`** — référence de l'API publique (référence dev vivante).
 - **`Doc/technical/`** restants (`auto-sync.md`, `collection_helper.md`, `dev_helper.md`, `hybrid-backend-comparison.md`) — notes techniques internes vivantes mais hétérogènes ; `benchmarking.md` est consolidé ci-dessus (§1.7 et §4). `auto-sync.md` décrit le nettoyage des suppressions de la Phase 0, l'avertissement de refus sur la page AutoSync (Phase 1A, `getDeletedTailRefusal`) et le refus par événement (Phase 1B : `eventKeys`/`eventCount`, `/vf-status`, notice et pastilles du Chunk Visualizer, `removeDeletedTailRefusalKeys`).
-- **`Doc/formation/`** — dossier de formation et de revue (20/12/2026) : `etat-des-lieux-2026-12-20.md` (synthèse fonctionnelle, priorités, recherche), `parcours-ia-llm.md` (8 modules, exercices, glossaire, diagnostic), `bibliographie-llm-rp.md` (23 fiches + 10 prépublications 2026), `recall-lab-runs-2026-12-20.md` (14 runs réels, 5 jeux, limites de méthode). Documents vivants, hors règle « un seul lieu » pour les audits : la synthèse décisionnelle est repliée ci-dessous (§7).
+- **`Doc/formation/`** — dossier de formation et de revue (20/12/2026) : `etat-des-lieux-2026-12-20.md` (synthèse fonctionnelle, priorités, recherche), `parcours-ia-llm.md` (8 modules, exercices, glossaire, diagnostic), `bibliographie-llm-rp.md` (23 fiches + 10 prépublications 2026), `recall-lab-runs-2026-12-20.md` (14 runs réels, 5 jeux, limites de méthode), `audit-complet-2026-12-22.md` (bugs, concurrence, recherche, idées ; résumé en §8). Documents vivants, hors règle « un seul lieu » pour les audits : la synthèse décisionnelle est repliée ci-dessous (§7).
 - **`GEMINI.md`** — stub d'import pour Gemini, désormais pointé vers `README.md` et `Doc/HISTORIQUE-ET-ROADMAP.md` (le `CLAUDE.md` absent qui le cassait a été retiré le 17/12).
 
 **Règle pour la suite :** toute nouvelle documentation d'historique, d'audit, de mesure ou de roadmap s'ajoute à ce document (§1 pour le fait, §2 pour les bugs, §3 pour les idées, §4 pour les mesures). Les documents ci-dessus ne changent que pour décrire le produit courant.
@@ -474,3 +474,38 @@ Parcours de 8 modules (≈8–9 h, 4 semaines) : LLM/jetons/contexte ; embedding
 4. **Mois 3–6** : lentille de personnage, continuité vérifiée, campagne partagée, banc RP public.
 
 **Critère de sortie** : un nouvel utilisateur voit un souvenir revenir en moins de 10 minutes ; un A/B reproductible par expérience ; une décision écrite par fonctionnalité coûteuse. C'est la suite logique de la culture de provenance et de test du projet.
+
+---
+
+## 8. Audit complet (22/12/2026)
+
+Audit demandé par le propriétaire du projet, sur `8b77f5d8` : bugs, écarts avec TauriTavern, concurrence, articles, reste à faire et idées classées. Détail, preuves et limites : [`Doc/formation/audit-complet-2026-12-22.md`](formation/audit-complet-2026-12-22.md). Aucun code modifié ; TauriTavern, Qdrant réel et modèles payants non sollicités.
+
+### 8.1 Bugs à corriger d'abord
+
+1. **Mode Standard sous TauriTavern** : supprimer ou remplacer un souvenir échoue avec `custom`, Ollama, llama.cpp et vLLM (`builtin-similharity.js:797`). **Corrigé le 22/12** : l'adresse du serveur est transmise, l'hôte n'est plus appelé pour `custom`, et un fichier déjà absent ne bloque plus.
+2. **Profil sans clé** : `vectfox-no-key` est une erreur pour TauriTavern ; ne pas retirer la sentinelle sans remplacement, elle évite l'envoi de la clé active (`connection-profiles.js:20`). **Message corrigé le 22/12** ; l'envoi sans clé reste ouvert, car `tests/credential-safety.test.js` interdit les voies connues.
+3. **Connexion manuelle** : sans `type: 'quiet'`, l'hôte rend une erreur sous forme de réponse HTTP 200 (`llm-provider-call.js:489`). **Corrigé le 22/12** : `quiet` est envoyé, et une clé refusée ou un modèle inconnu est reconnu à son texte.
+4. **Story State** : une première ligne plus longue que la limite enregistre une note vide, avec un message de succès (`settings-panel.js:1865`). **Corrigé le 22/12** : Save refuse la note et garde le texte.
+5. **Rapports Recall Lab et LoreBase** : ils contiennent les notes Story State de tous les chats (`lab-report.js:148`). **Corrigé le 22/12** : seuls les réglages simples, le nettoyage et les options de journal sont exportés.
+
+Ensuite, les pertes de données rares : fork pendant un changement de chat, échec de lecture des locataires Qdrant, épingles et liens `updates` déplacés à la relecture, réécriture Entity-Lore pendant une édition, suppression ratée. Les points 1 à 3 viennent de la lecture comparée des sources de TauriTavern et restent à confirmer dans l'application. Les points 4 et 5 et les pertes de données rares font partie de 30 constats revus par un second vérificateur : aucun réfuté, deux confirmés en partie.
+
+### 8.2 Corrections à apporter aux sections précédentes
+
+- Corrigés dans le code, donc à ne plus lire comme ouverts en §2 : filtre natif sans `importance`, PATCH du texte dans le shim, apostrophes et tirets, URL e2e.
+- Livrés, donc à ne plus lire comme à faire en §7 : « Where were we? », reçu de mémoire, lecture des `updates`.
+- Le repli Qdrant par `window.__TAURITAVERN__.http.fetch` ne s'exécute jamais : l'API n'existe pas.
+
+### 8.3 Idées retenues, dans l'ordre
+
+1. Backend sur `api.db` (TriviumDB, fourni par TauriTavern seulement ; Qdrant reste nécessaire sous SillyTavern), prototype jugé dans Recall Lab face à Qdrant — nouveau.
+2. Premier souvenir guidé et mode simple.
+3. Voir la source, corriger, annuler.
+4. Continuer dans un nouveau chat, et dialogue de branche.
+5. Fenêtres d'extraction de 4 et 6 messages (R3), sans code.
+6. Recall Lab : cause de chaque échec, questions sans réponse, réponses qui changent.
+7. Outils de mémoire pour l'agent de TauriTavern — nouveau.
+8. Poids lexical dans le tri final sur Qdrant — nouveau.
+
+Gains rapides : délai LoreBase réglable, contrats de comportement TauriTavern en CI. Proposition pour le §3.6 : pas de seuil fixe pour annoncer « rien de pertinent », il se dérègle quand la mémoire grandit.

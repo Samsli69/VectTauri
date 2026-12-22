@@ -1081,7 +1081,7 @@ Carte **ChatHistory → Story State** :
 | **Use Story State** | Construit et injecte la note (défaut : off). Off : la note stockée reste intacte, et le bloc est retiré du prompt. |
 | **Lock the note** | Bloque les mises à jour automatiques en gardant le texte actuel. |
 | **Update every N windows** | Fenêtres d’extraction entre deux mises à jour automatiques (défaut 3, de 1 à 20). |
-| **Max note characters** | Longueur maximale (défaut 2 000, de 300 à 8 000) ; la note est coupée en fin de ligne, jamais au milieu d’une phrase. |
+| **Max note characters** | Longueur maximale (défaut 2 000, de 300 à 8 000) ; une note écrite par le modèle est coupée en fin de ligne, jamais au milieu d’une phrase. **Save** refuse une note plus longue que vous avez tapée et laisse votre texte dans la boîte. |
 | **Max update tokens** | Plafond d’un appel de mise à jour (défaut 1 000, de 100 à 4 000). |
 | **Note** | La note de ce chat, modifiable à la main. |
 | **Save note** | Enregistre la note modifiée ; la prochaine mise à jour part d’elle. |
@@ -1266,6 +1266,7 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/getting-started/writing-lorebook-entries.md](Doc/getting-started/writing-lorebook-entries.md) | Écrire des entrées de lorebook que LoreBase et Entity-Lore pourront utiliser. |
 | [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) | Historique consolidé du projet : ce qui a été fait, bugs restants, suggestions, mesures passées et protocole TauriTavern en attente. |
 | [Doc/formation/etat-des-lieux-2026-12-20.md](Doc/formation/etat-des-lieux-2026-12-20.md) | État des lieux fonctionnel, priorités, pistes de recherche et feuille de route (20/12/2026). |
+| [Doc/formation/audit-complet-2026-12-22.md](Doc/formation/audit-complet-2026-12-22.md) | Audit complet : bugs, écarts avec TauriTavern, concurrence, recherche, reste à faire et idées classées (22/12/2026). |
 | [Doc/formation/parcours-ia-llm.md](Doc/formation/parcours-ia-llm.md) | Parcours de formation IA/LLM en 8 modules, exercices, glossaire et guide de diagnostic. |
 | [Doc/formation/bibliographie-llm-rp.md](Doc/formation/bibliographie-llm-rp.md) | Bibliographie annotée : mémoire longue, RAG, agents et jeu de rôle. |
 | [Doc/formation/recall-lab-runs-2026-12-20.md](Doc/formation/recall-lab-runs-2026-12-20.md) | Runs Recall Lab réels des 19–20/12/2026 : 14 rapports, 5 jeux, résultats et limites. |
@@ -1312,8 +1313,8 @@ Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `
 Dernier relevé complet le 22/12/2026 (Node 24.12.0), après les correctifs de l’audit du 21/12 :
 
 ```text
-388 fichiers de tests passés, 1 ignoré (389)
-6 203 tests passés, 6 ignorés (6 209)
+389 fichiers de tests passés, 1 ignoré (390)
+6 275 tests passés, 6 ignorés (6 281)
 ```
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.
