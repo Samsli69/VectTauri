@@ -28,7 +28,7 @@ import { readMemoryNeighbors } from './eventbase-memory-neighbors.js';
 import { hashSourceMessage, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { matchRecoveryWindows } from './recovery-windows.js';
 import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js';
-import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, writeEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
+import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, followUnfinishedWindows, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, writeEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatRetrievedMemories, MEMORY_FRAMING } from './eventbase-memory-block.js';
@@ -326,6 +326,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     if (!messages?.length) return { eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 };
 
     messages = distinguishRepeats(messages);
+    followUnfinishedWindows(registryKey, messages.map(sourceMessageHashes));
     // Every window of a run writes in the language read once from the story's latest messages.
     const storyLanguage = readStoryLanguage(messages, settings);
     log.verbose(`[EventBase] Story language: ${storyLanguage.isCjkStory ? 'CJK' : 'not CJK'}; the "${storyLanguage.promptMode}" extraction prompt (CJK tokenizer mode "${settings.cjk_tokenizer_mode || 'intl'}")`);

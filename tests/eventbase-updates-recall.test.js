@@ -68,6 +68,20 @@ describe('updates at recall', () => {
         expect(ids(render([a], { coreFacts: [{ ...b, _sortFrame: 'other' }] }))).toEqual(['b', 'a']);
     });
 
+    it('keeps an event of the chat in use whose character was renamed since', async () => {
+        const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+        const { setFormerNames } = await import('../src/shared/former-names.js');
+        const read = [{ name: 'Wren', is_user: true, mes: 'Hello.' }, { name: 'Bot', mes: 'Welcome.' }];
+        const a = event('a', 1, { source_window_start: 0, read_started_at: 1, source_message_ids: [0, 1], source_message_hashes: read.map(hashSourceMessage) });
+        const sourceChat = [read[0], { ...read[1], name: 'Botty' }];
+        expect(ids(render([a], { sourceChat }))).toEqual([]);
+        setFormerNames({ Botty: ['Bot'] });
+        expect(ids(render([a], { sourceChat }))).toEqual(['a']);
+        // The user's own name is not a character's.
+        expect(ids(render([a], { sourceChat: [read[0], { ...sourceChat[1], is_user: true }] }))).toEqual([]);
+        setFormerNames({});
+    });
+
     it('marks StoryArc with the replacement summary instead of pulling the event', () => {
         const a = event('a', 10);
         const b = event('b', 20, { event_type: 'item_acquired', updates: 'a' });

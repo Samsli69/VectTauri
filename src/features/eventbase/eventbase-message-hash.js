@@ -8,9 +8,11 @@
  * aside and runs of white space count as one, so markup another extension rewrites in a message after EventBase read
  * it, as a picture or a background re-rolled, leaves it read; the words between tags, as a <maintext>'s story, still
  * count. Earlier versions of VectFox recorded the hash of a message's whole text, markup and all, so every check of
- * whether a message was read accepts that hash too (sourceMessageHashes).
+ * whether a message was read accepts that hash too (sourceMessageHashes), and the hashes a character's message had under the names it bore
+ * before a rename.
  */
 
+import { formerNamesOf, formerNamesRevision } from '../../shared/former-names.js';
 import { wordsOf } from '../../shared/message-words.js';
 
 // Only reuse hashes while both inputs still match. Host messages can be edited
@@ -38,6 +40,12 @@ export function hashSourceMessage(message) {
     return messageEntry(message).hash;
 }
 
+/** The hashes of a character's message under its former names, latest first. The user's messages follow no rename. */
+function formerWordHashes(message) {
+    if (message?.is_user) return [];
+    return formerNamesOf(message?.name || '').map(name => djb2(name + ':' + wordsOf(message.mes)));
+}
+
 // Assign occurrence numbers in the entire story, before slicing windows or splitting
 // extraction calls. Leave the host chat untouched. The first occurrence retains its
 // historical 32-bit hash. Repeats use the high bits of a safe JS integer.
@@ -48,25 +56,32 @@ export function distinguishRepeats(messages) {
         const hash = hashSourceMessage(message);
         const occurrence = seen.get(hash) ?? 0;
         seen.set(hash, occurrence + 1);
-        return occurrence ? { ...message, hash: occurrence * 0x100000000 + hash } : message;
+        if (!occurrence) return message;
+        const numbered = value => occurrence * 0x100000000 + value;
+        return { ...message, hash: numbered(hash), formerHashes: formerWordHashes(message).map(value => String(numbered(value))) };
     });
 }
 
 /**
  * Every hash a record may hold a message under, as strings: its hash (hashSourceMessage) and, for a message without its
- * own `hash`, the hash of its whole text, markup and all, that earlier versions of VectFox recorded, when it differs.
- * A message counts as read when a record holds either.
+ * own `hash`, the hash of its whole text, markup and all, that earlier versions of VectFox recorded, when it differs;
+ * then both under each former name of its character. A message counts as read when a record holds any of them.
  *
- * @param {{ hash?: number|string, name?: string, mes?: string }} message
+ * @param {{ hash?: number|string, formerHashes?: string[], name?: string, mes?: string, is_user?: boolean }} message
  * @returns {string[]}
  */
 export function sourceMessageHashes(message) {
-    if (message?.hash != null) return [String(message.hash)];
+    if (message?.hash != null) return [String(message.hash), ...(message.formerHashes ?? [])];
     const entry = messageEntry(message);
-    if (!entry.variants) {
-        const hash = String(entry.hash);
-        const whole = String(djb2(entry.name + ':' + entry.text.trim()));
-        entry.variants = Object.freeze(whole === hash ? [hash] : [hash, whole]);
+    const isUser = Boolean(message?.is_user);
+    if (!entry.variants || entry.isUser !== isUser || entry.revision !== formerNamesRevision()) {
+        const wholeHashOf = name => String(djb2(name + ':' + entry.text.trim()));
+        const former = isUser ? [] : formerNamesOf(entry.name);
+        entry.variants = Object.freeze([...new Set([
+            String(entry.hash), wholeHashOf(entry.name), ...formerWordHashes(message).map(String), ...former.map(wholeHashOf),
+        ])]);
+        entry.isUser = isUser;
+        entry.revision = formerNamesRevision();
     }
     return entry.variants;
 }

@@ -6,7 +6,7 @@
  * the vector backend are stubbed. The stub backend keeps its points in `state.points`.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const state = vi.hoisted(() => ({
     extensionSettings: { vecttauri: {} },
@@ -104,9 +104,10 @@ vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
 vi.mock('../../../../textgen-settings.js', () => ({}));
 vi.mock('../../../../utils.js', () => ({}));
 
+const formerNames = await import('../src/shared/former-names.js');
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
 const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
-const { clearExtractionCaches, getDeletedTailRefusal, getVectorizationTip, markWindowUnfinished, readEventBaseProgress, removeDeletedTailRefusalKeys, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
+const { clearExtractionCaches, getDeletedTailRefusal, getVectorizationTip, markWindowExtracted, writeEventBaseProgress, markWindowUnfinished, readEventBaseProgress, removeDeletedTailRefusalKeys, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
 const { getPinnedHashes, setEventsPinned } = await import('../src/features/collections/eventbase-pins.js');
 const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
@@ -560,5 +561,37 @@ describe('a chat whose windows have given no event yet', () => {
         extractEvents.mockClear();
         await autoSync(story(0, 9), chatUUID);
         expect(windowsSent()[0]).toBe(0);
+    });
+});
+
+describe('a character renamed in the chats already read', () => {
+    const { setFormerNames } = formerNames;
+    const renamed = messages => messages.map(message => (message.is_user ? message : { ...message, name: 'Botty' }));
+    afterEach(() => setFormerNames({}));
+
+    it('leaves its messages read, repeated ones included, and reads only the new ones', async () => {
+        const chatUUID = newChatUUID();
+        const said = [...story(0, 11)];
+        said[8] = { ...said[8], mes: said[2].mes };
+        await autoSync(said, chatUUID);
+        const readBefore = windowsSent();
+        extractEvents.mockClear();
+        setFormerNames({ Botty: ['Bot'] });
+        await autoSync([...renamed(said), ...renamed(story(12, 15))], chatUUID);
+        expect(readBefore).toEqual([0, 2, 4, 6, 8]);
+        expect(windowsSent()).toEqual([10, 12]);
+        expect(new Set(storedTexts()).size).toBe(storedTexts().length);
+    });
+
+    it('reads again a window that had failed under the old name', async () => {
+        const chatUUID = newChatUUID();
+        const windows = [0, 2, 4].map(start => story(start, start + 1).map(hashSourceMessage));
+        for (const i of [0, 2]) markWindowExtracted(windows[i], key(chatUUID));
+        markWindowUnfinished(windows[1], key(chatUUID));
+        writeEventBaseProgress(key(chatUUID), { hasNoEventsYet: true });
+        setFormerNames({ Botty: ['Bot'] });
+        await vectorize(renamed(story(0, 5)), chatUUID);
+        expect(windowsSent()).toEqual([2]);
+        expect(readEventBaseProgress(key(chatUUID)).unfinishedWindows).toBeUndefined();
     });
 });

@@ -1179,6 +1179,27 @@ export function markWindowUnfinished(sourceHashes, registryKey, overlap = false)
 }
 
 /**
+ * Write a collection's failed windows under the hashes its chat's messages have now, so a window that failed before a
+ * character was renamed, or under the whole-text hash of an earlier version, is found and read again.
+ *
+ * @param {string} registryKey - The collection's registry key ("backend:id")
+ * @param {Array<string[]>} messageHashes - Each message's hashes (sourceMessageHashes), the one it has now first
+ */
+export function followUnfinishedWindows(registryKey, messageHashes) {
+    const unfinished = readEventBaseProgress(registryKey).unfinishedWindows;
+    if (!Array.isArray(unfinished) || !unfinished.length) return;
+    const nowOf = new Map();
+    for (const [now, ...before] of messageHashes) for (const hash of before) nowOf.set(hash, now);
+    for (const [now] of messageHashes) nowOf.delete(now);
+    const followed = unfinished.map((recorded) => {
+        const [, order, hashes] = /^((?:v2|ov):)?(.*)$/u.exec(recorded);
+        const now = hashes.split(',').map(hash => nowOf.get(hash) ?? hash);
+        return order ? order + now.join(',') : windowFingerprint(now);
+    });
+    if (followed.some((recorded, i) => recorded !== unfinished[i])) writeEventBaseProgress(registryKey, { unfinishedWindows: [...new Set(followed)] });
+}
+
+/**
  * The windows of this size on a collection's unfinished record. A fingerprint holds one hash
  * per message, so a run at another window size does not see them: its windows are different.
  *

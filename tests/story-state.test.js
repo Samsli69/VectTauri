@@ -1031,6 +1031,18 @@ describe('Story State after cutting the end of a chat', () => {
         expect(runStoryStateInjection(settings).injected).toBe(true);
     });
 
+    it('keeps the note through a rename of the character in the messages it covers', async () => {
+        const { setFormerNames } = await import('../src/shared/former-names.js');
+        mocks.live = msgs(3).map(message => (message.is_user ? message : { ...message, name: 'Bot' }));
+        setStoryStateText(uuid, NOTE_A);
+        mocks.live = mocks.live.map(message => (message.is_user ? message : { ...message, name: 'Botty' }));
+        setFormerNames({ Botty: ['Bot'] });
+        expect(runStoryStateInjection(settings).injected).toBe(true);
+        mocks.live[1] = { ...mocks.live[1], mes: 'Another decision' };
+        expect(runStoryStateInjection(settings).injected).toBe(false);
+        setFormerNames({});
+    });
+
     it('discards the running and queued walks and rejects late ingestion of the deleted text', async () => {
         let finish;
         mocks.postChatCompletion.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

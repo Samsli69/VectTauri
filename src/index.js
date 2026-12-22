@@ -40,6 +40,7 @@ import { configureSpending, setLlmCallFinishedListener, setOwnRequestMarker } fr
 import { KEY_SLOTS, noticeQdrantFailure, rememberBuiltinKey, setInsertedCollectionRegistrar, setPurgedCollectionListener } from './features/vector-backend/index.js';
 import { captureLegacyEmbeddingKeyCopies, migrateLegacyApiKeys } from './shared/api-keys.js';
 import { setFailedReplyListener } from './shared/server-error-text.js';
+import { followCharacterRenames } from './app/character-renames.js';
 import { migration_setting_name_for_connection } from './app/settings-migration-connection-setting-names.js';
 import { migration_embedding_source_key } from './app/settings-migration-embedding-provider-key.js';
 import { migration_remove_semantic_world_info_settings } from './app/settings-migration-semantic-world-info-settings.js';
@@ -836,6 +837,9 @@ jQuery(async () => {
         ['merge-default-settings', () => {
             settings = Object.assign(extension_settings.vecttauri, { ...defaultSettings, ...extension_settings.vecttauri });
         }],
+
+        // The names characters had before a rename, known before any chat is read
+        ['follow-character-renames', () => followCharacterRenames()],
 
         // Initialize CJK tokenizer mode before any extraction happens.
         ['initialize-tokenizer', () => {
