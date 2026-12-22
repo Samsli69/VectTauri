@@ -175,7 +175,7 @@ export function hasStoredKeys(bookName, uid) {
     return storedKeys.get(bookName)?.has(String(uid)) ?? false;
 }
 
-async function askForKeys(entry, ask, messages = keysMessages(entry)) {
+async function askForKeys(entry, ask, messages = keysMessages(entry), signal = null) {
     const count = keyCount(entry);
     let lastProblem = UNREADABLE_ANSWER;
     for (let asks = 1; asks <= KEYS_ASKS; asks += 1) {
@@ -184,6 +184,8 @@ async function askForKeys(entry, ask, messages = keysMessages(entry)) {
             if (answer) return answer;
             lastProblem = UNREADABLE_ANSWER;
         } catch (error) {
+            // The user's Stop, which no other ask follows.
+            signal?.throwIfAborted();
             // A model the provider refuses fails every ask the same way, and an ask its run's end kept from starting
             // sent nothing, as no other ask of the run will.
             if (error?.kind === 'model_config' || error instanceof StoppedWaitingError) throw error;
@@ -310,14 +312,15 @@ export async function regenerateKeys(entry, settings) {
  * @param {{keys: string[], description: string}} current - What the entry has stored now
  * @param {Array<{lastUserMessage: string}>} scenes - From oftenMissed
  * @param {object} settings - VectFox settings
+ * @param {{signal?: AbortSignal|null}} [options] - The bench's Stop, which cancels the ask and rejects with its reason
  * @returns {Promise<{keys: string[], description: string}>}
- * @throws {Error} As regenerateKeys
+ * @throws {Error} As regenerateKeys, and an AbortError once the signal aborts
  */
-export async function rewriteKeys(entry, current, scenes, settings) {
+export async function rewriteKeys(entry, current, scenes, settings, { signal = null } = {}) {
     const problem = keyWritingProblem(settings);
     if (problem) throw new Error(problem);
-    const ask = askOnLoreBase(resolveLoreBaseLlmConfig(settings), { timeoutMs: KEYS_CALL_TIMEOUT_MS });
-    return askForKeys(entry, ask, rewriteMessages(entry, current, scenes));
+    const ask = askOnLoreBase(resolveLoreBaseLlmConfig(settings), { timeoutMs: KEYS_CALL_TIMEOUT_MS, signal });
+    return askForKeys(entry, ask, rewriteMessages(entry, current, scenes), signal);
 }
 
 /**

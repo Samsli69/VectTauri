@@ -11,15 +11,17 @@ import { readBookKeyRecords, rewriteKeys, saveEditedKeys } from './lorebase-keys
  * cannot be read, as Regenerate is; nothing is stored.
  * @param {{book: string, uid: number, scenes: Array<{lastUserMessage: string}>}} missed - From oftenMissed
  * @param {object} settings - VectFox settings
+ * @param {{signal?: AbortSignal|null}} [options] - The bench's Stop
  * @returns {Promise<{entry: object, current: {keys: string[], description: string}, proposed: {keys: string[], description: string}}>}
- * @throws {Error} When the entry is gone from its book, or the keys cannot be read or written now
+ * @throws {Error} When the entry is gone from its book, or the keys cannot be read or written now, and an AbortError on Stop
  */
-export async function proposeRewrite({ book, uid, scenes }, settings) {
+export async function proposeRewrite({ book, uid, scenes }, settings, { signal = null } = {}) {
     const entry = Object.values((await loadWorldInfo(book))?.entries ?? {}).find(candidate => candidate.uid === uid);
     if (!entry) throw new Error(`Entry ${uid} is no longer in lorebook "${book}".`);
     const records = await readBookKeyRecords(book);
     const current = { keys: records.keys[String(uid)] ?? [], description: records.descriptions[String(uid)] ?? '' };
-    const proposed = await rewriteKeys(entry, current, scenes, settings);
+    const proposed = await rewriteKeys(entry, current, scenes, settings, { signal });
+    signal?.throwIfAborted();
     return { entry, current, proposed };
 }
 

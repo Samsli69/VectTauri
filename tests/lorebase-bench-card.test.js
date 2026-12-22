@@ -320,11 +320,27 @@ describe("the bench report's Often missed", () => {
         propose.click();
         await settle();
         expect(confirmPopup.mock.calls.at(-2)[1]).toMatchObject({ okButton: 'Propose keys', isCostly: true });
-        expect(proposeRewrite).toHaveBeenCalledWith(expect.objectContaining({ book: 'Harbor Atlas', uid: 4 }), settings);
+        expect(proposeRewrite).toHaveBeenCalledWith(expect.objectContaining({ book: 'Harbor Atlas', uid: 4 }), settings, { signal: expect.any(AbortSignal) });
         expect(JSON.stringify(confirmPopup.mock.calls.at(-1)[0])).toContain('Orrin, the keeper');
         expect(confirmPopup.mock.calls.at(-1)[1]).toMatchObject({ okButton: 'Save' });
         expect(keepRewrite).toHaveBeenCalledWith('Harbor Atlas', { uid: 4 }, expect.objectContaining({ keys: ['Orrin', 'the keeper'] }));
         expect(status()).toBe('Saved new keys for Keeper Orrin. Run the bench again to see if it is found.');
+    });
+
+    it('stops the ask on Stop, saying so, and asks nothing about saving', async () => {
+        await runMissed();
+        proposeRewrite.mockImplementationOnce((_missed, _settings, { signal }) => new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }));
+        confirmPopup.mockResolvedValueOnce(true);
+        card().querySelector('[data-bench-rewrite="0"]').click();
+        await settle();
+        const asked = confirmPopup.mock.calls.length;
+        click('VectFox_lorebase_bench_stop');
+        await settle();
+        expect(status()).toBe('Stopped.');
+        expect(confirmPopup).toHaveBeenCalledTimes(asked);
+        expect(keepRewrite).not.toHaveBeenCalled();
     });
 
     it('saves nothing when the proposal is not kept', async () => {

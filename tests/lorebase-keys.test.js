@@ -274,6 +274,14 @@ describe("editing one entry's keys", () => {
         expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
+    it('asks no more once its Stop is pressed, and rejects with the stop', async () => {
+        const controller = new AbortController();
+        host.ask = vi.fn(async () => { controller.abort(); throw new Error('cancelled'); });
+        await expect(keysModule.rewriteKeys(entry(2, 'Tide clock'), { keys: [], description: '' }, [{ id: 's1', lastUserMessage: 'Tide?' }], QDRANT, { signal: controller.signal }))
+            .rejects.toMatchObject({ name: 'AbortError' });
+        expect(host.ask).toHaveBeenCalledTimes(1);
+    });
+
     it('regenerates nothing off Qdrant or without the model, and keeps a refused model\'s kind', async () => {
         await expect(keysModule.regenerateKeys(entry(2, 'Tide clock'), { vector_backend: 'standard' })).rejects.toThrow('Choose Qdrant as the vector backend');
         host.ask = vi.fn(async () => { throw Object.assign(new Error('The model openai/gpt-7 does not exist.'), { kind: 'model_config' }); });

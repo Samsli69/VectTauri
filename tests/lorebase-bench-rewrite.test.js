@@ -20,8 +20,9 @@ beforeEach(() => vi.clearAllMocks());
 
 describe('Propose keys', () => {
     it('asks with what the entry has now and the scenes, and stores nothing', async () => {
-        const proposal = await proposeRewrite({ book: 'Harbor Atlas', uid: 0, scenes }, { vector_backend: 'qdrant' });
-        expect(rewriteKeys).toHaveBeenCalledWith(LIGHTHOUSE, { keys: ['lighthouse'], description: 'The light.' }, scenes, { vector_backend: 'qdrant' });
+        const { signal } = new AbortController();
+        const proposal = await proposeRewrite({ book: 'Harbor Atlas', uid: 0, scenes }, { vector_backend: 'qdrant' }, { signal });
+        expect(rewriteKeys).toHaveBeenCalledWith(LIGHTHOUSE, { keys: ['lighthouse'], description: 'The light.' }, scenes, { vector_backend: 'qdrant' }, { signal });
         expect(proposal.current).toEqual({ keys: ['lighthouse'], description: 'The light.' });
         expect(proposal.proposed.keys).toEqual(['lighthouse', 'the light', 'north cliff']);
         expect(saveEditedKeys).not.toHaveBeenCalled();

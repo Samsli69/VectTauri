@@ -345,8 +345,12 @@ async function proposeKeys(index, settings) {
     setStatus(`Asking for new keys for ${title}…`);
     let proposal;
     try {
-        proposal = await withController(() => proposeRewrite(missed, settings));
+        proposal = await withController(signal => proposeRewrite(missed, settings, { signal }));
     } catch (error) {
+        if (error?.name === 'AbortError') {
+            setStatus('Stopped.');
+            return;
+        }
         showFailure(error, 'Proposing keys failed.');
         setStatus('Proposing keys failed.');
         return;
