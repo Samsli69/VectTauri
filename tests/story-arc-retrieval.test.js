@@ -519,6 +519,8 @@ describe('retrieveEventsForTurn with StoryArc mode', () => {
         queryReturns([event(200), event(100)]);
         const result = await callAgent(storyArcOn);
         expect(starts(result.events)).toEqual([200]);
+        // The memory block needs them too, to pull none of them back in along an `updates` link.
+        expect(starts(result.coreFacts)).toEqual([100]);
     });
 
     it('answers a question about the past from its recipe, skipping the planner and the rerank', async () => {

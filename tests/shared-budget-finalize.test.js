@@ -159,6 +159,20 @@ describe('trace finalized after formatting', () => {
         expect(by.b.note).toMatch(/budget trimmed/);
     });
 
+    it('hands the pinned events the search left out to the block, which pulls none of them back in', async () => {
+        const { indexCollectionEvents } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+        state.chat = [{ name: 'Wren', mes: 'I won.' }, { name: 'Orrin', mes: 'You lost.' }];
+        const readFrom = i => ({ source_window_start: i, source_window_end: i, source_message_ids: [i], source_message_hashes: [hashSourceMessage(state.chat[i])] });
+        const list = [{ ...event('a'), ...readFrom(0), _sortFrame: 'qdrant:vf_eventbase_late' }];
+        const newer = { ...event('newer'), ...readFrom(1), updates: 'a' };
+        indexCollectionEvents('vf_eventbase_late', [...list, newer]);
+        const { trace, turn } = turnWith(list);
+        state.turn = { ...turn, coreFacts: [{ ...newer, _sortFrame: 'vf_eventbase_late' }] };
+        await retrieve();
+        expect(trace.finalInjectedKeys).toEqual(['a']);
+    });
+
     it('records the events the shared-budget finalize keeps, and marks the shared budget finalized', async () => {
         const list = events();
         const { trace, turn } = turnWith(list);

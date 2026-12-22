@@ -158,6 +158,7 @@ describe('Agent Mode seats', () => {
         hitsReturn({ 'only query': [event('pinned'), event('new1')] });
         const result = await callAgent();
         expect(ids(result.events)).toEqual(['kept1', 'kept2', 'new1']);
+        expect(ids(result.coreFacts)).toEqual(['pinned']);
     });
 
     it('adds at most 5, and runs no second rerank', async () => {

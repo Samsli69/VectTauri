@@ -210,6 +210,8 @@ function forwardChain(startId, { lookup, isCurrent, maxChain }) {
  * @param {(collectionId: string) => UpdateIndex|null} [options.lookupFor] - The update projection of a collection
  * @param {(target: {window: object, collectionId: string, eventId: string}) => boolean} [options.currentFor] - Branch
  *   check for an event of that collection
+ * @param {(collectionId: string, eventId: string) => boolean} [options.isSentElsewhere] - Whether another block of the
+ *   reply already holds an event: it is then named in the mark, with its summary, and not pulled
  * @param {boolean} [options.addReplacements] - Pull missing chain events into the block (plain block); false keeps
  *   the selected events and only marks them (StoryArc)
  * @param {number} [options.maxChain]
@@ -221,6 +223,7 @@ export function resolveUpdateLinks(events, {
     collectionIdOf = () => null,
     lookupFor = () => null,
     currentFor = () => true,
+    isSentElsewhere = () => false,
     addReplacements = true,
     maxChain = UPDATE_CHAIN_LIMIT,
     maxAdded = UPDATE_ADD_LIMIT,
@@ -274,7 +277,7 @@ export function resolveUpdateLinks(events, {
         const info = chainOf(event);
         if (!info) continue;
         for (const updaterId of info.all) {
-            if (selectedIn(info.collectionId, updaterId)) continue;
+            if (selectedIn(info.collectionId, updaterId) || isSentElsewhere(info.collectionId, updaterId)) continue;
             const key = `${info.collectionId}:${updaterId}`;
             if (candidates.has(key)) continue;
             const record = info.lookup.recordOf(updaterId);

@@ -57,6 +57,17 @@ describe('updates at recall', () => {
         expect(result.resolvedEventIds).toEqual(['a']);
     });
 
+    it('does not pull a replacement Core Facts already sends, and keeps its summary in the mark', () => {
+        const a = event('a', 10);
+        const b = event('b', 20, { event_type: 'item_acquired', updates: 'a' });
+        indexCollectionEvents('up', [a, b]);
+        const result = render([a], { coreFacts: [{ ...b, _sortFrame: 'up' }] });
+        expect(ids(result)).toEqual(['a']);
+        expect(result.text).toContain('superseded_by: msg 20 — Summary b');
+        // A pin of the same ID in another collection is another event.
+        expect(ids(render([a], { coreFacts: [{ ...b, _sortFrame: 'other' }] }))).toEqual(['b', 'a']);
+    });
+
     it('marks StoryArc with the replacement summary instead of pulling the event', () => {
         const a = event('a', 10);
         const b = event('b', 20, { event_type: 'item_acquired', updates: 'a' });

@@ -158,6 +158,7 @@ async function _retrieveWithStoryArc(params) {
         if (isBlockKept) {
             return {
                 events: blockEvents,
+                coreFacts: preSearch.coreFacts,
                 storyArcShape: isOrdinary ? storyRoute.shape : recalled.blockShape,
                 storyArcEntityNames: recalled.entityNames,
                 // The block replaces the pre-search's events, so only the recipe's own failed searches cost this turn memory.
@@ -168,7 +169,7 @@ async function _retrieveWithStoryArc(params) {
         _logStoryArcTurn(storyArc, startedAt);
     }
 
-    const kept = { events: preSearch.events, debug: { ...preSearch.debug, storyArc } };
+    const kept = { events: preSearch.events, coreFacts: preSearch.coreFacts, debug: { ...preSearch.debug, storyArc } };
     // A router that failed cost the turn StoryArc's block, which the turn reports as it does Agent Mode's planner.
     return routerFailureMessage ? _withFailedSearch(kept, routerFailureMessage) : kept;
 }
@@ -234,6 +235,7 @@ async function _retrieveWithPlanner(params) {
     // Annotate debug so callers can detect agentic mode in diagnostics.
     return {
         events: [...seatedEvents, ...addedEvents],
+        coreFacts: preSearch.coreFacts,
         debug: {
             ...preSearch.debug,
             agenticMode: true,

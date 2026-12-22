@@ -55,12 +55,13 @@ function _storyArcByteLimit({ settings, contextSize, shared, topSimilarity }) {
  * Make the same memory block for previews, replies and offline replay. The search
  * cache holds unannotated events so each swipe can use its own scene and index.
  * @param {object} params - `settings._sceneBudget` (scene-budget-core.js) replaces the fixed 15% and 8% targets;
+ *   `coreFacts` are the pinned events the Core Facts block sends, which no `updates` link pulls in again;
  *   `topSimilarity` is the strongest raw match among the events, for its relevance bonus
  * @returns {{text: string, includedCount: number, requestedCount: number, selectedEvents: object[],
  *   resolvedEventIds: string[], budget?: {maxBytes: number, bytes: number, droppedBytes: number, overBytes: number,
  *     protectedOverBytes: number, fullBytes?: number, droppedCount?: number}}}
  */
-export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared, topSimilarity = null }) {
+export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared, coreFacts = [], topSimilarity = null }) {
     const current = branchCheck(sourceChat);
     const ownFrames = ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [];
     const verified = currentMemory(sourceChat, ownFrames);
@@ -77,12 +78,14 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
         if (typeof event?._sortFrame === 'string' && event._sortFrame) return collectionIdOfFrame(event._sortFrame);
         return ownCollection?.collectionId ?? null;
     };
+    const pinned = new Set((coreFacts ?? []).map(event => `${collectionIdOfEvent(event)}:${event.event_id}`));
     const updateResolution = resolveUpdateLinks(events, {
         collectionIdOf: collectionIdOfEvent,
         lookupFor: collectionId => updateLookupFor(collectionId),
         currentFor: ({ window, collectionId }) => (!ownCollection || collectionId !== ownCollection.collectionId
             ? true
             : current(window)),
+        isSentElsewhere: (collectionId, eventId) => pinned.has(`${collectionId}:${eventId}`),
         addReplacements: !storyArcShape,
     });
     events = updateResolution.events;
