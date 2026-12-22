@@ -85,12 +85,14 @@ export function rebudgetedLore(lore, books, loreBudget, accuracy) {
 }
 
 /**
- * The best point: the highest F2, the fewer tokens sent on a tie; null when no point has an F2.
- * @param {Array<{pickLimit: number, loreBudget: number, aggregate: {f2: number|null, avgTokensSent: number|null}}>} points
+ * The best point: the highest F2, the fewer tokens sent on a tie; null when no point has an F2. A point whose every
+ * scene failed measured nothing, so it is never the best.
+ * @param {Array<{pickLimit: number, loreBudget: number, aggregate: {f2: number|null, avgTokensSent: number|null,
+ *   failedScenes?: number, sceneCount?: number}}>} points
  * @returns {object|null}
  */
 export function bestTunePoint(points) {
-    const scored = points.filter(point => Number.isFinite(point.aggregate.f2));
+    const scored = points.filter(({ aggregate }) => Number.isFinite(aggregate.f2) && !(aggregate.sceneCount > 0 && aggregate.failedScenes === aggregate.sceneCount));
     if (!scored.length) return null;
     return scored.reduce((best, point) => {
         const delta = point.aggregate.f2 - best.aggregate.f2;

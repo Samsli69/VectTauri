@@ -72,4 +72,11 @@ describe('the best point', () => {
         expect(bestTunePoint([point(4, 2000, 0.5, 900), point(6, 4000, 0.7, 2100), point(8, 4000, 0.7, 1800)])).toMatchObject({ pickLimit: 8 });
         expect(bestTunePoint([point(4, 2000, null, null)])).toBeNull();
     });
+
+    it('is never a point whose every scene failed, which scored nothing', () => {
+        const point = (pickLimit, f2, failedScenes) => ({ pickLimit, loreBudget: 2000, aggregate: { f2, avgTokensSent: 0, failedScenes, sceneCount: 3 } });
+        expect(bestTunePoint([point(4, 0, 3), point(6, 0, 0)])).toMatchObject({ pickLimit: 6 });
+        expect(bestTunePoint([point(4, 0, 3)])).toBeNull();
+        expect(bestTunePoint([point(4, 0.4, 2)])).toMatchObject({ pickLimit: 4 });
+    });
 });
