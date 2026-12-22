@@ -96,14 +96,15 @@ export function recentSendsOf(raw) {
 
 /**
  * The records with what a reply to the user message at `at` sent, in place of what an earlier reply to it sent, as a
- * swipe or a regenerate answers that same message; the latest CARRY_REPLIES_MAX kept.
+ * swipe or a regenerate answers that same message; the latest CARRY_REPLIES_MAX kept. A record past `at` is of a reply
+ * since deleted, or left out by a branch, so it goes too.
  * @param {Array<{at: number, entries: object[]}>} records - From recentSendsOf
  * @param {number} at - The index in the chat of the user message the reply answers
  * @param {Array<{bookName: string, uid: number}>} entries - What the pick sent
  * @returns {Array<{at: number, entries: Array<{bookName: string, uid: number}>}>}
  */
 export function withSendsRecorded(records, at, entries) {
-    const others = records.filter(record => record.at !== at);
+    const others = records.filter(record => record.at < at);
     return [...others, { at, entries: pinsOf(entries) }].sort((a, b) => a.at - b.at).slice(-CARRY_REPLIES_MAX);
 }
 

@@ -85,6 +85,11 @@ describe("what the last replies sent, as the chat's metadata keeps it", () => {
         expect(records.map(record => [record.at, record.entries])).toEqual([[3, [a]], [5, [a]], [7, [a]], [9, [a]], [11, [b]]]);
     });
 
+    it('drops the records of replies deleted or branched away, past the reply being recorded', () => {
+        const records = [{ at: 1, entries: [a] }, { at: 9, entries: [b] }, { at: 11, entries: [b] }];
+        expect(withSendsRecorded(records, 3, [a]).map(record => record.at)).toEqual([1, 3]);
+    });
+
     it('carries what the last replies before this user message sent, the latest first, never the reply it answers again', () => {
         const records = [{ at: 1, entries: [a] }, { at: 3, entries: [b, a] }, { at: 5, entries: [c] }];
         expect(carriedFrom(records, 5, 2)).toEqual([b, a]);
