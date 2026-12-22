@@ -207,6 +207,30 @@ async function captureRollbackSnapshot(collectionId, settings) {
     }
 }
 
+// Where an import tries the embedding server (proveSnapshotRestorable). Discovery skips IDs with this prefix
+// (getCollectionFilterReason), so one a failed purge leaves behind never shows as a collection.
+const EMBEDDING_TRIAL_COLLECTION_ID = '__vectfox_import_embedding_trial';
+
+/**
+ * Proves a rollback could put a snapshot back, before the collection it was taken of is purged. A Standard collection
+ * whose vectors SillyTavern's own store keeps (Ollama, Transformers) reads back without them, so restoring it embeds
+ * every chunk again: with the embedding server down, the purge would lose it for good. One such chunk goes through
+ * the insert a rollback makes, into a collection of its own. A snapshot that holds its vectors needs no server.
+ *
+ * @param {Array} chunks - The snapshot (captureRollbackSnapshot)
+ * @param {object} settings - VectFox settings
+ * @throws {Error} When the chunk cannot be embedded
+ */
+async function proveSnapshotRestorable(chunks, settings) {
+    const unembedded = chunks.find(chunk => !Array.isArray(chunk.vector));
+    if (!unembedded) return;
+    try {
+        await insertChunksWithVectors(EMBEDDING_TRIAL_COLLECTION_ID, [unembedded], settings);
+    } finally {
+        await purgeVectorIndex(EMBEDDING_TRIAL_COLLECTION_ID, settings);
+    }
+}
+
 // How an export works out the windows read it writes for EventBase's pointer: index.js hands it EventBase's
 // windowsReadForExport at startup, so this feature does not import eventbase.
 let eventBaseWindowsForExport = null;
@@ -887,6 +911,14 @@ export async function importCollection(exportData, settings, options = {}) {
             if (snapshotRawCount >= EXPORT_CHUNK_LIMIT) {
                 throw new Error(`Import refused: ${collectionId} holds at least ${EXPORT_CHUNK_LIMIT} chunks, so the rollback snapshot taken before purging would be truncated and the original content could not be restored on failure. Nothing was purged.`);
             }
+            try {
+                await proveSnapshotRestorable(rollbackSnapshot, settings);
+            } catch (error) {
+                throw new Error(`Import aborted before purging ${collectionId}: its chunks could not be embedded again if the import failed (${error.message}), so it was left untouched.`);
+            }
+            if (abortController.signal.aborted) {
+                throw Object.assign(new Error('Import stopped by user'), { name: 'AbortError' });
+            }
         }
 
         // The record a replaced collection left keeps its fields through setCollectionMeta's merge, but its
@@ -1064,13 +1096,15 @@ export async function importCollection(exportData, settings, options = {}) {
 
     } catch (error) {
         const isStopped = error?.name === 'AbortError' || String(error?.message || '').toLowerCase().includes('stopped by user');
+        // What the user is told: the import's own error, and with it a rollback that lost the original content.
+        let reported = error;
         if (rollbackSnapshot !== null && purgeAttempted) {
             // The overwrite purged the original collection and the import then failed or was stopped: purge the
             // partial import and put the snapshot back, so the original content is what remains. The restore is
             // retried a few times because the failure that stopped the import (a server going away) can still be
             // in flight when the rollback starts; each attempt purges first, so a partial restore is redone from
-            // the snapshot. A rollback that itself fails is warned about, and the import's own error still goes
-            // to the user below.
+            // the snapshot. A rollback that itself fails is told to the user with the import's own error: a stop
+            // that lost the original content is a failure, not a stop.
             let restored = false;
             let rollbackError = null;
             for (let attempt = 0; attempt < 3 && !restored; attempt++) {
@@ -1094,16 +1128,18 @@ export async function importCollection(exportData, settings, options = {}) {
                 }
             } else {
                 log.warn(`VectFox Import: rollback of ${collectionId} failed, so it may hold part of the import instead of its original content:`, rollbackError);
+                if (rollbackSnapshot.length > 0) {
+                    reported = new Error(`${isStopped ? 'The import was stopped' : error.message}. The original content of ${collectionId} could not be put back (${rollbackError.message}), so the collection may be empty or hold part of the import.`, { cause: error });
+                }
             }
-        } else if (!purgeAttempted && !isStopped) {
-            // Nothing was purged — a failed initial purge, or a failure before step 1's purge: the original
-            // collection still stands as it was, points and pointer alike, so put the pointer deleted at
-            // step 1 back. (A stopped import keeps the cleanup below: its content may be gone, so its
-            // pointer must not claim otherwise.)
+        } else if (!purgeAttempted && (options.overwrite || !isStopped)) {
+            // Nothing was purged — a failed initial purge, or a failure or a stop before step 1's purge: the
+            // original collection still stands as it was, points and pointer alike, so put the pointer deleted at
+            // step 1 back. (A stopped import that overwrites nothing keeps the cleanup below: it may have
+            // written part of its chunks.)
             restoreEventbaseProgressSnapshot();
         } else if (isStopped) {
-            // Best-effort cleanup: the collection was purged in step 1 but a partial
-            // batch may have been written. Purge again so the user doesn't end up with
+            // Best-effort cleanup: a partial batch may have been written. Purge again so the user doesn't end up with
             // a half-imported collection.
             try {
                 await purgeVectorIndex(collectionId, settings);
@@ -1111,13 +1147,13 @@ export async function importCollection(exportData, settings, options = {}) {
                 log.warn(`VectFox Import: purging "${collectionId}" after the stop failed, so it may hold part of the import:`, cleanupErr);
             }
         }
-        if (isStopped) {
+        if (isStopped && reported === error) {
             progressTracker.complete(false, 'Import stopped');
         } else {
-            progressTracker.addError(error.message);
+            progressTracker.addError(reported.message);
             progressTracker.complete(false, 'Import failed');
         }
-        throw error;
+        throw reported;
     } finally {
         // Whatever the outcome, what is held in memory of the collection no longer matches it: its record
         // holds the file's pointer after a whole import, the restored original's after a rollback, and none

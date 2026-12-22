@@ -5,7 +5,7 @@
  * confirm names what the file holds, StoryArc's lists included, then everything the import replaces in the collection
  * here with the file's ID, and what of that collection it keeps because the file carries none, as a file from
  * VectFox 3.6 carries no StoryArc lists. With nothing here to replace, it says the import replaces nothing. Cancel
- * imports nothing. Done or stopped, it scans the collections again, as opening the browser does, so the row of the
+ * imports nothing. Done, failed or stopped, it scans the collections again, as opening the browser does, so the row of the
  * collection it replaced counts the chunks that collection holds now, not those the scan on opening read.
  *
  * The real browser and the words of collection-import-core.js run; the collections' reads and import, the file picker,
@@ -219,6 +219,18 @@ describe('Import a collection with a collection file', () => {
 
         await vi.waitFor(() => expect(loadAllCollections).toHaveBeenCalledTimes(2));
         expect(globalThis.toastr.info).toHaveBeenCalledWith('Import stopped', 'VectFox');
+        expect(loadAllCollections).toHaveBeenLastCalledWith(SETTINGS, true);
+    });
+
+    it('scans the collections again when the import fails, as the collection it replaced may be gone', async () => {
+        importCollection.mockRejectedValueOnce(new Error('The original content could not be put back'));
+        host.fileData = collectionFile({ storyEntityMerges: {}, storyEntityHiddenNames: [] });
+        host.target = targetHere({ chunkCount: 1822 }, host.fileData);
+
+        await pressImport();
+
+        await vi.waitFor(() => expect(globalThis.toastr.error).toHaveBeenCalled());
+        await vi.waitFor(() => expect(loadAllCollections).toHaveBeenCalledTimes(2));
         expect(loadAllCollections).toHaveBeenLastCalledWith(SETTINGS, true);
     });
 

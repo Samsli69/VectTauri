@@ -537,6 +537,8 @@ async function importCollectionFile(file) {
     }
     log.error("VectFox: Import failed", error);
     toast.error(`Import failed: ${error.message}`, "VectFox");
+    // The import may have purged the collection it replaces before it failed.
+    await refreshCollections(true);
   } finally {
     // The settings panel re-checks its auto-sync status on this event: an import clears what
     // VectFox remembered about the imported chat.
