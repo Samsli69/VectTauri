@@ -14,6 +14,7 @@
  * cycle; the shapes are repeated below, each naming the module it repeats, and depcruise keeps the features apart.
  */
 import { parseCollectionId } from '../../shared/collection-ids.js';
+import { evolutionOf } from '../../shared/character-evolution.js';
 import { counted } from '../../shared/counted.js';
 
 const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -195,11 +196,14 @@ const isWholeNumberOfFile = value => Number.isSafeInteger(value) && value >= 0;
 // and hash, which a point carries beside its metadata and the insert stamps from the chunk itself.
 const METADATA_STRING_FIELDS = [
     'event_type', 'state_basis', 'scene_time', 'cause', 'result', 'summary', 'content_type', 'type', 'sourceId',
-    'characterName', 'chatId', 'embeddingSource', 'embeddingModel', 'lorebookName', 'chat_uuid',
+    'characterName', 'chatId', 'embeddingSource', 'embeddingModel', 'lorebookName', 'chat_uuid', 'source_datetime',
+    'sensory_detail', 'habit',
 ];
-const METADATA_STRING_OR_NULL_FIELDS = ['DateTime', 'real_world_date'];
+// An updates link is null once the event it named is gone (updatesMovedToReplacements), and a chunk's name once the
+// Chunk Visualizer clears it.
+const METADATA_STRING_OR_NULL_FIELDS = ['DateTime', 'real_world_date', 'updates', 'name'];
 const METADATA_NUMBER_FIELDS = [
-    'importance', 'created_at', 'timestamp', 'schema_version', 'eventbase_schema_version', 'partNumber',
+    'importance', 'created_at', 'read_started_at', 'timestamp', 'schema_version', 'eventbase_schema_version', 'partNumber',
 ];
 const METADATA_WHOLE_NUMBER_FIELDS = [
     'source_window_start', 'source_window_end', 'window_event_order', 'timeline_sort_key', 'change_number',
@@ -331,6 +335,10 @@ function analyzeChunkMetadata(metadata) {
             sanitized.sub_tags = subTags;
         }
     }
+
+    // Read as recall reads it: one its reader would not take changes nothing there, so it is left out and is no error.
+    const evolution = evolutionOf(metadata);
+    if (evolution) sanitized.evolution = evolution;
 
     if (Object.hasOwn(metadata, 'event_id')) {
         if (typeof metadata.event_id === 'string' && metadata.event_id !== '') sanitized.event_id = metadata.event_id;
