@@ -98,7 +98,7 @@ const NO_WINDOWS = Object.freeze([]);
  * change it through writeEventBaseProgress.
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
- * @returns {{vectorizationTip?: number, extractedWindows?: string[], isTrimmed?: boolean, unfinishedWindows?: string[], autoSyncStartMarker?: number, windowSize?: number}}
+ * @returns {{vectorizationTip?: number, extractedWindows?: string[], isTrimmed?: boolean, hasNoEventsYet?: boolean, unfinishedWindows?: string[], autoSyncStartMarker?: number, windowSize?: number}}
  */
 export function readEventBaseProgress(registryKey) {
     if (!registryKey) return {};
@@ -1226,7 +1226,7 @@ function _keepUnfinishedWindows(registryKey, shouldKeep) {
 export function clearWindowCache(registryKey) {
     forgetEventWindows(registryKey);
     forgetDeletedTailRefusal(registryKey);
-    writeEventBaseProgress(registryKey, { extractedWindows: undefined, isTrimmed: undefined, unfinishedWindows: undefined });
+    writeEventBaseProgress(registryKey, { extractedWindows: undefined, isTrimmed: undefined, hasNoEventsYet: undefined, unfinishedWindows: undefined });
 }
 
 /**
@@ -1491,6 +1491,7 @@ async function _readEventWindowsInto(registryKey, settings, listing) {
         return text && !metadata.text ? { ...metadata, text } : metadata;
     });
     const eventWindows = eventWindowsOf(storedEvents);
+    if (storedEvents.length) writeEventBaseProgress(registryKey, { hasNoEventsYet: undefined });
     _eventWindowsByRegistryKey.set(registryKey, eventWindows);
     indexCollectionEvents(collectionId, storedEvents, listing);
     _trimWindowRecord(registryKey, eventWindows.fingerprints);

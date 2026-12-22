@@ -531,3 +531,34 @@ describe('a window cut in two wider than auto-sync\'s windows', () => {
         expect(messagesRead).toEqual(expect.arrayContaining(['message 30', 'message 31', 'message 32', 'message 33', 'message 34']));
     });
 });
+
+describe('a chat whose windows have given no event yet', () => {
+    const readNothing = async run => {
+        const extract = extractEvents.getMockImplementation();
+        extractEvents.mockImplementation(async () => []);
+        try { await run(); } finally { extractEvents.mockImplementation(extract); }
+    };
+
+    it('does not pay again for the windows already read', async () => {
+        const chatUUID = newChatUUID();
+        await readNothing(async () => {
+            await autoSync(story(0, 7), chatUUID);
+            const sentOnce = extractEvents.mock.calls.length;
+            expect(sentOnce).toBeGreaterThan(0);
+            await autoSync(story(0, 7), chatUUID);
+            await autoSync(story(0, 7), chatUUID);
+            expect(extractEvents).toHaveBeenCalledTimes(sentOnce);
+        });
+    });
+
+    it('is read again from the start once it held events and its collection was deleted elsewhere', async () => {
+        const chatUUID = newChatUUID();
+        await readNothing(() => autoSync(story(0, 3), chatUUID));
+        await autoSync(story(0, 9), chatUUID);
+        expect(state.points.length).toBeGreaterThan(0);
+        state.points = [];
+        extractEvents.mockClear();
+        await autoSync(story(0, 9), chatUUID);
+        expect(windowsSent()[0]).toBe(0);
+    });
+});

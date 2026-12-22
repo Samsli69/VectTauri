@@ -28,7 +28,7 @@ import { readMemoryNeighbors } from './eventbase-memory-neighbors.js';
 import { hashSourceMessage, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { matchRecoveryWindows } from './recovery-windows.js';
 import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js';
-import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
+import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, writeEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatRetrievedMemories, MEMORY_FRAMING } from './eventbase-memory-block.js';
@@ -341,11 +341,14 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
 
     // If the window record says windows were extracted, or left them to the events, but Qdrant has no data
     // (e.g. collection was deleted externally), reset the record so we start fresh.
+    // A collection whose windows have given no event yet is empty too, and its record is right: hasNoEventsYet, set
+    // when a run finds it empty and taken away once it stores events, keeps those windows from being paid for again.
     const record = readEventBaseProgress(registryKey);
-    if (!recovery && ((record.extractedWindows?.length ?? 0) > 0 || record.isTrimmed)) {
+    if (!recovery && !record.hasNoEventsYet) {
         try {
             const existingHashes = collectionId ? await getSavedHashes(collectionId, settings) : [];
-            if (!existingHashes?.length) {
+            const hasReadWindows = (record.extractedWindows?.length ?? 0) > 0 || record.isTrimmed;
+            if (!existingHashes?.length && hasReadWindows) {
                 log.verbose('[EventBase] Collection is empty but cache has entries — resetting extraction caches');
                 // Clear both window + tip caches. Dropping only the window cache left
                 // the tip-based fast-forward reading a stale tip (e.g. 2382 from a
@@ -354,6 +357,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 // the backend on a cache MISS, so the tip has to be evicted here too.
                 clearExtractionCaches(registryKey);
             }
+            if (!existingHashes?.length) writeEventBaseProgress(registryKey, { hasNoEventsYet: true });
         } catch (err) {
             log.warn('[EventBase] Empty-collection check failed — keeping extraction caches:', err);
         }
@@ -876,6 +880,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             }
             try {
                 await insertEvents(events, settings, insertSignal, collectionId);
+                writeEventBaseProgress(registryKey, { hasNoEventsYet: undefined });
                 if (attempt > 1) log.verbose(`[EventBase] Insert recovered on attempt ${attempt}/3`);
                 return; // success
             } catch (err) {
