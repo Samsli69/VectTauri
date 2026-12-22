@@ -252,6 +252,7 @@ function _applyFinalization(trace, overlay) {
     trace.finalInjectedKeys = finalKeys;
     trace.budgetDroppedCount = budgetDropped ? droppedCount : 0;
     trace.budgetDroppedKeys = budgetDropped ? droppedKeys : [];
+    trace.finalizedAt = Date.now();
     return true;
 }
 

@@ -72,6 +72,7 @@ import { initializeDatabaseBrowser } from './features/database-browser/index.js'
 import {
     chatBookNames, chatCharacters, KEY_CALLS_AT_ONCE_DEFAULT, LOREBOOK_TAG, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, onLoreBookChange, prepareLoreBesideRetrieval,
 } from './features/lorebase/index.js';
+import { initializeMemoryReceipt } from './features/recap/index.js';
 import { initializeReplyLore } from './features/reply-lore/index.js';
 import { registerSlashCommands } from './features/slash-commands/index.js';
 import {
@@ -904,6 +905,9 @@ jQuery(async () => {
 
         // The latest reply's lorebook entries, for the wand menu's Last reply's lore
         ['initialize-reply-lore', () => initializeReplyLore()],
+
+        // "N memories used" under each reply
+        ['initialize-memory-receipt', () => initializeMemoryReceipt()],
 
         // VectFox's slash commands (/vf-*), for a Quick Reply or an STscript
         ['register-slash-commands', () => registerSlashCommands()],

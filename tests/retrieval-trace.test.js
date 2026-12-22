@@ -474,3 +474,14 @@ it('simulates known similarities before applying the display filter without rewr
     expect(html).not.toContain('3 →');
     expect(candidates[0].rank).toBe(1);
 });
+
+describe('a finalized trace', () => {
+    it('records when its block was decided', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(5000);
+        const token = recordRetrievalTrace('chat-t', { candidates: [] });
+        finalizeRetrievalTrace('chat-t', token, { injectedEventIds: [] });
+        expect(getLastRetrievalTrace('chat-t').finalizedAt).toBe(5000);
+        vi.useRealTimers();
+    });
+});

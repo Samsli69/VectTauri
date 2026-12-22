@@ -11,6 +11,8 @@ const host = vi.hoisted(() => ({ settings: {}, chatIds: ['chat-a'], inUse: null,
 
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { get vecttauri() { return host.settings; } } }));
 vi.mock('../src/sillytavern/popup.js', () => ({ noticePopup: vi.fn(async () => {}) }));
+// The barrel also exports the receipt, whose own tests are memory-receipt.test.js.
+vi.mock('../src/features/recap/memory-receipt.js', () => ({ initializeMemoryReceipt: vi.fn() }));
 vi.mock('../src/shared/chat-messages.js', () => ({ storyMessages: () => ['messages'] }));
 vi.mock('../src/shared/collection-ids.js', () => ({
     getChatUUID: () => (host.chatIds.length > 1 ? host.chatIds.shift() : host.chatIds[0]),
