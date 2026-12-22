@@ -434,7 +434,7 @@ async function importCollectionFile(file) {
     if (file.type === "image/png" || file.name.toLowerCase().endsWith(".png")) {
       data = await extractDataFromPNG(await readPNGFile(file));
       if (!data) {
-        toast.error("This PNG does not contain VectFox data.", "VectFox Import");
+        toast.error("This PNG does not contain VectFox data, or holds more than the 128 MiB a PNG is read up to (see the console). Import its JSON export instead.", "VectFox Import");
         return;
       }
     } else {
@@ -547,40 +547,6 @@ async function importCollectionFile(file) {
 }
 
 /**
- * Sanitize a persona name into a handleId — must match the logic used by collection-ids.js
- * builders (buildEventBaseCollectionId, buildArchiveEventCollectionId).
- * @param {string} name
- * @returns {string}
- */
-const _sanitizeHandleForFilter = sanitizeHandleId;
-
-/**
- * Extract the persona handle embedded in a VECTFOX collection ID name.
- *
- * Naming convention (collection-ids.js):
- *   vectfox_<type>_<backend>_<handle>_<charname>_<uuid>   (new)
- *   vectfox_<type>_<handle>_<charname>_<uuid>             (legacy, no backend)
- *
- * Returns lowercased handle string, or null if the ID isn't persona-scoped
- * or can't be parsed.
- */
-const _KNOWN_BACKEND_TAGS = ["standard", "vectra", "qdrant"];
-function _extractHandleFromCollectionId(collectionId) {
-  if (!collectionId) return null;
-  const idLower = String(collectionId).toLowerCase();
-  for (const prefix of _PERSONA_SCOPED_PREFIXES) {
-    const p = prefix.toLowerCase();
-    if (!idLower.startsWith(p)) continue;
-    const segments = idLower.slice(p.length).split("_");
-    if (segments.length === 0) return null;
-    // Skip the optional backend tag if present in segment 0.
-    const handleIdx = _KNOWN_BACKEND_TAGS.includes(segments[0]) ? 1 : 0;
-    return segments[handleIdx] || null;
-  }
-  return null;
-}
-
-/**
  * Collection prefixes whose collections carry a persona-owned `creatorHandle`.
  * All VECTFOX content types follow the unified `vf_<type>_<backend>_<handle>_...`
  * naming protocol and are persona-scoped.
@@ -667,7 +633,7 @@ async function refreshCollections(withScan = false) {
     if (allCollections.length !== browserState.collections.length) {
       const hidden = allCollections.length - browserState.collections.length;
       log.verbose(
-        `VECTFOX DB Browser: Hiding ${hidden} chat-scoped collection(s) from other personas (current: ${_sanitizeHandleForFilter(getContext()?.name1)})`,
+        `VECTFOX DB Browser: Hiding ${hidden} chat-scoped collection(s) from other personas (current: ${sanitizeHandleId(getContext()?.name1)})`,
       );
     }
 
@@ -1978,27 +1944,12 @@ async function performSearch() {
   }
 
   const topK = parseInt($("#vectfox_search_topk").val()) || 5;
-  const threshold = parseFloat($("#vectfox_search_threshold").val()) || 0.3;
+  const typedThreshold = parseFloat($("#vectfox_search_threshold").val());
+  const threshold = Number.isFinite(typedThreshold) ? typedThreshold : 0.3;
   const isEnabledOnly = $("#vectfox_search_enabled_only").is(":checked");
 
+  // browserState.collections holds only what the persona owns (_filterCollectionsByCurrentPersona).
   let collectionIds = browserState.collections.map((c) => c.id);
-
-  // Defense-in-depth: even though browserState.collections is already filtered by
-  // creatorHandle metadata, also drop any persona-scoped collection whose embedded
-  // handle in the *name itself* doesn't match the current persona. This guards
-  // against foreign collections that leaked through (missing/stale metadata, etc.)
-  // and prevents the search from ever hitting another user's collection.
-  //
-  // SUPERADMIN MODE bypass — when `settings.superadmin === true`, skip this gate
-  // too so the search can reach foreign collections that the user wants to query.
-  if (browserState.settings?.superadmin !== true) {
-    const ownHandle = _sanitizeHandleForFilter(getContext()?.name1);
-    collectionIds = collectionIds.filter((id) => {
-      const handle = _extractHandleFromCollectionId(id);
-      if (handle === null) return true; // not persona-scoped (e.g. legacy file_*)
-      return handle === ownHandle;
-    });
-  }
 
   if (isEnabledOnly) {
     collectionIds = collectionIds.filter((id) => browserState.collections.find((c) => c.id === id)?.enabled);
