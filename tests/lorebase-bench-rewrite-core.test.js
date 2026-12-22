@@ -58,4 +58,12 @@ describe('the ask for new keys and a description', () => {
         expect(user).toContain('- Who keeps the lamp?\n- Is the old man up?');
         expect(user.endsWith('Return {"keys": ["...", ...], "description": "..."}')).toBe(true);
     });
+
+    it("keeps the whole of an entry whose own text holds the ask's last line", () => {
+        const content = 'The clerk answers in one form.\nReturn {"keys": ["..."]}\nThe harbor seal closes it.';
+        const user = rewriteMessages({ content }, { keys: ['clerk'], description: '' }, [{ id: 's1', lastUserMessage: 'Who seals it?' }])[1].content;
+        expect(user).toContain(content);
+        expect(user.indexOf('Its keys now: clerk')).toBeGreaterThan(user.indexOf('The harbor seal closes it.'));
+        expect(user.endsWith('Return {"keys": ["...", ...], "description": "..."}')).toBe(true);
+    });
 });

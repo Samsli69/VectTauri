@@ -50,7 +50,9 @@ export function oftenMissed(report) {
  */
 export function rewriteMessages(entry, current, scenes) {
     const [system, user] = keysMessages(entry);
-    const [ask, returned] = user.content.split(/\n(?=Return )/u);
+    // The last such line: the entry's own text comes before it, and may hold one like it.
+    const returnedAt = user.content.lastIndexOf('\nReturn {"keys"');
+    const [ask, returned] = returnedAt < 0 ? [user.content, ''] : [user.content.slice(0, returnedAt), user.content.slice(returnedAt + 1)];
     const told = `\nIts keys now: ${current.keys.join(', ') || 'none'}\nIts description now: ${current.description || 'none'}\n`
         + "The pick left it out of these scenes, which needed it; each is the user message the reply answered:\n"
         + scenes.map(scene => `- ${scene.lastUserMessage}`).join('\n')
