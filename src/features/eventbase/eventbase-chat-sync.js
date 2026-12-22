@@ -579,7 +579,8 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
     }
 
     const backendName = settings.vector_backend || 'standard';
-    if (!(await isBackendAvailable(backendName, settings))) {
+    // isBackendAvailable keeps answering no once a check failed: ask the backend itself, which may be up again.
+    if (!(await isBackendAvailable(backendName, settings)) && !(await probeBackendHealth(backendName, settings))) {
         toast.error(
             `Backend "${backendName}" is not available. Check your settings or start the backend service.`,
             'Vectorization aborted',

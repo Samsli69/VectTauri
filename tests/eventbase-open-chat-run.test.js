@@ -22,7 +22,7 @@ vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttau
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: vi.fn(() => 'uuid-1'), getRegistryBackend: vi.fn(backend => backend || 'standard') }));
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: { complete: vi.fn() } }));
 vi.mock('../src/features/collections/index.js', () => ({ isCollectionAutoSyncEnabled: vi.fn(() => false) }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), isBackendAvailable: vi.fn(async () => true) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), isBackendAvailable: vi.fn(async () => true), probeBackendHealth: vi.fn(async () => true) }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({ pauseCollectionAutoSync: vi.fn() }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     collectionInUse: vi.fn(() => ({ collection: null, reason: 'no-collection', collections: [], lockedElsewhere: [] })),
@@ -32,6 +32,7 @@ vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
     runEventBaseIngestion: mocks.runEventBaseIngestion, countUnfinishedWindows: vi.fn(() => 0), getAutoSyncWindowSize: vi.fn(() => 4), notifyUnfinishedWindows: vi.fn(),
 }));
 
+const { isBackendAvailable, probeBackendHealth } = await import('../src/features/vector-backend/index.js');
 const { runEventBaseOnOpenChat } = await import('../src/features/eventbase/eventbase-chat-sync.js');
 
 describe('EventBase over the open chat', () => {
@@ -51,6 +52,17 @@ describe('EventBase over the open chat', () => {
         await runEventBaseOnOpenChat({ vector_backend: 'qdrant' });
         expect(mocks.runEventBaseIngestion.mock.calls[0][0]).toMatchObject({ startFromMessage: 1 });
         expect(mocks.runEventBaseIngestion.mock.calls[0][0].messages).toHaveLength(4);
+    });
+
+    it('checks again a backend last seen down, and stops only when it still is', async () => {
+        isBackendAvailable.mockResolvedValue(false);
+        await runEventBaseOnOpenChat({ vector_backend: 'qdrant' });
+        expect(mocks.runEventBaseIngestion).toHaveBeenCalledTimes(1);
+
+        probeBackendHealth.mockResolvedValueOnce(false);
+        await runEventBaseOnOpenChat({ vector_backend: 'qdrant' });
+        expect(mocks.runEventBaseIngestion).toHaveBeenCalledTimes(1);
+        isBackendAvailable.mockResolvedValue(true);
     });
 
     it('hands a run from a later message the whole chat and that message, with the dialog\'s run', async () => {
