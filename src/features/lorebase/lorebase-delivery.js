@@ -60,10 +60,11 @@ function makeScanListenerLast() {
  * and makes the scan listener the last again, after any listener added since.
  * @param {{sentPicks: object[]}|null} lore - From loreForReply or loreForReplyByJev, or null for a generation that gets
  *   no pick
+ * @param {string} [chatId] - The chat the pick was made in, whose scan alone gets it: the open one by default
  */
-export function holdLoreForNextScan(lore) {
+export function holdLoreForNextScan(lore, chatId = getCurrentChatId()) {
     const deliveries = lore ? scanDeliveries(lore.sentPicks) : null;
-    heldLore = deliveries?.size ? { chatId: getCurrentChatId() ?? null, deliveries } : null;
+    heldLore = deliveries?.size ? { chatId: chatId ?? null, deliveries } : null;
     holdCount += 1;
     isScanDue = true;
     if (isArmingScans) makeScanListenerLast();

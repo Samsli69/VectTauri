@@ -396,6 +396,23 @@ describe('entries pinned in the chat', () => {
     });
 });
 
+describe('another chat opened while the pick runs', () => {
+    it("neither records its sends in that chat nor adds that chat's pins, and holds nothing for its scan", async () => {
+        const carry = { ...settings, lorebase_accuracy: 'fast', lorebase_reuse_pick_on_swipe: false, lorebase_carry_replies: 1 };
+        askJev.mockImplementationOnce(async () => {
+            host.chatId = 'chat-desert';
+            host.context.chatMetadata = { vectfox_lorebase_pins: [{ bookName: 'Harbor Atlas', uid: 1 }] };
+            return { yes: { e1: 0.64, e2: 0.1 } };
+        });
+        await prepareLoreBesideRetrieval('normal', carry, async () => {}, {});
+        expect(host.context.chatMetadata).not.toHaveProperty('vectfox_lorebase_recent');
+        const [{ lore }] = recordReplyReport.mock.calls.at(-1);
+        expect(lore.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+        await host.handlers.worldinfo_entries_loaded({ globalLore: [], characterLore: [], chatLore: [], personaLore: [] });
+        expect(eventSource.emit).not.toHaveBeenCalledWith('worldinfo_force_activate', expect.anything());
+    });
+});
+
 describe('Second look, on High Accuracy', () => {
     const naming = () => host.context.chat.push({ name: 'Keeper Orrin', mes: 'Aye.', is_user: false }, { name: 'Wren', mes: 'Ask the keys of Tidewardens.', is_user: true });
 
@@ -416,6 +433,38 @@ describe('Second look, on High Accuracy', () => {
         expect(lore.failure).toBeNull();
         expect(lore.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+    });
+
+    it("sends the first pick when the second call would outlast the pick's own limit", async () => {
+        vi.useFakeTimers();
+        try {
+            naming();
+            postChatCompletion.mockResolvedValueOnce(pickOf(1)).mockImplementationOnce(({ signal }) => new Promise((_, reject) => {
+                signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+            }));
+            const preparing = prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
+            await vi.advanceTimersByTimeAsync(45000);
+            const lore = await preparing;
+            expect(lore.failure).toBeNull();
+            expect(lore.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+            expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('is left out when the first pick took nearly all the time', async () => {
+        vi.useFakeTimers();
+        try {
+            naming();
+            postChatCompletion.mockImplementationOnce(() => new Promise(resolve => { setTimeout(() => resolve(pickOf(1)), 43000); }));
+            const preparing = prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
+            await vi.advanceTimersByTimeAsync(45000);
+            expect((await preparing).sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+            expect(postChatCompletion).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('asks once with Second look off, or when the last messages name nothing the pick left', async () => {
@@ -468,38 +517,6 @@ describe('Fast and Cheap [Jev] (D16)', () => {
 
         expect(postChatCompletion).not.toHaveBeenCalled();
         expect(askJev).toHaveBeenCalledTimes(1);
-    it("sends the first pick when the second call would outlast the pick's own limit", async () => {
-        vi.useFakeTimers();
-        try {
-            naming();
-            postChatCompletion.mockResolvedValueOnce(pickOf(1)).mockImplementationOnce(({ signal }) => new Promise((_, reject) => {
-                signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-            }));
-            const preparing = prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
-            await vi.advanceTimersByTimeAsync(45000);
-            const lore = await preparing;
-            expect(lore.failure).toBeNull();
-            expect(lore.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
-            expect(globalThis.toastr.warning).not.toHaveBeenCalled();
-        } finally {
-            vi.useRealTimers();
-        }
-    });
-
-    it('is left out when the first pick took nearly all the time', async () => {
-        vi.useFakeTimers();
-        try {
-            naming();
-            postChatCompletion.mockImplementationOnce(() => new Promise(resolve => { setTimeout(() => resolve(pickOf(1)), 43000); }));
-            const preparing = prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
-            await vi.advanceTimersByTimeAsync(45000);
-            expect((await preparing).sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
-            expect(postChatCompletion).toHaveBeenCalledTimes(1);
-        } finally {
-            vi.useRealTimers();
-        }
-    });
-
         const [jev, state, questions] = askJev.mock.calls[0];
         expect(jev).toBe(host.jevConnection);
         expect(state).toBe("The chat so far. The last message is the user's; the next reply answers it.\n\nKeeper Orrin: The lamp is lit.\n\nWren: Who keeps it tonight?");

@@ -19,6 +19,7 @@
  * the step.
  */
 import { eventSource, event_types } from '../../sillytavern/events.js';
+import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { log } from '../../sillytavern/log.js';
 import { counted } from '../../shared/counted.js';
 import { lastGenerationPastCommands } from '../../shared/last-generation.js';
@@ -74,6 +75,7 @@ const LOREBASE_MODEL_CALL_ADVICE = Object.freeze({
     whenFailed: 'Test connection on the LoreBase model card of the WorldInfo page tests it.',
 });
 // Why the open chat gives LoreBase nothing to pick from.
+const OTHER_CHAT_OPENED = 'Another chat was opened while the lorebooks were read.';
 const NO_USER_MESSAGE = 'The chat holds no user message for a reply to answer.';
 
 // What the last reply said of the selected entries it left out for not being ready (unreadyEntriesNotice).
@@ -151,12 +153,12 @@ function callStep(run, { label, detail, advice }, call) {
         signal => call(signal).catch(throwCallFailure));
 }
 
-// What Second look's call gives when it fails: its run goes on, so the first pick still goes in.
-const SECOND_LOOK_FAILED = Symbol('second look failed');
 // Second look's call gets what is left of the pick's time, less a second to send what the first pick chose, and is left
 // out when that is too short for an answer.
 const SECOND_LOOK_MARGIN_MS = 1000;
 const SECOND_LOOK_SHORTEST_MS = 3000;
+// What Second look's call gives when it fails: its run goes on, so the first pick still goes in.
+const SECOND_LOOK_FAILED = Symbol('second look failed');
 
 /**
  * Second look's call as a step of the pick's run that, unlike callStep's, lets the run go on when it fails: the call
@@ -326,6 +328,8 @@ async function askForReplyLore(settings, turn, run, isReply) {
     const carryReplies = carryRepliesOf(settings.lorebase_carry_replies);
     const answered = isReply && carryReplies ? answeredMessageIndex() : null;
     const withExtras = lore => {
+        // The chat's metadata is another chat's once one is opened: nothing of this reply goes there or comes from it.
+        if (getCurrentChatId() !== turn.chatId) return lore;
         // Saved with the chat without holding up the reply: the record is in the chat's metadata as soon as it's made.
         if (answered !== null && !lore.failure && run.isCurrent()) {
             recordSendsHere(answered, lore.sentPicks.map(({ bookName, uid }) => ({ bookName, uid })))
@@ -403,16 +407,18 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
  * out for not being ready.
  * @param {object} settings - VectFox settings
  * @param {import('../../shared/timed-run.js').TimedRun} run - The pick's run
- * @returns {Promise<{books: object[], scene: string, messages: Array<{name: string, text: string}>, unreadyBooks: object[]}
+ * @returns {Promise<{chatId: string, books: object[], scene: string, messages: Array<{name: string, text: string}>, unreadyBooks: object[]}
  *   |{problem: string, unreadyBooks: object[]}>}
  * @throws {Error} When the keys or vectors cannot be read, or the run has ended (RunEndedError)
  */
 async function openChatTurn(settings, run) {
+    const chatId = getCurrentChatId();
     const { books, unreadyBooks } = await booksTakingPart(settings, run);
+    if (getCurrentChatId() !== chatId) return { problem: OTHER_CHAT_OPENED, unreadyBooks: [] };
     if (!books.length) return { problem: NO_READY_SELECTION, unreadyBooks };
     const messages = sceneMessagesFromChat();
     if (!messages) return { problem: NO_USER_MESSAGE, unreadyBooks };
-    return { books, scene: sceneText(messages), messages, unreadyBooks };
+    return { chatId, books, scene: sceneText(messages), messages, unreadyBooks };
 }
 
 /**
@@ -511,6 +517,7 @@ function tellPickRunEnd(settings, failure, turn, { type, isReply, seconds }) {
  * ending at its time limit (inPickRun).
  * @param {string} type - The generation's type, as SillyTavern passes the generation interceptor
  * @param {object} settings - VectFox settings
+ * @param {(text: string) => void} [onPrepared] - Handed the block as the scan sends it
  * @returns {Promise<import('./lorebase-reply-core.js').ReplyLore|null>}
  */
 export async function prepareLoreForReply(type, settings, onPrepared) {
@@ -521,7 +528,7 @@ export async function prepareLoreForReply(type, settings, onPrepared) {
         turn = await openChatTurn(settings, run);
         noticeUnreadyEntries(turn.unreadyBooks);
         if (turn.problem) {
-            if (turn.problem === NO_USER_MESSAGE) log.verbose(`LoreBase: ${turn.problem} Nothing is picked.`);
+            if (turn.problem !== NO_READY_SELECTION) log.verbose(`LoreBase: ${turn.problem} Nothing is picked.`);
             return null;
         }
         return pickForTurn(settings, turn, { type, isReply: true, run, onPrepared });
@@ -610,17 +617,19 @@ export async function pickForScene({ settings, messages, signal = null, books = 
  * @param {() => Promise<unknown>} retrieve - Starts the interceptor's retrieval
  * @param {{chat: Array<{name: string, mes: string}>, maxContext: number}} replyScan - The interceptor's chat and
  *   context size
+ * @param {(text: string) => void} [onPrepared] - Handed the block as the scan sends it
  * @returns {Promise<number>} UTF-8 bytes for the context report and shared budget, zero without picks
  */
 export async function prepareLoreBesideRetrieval(type, settings, retrieve, replyScan, onPrepared) {
     holdLoreForNextScan(null);
+    const chatId = getCurrentChatId();
     const lore = prepareLoreForReply(type, settings, onPrepared);
     let replyLore;
     try {
         await retrieve();
     } finally {
         replyLore = await lore;
-        holdLoreForNextScan(replyLore);
+        holdLoreForNextScan(replyLore, chatId);
         keepReplyScan(replyLore, { ...replyScan, type });
     }
     return replyLore?.preparedBytes ?? 0;
