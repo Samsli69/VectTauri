@@ -889,31 +889,12 @@ function bindSettingsEvents(settings, callbacks) {
     bindNumberSetting(settings, { id: 'VectFox_agentic_chat_depth', key: 'agentic_retrieval_chat_depth', initial: settings.agentic_retrieval_chat_depth ?? 3, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_agentic_max_queries', key: 'agentic_retrieval_max_queries', initial: settings.agentic_retrieval_max_queries ?? 6, isInteger: true });
 
-    // The two timeouts and the token cap clamp through the same resolvers the retrieval
-    // path uses, so what a box accepts and what the budget honors can never drift apart.
-    $('#VectFox_agentic_timeout')
-        .val(resolveAgenticPlannerTimeoutMs(settings))
-        .on('change input', function() {
-            settings.agentic_retrieval_timeout_ms = resolveAgenticPlannerTimeoutMs({ agentic_retrieval_timeout_ms: $(this).val() });
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
+    // The boxes' min and max are the limits the retrieval path's resolvers hold these to (constants.js).
+    bindNumberSetting(settings, { id: 'VectFox_agentic_timeout', key: 'agentic_retrieval_timeout_ms', initial: resolveAgenticPlannerTimeoutMs(settings), isInteger: true });
 
-    $('#VectFox_agentic_query_timeout')
-        .val(resolveAgenticQueryTimeoutMs(settings))
-        .on('change input', function() {
-            settings.agentic_retrieval_query_timeout_ms = resolveAgenticQueryTimeoutMs({ agentic_retrieval_query_timeout_ms: $(this).val() });
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
+    bindNumberSetting(settings, { id: 'VectFox_agentic_query_timeout', key: 'agentic_retrieval_query_timeout_ms', initial: resolveAgenticQueryTimeoutMs(settings), isInteger: true });
 
-    $('#VectFox_agentic_max_tokens')
-        .val(resolveAgenticMaxTokens(settings))
-        .on('change input', function() {
-            settings.agentic_retrieval_max_tokens = resolveAgenticMaxTokens({ agentic_retrieval_max_tokens: $(this).val() });
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
+    bindNumberSetting(settings, { id: 'VectFox_agentic_max_tokens', key: 'agentic_retrieval_max_tokens', initial: resolveAgenticMaxTokens(settings), isInteger: true });
 
 
     // Helper: update visibility of native-hybrid-dependent UI elements
@@ -1489,15 +1470,8 @@ function bindSettingsEvents(settings, callbacks) {
             saveSettingsDebounced();
         });
 
-    // Per-turn retrieval budget. Clamped through the same resolver the retrieval
-    // path uses, so the field can never accept a value the budget won't honor.
-    $('#VectFox_retrieval_timeout_ms')
-        .val(resolveRetrievalTimeoutMs(settings))
-        .on('change input', function() {
-            settings.retrieval_timeout_ms = resolveRetrievalTimeoutMs({ retrieval_timeout_ms: $(this).val() });
-            Object.assign(extension_settings.vecttauri, settings);
-            saveSettingsDebounced();
-        });
+    // Per-turn retrieval budget. The box's min and max are the limits its resolver holds it to.
+    bindNumberSetting(settings, { id: 'VectFox_retrieval_timeout_ms', key: 'retrieval_timeout_ms', initial: resolveRetrievalTimeoutMs(settings), isInteger: true });
 
     // Search memory on each reply: off, the reply step searches nothing and sends no memory block (eventbase-reply.js).
     $('#VectFox_should_search_eventbase_on_reply')

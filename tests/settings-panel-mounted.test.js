@@ -111,3 +111,25 @@ describe('another chat opened during the auto-sync catch-up', () => {
         expect(readEventBaseProgress(h.keyA).autoSyncStartMarker).toBe(80);
     });
 });
+
+describe('the timeout and token boxes', () => {
+    it.each([
+        ['VectFox_retrieval_timeout_ms', 'retrieval_timeout_ms'],
+        ['VectFox_agentic_timeout', 'agentic_retrieval_timeout_ms'],
+        ['VectFox_agentic_query_timeout', 'agentic_retrieval_query_timeout_ms'],
+        ['VectFox_agentic_max_tokens', 'agentic_retrieval_max_tokens'],
+    ])('%s shows the value saved once left, and an emptied box keeps the last one', (id, key) => {
+        const box = $(`#${id}`);
+        const type = value => box.val(value).trigger('input').trigger('change');
+        type('1');
+        const lowest = h.store.vecttauri[key];
+        expect(lowest).toBeGreaterThan(1);
+        expect(box.val()).toBe(String(lowest));
+        type('99999999');
+        const highest = h.store.vecttauri[key];
+        expect(box.val()).toBe(String(highest));
+        type('');
+        expect(h.store.vecttauri[key]).toBe(highest);
+        expect(box.val()).toBe(String(highest));
+    });
+});
