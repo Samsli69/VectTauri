@@ -340,6 +340,7 @@ export function startTimedRun({ name, timeLimitMs }) {
         signal: controller.signal,
         isCurrent: () => endReason === null,
         endReason: () => endReason,
+        remainingMs: () => (isTimeLimit(timeLimitMs) ? Math.max(0, startedAt + timeLimitMs - Date.now()) : Number.POSITIVE_INFINITY),
         runningSteps: () => stepsInProgressAt(Date.now()),
         finishedSteps: () => [...finishedSteps],
         step,

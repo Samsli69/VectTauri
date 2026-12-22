@@ -468,6 +468,38 @@ describe('Fast and Cheap [Jev] (D16)', () => {
 
         expect(postChatCompletion).not.toHaveBeenCalled();
         expect(askJev).toHaveBeenCalledTimes(1);
+    it("sends the first pick when the second call would outlast the pick's own limit", async () => {
+        vi.useFakeTimers();
+        try {
+            naming();
+            postChatCompletion.mockResolvedValueOnce(pickOf(1)).mockImplementationOnce(({ signal }) => new Promise((_, reject) => {
+                signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+            }));
+            const preparing = prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
+            await vi.advanceTimersByTimeAsync(45000);
+            const lore = await preparing;
+            expect(lore.failure).toBeNull();
+            expect(lore.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+            expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('is left out when the first pick took nearly all the time', async () => {
+        vi.useFakeTimers();
+        try {
+            naming();
+            postChatCompletion.mockImplementationOnce(() => new Promise(resolve => { setTimeout(() => resolve(pickOf(1)), 43000); }));
+            const preparing = prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
+            await vi.advanceTimersByTimeAsync(45000);
+            expect((await preparing).sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+            expect(postChatCompletion).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
         const [jev, state, questions] = askJev.mock.calls[0];
         expect(jev).toBe(host.jevConnection);
         expect(state).toBe("The chat so far. The last message is the user's; the next reply answers it.\n\nKeeper Orrin: The lamp is lit.\n\nWren: Who keeps it tonight?");

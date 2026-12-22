@@ -153,6 +153,10 @@ function callStep(run, { label, detail, advice }, call) {
 
 // What Second look's call gives when it fails: its run goes on, so the first pick still goes in.
 const SECOND_LOOK_FAILED = Symbol('second look failed');
+// Second look's call gets what is left of the pick's time, less a second to send what the first pick chose, and is left
+// out when that is too short for an answer.
+const SECOND_LOOK_MARGIN_MS = 1000;
+const SECOND_LOOK_SHORTEST_MS = 3000;
 
 /**
  * Second look's call as a step of the pick's run that, unlike callStep's, lets the run go on when it fails: the call
@@ -372,9 +376,25 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
     // their keys and the pick left are asked about once more, in a table of their own.
     const lookedBooks = secondLookBooks(books, lore, messages);
     if (!lookedBooks.length) return lore;
-    const askAgain = askOnLoreBase(model.connection, { asStep: call => secondLookStep(run, pickCall, call), signal: run.signal, isUrgent: true });
-    const second = await loreForReply({ scene, books: lookedBooks, ask: askAgain, pickLimit: SECOND_LOOK_PICKS, loreBudget });
-    return withSecondLook(lore, second, books, loreBudget);
+    const timeLeftMs = run.remainingMs() - SECOND_LOOK_MARGIN_MS;
+    if (timeLeftMs < SECOND_LOOK_SHORTEST_MS) {
+        log.verbose("LoreBase: the first pick left no time for a second look");
+        return lore;
+    }
+    // Ends its wait for a turn and its call before the run's own limit would drop the first pick with it.
+    const outOfTime = new AbortController();
+    const timer = setTimeout(() => outOfTime.abort(new Error('the second look ran out of time')), timeLeftMs);
+    try {
+        const askAgain = askOnLoreBase(model.connection, {
+            asStep: call => secondLookStep(run, pickCall, signal => call(AbortSignal.any([signal, outOfTime.signal]))),
+            signal: AbortSignal.any([run.signal, outOfTime.signal]),
+            isUrgent: true,
+        });
+        const second = await loreForReply({ scene, books: lookedBooks, ask: askAgain, pickLimit: SECOND_LOOK_PICKS, loreBudget });
+        return withSecondLook(lore, second, books, loreBudget);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 /**
