@@ -155,7 +155,8 @@ export async function writeEventText(collectionId, event, { text, payload }, set
     invalidateStoryEventsCache(collectionId);
     if (saved.metadata.event_id) {
         forgetIndexedEvents(collectionId, [saved.metadata.event_id]);
-        addIndexedEvents(collectionId, [saved.metadata]);
+        // Its payload holds no text, and the index keeps a replacement's words to recall it.
+        addIndexedEvents(collectionId, [{ ...saved.metadata, text: textWithoutKeywordSuffix(text) }]);
     }
     return saved;
 }
@@ -238,8 +239,9 @@ export async function writeEventFields(collectionId, eventId, fields, settings, 
             const names = new Set(audience.map(name => name.toLowerCase()));
             payload.informed_characters = (fields.characters ?? current.characters ?? []).filter(name => names.has(name.toLowerCase()));
         }
-        editedEvent = { ...stored.metadata, ...payload };
-        return { text: buildEmbedText({ ...current, ...fields, ...payload }), payload };
+        const text = buildEmbedText({ ...current, ...fields, ...payload });
+        editedEvent = { ...stored.metadata, ...payload, text };
+        return { text, payload };
     }, settings);
     if (saved !== null) {
         invalidateCoreFactsCache(collectionId);

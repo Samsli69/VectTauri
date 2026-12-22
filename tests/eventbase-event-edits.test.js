@@ -316,3 +316,30 @@ describe('deleteEventPoints', () => {
         expect(announceEventsRemoved).not.toHaveBeenCalled();
     });
 });
+
+describe('an edit of an event that updates an earlier one', () => {
+    const OLDER = { event_id: 'old', text: '[item] Mira owns the ring.', source_window_end: 5 };
+    const TEXT = '[item] Mira gave the ring to Tom.';
+    const EDITED = '[item] Mira sold the ring to Tom.';
+    const PAYLOAD = { event_id: 'evt-key', event_type: 'item', importance: 6, source_window_end: 9, updates: 'old' };
+
+    // Qdrant answers a point with its text and hash in the payload too; Standard's payload holds neither.
+    it.each([['Qdrant', { ...PAYLOAD, hash: EVENT_HASH, text: TEXT }], ['Standard', PAYLOAD]])('recalls its new text, as %s stores it', async (_, metadata) => {
+        const { indexCollectionEvents, updateLookupFor } = await import('../src/features/eventbase/eventbase-subject-index.js');
+        const { resolveUpdateLinks } = await import('../src/features/eventbase/eventbase-updates-core.js');
+        const recalled = () => {
+            const event = { ...OLDER };
+            const { events, marks } = resolveUpdateLinks([event], { collectionIdOf: () => HARBOR, lookupFor: updateLookupFor });
+            return { text: events[0].text, summary: marks.get(event).supersededBy.summary };
+        };
+        backend.getChunk.mockResolvedValue({ hash: EVENT_HASH, text: TEXT, metadata });
+
+        indexCollectionEvents(HARBOR, [OLDER, { ...PAYLOAD, text: TEXT }]);
+        await writeEventText(HARBOR, { hash: EVENT_HASH }, { text: EDITED, payload: {} }, SETTINGS);
+        expect(recalled()).toEqual({ text: EDITED, summary: 'Mira sold the ring to Tom.' });
+
+        indexCollectionEvents(HARBOR, [OLDER, { ...PAYLOAD, text: TEXT }]);
+        await writeEventFields(HARBOR, 'evt-key', { summary: 'Mira sold the ring to Tom.' }, SETTINGS);
+        expect(recalled()).toEqual({ text: EDITED, summary: 'Mira sold the ring to Tom.' });
+    });
+});
