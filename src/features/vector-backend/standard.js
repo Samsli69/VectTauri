@@ -851,8 +851,9 @@ export class StandardBackend extends VectorBackend {
         if (this.pluginAvailable) {
             const discoveredSources = Array.isArray(settings._discoveredSources) ? settings._discoveredSources : [];
             const targets = discoveredSources.length > 0
+                // A source whose model discovery could not name (Transformers has none) still has its one index.
                 ? discoveredSources.flatMap(({ source, models }) =>
-                    (models || []).map(m => ({ source, model: m?.path ?? '' })))
+                    (models?.length ? models : [null]).map(m => ({ source, model: m?.path ?? '' })))
                 : [{ source: settings.embedding_provider || 'transformers', model: getModelFromSettings(settings) }];
 
             const errors = [];

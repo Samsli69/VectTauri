@@ -106,7 +106,7 @@ vi.mock('../../../../utils.js', () => ({}));
 
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
 const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
-const { clearExtractionCaches, getDeletedTailRefusal, getVectorizationTip, readEventBaseProgress, removeDeletedTailRefusalKeys, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
+const { clearExtractionCaches, getDeletedTailRefusal, getVectorizationTip, markWindowUnfinished, readEventBaseProgress, removeDeletedTailRefusalKeys, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
 const { getPinnedHashes, setEventsPinned } = await import('../src/features/collections/eventbase-pins.js');
 const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
@@ -217,6 +217,22 @@ describe('auto-sync on a chat whose end was deleted', () => {
         const call = extractEvents.mock.calls.find(([{ windowStart }]) => windowStart === 6);
         extractEvents.mockImplementation(originalExtract);
         expect(call[0].messages.map(message => message.mes)).toEqual(['message 6', 'route B 7']);
+    });
+
+    it('keeps the failed windows still in the chat on their record, and drops those past its end', async () => {
+        const chatUUID = await chatReadTo11();
+        const hashes = (from, to) => story(from, to).map(hashSourceMessage);
+        markWindowUnfinished(hashes(0, 1), key(chatUUID));
+        markWindowUnfinished(hashes(1, 3), key(chatUUID), true);
+        markWindowUnfinished(hashes(8, 9), key(chatUUID));
+        markWindowUnfinished(hashes(7, 9), key(chatUUID), true);
+
+        await autoSync(story(0, 5), chatUUID);
+
+        expect(getVectorizationTip(key(chatUUID))).toBe(6);
+        expect(readEventBaseProgress(key(chatUUID)).unfinishedWindows).toEqual([
+            `v2:${hashes(0, 1).join(',')}`, `ov:${hashes(1, 3).join(',')}`,
+        ]);
     });
 
     it('removes nothing on a regenerate of the turn auto-sync held back', async () => {

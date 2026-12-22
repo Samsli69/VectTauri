@@ -612,6 +612,18 @@ describe('StandardBackend', () => {
             ]);
         });
 
+        it('purges the index of a source whose model discovery could not name', async () => {
+            await backend.purgeVectorIndex('col', {
+                ...defaultSettings,
+                embedding_provider: 'openrouter',
+                _discoveredSources: [{ source: 'transformers', models: [] }],
+            });
+
+            expect(purgeBodies()).toEqual([
+                { backend: 'vectra', collectionId: 'col', source: 'transformers', model: '' },
+            ]);
+        });
+
         it('targets the current provider when no discovery data is passed', async () => {
             await backend.purgeVectorIndex('col', defaultSettings);
 

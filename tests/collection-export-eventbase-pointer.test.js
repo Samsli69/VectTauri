@@ -247,10 +247,11 @@ describe('an export carries the pointer, and its import carries on from it', () 
         expect(getVectorizationTip(IMPORTED_KEY)).toBeUndefined();
     });
 
-    it('leaves none after an import that is stopped, though the file holds one', async () => {
+    it('leaves none after an import that is stopped and whose original content cannot be put back, though the file holds one', async () => {
         insertVectorItems.mockRejectedValue(Object.assign(new Error('Import stopped by user'), { name: 'AbortError' }));
 
-        await expect(importCollection(file, SETTINGS, { overwrite: true, forceReembed: true })).rejects.toThrow('stopped by user');
+        await expect(importCollection(file, SETTINGS, { overwrite: true, forceReembed: true }))
+            .rejects.toThrow(/^The import was stopped\. The original content .* could not be put back/);
 
         expect(getCollectionMeta(IMPORTED_KEY).eventbaseProgress).toBeUndefined();
     });

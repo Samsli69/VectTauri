@@ -230,7 +230,7 @@ describe('an import in overwrite mode keeps the original collection restorable',
         insertMode = 'failAfterFirst';
 
         await expect(importCollection(fileWith(250), SETTINGS, { overwrite: true }))
-            .rejects.toThrow('Failed to insert chunks: backend boom');
+            .rejects.toThrow(/^Failed to insert chunks: backend boom.*original content .* could not be put back/);
 
         expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/rollback/i), expect.anything());
     });

@@ -854,7 +854,7 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
             // The windows read past the chat's end are no longer the chat's, whether or not they stored an event: off the
             // record and the unfinished one, so the kept messages of a window cut in two are read again.
             const storyHashSet = new Set(storyHashes.flat().map(String));
-            const isPastTheEnd = fingerprint => fingerprint.split(',').some(hash => !storyHashSet.has(hash));
+            const isPastTheEnd = fingerprint => failedHashes(fingerprint).some(hash => !storyHashSet.has(hash));
             const windows = readEventBaseProgress(registryKey).extractedWindows;
             if (Array.isArray(windows)) {
                 const keptWindows = windows.filter(fingerprint => !isPastTheEnd(fingerprint));

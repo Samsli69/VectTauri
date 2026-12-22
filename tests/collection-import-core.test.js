@@ -312,6 +312,35 @@ describe('sanitizedChunkMetadata', () => {
         expect(sanitizedChunkMetadata(legitEventMetadata)).toEqual(legitEventMetadata);
     });
 
+    // Each of these is written by a feature and read back: read_started_at by the purge of deleted messages, updates by
+    // recall (null once its target is gone), evolution by the character changes, name by the Chunk Visualizer (null
+    // once cleared).
+    it('keeps the fields written after the event itself, and the ones cleared to null', () => {
+        const metadata = {
+            ...legitEventMetadata,
+            state_basis: 'observed',
+            source_datetime: '2026-01-01T00:30:00+05:00',
+            sensory_detail: 'the smell of tar',
+            habit: 'taps the rail',
+            updates: 'eb_0_0_0_xyz',
+            read_started_at: 1767225500000,
+            evolution: { character: 'Rose', kind: 'change', after: 'trusts the guard', trigger: 'the rescue' },
+            name: 'The gate opens',
+        };
+        expect(sanitizedChunkMetadata(metadata)).toEqual(metadata);
+        expect(chunkMetadataAudit(metadata)).toEqual({ errors: [], warnings: [] });
+        expect(sanitizedChunkMetadata({ updates: null, name: null })).toEqual({ updates: null, name: null });
+        expect(chunkMetadataAudit({ updates: null, name: null }).errors).toEqual([]);
+    });
+
+    it('leaves out an evolution its reader would not take, without refusing the file', () => {
+        for (const evolution of [{}, 'changed', { character: 'Tam', kind: 'change', after: 'trusts the guard' }]) {
+            const metadata = { state_basis: 'observed', characters: ['Rose'], evolution };
+            expect(sanitizedChunkMetadata(metadata)).toEqual({ state_basis: 'observed', characters: ['Rose'] });
+            expect(chunkMetadataAudit(metadata).errors).toEqual([]);
+        }
+    });
+
     it('gives an empty metadata for one that is not an object', () => {
         for (const metadata of [undefined, null, 'words', 42, ['not', 'an', 'object']]) {
             expect(sanitizedChunkMetadata(metadata), String(metadata)).toEqual({});
