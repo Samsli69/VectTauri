@@ -42,4 +42,26 @@ describe('buildRecap', () => {
         const open = Array.from({ length: 20 }, (_, i) => `t${i}`);
         expect(buildRecap([event(1, { open_threads: open })], () => true).threads).toHaveLength(12);
     });
+    it('keeps each event\'s id and retained event for its source view, without changing when, summary or order', () => {
+        const first = event(1, {
+            summary: 'Tav bought armour', source_window_start: 0, source_window_end: 1,
+            source_message_hashes: ['h0', 'h1'], source_message_ids: [0, 1],
+        });
+        const second = event(2, { event_id: 'evt-2', source_window_start: 1, source_window_end: 2, source_message_hashes: ['h1', 'h2'] });
+        const { events } = buildRecap([second, first], () => true);
+        expect(events.map(e => e.when)).toEqual(['msg 1', 'msg 2']);
+        expect(events.map(e => e.summary)).toEqual(['Tav bought armour', 's2']);
+        expect(events.map(e => e.eventId)).toEqual(['e1', 'evt-2']);
+        expect(events[0].event).toMatchObject({
+            event_id: 'e1', source_window_start: 0, source_window_end: 1,
+            source_message_hashes: ['h0', 'h1'], source_message_ids: [0, 1], summary: 'Tav bought armour',
+        });
+        expect(events[1].event).toMatchObject({ event_id: 'evt-2', source_window_start: 1, source_window_end: 2 });
+    });
+    it('names an event with no event_id by a null id and keeps the event for its source', () => {
+        const old = { source_window_start: 1, source_window_end: 2, summary: 'Old memory.' };
+        const [entry] = buildRecap([old], () => true).events;
+        expect(entry.eventId).toBeNull();
+        expect(entry.event).toMatchObject({ source_window_start: 1, source_window_end: 2, summary: 'Old memory.' });
+    });
 });

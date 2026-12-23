@@ -9,7 +9,7 @@ import { getChatUUID } from '../../shared/collection-ids.js';
 import { log } from '../../sillytavern/log.js';
 import { localizePanel } from '../../shared/rp-locale.js';
 import {
-    branchCheck, collectionInUse, currentMemory, listWholeStoryEvents, NOT_IN_USE_REASON,
+    branchCheck, collectionInUse, currentMemory, listWholeStoryEvents, NOT_IN_USE_REASON, openEventSource,
 } from '../eventbase/index.js';
 import { currentStoryStateText } from '../vecttauri/index.js';
 import { buildRecap } from './recap-core.js';
@@ -25,6 +25,36 @@ function element(tag, text, isLabel = false) {
 function list(lines) {
     const node = document.createElement('ul');
     node.append(...lines.map(line => element('li', line)));
+    return node;
+}
+
+// Each retained event is a button whose label is the event's own line, so the dialog reads as before and a click opens
+// the chat messages it was read from.
+function eventList(events, messages, collectionName) {
+    const node = document.createElement('ul');
+    for (const entry of events) {
+        const item = document.createElement('li');
+        const text = `${entry.when} — ${entry.summary}`;
+        if (!entry.event) {
+            item.textContent = text;
+            node.append(item);
+            continue;
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'vfx-recap-event';
+        button.textContent = text;
+        button.title = 'Show the chat messages this memory was read from';
+        Object.assign(button.style, {
+            background: 'none', border: '0', padding: '0', font: 'inherit', color: 'inherit',
+            textAlign: 'left', cursor: 'pointer', textDecoration: 'underline',
+        });
+        button.addEventListener('click', () => {
+            void openEventSource({ event: entry.event, messages, collectionName });
+        });
+        item.append(button);
+        node.append(item);
+    }
     return node;
 }
 
@@ -70,7 +100,7 @@ async function recapContent(settings, uuid) {
     const content = [];
     if (own.isPaused) content.push(element('p', 'This collection is paused: replies do not read it.', true));
     if (hidden) content.push(element('p', hiddenNotice(hidden, threads.length > 0, settings.ui_language)));
-    if (events.length) content.push(element('h4', 'Latest events', true), list(events.map(e => `${e.when} — ${e.summary}`)));
+    if (events.length) content.push(element('h4', 'Latest events', true), eventList(events, messages, own.name || ''));
     if (threads.length) content.push(element('h4', 'Open threads', true), list(threads));
     if (note) {
         const block = element('p', note);

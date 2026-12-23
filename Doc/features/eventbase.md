@@ -8,6 +8,7 @@ EventBase is how VectTauri remembers. It reads your chat a few messages at a tim
 - [Why a real vector database](#why-a-real-vector-database)
 - [Next to the other ways to remember](#next-to-the-other-ways-to-remember)
 - [What goes into the prompt](#what-goes-into-the-prompt)
+- [Where a memory came from](#where-a-memory-came-from)
 - [Memory-aware extraction](#memory-aware-extraction)
 - [The settings](#the-settings)
 
@@ -149,6 +150,26 @@ With this option on, the built-in extraction prompt asks for an optional `state_
 **Presence hints** is on by default. A note such as “not_present: Aria (may not know this)” asks the model to keep knowledge separate when one narrator voices several characters. Candidates are known characters speaking or mentioned in the last four messages, including aliases merged in StoryArc. Your personas are excluded. For private exchanges, the default extractor can record who actually learned the information in `informed_characters`. With a single named thread, a later explicit disclosure in the indexed chat can lift that warning. The event then also says who was told and when, as in “Informed then: Ana, Bo. Informed later: Cy (msg 80).” A disclosure that is itself a belief, a report or an event you edited isn't listed there. A whispered rumor says “Reported account. Unconfirmed.” like a public one. Events without an explicit audience use the original cast as a fallback. These are tentative hints. The narrator still receives the event.
 
 To see exactly what a message would bring back, press **Test a query** on the **Action** page. It runs the search for any text you type, and shows the block without sending anything.
+
+## Where a memory came from
+
+A stored event remembers the chat window it was read from: its positions (`source_window_start`, `source_window_end`), the message positions it covered (`source_message_ids`), and a fingerprint of each message by its name and words (`source_message_hashes`). Two places in the interface show those messages back to you, read-only:
+
+- **Database Browser → Chunk Visualizer**: open an event; its form shows the **Event ID** beside the **Point hash** (the two are different: the first stays with the event through edits, the second is where its vector is stored), and a **Source** button opens the source view. A lorebook's LoreBase parts have no Source button. An event with no event ID shows only its point hash.
+- **Where were we?**: each line of **Latest events** is a button (its text is unchanged: `msg N — summary`); a click opens the same source view for that retained event. Events filtered out of the branch are not shown, so they cannot be opened here.
+
+The source view opens in a wide popup. It shows the event's ID, point hash, collection, type, importance, state basis and summary; a status and an explanation; then the chat messages it was read from, each with its raw story index (`Message 3`, the same numbering as `msg 3` and the origin line, not a separate 1-based count), speaker, and text (up to 600 characters per message). Nothing is written, injected or sent, and no model or embedding call is made. If the open chat's messages cannot be read, the popup still opens and says what it can.
+
+| Status | What it means | What is shown |
+|---|---|---|
+| **Verified** | The recorded positions exist and every recorded fingerprint matches the message at that position. | The messages at the recorded window. |
+| **Changed since it was read** | The recorded positions exist but at least one fingerprint differs: a message was edited or replaced, or the memory was read in another chat, branch or archive. | The current messages at those positions, each marked when it differs from the recorded message. |
+| **Moved** | The recorded window cannot be shown at its positions, but its fingerprints appear together elsewhere in the chat. | The messages at the found window; the note names the recorded positions and, when the same sequence matches more than one place, how many places match (the first is shown). |
+| **Missing** | The window has no valid positions in this chat and the fingerprints are nowhere in it: the messages were deleted, or the memory belongs to another chat or an archive. | No messages are invented; the note says why. |
+| **Positions only (not verified)** | An older event has valid positions but no message fingerprints. | The messages at those positions, marked as positions only. |
+| **No source** | The event has neither valid positions nor fingerprints. | No messages; the note says so. |
+
+Repeated identical messages are numbered across the whole story (`distinguishRepeats`), so a repeated message is recognised at its own occurrence; a sequence that still matches several places is reported as ambiguous rather than silently picked. Limits: the source is read against the **open chat** only — a memory from another chat or an archived chat file usually reads as Changed or Missing; an old event without fingerprints can only show positions; a moved search is bounded to the open chat's messages and lists up to five candidate places; text is cut for display only and the stored event is never changed. Reads leave the collection, its exports and the retrieval trace untouched. Source from **Last retrieval** or the memory receipt is not offered yet: that trace holds no message fingerprints. Editing a memory, marking it replaced, and undoing a deletion are separate actions, not part of this view.
 
 ## Memory-aware extraction
 

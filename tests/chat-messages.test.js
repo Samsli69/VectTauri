@@ -227,14 +227,17 @@ describe('the one read path', () => {
             .filter(([path, reads]) => reads.length > 0 && path !== 'shared/chat-messages.js'));
         expect(readers).toEqual({
             // Story order: extraction, its runs and counts, and /vf-vectorize's message IDs mapped onto it.
+            'features/agent-tools/agent-tools.js': ['chatMessages', 'storyMessages'], // the open chat and its story order: memory tools only
             'features/eventbase/content-vectorizer.js': ['openChatStoryOrder', 'storyMessages'],
             'features/eventbase/eventbase-chat-sync.js': ['storyMessages'],
             'features/eventbase/eventbase-fork.js': ['storyMessages'],
             'features/eventbase/eventbase-read-again.js': ['storyMessages'],
+            'features/eventbase/eventbase-source.js': ['storyMessages'], // the messages a stored event was read from
             'features/eventbase/eventbase-store.js': ['storyMessages'],
             'features/eventbase/eventbase-workflow.js': ['storyMessages'],
             'features/eventbase/extraction-coverage.js': ['storyMessages'],
             'features/eventbase/scene-budget.js': ['storyMessages'],    // the scene the memory budget reads, in story order
+            'features/database-browser/chunk-visualizer.js': ['storyMessages'], // the source button of an event form
             'features/diagnostics/rp-review.js': ['storyMessages'],
             'features/living-lore/living-lore.js': ['storyMessages'], // the message an update rests on, by its events' message numbers
             'shared/living-lore.js': ['storyMessages'],
@@ -250,6 +253,7 @@ describe('the one read path', () => {
             'features/lorebase/lorebase-carry.js': ['chatMessages'],   // the user message a reply answers, for Carry over
             'features/lorebase/lorebase-scene.js': ['chatMessages'],
             'features/lorebase/lorebase-tester.js': ['chatMessages'],
+            'features/recap/memory-receipt.js': ['chatMessages'],     // the stored reply a receipt may go under
             // The chat by its message IDs: /vf-vectorize's end= held to its last.
             'features/slash-commands/slash-commands.js': ['chatMessages'],
             // Story order mapped back to the chat: ghosting, and what the prompt holds of it, which the exact quotes read too.

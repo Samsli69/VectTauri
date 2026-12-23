@@ -331,18 +331,21 @@ function loreBasePartMarkup(view) {
  * is read only (loreBasePartMarkup).
  *
  * @param {{number: number, hash: string|number, origin: {text: string, name: string}, isLoreBasePart?: boolean,
- *   title?: string, canEditEntry?: boolean, fields: ReturnType<import('./chunk-visualizer-core.js').savedChunkFields>,
+ *   title?: string, canEditEntry?: boolean, eventId?: string|null, fields: ReturnType<import('./chunk-visualizer-core.js').savedChunkFields>,
  *   event: ReturnType<import('./chunk-visualizer-core.js').eventFields>}} view - title: a LoreBase part's, its entry's;
- *   canEditEntry: whether a LoreBase part's entry can be edited
+ *   canEditEntry: whether a LoreBase part's entry can be edited; eventId: the event's own ID, beside the point hash
  * @returns {string}
  */
 export function chunkFormMarkup(view) {
     if (view.isLoreBasePart) return loreBasePartMarkup(view);
     const { fields, event } = view;
+    const eventId = view.eventId === undefined || view.eventId === null ? '' : String(view.eventId).trim();
     const origin = controlRow([
         linePill(view.origin),
+        eventId ? linePill({ text: 'Event ID', name: eventId }) : '',
         event.sentAt ? linePill({ text: 'Sent', name: event.sentAt }, { icon: 'fa-clock' }) : '',
-        linePill({ text: 'ID', name: String(view.hash) }),
+        linePill({ text: 'Point hash', name: String(view.hash) }),
+        button({ text: 'Source', icon: 'fa-link', data: action('source') }),
     ].filter(Boolean));
     const parts = [
         // tokenizerLockMarkup's place, filled once the collection's record says it takes no new vector.

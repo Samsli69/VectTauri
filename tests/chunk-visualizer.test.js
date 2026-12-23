@@ -19,6 +19,7 @@ import $ from 'jquery';
 const host = vi.hoisted(() => ({
     answer: true, canClose: null, calls: [], items: [],
     deletedTailRefusal: null, refusalKeys: [], refusalRemovals: [],
+    messages: [], throwMessages: false,
 }));
 
 const backend = vi.hoisted(() => ({
@@ -40,14 +41,17 @@ vi.mock('../src/features/vector-backend/index.js', async () => ({
 }));
 const announceEventsRemoved = vi.hoisted(() => vi.fn());
 const keepWindowsOfRemovedEvents = vi.hoisted(() => vi.fn());
+const openEventSource = vi.hoisted(() => vi.fn(async () => {}));
 // EventBase's own route for an edit of its events, on the stubs it writes through.
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
     keepWindowsOfRemovedEvents,
+    readStoredEvents: vi.fn(async () => []),
     eventPointHash: id => 7_000_000 + [...String(id)].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000003, 3),
 }));
 vi.mock('../src/features/eventbase/eventbase-announcements.js', () => ({ announceEventCorrected: vi.fn(), announceEventsRemoved }));
 vi.mock('../src/features/eventbase/index.js', async () => ({
     ...(await import('../src/features/eventbase/eventbase-event-edits.js')),
+    openEventSource,
     writeStoredFields: (await import('../src/features/eventbase/eventbase-write-turns.js')).writeStoredFields,
     packTimelineSortKey: (message, order) => message * 1000 + order,
     getDeletedTailRefusal: (registryKey) => {
@@ -67,8 +71,14 @@ vi.mock('../src/features/eventbase/index.js', async () => ({
         return host.deletedTailRefusal;
     },
 }));
+vi.mock('../src/shared/chat-messages.js', () => ({
+    storyMessages: () => {
+        if (host.throwMessages) throw new Error('the chat could not be read');
+        return host.messages;
+    },
+}));
 // Pins live in the collections feature, whose barrel reaches SillyTavern's secrets; no test here pins an event.
-vi.mock('../src/features/collections/index.js', () => ({ isEventPinned: () => false, setEventPinned: vi.fn() }));
+vi.mock('../src/features/collections/index.js', () => ({ isEventPinned: () => false, setEventPinned: vi.fn(), setEventsPinned: vi.fn() }));
 vi.mock('../src/features/keyword-search/index.js', () => ({
     languageModeLabel: mode => ({ intl: 'Intl.Segmenter (English / Latin)', jieba_tw: 'Traditional Chinese (Jieba WASM)' })[mode] ?? String(mode),
 }));
@@ -130,6 +140,9 @@ beforeEach(() => {
     host.deletedTailRefusal = null;
     host.refusalKeys = [];
     host.refusalRemovals = [];
+    host.messages = [];
+    host.throwMessages = false;
+    openEventSource.mockReset().mockResolvedValue(undefined);
     host.items = [
         { hash: 1000, index: 0, text: 'The gate stood open.', metadata: { keywords: [{ text: 'gate', weight: 1.5 }] } },
         { hash: 1001, index: 1, text: 'The tide came in.', metadata: { name: 'Tide' } },
@@ -299,6 +312,66 @@ describe('editing an event', () => {
         const [stored] = backend.insertVectorItems.mock.calls[0][1];
         expect(stored).toMatchObject({ hash: pointHashOf('evt-harbor-1'), text: 'Orrin hid the brass key.', metadata: { event_id: 'evt-harbor-1', keywords: ['orrin', 'key'], importance: 6 } });
         expect(backend.deleteVectorItems).not.toHaveBeenCalled();
+    });
+
+    it('shows the event\'s own ID beside the point hash, and opens its source with the chat messages', async () => {
+        const hash = pointHashOf('evt-harbor-1');
+        host.messages = [{ name: 'Orrin', mes: 'I hid the key.', is_user: false }, { name: 'Tav', mes: 'Where?', is_user: true }];
+        host.items = [{
+            hash, index: 1,
+            text: 'Orrin hid the key. [KEYWORDS: orrin key]',
+            metadata: {
+                event_id: 'evt-harbor-1', keywords: ['orrin', 'key'], importance: 6, event_type: 'revelation',
+                source_window_start: 0, source_window_end: 1, source_message_hashes: ['h0', 'h1'],
+            },
+        }];
+        await openHarbor(SETTINGS, EVENTS);
+        await openChunk('0');
+        const pills = [...document.querySelectorAll('#vectfox_chunk_pane .vfx-pill')].map(pill => pill.textContent);
+        expect(pills).toEqual(['Messages: 0 to 1', 'Event ID: evt-harbor-1', 'Point hash: ' + hash]);
+        const source = actionButton('source');
+        expect(source).not.toBeNull();
+        expect(source.textContent.trim()).toBe('Source');
+
+        source.click();
+        await vi.waitFor(() => expect(openEventSource).toHaveBeenCalledTimes(1));
+        expect(openEventSource).toHaveBeenCalledWith({
+            event: expect.objectContaining({
+                event_id: 'evt-harbor-1', event_type: 'revelation', source_window_start: 0, source_window_end: 1,
+                source_message_hashes: ['h0', 'h1'], _hash: hash, text: 'Orrin hid the key.',
+            }),
+            messages: host.messages,
+            collectionName: 'Harbor chat',
+        });
+    });
+
+    it('still opens the source popup with no messages when the chat cannot be read', async () => {
+        host.items = [eventItem(pointHashOf('evt-harbor-1'))];
+        await openHarbor(SETTINGS, EVENTS);
+        await openChunk('0');
+        host.throwMessages = true;
+        actionButton('source').click();
+        await vi.waitFor(() => expect(openEventSource).toHaveBeenCalledTimes(1));
+        expect(openEventSource.mock.calls[0][0]).toMatchObject({
+            event: expect.objectContaining({ event_id: 'evt-harbor-1', _hash: pointHashOf('evt-harbor-1') }),
+            messages: [],
+            collectionName: 'Harbor chat',
+        });
+    });
+
+    it('offers Source even for an event with no source, and shows no Event ID pill when it has none', async () => {
+        host.items = [{ hash: 3000, index: 0, text: 'A note with no event.', metadata: {} }];
+        await openHarbor(SETTINGS, EVENTS);
+        await openChunk('0');
+        const pills = [...document.querySelectorAll('#vectfox_chunk_pane .vfx-pill')].map(pill => pill.textContent);
+        expect(pills).toEqual(['Message: 0', 'Point hash: 3000']);
+        actionButton('source').click();
+        await vi.waitFor(() => expect(openEventSource).toHaveBeenCalledTimes(1));
+        expect(openEventSource.mock.calls[0][0]).toMatchObject({
+            event: { _hash: 3000, text: 'A note with no event.' },
+            messages: [],
+            collectionName: 'Harbor chat',
+        });
     });
 
     it('moves an event an earlier edit stored under a text ID back to its own ID, and deletes that copy', async () => {
@@ -581,6 +654,7 @@ describe("a lorebook's LoreBase parts", () => {
         expect($id('vectfox_chunk_text').readOnly).toBe(true);
         expect(document.querySelector('[data-chunk-text-count]').textContent).toBe('22 characters.');
         expect(document.querySelector('[data-chunk-action="save"], [data-chunk-action="delete"], [data-chunk-action="bulk-delete"]')).toBeNull();
+        expect(actionButton('source')).toBeNull();
         // No entry editor was given, as for a leftover's parts.
         expect(actionButton('edit-entry')).toBeNull();
         await openChunk('2');

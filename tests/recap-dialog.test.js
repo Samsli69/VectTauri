@@ -7,14 +7,14 @@
 /* global document -- this file runs under the jsdom environment */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ settings: {}, chatIds: ['chat-a'], inUse: null, reason: null, events: [], note: '' }));
+const host = vi.hoisted(() => ({ settings: {}, chatIds: ['chat-a'], inUse: null, reason: null, events: [], note: '', messages: ['messages'] }));
 
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { get vecttauri() { return host.settings; } } }));
 vi.mock('../src/sillytavern/popup.js', () => ({ noticePopup: vi.fn(async () => {}) }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn() } }));
 // The barrel also exports the receipt, whose own tests are memory-receipt.test.js.
 vi.mock('../src/features/recap/memory-receipt.js', () => ({ initializeMemoryReceipt: vi.fn() }));
-vi.mock('../src/shared/chat-messages.js', () => ({ storyMessages: () => ['messages'] }));
+vi.mock('../src/shared/chat-messages.js', () => ({ storyMessages: () => host.messages }));
 vi.mock('../src/shared/collection-ids.js', () => ({
     getChatUUID: () => (host.chatIds.length > 1 ? host.chatIds.shift() : host.chatIds[0]),
 }));
@@ -30,10 +30,11 @@ vi.mock('../src/features/eventbase/index.js', async () => ({
     listWholeStoryEvents: vi.fn(async () => host.events),
     branchCheck: vi.fn(() => () => true),
     currentMemory: vi.fn(() => event => event.summary !== 'from elsewhere'),
+    openEventSource: vi.fn(async () => {}),
 }));
 
 const { noticePopup } = await import('../src/sillytavern/popup.js');
-const { listWholeStoryEvents, currentMemory } = await import('../src/features/eventbase/index.js');
+const { listWholeStoryEvents, currentMemory, openEventSource } = await import('../src/features/eventbase/index.js');
 const { openRecap } = await import('../src/features/recap/index.js');
 
 const event = (n, extra = {}) => ({ event_id: `e${n}`, source_window_end: n, summary: `s${n}`, ...extra });
@@ -53,6 +54,7 @@ beforeEach(() => {
     host.events = [event(1, { summary: 'Tav bought armour', open_threads: ['Prepare the expedition'] })];
     host.note = 'At the gate of Baldur.';
     host.reason = null;
+    host.messages = ['messages'];
 });
 
 describe('Where were we?', () => {
@@ -77,9 +79,10 @@ describe('Where were we?', () => {
     it('filters as recall does under strict isolation', async () => {
         host.settings.eventbase_branch_isolation = true;
         host.events = [event(1), event(2, { summary: 'from elsewhere' })];
-        const { text } = await shown();
+        const { body, text } = await shown();
         expect(text).toContain('s1');
         expect(text).not.toContain('from elsewhere');
+        expect(body.querySelectorAll('button.vfx-recap-event')).toHaveLength(1);
         expect(currentMemory).toHaveBeenCalledWith(['messages'], ['qdrant:col', 'col']);
         // The listing carries no frame; the filter needs the collection's own.
         expect(listWholeStoryEvents).toHaveBeenCalledWith('col', host.settings);
@@ -163,6 +166,36 @@ describe('Where were we?', () => {
         const { body, text } = await shown();
         expect(body.querySelector('img')).toBeNull();
         expect(text).toContain('<img src=x onerror=alert(1)>');
+    });
+
+    it('opens the source of a Latest event with the chat messages and the collection name', async () => {
+        host.messages = [{ name: 'Ana', mes: 'Hello.' }, { name: 'Tav', mes: 'I buy it.', is_user: true }];
+        host.inUse = { collectionId: 'col', registryKey: 'qdrant:col', name: 'Chat events' };
+        host.events = [event(2, {
+            summary: 'Tav bought armour', source_window_start: 0, source_window_end: 1,
+            source_message_hashes: ['h0', 'h1'], event_type: 'item_acquired', importance: 6,
+        })];
+        const { body } = await shown();
+        const buttons = [...body.querySelectorAll('button.vfx-recap-event')];
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0].textContent).toBe('msg 1 — Tav bought armour');
+        buttons[0].click();
+        expect(openEventSource).toHaveBeenCalledTimes(1);
+        expect(openEventSource).toHaveBeenCalledWith({
+            event: expect.objectContaining({
+                event_id: 'e2', source_window_start: 0, source_window_end: 1,
+                source_message_hashes: ['h0', 'h1'], summary: 'Tav bought armour',
+            }),
+            messages: host.messages,
+            collectionName: 'Chat events',
+        });
+    });
+
+    it('keeps the Latest events text as it was when the source button is added', async () => {
+        const { body, text } = await shown();
+        expect(text).toContain('msg 1 — Tav bought armour');
+        expect(body.querySelector('button.vfx-recap-event').textContent).toBe('msg 1 — Tav bought armour');
+        expect([...body.querySelectorAll('li')][0].textContent).toBe('msg 1 — Tav bought armour');
     });
 
     it('speaks French when the interface does', async () => {

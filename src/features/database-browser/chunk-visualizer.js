@@ -22,7 +22,8 @@
 import { qdrantTarget, textWithoutKeywordSuffix } from '../vector-backend/index.js';
 import { isEventPinned, setEventPinned } from '../collections/index.js';
 import {
-    deleteEventPoints, getDeletedTailRefusal, packTimelineSortKey, removeDeletedTailRefusalKeys, writeEditedFields, writeEventText,
+    deleteEventPoints, getDeletedTailRefusal, openEventSource, packTimelineSortKey, removeDeletedTailRefusalKeys, writeEditedFields,
+    writeEventText,
 } from '../eventbase/index.js';
 import { languageModeLabel } from '../keyword-search/index.js';
 import { getRequestHeaders } from '../../sillytavern/requests.js';
@@ -30,6 +31,7 @@ import { log } from '../../sillytavern/log.js';
 import { confirmPopup, openPanelPopup } from '../../sillytavern/popup.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { buildRegistryKey } from '../../shared/collection-ids.js';
+import { storyMessages } from '../../shared/chat-messages.js';
 import { bindGeneBehaviours } from '../../shared/gui-dna/gene-behaviours.js';
 import { listViewAfterSearchWord } from '../../shared/list-view-on-search.js';
 import {
@@ -376,6 +378,7 @@ function renderPane(root, session) {
         number: Number(chunk.key) + 1,
         hash: chunk.hash,
         origin: originLine(chunk),
+        eventId: chunk.metadata?.event_id ?? null,
         fields: chunk.fields,
         event: eventFields(chunk),
         isLoreBasePart: session.isLoreBaseParts,
@@ -627,6 +630,27 @@ async function editOpenEntry(root, session) {
 
 // ── Events ────────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Open the open chunk's source messages in the read-only source popup. The chat is read here, so a chat it cannot read
+ * still opens the popup and lets the source core report what it knows. Nothing is written, embedded or sent.
+ */
+async function openChunkSource(session) {
+    const chunk = openChunkOf(session);
+    if (!chunk) return;
+    let messages;
+    try {
+        messages = storyMessages();
+    } catch (error) {
+        log.warn('VectFox Chunk Visualizer: the chat messages could not be read for the source view:', error);
+        messages = [];
+    }
+    await openEventSource({
+        event: { ...(chunk.metadata || {}), _hash: chunk.hash, text: chunk.text },
+        messages: Array.isArray(messages) ? messages : [],
+        collectionName: session.collection.name || session.collection.id,
+    });
+}
+
 function runAction(root, session, button) {
     switch (button.dataset.chunkAction) {
         case 'open': return openChunk(root, session, button.dataset.chunkKey);
@@ -639,6 +663,7 @@ function runAction(root, session, button) {
         case 'edit-entry': return editOpenEntry(root, session);
         case 'delete': return deleteOpenChunk(root, session);
         case 'pin': return togglePinnedChunk(root, session);
+        case 'source': return openChunkSource(session);
         default: return undefined;
     }
 }

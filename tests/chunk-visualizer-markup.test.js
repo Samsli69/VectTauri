@@ -136,7 +136,7 @@ describe('the chunk form', () => {
         const form = parse(chunkFormMarkup(formView({ name: 'Tide <i>high</i>' })));
         expect(form.querySelector('.vfx-card-title').textContent).toBe('Tide <i>high</i>');
         // Each pill names its value: the DNA's pill shows a word or a value, so each is drawn as one value.
-        expect(pillsOf(form.querySelector('.vfx-control-row'))).toEqual(['Message: 4', 'ID: 1004']);
+        expect(pillsOf(form.querySelector('.vfx-control-row'))).toEqual(['Message: 4', 'Point hash: 1004']);
         expect(form.querySelector(`#${ids.name}`).value).toBe('Tide <i>high</i>');
         expect(form.querySelector(`#${ids.text}`).value).toBe('<b>The tide</b> came in.');
         expect(form.querySelector('b, i:not(.fa-solid):not(.fa-brands)')).toBeNull();
@@ -152,7 +152,25 @@ describe('the chunk form', () => {
             'Type: decision', 'Importance: 7 of 10', 'Concepts: trust', 'Open thread: the <b>map</b>',
         ]);
         expect(form.querySelector('.vfx-result b')).toBeNull();
-        expect(pillsOf(form.querySelector('.vfx-control-row'))).toEqual(['Message: 4', 'Sent: 2026-11-05 09:30 UTC', 'ID: 1004']);
+        expect(pillsOf(form.querySelector('.vfx-control-row'))).toEqual(['Message: 4', 'Sent: 2026-11-05 09:30 UTC', 'Point hash: 1004']);
+    });
+
+    it('names the event by its own ID beside the point hash, and offers Source', () => {
+        const form = parse(chunkFormMarkup({
+            ...formView({ event_id: 'evt-harbor-1' }),
+            eventId: 'evt-harbor-1',
+        }));
+        expect(pillsOf(form.querySelector('.vfx-control-row'))).toEqual(['Message: 4', 'Event ID: evt-harbor-1', 'Point hash: 1004']);
+        const source = form.querySelector('[data-chunk-action="source"]');
+        expect(source).not.toBeNull();
+        expect(source.textContent.trim()).toBe('Source');
+        expect(source.querySelector('.fa-link')).not.toBeNull();
+    });
+
+    it('shows no Event ID pill when the event has none, and still keeps the point hash', () => {
+        const form = parse(chunkFormMarkup({ ...formView(), eventId: null }));
+        expect(pillsOf(form.querySelector('.vfx-control-row'))).toEqual(['Message: 4', 'Point hash: 1004']);
+        expect(form.querySelector('[data-chunk-action="source"]')).not.toBeNull();
     });
 
     it("shows a LoreBase part read only: where it came from and its text under its entry's title, and no name, event, Save or Delete", () => {

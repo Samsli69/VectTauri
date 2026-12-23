@@ -36,6 +36,7 @@ export { testEventBaseConnection } from './eventbase-extractor.js';
 export { readEventFeed } from './eventbase-feed.js';
 export { findEventBaseForkSource, forkEventBaseFromSource } from './eventbase-fork.js';
 export { clearInterceptorPrompts, runEventBaseReplyStep, searchEventBaseAsReply } from './eventbase-reply.js';
+export { openEventSource } from './eventbase-source.js';
 export { planSceneBudget, withSceneBudget } from './scene-budget.js';
 export { packTimelineSortKey, parseEmbedText } from './eventbase-schema.js';
 export {
