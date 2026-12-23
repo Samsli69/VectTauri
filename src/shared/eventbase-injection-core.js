@@ -7,10 +7,145 @@
  * targets (formatStoryArcForInjection's maxBytes, formatCoreFactsBlock's maxBytes)
  * when a scene/profile or shared budget applies, and formatRetrievedMemories
  * applies the EventBase target around these formatters.
+ *
+ * Stored events are untrusted data (a collection can be imported, like a card or
+ * a lorebook): every formatter neutralizes host macros and memory-block wrapper
+ * tags in event text, and keeps it from forging block lines (D2/D4 of the
+ * 22/12 audit). User-supplied framing and RAG context are added by the caller
+ * and stay untouched.
  * ============================================================================
  */
 
 import { storyNowForBlock, relativeStoryTimeLabel } from './story-time.js';
+
+// ---------------------------------------------------------------------------
+// Untrusted event text (D2: macros, D4: wrapper and structure)
+// ---------------------------------------------------------------------------
+
+/**
+ * Wrapper tags always protected, whatever `rag_xml_tag` is set to: the default memory
+ * tag, the Summarizer's own tag, and the generic `memory` name the audit names (a stale
+ * or imported configuration may have wrapped the block in it, and an event must not
+ * close any of them).
+ */
+const BUILTIN_WRAPPER_TAGS = ['VectFoxMemory', 'VectFoxSummarizer', 'memory'];
+
+const _regexEscaped = text => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The wrapper tag names event text must not open or close for these settings: the
+ * default memory tag, the generic `memory` name, the Summarizer tag, and the
+ * configured `rag_xml_tag` when set. A configured tag is trimmed of spaces and
+ * accidental angle brackets so `memory` protects `</memory>` and `</MEMORY>` alike.
+ * @param {{rag_xml_tag?: string}|null|undefined} [settings]
+ * @returns {string[]}
+ */
+export function eventWrapperTagNames(settings) {
+    const configured = String(settings?.rag_xml_tag ?? '')
+        .trim()
+        .replace(/^<\s*\/?\s*/, '')
+        .replace(/\s*\/?>$/, '')
+        .trim();
+    return [...new Set([...BUILTIN_WRAPPER_TAGS, ...(configured ? [configured] : [])])];
+}
+
+/**
+ * Split every run of two or more braces with spaces: the host's macro engine looks
+ * for `{{...}}`, so `{{user}}` becomes `{ {user} }` and runs nothing while the
+ * original text stays readable. Single braces and ordinary prose are unchanged.
+ * @param {string} text
+ * @returns {string}
+ */
+function _defuseMacros(text) {
+    return text
+        .replace(/\{{2,}/g, braces => braces.split('').join(' '))
+        .replace(/\}{2,}/g, braces => braces.split('').join(' '));
+}
+
+/**
+ * Escape the angle brackets of every opening or closing tag whose name is one of
+ * the protected wrappers (`</memory>` → `&lt;/memory&gt;`), so event text can
+ * neither close a block nor open a fake one. Other markup, such as `<i>`, is left
+ * alone. A tag whose closing `>` is missing or followed by attributes still loses
+ * its opening `<` and cannot be read as a tag.
+ * @param {string} text
+ * @param {string[]} tags
+ * @returns {string}
+ */
+function _defuseWrapperTags(text, tags) {
+    if (!tags?.length) return text;
+    const names = [...new Set(tags)].filter(Boolean).sort((a, b) => b.length - a.length).map(_regexEscaped).join('|');
+    if (!names) return text;
+    const wrapperTag = new RegExp(`<\\s*\\/?\\s*(?:${names})(?![\\w:.-])(?:\\s*>)?`, 'gi');
+    return text.replace(wrapperTag, tag => tag.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+}
+
+/** Every kind of line break a reader or model can see: CR/LF, Unicode separators, VT, FF, NEL. */
+const _LINE_BREAKS = /[\r\n\u2028\u2029\v\f\u0085]/;
+const _LINE_BREAK_RUN = /[ \t]*[\r\n\u2028\u2029\v\f\u0085]+[ \t]*/g;
+/** Raw line separators JSON.stringify leaves unescaped; folded so a string never looks like a new line. */
+const _UNESCAPED_JSON_LINE_BREAKS = /[\u2028\u2029\u0085]/g;
+
+/**
+ * One event-derived value (or a whole formatted line) made safe for a single-line
+ * block: macros and protected wrapper tags are neutralized, and line breaks are
+ * folded to one space so event text cannot start a structure line (a fake
+ * `# Event 2`, `summary:` or `- #N:` line). Text without line breaks, macros or a
+ * protected tag is returned unchanged.
+ * @param {unknown} value
+ * @param {string[]} [tags] - Wrapper names, from eventWrapperTagNames
+ * @returns {string}
+ */
+export function sanitizeEventLine(value, tags = BUILTIN_WRAPPER_TAGS) {
+    const text = _defuseWrapperTags(_defuseMacros(String(value ?? '')), tags);
+    if (!_LINE_BREAKS.test(text)) return text;
+    return text.replace(_LINE_BREAK_RUN, ' ').replace(/^ +| +$/g, '');
+}
+
+/**
+ * A JSON value with event text neutralized: macros and protected wrapper tags are
+ * defused; JSON.stringify escapes quotes and line breaks, so no string can break
+ * the array or forge a structure line. Recurses through arrays and plain objects
+ * (an imported field can hold either).
+ * @param {unknown} value
+ * @param {string[]} tags
+ * @returns {unknown}
+ */
+function _sanitizeJsonValue(value, tags) {
+    if (typeof value === 'string') {
+        return _defuseWrapperTags(_defuseMacros(value), tags).replace(_UNESCAPED_JSON_LINE_BREAKS, ' ');
+    }
+    if (Array.isArray(value)) return value.map(item => _sanitizeJsonValue(item, tags));
+    if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+            _defuseWrapperTags(_defuseMacros(key), tags).replace(_UNESCAPED_JSON_LINE_BREAKS, ' '),
+            _sanitizeJsonValue(item, tags),
+        ]));
+    }
+    return value;
+}
+
+/** One cleaned event row prepared for the JSON formats. */
+function _sanitizeJsonRow(row, tags) {
+    return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, _sanitizeJsonValue(value, tags)]));
+}
+
+/** Every line of an event block sanitized as a single line. */
+const _sanitizeEventLines = (lines, tags) => lines.map(line => sanitizeEventLine(line, tags));
+
+/**
+ * An entity name kept from starting its mapping line as a block structure line:
+ * `- #999: forged` becomes `\- #999: forged` and `# Event 2` becomes `\# Event 2`,
+ * while ordinary names are returned untouched. (Only StoryArc's entity-name lines
+ * start with event-derived text; every other structure line has a fixed prefix.)
+ * @param {unknown} name
+ * @returns {string}
+ */
+function _structureSafeEntityName(name) {
+    return String(name ?? '')
+        .replace(/^(\s*)(-)(?=\s*#)/, '$1\\$2')
+        .replace(/^(\s*)(#)/, '$1\\$2');
+}
 
 // ---------------------------------------------------------------------------
 // Relative story time
@@ -113,10 +248,11 @@ function _updateMarkText(mark) {
  * @param {object[]} events
  * @param {string[]} [labels]
  * @param {boolean} [compact] - Omit empty fields and pretty printing
+ * @param {string[]} [tags] - Wrapper tag names to neutralize in event text
  * @returns {string}
  */
-function _formatAsJson(events, labels = [], compact = false) {
-    const rows = events.map((e, i) => _cleanEventForInjection(e, labels?.[i]));
+function _formatAsJson(events, labels = [], compact = false, tags = BUILTIN_WRAPPER_TAGS) {
+    const rows = events.map((e, i) => _sanitizeJsonRow(_cleanEventForInjection(e, labels?.[i]), tags));
     if (!compact) return JSON.stringify(rows, null, 2);
     // Drop only missing fields. In particular keep message 0 and explicit false.
     return JSON.stringify(rows.map(row => Object.fromEntries(Object.entries(row)
@@ -177,12 +313,13 @@ function _formatEventHeaderLines(event, idx, label, includeEventTypeAndImportanc
  * Format events as schema-1.4 dense text lines (one field per line).
  * @param {object[]} events
  * @param {string[]} [labels]
+ * @param {string[]} [tags] - Wrapper tag names to neutralize in event text
  * @returns {string}
  */
-function _formatAsDenseText(events, labels = []) {
+function _formatAsDenseText(events, labels = [], tags = BUILTIN_WRAPPER_TAGS) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
-        return [
+        const lines = [
             ..._formatEventHeaderLines(event, idx, labels?.[idx], true, rawEvent._changedSince, rawEvent._notPresent),
             `cause: ${event.cause || '-'}`,
             `result: ${event.result || '-'}`,
@@ -194,7 +331,8 @@ function _formatAsDenseText(events, labels = []) {
             ...(event.state_hints ? [`state_hints: ${event.state_hints.join(' ')}`] : []),
             event.thread_status ? `thread_status: ${event.thread_status.join('; ')}` : `open_threads: ${_stringifyList(event.open_threads)}`,
             `should_persist: ${event.should_persist ? 'true' : 'false'}`,
-        ].join('\n');
+        ];
+        return _sanitizeEventLines(lines, tags).join('\n');
     }).join('\n\n');
 }
 
@@ -215,7 +353,7 @@ export function storyLinePosition(event) {
  */
 export function formatLabelledStoryLine(event, label) {
     const parts = [event.cause, eventSummaryFromText(event.text), event.result].filter(Boolean);
-    return `- #${label}: ${parts.join(' ')}`;
+    return sanitizeEventLine(`- #${label}: ${parts.join(' ')}`);
 }
 
 /**
@@ -225,7 +363,7 @@ export function formatLabelledStoryLine(event, label) {
  * @returns {string}
  */
 export function formatStoryLine(event) {
-    return `${formatLabelledStoryLine(event, storyLinePosition(event) ?? '?')}${_whenAndWhere(event)}`;
+    return sanitizeEventLine(`${formatLabelledStoryLine(event, storyLinePosition(event) ?? '?')}${_whenAndWhere(event)}`);
 }
 
 /**
@@ -245,15 +383,16 @@ function _whenAndWhere(event) {
  * Format events as summary + DateTime only — minimal prompt footprint.
  * @param {object[]} events
  * @param {string[]} [labels]
+ * @param {string[]} [tags] - Wrapper tag names to neutralize in event text
  * @returns {string}
  */
-function _formatAsSummaryOnly(events, labels = []) {
+function _formatAsSummaryOnly(events, labels = [], tags = BUILTIN_WRAPPER_TAGS) {
     return events.map((rawEvent, idx) => {
         const event = _cleanEventForInjection(rawEvent);
         const lines = _formatEventHeaderLines(event, idx, labels?.[idx], false, rawEvent._changedSince, rawEvent._notPresent);
         if (event.state_hints) lines.push(`state_hints: ${event.state_hints.join(' ')}`);
         if (event.thread_status) lines.push(`thread_status: ${event.thread_status.join('; ')}`);
-        return lines.join('\n');
+        return _sanitizeEventLines(lines, tags).join('\n');
     }).join('\n\n');
 }
 
@@ -463,36 +602,43 @@ const _arcBytes = text => _arcEncoder.encode(text).length;
  * @param {Array<string[]|null>} [options.notPresent]
  * @param {(event: object) => number} [options.arcAgeAt]
  * @param {number} [options.maxBytes] - UTF-8 byte target for the block text; finite only when a budget applies
+ * @param {string} [options.xmlTag] - The configured memory tag (`rag_xml_tag`), whose tags event text must not forge;
+ *   `options.rag_xml_tag` is accepted as the same value
+ * @param {{rag_xml_tag?: string}} [options.settings] - Alternatively, the settings holding `rag_xml_tag`
  * @returns {{text: string, includedCount: number, requestedCount: number, keptIndexes?: number[], budget?: object}}
  */
-export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince, notPresent, arcAgeAt, maxBytes: maxBytesOption } = {}) {
+export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince, notPresent, arcAgeAt, maxBytes: maxBytesOption, xmlTag, rag_xml_tag: ragXmlTag, settings } = {}) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
+    const tags = eventWrapperTagNames({ rag_xml_tag: xmlTag ?? ragXmlTag ?? settings?.rag_xml_tag });
     const marked = _withMarks(events, { changedSince, notPresent });
     const inputIndex = new Map();
     marked.forEach((event, index) => { if (!inputIndex.has(event)) inputIndex.set(event, index); });
     const ordered = _orderEventsForPresentation(marked);
     const presentation = shape === 'current' ? [...ordered].reverse() : ordered;
     const rows = presentation
-        .map(event => ({
-            index: inputIndex.get(event) ?? -1,
-            line: arcLine(event, shape, arcAgeAt?.(event))
-            + arcAudience(event)
-            + (event.state_hints?.length ? ` (${event.state_hints.join(' ')})` : '')
-            + (event.thread_status?.length ? ` (${event.thread_status.join('; ')})` : '')
-            + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : '')
-            + (_isNotPresentMarked(event) ? _notPresentMention(event._notPresent) : '')
-            + (event._supersededBy ? ` (superseded by ${_updateMarkText(event._supersededBy)})` : '')
-            + (event._updates ? ` (updates ${_updateMarkText(event._updates)})` : ''),
-        }));
+        .map(event => {
+            const line = arcLine(event, shape, arcAgeAt?.(event))
+                + arcAudience(event)
+                + (event.state_hints?.length ? ` (${event.state_hints.join(' ')})` : '')
+                + (event.thread_status?.length ? ` (${event.thread_status.join('; ')})` : '')
+                + (typeof event._changedSince === 'number' ? _changedSinceMention(event._changedSince) : '')
+                + (_isNotPresentMarked(event) ? _notPresentMention(event._notPresent) : '')
+                + (event._supersededBy ? ` (superseded by ${_updateMarkText(event._supersededBy)})` : '')
+                + (event._updates ? ` (updates ${_updateMarkText(event._updates)})` : '');
+            return { index: inputIndex.get(event) ?? -1, line: sanitizeEventLine(line, tags) };
+        });
     const header = [
         STORY_ARC_HEADER_BY_SHAPE[shape] ?? STORY_ARC_HEADER_BY_SHAPE.chain,
         ordered.some(event => typeof event._changedSince === 'number') && CHANGED_SINCE_NOTE,
         ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE,
         ordered.some(event => event._supersededBy || event._updates) && UPDATE_NOTE,
     ].filter(Boolean).join(' ');
-    const headerLines = [header, ...entityNames.map(({ name, keptName }) => `${name} is written ${keptName} here.`)];
+    const headerLines = [
+        header,
+        ...entityNames.map(({ name, keptName }) => sanitizeEventLine(`${_structureSafeEntityName(name)} is written ${keptName} here.`, tags)),
+    ];
     const fullText = [...headerLines, ...rows.map(row => row.line)].join('\n');
     if (typeof maxBytesOption !== 'number' || !Number.isFinite(maxBytesOption)) {
         return { text: fullText, includedCount: rows.length, requestedCount: events.length };
@@ -543,7 +689,7 @@ export function formatStoryArcForInjection(events, shape, entityNames = [], { ch
  * Events are re-ordered chronologically for presentation before formatting.
  *
  * @param {object[]} events   - Re-ranked EventRecord objects (highest score first)
- * @param {object}   _settings - VectTauri settings
+ * @param {object}   settings - VectTauri settings (format, relative time, configured `rag_xml_tag`)
  * @param {object}   [options]
  * @param {Array<number|null>} [options.changedSince] - Per event, in the events' order: where a later event about its
  *   subject is (changedSinceLabels), or null
@@ -551,7 +697,7 @@ export function formatStoryArcForInjection(events, shape, entityNames = [], { ch
  *   does not name (notPresentLabels), or null
  * @returns {{ text: string, includedCount: number, requestedCount: number }}
  */
-export function formatEventsForInjectionDetailed(events, _settings, { changedSince, notPresent } = {}) {
+export function formatEventsForInjectionDetailed(events, settings, { changedSince, notPresent } = {}) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
@@ -561,13 +707,14 @@ export function formatEventsForInjectionDetailed(events, _settings, { changedSin
 
     const ordered = _orderEventsForPresentation(ranked);
 
-    const format = String(_settings?.eventbase_injection_format || 'densetext').toLowerCase();
-    const labels = _relativeTimeLabels(ordered, _settings);
+    const format = String(settings?.eventbase_injection_format || 'densetext').toLowerCase();
+    const tags = eventWrapperTagNames(settings);
+    const labels = _relativeTimeLabels(ordered, settings);
     const body = format === 'densetext'
-        ? _formatAsDenseText(ordered, labels)
+        ? _formatAsDenseText(ordered, labels, tags)
         : format === 'summaryonly'
-            ? _formatAsSummaryOnly(ordered, labels)
-            : _formatAsJson(ordered, labels, format === 'compactjson');
+            ? _formatAsSummaryOnly(ordered, labels, tags)
+            : _formatAsJson(ordered, labels, format === 'compactjson', tags);
     const isAnyChanged = ordered.some(e => typeof e._changedSince === 'number');
     const isAnyUpdate = ordered.some(e => e._supersededBy || e._updates);
     const header = [INJECTION_HEADER, labels.some(Boolean) && RELATIVE_TIME_NOTE, isAnyChanged && CHANGED_SINCE_NOTE, ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE, isAnyUpdate && UPDATE_NOTE]
@@ -618,11 +765,12 @@ export function formatCoreFactsBlock(events, settings, maxBytes = Infinity) {
 
     const ordered = _orderEventsForPresentation(events);
     const format = String(settings?.eventbase_injection_format || 'densetext').toLowerCase();
+    const tags = eventWrapperTagNames(settings);
     const body = format === 'densetext'
-        ? _formatAsDenseText(ordered)
+        ? _formatAsDenseText(ordered, [], tags)
         : format === 'summaryonly'
-            ? _formatAsSummaryOnly(ordered)
-            : _formatAsJson(ordered, [], format === 'compactjson');
+            ? _formatAsSummaryOnly(ordered, [], tags)
+            : _formatAsJson(ordered, [], format === 'compactjson', tags);
 
     return { text: `${CORE_FACTS_HEADER}\n${body}`, includedCount: ordered.length };
 }

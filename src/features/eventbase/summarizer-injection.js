@@ -34,7 +34,7 @@ import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS } from '../../shared/timed-r
 import { isMessageKnown, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
-import { unprovenNoteOf } from '../../shared/eventbase-injection-core.js';
+import { eventWrapperTagNames, sanitizeEventLine, unprovenNoteOf } from '../../shared/eventbase-injection-core.js';
 import { noteMemoryBlockBudget } from '../../shared/context-report.js';
 import { log } from '../../sillytavern/log.js';
 
@@ -505,7 +505,7 @@ export async function buildSummarizerInjection(settings, inUse = null, run = nul
         log.domain('injection', 'trace', `[Summarizer] The scene's share leaves no room for the recap; left out ${events.length} event(s)`);
         return { text: '', count: 0, reason: 'no-scene-share', collectionId: active.collectionId, requested: n };
     }
-    const { text, count, isByteCut, bytes } = _format(events, fullDetail, maxChars, maxBytes);
+    const { text, count, isByteCut, bytes } = _format(events, fullDetail, maxChars, maxBytes, eventWrapperTagNames(settings));
     if (count < events.length) {
         const cap = isByteCut ? `The scene's share (${maxBytes} bytes)` : `Char budget (${maxChars})`;
         log.domain('injection', 'trace', `[Summarizer] ${cap} trimmed ${events.length - count} oldest of ${events.length} events`);
@@ -541,10 +541,11 @@ const _WRAPPER_BYTES = _encoder.encode(_WRAPPER_PREFIX + _WRAPPER_SUFFIX).length
  * @param {boolean} [fullDetail=false]
  * @param {number} [maxChars=0]
  * @param {number} [maxBytes=0] - A cap in UTF-8 bytes for the complete wrapped block, 0 for none
+ * @param {string[]} [tags] - Wrapper tag names to neutralize in event text (eventWrapperTagNames)
  * @returns {{text: string, count: number, isByteCut: boolean, bytes: number}} isByteCut: the byte cap, not the
  *   character one, cut; bytes: UTF-8 size of the complete wrapped block
  */
-function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
+function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0, tags = []) {
     // Build per-event blocks newest-first so the character budget keeps the MOST
     // recent events and drops the oldest overflow. The latest event is always
     // included (even if it alone exceeds the cap) so the block is never empty.
@@ -554,14 +555,14 @@ function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
     let byteCut = false;
     for (const evt of events) { // newest-first
         const label = evt.position === null ? 'message unknown' : `recorded at msg ${evt.position}`;
-        const blockLines = [`(${label}) ${evt.summary}`];
+        const blockLines = [`(${label}) ${sanitizeEventLine(evt.summary, tags)}`];
         // Mentioning a character does not establish that they heard a secret.
         const informed = evt.metadata?.informed_characters;
-        if (Array.isArray(informed) && informed.length) blockLines.push(`  Informed then: ${informed.join(', ')}`);
+        if (Array.isArray(informed) && informed.length) blockLines.push(`  Informed then: ${sanitizeEventLine(informed.join(', '), tags)}`);
         const note = unprovenNoteOf(evt.metadata);
-        if (note) blockLines.push(`  ${note}`);
+        if (note) blockLines.push(`  ${sanitizeEventLine(note, tags)}`);
         if (fullDetail) {
-            for (const d of _detailLines(evt.metadata || {})) blockLines.push(`  ${d}`);
+            for (const d of _detailLines(evt.metadata || {}, tags)) blockLines.push(`  ${d}`);
         }
         const block = blockLines.join('\n');
         const bytes = _encoder.encode(block).length;
@@ -589,18 +590,20 @@ function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
  * with content are emitted, so sparse events stay compact. `summary` is omitted
  * (already the headline line) and lives in the embed text, not metadata.
  * @param {object} meta
+ * @param {string[]} [tags] - Wrapper tag names to neutralize in event text
  * @returns {string[]}
  */
-function _detailLines(meta) {
+function _detailLines(meta, tags = []) {
     const out = [];
     const arr = (v) => (Array.isArray(v) ? v.filter(x => x != null && String(x).trim() !== '') : []);
-    const str = (v) => (typeof v === 'string' ? v.trim() : '');
+    const str = (v) => (typeof v === 'string' ? sanitizeEventLine(v.trim(), tags) : '');
+    const list = (v) => sanitizeEventLine(arr(v).join(', '), tags);
 
     if (str(meta.cause)) out.push(`Cause: ${str(meta.cause)}`);
     if (str(meta.result)) out.push(`Result: ${str(meta.result)}`);
-    if (arr(meta.characters).length) out.push(`Characters: ${arr(meta.characters).join(', ')}`);
-    if (arr(meta.locations).length) out.push(`Locations: ${arr(meta.locations).join(', ')}`);
-    if (arr(meta.items).length) out.push(`Items: ${arr(meta.items).join(', ')}`);
+    if (arr(meta.characters).length) out.push(`Characters: ${list(meta.characters)}`);
+    if (arr(meta.locations).length) out.push(`Locations: ${list(meta.locations)}`);
+    if (arr(meta.items).length) out.push(`Items: ${list(meta.items)}`);
     if (str(meta.DateTime)) out.push(`When: ${str(meta.DateTime)}`);
     if (str(meta.scene_time)) out.push(`Scene time: ${str(meta.scene_time)}`);
     // Real-world send-time fallback: surface ONLY when no in-story date/time was
@@ -609,10 +612,10 @@ function _detailLines(meta) {
     if (!str(meta.DateTime) && !str(meta.scene_time) && str(meta.real_world_date)) {
         out.push(`Real-world date: ${str(meta.real_world_date)}`);
     }
-    if (arr(meta.concepts).length) out.push(`Concepts: ${arr(meta.concepts).join(', ')}`);
-    if (arr(meta.keywords).length) out.push(`Keywords: ${arr(meta.keywords).join(', ')}`);
-    if (arr(meta.open_threads).length) out.push(`Open then: ${arr(meta.open_threads).join(', ')}`);
-    if (arr(meta.resolved_threads).length) out.push(`Resolved then: ${arr(meta.resolved_threads).join(', ')}`);
+    if (arr(meta.concepts).length) out.push(`Concepts: ${list(meta.concepts)}`);
+    if (arr(meta.keywords).length) out.push(`Keywords: ${list(meta.keywords)}`);
+    if (arr(meta.open_threads).length) out.push(`Open then: ${list(meta.open_threads)}`);
+    if (arr(meta.resolved_threads).length) out.push(`Resolved then: ${list(meta.resolved_threads)}`);
     return out;
 }
 

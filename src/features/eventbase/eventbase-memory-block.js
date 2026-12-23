@@ -192,7 +192,7 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
                 ? sourceChat.length - event.source_window_end : 0
             : null;
         const maxBytes = _storyArcByteLimit({ settings, contextSize, shared, topSimilarity });
-        const options = { ...marks, arcAgeAt };
+        const options = { ...marks, arcAgeAt, settings };
         if (Number.isFinite(maxBytes)) options.maxBytes = maxBytes;
         block = applyUpdateMarks(block, events, { keepSummaries: true });
         const formatted = formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, options);
