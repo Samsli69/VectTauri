@@ -201,6 +201,34 @@ describe('the Diagnostics dialog', () => {
         }
     });
 
+    it('redacts key material the console said, in the results and in the copied report', async () => {
+        const ours = console.error;
+        const spy = vi.fn();
+        console.error = spy;
+        try {
+            runDiagnostics.mockImplementationOnce(async () => {
+                console.error('request failed with Bearer sk-live-abcdef1234567890');
+                return host.runner;
+            });
+            void openDiagnostics('checks');
+            click('run');
+            await vi.waitFor(() => expect(part('results').textContent).toContain('Results'));
+            const results = part('results').textContent;
+            expect(results).toContain('request failed with [key removed]');
+            expect(results).not.toContain('sk-live-abcdef1234567890');
+            // The console still got the call as it was made.
+            expect(spy).toHaveBeenCalledWith('request failed with Bearer sk-live-abcdef1234567890');
+
+            click('copy');
+            await vi.waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalled());
+            const report = navigator.clipboard.writeText.mock.calls[0][0];
+            expect(report).toContain('request failed with [key removed]');
+            expect(report).not.toContain('sk-live-abcdef1234567890');
+        } finally {
+            console.error = ours;
+        }
+    });
+
     it('filters the results by status', async () => {
         void openDiagnostics('checks');
         click('run');
@@ -496,6 +524,33 @@ describe('the report and the results', () => {
         expect(report).toContain('Filter: WARNINGS ONLY (1 of 3 checks)');
         expect(report).toContain('INFRASTRUCTURE  (1 of 2)');
         expect(report).not.toContain('CONFIGURATION');
+    });
+
+    it('redacts key material in console entries before storing them and in the report, keeping the rest of the account', () => {
+        const results = dialogResults(structuredClone(RUNNER_RESULTS), {
+            includesProduction: false,
+            consoleLogs: [
+                {
+                    type: 'error',
+                    message: 'Provider refused the key sk-live-abcdef123456 (401)',
+                    stack: 'Error: at https://wren:sk-live-abcdef123456@embed.example.test/v1',
+                },
+                { type: 'warning', message: 'retrying the request in 5 s' },
+            ],
+        });
+        expect(results.consoleErrors[0].message).toBe('Provider refused the key [key removed] (401)');
+        expect(results.consoleErrors[0].stack).toContain('https://wren:[key removed]@embed.example.test/v1');
+        expect(results.consoleErrors[0].stack).not.toContain('sk-live-abcdef123456');
+        expect(results.categories.console.map(check => check.message)).toEqual([
+            'Provider refused the key [key removed] (401)',
+            'retrying the request in 5 s',
+        ]);
+
+        const report = diagnosticsReportText({ results, filter: 'all', settingLines: [['Query depth', '2']], generatedAt: 'now' });
+        expect(report).not.toContain('sk-live-abcdef123456');
+        expect(report).toContain('Provider refused the key [key removed] (401)');
+        expect(report).toContain('retrying the request in 5 s');
+        expect(report).toContain('CONSOLE ERRORS CAUGHT');
     });
 });
 

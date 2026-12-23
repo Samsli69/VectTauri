@@ -18,6 +18,7 @@ import { contextReport } from '../../shared/context-report.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { openPanelPopup } from '../../sillytavern/popup.js';
 import { log } from '../../sillytavern/log.js';
+import { redactKeyMaterial } from '../../shared/server-error-text.js';
 import { bindGeneBehaviours, scrollPageToTop, setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { getModelField, getModelFromSettings, getProviderConfig, resolveEmbeddingProfile, resolveProviderApiUrl } from '../embedding/index.js';
 import { llmUsageSnapshot, recentLlmCalls, usageByModel, resetLlmUsage } from '../llm-provider/index.js';
@@ -183,7 +184,16 @@ function startConsoleCapture() {
         const original = console[method];
         const wrapper = (...args) => {
             original.apply(console, args);
-            if (isCapturing) said.push({ type, message: args.map(consoleArgumentText).join(' '), timestamp: new Date().toISOString(), ...(type === 'error' ? { stack: new Error().stack } : {}) });
+            if (isCapturing) {
+                // Whatever another code logged may quote a key (a failed request often does): the report is copied and
+                // shared, so the captured message and stack carry no key-shaped value.
+                said.push({
+                    type,
+                    message: redactKeyMaterial(args.map(consoleArgumentText).join(' ')),
+                    timestamp: new Date().toISOString(),
+                    ...(type === 'error' ? { stack: redactKeyMaterial(new Error().stack) } : {}),
+                });
+            }
         };
         console[method] = wrapper;
         // Another extension may have wrapped it since: its wrapper stays, and this one only passes calls on.

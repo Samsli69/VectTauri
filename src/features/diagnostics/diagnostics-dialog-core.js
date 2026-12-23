@@ -3,7 +3,7 @@
  * they count, the report Copy report writes, and what the Query Tester's retrieval says.
  */
 
-import { redactUrl } from '../../shared/server-error-text.js';
+import { redactKeyMaterial, redactUrl } from '../../shared/server-error-text.js';
 
 /** The check categories in the order they show, with their icons. */
 export const CHECK_CATEGORIES = Object.freeze([
@@ -42,12 +42,17 @@ export function checksShown(checks, filter) {
 
 /** The console errors and warnings a run caught, as checks of their own: an error fails, a warning warns. */
 export function consoleChecks(consoleLogs) {
-    return consoleLogs.map(entry => ({
-        name: `Console ${entry.type}`,
-        status: entry.type === 'error' ? 'fail' : 'warning',
-        message: entry.message.length > 200 ? `${entry.message.slice(0, 200)}...` : entry.message,
-        category: 'console',
-    }));
+    return consoleLogs.map(entry => {
+        // Console output is copied into the report: a key another code logged (a failed request often quotes it) never
+        // leaves here as it was said, whether the entry was redacted at capture time or handed in as it was.
+        const message = redactKeyMaterial(entry.message);
+        return {
+            name: `Console ${entry.type}`,
+            status: entry.type === 'error' ? 'fail' : 'warning',
+            message: message.length > 200 ? `${message.slice(0, 200)}...` : message,
+            category: 'console',
+        };
+    });
 }
 
 /**
@@ -59,15 +64,22 @@ export function consoleChecks(consoleLogs) {
  * @returns {{version: object, categories: Record<string, object[]>, checks: object[], overall: string, timestamp: string, consoleErrors: object[]}}
  */
 export function dialogResults(runnerResults, { includesProduction, consoleLogs }) {
+    // Console output is kept as the run's evidence and copied into the report: a key-shaped value another code logged
+    // is redacted before it is stored with the results, not only when the report prints it.
+    const consoleErrors = consoleLogs.map(entry => ({
+        ...entry,
+        message: redactKeyMaterial(entry.message),
+        ...(entry.stack ? { stack: redactKeyMaterial(entry.stack) } : {}),
+    }));
     const categories = {};
     for (const { id } of CHECK_CATEGORIES) {
         if (id === 'console' || (id === 'production' && !includesProduction)) continue;
         const checks = runnerResults.categories?.[id] ?? [];
         if (checks.length) categories[id] = checks;
     }
-    if (consoleLogs.length) categories.console = consoleChecks(consoleLogs);
+    if (consoleErrors.length) categories.console = consoleChecks(consoleErrors);
     const checks = Object.values(categories).flat();
-    return { version: runnerResults.version, categories, checks, overall: overallOf(checks), timestamp: runnerResults.timestamp, consoleErrors: consoleLogs };
+    return { version: runnerResults.version, categories, checks, overall: overallOf(checks), timestamp: runnerResults.timestamp, consoleErrors };
 }
 
 const RULE = '━'.repeat(64);
@@ -121,8 +133,8 @@ export function diagnosticsReportText({ results, filter, settingLines, generated
     if (results.consoleErrors?.length && (!isFiltered || filter === 'fail')) {
         report += section('CONSOLE ERRORS CAUGHT');
         for (const entry of results.consoleErrors) {
-            report += `  [${entry.type.toUpperCase()}] ${entry.message}\n`;
-            if (entry.stack) report += `           ${entry.stack.split('\n')[0]}\n`;
+            report += `  [${entry.type.toUpperCase()}] ${redactKeyMaterial(entry.message)}\n`;
+            if (entry.stack) report += `           ${redactKeyMaterial(entry.stack.split('\n')[0])}\n`;
         }
         report += '\n';
     }
