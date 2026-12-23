@@ -26,9 +26,8 @@ const KEYWORD_MARKER = ' [KEYWORDS: ';
  */
 function withoutKeywordSuffix(text) {
     const value = String(text ?? '');
-    if (!value.endsWith(']')) return value;
-    const start = value.lastIndexOf(KEYWORD_MARKER);
-    return start >= 0 ? value.slice(0, start) : value;
+    const start = value.endsWith(']') ? value.lastIndexOf(KEYWORD_MARKER) : -1;
+    return start < 0 ? value : value.slice(0, start);
 }
 
 /** How many stored windows count as recent, and how many recent and similar events a window is shown at most. */
