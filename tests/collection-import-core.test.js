@@ -9,6 +9,7 @@ import {
     chunkMetadataAudit,
     describeImportOverCollection,
     entityLoreOfFile,
+    importSettingsWarnings,
     sanitizedChunkMetadata,
     storyArcListsLine,
     storyArcListsOfFile,
@@ -68,6 +69,15 @@ describe('storyArcListsOfFile', () => {
         expect(storyArcListsOfFile({ storyEntityHiddenNames: 'Waitress' }).storyEntityHiddenNames).toEqual([]);
         expect(storyArcListsOfFile({ storyEntityHiddenNames: [123, 'Guard', null, {}, 'Sailor'] }).storyEntityHiddenNames).toEqual(['Guard', 'Sailor']);
     });
+
+    it('reads the refused merge suggestions a file carries, keeping only their pairs of names and leaving an old file\'s absence as absence', () => {
+        expect(storyArcListsOfFile({ storyEntityDismissedMerges: ['Rose\u0000Rosie', 'Guard\u0000Sailor'] }))
+            .toEqual({ storyEntityDismissedMerges: ['Rose\u0000Rosie', 'Guard\u0000Sailor'] });
+        expect(storyArcListsOfFile({ storyEntityDismissedMerges: [123, 'Rose\u0000Rosie', null, {}] }).storyEntityDismissedMerges)
+            .toEqual(['Rose\u0000Rosie']);
+        expect(storyArcListsOfFile({ storyEntityDismissedMerges: 'Rose' }).storyEntityDismissedMerges).toEqual([]);
+        expect(storyArcListsOfFile({ storyEntityMerges: { Rose: ['Rosie'] } })).not.toHaveProperty('storyEntityDismissedMerges');
+    });
 });
 
 describe('typedNameOfFile', () => {
@@ -100,9 +110,17 @@ describe('storyArcListsLine', () => {
         expect(storyArcListsLine(FILE_SETTINGS)).toEqual({ text: "StoryArc's Entity tab:", name: '2 names merged into another, 1 name hidden' });
     });
 
+    it('counts the refused merge suggestions a file carries', () => {
+        expect(storyArcListsLine({ ...FILE_SETTINGS, storyEntityDismissedMerges: ['Rose\u0000Rosie', 'Guard\u0000Sailor'] }))
+            .toEqual({ text: "StoryArc's Entity tab:", name: '2 names merged into another, 1 name hidden, 2 merge suggestions refused' });
+        expect(storyArcListsLine({ storyEntityDismissedMerges: ['Rose\u0000Rosie'] }))
+            .toEqual({ text: "StoryArc's Entity tab:", name: '1 merge suggestion refused' });
+    });
+
     it('says nothing of a file that carries no lists, or lists with no name', () => {
         expect(storyArcListsLine(RELEASED_FILE_SETTINGS)).toBeNull();
         expect(storyArcListsLine({ storyEntityMerges: {}, storyEntityHiddenNames: [] })).toBeNull();
+        expect(storyArcListsLine({ storyEntityMerges: {}, storyEntityHiddenNames: [], storyEntityDismissedMerges: [] })).toBeNull();
     });
 });
 
@@ -160,6 +178,21 @@ describe('describeImportOverCollection', () => {
             replaced: [{ text: 'Deleted:', name: '40 chunks' }],
             kept: [{ text: 'Kept, as the file carries none:', name: '3 names merged into another, 1 name hidden' }],
         });
+    });
+
+    it('names the refused merge suggestions the import replaces, and keeps the collection\'s own when the file carries none', () => {
+        const here = { ...NOTHING_HERE, meta: { ...EMPTY_META, storyEntityDismissedMerges: ['Rose\u0000Rosie', 'Guard\u0000Sailor'] } };
+        expect(describeImportOverCollection(here, { settings: { ...RELEASED_FILE_SETTINGS, storyEntityDismissedMerges: ['Rose\u0000Rosie'] } }).replaced)
+            .toEqual([{ text: "Merge suggestions refused on StoryArc's Entity tab:", name: "2, with the file's 1" }]);
+        expect(describeImportOverCollection(here, { settings: { storyEntityDismissedMerges: [] } }).replaced)
+            .toEqual([{ text: "Merge suggestions refused on StoryArc's Entity tab:", name: "2, with the file's 0" }]);
+
+        const kept = describeImportOverCollection(here, { settings: RELEASED_FILE_SETTINGS }).kept;
+        expect(kept).toEqual([{ text: 'Kept, as the file carries none:', name: '2 merge suggestions refused' }]);
+
+        // A file whose other lists are imported still keeps the refused suggestions it carries none of.
+        expect(describeImportOverCollection(here, { settings: FILE_SETTINGS }).kept)
+            .toEqual([{ text: 'Kept, as the file carries none:', name: '2 merge suggestions refused' }]);
     });
 
     it('replaces the list a file carries and keeps the one it lacks', () => {
@@ -276,6 +309,20 @@ describe('entityLoreOfFile', () => {
             lockedNames: ['Rose'],
             keptApart: [{ name: 'Rose', from: 'Tam' }],
         });
+    });
+});
+
+describe('importSettingsWarnings', () => {
+    it('warns of refused merge suggestions that are not a list of pairs of names, and of nothing else', () => {
+        for (const settings of [
+            { storyEntityDismissedMerges: 'Rose' },
+            { storyEntityDismissedMerges: ['Rose\u0000Rosie', 42] },
+            { storyEntityDismissedMerges: { Rose: ['Rosie'] } },
+        ]) {
+            expect(importSettingsWarnings(settings).join(' ')).toMatch(/storyEntityDismissedMerges/);
+        }
+        expect(importSettingsWarnings({ storyEntityDismissedMerges: ['Rose\u0000Rosie'] })).toEqual([]);
+        expect(importSettingsWarnings(FILE_SETTINGS)).toEqual([]);
     });
 });
 

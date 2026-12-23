@@ -45,6 +45,9 @@ const VectFox_KEYWORD = 'VectFox';
  * parsed. Ten chunks that each pass alone therefore still stop together at the ceiling.
  */
 const MAX_DECOMPRESSED_PNG_BYTES = 128 * 1024 * 1024;
+/** The JSON text a PNG card embeds is read back up to this many bytes (MAX_DECOMPRESSED_PNG_BYTES), so a larger card
+ * can never be imported. Exported for the export side that refuses a collection before a picture is chosen. */
+export const MAX_PNG_PAYLOAD_BYTES = MAX_DECOMPRESSED_PNG_BYTES;
 
 const PNG_DECOMPRESSION_LIMIT_CODE = 'PNG_DECOMPRESSED_LIMIT';
 
@@ -686,4 +689,3 @@ export async function readPNGFile(file) {
     const buffer = await file.arrayBuffer();
     return new Uint8Array(buffer);
 }
-

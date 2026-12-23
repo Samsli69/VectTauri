@@ -63,7 +63,14 @@ import { getStringHash } from '../../../../utils.js';
 import { log } from '../src/sillytavern/log.js';
 import { getBackend, getSavedHashes, purgeVectorIndex } from '../src/features/vector-backend/index.js';
 import { QdrantBackend } from '../src/features/vector-backend/qdrant.js';
-import { exportCollection, importCollection, readImportTarget } from '../src/features/collections/collection-export.js';
+import {
+    downloadExport,
+    exportCollection,
+    exportSizeLimitProblem,
+    importCollection,
+    readImportTarget,
+    serializedExportBytes,
+} from '../src/features/collections/collection-export.js';
 import { getCollectionMeta, setCollectionMeta } from '../src/features/collections/collection-metadata.js';
 import { buildRegistryKey } from '../src/shared/collection-ids.js';
 import { buildStoryLinkGraph, measureStoryLinkCoverage } from '../src/features/eventbase/story-arc-links-core.js';
@@ -191,6 +198,42 @@ describe('a Database Browser export and import of a linked collection', () => {
         await importCollection(fileWithNames, SETTINGS, { overwrite: true });
 
         expect(getCollectionMeta(registryKey)).toMatchObject({ storyEntityMerges: { Rose: ['Rosie'] }, storyEntityHiddenNames: ['Waitress'] });
+    });
+
+    it("keeps the Entity tab's refused merge suggestions, a file from before them leaving the collection's own", async () => {
+        const registryKey = buildRegistryKey(COLLECTION_ID, SETTINGS);
+        const dismissed = ['Rose\u0000Rosie', 'Guard\u0000Sailor'];
+        setCollectionMeta(registryKey, { storyEntityDismissedMerges: dismissed });
+        const fileWithDismissed = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+        expect(fileWithDismissed.settings.storyEntityDismissedMerges).toEqual(dismissed);
+        extension_settings.vecttauri.collections = {};
+
+        await importCollection(fileWithDismissed, SETTINGS, { overwrite: true });
+        expect(getCollectionMeta(registryKey).storyEntityDismissedMerges).toEqual(dismissed);
+
+        // An export from before the field existed carries none: the collection's refused suggestions stay.
+        setCollectionMeta(registryKey, { storyEntityDismissedMerges: dismissed });
+        const olderFile = { ...exportFile, settings: { ...exportFile.settings } };
+        delete olderFile.settings.storyEntityDismissedMerges;
+        await importCollection(olderFile, SETTINGS, { overwrite: true });
+        expect(getCollectionMeta(registryKey).storyEntityDismissedMerges).toEqual(dismissed);
+
+        // A file that carries an empty list writes it, as for the other StoryArc lists.
+        setCollectionMeta(registryKey, { storyEntityDismissedMerges: dismissed });
+        await importCollection(exportFile, SETTINGS, { overwrite: true });
+        expect(getCollectionMeta(registryKey).storyEntityDismissedMerges).toEqual([]);
+    });
+
+    it('fails the export when the collection cannot be read, rather than writing part of it', async () => {
+        vi.stubGlobal('fetch', async (url) => {
+            if (String(url).endsWith('/chunks/list')) {
+                return { ok: false, status: 500, statusText: 'Internal Server Error', json: async () => ({ success: false, error: 'store could not read a chunk' }) };
+            }
+            throw new Error(`Unexpected request: ${url}`);
+        });
+
+        await expect(exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' }))
+            .rejects.toThrow(/Failed to fetch chunks: 500/);
     });
 
     it("keeps Entity-Lore's record of the entries written from its events, and imports a collection without one with none", async () => {
@@ -330,6 +373,81 @@ describe('a Database Browser export and import of a linked collection', () => {
         expect(storedItems.map(item => item.text)).toEqual(['the gate opens', 'the guard falls']);
         expect(storedItems[1].metadata).not.toHaveProperty('event_id');
         expect(storedItems[1].metadata).not.toHaveProperty('eventbase');
+    });
+
+    // An export an import would refuse is refused before it becomes a file. Sizes are measured chunk by chunk, so a
+    // collection near the 400 MiB import cap is measured without allocating its JSON, and each format has its ceiling.
+    it('measures the pretty JSON download and the compact PNG payload exactly, chunk by chunk', () => {
+        const sample = {
+            version: '1.0.0',
+            collection: { id: COLLECTION_ID },
+            settings: { storyEntityMerges: { Rose: ['Rosie'] } },
+            embedding: { source: 'openrouter', dimension: 3 },
+            chunks: [
+                storedEvent(FIRST_HASH, 'the gate opens', 10, []),
+                { ...storedEvent(SECOND_HASH, 'the guard falls', 20, []), vector: [0.25, -1, 2] },
+                { ...storedEvent(THIRD_HASH, 'the city answers', 30, []), text: 'the city answers — é' },
+            ],
+            stats: { chunkCount: 3 },
+        };
+        expect(serializedExportBytes(sample, { pretty: true })).toBe(Buffer.byteLength(JSON.stringify(sample, null, 2)));
+        expect(serializedExportBytes(sample, { pretty: false })).toBe(Buffer.byteLength(JSON.stringify(sample)));
+        const empty = { ...sample, chunks: [] };
+        expect(serializedExportBytes(empty, { pretty: true })).toBe(Buffer.byteLength(JSON.stringify(empty, null, 2)));
+        expect(serializedExportBytes(empty, { pretty: false })).toBe(Buffer.byteLength(JSON.stringify(empty)));
+
+        const jsonTooLarge = exportSizeLimitProblem(sample, { format: 'json', maxBytes: 100 });
+        expect(jsonTooLarge.problem).toMatch(/the file would take .* over the .* an import accepts/);
+        expect(exportSizeLimitProblem(sample, { format: 'json', maxBytes: 10_000_000 }).problem).toBe('');
+
+        const pngTooLarge = exportSizeLimitProblem(sample, { format: 'png', maxBytes: 100 });
+        expect(pngTooLarge.problem).toMatch(/PNG card can be imported from; export it as JSON instead/);
+        // The two formats' sizes differ: pretty JSON is never smaller than the compact payload.
+        expect(serializedExportBytes(sample, { pretty: true })).toBeGreaterThan(serializedExportBytes(sample, { pretty: false }));
+    });
+
+    it('refuses an oversized JSON export before returning it, with the format and its ceiling named', async () => {
+        await expect(exportCollection(COLLECTION_ID, SETTINGS, {
+            backend: 'qdrant', source: 'openrouter', model: '', format: 'json', maxExportBytes: 100,
+        })).rejects.toThrow(/Export refused: the file would take .* over the 100 B an import accepts/);
+    });
+
+    it('refuses an oversized PNG export, naming the PNG read-back ceiling and the JSON alternative', async () => {
+        await expect(exportCollection(COLLECTION_ID, SETTINGS, {
+            backend: 'qdrant', source: 'openrouter', model: '', format: 'png', maxExportBytes: 100,
+        })).rejects.toThrow(/Export refused: its data would take .* over the 100 B a PNG card can be imported from; export it as JSON instead/);
+
+        // A collection within its ceiling still exports.
+        await expect(exportCollection(COLLECTION_ID, SETTINGS, {
+            backend: 'qdrant', source: 'openrouter', model: '', format: 'png', maxExportBytes: 10_000_000,
+        })).resolves.toMatchObject({ chunks: expect.any(Array) });
+    });
+
+    it('refuses to download a JSON file the import would refuse, creating no Blob, URL or download', () => {
+        const realDocument = globalThis.document;
+        const realURL = globalThis.URL;
+        const createElement = vi.fn(() => ({ click: vi.fn(), download: '' }));
+        const createObjectURL = vi.fn(() => 'blob:export');
+        const revokeObjectURL = vi.fn();
+        globalThis.document = { createElement, body: { appendChild: vi.fn(), removeChild: vi.fn() } };
+        globalThis.URL = { createObjectURL, revokeObjectURL };
+        try {
+            const small = { type: 'collection', collection: { id: 'c' }, chunks: [{ text: 'hi' }] };
+            expect(() => downloadExport(small, 'c', { maxImportBytes: 10 }))
+                .toThrow(/too large to import: the file would take .* over the 10 B an import accepts/);
+            expect(createObjectURL).not.toHaveBeenCalled();
+            expect(createElement).not.toHaveBeenCalled();
+
+            downloadExport(small, 'c', { maxImportBytes: 10_000_000 });
+            expect(createObjectURL).toHaveBeenCalledTimes(1);
+            expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+            const anchor = createElement.mock.results[0].value;
+            expect(anchor.download).toBe('c.vectfox.json');
+            expect(anchor.click).toHaveBeenCalledTimes(1);
+        } finally {
+            globalThis.document = realDocument;
+            globalThis.URL = realURL;
+        }
     });
 });
 

@@ -82,7 +82,7 @@ vi.mock('../src/features/database-browser/chunk-visualizer.js', () => ({ openChu
 vi.mock('../src/features/database-browser/size-inspector.js', () => ({ bindSizeInspector: vi.fn() }));
 vi.mock('../src/features/database-browser/collection-dialogs.js', () => ({ editCollectionSettings: vi.fn(), renameCollection: vi.fn(), switchCollectionModel: vi.fn() }));
 vi.mock('../src/shared/progress-tracker.js', () => ({
-    progressTracker: { show: vi.fn(), updateProgress: vi.fn(), setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), hide: vi.fn() },
+    progressTracker: { show: vi.fn(), updateProgress: vi.fn(), setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), complete: vi.fn(), hide: vi.fn() },
 }));
 
 const { initializeDatabaseBrowser, openDatabaseBrowser } = await import('../src/features/database-browser/database-browser.js');
@@ -222,6 +222,36 @@ describe('Import a collection with a collection file', () => {
         expect(loadAllCollections).toHaveBeenLastCalledWith(SETTINGS, true);
     });
 
+    it('ends the Reading progress when the file read is stopped, so a reopened Progress is not left frozen', async () => {
+        const { progressTracker } = await import('../src/shared/progress-tracker.js');
+        const { readImportFile } = await import('../src/features/collections/index.js');
+        readImportFile.mockRejectedValueOnce(Object.assign(new Error('Import stopped by user'), { name: 'AbortError' }));
+
+        void openDatabaseBrowser();
+        await vi.waitFor(() => expect(document.querySelector('[data-browser-action="import"]')).not.toBeNull());
+        progressTracker.complete.mockClear();
+        document.querySelector('[data-browser-action="import"]').click();
+
+        await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith('Import stopped', 'VectFox'));
+        expect(confirmPopup).not.toHaveBeenCalled();
+        expect(progressTracker.complete).toHaveBeenCalledWith(false, 'Import stopped');
+        expect(progressTracker.clearCancelHandler).toHaveBeenCalled();
+        expect(progressTracker.hide).toHaveBeenCalled();
+        // The run is marked over before the panel is hidden (complete stops its timer and verdict).
+        expect(progressTracker.complete.mock.invocationCallOrder[0])
+            .toBeLessThan(progressTracker.hide.mock.invocationCallOrder.at(-1));
+    });
+
+    it('ends the Reading progress when the file read succeeds, before the import starts its own', async () => {
+        const { progressTracker } = await import('../src/shared/progress-tracker.js');
+        host.fileData = collectionFile({ storyEntityMerges: {}, storyEntityHiddenNames: [] });
+        host.target = targetHere({ chunkCount: 1822 }, host.fileData);
+
+        await pressImport();
+
+        expect(progressTracker.complete).toHaveBeenCalledWith(true, 'Read import file');
+    });
+
     it('scans the collections again when the import fails, as the collection it replaced may be gone', async () => {
         importCollection.mockRejectedValueOnce(new Error('The original content could not be put back'));
         host.fileData = collectionFile({ storyEntityMerges: {}, storyEntityHiddenNames: [] });
@@ -317,6 +347,19 @@ describe('Truncated exports in the Database Browser', () => {
         expect(warningText()).toContain('truncated at the export limit');
         expect(warningText()).toContain('50000');
         expect(warningText()).toContain('may be missing');
+    });
+
+    it('refuses a PNG card over the import file cap, downloading nothing', async () => {
+        host.exportData = exportDataOf(false, 3);
+        const { embedDataInPNG } = await import('../src/features/collections/index.js');
+        embedDataInPNG.mockResolvedValueOnce({ length: 400 * 1024 * 1024 + 1 });
+        await openWithRoad();
+
+        document.querySelector('[data-collection-action="export-png"]').click();
+
+        await vi.waitFor(() => expect(globalThis.toastr.error).toHaveBeenCalled());
+        expect(String(globalThis.toastr.error.mock.calls.at(-1)[0])).toMatch(/PNG export failed: the PNG file would take .* over the .* an import accepts/);
+        expect(downloadPNG).not.toHaveBeenCalled();
     });
 
     it('refuses its own picture over the image ceilings and exports nothing', async () => {

@@ -48,8 +48,9 @@ import { buildRegistryKey, normalizeBackendForId, remapCollectionIdToBackend, re
 import { getModelFromSettings } from '../embedding/index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { log } from '../../sillytavern/log.js';
-import { formatBytes } from '../../shared/byte-size.js';
+import { formatBytes, utf8ByteLength } from '../../shared/byte-size.js';
 import { exportFileHeader } from '../../shared/export-file-header.js';
+import { MAX_PNG_PAYLOAD_BYTES } from './png-export.js';
 
 // ============================================================================
 // HELPERS
@@ -78,6 +79,63 @@ const EXPORT_CHUNK_LIMIT = 50000;
 /** How long a Similharity answer may take before a chunks read is given up, aligned on the built-in Qdrant path's
  * 60 s request timeout (builtin-qdrant.js). This read is handed no caller's signal. */
 const PLUGIN_FETCH_TIMEOUT_MS = 60_000;
+
+/**
+ * The bytes an export's JSON takes, the way each format writes it: pretty-printed for the `.vectfox.json` download,
+ * compact for the JSON text a PNG card embeds. A collection's chunks are summed one by one, so an export near the
+ * 400 MiB import cap is measured without first building its whole string in memory; any other shape is serialized
+ * whole, as the file would be.
+ *
+ * @param {object} exportData - The export object
+ * @param {{pretty?: boolean}} [options] - pretty: the download's 2-space JSON (true), else the PNG's compact JSON
+ * @returns {number} UTF-8 bytes of the JSON text
+ */
+export function serializedExportBytes(exportData, { pretty = true } = {}) {
+    const chunks = Array.isArray(exportData?.chunks) ? exportData.chunks : null;
+    if (!chunks) return utf8ByteLength(JSON.stringify(exportData, null, pretty ? 2 : 0));
+    // What the root file weighs with its chunks list emptied: its header, settings, stats and the `"chunks": []`.
+    const skeleton = { ...exportData, chunks: [] };
+    const skeletonBytes = utf8ByteLength(JSON.stringify(skeleton, null, pretty ? 2 : 0));
+    let chunksBytes = 0;
+    for (const chunk of chunks) {
+        const text = JSON.stringify(chunk, null, pretty ? 2 : 0) ?? 'null';
+        // Inside the file each chunk sits at four spaces of indentation: every one of its lines gains four spaces.
+        chunksBytes += utf8ByteLength(text) + (pretty ? 4 * (text.split('\n').length) : 0);
+    }
+    // `[]` becomes `[`, the items, `]`: commas separate items; pretty JSON adds a newline after `[`, one before `]`
+    // (the empty array already held `[` and `]`), and `,\n` between items — nothing for no item.
+    const brackets = chunks.length === 0 ? 0 : (pretty ? 2 * chunks.length + 2 : chunks.length - 1);
+    return skeletonBytes + chunksBytes + brackets;
+}
+
+/**
+ * Why an export would be refused by the import, or '' when it fits. A JSON download is measured pretty-printed
+ * against MAX_IMPORT_FILE_BYTES; a PNG card's embedded compact JSON against the smaller payload it can be read back
+ * from. The two differ, so neither format's ceiling is applied to the other.
+ *
+ * @param {object} exportData - The export object
+ * @param {{format?: 'json'|'png', maxBytes?: number}} [options] - format: the download the caller prepares; maxBytes
+ *   overrides the format's ceiling (tests, and a caller with its own limit)
+ * @returns {{bytes: number, limit: number, problem: string}} problem: why an import would refuse it, '' when it fits
+ */
+export function exportSizeLimitProblem(exportData, { format = 'json', maxBytes } = {}) {
+    const isPng = format === 'png';
+    const limit = maxBytes ?? (isPng ? MAX_PNG_PAYLOAD_BYTES : MAX_IMPORT_FILE_BYTES);
+    const bytes = serializedExportBytes(exportData, { pretty: !isPng });
+    if (bytes <= limit) return { bytes, limit, problem: '' };
+    return {
+        bytes,
+        limit,
+        problem: isPng
+            ? `its data would take ${formatBytes(bytes)}, over the ${formatBytes(limit)} a PNG card can be imported from; export it as JSON instead`
+            : `the file would take ${formatBytes(bytes)}, over the ${formatBytes(limit)} an import accepts; split the collection into smaller ones`,
+    };
+}
+
+/** The refusal an export over its format's import ceiling gives, naming both sizes. */
+function exportTooLargeError(bytes, limit) {
+    return new Error(`This export is too large to import: the file would take ${formatBytes(bytes)}, over the ${formatBytes(limit)} an import accepts, so it was not downloaded.`);
+}
 
 /**
  * What an export file holds: 'collection' for a collection export, of one collection or several (`type: 'multi'`),
@@ -370,6 +428,8 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
                 // StoryArc's merged entity names, and the names its Entity tab hides
                 storyEntityMerges: collectionMeta.storyEntityMerges || {},
                 storyEntityHiddenNames: collectionMeta.storyEntityHiddenNames || [],
+                // Merge suggestions the user refused, so StoryArc never offers them again
+                storyEntityDismissedMerges: collectionMeta.storyEntityDismissedMerges || [],
                 // EventBase's pointer, how far it has read the chat into this collection, so its import carries on from there
                 ...(collectionMeta.eventbaseProgress ? { eventbaseProgress: exportedEventBaseProgress(collectionMeta.eventbaseProgress, chunks) } : {}),
                 // Entity-Lore's record of the entries written from these events, and of the names it checked
@@ -394,6 +454,15 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
             },
         };
 
+        // The caller names the format it prepares (JSON download, PNG card): an export an import would refuse is
+        // refused here, before download, rather than written as a file the import rejects. Each format is measured
+        // as it is written — pretty JSON against the import file cap, compact PNG payload against its read-back cap.
+        const format = collectionInfo.format === 'png' ? 'png' : collectionInfo.format === 'json' ? 'json' : null;
+        if (format) {
+            const { problem } = exportSizeLimitProblem(exportData, { format, maxBytes: collectionInfo.maxExportBytes });
+            if (problem) throw new Error(`Export refused: ${problem}.`);
+        }
+
         if (!collectionInfo.quiet) progressTracker.complete(true, `Exported ${chunks.length} chunks${truncated ? ' (truncated at the export limit)' : ''}`);
         return exportData;
 
@@ -406,10 +475,13 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
 
 /**
  * Downloads export data as a JSON file
- * @param {object} exportData - The export data object
+ * @param {object} exportData - The export data object, or a ready Blob
  * @param {string} filename - Optional filename (without extension)
+ * @param {{maxImportBytes?: number}} [options] - maxImportBytes overrides MAX_IMPORT_FILE_BYTES (tests and callers
+ *   with their own ceiling)
+ * @throws {Error} When the file would exceed the import ceiling, so no file is written that an import would refuse
  */
-export function downloadExport(exportData, filename = null) {
+export function downloadExport(exportData, filename = null, { maxImportBytes = MAX_IMPORT_FILE_BYTES } = {}) {
     const defaultName = exportData.type === 'multi'
         ? `vectfox-export-${exportData.stats.totalCollections}-collections`
         : `vectfox-${exportData.collection?.id || 'collection'}`;
@@ -429,7 +501,18 @@ export function downloadExport(exportData, filename = null) {
 
     const finalFilename = sanitized + EXPORT_FILE_EXTENSION;
 
-    const blob = exportData instanceof Blob ? exportData : new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    let blob;
+    if (exportData instanceof Blob) {
+        if (exportData.size > maxImportBytes) throw exportTooLargeError(exportData.size, maxImportBytes);
+        blob = exportData;
+    } else {
+        // The JSON the file holds, measured before the Blob and the download it would produce: a file an import
+        // would refuse (its size cap) is not offered.
+        const json = JSON.stringify(exportData, null, 2);
+        const bytes = utf8ByteLength(json);
+        if (bytes > maxImportBytes) throw exportTooLargeError(bytes, maxImportBytes);
+        blob = new Blob([json], { type: 'application/json' });
+    }
     const url = URL.createObjectURL(blob);
 
     const a = document.createElement('a');

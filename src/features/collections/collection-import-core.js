@@ -32,19 +32,21 @@ const mergesOfFile = value => {
 
 /**
  * StoryArc's lists a file carries, each as importCollection writes it: merges as a kept name with the list of the
- * names merged into it, hidden names as a list of names. An entry of another shape is left out and a list that is
- * not one reads empty, so nothing stored can throw the next StoryArc reading over (story-arc-entity-core.js reads
- * every other name's `toLowerCase()`). A list the file lacks is left out, so the collection's own stays: VectFox 3.6
- * and earlier exported neither.
+ * names merged into it, hidden names as a list of names, and refused merge suggestions as a list of dismissed pair
+ * keys. An entry of another shape is left out and a list that is not one reads empty, so nothing stored can throw the
+ * next StoryArc reading over (story-arc-entity-core.js reads every other name's `toLowerCase()`). A list the file
+ * lacks is left out, so the collection's own stays: VectFox 3.6 and earlier exported none, and an export from before
+ * refused merge suggestions were carried in a file has no list for them.
  *
  * @param {object|undefined} fileSettings - The file's `settings`
- * @returns {{storyEntityMerges?: object, storyEntityHiddenNames?: string[]}}
+ * @returns {{storyEntityMerges?: object, storyEntityHiddenNames?: string[], storyEntityDismissedMerges?: string[]}}
  */
 export function storyArcListsOfFile(fileSettings) {
     const lists = {};
     if (!fileSettings || typeof fileSettings !== 'object') return lists;
     if (Object.hasOwn(fileSettings, 'storyEntityMerges')) lists.storyEntityMerges = mergesOfFile(fileSettings.storyEntityMerges);
     if (Object.hasOwn(fileSettings, 'storyEntityHiddenNames')) lists.storyEntityHiddenNames = stringNamesOf(fileSettings.storyEntityHiddenNames);
+    if (Object.hasOwn(fileSettings, 'storyEntityDismissedMerges')) lists.storyEntityDismissedMerges = stringNamesOf(fileSettings.storyEntityDismissedMerges);
     return lists;
 }
 
@@ -164,6 +166,12 @@ export function importSettingsWarnings(fileSettings) {
         const hiddenNames = fileSettings.storyEntityHiddenNames;
         if (!Array.isArray(hiddenNames) || hiddenNames.some(name => typeof name !== 'string')) {
             warnings.push('its storyEntityHiddenNames are not a list of names, so only the names are imported');
+        }
+    }
+    if (Object.hasOwn(fileSettings, 'storyEntityDismissedMerges') && fileSettings.storyEntityDismissedMerges != null) {
+        const dismissedMerges = fileSettings.storyEntityDismissedMerges;
+        if (!Array.isArray(dismissedMerges) || dismissedMerges.some(pair => typeof pair !== 'string')) {
+            warnings.push('its storyEntityDismissedMerges are not a list of pairs of names, so only the pairs are imported');
         }
     }
     if (Object.hasOwn(fileSettings, 'entityLore') && fileSettings.entityLore != null) {
@@ -417,19 +425,23 @@ export function chunkMetadataAudit(metadata) {
 // Each Merge into another name on StoryArc's Entity tab folds one name into the one kept.
 const mergedNameCount = merges => Object.values(merges ?? {}).reduce((sum, others) => sum + (Array.isArray(others) ? others.length : 0), 0);
 const hiddenNameCount = hiddenNames => (Array.isArray(hiddenNames) ? hiddenNames.length : 0);
+const dismissedMergeCount = dismissedMerges => (Array.isArray(dismissedMerges) ? dismissedMerges.filter(pair => typeof pair === 'string').length : 0);
 
 /**
  * StoryArc's lists in words, or '' when they hold no name.
  * @param {object|undefined} merges
  * @param {string[]|undefined} hiddenNames
+ * @param {string[]|undefined} dismissedMerges
  * @returns {string}
  */
-function storyArcListWords(merges, hiddenNames) {
+function storyArcListWords(merges, hiddenNames, dismissedMerges) {
     const words = [];
     const mergedCount = mergedNameCount(merges);
     const hiddenCount = hiddenNameCount(hiddenNames);
+    const dismissedCount = dismissedMergeCount(dismissedMerges);
     if (mergedCount) words.push(`${counted(mergedCount, 'name')} merged into another`);
     if (hiddenCount) words.push(`${counted(hiddenCount, 'name')} hidden`);
+    if (dismissedCount) words.push(`${counted(dismissedCount, 'merge suggestion')} refused`);
     return words.join(', ');
 }
 
@@ -440,7 +452,7 @@ function storyArcListWords(merges, hiddenNames) {
  */
 export function storyArcListsLine(fileSettings) {
     const lists = storyArcListsOfFile(fileSettings);
-    const words = storyArcListWords(lists.storyEntityMerges, lists.storyEntityHiddenNames);
+    const words = storyArcListWords(lists.storyEntityMerges, lists.storyEntityHiddenNames, lists.storyEntityDismissedMerges);
     return words ? { text: "StoryArc's Entity tab:", name: words } : null;
 }
 
@@ -476,6 +488,10 @@ export function describeImportOverCollection(here, file) {
     if (hereHiddenCount && fileLists.storyEntityHiddenNames) {
         replaced.push({ text: "Names hidden on StoryArc's Entity tab:", name: `${hereHiddenCount}, with the file's ${hiddenNameCount(fileLists.storyEntityHiddenNames)}` });
     }
+    const hereDismissedCount = dismissedMergeCount(meta.storyEntityDismissedMerges);
+    if (hereDismissedCount && fileLists.storyEntityDismissedMerges) {
+        replaced.push({ text: "Merge suggestions refused on StoryArc's Entity tab:", name: `${hereDismissedCount}, with the file's ${dismissedMergeCount(fileLists.storyEntityDismissedMerges)}` });
+    }
     if (meta.entityLore && entityLoreOfFile(file.settings)) {
         replaced.push({ text: "Entity-Lore's record of the entries it wrote:", name: "with the file's" });
     }
@@ -496,7 +512,11 @@ export function describeImportOverCollection(here, file) {
     if (meta.enabled === false) replaced.push({ text: 'Paused:', name: 'yes, resumed' });
 
     const keptWords = [
-        storyArcListWords(fileLists.storyEntityMerges ? undefined : meta.storyEntityMerges, fileLists.storyEntityHiddenNames ? undefined : meta.storyEntityHiddenNames),
+        storyArcListWords(
+            fileLists.storyEntityMerges ? undefined : meta.storyEntityMerges,
+            fileLists.storyEntityHiddenNames ? undefined : meta.storyEntityHiddenNames,
+            fileLists.storyEntityDismissedMerges ? undefined : meta.storyEntityDismissedMerges,
+        ),
         meta.entityLore && !entityLoreOfFile(file.settings) ? "Entity-Lore's record of the entries it wrote" : '',
         herePinnedCount && !filePins ? counted(herePinnedCount, 'pinned event') : '',
     ].filter(Boolean);

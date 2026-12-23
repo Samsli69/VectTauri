@@ -444,6 +444,7 @@ async function importCollectionFile(file) {
       const readAbort = new AbortController();
       progressTracker.show("Reading import file", 100, "Read");
       progressTracker.setCancelHandler(() => readAbort.abort());
+      let readFailure = null;
       try {
         data = await readImportFile(file, {
           signal: readAbort.signal,
@@ -451,7 +452,16 @@ async function importCollectionFile(file) {
             if (total > 0) progressTracker.updateProgress(Math.round((loaded / total) * 100), `${formatBytes(loaded)} of ${formatBytes(total)}`);
           },
         });
+      } catch (error) {
+        readFailure = error;
+        throw error;
       } finally {
+        // The read is over either way: stopped, failed or done, the tracker ends here. Stopped without complete() it
+        // stayed "in progress" (timer running, isComplete false), so a reopened Progress showed it frozen.
+        progressTracker.complete(
+          !readFailure,
+          readFailure ? (readFailure.name === "AbortError" ? "Import stopped" : "Reading import file failed") : "Read import file",
+        );
         progressTracker.clearCancelHandler();
         progressTracker.hide();
       }
@@ -1576,13 +1586,15 @@ function deleteCollectionEverywhere(collection) {
 /**
  * Reads a collection's whole export, its chunks with their vectors, from the index its backend, source and model name.
  * @param {object} collection
+ * @param {'json'|'png'} [format] - The file the export is for: each format is measured against its own import ceiling
  * @returns {Promise<object>}
  */
-function readCollectionExport(collection) {
+function readCollectionExport(collection, format) {
   return exportCollection(collection.id, browserState.settings, {
     backend: collection.backend,
     source: collection.source || "transformers",
     model: collection.model || "",
+    ...(format ? { format } : {}),
   });
 }
 
@@ -1593,7 +1605,7 @@ function readCollectionExport(collection) {
 async function exportCollectionJson(collection) {
   try {
     toast.info("Exporting collection...", "VectFox");
-    const exportData = await readCollectionExport(collection);
+    const exportData = await readCollectionExport(collection, "json");
     downloadExport(exportData, collection.name || collection.id);
     const truncatedWarning = describeTruncatedExport(exportData);
     const exportedWords = `Exported ${exportData.stats.chunkCount} chunks (${exportData.stats.chunksWithVectors} with vectors)`;
@@ -1642,7 +1654,7 @@ async function exportCollectionPng(collection) {
 async function performPngExport(collection, imageFile) {
   try {
     toast.info("Preparing PNG export...", "VectFox");
-    const exportData = await readCollectionExport(collection);
+    const exportData = await readCollectionExport(collection, "png");
 
     let pngData = null;
     if (imageFile) {
@@ -1652,6 +1664,11 @@ async function performPngExport(collection, imageFile) {
 
     toast.info("Embedding data in PNG...", "VectFox");
     const pngWithData = await embedDataInPNG(exportData, pngData);
+    // The card's payload is bounded to what it can be read back from (128 MiB), so the PNG itself stays below the
+    // import file cap; check the file it became all the same, so an oversized card is never downloaded.
+    if (pngWithData.length > MAX_IMPORT_FILE_BYTES) {
+      throw new Error(`the PNG file would take ${formatBytes(pngWithData.length)}, over the ${formatBytes(MAX_IMPORT_FILE_BYTES)} an import accepts, so it was not downloaded`);
+    }
     downloadPNG(pngWithData, `${collection.name || collection.id}.vectfox`);
 
     const jsonSize = utf8ByteLength(JSON.stringify(exportData));
@@ -1705,7 +1722,7 @@ async function exportTicked() {
   const truncatedSummaries = [];
   for (const collection of collections) {
     try {
-      const exportData = await readCollectionExport(collection);
+      const exportData = await readCollectionExport(collection, "json");
       downloadExport(exportData, collection.name || collection.id);
       const truncatedSummary = summarizeTruncatedExport(collection.name || collection.id, exportData);
       if (truncatedSummary) truncatedSummaries.push(truncatedSummary);

@@ -157,6 +157,34 @@ describe('the progress panel', () => {
         }
     });
 
+    it('ends a stopped run cleanly, so a reopened panel is not left frozen with its timer running', () => {
+        vi.useFakeTimers();
+        try {
+            tracker = new ProgressTracker();
+            tracker.show('Reading import file', 100, 'Read');
+            tracker.updateProgress(40, '2 MiB of 5 MiB');
+            tracker.setCancelHandler(() => {});
+            click('stop');
+            expect(part('status').textContent).toBe('Stopping…');
+
+            tracker.complete(false, 'Import stopped');
+            expect(tracker.isComplete).toBe(true);
+            expect(tracker.isCancelling).toBe(false);
+            expect(tracker.timeIntervalId).toBeNull();
+            click('close');
+            vi.advanceTimersByTime(5000);
+
+            expect(tracker.reopen()).toBe(true);
+            expect(part('status').textContent).toMatch(/^Import stopped \(\d+\.\d s\)$/);
+            expect(isShown(part('stop'))).toBe(false);
+            const stoppedAt = part('time').textContent;
+            vi.advanceTimersByTime(5000);
+            expect(part('time').textContent).toBe(stoppedAt);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('still says Stopping when closed and opened again meanwhile, and stops once', () => {
         const stop = vi.fn();
         tracker = new ProgressTracker();
