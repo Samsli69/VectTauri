@@ -50,6 +50,7 @@ vi.mock('../src/features/eventbase/eventbase-store.js', async () => {
     const eventPointHash = id => 7_000_000 + [...String(id)].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000003, 3);
     return {
         keepWindowsOfRemovedEvents,
+        readStoredEvents: vi.fn(async () => []),
         eventPointHash,
         movePinsOffReplacedEvents: vi.fn((registryKey, replacedEvents, replacementIds) => {
             const pinnedReplaced = replacedEvents.filter(event => pins.isEventPinned(registryKey, event._hash));

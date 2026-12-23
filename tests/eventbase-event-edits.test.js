@@ -21,10 +21,21 @@ vi.mock('../src/features/vector-backend/index.js', async () => ({
 }));
 vi.mock('../src/sillytavern/identifiers.js', () => ({ getStringHash: text => [...String(text)].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000003, 7) }));
 const keepWindowsOfRemovedEvents = vi.hoisted(() => vi.fn());
+const readStoredEvents = vi.hoisted(() => vi.fn());
 const pointHashOf = vi.hoisted(() => id => 7_000_000 + [...String(id)].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000003, 3));
-vi.mock('../src/features/eventbase/eventbase-store.js', () => ({ keepWindowsOfRemovedEvents, eventPointHash: pointHashOf }));
+vi.mock('../src/features/eventbase/eventbase-store.js', () => ({ keepWindowsOfRemovedEvents, readStoredEvents, eventPointHash: pointHashOf }));
 const { announceEventCorrected, announceEventsRemoved } = vi.hoisted(() => ({ announceEventCorrected: vi.fn(), announceEventsRemoved: vi.fn() }));
 vi.mock('../src/features/eventbase/eventbase-announcements.js', () => ({ announceEventCorrected, announceEventsRemoved }));
+const setEventsPinned = vi.hoisted(() => vi.fn());
+vi.mock('../src/features/collections/index.js', () => ({ setEventsPinned }));
+vi.mock('../src/shared/collection-ids.js', () => ({
+    buildRegistryKey: (collectionId, settingsOrBackend) => {
+        const backend = typeof settingsOrBackend === 'string' ? settingsOrBackend : settingsOrBackend?.vector_backend;
+        return `${String(backend || 'standard').toLowerCase() === 'standard' ? 'vectra' : backend}:${collectionId}`;
+    },
+}));
+const logWarn = vi.hoisted(() => vi.fn());
+vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: logWarn, lifecycle: vi.fn(), verbose: vi.fn(), error: vi.fn() } }));
 
 const { deleteEventPoints, readEventsById, writeEventFields, writeEventText } = await import('../src/features/eventbase/eventbase-event-edits.js');
 const { inFieldWriteTurn } = await import('../src/features/eventbase/eventbase-write-turns.js');
@@ -45,6 +56,9 @@ const storedEvent = (payload = {}) => ({
 beforeEach(() => {
     for (const mock of Object.values(backend)) mock.mockReset().mockResolvedValue(undefined);
     keepWindowsOfRemovedEvents.mockReset();
+    readStoredEvents.mockReset().mockResolvedValue([]);
+    setEventsPinned.mockReset();
+    logWarn.mockReset();
     announceEventsRemoved.mockReset();
     announceEventCorrected.mockReset();
 });
@@ -300,6 +314,19 @@ describe('deleteEventPoints', () => {
         { hash: 2002, metadata: {} },
         { hash: 2003 },
     ];
+    const REGISTRY_KEY = `qdrant:${HARBOR}`;
+    const linker = {
+        _hash: 3001, event_id: 'evt-linker', source_window_start: 1, updates: 'evt-tide',
+        story_links: [{ event_id: 'evt-tide', type: 'continues', thread: 'The tide' }, { event_id: 'evt-door', type: 'reveals', thread: '' }],
+    };
+    const bystander = {
+        _hash: 3002, event_id: 'evt-door', source_window_start: 2,
+        story_links: [{ event_id: 'evt-tide', type: 'continues', thread: 'The gate' }],
+    };
+    const keeper = {
+        _hash: 3003, event_id: 'evt-keep', source_window_start: 3, updates: 'evt-door',
+        story_links: [{ event_id: 'evt-door', type: 'caused_by', thread: '' }],
+    };
 
     it("deletes the points, keeps the events' windows read, and tells their IDs once they are gone", async () => {
         backend.deleteVectorItems.mockImplementation(async () => {
@@ -310,6 +337,7 @@ describe('deleteEventPoints', () => {
         expect(backend.deleteVectorItems).toHaveBeenCalledWith(HARBOR, [2001, 2002, 2003], SETTINGS);
         expect(keepWindowsOfRemovedEvents).toHaveBeenCalledWith(HARBOR, [{ event_id: 'evt-tide', source_window_start: 4 }, {}, {}], SETTINGS);
         expect(announceEventsRemoved).toHaveBeenCalledWith(HARBOR, ['evt-tide']);
+        expect(setEventsPinned).toHaveBeenCalledWith(REGISTRY_KEY, [2001, 2002, 2003], false);
     });
 
     it('changes nothing else when the delete does not get through', async () => {
@@ -317,6 +345,81 @@ describe('deleteEventPoints', () => {
         await expect(deleteEventPoints(HARBOR, points, SETTINGS)).rejects.toThrow('Qdrant is down');
         expect(keepWindowsOfRemovedEvents).not.toHaveBeenCalled();
         expect(announceEventsRemoved).not.toHaveBeenCalled();
+        expect(readStoredEvents).not.toHaveBeenCalled();
+        expect(setEventsPinned).not.toHaveBeenCalled();
+        expect(backend.updateChunkMetadata).not.toHaveBeenCalled();
+    });
+
+    it('drops the StoryArc links and updates that pointed at a deleted event, and unpins it, leaving other events whole', async () => {
+        readStoredEvents.mockResolvedValue([linker, bystander, keeper]);
+
+        await deleteEventPoints(HARBOR, [{ hash: 2001, metadata: { event_id: 'evt-tide', source_window_start: 4 } }], SETTINGS);
+
+        expect(setEventsPinned).toHaveBeenCalledTimes(1);
+        expect(setEventsPinned).toHaveBeenCalledWith(REGISTRY_KEY, [2001], false);
+        expect(backend.updateChunkMetadata).toHaveBeenCalledTimes(2);
+        expect(backend.updateChunkMetadata).toHaveBeenCalledWith(HARBOR, 3001, {
+            story_links: [{ event_id: 'evt-door', type: 'reveals', thread: '' }],
+            updates: null,
+        }, SETTINGS);
+        expect(backend.updateChunkMetadata).toHaveBeenCalledWith(HARBOR, 3002, { story_links: [] }, SETTINGS);
+        expect(backend.updateChunkMetadata).not.toHaveBeenCalledWith(HARBOR, 3003, expect.anything(), SETTINGS);
+    });
+
+    it('leaves every other event alone when the deleted event is no link target, its pin alone going', async () => {
+        const other = { _hash: 3004, event_id: 'evt-other', source_window_start: 5, story_links: [{ event_id: 'evt-tide', type: 'continues', thread: '' }] };
+        readStoredEvents.mockResolvedValue([linker, bystander, keeper, other]);
+
+        await deleteEventPoints(HARBOR, [{ hash: 3004, metadata: { event_id: 'evt-other' } }], SETTINGS);
+
+        expect(setEventsPinned).toHaveBeenCalledTimes(1);
+        expect(setEventsPinned).toHaveBeenCalledWith(REGISTRY_KEY, [3004], false);
+        expect(backend.updateChunkMetadata).not.toHaveBeenCalled();
+    });
+
+    it('drops a link that pointed at an event ID with no other event holding one, and keeps links to surviving events', async () => {
+        const pointing = { _hash: 3005, event_id: 'evt-pointing', source_window_start: 6, story_links: [{ event_id: 'evt-gone', type: 'reveals', thread: 'The key' }], updates: 'evt-door' };
+        readStoredEvents.mockResolvedValue([pointing, keeper]);
+
+        await deleteEventPoints(HARBOR, [{ hash: 2005, metadata: { event_id: 'evt-gone' } }], SETTINGS);
+
+        expect(backend.updateChunkMetadata).toHaveBeenCalledWith(HARBOR, 3005, { story_links: [] }, SETTINGS);
+        expect(backend.updateChunkMetadata).not.toHaveBeenCalledWith(HARBOR, 3003, expect.anything(), SETTINGS);
+    });
+
+    it('unpins a deleted chunk without reading the collection when it holds no event ID', async () => {
+        await deleteEventPoints(HARBOR, [{ hash: 2004, metadata: { name: 'Tide' } }], SETTINGS);
+
+        expect(setEventsPinned).toHaveBeenCalledWith(REGISTRY_KEY, [2004], false);
+        expect(readStoredEvents).not.toHaveBeenCalled();
+        expect(backend.updateChunkMetadata).not.toHaveBeenCalled();
+    });
+
+    it('uses the StoryArc listing this page already read instead of reading the collection again', async () => {
+        const { setCachedStoryEvents, invalidateStoryEventsCache } = await import('../src/features/eventbase/story-arc-events-cache.js');
+        invalidateStoryEventsCache();
+        setCachedStoryEvents(HARBOR, [linker, keeper], { source: 'qdrant|:' });
+        try {
+            await deleteEventPoints(HARBOR, [{ hash: 2001, metadata: { event_id: 'evt-tide' } }], SETTINGS);
+            expect(readStoredEvents).not.toHaveBeenCalled();
+            expect(backend.updateChunkMetadata).toHaveBeenCalledWith(HARBOR, 3001, {
+                story_links: [{ event_id: 'evt-door', type: 'reveals', thread: '' }],
+                updates: null,
+            }, SETTINGS);
+        } finally {
+            invalidateStoryEventsCache();
+        }
+    });
+
+    it('keeps the deletion when the collection cannot be read to clean its links, and logs why', async () => {
+        readStoredEvents.mockRejectedValueOnce(new Error('Qdrant is down'));
+
+        await expect(deleteEventPoints(HARBOR, [{ hash: 2001, metadata: { event_id: 'evt-tide' } }], SETTINGS)).resolves.toBeUndefined();
+
+        expect(announceEventsRemoved).toHaveBeenCalledWith(HARBOR, ['evt-tide']);
+        expect(setEventsPinned).toHaveBeenCalledWith(REGISTRY_KEY, [2001], false);
+        expect(backend.updateChunkMetadata).not.toHaveBeenCalled();
+        expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('Could not read'), expect.any(Error));
     });
 });
 

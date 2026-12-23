@@ -19,13 +19,17 @@
 
 import { deleteVectorItems, describeEmbeddingFailure, getChunk, insertVectorItems, textWithoutKeywordSuffix } from '../vector-backend/index.js';
 import { getStringHash } from '../../sillytavern/identifiers.js';
+import { log } from '../../sillytavern/log.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
+import { buildRegistryKey } from '../../shared/collection-ids.js';
 import { announceEventCorrected, announceEventsRemoved } from './eventbase-announcements.js';
-import { addIndexedEvents, forgetIndexedEvents } from './eventbase-subject-index.js';
+import { addIndexedEvents, forgetIndexedEvents, refreshUpdateLinks } from './eventbase-subject-index.js';
 import { buildEmbedText, parseEmbedText } from './eventbase-schema.js';
-import { eventPointHash, keepWindowsOfRemovedEvents } from './eventbase-store.js';
+import { eventPointHash, keepWindowsOfRemovedEvents, readStoredEvents } from './eventbase-store.js';
 import { inTextEditTurn, writeStoredFields } from './eventbase-write-turns.js';
-import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
+import { getCachedStoryEvents, invalidateStoryEventsCache } from './story-arc-events-cache.js';
+import { linksMovedToReplacements, updatesMovedToReplacements } from './eventbase-window-replacement-core.js';
+import { setEventsPinned } from '../collections/index.js';
 
 /** The fields of an edit that only an event's payload holds: every other one is in its text too (buildEmbedText). */
 const PAYLOAD_ONLY_FIELDS = new Set(['importance']);
@@ -258,9 +262,85 @@ export async function writeEventFields(collectionId, eventId, fields, settings, 
 }
 
 /**
+ * The events of a collection StoryArc already listed and cached on this page, or null when it has not been read. The
+ * source the cache is keyed by is storyEventsSourceOf in story-arc-retrieval.js: a listing read from another backend
+ * or Qdrant server is not served, and the collection is read here instead.
+ *
+ * @param {string} collectionId
+ * @param {object} settings - VectFox settings
+ * @returns {object[]|null}
+ */
+function cachedStoryEventsOf(collectionId, settings) {
+    const qdrantPlace = settings?.qdrant_use_cloud ? settings?.qdrant_url : `${settings?.qdrant_host ?? ''}:${settings?.qdrant_port ?? ''}`;
+    const source = [settings?.vector_backend, qdrantPlace].map(part => String(part ?? '')).join('|');
+    return getCachedStoryEvents(collectionId, { source });
+}
+
+/**
+ * After events are deleted, drops what other events still held to them: their Core Facts pins (by hash, under the
+ * collection's registry key) and the StoryArc `story_links` and memory-aware `updates` links that pointed at their
+ * event IDs — the same cleanup the end-of-chat purge and window replacement make. The collection is read for the
+ * links only when an event ID went: from StoryArc's listing when this page already read it, else one whole read; no
+ * event is written when none held a link to them. Never throws: the deletion has happened, so a cleanup that cannot
+ * read or write is logged and the removal stays told.
+ *
+ * @param {string} collectionId
+ * @param {Array<{hash: number|string}>} points - The deleted points, as deleteEventPoints takes them
+ * @param {string[]} eventIds - The event IDs among them
+ * @param {object} settings - VectFox settings
+ */
+async function dropReferencesToRemovedEvents(collectionId, points, eventIds, settings) {
+    try {
+        setEventsPinned(buildRegistryKey(collectionId, settings), points.map(point => point.hash).filter(hash => hash !== undefined && hash !== null), false);
+    } catch (error) {
+        log.warn(`[EventBase] Could not unpin the removed event(s) of ${collectionId}:`, error);
+    }
+    if (eventIds.length === 0) return;
+
+    let storedEvents;
+    try {
+        storedEvents = cachedStoryEventsOf(collectionId, settings) ?? await readStoredEvents(collectionId, settings);
+    } catch (error) {
+        log.warn(`[EventBase] Could not read ${collectionId} to drop the links to the events just deleted, so walks skip them:`, error);
+        return;
+    }
+    const removedIds = new Set(eventIds);
+    const removedById = new Map(eventIds.map(eventId => [eventId, null]));
+    const keptEvents = storedEvents.filter(event => !removedIds.has(event.event_id));
+    const writesByEvent = new Map();
+    for (const { event, links } of linksMovedToReplacements(keptEvents, removedById)) {
+        writesByEvent.set(event.event_id, { event, fields: { story_links: links } });
+    }
+    for (const { event, updates } of updatesMovedToReplacements(keptEvents, removedById)) {
+        const write = writesByEvent.get(event.event_id) ?? { event, fields: {} };
+        write.fields.updates = updates;
+        writesByEvent.set(event.event_id, write);
+    }
+    const writes = [...writesByEvent.values()];
+    let droppedCount = 0;
+    let isLinkDropped = false;
+    for (const { event, fields } of writes) {
+        try {
+            await writeStoredFields(collectionId, event._hash, fields, settings);
+            droppedCount++;
+            if ('story_links' in fields) isLinkDropped = true;
+            if ('updates' in fields) refreshUpdateLinks(collectionId, [{ ...event, ...fields }]);
+        } catch (error) {
+            log.warn(`[EventBase] Could not drop the links of the event at message ${event.source_window_start} to an event just deleted:`, error);
+        }
+    }
+    if (droppedCount > 0) {
+        if (isLinkDropped) invalidateStoryEventsCache(collectionId);
+        log.lifecycle(`[EventBase] Dropped the links to the deleted event(s) on ${droppedCount} of ${writes.length} event(s) of ${collectionId}`);
+    }
+}
+
+/**
  * Delete stored events, and any other points listed with them. The windows the events among them were read from stay
  * read, on the collection's record, so the next Catch up does not write their events again, and their IDs go to
- * EventBase's listener once they are gone.
+ * EventBase's listener once they are gone. Their Core Facts pins go, and the StoryArc links and `updates` links other
+ * events held to them are dropped, as for events removed by a purge or a window replacement. The delete is made
+ * first: when it fails, nothing is unpinned or rewritten.
  *
  * @param {string} collectionId
  * @param {Array<{hash: number|string, metadata?: object}>} points - Each point's hash, and its payload as read
@@ -273,6 +353,7 @@ export async function deleteEventPoints(collectionId, points, settings) {
     keepWindowsOfRemovedEvents(collectionId, points.map(point => point.metadata ?? {}), settings);
     const eventIds = points.map(point => point.metadata?.event_id).filter(eventId => typeof eventId === 'string' && eventId !== '');
     announceEventsRemoved(collectionId, eventIds);
+    await dropReferencesToRemovedEvents(collectionId, points, eventIds, settings);
     invalidateCoreFactsCache(collectionId);
     invalidateStoryEventsCache(collectionId);
 }

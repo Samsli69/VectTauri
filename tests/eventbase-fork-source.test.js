@@ -37,7 +37,11 @@ vi.mock('../src/features/collections/index.js', () => ({
     fetchPortableChunks: async collectionId => host.chunks[collectionId] ?? [],
     insertChunksWithVectors: vi.fn(),
 }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), purgeVectorIndex: vi.fn() }));
+vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
+    getSavedHashes: vi.fn(async () => []),
+    deleteVectorItems: vi.fn(async () => {}),
+}));
 vi.mock('../src/features/embedding/index.js', () => ({ getModelFromSettings: vi.fn() }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
     markWindowExtracted: vi.fn(),
@@ -64,7 +68,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
 
 const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../src/features/eventbase/eventbase-fork.js');
 const { insertChunksWithVectors, removeCollectionLock } = await import('../src/features/collections/index.js');
-const { purgeVectorIndex } = await import('../src/features/vector-backend/index.js');
+const { deleteVectorItems, getSavedHashes } = await import('../src/features/vector-backend/index.js');
 const { useChatCollection } = await import('../src/features/eventbase/eventbase-chat-collections.js');
 
 const SETTINGS = { vector_backend: 'qdrant' };
@@ -129,7 +133,7 @@ describe("a branch chat's fork source", () => {
     });
 });
 
-// A copy stopped halfway deletes the whole collection it writes: it must never be another chat's.
+// A copy stopped halfway deletes only the events it wrote: it must never be another chat's, nor a collection's own.
 describe('the chat a fork writes into', () => {
     const OTHER_CHAT = { id: 'Lantern Street', uuid: '7a1b3c5d-9e2f-4a6b-8c0d-2e4f6a8b0c1d' };
     const EVENTS = [{ hash: 1, text: 'They met.', vector: [1, 0], metadata: { source_message_hashes: [101, 102], source_window_end: 1 } }];
@@ -152,7 +156,7 @@ describe('the chat a fork writes into', () => {
         host.openChat = openChat;
         await expect(forkEventBaseFromSource(SETTINGS, source)).rejects.toThrow('Another chat was opened, so nothing was forked. Open Harbor Night - branch');
         expect(insertChunksWithVectors).not.toHaveBeenCalled();
-        expect(purgeVectorIndex).not.toHaveBeenCalled();
+        expect(deleteVectorItems).not.toHaveBeenCalled();
         expect(useChatCollection).not.toHaveBeenCalled();
         expect(removeCollectionLock).not.toHaveBeenCalled();
     });
@@ -162,5 +166,49 @@ describe('the chat a fork writes into', () => {
         insertChunksWithVectors.mockImplementationOnce(async () => { host.openChat = OTHER_CHAT; });
         await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}` });
         expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: 'Harbor Night - branch' });
+    });
+
+    it('refuses to fork into a collection that already holds events, leaving them untouched', async () => {
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        getSavedHashes.mockResolvedValueOnce([99, 100]);
+
+        await expect(forkEventBaseFromSource(SETTINGS, source))
+            .rejects.toThrow(/already holds 2 event\(s\), so nothing was forked: a fork only fills an empty collection/);
+        expect(insertChunksWithVectors).not.toHaveBeenCalled();
+        expect(deleteVectorItems).not.toHaveBeenCalled();
+        expect(useChatCollection).not.toHaveBeenCalled();
+    });
+
+    it('forks nothing when it cannot tell whether the target holds events', async () => {
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        getSavedHashes.mockRejectedValueOnce(new Error('Qdrant is down'));
+
+        await expect(forkEventBaseFromSource(SETTINGS, source))
+            .rejects.toThrow(/Could not check whether collection .* already holds events \(Qdrant is down\), so nothing was forked/);
+        expect(insertChunksWithVectors).not.toHaveBeenCalled();
+        expect(deleteVectorItems).not.toHaveBeenCalled();
+    });
+
+    it('removes only the hashes it wrote when the copy fails mid-way, not the host collection or another event', async () => {
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        host.chunks[PARENT_LATER] = [
+            { hash: 11, text: 'one', vector: [1, 0], metadata: { source_message_hashes: [101], source_window_end: 0 } },
+            { hash: 12, text: 'two', vector: [0, 1], metadata: { source_message_hashes: [102], source_window_end: 1 } },
+        ];
+        insertChunksWithVectors.mockImplementationOnce(async (collectionId, chunks, settings, onProgress) => {
+            onProgress?.(1, chunks.length);
+            throw new Error('host went away');
+        });
+
+        await expect(forkEventBaseFromSource(SETTINGS, source)).rejects.toThrow('host went away');
+        expect(deleteVectorItems).toHaveBeenCalledTimes(1);
+        expect(deleteVectorItems).toHaveBeenCalledWith(BRANCH_FIRST, [11, 12], SETTINGS);
+        expect(useChatCollection).not.toHaveBeenCalled();
+    });
+
+    it('deletes nothing when the fork succeeds', async () => {
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ eventCount: 1 });
+        expect(deleteVectorItems).not.toHaveBeenCalled();
     });
 });

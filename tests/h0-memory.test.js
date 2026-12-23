@@ -430,7 +430,7 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
 
         setCachedCoreFacts(regKey, pinSignature([]), [regular]);
         state.listChunks.mockResolvedValue({ items: [{ hash: 1, text: 'a', metadata: { eventbase: true } }] });
-        await listStoryEvents(colId, {});
+        await listStoryEvents(colId, { vector_backend: 'qdrant' });
 
         await insertEvents([important, regular], { vector_backend: 'qdrant' }, null, colId);
 
@@ -440,7 +440,7 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
         expect(getCachedCoreFacts(regKey, pinSignature([]))).toBeNull();
 
         // StoryArc cache was invalidated by insertEvents so next listStoryEvents re-fetches
-        await listStoryEvents(colId, {});
+        await listStoryEvents(colId, { vector_backend: 'qdrant' });
         expect(state.listChunks).toHaveBeenCalledTimes(2);
 
         // Editing or deleting also invalidates both caches
@@ -448,13 +448,14 @@ describe('P0-2 / P1-2 / H0.2: Core Facts targeted fetch, bounded reply, auto-pin
         state.getChunk.mockResolvedValueOnce({ hash: expectedHash, text: important.text, metadata: important });
         await writeEventFields(colId, 'evt-important', { importance: 10 }, { vector_backend: 'qdrant' });
         expect(getCachedCoreFacts(regKey, pinSignature([expectedHash]))).toBeNull();
-        await listStoryEvents(colId, {});
+        await listStoryEvents(colId, { vector_backend: 'qdrant' });
         expect(state.listChunks).toHaveBeenCalledTimes(3);
 
         setCachedCoreFacts(regKey, pinSignature([expectedHash]), [important]);
         await deleteEventPoints(colId, [{ hash: expectedHash, metadata: important }], { vector_backend: 'qdrant' });
         expect(getCachedCoreFacts(regKey, pinSignature([expectedHash]))).toBeNull();
-        await listStoryEvents(colId, {});
+        // The delete drops links from the StoryArc listing already cached (same source), adding no read of its own.
+        await listStoryEvents(colId, { vector_backend: 'qdrant' });
         expect(state.listChunks).toHaveBeenCalledTimes(4);
     });
 

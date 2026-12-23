@@ -28,7 +28,7 @@ import {
     getPinnedHashes,
     setEventsPinned,
 } from '../collections/index.js';
-import { purgeVectorIndex } from '../vector-backend/index.js';
+import { deleteVectorItems, getSavedHashes } from '../vector-backend/index.js';
 import { getModelFromSettings } from '../embedding/index.js';
 import { branchParentChatId, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { loadEventWindows, markWindowExtracted, setVectorizationTip, getCollectionWindowSize, setCollectionWindowSize, windowsReadOf } from './eventbase-store.js';
@@ -158,8 +158,8 @@ export async function findEventBaseForkSource(settings) {
  * and its pointer set from what was copied — the copied windows and their tip —
  * with the source collection's window size, so auto-sync resumes at the split point.
  *
- * Shows the progress panel and can be stopped from it. On failure or stop during
- * the copy, the partially written collection is purged.
+ * Shows the progress panel and can be stopped from it. The target must be empty before the copy starts; on failure or
+ * stop after writing began, only the events this fork wrote are removed, never events the collection already held.
  *
  * @param {object} settings - extension_settings.vectfox
  * @param {EventBaseForkSource} source - From findEventBaseForkSource
@@ -188,10 +188,11 @@ export async function forkEventBaseFromSource(settings, source) {
     progressTracker.setCancelHandler(() => abortController.abort('user-stop'));
 
     let isCopyInProgress = false;
+    let copiedChunks = [];
     try {
         progressTracker.updateProgress(1, 'Reading parent events...');
         const sourceChunks = source.chunks ?? await fetchPortableChunks(source.collectionId, settings);
-        const copiedChunks = selectChunksBeforeSplit(sourceChunks, source.sharedPrefixLength)
+        copiedChunks = selectChunksBeforeSplit(sourceChunks, source.sharedPrefixLength)
             .map(chunk => toBranchChunk(chunk, chatUUID));
         if (copiedChunks.length === 0) {
             throw new Error(`${source.collectionId} has no events before message ${source.sharedPrefixLength}`);
@@ -209,14 +210,24 @@ export async function forkEventBaseFromSource(settings, source) {
         }
         throwIfStopped();
 
+        // A fork only fills an empty collection. Events already there belong to something else: writing over them, or
+        // cleaning up a failed copy by what this fork wrote, would risk them. Prove the target empty before writing.
+        let existingEvents;
+        try {
+            existingEvents = (await getSavedHashes(targetCollectionId, settings)).filter(hash => hash !== undefined && hash !== null);
+        } catch (error) {
+            throw new Error(`Could not check whether collection ${targetCollectionId} already holds events (${error.message}), so nothing was forked.`, { cause: error });
+        }
+        if (existingEvents.length > 0) {
+            throw new Error(`Collection ${targetCollectionId} already holds ${existingEvents.length} event(s), so nothing was forked: a fork only fills an empty collection. Delete or empty that collection first, or vectorize this chat from scratch.`);
+        }
+
         progressTracker.updateChunks(copiedChunks.length);
         progressTracker.updateProgress(2, `Copying ${copiedChunks.length} events...`);
         isCopyInProgress = true;
         await insertChunksWithVectors(targetCollectionId, copiedChunks, settings, (done, total) => {
             progressTracker.updateEmbeddingProgress(done, total);
         }, abortController.signal);
-        isCopyInProgress = false;
-
         progressTracker.updateProgress(3, 'Activating for this chat...');
         registerCollection(targetRegistryKey);
         const { storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges } = getCollectionMeta(source.registryKey);
@@ -238,15 +249,19 @@ export async function forkEventBaseFromSource(settings, source) {
         const sourceWindowSize = getCollectionWindowSize(source.registryKey);
         if (typeof sourceWindowSize === 'number') setCollectionWindowSize(targetRegistryKey, sourceWindowSize);
 
+        isCopyInProgress = false;
         log.lifecycle(`[EventBase][fork] copied ${copiedChunks.length} event(s) from ${source.collectionId} into ${targetCollectionId}; tip=${tip}, split=${source.sharedPrefixLength}`);
         progressTracker.complete(true, `Forked ${copiedChunks.length} events from the parent chat`);
         return { collectionId: targetCollectionId, registryKey: targetRegistryKey, eventCount: copiedChunks.length, tip };
     } catch (error) {
         if (isCopyInProgress) {
             try {
-                await purgeVectorIndex(targetCollectionId, settings);
-            } catch (purgeError) {
-                log.warn(`[EventBase][fork] purge of partially copied ${targetCollectionId} failed:`, purgeError);
+                // Only what this fork wrote: the target was proven empty before the copy, so every hash here is its
+                // own, including a batch the host wrote in part before failing. A collection that held events of its
+                // own was refused above and never reaches this cleanup.
+                await deleteVectorItems(targetCollectionId, copiedChunks.map(chunk => chunk.hash), settings);
+            } catch (cleanupError) {
+                log.warn(`[EventBase][fork] cleanup of partially copied ${targetCollectionId} failed:`, cleanupError);
             }
         }
         const isStopped = error?.name === 'AbortError';
