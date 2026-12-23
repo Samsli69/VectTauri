@@ -7,9 +7,11 @@
  * Each window keeps its newest extraction, and an earlier event goes by the rule
  * a window read again follows (eventbase-window-replacement-core.js): the same
  * first and last message, at least one shared message, written before it.
- * StoryArc links that pointed at a removed event move to the first event of its
- * window's newest extraction, and a Core Facts pin on a removed event goes to
- * that same event (compactCollection, eventbase-compaction.js).
+ * StoryArc links and `updates` links that pointed at a removed event, and a Core
+ * Facts pin on it, move to the event of its window's newest extraction that
+ * corresponds to it (replacementIdsOf); when none corresponds, the link is
+ * dropped and the pin is not moved onto an unrelated event (compactCollection,
+ * eventbase-compaction.js).
  *
  * Only an extraction that records when it ran (created_at) counts as a window's
  * newest. An older event carries that time only in its event_id, which can
@@ -47,7 +49,8 @@ function newestExtractionEvents(events) {
  * @param {object[]} events - A collection's stored events, each with its point's `_hash`
  * @returns {{repeats: object[], repeatWindowCount: number, linkMoves: {event: object, links: object[]}[], movedLinkCount: number, updateMoves: {event: object, updates: string|null}[], replacementById: Map<string, string|null>}}
  *   repeats, the events it removes; linkMoves, the events whose links it rewrites first; replacementById, the event
- *   that stays for each removed one (its window's newest extraction's first event), so its Core Facts pin can follow;
+ *   that stays for each removed one (the corresponding event of its window's newest extraction, or null), so its
+ *   Core Facts pin can follow;
  *   updateMoves, the events whose `updates` link it rewrites first
  */
 export function planCompaction(events) {

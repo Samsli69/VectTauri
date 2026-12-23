@@ -3,7 +3,8 @@
  * keeps a report's scene in the chat's metadata, and the bench card's Tester labels loads them. Each chat has its own.
  */
 import { getContext, getCurrentChatId, saveChatMetadataField } from '../../sillytavern/chat.js';
-import { labelsOfTesterScenes, testerSceneOf, testerScenesOf, withTesterScene } from './lorebase-bench-labels-core.js';
+import { toast } from '../../shared/toast.js';
+import { labelsOfTesterScenes, testerSceneOf, testerScenesOf, withTesterSceneAndNotice } from './lorebase-bench-labels-core.js';
 
 // The field of a chat's metadata that holds its tester labels.
 const LABELS_KEY = 'vectfox_lorebase_bench_labels';
@@ -18,8 +19,10 @@ const scenesHere = () => testerScenesOf(getContext()?.chatMetadata?.[LABELS_KEY]
 export async function labelReportForBench(report) {
     const scene = testerSceneOf(report);
     if (!scene) return null;
-    const scenes = withTesterScene(scenesHere(), scene);
+    const { scenes, notice } = withTesterSceneAndNotice(scenesHere(), scene);
     await saveChatMetadataField(LABELS_KEY, scenes);
+    // A capped set still keeps the new label; say what was left out or dropped so the bench is not silently partial.
+    if (notice) toast.warning(notice, 'VectFox — LoreBase bench', { timeOut: 15000 });
     return scenes.length;
 }
 

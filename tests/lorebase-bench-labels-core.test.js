@@ -5,8 +5,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { benchDatasetOf, validateBenchDataset } from '../src/features/lorebase/lorebase-bench-core.js';
+import { utf8ByteLength } from '../src/shared/byte-size.js';
 import {
-    TESTER_LABELS_MAX, labelsOfTesterScenes, testerSceneOf, testerScenesOf, withTesterScene,
+    TESTER_LABELS_BYTES_MAX, TESTER_LABELS_MAX, TESTER_SCENE_ENTRIES_MAX, labelsOfTesterScenes, testerLabelsCapNotice,
+    testerSceneOf, testerScenesOf, withTesterScene, withTesterSceneAndNotice,
 } from '../src/features/lorebase/lorebase-bench-labels-core.js';
 
 const report = (overrides = {}) => ({
@@ -86,5 +88,83 @@ describe("a tester report's scene, as a bench label", () => {
         const checked = validateBenchDataset(JSON.stringify(dataset));
         expect(checked.errors).toEqual([]);
         expect(checked.dataset.scenes[0].needed).toEqual([[{ book: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell' }]]);
+    });
+});
+
+describe('tester labels kept small', () => {
+    const skippedEntries = (count, offset = 0, titleLength = 12) => Array.from({ length: count }, (_, index) => ({
+        bookName: 'Harbor Atlas', uid: offset + index, title: `Entry ${offset + index} ${'x'.repeat(titleLength)}`,
+    }));
+    const sceneEntries = count => skippedEntries(count).map(({ bookName, uid, title }) => ({ book: bookName, uid, title }));
+
+    it('keeps every pick first and the first entries up to the cap, counting the skipped entries left out', () => {
+        const scene = testerSceneOf(report({
+            picks: [{ bookName: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell', isSent: true }, { bookName: 'Harbor Atlas', uid: 1, title: 'Old Charts', isSent: false }],
+            skipped: skippedEntries(100, 10),
+        }));
+        expect(scene.candidates.map(candidate => candidate.uid)).toEqual([0, 1]);
+        expect(scene.entries).toHaveLength(TESTER_SCENE_ENTRIES_MAX);
+        // The two picks come first, then the skipped entries in their order.
+        expect(scene.entries.slice(0, 3).map(entry => entry.uid)).toEqual([0, 1, 10]);
+        expect(scene.entries.at(-1).uid).toBe(10 + TESTER_SCENE_ENTRIES_MAX - 3);
+        // 2 picks + 100 skipped = 102 entries, 50 kept, 52 left out.
+        expect(scene.entriesOmitted).toBe(52);
+        expect(testerLabelsCapNotice([scene])).toContain('52 skipped entries left out');
+        expect(testerLabelsCapNotice([scene])).toContain('50 entries a scene');
+    });
+
+    it('leaves a label within the cap exactly as it was, and reads an older oversized label trimmed and counted', () => {
+        const good = testerSceneOf(report());
+        expect(good).not.toHaveProperty('entriesOmitted');
+        expect(testerScenesOf([good])).toEqual([good]);
+        expect(testerLabelsCapNotice([good])).toBe('');
+
+        const oversized = { ...good, entries: sceneEntries(70) };
+        const [trimmed] = testerScenesOf([oversized]);
+        expect(trimmed.entries).toHaveLength(TESTER_SCENE_ENTRIES_MAX);
+        expect(trimmed.entriesOmitted).toBe(20);
+        expect(testerLabelsCapNotice([trimmed])).toContain('20 skipped entries left out');
+        // A raw label from before the cap is counted too, without being rewritten on read.
+        expect(testerLabelsCapNotice([oversized])).toContain('20 skipped entries left out');
+        expect(oversized.entries).toHaveLength(70);
+        // The trimmed label loads as the bench's labels, with every kept entry offered.
+        expect(labelsOfTesterScenes([trimmed], 'chat-harbor').entries).toHaveLength(TESTER_SCENE_ENTRIES_MAX);
+    });
+
+    it('drops the oldest labels when the encoded labels pass the byte cap, keeping the new one and its picks, and says so', () => {
+        let scenes = [];
+        let notice = '';
+        for (let index = 0; index < 40; index += 1) {
+            const pick = { bookName: 'Harbor Atlas', uid: 900 + index, title: `Pick ${index}`, isSent: true };
+            const scene = testerSceneOf(report({ sceneIndex: index, picks: [pick], skipped: skippedEntries(50, 1000, 200) }));
+            ({ scenes, notice } = withTesterSceneAndNotice(scenes, scene));
+            expect(utf8ByteLength(JSON.stringify(scenes))).toBeLessThanOrEqual(TESTER_LABELS_BYTES_MAX);
+        }
+        expect(scenes.length).toBeLessThan(40);
+        expect(scenes.at(-1).messageIndex).toBe(39);
+        expect(scenes.some(scene => scene.messageIndex === 0)).toBe(false);
+        // The newest label keeps its pick first and its kept entries, the rest counted.
+        expect(scenes.at(-1).candidates[0]).toMatchObject({ uid: 939, title: 'Pick 39', isChecked: true });
+        expect(scenes.at(-1).entries[0]).toMatchObject({ uid: 939, title: 'Pick 39' });
+        expect(scenes.at(-1).entriesOmitted).toBe(1);
+        expect(notice).toMatch(/capped at 100 scenes, 256 KB and 50 entries a scene/);
+        expect(notice).toMatch(/older labels? dropped/);
+        expect(testerLabelsCapNotice(scenes)).toMatch(/capped at 100 scenes|skipped entries? left out/);
+    });
+
+    it('says the cap is reached on the hundredth label, before any is dropped', () => {
+        let scenes = [];
+        let notice = '';
+        for (let index = 0; index < TESTER_LABELS_MAX; index += 1) {
+            ({ scenes, notice } = withTesterSceneAndNotice(scenes, testerSceneOf(report({ sceneIndex: index, picks: [], skipped: [] }))));
+        }
+        expect(scenes).toHaveLength(TESTER_LABELS_MAX);
+        expect(notice).toMatch(/It holds the most scenes it can; the next label drops the oldest/);
+        // One more drops the oldest and names it.
+        const next = withTesterSceneAndNotice(scenes, testerSceneOf(report({ sceneIndex: TESTER_LABELS_MAX, picks: [], skipped: [] })));
+        expect(next.scenes).toHaveLength(TESTER_LABELS_MAX);
+        expect(next.scenes[0].messageIndex).toBe(1);
+        expect(next.notice).toMatch(/1 older label dropped/);
+        expect(withTesterScene(scenes, next.scenes.at(-1))).toHaveLength(TESTER_LABELS_MAX);
     });
 });
