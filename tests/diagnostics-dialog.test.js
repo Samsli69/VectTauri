@@ -287,6 +287,33 @@ describe('the Diagnostics dialog', () => {
         expect(part('coverage').querySelector('button')).toBeNull();
     });
 
+    it('lists the messages read that gave no memory, ten a page, as plain text', async () => {
+        const { extractionCoverage } = await import('../src/features/eventbase/index.js');
+        const silent = Array.from({ length: 12 }, (_, i) => ({ start: i * 4, end: i * 4 + (i ? 3 : 0), wordCount: 40 + i, opening: `Ana: <img src=x> part ${i}` }));
+        const shown = async (value) => {
+            extractionCoverage.mockResolvedValueOnce({ read: 48, total: 48, name: 'Chat', windows: [], silent: value });
+            click('check-coverage');
+            await vi.waitFor(() => expect(part('coverage').textContent).toContain('48 / 48'));
+            return part('coverage').textContent;
+        };
+        void openDiagnostics('health');
+        const first = await shown(silent);
+        expect(first).toContain('Read, no memory kept');
+        expect(first).toContain('45 messages in 12 places');
+        expect(first).toContain('Message 1 · 40 words');
+        expect(first).toContain('Messages 5–8 · 41 words');
+        expect(first).toContain('<img src=x> part 1');
+        expect(part('coverage').querySelector('img')).toBeNull();
+        expect(first).not.toContain('part 11');
+        click('silent-next');
+        expect(part('coverage').textContent).toContain('part 11');
+        click('silent-prev');
+        expect(part('coverage').textContent).toContain('part 0');
+
+        expect(await shown([])).toContain('Every message read gave a memory');
+        expect(await shown(null)).toContain('Could not list the stored events');
+    });
+
     it('shows separate provider/model rows and recent outcomes as plain text', async () => {
         const { reportLlmCallFinished, resetLlmUsage } = await import('../src/features/llm-provider/llm-call-report.js');
         resetLlmUsage();

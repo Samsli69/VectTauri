@@ -103,6 +103,13 @@ describe('describeReadingAgain', () => {
         });
     });
 
+    it('snaps to the windows auto-sync read, when it started past the chat\'s first message', async () => {
+        host.storedEvents = [eventOf('held-a', 3), eventOf('held-b', 5), eventOf('after', 9)];
+        expect(await describeMessages4To7()).toMatchObject({ gridStart: 1, firstMessage: 4, lastMessage: 7, windowCount: 2, heldCount: 2, overlappingCount: 0 });
+        host.storedEvents.push({ event_id: 'wide', source_window_start: 0, source_window_end: 5 });
+        expect(await describeMessages4To7()).toMatchObject({ heldCount: 2, overlappingCount: 1 });
+    });
+
     it('counts the prompt tokens from the windows\' real text, and prices them on manual OpenRouter from the model\'s own price', async () => {
         const plan = await describeMessages4To7();
 

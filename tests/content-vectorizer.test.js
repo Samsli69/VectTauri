@@ -45,6 +45,7 @@ const host = vi.hoisted(() => ({
     readAgainPlan: null,
     readAgainVerdict: null,
     readHashes: new Set(),
+    storedEvents: [],
     unfinishedFingerprints: new Set(),
 }));
 
@@ -95,6 +96,8 @@ vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
     countUnreadMessages: vi.fn(hashes => hashes.filter(hash => !host.readHashes.has(String(hash))).length),
     getUnfinishedWindowFingerprints: vi.fn(() => host.unfinishedFingerprints),
     loadEventWindows: vi.fn(async () => ({ isRead: true })),
+    messageReadCheckAsItStands: () => { const readNow = new Set(host.readHashes); return hash => readNow.has(hash); },
+    readStoredEvents: vi.fn(async () => host.storedEvents),
     prepareForFreshExtraction: vi.fn(async () => ({ skipTipFallback: true })),
     getCollectionWindowSize: vi.fn(() => host.keptWindowSize),
     setCollectionWindowSize: vi.fn(),
@@ -1049,6 +1052,34 @@ describe('diagnostics coverage', () => {
         host.context.chat.push({ mes: 'Waiting for the next turn.' });
         return extractionCoverage(host.root.vecttauri);
     }
+
+    it('lists what was read and gave no memory, from the events stored now, and says when it cannot tell', async () => {
+        const { extractionCoverage } = await import('../src/features/eventbase/extraction-coverage.js');
+        const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+        const { readStoredEvents } = await import('../src/features/eventbase/eventbase-store.js');
+        host.ownCollections = [{ name: 'Chat', registryKey: 'qdrant:one', collectionId: 'one', isLockedHere: true }];
+        host.context.chat = ['Ana finds a key.', '<b>Bo</b> laughs   for a while.', 'They walk on.', 'Not read yet.'].map((mes, i) => ({ name: i % 2 ? 'Bo' : 'Ana', mes }));
+        const hashes = host.context.chat.map(message => String(hashSourceMessage(message)));
+        host.readHashes = new Set(hashes.slice(0, 3));
+        host.storedEvents = [{ source_message_hashes: [hashes[0]] }];
+        const silent = async () => (await extractionCoverage(host.root.vecttauri)).silent;
+        expect(await silent()).toEqual([{ start: 1, end: 2, wordCount: 8, opening: 'Bo: Bo laughs for a while.' }]);
+        expect(readStoredEvents).toHaveBeenCalledWith('one', host.root.vecttauri);
+
+        // A window read while its events are being listed is not said to hold none.
+        readStoredEvents.mockImplementationOnce(async () => {
+            host.readHashes.add(hashes[3]);
+            return [{ source_message_hashes: [hashes[0]] }];
+        });
+        expect(await silent()).toMatchObject([{ start: 1, end: 2 }]);
+
+        // A listing with no payload, or none at all, shows no event: that is no proof the messages gave none.
+        host.storedEvents = [{ _hash: 1 }];
+        expect(await silent()).toBeNull();
+        readStoredEvents.mockRejectedValueOnce(new Error('backend down'));
+        expect(await silent()).toBeNull();
+        host.storedEvents = [];
+    });
 
     it('retries only after confirmation, without clearing the pointer', async () => {
         const { recoverFailedWindows } = await import('../src/features/eventbase/content-vectorizer.js');

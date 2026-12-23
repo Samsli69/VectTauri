@@ -50,6 +50,15 @@ describe('describeStretch', () => {
     });
 });
 
+describe('events beside a stretch read again', () => {
+    it('are those whose window shares messages with it without being one of its windows, which stay', () => {
+        const stored = [eventOf('before', 0), eventOf('straddles', 1), eventOf('held', 2), eventOf('wider', 2), eventOf('after', 4), { event_id: 'no-place' }];
+        stored[3].source_window_end = 7;
+        const { overlappingEvents } = describeStretch([{ start: 2, end: 3 }], stored);
+        expect(overlappingEvents.map(event => event.event_id)).toEqual(['straddles', 'wider']);
+    });
+});
+
 describe('extractionInputTokensOf', () => {
     it('counts each window\'s prompt once and each message once for every window that holds it', () => {
         expect(extractionInputTokensOf({ windowCount: 4, promptTokens: 1000, stretchTextTokens: 3000, windowSize: 3, step: 2 })).toBe(8500);
@@ -108,6 +117,11 @@ describe('readAgainConfirmLines', () => {
             { text: 'Links for the new events, about as many as now, and again for the events whose links go into these windows:', name: '12 events' },
             { text: 'Linking:', name: '1412 events: price unknown, about 49 minutes, about 2556k input and 452k output tokens' },
         ]);
+    });
+
+    it('warns of the events read in other windows, which stay and may repeat', () => {
+        expect(readAgainConfirmLines({ ...plan, overlappingCount: 3 })).toContainEqual(
+            { text: 'Events of other windows that share these messages, kept, so some may repeat:', name: '3 events' });
     });
 
     it('shows no price it cannot read, no token count it could not take, and why nothing is linked', () => {

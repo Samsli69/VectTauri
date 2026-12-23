@@ -8,6 +8,7 @@ import {
     eventWindowsOf,
     everyWindowRead,
     isListingWithPayload,
+    rangesWithoutMemory,
     windowFingerprint,
     windowsOnlyOnTheRecord,
     windowsReadForExport,
@@ -37,6 +38,26 @@ describe('the windows events show', () => {
 
         expect(shown.fingerprints.size).toBe(0);
         expect(shown.messageHashes.size).toBe(0);
+    });
+});
+
+describe('the messages read that no event holds', () => {
+    const chat = Array.from({ length: 10 }, (_, i) => [String(100 + i)]);
+    const ranges = (events, isRead = () => true, hashes = chat) => rangesWithoutMemory(hashes, isRead, events);
+
+    it('gives each run of them, by its places in the chat', () => {
+        const events = [{ source_message_hashes: [102, 103] }, { source_message_hashes: ['106', '107'] }];
+        expect(ranges(events)).toEqual([{ start: 0, end: 1 }, { start: 4, end: 5 }, { start: 8, end: 9 }]);
+        expect(ranges([])).toEqual([{ start: 0, end: 9 }]);
+    });
+
+    it('leaves out the messages not read yet, and knows one by any hash it had', () => {
+        expect(ranges([{ source_message_hashes: [102, 103] }], hash => Number(hash) < 106)).toEqual([{ start: 0, end: 1 }, { start: 4, end: 5 }]);
+        expect(ranges([{ source_message_hashes: ['former'] }], () => true, [['now', 'former'], ['next']])).toEqual([{ start: 1, end: 1 }]);
+    });
+
+    it('goes by the places of an older event that kept no hash', () => {
+        expect(ranges([{ source_window_start: 0, source_window_end: 7 }, {}])).toEqual([{ start: 8, end: 9 }]);
     });
 });
 

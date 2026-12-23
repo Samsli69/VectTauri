@@ -11,7 +11,7 @@
  * ============================================================================
  */
 
-import { asMessageHashes } from './eventbase-message-hash.js';
+import { asMessageHashes, isMessageKnown } from './eventbase-message-hash.js';
 
 /**
  * A window's fingerprint, from its messages' hashes: the hashes as strings, sorted, joined by commas.
@@ -52,6 +52,29 @@ export function eventWindowsOf(events) {
         for (const hash of hashes) messageHashes.add(String(hash));
     }
     return { fingerprints, messageHashes };
+}
+
+/**
+ * The messages read that no event holds, as the runs they make in the chat. An event stands for its whole window; one
+ * from before events kept their messages' hashes stands for the places it names.
+ *
+ * @param {string[][]} messageHashes - Each message's hashes (sourceMessageHashes), in story order
+ * @param {(hash: string) => boolean} isRead
+ * @param {object[]} events - Every stored event, as their payloads
+ * @returns {Array<{start: number, end: number}>} In story order, both ends included
+ */
+export function rangesWithoutMemory(messageHashes, isRead, events) {
+    const { messageHashes: held } = eventWindowsOf(events);
+    const places = events.filter(event => !event?.source_message_hashes?.length && Number.isSafeInteger(event?.source_window_start) && Number.isSafeInteger(event?.source_window_end));
+    const ranges = [];
+    messageHashes.forEach((hashes, index) => {
+        if (!isMessageKnown(hashes, isRead) || isMessageKnown(hashes, hash => held.has(hash))) return;
+        if (places.some(event => event.source_window_start <= index && index <= event.source_window_end)) return;
+        const last = ranges.at(-1);
+        if (last?.end === index - 1) last.end = index;
+        else ranges.push({ start: index, end: index });
+    });
+    return ranges;
 }
 
 /**

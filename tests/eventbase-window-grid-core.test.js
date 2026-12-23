@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { chatWindowsOf, stretchWindowsOf, windowStepOf, windowsInStretch } from '../src/features/eventbase/eventbase-window-grid-core.js';
+import { chatWindowsOf, gridStartOf, stretchWindowsOf, windowStepOf, windowsInStretch } from '../src/features/eventbase/eventbase-window-grid-core.js';
 
 describe('chatWindowsOf', () => {
     it('cuts a chat into full windows from its first message, leaving a tail shorter than a window', () => {
@@ -22,6 +22,24 @@ describe('chatWindowsOf', () => {
         expect(chatWindowsOf({ messageCount: 12, windowSize: 2, step: 2, firstWindowStart: 3, boundary: 9 })).toEqual([
             { start: 3, end: 4 }, { start: 5, end: 6 }, { start: 7, end: 8 },
         ]);
+    });
+});
+
+describe('gridStartOf', () => {
+    const read = (...starts) => starts.map(start => ({ source_window_start: start, source_window_end: start + 3 }));
+    const at = (events, startFromMessage, overlap = 0) => gridStartOf(events, { windowSize: 4, overlap, startFromMessage });
+
+    it('goes by the nearest window read at this size, as auto-sync may start its own past the chat\'s first message', () => {
+        const events = read(0, 4, 11, 19);
+        expect(at(events, 16)).toBe(3);
+        expect(at(events, 6)).toBe(0);
+        expect(at(read(3, 9), 9, 1)).toBe(0);
+        expect(at(read(4), 9, 1)).toBe(1);
+    });
+
+    it('starts at the chat\'s first message when no event shows a window of this size', () => {
+        expect(at([], 16)).toBe(0);
+        expect(at([{ source_window_start: 3, source_window_end: 4 }, {}], 16)).toBe(0);
     });
 });
 

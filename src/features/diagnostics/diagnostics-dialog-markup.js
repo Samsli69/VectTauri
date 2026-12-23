@@ -145,14 +145,42 @@ function healthPage() {
     const coverage = card({
         icon: 'fa-book-open',
         title: 'EventBase coverage',
-        description: 'Check the open chat against stored message hashes. No model calls during the check.',
+        description: 'Checks which messages were read, and which gave no memory. No model calls.',
         actions: button({ text: 'Check coverage', icon: 'fa-magnifying-glass', data: action('check-coverage') }),
         body: `<div ${part('coverage')}></div><p class="vfx-hint" ${part('coverage-state')} role="status"></p>`,
     });
     return diagnosticsPage('health', coverage + `<div ${part('health')}></div><div ${part('embedding-usage')}></div><div ${part('usage')}></div>`, status);
 }
 
-export function coverageMarkup({ read, total, windows, name, unmatched, incomplete }) {
+const SILENT_PAGE_SIZE = 10;
+
+/**
+ * The messages read that gave no memory, a page at a time.
+ * @param {Array<{start: number, end: number, wordCount: number, opening: string}>|null|undefined} silent - null when the
+ *   events could not be listed
+ * @param {number} page - From 0
+ */
+function silentMarkup(silent, page) {
+    if (silent === undefined) return '';
+    if (silent === null) return notice({ status: 'warning', text: 'Could not list the stored events, so the messages with no memory are unknown.' });
+    if (!silent.length) return hint({ text: 'Every message read gave a memory.' });
+    const messageCount = silent.reduce((sum, { start, end }) => sum + end - start + 1, 0);
+    const pageCount = Math.ceil(silent.length / SILENT_PAGE_SIZE);
+    const shownPage = Math.max(0, Math.min(page, pageCount - 1));
+    return stack([
+        resultList({
+            heading: { text: 'Read, no memory kept', name: `${plural(messageCount, 'message', 'messages')} in ${plural(silent.length, 'place', 'places')}` },
+            lines: silent.slice(SILENT_PAGE_SIZE * shownPage, SILENT_PAGE_SIZE * (shownPage + 1)).map(({ start, end, wordCount, opening }) => ({
+                text: `${start === end ? `Message ${start + 1}` : `Messages ${start + 1}–${end + 1}`} · ${plural(wordCount, 'word', 'words')}`,
+                name: opening || 'No text',
+            })),
+        }),
+        pageCount > 1 ? pager({ page: shownPage, pageCount, previousData: action('silent-prev'), nextData: action('silent-next') }) : '',
+        hint({ text: 'Often small talk. To retry: Vectorize Content, with Read windows already read again.' }),
+    ]);
+}
+
+export function coverageMarkup({ read, total, windows, name, unmatched, incomplete, silent }, silentPage = 0) {
     const ranges = windows.map(({ start, end }) => `${start + 1}–${end + 1}`);
     const percentage = total ? ` (${Math.round(100 * read / total)}%)` : '';
     return stack([
@@ -165,6 +193,7 @@ export function coverageMarkup({ read, total, windows, name, unmatched, incomple
         incomplete ? notice({ status: 'warning', text: 'Backend listing unavailable. Counts rely on the local record.' }) : '',
         unmatched ? notice({ status: 'warning', text: `${unmatched} failed window(s) already covered, changed, ambiguous or missing original order. Check the range in Vectorize Content.` }) : '',
         windows.length ? button({ text: 'Retry failed windows', icon: 'fa-rotate', data: action('retry-failed') }) : '',
+        read ? silentMarkup(silent, silentPage) : '',
     ]);
 }
 

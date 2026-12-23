@@ -27,7 +27,8 @@ const formatCount = count => Number(count).toLocaleString('en-US');
  *
  * @param {{start: number, end: number}[]} windows - The stretch's windows (windowsInStretch)
  * @param {object[]} storedEvents - The collection's events, with their story_links
- * @returns {{heldEvents: object[], eventsLinkingIn: object[], eventsShowingLinkPass: object[]}}
+ * @returns {{heldEvents: object[], eventsLinkingIn: object[], eventsShowingLinkPass: object[], overlappingEvents: object[]}}
+ *   overlappingEvents: those of other windows that share messages with these, as a read at another size leaves; they stay
  */
 export function describeStretch(windows, storedEvents) {
     const spans = new Set(windows.map(window => windowSpanOf({ source_window_start: window.start, source_window_end: window.end })));
@@ -35,8 +36,10 @@ export function describeStretch(windows, storedEvents) {
     const heldIds = new Set(heldEvents.map(event => event.event_id));
     const eventsLinkingIn = storedEvents.filter(event => !heldIds.has(event.event_id)
         && (event.story_links ?? []).some(link => heldIds.has(link?.event_id)));
+    const overlappingEvents = storedEvents.filter(event => !heldIds.has(event.event_id)
+        && windows.some(({ start, end }) => event.source_window_start <= end && event.source_window_end >= start));
     const eventsShowingLinkPass = storedEvents.filter(event => !heldIds.has(event.event_id) || isDecided(event));
-    return { heldEvents, eventsLinkingIn, eventsShowingLinkPass };
+    return { heldEvents, eventsLinkingIn, eventsShowingLinkPass, overlappingEvents };
 }
 
 /**
@@ -93,6 +96,7 @@ export function readAgainStepTitles(willLink) {
  * @param {number} plan.lastMessage
  * @param {number} plan.windowCount
  * @param {number} plan.heldCount - Events the windows hold now
+ * @param {number} [plan.overlappingCount] - Events of other windows that share messages with these, which stay
  * @param {number} plan.linkingInCount - Events outside them whose links go into them
  * @param {{model: string, inputTokens: number|null, costUsd: number|null}} plan.extraction
  * @param {{model: string, estimate: object}|null} plan.links - estimate: estimateStoryLinkPass's answer; null when
@@ -116,6 +120,9 @@ export function readAgainConfirmLines(plan, { messageLabel = formatCount } = {})
         { text: 'Events these windows hold now, each replaced:', name: counted(plan.heldCount, 'event') },
         { text: 'A window whose new read finds no event loses its events.' },
     ];
+    if (plan.overlappingCount) {
+        lines.push({ text: 'Events of other windows that share these messages, kept, so some may repeat:', name: counted(plan.overlappingCount, 'event') });
+    }
     if (plan.links) {
         lines.push(
             { text: 'StoryArc link model:', name: plan.links.model },

@@ -71,7 +71,7 @@ export async function openDiagnostics(pageName = 'checks') {
     const template = document.createElement('template');
     template.innerHTML = diagnosticsMarkup(page);
     const root = template.content.firstElementChild;
-    dialog = { root, page: null, results: null, filter: 'all', healthTimer: null, historyPage: 0, isQuerying: false };
+    dialog = { root, page: null, results: null, filter: 'all', healthTimer: null, historyPage: 0, silentPage: 0, isQuerying: false };
     if (extension_settings.vecttauri?.ui_language === 'fr') localizePanel(root, 'fr');
     bindGeneBehaviours(root);
     bindDialog(root);
@@ -128,6 +128,10 @@ function bindDialog(root) {
             case 'copy': return void copyReport();
             case 'check-coverage': return void checkCoverage(false);
             case 'retry-failed': return void checkCoverage(true);
+            case 'silent-prev':
+            case 'silent-next':
+                dialog.silentPage += button.dataset.diagAction === 'silent-prev' ? -1 : 1;
+                return renderCoverage();
             case 'history-prev':
             case 'history-next':
                 dialog.historyPage += button.dataset.diagAction === 'history-prev' ? -1 : 1;
@@ -292,6 +296,10 @@ function renderEmbeddingUsage() {
     partOf('embedding-usage').innerHTML = embeddingUsageMarkup(embeddingDiagnosticsSnapshot());
 }
 
+function renderCoverage() {
+    partOf('coverage').innerHTML = coverageMarkup(dialog.coverage, dialog.silentPage);
+}
+
 async function checkCoverage(retry) {
     const current = dialog;
     if (current.checking || (retry && !current.coverage)) return;
@@ -310,7 +318,8 @@ async function checkCoverage(retry) {
         const coverage = await extractionCoverage(extension_settings.vecttauri);
         if (dialog !== current) return;
         current.coverage = coverage;
-        partOf('coverage').innerHTML = coverageMarkup(coverage);
+        current.silentPage = 0;
+        renderCoverage();
         setText('coverage-state', outcome ? `Recovery · ${outcome}` : '');
     } catch (error) {
         if (dialog === current) setText('coverage-state', error.message);

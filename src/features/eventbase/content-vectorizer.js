@@ -769,6 +769,7 @@ async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWin
         startFromMessage,
         endAtMessage,
         isReadingAgain: Boolean(readAgainPlan),
+        ...(readAgainPlan?.gridStart ? { gridStart: readAgainPlan.gridStart } : {}),
         shouldCompleteProgress: !readAgainPlan,
         ...(recovery ? { recovery } : {}),
         progressTitle: recovery ? 'EventBase recovery' : readAgainPlan?.stepTitles.windows,

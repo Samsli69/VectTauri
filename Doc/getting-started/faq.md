@@ -30,6 +30,12 @@ In **Action → Backend health**, choose **Check coverage**. It compares the ope
 
 **Retry failed windows** asks before sending the matched windows to your configured model. It skips unrelated unread messages, previously completed windows and failed windows that no longer have a unique match. For edited passages, use **Vectorize Content** to select the affected range.
 
+### Which messages gave no memory?
+
+**Check coverage** lists them too, under **Read, no memory kept**: where they are, how many words they hold and how they open. It compares the chat with the events stored now, with no model call. Small talk often gives none, and so do messages whose events you deleted. A place that holds a real scene is worth a second look. To read it again, open **Vectorize Content**, set **Start from message** and **End at message** to its numbers, and turn on **Read windows already read again**.
+
+It can't see an event that is missing beside others of the same window. If the place was read with another window size, the question before the read counts the neighbouring events that stay and may repeat.
+
 ### Can I change the CJK tokenizer in the middle of a chat?
 
 No, don't. The tokenizer is locked into each Qdrant collection when its first events are stored. Switch it after that, and the next search shows a "Tokenizer mismatch" warning. Your only real choices then are:

@@ -31,7 +31,7 @@ import {
 } from './eventbase-read-again-core.js';
 import { buildExtractionPrompt } from './eventbase-schema.js';
 import { readStoredEvents } from './eventbase-store.js';
-import { stretchWindowsOf, windowStepOf } from './eventbase-window-grid-core.js';
+import { gridStartOf, stretchWindowsOf, windowStepOf } from './eventbase-window-grid-core.js';
 import { isStoryArcActive } from './story-arc-core.js';
 import { LINK_PARALLEL_CALLS_DEFAULT, estimateStoryLinkPass, shouldLinkNewEvents } from './story-arc-links-core.js';
 import { linkEventsReadAgain, readLinkModelPrice } from './story-arc-links.js';
@@ -88,11 +88,6 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
     }
     const messages = storyMessages();
     const step = windowStepOf(windowSize, settings.eventbase_window_overlap);
-    const windows = stretchWindowsOf({ messageCount: messages.length, windowSize, overlap: settings.eventbase_window_overlap, startFromMessage, endAtMessage });
-    if (!windows.length) {
-        return { problem: `No whole window of ${windowSize} messages lies between those messages, so there is nothing to read again.` };
-    }
-
     let storedEvents;
     try {
         storedEvents = await readStoredEvents(collection.collectionId, settings);
@@ -100,7 +95,12 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
         log.warn(`[EventBase] Could not read ${collection.collectionId} to show what a stretch read again replaces:`, err);
         return { problem: 'Could not read the collection\'s events, so nothing was read again. See the console.' };
     }
-    const { heldEvents, eventsLinkingIn, eventsShowingLinkPass } = describeStretch(windows, storedEvents);
+    const gridStart = gridStartOf(storedEvents, { windowSize, overlap: settings.eventbase_window_overlap, startFromMessage });
+    const windows = stretchWindowsOf({ messageCount: messages.length, windowSize, overlap: settings.eventbase_window_overlap, startFromMessage, endAtMessage, gridStart });
+    if (!windows.length) {
+        return { problem: `No whole window of ${windowSize} messages lies between those messages, so there is nothing to read again.` };
+    }
+    const { heldEvents, eventsLinkingIn, eventsShowingLinkPass, overlappingEvents } = describeStretch(windows, storedEvents);
 
     const firstMessage = windows[0].start;
     const lastMessage = windows[windows.length - 1].end;
@@ -139,11 +139,13 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
         problem: '',
         collectionId: collection.collectionId,
         collectionName: collection.name,
+        gridStart,
         firstMessage: firstMessage + 1,
         lastMessage: lastMessage + 1,
         windowCount: windows.length,
         heldCount: heldEvents.length,
         linkingInCount: eventsLinkingIn.length,
+        overlappingCount: overlappingEvents.length,
         extraction: {
             ...((settings.eventbase_input_tokens || settings.eventbase_context_tokens) ? { tokenPlanned: true } : {}),
             model: _modelLabel({

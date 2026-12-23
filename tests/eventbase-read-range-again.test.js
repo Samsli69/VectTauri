@@ -224,6 +224,16 @@ describe('a stretch read again', () => {
         expect(result.eventIdsWithMovedLinks).toEqual([linker.event_id]);
     });
 
+    it('reads on the grid it is given, so a window auto-sync read is replaced and its neighbours are not read twice', async () => {
+        const chatUUID = newChatUUID();
+        const messages = buildChat(9);
+        await run(messages, chatUUID, { isReadingAgain: true, gridStart: 1 });
+        extractEvents.mockClear();
+        await readAgain(messages, chatUUID, { gridStart: 1 });
+        expect(windowsSent()).toEqual([3, 5]);
+        expect(versionsByWindow()).toEqual({ 1: 1, 3: 1, 5: 1, 7: 1 });
+    });
+
     it('removes the events of every window when no new read finds one', async () => {
         const chatUUID = newChatUUID();
         const chat = buildChat(12);

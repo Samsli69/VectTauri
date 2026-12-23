@@ -225,6 +225,7 @@ function messagesNamed(start, end) {
  * @param {object|null} [params.recovery] - Confirmed failed windows of the open collection
  * @param {boolean} [params.isReadingAgain] - Read the windows of the stretch though the record holds them, each
  *   replacing its earlier events; their StoryArc links are left to the caller, as the result names them
+ * @param {number} [params.gridStart] - With isReadingAgain, the first window's first message, from 0 (gridStartOf)
  * @param {boolean} [params.shouldCompleteProgress] - false leaves the progress panel open for the caller's next step
  *   when the run ends, as a stop or a failure still ends it
  * @param {string} [params.progressTitle] - The progress panel's title
@@ -242,7 +243,7 @@ function messagesNamed(start, end) {
  *          insertedEventIds: event_id of each event the run stored; eventIdsWithMovedLinks: event_id of each event that
  *          held a StoryArc link to an event the run replaced
  */
-export async function runEventBaseIngestion({ messages, chatUUID, settings, abortSignal: userStop = null, run = null, progressPlan = null, collectionIdOverride = null, parallelWindows = 3, isAutoSync = false, suppressAutoSyncPopup = false, skipTipFallback = false, windowSizeOverride = undefined, windowOverlapOverride = undefined, startFromMessage = 1, endAtMessage = null, isReadingAgain = false, recovery = null, shouldCompleteProgress = true, progressTitle = 'EventBase Extraction' }) {
+export async function runEventBaseIngestion({ messages, chatUUID, settings, abortSignal: userStop = null, run = null, progressPlan = null, collectionIdOverride = null, parallelWindows = 3, isAutoSync = false, suppressAutoSyncPopup = false, skipTipFallback = false, windowSizeOverride = undefined, windowOverlapOverride = undefined, startFromMessage = 1, endAtMessage = null, isReadingAgain = false, gridStart = 0, recovery = null, shouldCompleteProgress = true, progressTitle = 'EventBase Extraction' }) {
     // What stops the run: the end of auto-sync before a reply's run, or else the user's Stop. A run no caller
     // gave a signal to (auto-sync after a reply) owns one, which the progress panel's Stop fires (registered
     // where the panel is shown below; progressTracker.complete clears the handler at every end of the run).
@@ -372,8 +373,9 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     if (isAutoSync) await removeEventsOfDeletedMessages(registryKey, messages, settings, { chatUUID });
     if (isAutoSync) capAutoSyncMarker(registryKey, messages, { windowSize, step, hashFn: sourceMessageHashes });
     // Auto-sync's windows start at its start marker and every step after it, so one starts exactly at the marker
-    // whatever window size stamped it; every other run's start at the chat's first message.
-    const firstWindowStart = isAutoSync ? autoSyncFirstWindowStart(registryKey, step) : 0;
+    // whatever window size stamped it; a stretch read again on the grid it was read on (gridStart), and every other
+    // run's at the chat's first message.
+    const firstWindowStart = isAutoSync ? autoSyncFirstWindowStart(registryKey, step) : gridStart;
 
     // A window holds a full windowSize of messages: the messages after the last full window wait until they fill one,
     // so a partial tail is not read, and its events stored, again on every auto-sync fire.

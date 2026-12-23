@@ -551,7 +551,7 @@ export async function runAutoSyncBeforeReply(settings, timeLimitMs) {
  *
  * @param {object} settings - VectFox settings
  * @param {AbortSignal|null} abortSignal - Stops the run
- * @param {{startFromMessage?: number, endAtMessage?: number|null, isReadingAgain?: boolean,
+ * @param {{startFromMessage?: number, endAtMessage?: number|null, isReadingAgain?: boolean, gridStart?: number,
  *   shouldCompleteProgress?: boolean, progressTitle?: string, parallelWindows?: number, progressPlan?: object|null,
  *   skipTipFallback?: boolean, collectionIdOverride?: string|null, windowSizeOverride?: number, recovery?: object|null}} [run] -
  *   collectionIdOverride: New collection's collection, else the chat's run target; windowSizeOverride: the collection's
@@ -563,6 +563,7 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
     startFromMessage = 1,
     endAtMessage = null,
     isReadingAgain = false,
+    gridStart = 0,
     shouldCompleteProgress = true,
     progressTitle = undefined,
     parallelWindows = 1,
@@ -601,6 +602,7 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
         startFromMessage,
         endAtMessage,
         isReadingAgain,
+        ...(gridStart ? { gridStart } : {}),
         shouldCompleteProgress,
         progressTitle,
         chatUUID: getChatUUID(),
