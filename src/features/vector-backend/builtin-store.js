@@ -217,11 +217,59 @@ export async function storeSetJson(namespace, key, value) {
     saveSettingsDebounced?.();
 }
 
+/** How many times a host store read is tried before its failure is reported. */
+const STORE_READ_ATTEMPTS = 2;
+
+/**
+ * Reads one entry from a TauriTavern store handle, telling absence from a failed read: absence is null, a read that
+ * fails twice throws. tryGetJson (the global store shape) answers absence outright; getJson is its fallback, and the
+ * host's own key list tells a key getJson refused because it is not there (an empty store) from a real failure. A read
+ * that fails is never reported as absence: callers that list or export must not go on with part of the data missing.
+ *
+ * @param {object} store - A verified host store handle
+ * @param {string} namespace - Sanitized namespace
+ * @param {string} key - Sanitized key
+ * @returns {Promise<*|null>} The stored value, or null when the key is absent
+ * @throws {Error} When the store could not be read on either attempt and the key is not proven absent
+ */
+async function readHostStoreJson(store, namespace, key) {
+    let lastError = null;
+    if (typeof store.tryGetJson === 'function') {
+        for (let attempt = 1; attempt <= STORE_READ_ATTEMPTS; attempt++) {
+            try {
+                const res = await store.tryGetJson({ namespace, key });
+                if (res && typeof res === 'object' && 'found' in res) return res.found ? (res.value ?? null) : null;
+                lastError = new Error(`tryGetJson answered without a found flag for ${namespace}/${key}`);
+            } catch (error) {
+                lastError = error;
+            }
+        }
+    }
+    if (typeof store.getJson === 'function') {
+        for (let attempt = 1; attempt <= STORE_READ_ATTEMPTS; attempt++) {
+            try {
+                return (await store.getJson({ namespace, key })) ?? null;
+            } catch (error) {
+                lastError = error;
+            }
+        }
+    }
+    // Both readers failed. A key the host's own list says is not there is absent (getJson may refuse a missing entry
+    // on an empty store); anything else — the key is listed, or the list cannot tell — is a read failure to report.
+    if (await isKeyAbsent(store, namespace, key)) return null;
+    throw new Error(
+        `VectTauri: the store could not read ${namespace}/${key} after ${STORE_READ_ATTEMPTS} attempts: ${lastError?.message || lastError}`,
+        { cause: lastError },
+    );
+}
+
 /**
  * Reads a JSON value from a namespace/key.
  * @param {string} namespace
  * @param {string} key
  * @returns {Promise<*|null>} The stored value, or null when absent.
+ * @throws {Error} When the host store could not be read (absence is still null); an unreadable entry is never reported
+ *   as an empty one
  */
 export async function storeGetJson(namespace, key) {
     namespace = sanitizeStoreComponent(namespace);
@@ -231,18 +279,7 @@ export async function storeGetJson(namespace, key) {
         // Prefer tryGetJson (global store shape): returns {found, value} and
         // never throws for a missing key. getJson on the same store may throw
         // or reject for absent keys depending on the backend table.
-        if (typeof store.tryGetJson === 'function') {
-            try {
-                const res = await store.tryGetJson({ namespace, key });
-                return res?.found ? (res.value ?? null) : null;
-            } catch { /* fall through to getJson */ }
-        }
-        try {
-            const v = await store.getJson({ namespace, key });
-            return v ?? null;
-        } catch {
-            return null; // missing key — treated as absent, not an error
-        }
+        return readHostStoreJson(store, namespace, key);
     }
     if (tauriStoreUnresolved(store)) throw STORE_UNRESOLVED();
     return getFallbackTree()[namespace]?.[key] ?? null;

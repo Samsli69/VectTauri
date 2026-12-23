@@ -32,6 +32,7 @@ import {
     storeDropNamespace,
     parallelInSlices,
     resetBuiltinStoreProbe,
+    sanitizeStoreComponent,
 } from '../src/features/vector-backend/builtin-store.js';
 
 function ttStoreFake() {
@@ -41,7 +42,9 @@ function ttStoreFake() {
         setJson: vi.fn(async ({ namespace, key, value }) => { data.set(`${namespace}/${key}`, value); }),
         getJson: vi.fn(async ({ namespace, key }) => data.get(`${namespace}/${key}`) ?? null),
         deleteJson: vi.fn(async ({ namespace, key }) => { data.delete(`${namespace}/${key}`); }),
-        listKeys: vi.fn(async () => []),
+        listKeys: vi.fn(async ({ namespace }) => [...data.keys()]
+            .filter(entry => entry.startsWith(`${namespace}/`))
+            .map(entry => entry.slice(namespace.length + 1))),
     };
 }
 
@@ -175,6 +178,49 @@ describe('storeDropNamespace batching', () => {
 
         expect(max).toBeGreaterThanOrEqual(8);
         await expect(storeListKeys('chunkmeta::col')).resolves.toEqual([]);
+    });
+});
+
+// A read that failed must not look like an entry that is not there: listing and export would go on with part of the
+// data missing. Absence is still null, and an empty store — where getJson may refuse a missing entry — still starts.
+describe('telling an absent entry from an unreadable one', () => {
+    const stubStore = (store) => {
+        vi.stubGlobal('window', { __TAURITAVERN__: { api: { extension: { store } } } });
+        return store;
+    };
+
+    it('retries a read that fails once and returns the value the second attempt finds', async () => {
+        const store = stubStore(ttStoreFake());
+        store.getJson.mockRejectedValueOnce(new Error('store busy')).mockResolvedValue({ text: 'kept' });
+
+        await expect(storeGetJson('chunkmeta::col', 'hash1')).resolves.toEqual({ text: 'kept' });
+        expect(store.getJson).toHaveBeenCalledTimes(2);
+    });
+
+    it('throws after two failed reads rather than reporting the entry as absent', async () => {
+        const store = stubStore(ttStoreFake());
+        store.data.set(`${sanitizeStoreComponent('chunkmeta::col')}/hash1`, { text: 'kept' });
+        store.getJson.mockRejectedValue(new Error('store locked'));
+
+        await expect(storeGetJson('chunkmeta::col', 'hash1')).rejects.toThrow(/could not read .*hash1.*store locked/);
+        expect(store.getJson).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads a missing entry as null when getJson refuses it on an empty store', async () => {
+        const store = stubStore(ttStoreFake());
+        store.getJson.mockRejectedValue(new Error('Extension store entry not found'));
+
+        await expect(storeGetJson('chunkmeta::col', 'missing')).resolves.toBeNull();
+        expect(store.listKeys).toHaveBeenCalled();
+    });
+
+    it('takes tryGetJson\'s found flag as absence without falling through to getJson', async () => {
+        const store = stubStore(ttStoreFake());
+        store.tryGetJson = vi.fn(async () => ({ found: false }));
+
+        await expect(storeGetJson('chunkmeta::col', 'missing')).resolves.toBeNull();
+        expect(store.tryGetJson).toHaveBeenCalledTimes(1);
+        expect(store.getJson).not.toHaveBeenCalled();
     });
 });
 

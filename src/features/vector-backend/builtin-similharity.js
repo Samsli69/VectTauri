@@ -434,8 +434,12 @@ async function handleInsert(body, { signal = null } = {}) {
             // Client-side sources: a native insert would fail (see CLIENT_SIDE_SOURCES) —
             // the vector persisted below is the only copy, and handleQuery scores it
             // client-side with cosine. The fork therefore owns those vectors and must
-            // embed every item that arrives without one.
-            const skipNativeInsert = CLIENT_SIDE_SOURCES.includes(source);
+            // embed every item that arrives without one. KoboldCPP is the same when an
+            // insert arrives without vectors: the host refuses to embed it server-side and
+            // takes only vectors it is handed, so the WebView embeds and the store scores them.
+            const carriesVectors = itemsToWrite.every(it => Array.isArray(it.vector) && it.vector.length > 0);
+            const skipNativeInsert = CLIENT_SIDE_SOURCES.includes(source)
+                || (source === 'koboldcpp' && !carriesVectors);
             const itemsWithVectors = skipNativeInsert
                 ? await resolveItemsWithVectors(itemsToWrite, body, { signal })
                 : itemsToWrite;
@@ -444,7 +448,6 @@ async function handleInsert(body, { signal = null } = {}) {
                 // An import or a fork carries the vectors it was exported with: the host's embeddings map takes them,
                 // as VectTauri's own import route did, so it need not embed each text again. Only when every item has
                 // one, since the map is all the host would read.
-                const carriesVectors = itemsToWrite.every(it => Array.isArray(it.vector) && it.vector.length > 0);
                 await nativeVector('insert', {
                     ...nativeBody(body),
                     collectionId,

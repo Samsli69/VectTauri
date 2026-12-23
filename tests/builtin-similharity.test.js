@@ -933,6 +933,63 @@ describe('builtin shim record cache and purge-all', () => {
     });
 });
 
+// A chunk the store could not read is a failed read, never a missing chunk: a list (which export reads) answers an
+// error instead of a collection with holes in it.
+describe('builtin shim honest store reads', () => {
+    let realFetch;
+    beforeEach(() => {
+        resetBuiltinStoreProbe();
+        realFetch = globalThis.fetch;
+        globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
+    });
+    afterEach(() => {
+        globalThis.fetch = realFetch;
+        vi.unstubAllGlobals();
+        resetBuiltinStoreProbe();
+    });
+
+    it('fails chunks/list when one chunk cannot be read, instead of answering with the rest', async () => {
+        const data = new Map();
+        const slot = ns => { if (!data.has(ns)) data.set(ns, new Map()); return data.get(ns); };
+        let unreadableKey = null;
+        const failIfUnreadable = (key) => {
+            if (key === unreadableKey) throw new Error('Extension store unavailable');
+        };
+        const store = {
+            setJson: async ({ namespace, key, value }) => { slot(namespace).set(key, value); },
+            getJson: async ({ namespace, key }) => { failIfUnreadable(key); return slot(namespace).get(key) ?? null; },
+            tryGetJson: async ({ namespace, key }) => {
+                failIfUnreadable(key);
+                const ns = slot(namespace);
+                return ns.has(key) ? { found: true, value: ns.get(key) } : { found: false };
+            },
+            deleteJson: async ({ namespace, key }) => { slot(namespace).delete(key); },
+            listKeys: async ({ namespace }) => Array.from(slot(namespace).keys()),
+        };
+        vi.stubGlobal('window', { __TAURITAVERN__: { api: { extension: { store } } } });
+        const collectionId = 'similharity_unreadable_chunk';
+        const inserted = await post(`${H}/chunks/insert`, {
+            collectionId, source: 'transformers', model: 'm',
+            items: [
+                { hash: 'h1', text: 'one', index: 0, vector: [1, 0], metadata: {} },
+                { hash: 'h2', text: 'two', index: 1, vector: [0, 1], metadata: {} },
+            ],
+        });
+        expect(inserted.ok).toBe(true);
+        const namespace = [...data.keys()][0];
+        unreadableKey = [...data.get(namespace).keys()][0];
+        resetBuiltinStoreProbe(); // the store is re-probed as after a reload: no cache holds the records
+
+        const response = await post(`${H}/chunks/list`, { collectionId });
+        expect(response.ok).toBe(false);
+        expect(response.status).toBe(500);
+        const body = await response.json();
+        expect(body.success).toBe(false);
+        expect(body.error).toMatch(/could not read/i);
+        expect(body.items).toBeUndefined();
+    });
+});
+
 describe('builtin shim query score honesty', () => {
     const COL = 'similharity_scores';
     let realFetch;
@@ -1319,6 +1376,88 @@ describe('builtin shim Standard retrieval', () => {
 
         expect(response.status).toBe(400);
         expect((await response.json()).error).toMatch(/no vectors/i);
+    });
+
+    // TauriTavern refuses a KoboldCPP insert that carries no embeddings: the WebView embeds the texts it can, the
+    // built-in store keeps the vectors, and cosine scores them, as for a client-side source.
+    it('indexes KoboldCPP items without vectors through the WebView embeddings and the store, with no native insert', async () => {
+        const embeddingBodies = [];
+        const nativeCalls = [];
+        globalThis.fetch = async (url, init) => {
+            if (String(url).endsWith('/v1/embeddings')) {
+                const body = JSON.parse(init.body);
+                embeddingBodies.push(body);
+                const payload = { data: body.input.map((text, index) => ({ index, embedding: [text.length, 1] })) };
+                return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) };
+            }
+            nativeCalls.push(String(url));
+            return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        };
+
+        const collectionId = 'similharity_standard_kobold_embed';
+        const response = await post(`${H}/chunks/insert`, {
+            collectionId, source: 'koboldcpp', model: 'kobold-embed', apiUrl: 'http://127.0.0.1:5001',
+            items: [
+                { hash: 'a', text: 'alpha', index: 0, metadata: {} },
+                { hash: 'b', text: 'beta', index: 1, metadata: {} },
+            ],
+        });
+        expect(response.ok).toBe(true);
+        expect(nativeCalls).toEqual([]);
+        expect(embeddingBodies).toEqual([{ input: ['alpha', 'beta'], model: 'kobold-embed' }]);
+
+        const listed = await (await post(`${H}/chunks/list`, { collectionId, includeVectors: true })).json();
+        expect(listed.items.map(item => [item.hash, item.vector])).toEqual([['a', [5, 1]], ['b', [4, 1]]]);
+
+        const queried = await (await post(`${H}/chunks/query`, {
+            collectionId, source: 'koboldcpp', model: 'kobold-embed', topK: 1, queryVector: [5, 1],
+        })).json();
+        expect(queried.results[0].hash).toBe('a');
+        expect(queried.results[0].score).toBeCloseTo(1, 5);
+        expect(nativeCalls).toEqual([]);
+    });
+
+    it('still sends a KoboldCPP insert that carries vectors to the host, embeddings included', async () => {
+        const nativeBodies = [];
+        const embeddingCalls = [];
+        globalThis.fetch = async (url, init) => {
+            const body = JSON.parse(init.body);
+            if (String(url).endsWith('/v1/embeddings')) {
+                embeddingCalls.push(body);
+                return { ok: true, status: 200, json: async () => ({ data: body.input.map((_, index) => ({ index, embedding: [1, 2] })) }), text: async () => '{}' };
+            }
+            nativeBodies.push({ url: String(url), body });
+            return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        };
+
+        await post(`${H}/chunks/insert`, {
+            collectionId: 'similharity_standard_kobold_vectors', source: 'koboldcpp', model: 'kobold-embed',
+            apiUrl: 'http://127.0.0.1:5001',
+            items: [{ hash: 'a', text: 'alpha', index: 0, vector: [1, 2], metadata: {} }],
+        });
+        expect(embeddingCalls).toEqual([]);
+        expect(nativeBodies).toHaveLength(1);
+        expect(nativeBodies[0]).toMatchObject({
+            url: expect.stringContaining('/api/vector/insert'),
+            body: { collectionId: 'similharity_standard_kobold_vectors', embeddings: { alpha: [1, 2] } },
+        });
+    });
+
+    it('leaves any other source without vectors on the native insert path', async () => {
+        const nativeBodies = [];
+        globalThis.fetch = async (url, init) => {
+            if (String(url).endsWith('/v1/embeddings')) throw new Error('unexpected WebView embedding');
+            nativeBodies.push({ url: String(url), body: JSON.parse(init.body) });
+            return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        };
+
+        await post(`${H}/chunks/insert`, {
+            collectionId: 'similharity_standard_other_source', source: 'llamacpp', model: 'm', apiUrl: 'http://127.0.0.1:8080',
+            items: [{ hash: 'a', text: 'alpha', index: 0, metadata: {} }],
+        });
+        expect(nativeBodies).toHaveLength(1);
+        expect(nativeBodies[0].body).toMatchObject({ collectionId: 'similharity_standard_other_source' });
+        expect(nativeBodies[0].body.embeddings).toBeUndefined();
     });
 });
 
