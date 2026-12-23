@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
     points: [],
     clock: 1000,
     eventCountFor: () => 1,
+    eventMetaFor: () => ({}),
     listChunks: null,
 }));
 
@@ -58,6 +59,7 @@ vi.mock('../src/features/eventbase/eventbase-extractor.js', async () => {
                 source_message_hashes: messages.map(hashSourceMessage),
                 window_event_order: order,
                 created_at: state.clock,
+                ...(state.eventMetaFor(windowStart, order) ?? {}),
             }));
         }),
     };
@@ -168,6 +170,7 @@ describe('a window extracted again', () => {
         state.points = [];
         state.clock = 1000;
         state.eventCountFor = () => 1;
+        state.eventMetaFor = () => ({});
         state.listChunks = vi.fn(async () => listedPoints());
         state.extensionSettings.vecttauri = {};
         vi.mocked(deleteVectorItems).mockClear();
@@ -305,6 +308,83 @@ describe('a window extracted again', () => {
         const replacement = state.points.find(point => point.metadata.source_window_start === 2);
         expect(replacement.hash).not.toBe(pinnedPoint.hash);
         expect(getPinnedHashes(collectionKeyOf(chatUUID)).sort()).toEqual([keptPoint.hash, replacement.hash].sort());
+    });
+
+    it('sends the pin and links of one event of a three-event window to its own replacement, not to the first one', async () => {
+        const chatUUID = newChatUUID();
+        const chat = buildChat(6);
+        const oldMeta = [
+            { event_type: 'combat', characters: ['Ana'], summary: 'Ana fights.' },
+            { event_type: 'dialogue', characters: ['Bo'], summary: 'Bo talks.' },
+            { event_type: 'travel', characters: ['Cid'], summary: 'Cid leaves.' },
+        ];
+        // The new extraction put the three moments in another order: the dialogue is now last.
+        const newMeta = [
+            { event_type: 'dialogue', characters: ['Cid'], summary: 'Cid talks.' },
+            { event_type: 'combat', characters: ['Ana'], summary: 'Ana fights.' },
+            { event_type: 'dialogue', characters: ['Bo'], summary: 'Bo talks.' },
+        ];
+        state.eventCountFor = start => (start === 2 ? 3 : 1);
+        state.eventMetaFor = (start, order) => (start === 2 ? oldMeta[order] : {});
+        await run(chat, chatUUID);
+        const oldIds = eventIdsOfWindow(2);
+        expect(oldIds).toHaveLength(3);
+        const [oldFight, oldTalk, oldTravel] = oldIds;
+        const linker = state.points.find(point => point.metadata.source_window_start === 4 && point.metadata.window_event_order === 0);
+        const updater = state.points.find(point => point.metadata.source_window_start === 4 && point.metadata.window_event_order === 0);
+        // A link and an updates link name the middle event (the dialogue), not the window's first.
+        linker.metadata.story_links = [{ event_id: oldTalk, type: 'continues', thread: '' }];
+        updater.metadata.updates = oldTalk;
+        setEventsPinned(collectionKeyOf(chatUUID), [state.points.find(point => point.metadata.event_id === oldTalk).hash], true);
+
+        state.eventMetaFor = (start, order) => (start === 2 ? newMeta[order] : {});
+        await run(withNextTurn(rewritten(chat, 2)), chatUUID);
+
+        const newIds = eventIdsOfWindow(2);
+        expect(newIds).toHaveLength(3);
+        const [newTalkCid, newFight, newTalkBo] = newIds;
+        expect(newFight).not.toBe(oldFight);
+        expect(newTalkBo).not.toBe(oldTalk);
+        expect(linker.metadata.story_links).toEqual([{ event_id: newTalkBo, type: 'continues', thread: '' }]);
+        expect(updater.metadata.updates).toBe(newTalkBo);
+        expect(getPinnedHashes(collectionKeyOf(chatUUID))).toEqual([state.points.find(point => point.metadata.event_id === newTalkBo).hash]);
+        expect(newIds).not.toContain(oldTravel);
+        expect(newIds.indexOf(newTalkBo)).toBe(2);
+        expect(newTalkCid).not.toBe(newTalkBo);
+    });
+
+    it('drops a pin and clears a link when the new reading has no event corresponding to the replaced one, and says so', async () => {
+        const chatUUID = newChatUUID();
+        const chat = buildChat(6);
+        const oldMeta = [
+            { event_type: 'combat', characters: ['Ana'], summary: 'Ana fights.' },
+            { event_type: 'dialogue', characters: ['Bo'], summary: 'Bo talks.' },
+            { event_type: 'travel', characters: ['Cid'], summary: 'Cid leaves.' },
+        ];
+        const newMeta = [{ event_type: 'combat', characters: ['Ana'], summary: 'Ana fights again.' }];
+        state.eventCountFor = start => (start === 2 ? 3 : 1);
+        state.eventMetaFor = (start, order) => (start === 2 ? oldMeta[order] : {});
+        await run(chat, chatUUID);
+        const [oldFight, , oldTravel] = eventIdsOfWindow(2);
+        const linker = state.points.find(point => point.metadata.source_window_start === 4 && point.metadata.window_event_order === 0);
+        const updater = state.points.find(point => point.metadata.source_window_start === 0 && point.metadata.window_event_order === 0);
+        linker.metadata.story_links = [{ event_id: oldTravel, type: 'continues', thread: '' }];
+        updater.metadata.updates = oldTravel;
+        setEventsPinned(collectionKeyOf(chatUUID), [state.points.find(point => point.metadata.event_id === oldTravel).hash], true);
+        vi.mocked(log.warn).mockClear();
+
+        // The window is now read as one unrelated event: the old fight has a same-type counterpart, the travel does not.
+        state.eventCountFor = () => 1;
+        state.eventMetaFor = (_, order) => newMeta[order] ?? {};
+        await run(withNextTurn(rewritten(chat, 2)), chatUUID);
+
+        const replacement = state.points.find(point => point.metadata.source_window_start === 2 && point.metadata.window_event_order === 0);
+        expect(replacement.metadata.event_id).toBeTruthy();
+        expect(replacement.metadata.event_id).not.toBe(oldFight);
+        expect(linker.metadata.story_links).toEqual([]);
+        expect(updater.metadata.updates).toBeNull();
+        expect(getPinnedHashes(collectionKeyOf(chatUUID))).toEqual([]);
+        expect(log.warn.mock.calls.some(([message]) => String(message).includes('Dropped 1 Core Facts pin'))).toBe(true);
     });
 
     it('reads nothing more when the run extracts only the window after the newest, as an ordinary turn does', async () => {

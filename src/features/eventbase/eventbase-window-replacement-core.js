@@ -21,9 +21,12 @@
  * the same hash wherever it sits. The time keeps two sessions extracting one
  * window at once from removing each other's newer events.
  *
- * StoryArc links and memory-aware `updates` links that pointed at a replaced event move to the first new event of
- * its window, so a walk still passes through that moment; a link to an event of a window whose new read found none is
- * dropped (or cleared, for `updates`).
+ * StoryArc links, memory-aware `updates` links and Core Facts pins that pointed at a replaced event move to the event
+ * of the new extraction that stood for the same moment: the one with the same `window_event_order` when nothing in
+ * its type, cast or subject contradicts it, or else the one sharing the most characters, locations, items and
+ * concepts (then the same type, the same summary and the closest order). A replaced event with no counterpart is not
+ * given to an unrelated new event: its link is dropped (cleared for `updates`) and its pin dropped, as when the
+ * window's new read found no event at all.
  *
  * createWindowReplacement (eventbase-store.js) reads and writes the collection.
  * ============================================================================
@@ -101,22 +104,128 @@ export function findReplacedEvents(storedEvents, newEvents, runEventIds, windows
     });
 }
 
+/** Event fields that say what an event is about: its cast and its subjects. */
+const SUBJECT_FIELDS = Object.freeze(['characters', 'locations', 'items', 'concepts']);
+
+const cleanName = value => String(value ?? '').trim().toLowerCase();
+const namesOf = (event, fields) => new Set(fields.flatMap(field => (Array.isArray(event?.[field]) ? event[field] : []))
+    .map(cleanName).filter(Boolean));
+const typeOf = event => String(event?.event_type ?? '').trim().toLowerCase();
+const summaryOf = event => (typeof event?.summary === 'string' ? event.summary.trim().replace(/\s+/g, ' ').toLowerCase() : '');
+const orderOf = event => (Number.isInteger(event?.window_event_order) ? event.window_event_order : null);
+
+function messageKeysOf(event) {
+    const keys = new Set();
+    for (const hash of event?.source_message_hashes ?? []) keys.add(`hash:${hash}`);
+    for (const id of event?.source_message_ids ?? []) keys.add(`id:${id}`);
+    return keys;
+}
+
+function countShared(first, second) {
+    if (!first.size || !second.size) return 0;
+    let count = 0;
+    for (const value of first) if (second.has(value)) count += 1;
+    return count;
+}
+
 /**
- * Which new event takes the links of each replaced one: the first new event of its window, or none when the window's
- * new read found no event.
+ * How one new event of a replaced event's window compares with it. The signals are the ones replacementIdsOf's
+ * matching follows: the window order, the type, the cast and subject names, the summary, and the messages both rest
+ * on (a message hash or position).
+ */
+function signalsOf(replaced, candidate) {
+    const oldType = typeOf(replaced);
+    const newType = typeOf(candidate);
+    const oldSummary = summaryOf(replaced);
+    const newSummary = summaryOf(candidate);
+    const oldSubjects = namesOf(replaced, SUBJECT_FIELDS);
+    const newSubjects = namesOf(candidate, SUBJECT_FIELDS);
+    const subjectOverlap = countShared(oldSubjects, newSubjects);
+    const hasSubjects = oldSubjects.size > 0 && newSubjects.size > 0;
+    const oldOrder = orderOf(replaced);
+    const newOrder = orderOf(candidate);
+    return {
+        sameOrder: oldOrder !== null && oldOrder === newOrder,
+        orderDistance: oldOrder !== null && newOrder !== null ? Math.abs(oldOrder - newOrder) : null,
+        sameType: Boolean(oldType && newType && oldType === newType),
+        typeConflict: Boolean(oldType && newType && oldType !== newType),
+        subjectOverlap,
+        subjectConflict: hasSubjects && subjectOverlap === 0,
+        sameSummary: Boolean(oldSummary && oldSummary === newSummary),
+        sharedMessages: countShared(messageKeysOf(replaced), messageKeysOf(candidate)),
+    };
+}
+
+/**
+ * Whether the same window order and the content actively disagree: two types with no cast or subject in common, or
+ * disjoint casts (and subjects) when the type is not the same on both sides.
+ */
+const isContradicted = ({ sameType, typeConflict, subjectConflict, subjectOverlap }) => (typeConflict && subjectOverlap === 0)
+    || (!sameType && subjectConflict);
+
+/**
+ * Whether two events agree on content enough to stand for one another even when their order moved: a common cast or
+ * subject name, the same type with no conflicting names, or the same summary.
+ */
+const isContentMatch = ({ sameType, subjectConflict, subjectOverlap, sameSummary }) => sameSummary || subjectOverlap > 0
+    || (sameType && !subjectConflict);
+
+function bestOrderMatch(scored) {
+    return scored.slice().sort((a, b) => Number(b.signals.sameSummary) - Number(a.signals.sameSummary)
+        || b.signals.subjectOverlap - a.signals.subjectOverlap
+        || Number(b.signals.sameType) - Number(a.signals.sameType)
+        || b.signals.sharedMessages - a.signals.sharedMessages
+        || a.index - b.index)[0].candidate;
+}
+
+function bestContentMatch(scored) {
+    const distanceOf = ({ orderDistance }) => orderDistance ?? Number.POSITIVE_INFINITY;
+    return scored.slice().sort((a, b) => Number(b.signals.sameSummary) - Number(a.signals.sameSummary)
+        || b.signals.subjectOverlap - a.signals.subjectOverlap
+        || Number(b.signals.sameType) - Number(a.signals.sameType)
+        || distanceOf(a.signals) - distanceOf(b.signals)
+        || b.signals.sharedMessages - a.signals.sharedMessages
+        || a.index - b.index)[0].candidate;
+}
+
+/**
+ * The new event of the window that stands for a replaced one, or null. The same window order wins when type and names
+ * do not contradict it; else the best content match does; an event of an old version that recorded neither type nor
+ * names takes the window's sole new event when it has one, as nothing can tell them apart.
+ */
+function replacementEventOf(replaced, candidates) {
+    if (!candidates.length) return null;
+    const scored = candidates.map((candidate, index) => ({ candidate, index, signals: signalsOf(replaced, candidate) }));
+    const orderMatches = scored.filter(({ signals }) => signals.sameOrder && !isContradicted(signals));
+    if (orderMatches.length) return bestOrderMatch(orderMatches);
+    const contentMatches = scored.filter(({ signals }) => isContentMatch(signals));
+    if (contentMatches.length) return bestContentMatch(contentMatches);
+    const [only] = scored;
+    if (scored.length === 1 && !typeOf(replaced) && namesOf(replaced, SUBJECT_FIELDS).size === 0) return only.candidate;
+    return null;
+}
+
+/**
+ * Which new event takes the links and Core Facts pin of each replaced one: the event of the same window that stands
+ * for the same moment, or none when the window's new read found no event or none that corresponds to it.
+ *
+ * A new event corresponds when it has the same `window_event_order` and its type and cast/subject names do not
+ * contradict it; else the one sharing the most characters, locations, items and concepts, then the same type and
+ * summary, the nearest order and the most messages (hashes or positions). A replaced event with no counterpart maps
+ * to null: its link is dropped (cleared for `updates`) and its pin dropped rather than moved to an unrelated event.
  *
  * @param {object[]} replacedEvents
  * @param {object[]} newEvents
  * @returns {Map<string, string|null>} replaced event_id → new event_id, or null for none
  */
 export function replacementIdsOf(replacedEvents, newEvents) {
-    const firstNewBySpan = new Map();
+    const newBySpan = new Map();
     for (const event of newEvents) {
         const span = windowSpanOf(event);
-        const first = firstNewBySpan.get(span);
-        if (!first || (event.window_event_order ?? 0) < (first.window_event_order ?? 0)) firstNewBySpan.set(span, event);
+        if (!newBySpan.has(span)) newBySpan.set(span, []);
+        newBySpan.get(span).push(event);
     }
-    return new Map(replacedEvents.map(event => [event.event_id, firstNewBySpan.get(windowSpanOf(event))?.event_id ?? null]));
+    return new Map(replacedEvents.map(event => [event.event_id, replacementEventOf(event, newBySpan.get(windowSpanOf(event)) ?? [])?.event_id ?? null]));
 }
 
 /**

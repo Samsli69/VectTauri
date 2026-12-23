@@ -32,6 +32,7 @@ import { deleteVectorItems, getSavedHashes } from '../vector-backend/index.js';
 import { getModelFromSettings } from '../embedding/index.js';
 import { branchParentChatId, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { loadEventWindows, markWindowExtracted, setVectorizationTip, getCollectionWindowSize, setCollectionWindowSize, windowsReadOf } from './eventbase-store.js';
+import { windowFingerprint } from './eventbase-window-record-core.js';
 import { sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import {
     measureSharedPrefix,
@@ -41,6 +42,7 @@ import {
     toBranchChunk,
     findEmbeddingMismatch,
     summarizeCopiedWindows,
+    windowsReadBeforeSplit,
     pinsCarriedToBranch,
 } from './eventbase-fork-core.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
@@ -155,8 +157,9 @@ export async function findEventBaseForkSource(settings) {
  * Copy the source's events for the shared messages into the branch's own
  * EventBase collection, then make that collection the chat's active one: locked
  * here, the source unlocked here (its later events belong to the parent's story),
- * and its pointer set from what was copied — the copied windows and their tip —
- * with the source collection's window size, so auto-sync resumes at the split point.
+ * and its pointer set from what was copied — the copied windows, the parent's windows read before the split (empty
+ * ones included), and their tip — with the source collection's window size, so auto-sync resumes at the split point
+ * without paying again for windows the parent already read.
  *
  * Shows the progress panel and can be stopped from it. The target must be empty before the copy starts; on failure or
  * stop after writing began, only the events this fork wrote are removed, never events the collection already held.
@@ -243,8 +246,21 @@ export async function forkEventBaseFromSource(settings, source) {
             removeCollectionLock(shared.registryKey, chatId);
         }
 
-        const { tip, sourceHashLists } = summarizeCopiedWindows(copiedChunks);
-        for (const sourceHashes of sourceHashLists) markWindowExtracted(sourceHashes, targetRegistryKey);
+        const { tip: eventTip, sourceHashLists } = summarizeCopiedWindows(copiedChunks);
+        // The parent's windows that ended before the split stay read in the branch, those that gave no event included:
+        // the branch must not pay for reading them again, and the count of what is left to read starts after them. A
+        // window straddling the split, or after it, is the parent's own story and is read in the branch.
+        const parentWindows = windowsReadOf(source.registryKey);
+        const branchMessageHashes = distinguishRepeats(storyMessages()).map(sourceMessageHashes);
+        const { windows: readBeforeSplit, tip: windowsTip } = windowsReadBeforeSplit(parentWindows, branchMessageHashes, source.sharedPrefixLength);
+        const tip = Math.max(eventTip, windowsTip);
+        const markedFingerprints = new Set();
+        for (const sourceHashes of [...sourceHashLists, ...readBeforeSplit]) {
+            const fingerprint = windowFingerprint(sourceHashes);
+            if (markedFingerprints.has(fingerprint)) continue;
+            markedFingerprints.add(fingerprint);
+            markWindowExtracted(sourceHashes, targetRegistryKey);
+        }
         setVectorizationTip(targetRegistryKey, tip);
         const sourceWindowSize = getCollectionWindowSize(source.registryKey);
         if (typeof sourceWindowSize === 'number') setCollectionWindowSize(targetRegistryKey, sourceWindowSize);

@@ -70,6 +70,7 @@ const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../sr
 const { insertChunksWithVectors, removeCollectionLock } = await import('../src/features/collections/index.js');
 const { deleteVectorItems, getSavedHashes } = await import('../src/features/vector-backend/index.js');
 const { useChatCollection } = await import('../src/features/eventbase/eventbase-chat-collections.js');
+const { markWindowExtracted, setVectorizationTip } = await import('../src/features/eventbase/eventbase-store.js');
 
 const SETTINGS = { vector_backend: 'qdrant' };
 const BRANCH_FIRST = `vf_eventbase_qdrant_wren_keeper_${ids.branch}`;
@@ -166,6 +167,24 @@ describe('the chat a fork writes into', () => {
         insertChunksWithVectors.mockImplementationOnce(async () => { host.openChat = OTHER_CHAT; });
         await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}` });
         expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: 'Harbor Night - branch' });
+    });
+
+    it('marks the parent\'s windows read before the split, empty ones included, so the branch does not pay for them again', async () => {
+        // The parent read four messages in two windows; only the first window gave an event. Its third window lies
+        // after the split (the parent's own continuation) and must not be carried over.
+        host.windows[`qdrant:${PARENT_LATER}`] = ['101,102', '103,104', '105,106'];
+        host.chunks = { [PARENT_LATER]: EVENTS };
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        expect(source.sharedPrefixLength).toBe(4);
+
+        const result = await forkEventBaseFromSource(SETTINGS, source);
+
+        expect(result).toMatchObject({ eventCount: 1, tip: 4 });
+        expect(markWindowExtracted).toHaveBeenCalledWith([101, 102], `qdrant:${BRANCH_FIRST}`);
+        expect(markWindowExtracted).toHaveBeenCalledWith(['103', '104'], `qdrant:${BRANCH_FIRST}`);
+        expect(markWindowExtracted).not.toHaveBeenCalledWith(['105', '106'], expect.anything());
+        expect(markWindowExtracted.mock.calls.every(([, registryKey]) => registryKey === `qdrant:${BRANCH_FIRST}`)).toBe(true);
+        expect(setVectorizationTip).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, 4);
     });
 
     it('refuses to fork into a collection that already holds events, leaving them untouched', async () => {

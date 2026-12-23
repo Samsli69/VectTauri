@@ -121,15 +121,96 @@ describe('findReplacedEvents', () => {
 });
 
 describe('replacementIdsOf', () => {
-    it('hands each replaced event to the first new event of its window', () => {
+    it('hands each replaced event to the new event of the same moment, by its window order when the older versions had none', () => {
         const newEvents = [eventOf('new-b', 4, { time: 2000, order: 1 }), eventOf('new-a', 4, { time: 2000 }), eventOf('new-c', 6, { time: 2000 })];
         const replaced = [eventOf('old-a', 4), eventOf('old-b', 4, { order: 1 }), eventOf('old-c', 6)];
-        expect(replacementIdsOf(replaced, newEvents)).toEqual(new Map([['old-a', 'new-a'], ['old-b', 'new-a'], ['old-c', 'new-c']]));
+        expect(replacementIdsOf(replaced, newEvents)).toEqual(new Map([['old-a', 'new-a'], ['old-b', 'new-b'], ['old-c', 'new-c']]));
     });
 
     it('hands an event of a window whose new read found none to no event', () => {
         expect(replacementIdsOf([eventOf('old-a', 4), eventOf('emptied', 6)], [eventOf('new-a', 4, { time: 2000 })]))
             .toEqual(new Map([['old-a', 'new-a'], ['emptied', null]]));
+    });
+
+    // A window of three events, one of whose events is replaced (or all, with a new extraction holding the same
+    // three moments): the corresponding event is the one with the same window order, not the window's first.
+    const moment = (id, windowStart, order, { type, cast, summary, time = 1000 } = {}) => ({
+        ...eventOf(id, windowStart, { order, time }),
+        ...(type ? { event_type: type } : {}),
+        ...(cast ? { characters: cast } : {}),
+        ...(summary ? { summary } : {}),
+    });
+
+    it('sends a pin or link of one event of a three-event window to its own replacement, not the first event', () => {
+        const newEvents = [
+            moment('new-fight', 4, 0, { type: 'combat', cast: ['Ana', 'Bo'], summary: 'Ana and Bo fight.' }),
+            moment('new-talk', 4, 1, { type: 'dialogue', cast: ['Bo', 'Cid'], summary: 'Bo and Cid talk.' }),
+            moment('new-travel', 4, 2, { type: 'travel', cast: ['Cid'], summary: 'Cid leaves.' }),
+        ];
+        const replaced = [moment('old-talk', 4, 1, { type: 'dialogue', cast: ['Bo', 'Cid'], summary: 'Bo and Cid talk.' })];
+        // Link and updates written on another event, and a pin, all name old-talk.
+        const replacement = replacementIdsOf(replaced, newEvents);
+        expect(replacement).toEqual(new Map([['old-talk', 'new-talk']]));
+        const linker = eventOf('later', 10, { links: [{ event_id: 'old-talk', type: 'continues', thread: '' }] });
+        const updater = { ...eventOf('updater', 12), updates: 'old-talk' };
+        expect(linksMovedToReplacements([linker], replacement)).toEqual([{ event: linker, links: [{ event_id: 'new-talk', type: 'continues', thread: '' }] }]);
+        expect(updatesMovedToReplacements([updater], replacement)).toEqual([{ event: updater, updates: 'new-talk' }]);
+    });
+
+    it('matches by type, cast and subject when the order moved', () => {
+        // The new extraction reordered its events, and gave the fight a different label: the cast still says which
+        // event is which.
+        const replaced = [moment('old-fight', 4, 0, { type: 'combat', cast: ['Ana', 'Bo'], summary: 'Ana and Bo fight.' })];
+        const newEvents = [
+            moment('new-talk', 4, 0, { type: 'dialogue', cast: ['Cid'], summary: 'Cid talks.' }),
+            moment('new-fight', 4, 1, { type: 'duel', cast: ['Ana', 'Bo'], summary: 'Ana and Bo duel.' }),
+        ];
+        expect(replacementIdsOf(replaced, newEvents).get('old-fight')).toBe('new-fight');
+    });
+
+    it('matches an old event with no cast by its type when the order moved', () => {
+        const replaced = [moment('old-fight', 4, 0, { type: 'combat' })];
+        const newEvents = [moment('new-talk', 4, 0, { type: 'dialogue' }), moment('new-fight', 4, 1, { type: 'combat' })];
+        expect(replacementIdsOf(replaced, newEvents).get('old-fight')).toBe('new-fight');
+    });
+
+    it('does not hand a replaced event to an unrelated new event: its pin is dropped and its links cleared', () => {
+        const replaced = [moment('old-fight', 4, 0, { type: 'combat', cast: ['Ana'] })];
+        const newEvents = [
+            moment('new-talk', 4, 0, { type: 'dialogue', cast: ['Bo'] }),
+            moment('new-travel', 4, 1, { type: 'travel', cast: ['Cid'] }),
+        ];
+        const replacement = replacementIdsOf(replaced, newEvents);
+        expect(replacement).toEqual(new Map([['old-fight', null]]));
+        const linker = eventOf('later', 10, { links: [{ event_id: 'old-fight', type: 'continues', thread: '' }] });
+        const updater = { ...eventOf('updater', 12), updates: 'old-fight' };
+        expect(linksMovedToReplacements([linker], replacement)).toEqual([{ event: linker, links: [] }]);
+        expect(updatesMovedToReplacements([updater], replacement)).toEqual([{ event: updater, updates: null }]);
+    });
+
+    it('does not match an order when type and cast both disagree, and matches a shared cast when only the type moved', () => {
+        const replaced = [moment('old-fight', 4, 1, { type: 'combat', cast: ['Ana'] })];
+        // Same order, but another type and another cast: not the same moment.
+        expect(replacementIdsOf(replaced, [moment('new-talk', 4, 1, { type: 'dialogue', cast: ['Bo'] })]).get('old-fight')).toBeNull();
+        // Same order, another type, the same cast: the moment stays.
+        expect(replacementIdsOf(replaced, [moment('new-duel', 4, 1, { type: 'duel', cast: ['Ana'] })]).get('old-fight')).toBe('new-duel');
+    });
+
+    it('prefers the summary, then the nearest order, when several new events share the cast', () => {
+        const replaced = [moment('old-fight', 4, 2, { type: 'combat', cast: ['Ana'], summary: 'Ana wins.' })];
+        const newEvents = [
+            moment('new-other', 4, 0, { type: 'combat', cast: ['Ana'], summary: 'Ana loses.' }),
+            moment('new-same', 4, 1, { type: 'combat', cast: ['Ana'], summary: 'Ana wins.' }),
+        ];
+        expect(replacementIdsOf(replaced, newEvents).get('old-fight')).toBe('new-same');
+        const differentSummaries = [moment('new-other', 4, 0, { type: 'combat', cast: ['Ana'], summary: 'Ana loses.' }), moment('new-near', 4, 1, { type: 'combat', cast: ['Ana'], summary: 'Ana ties.' })];
+        expect(replacementIdsOf(replaced, differentSummaries).get('old-fight')).toBe('new-near');
+    });
+
+    it('lets an old event that kept neither type nor cast take the sole new event of its window', () => {
+        const old = { event_id: 'old-a', source_window_start: 4, source_window_end: 5, source_message_hashes: [40, 41], created_at: 1000 };
+        const sole = moment('new-a', 4, 7, { type: 'combat', cast: ['Ana'] });
+        expect(replacementIdsOf([old], [sole]).get('old-a')).toBe('new-a');
     });
 });
 

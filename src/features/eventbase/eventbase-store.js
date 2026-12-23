@@ -538,7 +538,8 @@ export async function insertEvents(events, settings, abortSignal, collectionId) 
 
 /**
  * A Core Facts pin names its event by hash, and a replaced event's hash is gone: its pin goes to the event that
- * replaced it, as its StoryArc links do, and is dropped when nothing replaced it.
+ * corresponds to it in the new extraction (replacementIdsOf), as its StoryArc links do. When the window's new read
+ * found no corresponding event, the pin is dropped rather than moved to an unrelated event, and said in the console.
  *
  * @param {string} registryKey
  * @param {object[]} replacedEvents - Stored events just removed, each with its _hash
@@ -548,11 +549,13 @@ export function movePinsOffReplacedEvents(registryKey, replacedEvents, replaceme
     const pinnedReplaced = replacedEvents.filter(event => isEventPinned(registryKey, event._hash));
     if (!pinnedReplaced.length) return;
     setEventsPinned(registryKey, pinnedReplaced.map(event => event._hash), false);
-    const replacementHashes = pinnedReplaced
-        .map(event => replacementIds.get(event.event_id))
-        .filter(Boolean)
-        .map(eventPointHash);
+    const replacements = pinnedReplaced.map(event => replacementIds.get(event.event_id) ?? null);
+    const replacementHashes = replacements.filter(Boolean).map(eventPointHash);
     setEventsPinned(registryKey, replacementHashes, true);
+    const droppedCount = replacements.filter(replacement => replacement === null).length;
+    if (droppedCount > 0) {
+        log.warn(`[EventBase] Dropped ${droppedCount} Core Facts pin(s) of replaced event(s) that no event of the new reading corresponds to, instead of moving them to an unrelated event`);
+    }
 }
 
 /**

@@ -167,3 +167,42 @@ export function summarizeCopiedWindows(chunks) {
     }
     return { tip: maxWindowEnd + 1, sourceHashLists };
 }
+
+/**
+ * The parent's read windows that lie wholly inside the shared prefix of the branch, as hash lists to mark read in the
+ * branch, and the first message after the last of them.
+ *
+ * A parent window whose messages all appear among the branch's first `splitPoint` messages was read in the parent and
+ * ends before the split, so the branch need not read it again even when it gave no event (or its events are not
+ * copied): its messages are known and no event is missing. A window holding any message past the split is the parent's
+ * own continuation or straddles the split, and the branch reads it itself. Windows the copied events already show are
+ * returned too; marking a window twice is a no-op, and the caller cannot know which of the parent's record windows
+ * gave events.
+ *
+ * @param {string[]} parentWindows - The parent's window record fingerprints (windowsReadOf)
+ * @param {Array<number|string|Array<number|string>>} branchMessageHashes - Each branch message's hashes, in story order
+ * @param {number} splitPoint - First message index not shared with the parent
+ * @returns {{windows: string[][], tip: number}} windows: each parent window's hashes; tip: one past the last message
+ *   the copied windows cover, 0 with none
+ */
+export function windowsReadBeforeSplit(parentWindows, branchMessageHashes, splitPoint) {
+    const hashesList = Array.isArray(branchMessageHashes) ? branchMessageHashes : [];
+    const shared = Math.max(0, Math.min(Number.isInteger(splitPoint) ? splitPoint : 0, hashesList.length));
+    const placeByHash = new Map();
+    for (let place = 0; place < shared; place++) {
+        for (const hash of asMessageHashes(hashesList[place])) {
+            if (!placeByHash.has(hash)) placeByHash.set(hash, place);
+        }
+    }
+    const windows = [];
+    let tip = 0;
+    for (const fingerprint of new Set(parentWindows ?? [])) {
+        const hashes = String(fingerprint ?? '').split(',').filter(Boolean).sort();
+        if (!hashes.length) continue;
+        const places = hashes.map(hash => placeByHash.get(hash));
+        if (places.some(place => place === undefined)) continue;
+        windows.push(hashes);
+        tip = Math.max(tip, Math.max(...places) + 1);
+    }
+    return { windows, tip };
+}

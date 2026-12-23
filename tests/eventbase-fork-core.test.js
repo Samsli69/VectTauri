@@ -18,6 +18,7 @@ import {
     toBranchChunk,
     findEmbeddingMismatch,
     summarizeCopiedWindows,
+    windowsReadBeforeSplit,
 } from '../src/features/eventbase/eventbase-fork-core.js';
 
 const message = (name, mes) => ({ name, mes });
@@ -159,6 +160,55 @@ describe('selecting the events to copy', () => {
         const { tip, sourceHashLists } = summarizeCopiedWindows(copied);
         expect(tip).toBe(8);
         expect(sourceHashLists).toHaveLength(5);
+    });
+});
+
+describe('the parent\'s windows read before the split', () => {
+    const inWindows = (hashes, size = 2) => windowsOf(hashes, size).map(fingerprint);
+    const branchHashesOf = messages => messages.map(sourceMessageHashes);
+
+    it('copies the windows that lie wholly in the shared prefix, the empty ones included, and tips past them', () => {
+        // The branch shares the parent's first 8 messages; the parent read four windows over them, and windows over
+        // its own continuation (messages 8 and 9, which the branch does not have).
+        const parentWindows = [...inWindows(parentHashes), fingerprint(parentHashes.slice(8, 10))];
+        const { windows, tip } = windowsReadBeforeSplit(parentWindows, branchHashesOf(branchMessages), 8);
+        expect(windows).toEqual(inWindows(parentHashes.slice(0, 8)).map(f => f.split(',')));
+        expect(tip).toBe(8);
+    });
+
+    it('leaves out a window that straddles the split, and one wholly after it', () => {
+        const parentWindows = [
+            fingerprint(parentHashes.slice(0, 2)),
+            fingerprint(parentHashes.slice(6, 10)), // 6-7 shared, 8-9 the parent's continuation
+            fingerprint(parentHashes.slice(8, 10)),
+        ];
+        expect(windowsReadBeforeSplit(parentWindows, branchHashesOf(branchMessages), 8).windows).toEqual([fingerprint(parentHashes.slice(0, 2)).split(',')]);
+    });
+
+    it('finds a window under the hashes of the messages\' whole text, as earlier versions recorded it', () => {
+        const messages = [
+            message('User', 'Open the gate.'),
+            message('Char', '<maintext>The gate opens.\n\n<img src="gate.png"></maintext>'),
+        ];
+        const oldStyle = sourceMessageHashes(messages[1]).at(-1);
+        const parentWindows = [`${hashSourceMessage(messages[0])},${oldStyle}`];
+        const { windows, tip } = windowsReadBeforeSplit(parentWindows, branchHashesOf(messages), 2);
+        expect(windows).toHaveLength(1);
+        expect(tip).toBe(2);
+    });
+
+    it('gives no window and a zero tip when the parent read nothing before the split, or its windows are all after it', () => {
+        expect(windowsReadBeforeSplit([], branchHashesOf(branchMessages), 8)).toEqual({ windows: [], tip: 0 });
+        expect(windowsReadBeforeSplit(inWindows(parentHashes.slice(8, 12)), branchHashesOf(branchMessages), 8)).toEqual({ windows: [], tip: 0 });
+        expect(windowsReadBeforeSplit([fingerprint(parentHashes.slice(0, 2))], branchHashesOf(branchMessages), 0)).toEqual({ windows: [], tip: 0 });
+    });
+
+    it('counts each window once and tips one past the last message of the copied windows', () => {
+        const first = fingerprint(parentHashes.slice(0, 2));
+        const last = fingerprint(parentHashes.slice(6, 8));
+        const { windows, tip } = windowsReadBeforeSplit([first, last, first], branchHashesOf(branchMessages), 8);
+        expect(windows).toHaveLength(2);
+        expect(tip).toBe(8);
     });
 });
 
