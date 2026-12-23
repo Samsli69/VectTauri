@@ -140,7 +140,13 @@ Only a reply's own pick counts: what a pin or Carry over added doesn't carry ove
 
 ### When a call fails
 
-The reply goes on without that lore, and a toast tells you which step failed or was too slow, and what to check. A failed search, Jev call or pick leaves out every entry you turned on, for that reply. Jev and the LoreBase model get 30 seconds to answer, and the whole pick gets your **Retrieval timeout**, on the Core page in the **Advanced** view, plus 30 seconds, so a stuck search or call never holds your reply longer than that. Regenerating the message tries again, as a failed pick is never [reused](#on-a-swipe). The one exception is Google's input filter on Gemini Decision: it refuses the same messages again, so its toast tells you to switch to Jev instead.
+The reply goes on without that lore, and a toast tells you which step failed or was too slow, and what to check. A failed search, Jev call or pick leaves out every entry you turned on, for that reply. A call names the time limit it actually had: `it did not answer within 45 seconds` when **Call timeout** is 45,000 ms. Regenerating the message tries again, as a failed pick is never [reused](#on-a-swipe). The one exception is Google's input filter on Gemini Decision: it refuses the same messages again, so its toast tells you to switch to Jev instead.
+
+### Call timeout
+
+By default, Jev and the LoreBase model each get 30 seconds to answer. **Call timeout (ms)**, in the **Advanced** view of the **LoreBase model** card, moves that per-call limit: it takes a whole number of milliseconds from 5,000 to 300,000 (5 to 300 seconds), raises a lower positive value to 5 seconds and lowers a higher one to 300 seconds, and reads a missing, zero, negative or non-numeric value as 30,000. Raising it helps a slow local model; a hung one then holds each reply that long. It applies to both Accuracy choices, including Jev's rating and Second look.
+
+The whole pick gets your **Retrieval timeout**, on the Core page in the **Advanced** view, plus this Call timeout, so a stuck search or call never holds your reply longer than that. The keys written when entries are turned on keep their own 90 seconds, and the living lorebook's own model calls keep their 180 seconds; neither follows this setting.
 
 ### On a swipe
 
@@ -261,7 +267,7 @@ The judge is the LoreBase model, the same one High Accuracy picks with. So it te
 
 **Export dataset** downloads your labels as a file, and **Load dataset** opens one again. The labels live only in that file. Reload the page without exporting, and they're gone.
 
-You can also label scenes as you play. In the **LoreBase tester**, **Label for the bench** under a report keeps its scene in the chat: the user message the pick answered, with the entries that went in ticked and the others not. Labelling the same message again replaces its label, and a chat keeps up to 100. On the bench card, **Tester labels** loads them into the checklist. Untick what the reply didn't need, add what it missed with **Add an entry** (every entry the pick read is there), then run or export them as usual. These labels are saved with the chat, so they stay after a reload.
+You can also label scenes as you play. In the **LoreBase tester**, **Label for the bench** under a report keeps its scene in the chat: the user message the pick answered, with the entries that went in ticked and the others not. Labelling the same message again replaces its label, and a chat keeps up to 100 labels, 50 entries per scene and 256 KiB of label JSON: at a cap the oldest labels (or the unneeded entries) are left out, and a warning says so. On the bench card, **Tester labels** loads them into the checklist. Untick what the reply didn't need, add what it missed with **Add an entry** (every entry the pick read is there), then run or export them as usual. These labels are saved with the chat, so they stay after a reload.
 
 **2. Run.** Press **Run**. The bench picks again on each labelled scene, as a reply would, and scores what goes in. Put settings in **Profile B overrides**, like `{"lorebase_accuracy":"fast"}`, and it runs each scene a second time with them, so you can compare. **Stop** cancels the calls under way. **Export report** downloads the whole report, with both profiles' settings. It doesn't hold which books and entries you had selected, so note that yourself when you change them between two runs.
 

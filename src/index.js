@@ -293,6 +293,7 @@ const defaultSettings = {
     lorebase_jev_connection_profile_id: '', // Jev's SillyTavern profile, read only on 'fast'
     lorebase_lore_budget_tokens: LORE_BUDGET_DEFAULT, // Lore budget on the WorldInfo page: the most tokens a reply's picks send, on both choices; choosing one sets its own
     lorebase_pick_limit: PICK_LIMIT_DEFAULT, // Pick limit on the WorldInfo page: the most entries the pick names a reply, 1 to 12, read only on 'high'; choosing one sets its own
+    lorebase_timeout_ms: 30000,             // Call timeout (Advanced view) on the WorldInfo page: how long one Jev or LoreBase call may take, 5 to 300 s, 30 s by default (resolveLoreBaseTimeoutMs)
     lorebase_enabled: false,                // LoreBase's switch on the WorldInfo page: off until the user turns it on
     lorebase_reuse_pick_on_swipe: true,     // Reuse picks on swipe on the WorldInfo page: a swipe or regenerate reuses the last reply's pick when nothing it read changed (lorebase-pick-reuse.js)
     lorebase_jev_descriptions: false,       // Jev reads descriptions on the WorldInfo page: each of Jev's questions ends with the entry's description (lorebase-jev-core.js)

@@ -150,7 +150,9 @@ describe('Core page markup', () => {
         expect([...document.querySelectorAll('#VectFox_cjk_tokenizer_mode option')].map(option => option.value)).toEqual(['intl', 'jieba']);
         const timeout = document.getElementById('VectFox_retrieval_timeout_ms');
         expect([timeout.min, timeout.max]).toEqual(['5000', '120000']);
-        expect(document.querySelector('#VectFox_retrieval_timeout_ms ~ .vfx-detail').textContent).toContain('Default 30000 ms, from 5 to 120 s');
+        const detail = document.querySelector('#VectFox_retrieval_timeout_ms ~ .vfx-detail').textContent;
+        expect(detail).toContain('Default 30000 ms, from 5 to 120 s');
+        expect(detail).toContain("LoreBase's pick gets it and the LoreBase Call timeout more (30 s by default");
     });
 });
 

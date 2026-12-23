@@ -20,7 +20,7 @@ import {
     shownVllmUrl,
 } from '../llm-provider/index.js';
 import { stripReasoningBlocks } from '../text-cleaning/index.js';
-import { CALL_TIMEOUT_MS, FAST_AND_CHEAP, loreBaseAccuracyOf } from './lorebase-reply-core.js';
+import { CALL_TIMEOUT_MS, FAST_AND_CHEAP, loreBaseAccuracyOf, markCallTimeout } from './lorebase-reply-core.js';
 import { isLoreBaseBackend, isLoreBaseSwitchedOn } from './lorebase-switch.js';
 
 const LOREBASE = 'LoreBase';
@@ -103,7 +103,7 @@ export function describeLoreBaseConnectionProblem(reason, problem, settings) {
  *   is the signal of the run the call belongs to, the pick's or a key run's: it ends the wait for its turn, which comes
  *   before the step, refuses the call once the run has ended, and — through asStep, or by default — cancels the call
  *   in flight when the run ends. isUrgent: the reply waits on the call, as on the pick's. timeoutMs: how long one call may
- *   take, a reply's CALL_TIMEOUT_MS by default
+ *   take, a reply's CALL_TIMEOUT_MS by default; a reply passes its LoreBase timeout (resolveLoreBaseTimeoutMs)
  * @returns {(messages: Array<{role: string, content: string}>, request: {maxTokens: number, reasoningEffort: string|null,
  *   identKeys: string[], onUsage?: (usage: {prompt_tokens: number|null, cached_tokens: number|null}|null) => void}) =>
  *   Promise<unknown[]>}
@@ -140,25 +140,32 @@ export function askTextOnLoreBase(connection, { timeoutMs, contextLabel, signal 
  * cancels it beside its own time limit (postChatCompletion).
  */
 async function callOnLoreBase(connection, messages, { maxTokens, reasoningEffort, timeoutMs, contextLabel, onUsage = null, signal = null }) {
-    const { content, cutReason, usage } = await postChatCompletion({
-        feature: LLM_CALL_FEATURES.loreBase,
-        messages,
-        model: connection.model,
-        provider: connection.provider,
-        vllmUrl: connection.vllmUrl || '',
-        connectionProfileId: connection.connectionProfileId || '',
-        connectionProfilePage: connection.connectionProfilePage || '',
-        maxTokens,
-        timeoutMs,
-        signal,
-        contextLabel,
-        authBranch: false,
-        // The caller reports a failed call itself, with what goes on without it.
-        shouldNotifyProviderFailure: false,
-        // No temperature: LoreBase's connection never sends one, as the trials sent none.
-        ...connection.parameterStyle,
-        reasoningEffort,
-    });
+    let completion;
+    try {
+        completion = await postChatCompletion({
+            feature: LLM_CALL_FEATURES.loreBase,
+            messages,
+            model: connection.model,
+            provider: connection.provider,
+            vllmUrl: connection.vllmUrl || '',
+            connectionProfileId: connection.connectionProfileId || '',
+            connectionProfilePage: connection.connectionProfilePage || '',
+            maxTokens,
+            timeoutMs,
+            signal,
+            contextLabel,
+            authBranch: false,
+            // The caller reports a failed call itself, with what goes on without it.
+            shouldNotifyProviderFailure: false,
+            // No temperature: LoreBase's connection never sends one, as the trials sent none.
+            ...connection.parameterStyle,
+            reasoningEffort,
+        });
+    } catch (error) {
+        // A toast that only has the error names this call's own limit, not the default.
+        throw markCallTimeout(error, timeoutMs);
+    }
+    const { content, cutReason, usage } = completion;
     if (cutReason) log.warn(`${contextLabel}: the provider cut an answer short (${cutReason}); reading what arrived`);
     onUsage?.(usage);
     // A thinking model can write its reasoning before the answer, and what it reasoned is not the answer.

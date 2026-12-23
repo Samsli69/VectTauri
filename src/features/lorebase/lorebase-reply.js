@@ -14,9 +14,9 @@
  * whose search or pick fails goes on without that lore, with a toast (D14). Each reply's outcome goes to the tester
  * (lorebase-tester.js), with what that scan reads.
  * A pick, a reply's or a try's, runs in a timed run of its own (src/shared/timed-run.js), every request it sends a step
- * whose failure ends the run, under the Retrieval timeout and one call's 30 s more (§3.4 and D6 of InternalProject/
- * Vectfox/plans/executed/reply-search-steps-and-cancel.md): the run's end cancels its requests, and the toast names
- * the step.
+ * whose failure ends the run, under the Retrieval timeout and one call's timeout (the LoreBase timeout, 30 s by
+ * default) more (§3.4 and D6 of InternalProject/Vectfox/plans/executed/reply-search-steps-and-cancel.md): the run's end
+ * cancels its requests, and the toast names the step.
  */
 import { eventSource, event_types } from '../../sillytavern/events.js';
 import { getCurrentChatId } from '../../sillytavern/chat.js';
@@ -45,8 +45,8 @@ import { preparedLoreBytes } from './lorebase-delivery-core.js';
 import { holdLoreForNextScan, initializeLoreBaseDelivery } from './lorebase-delivery.js';
 import { readBookKeys, storedDescriptionsOf } from './lorebase-keys.js';
 import {
-    CALL_TIMEOUT_MS, NO_READY_SELECTION, callFailureDetail, inputFilterRefusalMessage, isReplyGeneration, leftOutLoreMessage, loreBaseAccuracyOf, loreBudgetOf,
-    loreForReply, pickCacheShare, pickedEntryOf, unreadyEntriesNotice, wholeEntryTokens,
+    NO_READY_SELECTION, callFailureDetail, inputFilterRefusalMessage, isReplyGeneration, leftOutLoreMessage, loreBaseAccuracyOf, loreBudgetOf,
+    loreForReply, pickCacheShare, pickedEntryOf, resolveLoreBaseTimeoutMs, unreadyEntriesNotice, wholeEntryTokens,
 } from './lorebase-reply-core.js';
 import { sceneText } from './lorebase-scene-core.js';
 import { sceneMessagesFromChat } from './lorebase-scene.js';
@@ -120,25 +120,27 @@ export function initializeLoreBase() {
 }
 
 /**
- * A pick's time limit (D6 of reply-search-steps-and-cancel.md): the Retrieval timeout, and one call's 30 s more.
+ * A pick's time limit (D6 of reply-search-steps-and-cancel.md): the Retrieval timeout, and one call's time limit (the
+ * LoreBase timeout) more.
  * @param {object} settings - VectFox settings
  * @returns {number}
  */
 function pickTimeLimitMs(settings) {
-    return resolveRetrievalTimeoutMs(settings) + CALL_TIMEOUT_MS;
+    return resolveRetrievalTimeoutMs(settings) + resolveLoreBaseTimeoutMs(settings);
 }
 
 /** A read of the books taking part, before the pick: a step of the pick's run whose failure ends it. */
 const bookReadStep = label => ({ kind: STEP_KINDS.databaseListing, label, detail: 'Qdrant', onFailure: ON_STEP_FAILURE.endRun });
 
 /**
- * A call's own 30 s passing, said as LoreBase's toast says it (callFailureDetail) in place of the browser's words; any
- * other failure as it is, so a model the provider refuses still reaches the sticky popup.
+ * A call's own time limit passing, said as LoreBase's toast says it (callFailureDetail) in place of the browser's
+ * words; any other failure as it is, so a model the provider refuses still reaches the sticky popup.
  * @param {unknown} error
+ * @param {number|null} [timeoutMs] - The call's time limit, when the error does not carry it
  * @returns {never}
  */
-function throwCallFailure(error) {
-    throw error?.name === 'TimeoutError' ? new Error(callFailureDetail(error), { cause: error }) : error;
+function throwCallFailure(error, timeoutMs = null) {
+    throw error?.name === 'TimeoutError' ? new Error(callFailureDetail(error, timeoutMs), { cause: error }) : error;
 }
 
 /**
@@ -147,11 +149,12 @@ function throwCallFailure(error) {
  * @param {import('../../shared/timed-run.js').TimedRun} run
  * @param {{label: string, detail: string, advice: {whenSlow: string, whenFailed: string}}} step
  * @param {(signal: AbortSignal) => Promise<T>} call - Hands the signal to its request
+ * @param {number|null} [timeoutMs] - The call's time limit, named in the toast when it passes
  * @returns {Promise<T>}
  */
-function callStep(run, { label, detail, advice }, call) {
+function callStep(run, { label, detail, advice }, call, timeoutMs = null) {
     return run.step({ kind: STEP_KINDS.modelCall, label, detail, advice, onFailure: ON_STEP_FAILURE.endRun },
-        signal => call(signal).catch(throwCallFailure));
+        signal => call(signal).catch(error => throwCallFailure(error, timeoutMs)));
 }
 
 // Second look's call gets what is left of the pick's time, less a second to send what the first pick chose, and is left
@@ -167,12 +170,13 @@ const SECOND_LOOK_FAILED = Symbol('second look failed');
  * @param {import('../../shared/timed-run.js').TimedRun} run
  * @param {{label: string, detail: string, advice: object}} step
  * @param {(signal: AbortSignal) => Promise<unknown>} call
+ * @param {number|null} [timeoutMs] - The call's time limit, named when it passes
  * @returns {Promise<unknown>}
  */
-async function secondLookStep(run, { label, detail, advice }, call) {
+async function secondLookStep(run, { label, detail, advice }, call, timeoutMs = null) {
     const answer = await run.step({
         kind: STEP_KINDS.modelCall, label: `${label} (second look)`, detail, advice, onFailure: ON_STEP_FAILURE.continueRun, fallback: SECOND_LOOK_FAILED,
-    }, signal => call(signal).catch(throwCallFailure));
+    }, signal => call(signal).catch(error => throwCallFailure(error, timeoutMs)));
     if (answer === SECOND_LOOK_FAILED) throw new Error('the second look failed');
     return answer;
 }
@@ -362,6 +366,7 @@ async function askForReplyLore(settings, turn, run, isReply) {
  * @returns {Promise<import('./lorebase-reply-core.js').ReplyLore>}
  */
 async function pickByModel(settings, { books, scene, messages }, run, { model, loreBudget }) {
+    const timeoutMs = resolveLoreBaseTimeoutMs(settings);
     if (model.isJev) {
         const { connection } = model.jev;
         const jevCall = { label: "Jev's rating", detail: llmConnectionLabel({ ...connection, model: model.jev.fields.model }), advice: JEV_CALL_ADVICE };
@@ -369,7 +374,7 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
             scene,
             books,
             ask: (state, questions) => modelCallQueueOf(connection)
-                .run(() => callStep(run, jevCall, signal => askJev(model.jev, state, questions, { signal })), { signal: run.signal, isUrgent: true }),
+                .run(() => callStep(run, jevCall, signal => askJev(model.jev, state, questions, { signal, timeoutMs }), timeoutMs), { signal: run.signal, isUrgent: true }),
             searchPool: contents => searchReplyPool(books, contents, messages, settings, run),
             loreBudget,
             withDescriptions: settings.lorebase_jev_descriptions === true,
@@ -378,7 +383,7 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
     }
     const pickCall = { label: "the LoreBase model's call", detail: llmConnectionLabel(model.connection), advice: LOREBASE_MODEL_CALL_ADVICE };
     // Its answer is read after the step, so one that cannot be read leaves the run going and is told as before.
-    const ask = askOnLoreBase(model.connection, { asStep: call => callStep(run, pickCall, call), signal: run.signal, isUrgent: true });
+    const ask = askOnLoreBase(model.connection, { asStep: call => callStep(run, pickCall, call, timeoutMs), signal: run.signal, isUrgent: true, timeoutMs });
     const lore = await loreForReply({ scene, books, ask, pickLimit: pickLimitOf(settings.lorebase_pick_limit), loreBudget });
     if (settings.lorebase_second_look !== true || lore.failure) return lore;
     // Second look: a crowded scene names more entries than a Pick limit holds, so those the last messages name by
@@ -395,9 +400,10 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
     const timer = setTimeout(() => outOfTime.abort(new Error('the second look ran out of time')), timeLeftMs);
     try {
         const askAgain = askOnLoreBase(model.connection, {
-            asStep: call => secondLookStep(run, pickCall, signal => call(AbortSignal.any([signal, outOfTime.signal]))),
+            asStep: call => secondLookStep(run, pickCall, signal => call(AbortSignal.any([signal, outOfTime.signal])), timeoutMs),
             signal: AbortSignal.any([run.signal, outOfTime.signal]),
             isUrgent: true,
+            timeoutMs,
         });
         const second = await loreForReply({ scene, books: lookedBooks, ask: askAgain, pickLimit: SECOND_LOOK_PICKS, loreBudget });
         return withSecondLook(lore, second, books, loreBudget);

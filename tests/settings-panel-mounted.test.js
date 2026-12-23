@@ -53,9 +53,9 @@ vi.mock('../src/features/settings-panel/lorebase-books-card.js', () => stub(['bi
 vi.mock('../src/features/settings-panel/lorebase-model-card.js', () => stub(['bindLoreBaseModelCard', 'refreshLoreBaseModelCard']));
 vi.mock('../src/features/settings-panel/lorebase-tester-card.js', () => stub(['bindLoreBaseTester', 'refreshLoreBaseTester']));
 vi.mock('../src/features/settings-panel/lorebase-bench-card.js', () => stub(['bindLoreBaseBench']));
-vi.mock('../src/features/settings-panel/worldinfo-page-markup.js', () => ({ worldInfoPageMarkup: () => '' }));
+vi.mock('../src/features/settings-panel/worldinfo-page-markup.js', () => ({ worldInfoPageMarkup: () => '<input id="VectFox_lorebase_timeout_ms" type="number" min="5000" max="300000">' }));
 vi.mock('../src/features/settings-panel/chathistory-page-markup.js', () => ({ chatHistoryPageMarkup: () => '<input type=checkbox id=VectFox_autosync_enabled><textarea id=VectFox_story_state_text></textarea><button id=VectFox_story_state_update></button><button id=VectFox_story_state_save></button>' }));
-vi.mock('../src/features/settings-panel/core-page-markup.js', () => ({ corePageMarkup: ({ minMs = 3000, maxMs = 120000 } = {}) => `<input id=VectFox_retrieval_timeout_ms type=number min=${minMs} max=${maxMs}>` }));
+vi.mock('../src/features/settings-panel/core-page-markup.js', () => ({ corePageMarkup: ({ minMs = 3000, maxMs = 120000 } = {}) => `<input id=VectFox_retrieval_timeout_ms type=number min=${minMs} max=${maxMs}><input type=checkbox id=VectFox_qdrant_multitenancy>` }));
 vi.mock('../src/features/settings-panel/api-key-markup.js', () => ({ clearKeyButton: () => '', keyInput: () => '' }));
 vi.mock('../src/shared/api-keys.js', () => new Proxy({}, { has: () => true, get: (_, k) => k === 'then' ? undefined : () => undefined }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: async () => true, similharityStanding: () => ({}), getPluginProbe: () => ({}) }));
@@ -83,7 +83,7 @@ vi.mock('../src/features/eventbase/eventbase-fork.js', () => ({
 }));
 
 const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../src/features/eventbase/eventbase-fork.js');
-const { choicePopup } = await import('../src/sillytavern/popup.js');
+const { choicePopup, confirmPopup } = await import('../src/sillytavern/popup.js');
 const { mountSettingsPanel } = await import('../src/features/settings-panel/settings-panel.js');
 const { runStoryStateInjection } = await import('../src/features/vecttauri/index.js');
 const meta = await import('../src/features/collections/collection-metadata.js');
@@ -193,6 +193,7 @@ describe('another chat opened during a fork', () => {
 describe('the timeout and token boxes', () => {
     it.each([
         ['VectFox_retrieval_timeout_ms', 'retrieval_timeout_ms'],
+        ['VectFox_lorebase_timeout_ms', 'lorebase_timeout_ms'],
         ['VectFox_agentic_timeout', 'agentic_retrieval_timeout_ms'],
         ['VectFox_agentic_query_timeout', 'agentic_retrieval_query_timeout_ms'],
         ['VectFox_agentic_max_tokens', 'agentic_retrieval_max_tokens'],
@@ -209,6 +210,53 @@ describe('the timeout and token boxes', () => {
         type('');
         expect(h.store.vecttauri[key]).toBe(highest);
         expect(box.val()).toBe(String(highest));
+    });
+
+    it('shows LoreBase call timeout at its 30 s default until one is saved', () => {
+        expect($('#VectFox_lorebase_timeout_ms').val()).toBe('30000');
+        const box = $('#VectFox_lorebase_timeout_ms');
+        box.val('45000').trigger('input').trigger('change');
+        expect(h.store.vecttauri.lorebase_timeout_ms).toBe(45000);
+        expect(box.val()).toBe('45000');
+    });
+});
+
+describe('One shared collection', () => {
+    const box = () => $('#VectFox_qdrant_multitenancy');
+    const ask = async () => {
+        box().prop('checked', true).trigger('change');
+        await vi.waitFor(() => expect(confirmPopup).toHaveBeenCalled());
+    };
+
+    it('asks before turning it on, naming the per-chat collections and that nothing is deleted', async () => {
+        confirmPopup.mockResolvedValueOnce(true);
+        await ask();
+        const [lines, options] = confirmPopup.mock.calls[0];
+        const text = lines.map(line => line.text).join(' ');
+        expect(text).toContain('Turn on One shared collection?');
+        expect(text).toContain('no longer be read');
+        expect(text).toContain('Nothing is deleted');
+        expect(text).toContain('back off to read the per-chat collections again');
+        expect(options).toMatchObject({ okButton: 'Turn it on', cancelButton: 'Cancel' });
+        await vi.waitFor(() => expect(h.store.vecttauri.qdrant_multitenancy).toBe(true));
+        expect(box().prop('checked')).toBe(true);
+    });
+
+    it('keeps the setting and the box off when the question is cancelled', async () => {
+        confirmPopup.mockResolvedValueOnce(false);
+        await ask();
+        await settle();
+        expect(h.store.vecttauri.qdrant_multitenancy).toBeUndefined();
+        expect(box().prop('checked')).toBe(false);
+    });
+
+    it('turns it off at once, without asking', async () => {
+        h.store.vecttauri.qdrant_multitenancy = true;
+        box().prop('checked', false).trigger('change');
+        await settle();
+        expect(confirmPopup).not.toHaveBeenCalled();
+        expect(h.store.vecttauri.qdrant_multitenancy).toBe(false);
+        expect(box().prop('checked')).toBe(false);
     });
 });
 

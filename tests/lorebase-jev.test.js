@@ -25,7 +25,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => ({
 const { askJev, askJevInTurn, resolveJevConnection, testJevConnection } = await import('../src/features/lorebase/lorebase-jev.js');
 const { setLlmCallFinishedListener, setOwnRequestMarker } = await import('../src/features/llm-provider/llm-call-report.js');
 const { markOwnRequest } = await import('../src/features/public-api/public-api-core.js');
-const { CALL_TIMEOUT_MS } = await import('../src/features/lorebase/lorebase-reply-core.js');
+const { CALL_TIMEOUT_MS, callFailureDetail } = await import('../src/features/lorebase/lorebase-reply-core.js');
 const { INPUT_FILTER_REFUSAL } = await import('../src/features/lorebase/lorebase-jev-core.js');
 
 const PROFILES = [
@@ -66,6 +66,20 @@ describe('a call that waits its turn', () => {
         expect((await askJevInTurn(jev, STATE, QUESTIONS, { signal })).yes).toEqual({ e1: 0.37 });
         expect(host.queueOf).toHaveBeenCalledWith(jev.connection);
         expect(run.mock.calls[0][1]).toEqual({ signal });
+    });
+
+    it("hands Jev the timeout its caller names, so a slow local model gets the configured time", async () => {
+        const run = vi.fn(call => call());
+        host.queueOf = vi.fn(() => ({ run }));
+        const timeLimit = vi.spyOn(AbortSignal, 'timeout');
+        try {
+            await askJevInTurn(resolveJevConnection({ lorebase_jev_connection_profile_id: 'p-or' }), STATE, QUESTIONS, {
+                signal: new AbortController().signal, timeoutMs: 120000,
+            });
+            expect(timeLimit).toHaveBeenCalledWith(120000);
+        } finally {
+            timeLimit.mockRestore();
+        }
     });
 });
 
@@ -152,6 +166,14 @@ describe("the signal of Jev's requests", () => {
         expect(init.signal[Symbol.for('vectfox.internal-request')]).toEqual({ label: 'VectFox lorebase' });
         expect(Object.getOwnPropertySymbols(init)).toEqual([]);
         expect(Object.keys(init)).toEqual(['method', 'headers', 'body', 'signal']);
+    });
+
+    it('marks a timed-out Jev call with the limit it was given, so the toast says that limit', async () => {
+        globalThis.fetch = vi.fn(async () => { throw new DOMException('The operation timed out.', 'TimeoutError'); });
+        const error = await askJev(resolveJevConnection({ lorebase_jev_connection_profile_id: 'p-or' }), STATE, QUESTIONS, { timeoutMs: 45000 })
+            .catch(caught => caught);
+        expect(error.name).toBe('TimeoutError');
+        expect(callFailureDetail(error)).toBe('it did not answer within 45 seconds');
     });
 
     it("joins the caller's signal with the time limit, so a pick's run cancels the request when it ends", async () => {

@@ -1178,8 +1178,30 @@ function bindSettingsEvents(settings, callbacks) {
     // Qdrant multitenancy toggle
     $('#VectFox_qdrant_multitenancy')
         .prop('checked', settings.qdrant_multitenancy || false)
-        .on('change', function() {
-            settings.qdrant_multitenancy = $(this).prop('checked');
+        .on('change', async function() {
+            const box = this;
+            const wanted = $(box).prop('checked');
+            if (!wanted || settings.qdrant_multitenancy === true) {
+                if (!wanted) {
+                    settings.qdrant_multitenancy = false;
+                    Object.assign(extension_settings.vecttauri, settings);
+                    saveSettingsDebounced();
+                }
+                return;
+            }
+            // Turning it on stops reading every chat's own collection: ask first, and keep the box as it was if not.
+            const { confirmPopup } = await import('../../sillytavern/popup.js');
+            const isConfirmed = await confirmPopup([
+                { text: 'Turn on One shared collection?' },
+                { text: 'Every chat will read the shared collection from now on. The collections each chat already has will no longer be read, so their memories stay behind until you switch back.' },
+                { text: 'Nothing is deleted. Turn One shared collection back off to read the per-chat collections again.' },
+                { text: 'Turn it on switches now. Cancel keeps reading the per-chat collections.' },
+            ], { okButton: 'Turn it on', cancelButton: 'Cancel' });
+            if (!isConfirmed || !$(box).prop('checked')) {
+                $(box).prop('checked', settings.qdrant_multitenancy === true);
+                return;
+            }
+            settings.qdrant_multitenancy = true;
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
@@ -1535,6 +1557,15 @@ function bindSettingsEvents(settings, callbacks) {
 
     // Carry over — how many replies an entry a pick sent keeps going in after it (lorebase-carry.js).
     bindNumberSetting(settings, { id: 'VectFox_lorebase_carry_replies', key: 'lorebase_carry_replies', initial: carryRepliesOf(settings.lorebase_carry_replies), isInteger: true });
+
+    // Call timeout — how long one Jev or LoreBase call may take (resolveLoreBaseTimeoutMs in lorebase-reply-core.js).
+    const savedTimeout = Number(settings.lorebase_timeout_ms);
+    const timeoutInitial = Number.isFinite(savedTimeout) && savedTimeout > 0
+        ? Math.min(300000, Math.max(5000, Math.floor(savedTimeout)))
+        : 30000;
+    bindNumberSetting(settings, {
+        id: 'VectFox_lorebase_timeout_ms', key: 'lorebase_timeout_ms', initial: timeoutInitial, isInteger: true,
+    });
 
     // Reuse picks on swipe — a reply whose pick reads what the last reply's read reuses it (lorebase-pick-reuse.js).
     $('#VectFox_lorebase_reuse_pick_on_swipe')

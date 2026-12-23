@@ -10,10 +10,48 @@
 import { describe, expect, it, vi } from 'vitest';
 import { pickMessages, tableOfContents } from '../src/features/lorebase/lorebase-pick-core.js';
 import {
-    LORE_BUDGET_DEFAULT, LORE_BUDGET_MAX, LORE_BUDGET_MIN, accuracyPresetOf, activeBookNames, decidedEntries, inputFilterRefusalMessage,
-    isReplyGeneration, leftOutLoreMessage, loreBaseAccuracyOf, loreBudgetOf, loreForReply, pickCacheShare, unreadyEntriesNotice, wholeEntryTokens,
-    withinLoreBudget,
+    CALL_TIMEOUT_MS, LORE_BUDGET_DEFAULT, LORE_BUDGET_MAX, LORE_BUDGET_MIN, LOREBASE_TIMEOUT_MAX_MS, LOREBASE_TIMEOUT_MIN_MS,
+    accuracyPresetOf, activeBookNames, callFailureDetail, decidedEntries, inputFilterRefusalMessage, isReplyGeneration, leftOutLoreMessage,
+    loreBaseAccuracyOf, loreBudgetOf, loreForReply, pickCacheShare, resolveLoreBaseTimeoutMs, unreadyEntriesNotice, wholeEntryTokens, withinLoreBudget,
 } from '../src/features/lorebase/lorebase-reply-core.js';
+
+describe('the LoreBase call timeout', () => {
+    it('defaults to 30 seconds, as the trials measured, and keeps CALL_TIMEOUT_MS as its name', () => {
+        expect(CALL_TIMEOUT_MS).toBe(30000);
+        expect(LOREBASE_TIMEOUT_MIN_MS).toBe(5000);
+        expect(LOREBASE_TIMEOUT_MAX_MS).toBe(300000);
+        expect(resolveLoreBaseTimeoutMs()).toBe(30000);
+        expect(resolveLoreBaseTimeoutMs({})).toBe(30000);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: undefined })).toBe(30000);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: null })).toBe(30000);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: '' })).toBe(30000);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 'slow' })).toBe(30000);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 0 })).toBe(30000);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: -5000 })).toBe(30000);
+    });
+
+    it('reads a saved number as whole milliseconds and clamps it to 5 to 300 seconds', () => {
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 60000 })).toBe(60000);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: '45000' })).toBe(45000);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 45000.9 })).toBe(45000);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 1 })).toBe(LOREBASE_TIMEOUT_MIN_MS);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 4999 })).toBe(LOREBASE_TIMEOUT_MIN_MS);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 5000 })).toBe(LOREBASE_TIMEOUT_MIN_MS);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 300000 })).toBe(LOREBASE_TIMEOUT_MAX_MS);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 300001 })).toBe(LOREBASE_TIMEOUT_MAX_MS);
+        expect(resolveLoreBaseTimeoutMs({ lorebase_timeout_ms: 99999999 })).toBe(LOREBASE_TIMEOUT_MAX_MS);
+    });
+
+    it('names the real time limit of a call that timed out, whether the error carries it or the caller names it', () => {
+        const timeout = () => Object.assign(new Error('signal timed out'), { name: 'TimeoutError' });
+        expect(callFailureDetail(timeout())).toBe('it did not answer within 30 seconds');
+        expect(callFailureDetail(timeout(), 120000)).toBe('it did not answer within 120 seconds');
+        expect(callFailureDetail(Object.assign(timeout(), { timeoutMs: 45000 }))).toBe('it did not answer within 45 seconds');
+        // The error's own limit wins over a fallback, and a non-timeout error keeps its words.
+        expect(callFailureDetail(Object.assign(timeout(), { timeoutMs: 90000 }), 30000)).toBe('it did not answer within 90 seconds');
+        expect(callFailureDetail(new Error('HTTP 500'))).toBe('HTTP 500');
+    });
+});
 
 describe('which generations get a pick (D8)', () => {
     it('picks for normal sends, swipes, regenerates and continues', () => {
@@ -218,6 +256,13 @@ describe("a reply's pick and what it sends (D18)", () => {
             contentCount: 2, picks: [], unreadItemCount: 0, pickSeconds: expect.any(Number), pickTokens: null, sentPicks: [],
             failure: { detail: 'it did not answer within 30 seconds', error },
         });
+    });
+
+    it('names the call timeout the call actually had when it timed out', async () => {
+        const error = Object.assign(timeout(), { timeoutMs: 45000 });
+        const ask = vi.fn(async () => { throw error; });
+        const lore = await loreForReply({ scene, books: [harborAtlas], ask, ...roomy });
+        expect(lore.failure).toEqual({ detail: 'it did not answer within 45 seconds', error });
     });
 
     it("keeps the pick's prompt tokens and those its provider read from the cache, as the call reported them (§7.5)", async () => {

@@ -48,8 +48,14 @@ const ACCURACY_PRESETS = Object.freeze({
     [HIGH_ACCURACY]: Object.freeze({ pickLimit: PICK_LIMIT_MAX, loreBudget: HIGH_ACCURACY_LORE_BUDGET }),
 });
 
-/** A call that has not answered by then fails (§5.8). The trials' slowest pick took 4.8 seconds. */
+/**
+ * The LoreBase timeout on the WorldInfo page: how long one Jev or LoreBase call may take before the reply goes on
+ * without its lore, 30 seconds by default and from 5 to 300 seconds (resolveLoreBaseTimeoutMs). The trials' slowest
+ * pick took 4.8 seconds, so the default stays what they measured; a slow local model can take longer.
+ */
 export const CALL_TIMEOUT_MS = 30000;
+export const LOREBASE_TIMEOUT_MIN_MS = 5000;
+export const LOREBASE_TIMEOUT_MAX_MS = 300000;
 
 const UNREADABLE_ANSWER = 'its answer could not be read';
 // Room in the toast for a provider's own error text, or for the message of a pick's run that ended, which can name two
@@ -167,6 +173,19 @@ export function loreBudgetOf(value) {
 }
 
 /**
+ * The LoreBase timeout from its saved value: a whole number of milliseconds from the least to the most, or the default
+ * for a setting that holds no positive number. One call of a reply's pick (Jev's rating or the LoreBase model's pick)
+ * is given it; the pick's whole run gets it on top of the Retrieval timeout (pickTimeLimitMs in lorebase-reply.js).
+ * @param {{lorebase_timeout_ms?: unknown}|null|undefined} settings - VectFox settings
+ * @returns {number} milliseconds
+ */
+export function resolveLoreBaseTimeoutMs(settings) {
+    const value = Number(settings?.lorebase_timeout_ms);
+    const chosen = Number.isFinite(value) && value > 0 ? Math.floor(value) : CALL_TIMEOUT_MS;
+    return Math.max(LOREBASE_TIMEOUT_MIN_MS, Math.min(LOREBASE_TIMEOUT_MAX_MS, chosen));
+}
+
+/**
  * The picks that go in within the lore budget (T37's budgeted_entries), on both choices: in the order given, most
  * needed first, the first always, and each next one when it keeps the lore within the budget. On High Accuracy one
  * that would pass the budget is skipped and the next tried; Fast and Cheap [Jev]'s fill stops there
@@ -227,14 +246,39 @@ export function sentPickOf(pick, books) {
 
 /**
  * What a failed call's toast says went wrong: the call's own error, except for a call that did not answer in time or
- * an answer with nothing to read.
+ * an answer with nothing to read. A time limit is the one the error carries (markCallTimeout), else the explicit
+ * `timeoutMs`, else the default.
  * @param {unknown} error
+ * @param {number} [timeoutMs] - The limit the call was given, for a TimeoutError that carries none
  * @returns {string}
  */
-export function callFailureDetail(error) {
-    if (error?.name === 'TimeoutError') return `it did not answer within ${CALL_TIMEOUT_MS / 1000} seconds`;
+export function callFailureDetail(error, timeoutMs = CALL_TIMEOUT_MS) {
+    if (error?.name === 'TimeoutError') {
+        const limit = Number.isFinite(error?.timeoutMs) && error.timeoutMs > 0 ? error.timeoutMs
+            : Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : CALL_TIMEOUT_MS;
+        return `it did not answer within ${limit / 1000} seconds`;
+    }
     if (error?.kind === 'parse') return UNREADABLE_ANSWER;
     return String(error?.message || error).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Mark a TimeoutError with the time limit it hit, so a caller holding only the error still names the real duration
+ * (callFailureDetail in lorebase-jev-core.js, and throwCallFailure in lorebase-reply.js). Returns the same error when
+ * it can carry the limit; one that cannot be extended is wrapped by a TimeoutError of the same message and cause.
+ * @param {unknown} error
+ * @param {number} timeoutMs
+ * @returns {unknown}
+ */
+export function markCallTimeout(error, timeoutMs) {
+    if (error?.name !== 'TimeoutError' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return error;
+    if (Number.isFinite(error.timeoutMs) && error.timeoutMs > 0) return error;
+    try {
+        Object.defineProperty(error, 'timeoutMs', { value: timeoutMs, configurable: true, enumerable: false });
+        return error;
+    } catch {
+        return Object.assign(new Error(String(error?.message || error)), { name: 'TimeoutError', timeoutMs, cause: error });
+    }
 }
 
 const secondsSince = startedAt => (performance.now() - startedAt) / 1000;

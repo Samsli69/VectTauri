@@ -229,6 +229,12 @@ describe('a reply on Fast and Cheap [Jev]', () => {
             failure: { detail: 'it did not answer within 30 seconds', error },
         });
     });
+
+    it('names the limit Jev actually timed out at', async () => {
+        const error = Object.assign(new Error('signal timed out'), { name: 'TimeoutError', timeoutMs: 90000 });
+        const lore = await loreForReplyByJev({ scene, books, ask: async () => { throw error; }, searchPool: noSearch, loreBudget: 3000 });
+        expect(lore.failure).toEqual({ detail: 'it did not answer within 90 seconds', error });
+    });
 });
 
 describe("a request Google's input filter blocked", () => {

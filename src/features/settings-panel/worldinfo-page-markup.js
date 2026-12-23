@@ -20,7 +20,7 @@
 
 import { chatProviderOptions, connectionProfileRows, testConnectionButton } from '../../shared/connection-profile-rows-markup.js';
 import {
-    button, controlRow, detail, emptyState, field, fieldLabel, groupTitle, hint, iconButton, listRow, notice, recordCard, resultList,
+    button, controlRow, detail, emptyState, field, fieldLabel, groupTitle, hint, iconButton, input, listRow, notice, recordCard, resultList,
     select, selectOption, stack, statusPill, subTabs,
 } from '../../shared/gui-dna/gui-dna-core.js';
 import { buttonWithId, cardHeader, sliderNumber, switchRow } from '../../shared/gui-dna/panel-page-genes.js';
@@ -74,10 +74,13 @@ function loreBaseBooksCard() {
 // picks go whole within the Lore budget (§5 and Q4 of lorebook-multi-vector.md: 1,000 to 12,000 tokens,
 // LORE_BUDGET_MIN and LORE_BUDGET_MAX in lorebase-reply-core.js), and choosing one sets the Pick limit and Lore budget
 // it starts from (accuracyPresetOf). connection-rows.js shows the title of the own model's role, the Pick limit, which
-// shows on High Accuracy only, and Jev's group, whose reply options show on Fast and Cheap [Jev] only: the living lorebook asks Jev on either. Last, the Vectors line names
-// VectFox's embedding model, which writes every selected entry's vectors on either choice, with the button to the Core
-// page that sets it; lorebase-model-card.js fills it. The option values are FAST_AND_CHEAP and High Accuracy's in
-// lorebase-reply-core.js.
+// shows on High Accuracy only, and Jev's group, whose reply options show on Fast and Cheap [Jev] only: the living
+// lorebook asks Jev on either. The Call timeout, in the Advanced view, is how long one Jev or LoreBase call may take:
+// 30 s by default, 5 to 300 s (CALL_TIMEOUT_MS and resolveLoreBaseTimeoutMs in lorebase-reply-core.js).
+// Last, the Vectors line names VectFox's embedding model, which writes every selected entry's vectors on either choice,
+// with the button to the Core page that sets it; lorebase-model-card.js fills it. The option values are FAST_AND_CHEAP
+// and High Accuracy's in lorebase-reply-core.js.
+// Keep the Vectors line last: lorebase-model-card.js and worldinfo-page.test.js put it there.
 function loreBaseModelCard() {
     const accuracy = select({
         id: 'VectFox_lorebase_accuracy',
@@ -141,6 +144,12 @@ function loreBaseModelCard() {
                     ${switchRow({ id: 'VectFox_lorebase_jev_descriptions', title: 'Jev reads descriptions', description: "Each of Jev's questions ends with the entry's description. Costs more tokens.", isSpan: true, isAdvanced: true })}
                 </div>
             </div>
+            ${field([
+                fieldLabel({ text: 'Call timeout (ms)', forId: 'VectFox_lorebase_timeout_ms' }),
+                input({ id: 'VectFox_lorebase_timeout_ms', type: 'number', min: 5000, max: 300000, step: 1000 }),
+                hint({ text: 'How long one Jev or LoreBase call may take before the reply goes without its lore.' }),
+                detail({ text: 'Default 30000 ms, from 5 to 300 s. Raise it for a slow local model; a hung one then holds each reply that long. The whole pick also gets Retrieval timeout (Advanced view) on the Core page.' }),
+            ], { isSpan: true, isAdvanced: true })}
             ${field([
                 fieldLabel({ text: 'Vectors' }),
                 controlRow([

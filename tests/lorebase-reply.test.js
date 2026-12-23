@@ -574,6 +574,20 @@ describe('Fast and Cheap [Jev] (D16)', () => {
         expect(Object.keys(questions)).toEqual(['e1', 'e2']);
         expect(lore.picks.map(pick => [pick.title, pick.yes])).toEqual([['Lighthouse of Vell', 0.64]]);
         expect(lore.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+        expect(askJev.mock.calls[0][3].timeoutMs).toBe(30000);
+    });
+
+    it('gives Jev the Call timeout saved on the WorldInfo page', async () => {
+        await prepareLoreForReply('normal', { ...settings, lorebase_accuracy: 'fast', lorebase_timeout_ms: 90000 });
+        expect(askJev.mock.calls[0][3].timeoutMs).toBe(90000);
+    });
+
+    it('names the configured Call timeout in the toast when Jev does not answer', async () => {
+        askJev.mockRejectedValueOnce(Object.assign(new Error('signal timed out'), { name: 'TimeoutError' }));
+        const lore = await prepareLoreForReply('normal', { ...settings, lorebase_accuracy: 'fast', lorebase_timeout_ms: 45000 });
+        expect(lore.failure.detail).toContain('it did not answer within 45 seconds');
+        expect(lore.failure.detail).toContain("Jev's rating");
+        expect(globalThis.toastr.warning.mock.calls[0][0]).toContain('it did not answer within 45 seconds');
     });
 
     it("ends each of Jev's questions with the entry's description when Jev reads descriptions is on, and only then", async () => {
@@ -965,6 +979,19 @@ describe("the calls on LoreBase's connection", () => {
         expect(lore.sentPicks).toEqual([{ bookName: 'Harbor Atlas', uid: 1, title: 'Tidewardens', hasFrame: false }]);
     });
 
+    it('gives the LoreBase model the Call timeout saved on the WorldInfo page', async () => {
+        postChatCompletion.mockResolvedValueOnce(pickOf(1));
+        await prepareLoreForReply('normal', { ...settings, lorebase_timeout_ms: 120000 });
+        expect(postChatCompletion.mock.calls[0][0].timeoutMs).toBe(120000);
+    });
+
+    it('names the configured Call timeout in the toast when the LoreBase model does not answer', async () => {
+        postChatCompletion.mockRejectedValueOnce(Object.assign(new Error('signal timed out'), { name: 'TimeoutError' }));
+        const lore = await prepareLoreForReply('normal', { ...settings, lorebase_timeout_ms: 45000 });
+        expect(lore.failure.detail).toContain('it did not answer within 45 seconds');
+        expect(globalThis.toastr.warning.mock.calls[0][0]).toContain('it did not answer within 45 seconds');
+    });
+
     it('sends its picks whole within the saved Lore budget, the most needed always, and says how many it left out', async () => {
         // Two long entries, each under 1,000 tokens, together over it.
         const words = count => Array.from({ length: count }, (_, index) => `word${index}`).join(' ');
@@ -1138,6 +1165,21 @@ describe("the pick's run (§3.4 of InternalProject/Vectfox/plans/executed/reply-
         expect(recordReplyReport).toHaveBeenCalledTimes(1);
         expect(recordReplyReport.mock.calls[0][0]).toMatchObject({ lore, type: 'normal', isReply: true });
         expect(log.error).toHaveBeenCalledWith(expect.stringMatching(/^LoreBase: preparing the lore for this reply failed\. .* Steps: reading the lorebooks' keys on Qdrant: .*the LoreBase model's call on profile "p-harbor" \(openai\/gpt-6-luna\): 50\.0 s, cancelled\.$/u));
+    });
+
+    it('ends at the Retrieval timeout plus the configured Call timeout, not a fixed 30 s more', async () => {
+        vi.useFakeTimers();
+        postChatCompletion.mockImplementationOnce(({ signal }) => heldUntilAborted(signal));
+        let lore = 'waiting';
+        const preparing = prepareLoreForReply('normal', { ...settings, retrieval_timeout_ms: 20000, lorebase_timeout_ms: 60000 }).then(value => { lore = value; });
+        await vi.advanceTimersByTimeAsync(79900);
+        expect(lore).toBe('waiting');
+        await vi.advanceTimersByTimeAsync(100);
+        await preparing;
+
+        expect(postChatCompletion.mock.calls[0][0].timeoutMs).toBe(60000);
+        expect(postChatCompletion.mock.calls[0][0].signal.aborted).toBe(true);
+        expect(lore.failure.detail).toContain("LoreBase's pick stopped at its 80.0 s limit");
     });
 
     it("cancels Jev's call at the limit too, naming Jev's profile", async () => {

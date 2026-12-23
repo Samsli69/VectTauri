@@ -384,6 +384,11 @@ describe('connection defaults at start-up', () => {
         const { extension_settings } = await loadPage(saved);
         expect(extension_settings.vecttauri).toMatchObject(saved);
     });
+
+    it('starts LoreBase call timeout at 30 seconds on a new install, and keeps a saved timeout', async () => {
+        expect((await loadPage({})).extension_settings.vecttauri.lorebase_timeout_ms).toBe(30000);
+        expect((await loadPage({ lorebase_timeout_ms: 90000 })).extension_settings.vecttauri.lorebase_timeout_ms).toBe(90000);
+    });
 });
 
 describe('the mark on VectFox\'s own requests at start-up', () => {

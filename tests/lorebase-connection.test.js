@@ -48,6 +48,7 @@ vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttau
 const {
     askOnLoreBase, askTextOnLoreBase, connectionConsequence, describeLoreBaseConnectionProblem, resolveLoreBaseLlmConfig, testLoreBaseConnection,
 } = await import('../src/features/lorebase/lorebase-connection.js');
+const { callFailureDetail } = await import('../src/features/lorebase/lorebase-reply-core.js');
 const { CallQueue, StoppedWaitingError } = await import('../src/shared/call-queue.js');
 
 const CONSEQUENCE = 'Until then the entries selected for LoreBase stay out of replies.';
@@ -168,6 +169,15 @@ describe("a call on LoreBase's connection", () => {
         await askOnLoreBase(CONNECTION)([{ role: 'user', content: 'pick' }], { maxTokens: 10, reasoningEffort: null, identKeys: ['keys'] });
         await askOnLoreBase(CONNECTION, { timeoutMs: 90000 })([{ role: 'user', content: 'keys' }], { maxTokens: 10, reasoningEffort: null, identKeys: ['keys'] });
         expect(postChatCompletionMock.mock.calls.map(call => call[0].timeoutMs)).toEqual([30000, 90000]);
+    });
+
+    it("marks a timed-out call with the limit it was given, so the toast names that limit and not a fixed 30 s", async () => {
+        const timedOut = Object.assign(new Error('signal timed out'), { name: 'TimeoutError' });
+        postChatCompletionMock.mockRejectedValueOnce(timedOut);
+        const error = await askOnLoreBase(CONNECTION, { timeoutMs: 120000 })([{ role: 'user', content: 'pick' }], { maxTokens: 10, reasoningEffort: null, identKeys: ['keys'] })
+            .catch(caught => caught);
+        expect(error).toBe(timedOut);
+        expect(callFailureDetail(error)).toBe('it did not answer within 120 seconds');
     });
 
     const KEYS_REQUEST = { maxTokens: 10, reasoningEffort: 'low', identKeys: ['keys'] };

@@ -15,7 +15,7 @@ import {
 } from '../llm-provider/index.js';
 import { connectionConsequence } from './lorebase-connection.js';
 import { INPUT_FILTER_REFUSAL, inputFilterReasonOf } from './lorebase-jev-core.js';
-import { CALL_TIMEOUT_MS } from './lorebase-reply-core.js';
+import { CALL_TIMEOUT_MS, markCallTimeout } from './lorebase-reply-core.js';
 
 const DECISIONS_ROUTE = '/api/plugins/similharity/lorebase/decisions';
 /** The setting that holds Jev's profile ID. */
@@ -56,12 +56,14 @@ export function resolveJevConnection(settings) {
  * @param {{fields: object, profileName: string|null}} jev - From resolveJevConnection, ok
  * @param {string} state
  * @param {Record<string, {type: string, instructions: string}>} questions
- * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the call, as a reply's pick does when its run ends
+ * @param {{signal?: AbortSignal|null, timeoutMs?: number}} [request] - signal: cancels the call, as a reply's pick does
+ *   when its run ends; timeoutMs: how long Jev may take to answer, a reply's CALL_TIMEOUT_MS by default (a reply passes
+ *   its LoreBase timeout, resolveLoreBaseTimeoutMs)
  * @returns {Promise<{yes: Record<string, number>, inputTokens: number|null, usd: number|null}>}
  * @throws {Error} What Similharity answered, of kind INPUT_FILTER_REFUSAL with the filterReason when Google's input
  *   filter blocked the request; a TimeoutError when it has not answered in time; or the caller's signal's reason
  */
-export async function askJev(jev, state, questions, { signal = null } = {}) {
+export async function askJev(jev, state, questions, { signal = null, timeoutMs = CALL_TIMEOUT_MS } = {}) {
     signal?.throwIfAborted();
     const reservation = reserveModelCall(signal);
     const settle = reservation && await reservation;
@@ -87,7 +89,7 @@ export async function askJev(jev, state, questions, { signal = null } = {}) {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({ ...jev.fields, state, questions }),
-            signal: ownRequestSignal(CALL_TIMEOUT_MS, LLM_CALL_FEATURES.loreBase, signal),
+            signal: ownRequestSignal(timeoutMs, LLM_CALL_FEATURES.loreBase, signal),
         });
         if (!response.ok) {
             const detail = await readErrorBody(response, response.statusText);
@@ -98,7 +100,7 @@ export async function askJev(jev, state, questions, { signal = null } = {}) {
         answer = await response.json();
     } catch (error) {
         report(outcomeOfFailedCall(error, signal), null);
-        throw error;
+        throw markCallTimeout(error, timeoutMs);
     } finally {
         if (settle) await settle(answer?.usd);
     }
@@ -114,11 +116,12 @@ export async function askJev(jev, state, questions, { signal = null } = {}) {
  * @param {{fields: object, profileName: string|null, connection: object}} jev - From resolveJevConnection, ok
  * @param {string} state
  * @param {Record<string, {type: string, instructions: string}>} questions
- * @param {{signal: AbortSignal}} run - signal: ends the wait, or cancels the call
+ * @param {{signal: AbortSignal, timeoutMs?: number}} run - signal: ends the wait, or cancels the call; timeoutMs: how
+ *   long Jev may take, the default unless the caller names one (the living lorebook leaves it at the default)
  * @returns {ReturnType<typeof askJev>}
  */
-export function askJevInTurn(jev, state, questions, { signal }) {
-    return modelCallQueueOf(jev.connection).run(() => askJev(jev, state, questions, { signal }), { signal });
+export function askJevInTurn(jev, state, questions, { signal, timeoutMs = CALL_TIMEOUT_MS }) {
+    return modelCallQueueOf(jev.connection).run(() => askJev(jev, state, questions, { signal, timeoutMs }), { signal });
 }
 
 /**
