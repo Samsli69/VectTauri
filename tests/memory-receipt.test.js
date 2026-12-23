@@ -7,7 +7,7 @@
 /* global document -- this file runs under the jsdom environment */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ handlers: new Map(), settings: {} }));
+const host = vi.hoisted(() => ({ handlers: new Map(), settings: {}, chat: [] }));
 
 vi.mock('../src/sillytavern/events.js', () => ({
     event_types: {
@@ -17,7 +17,8 @@ vi.mock('../src/sillytavern/events.js', () => ({
     eventSource: { on: (name, handler) => host.handlers.set(name, handler) },
 }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { get vecttauri() { return host.settings; } } }));
-vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => undefined }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => undefined, getContext: () => ({ chat: host.chat }) }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn() } }));
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: () => 'chat-a' }));
 vi.mock('../src/shared/last-generation-core.js', () => ({ generationPastCommands: type => type }));
 vi.mock('../src/features/lorebase/index.js', () => ({ isReplyGeneration: type => type !== 'quiet' }));
@@ -46,11 +47,18 @@ function reply(count) {
     emit('rendered', 2, 'normal');
 }
 
+/** A character message appended to the chat DOM as the rendered message would be. */
+function addMessage(messageId, content = 'reply') {
+    document.getElementById('chat').insertAdjacentHTML('beforeend',
+        `<div class="mes" mesid="${messageId}" is_user="false"><div class="mes_block">${content}</div></div>`);
+}
+
 beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     clearRetrievalTraces();
     host.settings = {};
+    host.chat = [];
     document.body.innerHTML = '<div id="chat">'
         + '<div class="mes" mesid="0" is_user="false"><div class="mes_block">old reply</div></div>'
         + '<div class="mes" mesid="1" is_user="true"><div class="mes_block">me</div></div>'
@@ -182,5 +190,88 @@ describe('the memory receipt', () => {
         finalizeRetrievalTrace('chat-a', token, { injectedCount: 3, injectedEventIds: [] });
         emit('rendered', 2, 'swipe');
         expect(receipts()[0].textContent).toBe('3 memories used');
+    });
+});
+
+// The receipt belongs under the text reply the retrieval was injected for, never under an image or other media message
+// SillyTavern renders beside or after it.
+describe('the receipt and media messages', () => {
+    it('stays off an image rendered in the reply block, and lands on the text reply rendered after it', () => {
+        addMessage(3, '<div class="mes_text">a picture of the harbor</div><img class="mes_img" src="data:image/png;base64,AAAA">');
+        start();
+        retrieve(3);
+        emit('rendered', 3, 'normal');
+        expect(receipts()).toEqual([]);
+
+        addMessage(4, 'The harbor was quiet that night.');
+        emit('rendered', 4, 'normal');
+        expect(receipts().map(receipt => receipt.textContent)).toEqual(['3 memories used']);
+        expect(document.querySelector('[mesid="4"] .mes_block .vfx-memory-receipt')).not.toBeNull();
+    });
+
+    it('stays off a message with no reply text', () => {
+        addMessage(3, '<div class="mes_text"></div>');
+        start();
+        retrieve(3);
+        emit('rendered', 3, 'normal');
+        expect(receipts()).toEqual([]);
+    });
+
+    it.each([
+        ['extra.image', { image: 'data:image/png;base64,AAAA' }],
+        ['extra.media', { media: [{ type: 'image', url: 'harbor.png' }] }],
+        ['extra.image_swipes', { image_swipes: ['harbor.png'] }],
+    ])('stays off a stored message that carries %s, even with text rendered around it', (_, extra) => {
+        addMessage(3, 'a picture with a caption');
+        host.chat[3] = { is_user: false, is_system: false, mes: 'a picture with a caption', extra };
+        start();
+        retrieve(3);
+        emit('rendered', 3, 'normal');
+        expect(receipts()).toEqual([]);
+    });
+
+    it('stays off a reply whose active swipe is an image, or empty', () => {
+        addMessage(3, 'reply text');
+        host.chat[3] = { is_user: false, mes: '', swipes: ['![harbor](data:image/png;base64,AAAA)'], swipe_id: 0 };
+        start();
+        retrieve(3);
+        emit('rendered', 3, 'normal');
+        expect(receipts()).toEqual([]);
+
+        host.chat[3] = { is_user: false, mes: '   ', swipes: ['   '], swipe_id: 0 };
+        start();
+        retrieve(3);
+        emit('rendered', 3, 'normal');
+        expect(receipts()).toEqual([]);
+    });
+
+    it('ignores a media-typed render and still shows under a text reply with no attached media', () => {
+        addMessage(3, 'a plain text reply');
+        host.chat[3] = { is_user: false, is_system: false, mes: 'a plain text reply', extra: { media: [], image: null } };
+        start();
+        retrieve(3);
+        emit('rendered', 3, 'media');
+        expect(receipts()).toEqual([]);
+
+        emit('rendered', 3, 'normal');
+        expect(receipts().map(receipt => receipt.textContent)).toEqual(['3 memories used']);
+        expect(document.querySelector('[mesid="3"] .mes_block .vfx-memory-receipt')).not.toBeNull();
+    });
+
+    it('still shows under a text reply whose buttons row holds an icon image, and stays off a system message', () => {
+        addMessage(3, '<div class="mes_text">The harbor was quiet that night.</div><div class="mes_buttons"><img src="icon.png"></div>');
+        start();
+        retrieve(3);
+        emit('rendered', 3, 'normal');
+        expect(receipts()).toHaveLength(1);
+        expect(document.querySelector('[mesid="3"] .mes_block .vfx-memory-receipt')).not.toBeNull();
+
+        emit('swiped');
+        document.getElementById('chat').insertAdjacentHTML('beforeend',
+            '<div class="mes" mesid="4" is_user="false" is_system="true"><div class="mes_block">system note</div></div>');
+        start();
+        retrieve(3);
+        emit('rendered', 4, 'normal');
+        expect(receipts()).toEqual([]);
     });
 });
