@@ -317,6 +317,14 @@ describe('event text cannot close or forge a memory wrapper (D4)', () => {
         expect(text).toContain('summary: Ana writes <i>2 < 3</i>, a {single} brace, and </span> stays.');
         expect(text).not.toContain('&lt;');
     });
+
+    it('keeps macros defused for an empty tag list or an empty tag name, and reads a missing value as empty', () => {
+        expect(sanitizeEventLine(null)).toBe('');
+        expect(sanitizeEventLine(undefined)).toBe('');
+        expect(sanitizeEventLine('{{user}}', [])).toBe('{ {user} }');
+        expect(sanitizeEventLine('<memory>', [''])).toBe('<memory>');
+        expect(sanitizeEventLine('<memory>')).toBe('&lt;memory&gt;');
+    });
 });
 
 describe('event text cannot forge block structure lines (D4)', () => {

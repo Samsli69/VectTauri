@@ -214,4 +214,35 @@ describe('the real memory-budget balance in contextReport()', () => {
         finishContextReport(1, []);
         expect(contextReport().memoryBudget.dropped).toEqual({ pins: 0 });
     });
+
+    it('tolerates missing prompts, a zero context, non-text slots and incomplete budgets', () => {
+        const ticket = startContextReport();
+        recordMemoryBlocks(ticket, {
+            [EVENTBASE_PROMPT_TAG]: { value: 42 },
+            [SUMMARIZER_PROMPT_TAG]: { value: 'r' },
+        }, 0, 10);
+        finishContextReport(1, []);
+        expect(contextReport().context).toBeNull();
+        expect(contextReport().memoryBudget.actualBytes).toMatchObject({ eventBase: 0, recap: 1, lore: 10 });
+        expect(contextReport().memoryBudget.source).toBe('none');
+
+        expect(memoryBudgetLogLines(null)).toEqual([]);
+        expect(memoryBudgetLogLines({})).toEqual([]);
+        expect(memoryBudgetLogLines({ actualTotalBytes: 5, source: 'none' })).toHaveLength(1);
+        expect(contextPlan(null, 0, 0)).toMatchObject({ limit: null, remaining: null, shared: null, adaptive: null });
+    });
+
+    it('names a scene profile or scene budget without caps, and accepts an empty cap map', () => {
+        const profile = startContextReport([]);
+        recordSceneBudget(profile, { contextProfile: true, totalBytes: 600, caps: {}, reasons: [] });
+        recordMemoryBlocks(profile, slotsOf({ eventBase: 200 }), 4096, 0);
+        finishContextReport(1, []);
+        expect(contextReport().memoryBudget).toMatchObject({ source: 'scene-profile', caps: null, targets: null });
+
+        const split = startContextReport([]);
+        recordSceneBudget(split, { totalBytes: 600, caps: { eventBase: 200 }, reasons: [] });
+        recordMemoryBlocks(split, slotsOf({ eventBase: 200 }), 4096, 0);
+        finishContextReport(1, []);
+        expect(contextReport().memoryBudget).toMatchObject({ source: 'scene-split', caps: { eventBase: 200 } });
+    });
 });
