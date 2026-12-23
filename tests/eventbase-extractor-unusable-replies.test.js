@@ -15,6 +15,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
         LLM_CALL_FEATURES: (await vi.importActual('../src/features/llm-provider/llm-call-report.js')).LLM_CALL_FEATURES,
         parseJsonArrayFromLlm: parser.parseJsonArrayFromLlm,
         scanOutsideStrings: parser.scanOutsideStrings,
+        withoutThinking: parser.withoutThinking,
         LlmCallError: parser.LlmCallError,
         recentLlmCalls: vi.fn(() => []),
         describeChatConnectionProfile: () => ({ model: 'profile-model', api: 'custom' }),
@@ -93,6 +94,15 @@ describe.each(['openrouter', 'vllm'])('extractEvents through %s', (providerName)
             signal: controller.signal,
         })).rejects.toBe(reason);
         expect(postChatCompletion).toHaveBeenLastCalledWith(expect.objectContaining({ signal: controller.signal }));
+    });
+
+    it('keeps every event of a reply that says a sentence first, or thinks aloud with a bracket left open', async () => {
+        const events = ['A fight breaks out.', 'Ana flees.', 'Bo is wounded.'].map(summary => JSON.stringify({ event_type: 'combat', importance: 5, summary }));
+        const list = `[\n${events.join(',\n')}\n]`;
+        for (const content of [`Here are the events:\n\`\`\`json\n${list}\n\`\`\``, `<think>Maybe [${events[0]}, or {</think>${list}`]) {
+            provider.reply = { content, finishReason: 'stop' };
+            expect((await extract(providerName)).map(({ summary }) => summary)).toEqual(['A fight breaks out.', 'Ana flees.', 'Bo is wounded.']);
+        }
     });
 
     it('fails the window when the provider cut the reply, even if the parser could read part of it', async () => {

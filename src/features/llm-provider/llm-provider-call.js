@@ -920,15 +920,89 @@ export function scanOutsideStrings(text, startIndex, visitChar) {
     }
 }
 
+const isPlainObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
+
+const THINKING_CLOSED = /<\/(?:think|thinking[\w~-]*|thought|reasoning)\s*>/gi;
+
 /**
- * Parse a JSON array of records out of raw LLM output, tolerating the usual
- * mess: code fences, NDJSON object-per-line, prose around the array, and
- * top-level object streams. Prefers the first candidate array with an item
- * carrying one of `identKeys` (so property arrays like "items":[] aren't mistaken
- * for the top-level record array, and a junk first item doesn't sink the records
- * behind it); falls back to an empty array for a legit "nothing found" response
- * — but never when an object-bearing candidate went unrecognised, which is a
- * failed read, not an empty one.
+ * A reply without the thinking some models write before it, up to its last closing tag: a draft there is no answer. Kept
+ * whole when no JSON opens after that tag, as when the tag is in a record's own words.
+ * @param {string|null|undefined} reply
+ * @returns {string}
+ */
+export function withoutThinking(reply) {
+    const text = String(reply ?? '').trim();
+    const last = [...text.matchAll(THINKING_CLOSED)].at(-1);
+    if (!last) return text;
+    const answer = text.slice(last.index + last[0].length).trim();
+    let place = 0;
+    while (place < answer.length && !'[]{}'.includes(answer[place])) place++;
+    const opensAnswer = (answer[place] === '[' || answer[place] === '{') && !/"\s*:\s*$/.test(answer.slice(0, place));
+    return opensAnswer ? answer : text;
+}
+
+/** Where the bracket opened at `start` closes, by the brackets of its own kind outside strings; -1 when it never does. */
+function closingBracketOf(text, start) {
+    const open = text[start];
+    const close = open === '[' ? ']' : '}';
+    let depth = 0;
+    let end = -1;
+    scanOutsideStrings(text, start, (ch, i) => {
+        if (ch === open) depth++;
+        else if (ch === close && --depth === 0) end = i;
+        return end === -1;
+    });
+    return end;
+}
+
+/** A field with a value: a format quoted in a sentence, as {"summary": ...}, has none and is no broken record. */
+const FIELD_WITH_VALUE = /"\s*:\s*(?!\s|"?(?:\.\.\.|…)"?\s*[,}])\S/;
+
+/**
+ * The JSON arrays and objects of a text, in order, each whole: none that sits inside another. One that is not valid JSON
+ * gives the ones inside it instead, so a list with one bad record still gives the others.
+ * @param {string} text
+ * @param {(value: unknown[]|object) => boolean} holdsRecord - Asked of a value inside a broken object, whose other
+ *   values are only its fields
+ * @returns {{values: Array<unknown[]|object>, brokenCount: number}} brokenCount: the broken objects that gave no value
+ */
+function jsonValuesIn(text, holdsRecord) {
+    const values = [];
+    let brokenCount = 0;
+    let brokenUntil = -1;
+    let valuesBeforeBroken = 0;
+    const closeBroken = () => {
+        if (brokenUntil !== -1 && values.length === valuesBeforeBroken) brokenCount++;
+        brokenUntil = -1;
+    };
+    for (let i = 0; i < text.length; i++) {
+        if (brokenUntil !== -1 && i > brokenUntil) closeBroken();
+        if (text[i] !== '[' && text[i] !== '{') continue;
+        const end = closingBracketOf(text, i);
+        if (end === -1) continue;
+        const slice = text.slice(i, end + 1);
+        try {
+            const value = JSON.parse(slice);
+            if (brokenUntil === -1 || holdsRecord(value)) values.push(value);
+            i = end;
+        } catch {
+            if (text[i] === '{' && brokenUntil === -1 && FIELD_WITH_VALUE.test(slice)) {
+                brokenUntil = end;
+                valuesBeforeBroken = values.length;
+            }
+        }
+    }
+    closeBroken();
+    return { values, brokenCount };
+}
+
+/**
+ * Every record of raw LLM output that should hold a JSON array of them, tolerating the usual mess: code fences, prose
+ * around the array, one object a line, an object around the array, several arrays. A record is an object carrying one of
+ * `identKeys`, so property arrays like "items":[] aren't mistaken for the record array; an array holding one record is
+ * returned with its junk, which the callers validate and skip. The same record twice counts once. An empty array is a
+ * legit "nothing found" response — but never when an object-bearing array went unrecognised, which is a failed read,
+ * not an empty one.
  *
  * EventBase and LoreBase both read their records with it, each naming the
  * keys that mark a real record. Throws LlmCallError{kind:'parse'} on unrecoverable
@@ -944,141 +1018,68 @@ export function scanOutsideStrings(text, startIndex, visitChar) {
  * @throws {LlmCallError}
  */
 export function parseJsonArrayFromLlm(raw, { label = 'LLM', index = -1, range = '', identKeys = ['name'] } = {}) {
-    let text = (raw || '').trim();
+    const text = withoutThinking(raw);
     const rangeStr = range ? ` ${range}` : '';
 
     log.domain('raw_llm', 'trace', `[${label}] Parser window=${index}${rangeStr}: raw length=${text.length}, preview:`, text.slice(0, 150));
-
-    if (text.startsWith('```')) {
-        text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-    }
 
     if (!text) {
         throw new LlmCallError('Empty LLM response', { kind: 'parse' });
     }
 
-    /** @type {unknown[][]} */
-    const candidates = [];
+    const isQuotedFormat = value => typeof value === 'string' && /^(?:\.\.\.|…)$/.test(value);
+    const keyCountOf = item => identKeys.filter(key => Object.prototype.hasOwnProperty.call(item, key) && !isQuotedFormat(item[key])).length;
+    const isRecord = item => isPlainObject(item) && keyCountOf(item) > 0;
+    let hasEmptyList = false;
+    let hasUnrecognisedObjects = false;
 
-    // 1) Direct parse.
-    try {
-        const direct = JSON.parse(text);
-        if (Array.isArray(direct)) candidates.push(direct);
-        if (direct && typeof direct === 'object' && !Array.isArray(direct)) {
-            if (Object.keys(direct).length === 0) candidates.push([]);
-            const wrappedArr = Object.values(direct).find(v => Array.isArray(v));
-            if (Array.isArray(wrappedArr)) candidates.push(wrappedArr);
-        }
-    } catch {
-        // Continue with extraction-based parsing.
-    }
-
-    // 2) NDJSON / object-per-line.
-    if (text.includes('\n')) {
-        const lines = text.split('\n').map(l => l.trim())
-            .filter(l => l.length > 0 && l.startsWith('{') && l.endsWith('}'));
-        if (lines.length > 0) {
-            try {
-                candidates.push(lines.map(line => JSON.parse(line)));
-            } catch {
-                // Ignore and continue.
-            }
-        }
-    }
-
-    // Balanced [start, end] segments of one bracket pair, string-aware: a
-    // bracket inside a quoted string (a summary holding ] or }) neither opens
-    // nor closes a segment.
-    const balancedSegments = (region, openCh, closeCh) => {
-        /** @type {Array<[number, number]>} */
-        const segments = [];
-        let depth = 0;
-        let start = -1;
-        scanOutsideStrings(region, 0, (ch, i) => {
-            if (ch === openCh) {
-                if (depth === 0) start = i;
-                depth++;
-            } else if (ch === closeCh && depth > 0) {
-                depth--;
-                if (depth === 0 && start !== -1) {
-                    segments.push([start, i]);
-                    start = -1;
-                }
-            }
+    /** The records an object stands for: itself, or those it wraps when they carry more of the keys than it does. */
+    const recordsOfObject = (object, isAlone = false) => {
+        const inside = Object.values(object).flatMap(value => (Array.isArray(value) ? recordsOfArray(value) : isPlainObject(value) ? recordsOfObject(value) : []));
+        if (!isRecord(object)) return inside;
+        const ownCount = keyCountOf(object);
+        const insideCount = Math.max(0, ...inside.filter(isPlainObject).map(keyCountOf));
+        // As many keys on both sides: an object alone in the reply is taken for the wrapper of its list.
+        const isWrapper = insideCount > ownCount
+            || (isAlone && insideCount === ownCount && Object.values(object).some(value => Array.isArray(value) && value.some(isRecord)));
+        return isWrapper ? inside : [object];
+    };
+    /** The records of an array with the junk beside them, or, when it holds none, those inside it. */
+    const recordsOfArray = (array) => {
+        if (array.length === 0) hasEmptyList = true;
+        const hasRecord = array.some(isRecord);
+        const records = array.flatMap((item) => {
+            if (hasRecord && !isRecord(item)) return [item];
+            return Array.isArray(item) ? recordsOfArray(item) : isPlainObject(item) ? recordsOfObject(item) : [];
         });
-        return segments;
+        if (records.length === 0 && array.some(isPlainObject)) hasUnrecognisedObjects = true;
+        return records;
     };
 
-    // 3) Every balanced [ ... ] slice.
-    for (let i = 0; i < text.length; i++) {
-        if (text[i] !== '[') continue;
-        const [segment] = balancedSegments(text.slice(i), '[', ']');
-        if (!segment) continue;
-        try {
-            const parsed = JSON.parse(text.slice(i, i + segment[1] + 1));
-            if (Array.isArray(parsed)) candidates.push(parsed);
-        } catch {
-            // Keep scanning.
-        }
-    }
+    const { values, brokenCount } = jsonValuesIn(text, value => (Array.isArray(value) ? recordsOfArray(value) : recordsOfObject(value)).length > 0);
+    const objects = values.filter(isPlainObject);
+    // What a broken object's fields said while its values were looked through is no answer.
+    hasEmptyList = false;
+    hasUnrecognisedObjects = false;
+    const found = values.flatMap((value) => {
+        if (Array.isArray(value)) return recordsOfArray(value);
+        if (Object.keys(value).length === 0) hasEmptyList = true;
+        return recordsOfObject(value, objects.length === 1);
+    });
+    if (found.length === 0 && objects.filter(object => !identKeys.some(key => isQuotedFormat(object[key]))).length > 1) hasUnrecognisedObjects = true;
 
-    // 4) Top-level object stream (first '{' … last '}').
-    /** @type {unknown[]|null} */
-    let streamCandidate = null;
-    const firstBrace = text.indexOf('{');
-    const lastBrace = text.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-        const objectRegion = text.slice(firstBrace, lastBrace + 1);
-        const stream = [];
-        for (const [start, end] of balancedSegments(objectRegion, '{', '}')) {
-            try {
-                const obj = JSON.parse(objectRegion.slice(start, end + 1));
-                if (obj && typeof obj === 'object' && !Array.isArray(obj)) stream.push(obj);
-            } catch {
-                // Skip malformed object parts.
-            }
-        }
-        if (stream.length > 0) {
-            streamCandidate = stream;
-            candidates.push(stream);
-        }
-    }
-
-    const isPlainObject = item => !!item && typeof item === 'object' && !Array.isArray(item);
-    // Any item may carry the identKey: a junk or placeholder first item must not
-    // sink the records behind it (the callers validate each item and skip the
-    // junk), nor push the read onto a later, lesser candidate.
-    const isRecordArray = arr => Array.isArray(arr) && arr.some(item => isPlainObject(item)
-        && identKeys.some(k => Object.prototype.hasOwnProperty.call(item, k)));
-    // An empty candidate is a legit "nothing found" only when nothing
-    // object-bearing went unrecognised; otherwise [] would turn a failed read
-    // (a [] in prose beside records we could not recognise) into a silent
-    // empty success and the window/entry would never be retried.
-    // The step-4 stream of a lone top-level object is that object re-wrapped, not
-    // a record array ({} itself is the legit empty result above), so it must not
-    // count here; a multi-object stream or any real array of objects does.
-    const hasUnrecognisedObjectArray = candidates.some(arr => Array.isArray(arr) && arr.length > 0 && arr.some(isPlainObject)
-        && !(arr === streamCandidate && arr.length === 1));
-    const chosen = candidates.find(isRecordArray)
-        ?? (hasUnrecognisedObjectArray ? undefined : candidates.find(arr => Array.isArray(arr) && arr.length === 0));
-
-    if (!chosen) {
-        const sample = candidates[0];
-        const sampleType = Array.isArray(sample) && sample.length > 0 ? typeof sample[0] : 'none';
+    if (found.length === 0 && (hasUnrecognisedObjects || brokenCount > 0 || !hasEmptyList)) {
         throw new LlmCallError(
-            `Unable to find record array in ${label} response. candidateCount=${candidates.length}, `
-            + `firstCandidateItemType=${sampleType}, rawPreview=${text.slice(0, 200)}`,
+            `Unable to find record array in ${label} response. valueCount=${values.length}, brokenCount=${brokenCount}, `
+            + `rawPreview=${text.slice(0, 200)}`,
             { kind: 'parse' },
         );
     }
+    if (brokenCount > 0) log.warn(`[${label}] Parser window=${index}${rangeStr}: ${brokenCount} record(s) of the reply were not valid JSON and were left out`);
 
-    if (chosen.length > 0 && !chosen.some(isPlainObject)) {
-        throw new LlmCallError(
-            `Parsed array contains non-object items (first type: ${typeof chosen[0]}). `
-            + `Raw: ${JSON.stringify(chosen).slice(0, 120)}`,
-            { kind: 'parse' },
-        );
-    }
-
-    return chosen;
+    const seen = new Set();
+    return found.filter((item) => {
+        const key = JSON.stringify(item);
+        return !seen.has(key) && seen.add(key);
+    });
 }

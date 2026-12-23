@@ -28,6 +28,7 @@ import {
     resolveLlmConnection,
     resolveModelParameterStyle,
     scanOutsideStrings,
+    withoutThinking,
 } from '../llm-provider/index.js';
 import {
     EventBaseExtractionError,
@@ -621,7 +622,7 @@ async function extractPart({ messages, windowStart, windowEnd, settings, storyLa
     // No cut reason from this provider (see _replyLooksTruncated): a reply that
     // ends inside its JSON lost its tail, and salvaging the objects before the
     // cut must not mark the window extracted with those events missing.
-    if (_replyLooksTruncated(rawReply)) {
+    if (_replyLooksTruncated(withoutThinking(rawReply))) {
         log.warn(`[EventBase] Window ${windowIndex} ${msgRange}: reply looks truncated.`);
         log.trace(`[EventBase] Window ${windowIndex} ${msgRange}: reply looks truncated. Full raw reply:\n${rawReply}`);
         throw new EventBaseExtractionError(

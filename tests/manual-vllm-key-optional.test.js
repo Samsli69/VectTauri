@@ -19,6 +19,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => ({
     LlmCallError: class LlmCallError extends Error {},
     parseJsonArrayFromLlm: text => JSON.parse(text),
     scanOutsideStrings: (await vi.importActual('../src/features/llm-provider/llm-provider-call.js')).scanOutsideStrings,
+    withoutThinking: (await vi.importActual('../src/features/llm-provider/llm-provider-call.js')).withoutThinking,
     postChatCompletion: (...args) => postChatCompletionMock(...args),
     resolveModelParameterStyle: () => ({}),
 }));

@@ -38,5 +38,6 @@ export {
     resetLlmCallCircuitBreakers,
     resolveModelParameterStyle,
     scanOutsideStrings,
+    withoutThinking,
 } from './llm-provider-call.js';
 export { configureSpending, reserveModelCall, spendingSummary } from './model-spending.js';

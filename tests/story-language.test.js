@@ -30,6 +30,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
         LLM_CALL_FEATURES: (await vi.importActual('../src/features/llm-provider/llm-call-report.js')).LLM_CALL_FEATURES,
         parseJsonArrayFromLlm: parser.parseJsonArrayFromLlm,
         scanOutsideStrings: parser.scanOutsideStrings,
+        withoutThinking: parser.withoutThinking,
         LlmCallError: parser.LlmCallError,
         resolveModelParameterStyle: () => ({}),
         postChatCompletion: vi.fn(async ({ messages }) => {

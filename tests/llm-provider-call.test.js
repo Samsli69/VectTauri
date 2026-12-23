@@ -1136,6 +1136,86 @@ describe('parseJsonArrayFromLlm', () => {
         expect(parseJsonArrayFromLlm(raw, ident)).toEqual([{ name: 'A', summary: 'the gate ]} opens' }]);
     });
 
+    const [A, B, C] = ['A', 'B', 'C'].map(name => JSON.stringify({ name, items: [{ of: name }], tags: ['x'] }));
+    const LIST = `[\n${A},\n${B},\n${C}\n]`;
+    it.each([
+        ['a sentence before the list', `Here are the records:\n${LIST}`],
+        ['a sentence before a code fence', `Here are the records:\n\`\`\`json\n${LIST}\n\`\`\``],
+        ['a sentence after the list', `${LIST}\nDone.`],
+        ['brackets and a quote in the sentence', `Messages [1-4], a 5" blade {sic}:\n${LIST}`],
+        ['a trailing comma', `[\n${A},\n${B},\n${C},\n]`],
+        ['one record a line, with commas', `${A},\n${B},\n${C}`],
+        ['one record a line, after a sentence', `Here:\n${A}\n${B}\n${C}`],
+        ['an object around the list, after a sentence', `Here: {"notes":["n"],"records":${LIST}}`],
+        ['two lists', `Messages 1-2:\n[${A}]\nMessages 3-4:\n[${B},\n${C}]`],
+        ['the same record twice', `${LIST}\nAgain, the last one:\n${C}`],
+        ['a draft in its thinking', `<think>Maybe [{"name":"Draft"}]</think>\n${LIST}`],
+    ])('reads every record of a reply with %s', (_shape, raw) => {
+        expect(parseJsonArrayFromLlm(raw, ident).map(record => record.name)).toEqual(['A', 'B', 'C']);
+    });
+
+    const EVENT_KEYS = { identKeys: ['event_type', 'summary', 'importance'] };
+    const EVENTS = ['one', 'two', 'three'].map(summary => ({ event_type: 'combat', importance: 5, summary, items: [] }));
+    it.each([
+        ['its own summary, beside a number in brackets', `Events of message [3]:\n${JSON.stringify({ summary: 'A fight.', events: EVENTS }, null, 1)}`],
+        ['its own summary, twice', EVENTS.map(event => JSON.stringify({ summary: 'A part.', events: [event] })).join('\n')],
+        ['no list, one key an event', JSON.stringify({ event_1: EVENTS[0], event_2: EVENTS[1], event_3: EVENTS[2] })],
+        ['braces that are not JSON', `{\n${EVENTS.map(event => JSON.stringify(event)).join('\n')}\n}`],
+    ])('reads the events of a wrapper with %s', (_shape, raw) => {
+        expect(parseJsonArrayFromLlm(raw, EVENT_KEYS)).toEqual(EVENTS);
+    });
+
+    it('keeps an event whole when what it holds looks like a lesser record', () => {
+        const event = { ...EVENTS[0], cause: { summary: 'before' }, story: [{ summary: 'nested' }] };
+        expect(parseJsonArrayFromLlm(JSON.stringify(event), EVENT_KEYS)).toEqual([event]);
+        expect(parseJsonArrayFromLlm(`${JSON.stringify(event)}\n${JSON.stringify(EVENTS[1])}`, EVENT_KEYS)).toEqual([event, EVENTS[1]]);
+    });
+
+    it.each([
+        '<think>', '<thinking type="x">', '<thought>', '<reasoning>', 'Let me see. <think>', '',
+    ])('ignores a draft in the thinking opened by "%s"', (open) => {
+        const close = /<(\w+)/.exec(open)?.[1] ?? 'think';
+        expect(parseJsonArrayFromLlm(`${open}Draft: [{"name":"Draft"}]\n</${close}>\n${LIST}`, ident)).toHaveLength(3);
+        // The same words inside a record are the story's.
+        const told = [{ name: 'A', body: 'He said </think> aloud' }, { name: 'B' }];
+        expect(parseJsonArrayFromLlm(JSON.stringify(told), ident)).toEqual(told);
+    });
+
+    it('keeps the good record between two that each hold a stray quote', () => {
+        const stray = name => `{"name":"${name}","body":"a 5" blade"}`;
+        expect(parseJsonArrayFromLlm(`[${stray('X')},\n${A},\n${stray('Y')},\n${B}]`, ident).map(record => record.name)).toEqual(['A', 'B']);
+    });
+
+    it('reads an empty answer as empty though its sentence quotes the format, and a broken record as a failure', () => {
+        expect(parseJsonArrayFromLlm('[]\nNothing fits {"name": ..., "items": ...}.', ident)).toEqual([]);
+        expect(parseJsonArrayFromLlm(`Format: {"name":"..."}\n${LIST}`, ident)).toHaveLength(3);
+        expect(() => parseJsonArrayFromLlm('[]\n{"name":"B",,"items":[]}', ident)).toThrow(LlmCallError);
+    });
+
+    it.each([
+        ['its text holds a colon and an ellipsis', '[{"name":"A","body":"Elle dit : ... rien",,"items":[]}]'],
+        ['its text holds a stray quote before them', '[{"name":"A","body":"a "b" : ... c","items":[]}]'],
+        ['a space stands before its colons', '[{"name" : "A","body" : "a",,"items" : []}]'],
+    ])('never reads a broken record as an empty answer when %s', (_why, raw) => {
+        expect(() => parseJsonArrayFromLlm(raw, ident)).toThrow(LlmCallError);
+    });
+
+    it('keeps a lone record whole when its text names the thinking tag before another field', () => {
+        const record = { name: 'He said </think> aloud', items: ['Ana'] };
+        expect(parseJsonArrayFromLlm(JSON.stringify(record), ident)).toEqual([record]);
+    });
+
+    it('leaves out a record that is not valid JSON, keeps the others and says so in the console', () => {
+        const raw = `[\n${A},\n{"name":"B",,"items":["x"]},\n${C}\n]`;
+        logWarn.mockClear();
+        expect(parseJsonArrayFromLlm(raw, ident).map(record => record.name)).toEqual(['A', 'C']);
+        expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('1 record(s)'));
+    });
+
+    it('reads an answer the model left inside its thinking', () => {
+        expect(parseJsonArrayFromLlm('<think>So: [{"name":"A"}]</think>', ident)).toEqual([{ name: 'A' }]);
+    });
+
     it('throws LlmCallError{kind:parse} when no usable array is found', () => {
         try {
             parseJsonArrayFromLlm('the model refused to answer', ident);
