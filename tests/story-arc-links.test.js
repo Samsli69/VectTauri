@@ -24,9 +24,11 @@ vi.mock('../src/features/collections/index.js', () => ({
 }));
 
 const queryCollectionMock = vi.fn();
+const listChunksMock = vi.fn();
 const updateChunkMetadataMock = vi.fn();
 vi.mock('../src/features/vector-backend/index.js', () => ({
     clearCollectionMetadataCache: vi.fn(),
+    listChunks: (...args) => listChunksMock(...args),
     queryCollection: (...args) => queryCollectionMock(...args),
     updateChunkMetadata: (...args) => updateChunkMetadataMock(...args),
 }));
@@ -84,8 +86,14 @@ const progressMock = vi.hoisted(() => ({
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: progressMock }));
 
 const logWarnMock = vi.fn();
+const logVerboseMock = vi.fn();
 vi.mock('../src/sillytavern/log.js', () => ({
-    log: { warn: (...args) => logWarnMock(...args), lifecycle: vi.fn(), domain: vi.fn(), error: vi.fn() },
+    log: {
+        warn: (...args) => logWarnMock(...args),
+        verbose: (...args) => logVerboseMock(...args),
+        trace: (...args) => logVerboseMock(...args),
+        lifecycle: vi.fn(), domain: vi.fn(), error: vi.fn(), enabled: () => true,
+    },
 }));
 
 const {
@@ -102,6 +110,7 @@ const {
 } = await import('../src/features/eventbase/story-arc-links.js');
 const { inTextEditTurn } = await import('../src/features/eventbase/eventbase-write-turns.js');
 const { CallQueue } = await import('../src/shared/call-queue.js');
+const { resetOpenRouterCatalogueCache } = await import('../src/features/llm-provider/openrouter-model-price.js');
 
 /** The connection as Generation rate limit at 1 call a minute leaves it: the first decision starts, the next wait their turn. */
 const fullWindowQueue = () => new CallQueue({ limitsOf: () => ({ callsPerWindow: 1, windowSeconds: 60 }) });
@@ -124,9 +133,11 @@ const writtenLinks = () => Object.fromEntries(updateChunkMetadataMock.mock.calls
 
 beforeEach(() => {
     vi.clearAllMocks();
+    resetOpenRouterCatalogueCache();
     connection.queue = new CallQueue();
     fetchPortableChunksMock.mockReset();
     queryCollectionMock.mockReset();
+    listChunksMock.mockReset().mockResolvedValue({ items: [] });
     updateChunkMetadataMock.mockReset().mockResolvedValue({});
     callLlmForJsonMock.mockReset().mockResolvedValue({ links: [] });
     listStoryEventsMock.mockReset();
@@ -294,6 +305,20 @@ describe('runStoryLinkPass', () => {
         expect(result.isStopped).toBe(true);
         expect(callLlmForJsonMock.mock.calls.length).toBeLessThanOrEqual(8);
         expect(progressMock.complete.mock.calls[0][1]).toContain('no such model');
+    });
+
+    // A refused key fails every call the same way: one batch attempt, no retry and no single-event fallback.
+    it('ends at once on a refused key, with no batch retry and no single-event fallback', async () => {
+        fetchPortableChunksMock.mockResolvedValue(Array.from({ length: 5 }, (_, i) => chunk(i + 1, (i + 1) * 10)));
+        const refused = new Error('StoryArc links: OpenRouter HTTP 401: Unauthorized');
+        callLlmForJsonMock.mockRejectedValue(refused);
+        const result = await runStoryLinkPass({ collectionId: COLLECTION, settings, shouldRelinkDecided: true });
+
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        expect(notifyInvalidModelMock).toHaveBeenCalledWith(refused.message);
+        expect(result.isStopped).toBe(true);
+        expect(result.failedCount).toBe(4); // the four events of the batch; the first needs no call
+        expect(progressMock.complete.mock.calls[0][1]).toContain('401');
     });
 
     it('stops after a run of failures rather than failing every event', async () => {
@@ -747,6 +772,166 @@ describe('linkNewStoryEvents', () => {
         listStoryEventsMock.mockRejectedValueOnce(new Error('boom'));
         await expect(run(['id1'])).resolves.toBeUndefined();
         expect(logWarnMock.mock.calls[1][1].message).toBe('boom');
+    });
+
+    // The vectors were just stored with the new events: reusing them spares one embedding of each event's text.
+    it('reuses the vectors just stored for the new events, in one list request, without embedding their text', async () => {
+        const modelSettings = { ...settings, embedding_provider: 'openrouter', embedding_openrouter_model: 'openai/text-embedding-3-large' };
+        const newEvents = [stored(3, 30), stored(4, 40)];
+        listStoryEventsMock.mockResolvedValue([...decidedOlder, ...newEvents]);
+        listChunksMock.mockResolvedValue({
+            items: [
+                { hash: 3, vector: [0.6, 0.8], metadata: { embeddingSource: 'openrouter', embeddingModel: 'openai/text-embedding-3-large' } },
+                { hash: 4, vector: [0, 1], metadata: { embeddingSource: 'openrouter', embeddingModel: 'openai/text-embedding-3-large' } },
+            ],
+        });
+        queryCollectionMock.mockResolvedValue({ hashes: [1, 2], metadata: [{ score: 0.8 }, { score: 0.4 }] });
+        callLlmForJsonMock.mockResolvedValue({ results: [{ event: 'N1', links: [] }, { event: 'N2', links: [] }] });
+
+        await linkNewStoryEvents({ collectionId: COLLECTION, newEventIds: ['id3', 'id4'], settings: modelSettings });
+
+        expect(listChunksMock).toHaveBeenCalledTimes(1);
+        expect(listChunksMock.mock.calls[0][0]).toBe(COLLECTION);
+        expect(listChunksMock.mock.calls[0][2]).toMatchObject({ hashes: [3, 4], includeVectors: true, limit: 2 });
+        const callFor3 = queryCollectionMock.mock.calls.find(([, text]) => text === newEvents[0].text);
+        const callFor4 = queryCollectionMock.mock.calls.find(([, text]) => text === newEvents[1].text);
+        expect(callFor3[1]).toBe(newEvents[0].text); // the text still goes for the sparse/BM25 leg
+        expect(callFor3[3].score_threshold).toBe(0);
+        expect(callFor3[4]).toEqual([0.6, 0.8]);
+        expect(callFor4[4]).toEqual([0, 1]);
+        expect(writtenLinks()).toEqual({ 3: [], 4: [] });
+    });
+
+    it('searches from the text when a new event has no stored vector, as before', async () => {
+        const newEvent = stored(3, 30);
+        listStoryEventsMock.mockResolvedValue([...decidedOlder, newEvent]);
+        listChunksMock.mockResolvedValue({ items: [{ hash: 3, metadata: {} }] });
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+
+        await run(['id3']);
+
+        expect(listChunksMock).toHaveBeenCalledTimes(1);
+        expect(queryCollectionMock.mock.calls[0][1]).toBe(newEvent.text);
+        expect(queryCollectionMock.mock.calls[0][4]).toBeNull();
+        expect(writtenLinks()).toEqual({ 3: [] });
+    });
+
+    it('searches from the text when the stored vectors cannot be read, and still links the event', async () => {
+        const newEvent = stored(3, 30);
+        listStoryEventsMock.mockResolvedValue([...decidedOlder, newEvent]);
+        listChunksMock.mockRejectedValue(new Error('list failed'));
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+
+        await run(['id3']);
+
+        expect(queryCollectionMock.mock.calls[0][4]).toBeNull();
+        expect(logWarnMock).toHaveBeenCalledWith(
+            expect.stringContaining('Could not read the new events\' stored vectors'),
+            expect.objectContaining({ message: 'list failed' }),
+        );
+        expect(writtenLinks()).toEqual({ 3: [] });
+    });
+
+    it('searches from the text when a stored vector came from another embedding model', async () => {
+        const modelSettings = { ...settings, embedding_provider: 'openrouter', embedding_openrouter_model: 'openai/text-embedding-3-large' };
+        const newEvent = stored(3, 30);
+        listStoryEventsMock.mockResolvedValue([...decidedOlder, newEvent]);
+        listChunksMock.mockResolvedValue({
+            items: [{ hash: 3, vector: [1, 0], metadata: { embeddingSource: 'openrouter', embeddingModel: 'other/embedding-model' } }],
+        });
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+
+        await linkNewStoryEvents({ collectionId: COLLECTION, newEventIds: ['id3'], settings: modelSettings });
+
+        expect(queryCollectionMock.mock.calls[0][4]).toBeNull();
+    });
+
+    // Only the new events' vectors are read; an older undecided event keeps the text search it always had.
+    it('uses the stored vector for a new event only, an older undecided event searching from its text', async () => {
+        const modelSettings = { ...settings, embedding_provider: 'openrouter', embedding_openrouter_model: 'openai/text-embedding-3-large' };
+        const decided = Array.from({ length: 9 }, (_, i) => stored(i + 1, (i + 1) * 10, { story_links: [] }));
+        const undecided = stored(20, 100);
+        const newEvent = stored(30, 200);
+        listStoryEventsMock.mockResolvedValue([...decided, undecided, newEvent]);
+        listChunksMock.mockResolvedValue({
+            items: [{ hash: 30, vector: [0.5, 0.5], metadata: { embeddingSource: 'openrouter', embeddingModel: 'openai/text-embedding-3-large' } }],
+        });
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        callLlmForJsonMock.mockResolvedValue({ results: [{ event: 'N1', links: [] }, { event: 'N2', links: [] }] });
+
+        await linkNewStoryEvents({ collectionId: COLLECTION, newEventIds: ['id30'], settings: modelSettings });
+
+        expect(listChunksMock.mock.calls[0][2].hashes).toEqual([30]);
+        const olderCall = queryCollectionMock.mock.calls.find(([, text]) => text === undecided.text);
+        const newCall = queryCollectionMock.mock.calls.find(([, text]) => text === newEvent.text);
+        expect(olderCall[4]).toBeNull();
+        expect(newCall[4]).toEqual([0.5, 0.5]);
+        expect(writtenLinks()).toEqual({ 20: [], 30: [] });
+    });
+
+    // The stored vector changes which embedding runs, not what the link model is asked: same prompt, same order.
+    it('keeps the candidates and their order the same whether the stored vector or the text was searched', async () => {
+        const newEvent = stored(3, 30);
+        listStoryEventsMock.mockResolvedValue([...decidedOlder, newEvent]);
+        queryCollectionMock.mockResolvedValue({ hashes: [2, 1], metadata: [{ score: 0.2 }, { score: 0.1 }] });
+
+        await run(['id3']);
+        const withoutStoredVector = callLlmForJsonMock.mock.calls[0][0].userMessage;
+
+        callLlmForJsonMock.mockClear();
+        listChunksMock.mockResolvedValue({ items: [{ hash: 3, vector: [0.6, 0.8], metadata: {} }] });
+        await run(['id3']);
+        const withStoredVector = callLlmForJsonMock.mock.calls[0][0].userMessage;
+
+        expect(queryCollectionMock.mock.calls[1][4]).toEqual([0.6, 0.8]);
+        expect(withStoredVector).toBe(withoutStoredVector);
+    });
+
+    // R6 shadow: the signals are logged and nothing is skipped; the call goes out and its answer is stored.
+    it('logs R6 wouldSkip for a weak new event and still sends the call and stores its links', async () => {
+        const newEvent = stored(3, 30);
+        listStoryEventsMock.mockResolvedValue([...decidedOlder, newEvent]);
+        queryCollectionMock.mockResolvedValue({ hashes: [1, 2], metadata: [{ score: 0.2 }, { score: 0.1 }] });
+
+        await run(['id3']);
+
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        expect(writtenLinks()).toEqual({ 3: [] });
+        const shadowLine = logVerboseMock.mock.calls.map(([line]) => line).find(line => typeof line === 'string' && line.includes('R6 shadow'));
+        expect(shadowLine).toBe(
+            '[VectFox-StoryArc] R6 shadow — message 30: candidates=2 maxSimilarity=0.200 sharedNames=0 recentContinuity=false '
+            + 'wouldSkip=true (logged only; the call is not skipped)',
+        );
+    });
+
+    // A batch's refused key fails every event the same way; a refused request (400) still lets each event try once.
+    it('stops at once on a refused key in the new-event batch, with one call for five events', async () => {
+        const newEvents = Array.from({ length: 5 }, (_, i) => stored(100 + i, 100 + i));
+        listStoryEventsMock.mockResolvedValue([...decidedOlder, ...newEvents]);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        callLlmForJsonMock.mockRejectedValue(new Error('StoryArc links: OpenRouter HTTP 401: Unauthorized'));
+
+        await run(newEvents.map(item => item.event_id));
+
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(1);
+        expect(notifyInvalidModelMock).toHaveBeenCalledWith('StoryArc links: OpenRouter HTTP 401: Unauthorized');
+        expect(updateChunkMetadataMock).not.toHaveBeenCalled();
+        expect(logWarnMock.mock.lastCall[0]).toContain('linking stopped');
+    });
+
+    it('tries a refused 400 batch once, then each event once, instead of retrying every call', async () => {
+        const newEvents = Array.from({ length: 5 }, (_, i) => stored(100 + i, 100 + i));
+        listStoryEventsMock.mockResolvedValue([...decidedOlder, ...newEvents]);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        callLlmForJsonMock.mockRejectedValue(new Error('StoryArc links: OpenRouter HTTP 400: Bad Request'));
+
+        await run(newEvents.map(item => item.event_id));
+
+        // One batch attempt (not two) plus one single-event attempt per event (not two each): 6 calls, not 12.
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(6);
+        expect(updateChunkMetadataMock).not.toHaveBeenCalled();
+        expect(notifyInvalidModelMock).not.toHaveBeenCalled();
+        expect(logWarnMock.mock.lastCall[0]).toContain('5 of 5 events were not linked');
     });
 });
 

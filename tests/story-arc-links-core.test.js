@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import {
     ALL_STORY_LINK_TYPES,
     LINK_BATCH_SIZE,
+    R6_SHADOW,
     STORY_LINKS_FILE_TYPE,
     STORY_LINK_PROMPT,
     STORY_LINK_STATE,
@@ -16,8 +17,10 @@ import {
     buildStoryLinkGraph,
     buildStoryLinkMessage,
     buildStoryLinksFile,
+    denseVectorOf,
     describeStoryLinkCoverage,
     describeStoryLinksImport,
+    embeddingIndexForVectors,
     earlierEventsOf,
     estimateStoryLinkPass,
     linkParallelCallsOf,
@@ -31,7 +34,9 @@ import {
     readStoryLinks,
     readStoryLinksFile,
     shouldLinkNewEvents,
+    storyLinkShadowOf,
     storyLinkState,
+    vectorMatchesEmbeddingIndex,
     walkStoryLinks,
 } from '../src/features/eventbase/story-arc-links-core.js';
 
@@ -497,5 +502,77 @@ describe('describeStoryLinksImport', () => {
             '3 events in the file are not in this collection, so they are skipped.',
             '4 links reach events this collection does not hold, so they are left out.',
         ]);
+    });
+});
+
+describe('denseVectorOf', () => {
+    it('reads an array, a typed array and the unnamed vector of a named-vector point, and nothing else', () => {
+        expect(denseVectorOf([1, 2])).toEqual([1, 2]);
+        expect(denseVectorOf(new Float32Array([1, 2]))).toEqual([1, 2]);
+        expect(denseVectorOf({ '': [1, 2], text_sparse: { indices: [], values: [] } })).toEqual([1, 2]);
+        expect(denseVectorOf({ text_sparse: { indices: [], values: [] } })).toBeNull();
+        expect(denseVectorOf(null)).toBeNull();
+    });
+});
+
+describe('the embedding index of stored vectors', () => {
+    it('names a manual provider\'s source and model field, and leaves a profile\'s model unknown', () => {
+        expect(embeddingIndexForVectors({ embedding_provider: 'openrouter', embedding_openrouter_model: 'openai/text-embedding-3-large' }))
+            .toEqual({ source: 'openrouter', model: 'openai/text-embedding-3-large' });
+        expect(embeddingIndexForVectors({ embedding_provider: 'transformers' })).toEqual({ source: 'transformers', model: '' });
+        expect(embeddingIndexForVectors({ embedding_provider: 'custom', embedding_connection_profile_id: 'profile-1' }))
+            .toEqual({ source: 'custom', model: '' });
+    });
+
+    it('checks the source and the known model, trusting metadata that names neither', () => {
+        const index = { source: 'openrouter', model: 'openai/text-embedding-3-large' };
+        expect(vectorMatchesEmbeddingIndex({ metadata: { embeddingSource: 'openrouter', embeddingModel: 'openai/text-embedding-3-large' } }, index)).toBe(true);
+        expect(vectorMatchesEmbeddingIndex({ metadata: { embeddingSource: 'openrouter', embeddingModel: 'other/model' } }, index)).toBe(false);
+        expect(vectorMatchesEmbeddingIndex({ metadata: { embeddingSource: 'vllm', embeddingModel: 'openai/text-embedding-3-large' } }, index)).toBe(false);
+        expect(vectorMatchesEmbeddingIndex({ metadata: {} }, index)).toBe(true);
+        expect(vectorMatchesEmbeddingIndex({ metadata: { embeddingSource: 'custom', embeddingModel: 'a-profile-model' } }, { source: 'custom', model: '' })).toBe(true);
+        expect(vectorMatchesEmbeddingIndex({ metadata: { embeddingSource: 'openrouter', embeddingModel: 'a-profile-model' } }, { source: 'custom', model: '' })).toBe(false);
+    });
+});
+
+describe('storyLinkShadowOf (R6 shadow, logged only)', () => {
+    const candidate = (hash, start, extra = {}) => event(hash, start, { vector: [1, 0], characters: ['Nora'], locations: ['Harbor'], ...extra });
+
+    it('proposes a skip for a weak event with no shared structured name and no recent candidate', () => {
+        const weak = event(9, 500, { vector: [0, 1], characters: ['Rin'] });
+        const signals = storyLinkShadowOf(weak, [candidate(1, 10)]);
+        expect(signals).toEqual({ maxCandidateSimilarity: 0, sharedNameCount: 0, recentContinuity: false, wouldSkip: true });
+    });
+
+    it('does not propose a skip when a candidate is similar, shares a name, or is recent', () => {
+        expect(storyLinkShadowOf(event(9, 500, { vector: [1, 0], characters: ['Rin'] }), [candidate(1, 10)]).wouldSkip).toBe(false);
+
+        const shared = storyLinkShadowOf(event(9, 500, { vector: [0, 1], characters: [' nora '], concepts: ['The Gate'] }), [candidate(1, 10, { concepts: ['the gate'] })]);
+        expect(shared.sharedNameCount).toBe(2);
+        expect(shared.wouldSkip).toBe(false);
+
+        const recent = storyLinkShadowOf(event(9, 14, { vector: [0, 1] }), [candidate(1, 10)]);
+        expect(recent.recentContinuity).toBe(true);
+        expect(recent.wouldSkip).toBe(false);
+        expect(storyLinkShadowOf(event(9, 10 + R6_SHADOW.recentContinuityMessages + 1, { vector: [0, 1] }), [candidate(1, 10)]).recentContinuity).toBe(false);
+    });
+
+    it('uses the similarity the candidates search reported when the candidates carry no vector', () => {
+        const weak = event(9, 500);
+        const weakHit = event(1, 10, { _similarity: 0.2 });
+        expect(storyLinkShadowOf(weak, [weakHit])).toMatchObject({ maxCandidateSimilarity: 0.2, wouldSkip: true });
+        const strongHit = event(1, 10, { _similarity: 0.9 });
+        expect(storyLinkShadowOf(weak, [strongHit])).toMatchObject({ maxCandidateSimilarity: 0.9, wouldSkip: false });
+    });
+
+    it('never proposes a skip when no similarity is known', () => {
+        const signals = storyLinkShadowOf(event(9, 500), [event(1, 10)]);
+        expect(signals).toEqual({ maxCandidateSimilarity: null, sharedNameCount: 0, recentContinuity: false, wouldSkip: false });
+    });
+
+    it('ignores a candidate whose vector has another length (another embedding model)', () => {
+        const signals = storyLinkShadowOf(event(9, 500, { vector: [0, 1] }), [candidate(1, 10, { vector: [1, 0, 0] })]);
+        expect(signals.maxCandidateSimilarity).toBeNull();
+        expect(signals.wouldSkip).toBe(false);
     });
 });

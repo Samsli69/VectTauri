@@ -29,11 +29,13 @@ import { CallQueue, StoppedWaitingError } from '../../shared/call-queue.js';
 import { exportFileHeader } from '../../shared/export-file-header.js';
 import { resolveStoryArcMaxTokens } from '../../shared/retrieval-budget.js';
 import { startTimedRun } from '../../shared/timed-run.js';
-import { searchEventCollection } from './eventbase-search.js';
+import { eventSimilarityOf, searchEventCollection } from './eventbase-search.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
+import { isAuthFailure, isBudgetFailure, isNonRetryableFailure } from '../../shared/non-retryable-error.js';
 import { LLM_CALL_FEATURES, modelCallQueueOf, readOpenRouterModelPrice } from '../llm-provider/index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { log } from '../../sillytavern/log.js';
+import { listChunks } from '../vector-backend/index.js';
 import { callLlmForJson, resolveStoryLinkLlmConfig } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText } from './eventbase-chat-collections.js';
 import { writeStoredFields } from './eventbase-write-turns.js';
@@ -47,6 +49,8 @@ import {
     buildStoryLinkBatchMessage,
     buildStoryLinkMessage,
     buildStoryLinksFile,
+    denseVectorOf,
+    embeddingIndexForVectors,
     earlierEventsOf,
     estimateStoryLinkPass,
     inTimelineOrder,
@@ -60,6 +64,8 @@ import {
     readStoryLinks,
     readStoryLinksFile,
     shouldLinkNewEvents,
+    storyLinkShadowOf,
+    vectorMatchesEmbeddingIndex,
 } from './story-arc-links-core.js';
 import { listStoryEvents } from './story-arc-retrieval.js';
 import { invalidateStoryEventsCache } from './story-arc-events-cache.js';
@@ -141,11 +147,23 @@ function _storeEventLinks(collectionId, event, links, settings) {
 }
 
 /**
- * Run `work`, trying once more after a failure, unless the model is invalid, which no retry can fix, or the call never
- * started as its run had ended (StoppedWaitingError), which sent nothing. A store's run, when given, is rechecked
- * before the second attempt: a write the queue holds carries no signal of its own, so without the recheck a stopped
- * pass would write again after abandon. The first attempt is never refused this way, so an answer already paid for
- * is still stored as it finishes.
+ * Whether a link failure ends the pass at once: every event's call would meet the same refusal, so there is nothing to
+ * try on the other events. A wrong model, a refused key or authorization and an exhausted budget qualify; a request
+ * the provider refused (400/404/422) does not, as one event's refusal says nothing of the others.
+ * @param {Error} error
+ * @returns {boolean}
+ */
+function _stopsLinkRun(error) {
+    return isInvalidModelConfigError(error) || isAuthFailure(error) || isBudgetFailure(error);
+}
+
+/**
+ * Run `work`, trying once more after a failure, unless the failure is one no retry can change (isNonRetryableFailure:
+ * wrong model or configuration, refused key or authorization, exhausted budget, 400/404/422, or an abort), or the call
+ * never started as its run had ended (StoppedWaitingError), which sent nothing. A store's run, when given, is
+ * rechecked before the second attempt: a write the queue holds carries no signal of its own, so without the recheck a
+ * stopped pass would write again after abandon. The first attempt is never refused this way, so an answer already paid
+ * for is still stored as it finishes.
  *
  * @param {() => Promise<any>} work
  * @param {string} description - What failed, for the log
@@ -161,11 +179,29 @@ async function _tryTwice(work, description, run = null) {
             return await work();
         } catch (err) {
             lastError = err;
-            if (isInvalidModelConfigError(err) || err instanceof StoppedWaitingError) break;
+            if (isNonRetryableFailure(err) || err instanceof StoppedWaitingError) break;
             log.warn(`[VectFox-StoryArc] ${description} failed on attempt ${attempt} of ${LINK_ATTEMPTS}:`, err);
         }
     }
     throw lastError;
+}
+
+/**
+ * Log the R6 shadow signals for one event whose link call is about to go out (storyLinkShadowOf documents the
+ * signals, their thresholds and the line's format). Verbose only, and never enforced: the call is always sent.
+ * @param {object} event
+ * @param {object[]} candidates
+ */
+function _logR6Shadow(event, candidates) {
+    const verboseOn = typeof log.enabled === 'function' ? log.enabled('verbose') : true;
+    if (!verboseOn || typeof log.verbose !== 'function') return;
+    const signals = storyLinkShadowOf(event, candidates);
+    const similarity = signals.maxCandidateSimilarity === null ? 'none' : signals.maxCandidateSimilarity.toFixed(3);
+    log.verbose(
+        `[VectFox-StoryArc] R6 shadow — message ${event.source_window_start}: candidates=${candidates.length} `
+        + `maxSimilarity=${similarity} sharedNames=${signals.sharedNameCount} recentContinuity=${signals.recentContinuity} `
+        + `wouldSkip=${signals.wouldSkip} (logged only; the call is not skipped)`,
+    );
 }
 
 /**
@@ -206,8 +242,9 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
             tally.failedCount++;
             consecutiveFailures++;
             onEventFailed(event, err);
-            if (isInvalidModelConfigError(err)) {
-                // A batch's events all fail with the same invalid model: the player is told once.
+            if (_stopsLinkRun(err)) {
+                // A batch's events all fail with the same invalid model, refused key or exhausted budget: the player
+                // is told once and the pass stops.
                 if (run.isCurrent()) notifyInvalidModel(err.message);
                 stopWith(err.message);
             } else if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
@@ -252,6 +289,8 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
         }
         if (!decisions.length || !run.isCurrent()) return;
 
+        // R6 shadow: the deterministic signals of each event, logged before its call goes out and never enforced.
+        for (const { event, candidates } of decisions) _logR6Shadow(event, candidates);
         const batchLabel = `The events at messages ${decisions.map(item => item.event.source_window_start).join(', ')}`;
         let results;
         try {
@@ -259,8 +298,9 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
         } catch (err) {
             // The run ended before the batch's request started: it sent nothing, and its events stay undecided.
             if (err instanceof StoppedWaitingError) return;
-            if (isInvalidModelConfigError(err)) {
-                // No retry can fix an invalid model, so every event in the batch is reported and the pass stops.
+            if (_stopsLinkRun(err)) {
+                // No retry can fix an invalid model, refused key or exhausted budget, so every event in the batch is
+                // reported and the pass stops.
                 for (const { event } of decisions) finishEvent(event, null, err);
                 return;
             }
@@ -488,6 +528,11 @@ export async function runStoryLinkPass({ collectionId, settings, shouldRelinkDec
  * again at the next run. Never throws, since ingestion has already succeeded, and a
  * failed event stays undecided for the next run or the StoryArc button.
  *
+ * The new events' vectors are read in one request and reused as each event's query vector (the text still feeds the
+ * sparse/BM25 leg), so the step does not embed their text a second time; a missing, unreadable or other-model vector
+ * falls back to the text search the step always used. R6's deterministic signals are logged for each event before its
+ * call and never skip it (storyLinkShadowOf).
+ *
  * @param {object} params
  * @param {string} params.collectionId
  * @param {string[]} params.newEventIds - `event_id` of each event this run stored
@@ -503,6 +548,48 @@ export function linkNewStoryEvents(params) {
     return turn.finally(() => {
         if (_newEventLinkTurns.get(collectionId) === turn) _newEventLinkTurns.delete(collectionId);
     });
+}
+
+/**
+ * The new events' stored vectors, read in one list request: the vectors just written for them, so each candidate
+ * search reuses its event's vector instead of embedding the text again. A missing, unreadable or other-model vector is
+ * left out, and the caller falls back to the text search for that event.
+ *
+ * @param {string} collectionId
+ * @param {object[]} newEvents - The events this ingestion run stored
+ * @param {object} settings - VectFox settings
+ * @param {AbortSignal|null} [signal] - The link run's signal
+ * @returns {Promise<Map<string, number[]>>} event_id → dense vector
+ */
+async function _readNewEventVectors(collectionId, newEvents, settings, signal = null) {
+    const hashes = newEvents.map(event => event._hash).filter(hash => hash !== undefined && hash !== null);
+    if (!hashes.length) return new Map();
+    try {
+        const listing = await listChunks(collectionId, settings, { hashes, includeVectors: true, limit: hashes.length, signal });
+        const items = Array.isArray(listing?.items) ? listing.items : [];
+        const itemByHash = new Map(items.map(item => [String(item?.hash ?? item?.metadata?.hash), item]));
+        const index = embeddingIndexForVectors(settings);
+        const vectors = new Map();
+        for (const event of newEvents) {
+            const item = itemByHash.get(String(event._hash));
+            if (!item || !vectorMatchesEmbeddingIndex(item, index)) continue;
+            const vector = denseVectorOf(item.vector);
+            if (!Array.isArray(vector) || vector.length === 0 || !vector.every(Number.isFinite)) continue;
+            vectors.set(event.event_id, vector);
+        }
+        return vectors;
+    } catch (error) {
+        log.warn(`[VectFox-StoryArc] Could not read the new events' stored vectors for ${collectionId}; their link candidates are searched from their text instead:`, error);
+        return new Map();
+    }
+}
+
+/** The similarity a candidate search's hit reports (eventSimilarityOf), or null when it reports none. */
+function _hitSimilarityOf(hit) {
+    if (!hit || typeof hit !== 'object') return null;
+    if (typeof hit.vectorScore !== 'number' && typeof hit.score !== 'number') return null;
+    const similarity = eventSimilarityOf(hit);
+    return Number.isFinite(similarity) ? similarity : null;
 }
 
 /** linkNewStoryEvents' work, in its turn. It never throws. */
@@ -534,6 +621,8 @@ async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
         // No Stop button: only an invalid model or a run of failures ends it, and the same signal then cancels a
         // candidates search or link call still in flight in a parallel batch.
         const run = startTimedRun({ name: 'StoryArc links of new events', timeLimitMs: null });
+        // The vectors were just stored with these events, so one list request spares each search an embedding.
+        const vectorsByEventId = await _readNewEventVectors(collectionId, newEvents, settings, run.signal);
         const { failedCount, stopReason } = await _linkEvents({
             events: eventsToLink,
             parallelCalls: NEW_EVENT_PARALLEL_CALLS,
@@ -543,12 +632,29 @@ async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
                 // Link candidates are not retrieval, so no similarity threshold cuts them.
                 // The search ranks the whole collection, and an event left undecided for long has many later ones.
                 const poolSize = Math.min(NEW_EVENT_POOL_LIMIT, Math.max(NEW_EVENT_POOL_SIZE, ordered.length - earlierEvents.length + LINK_NEAREST_COUNT));
-                const { hashes } = earlierEvents.length ? await searchEventCollection(collectionId, event.text, poolSize, settings, { threshold: 0, signal: run.signal }) : { hashes: [] };
-                const nearest = (hashes ?? [])
+                // A new event searches with the vector just stored for it; its text still rides along for the sparse
+                // (BM25) leg. An older event, or one whose vector was missing, unreadable or another model's, searches
+                // from its text exactly as before.
+                const queryVector = newIds.has(event.event_id) ? vectorsByEventId.get(event.event_id) ?? null : null;
+                const found = earlierEvents.length
+                    ? await searchEventCollection(collectionId, event.text, poolSize, settings, { queryVector, threshold: 0, signal: run.signal })
+                    : { hashes: [], metadata: [] };
+                const hashes = found.hashes ?? [];
+                const nearest = hashes
                     .map(hash => eventByHash.get(Number(hash)))
                     .filter(hit => hit && hit.source_window_start < event.source_window_start)
                     .slice(0, LINK_NEAREST_COUNT);
-                return mergeLinkCandidates(nearest, earlierEvents);
+                // The search's reported similarity rides along for the R6 shadow (storyLinkShadowOf); it is no part of
+                // the prompt, the candidates or their order.
+                const similarityByHash = new Map();
+                hashes.forEach((hash, i) => {
+                    const similarity = _hitSimilarityOf(found.metadata?.[i]);
+                    if (similarity !== null) similarityByHash.set(Number(hash), similarity);
+                });
+                return mergeLinkCandidates(nearest, earlierEvents).map(candidate => {
+                    const similarity = similarityByHash.get(Number(candidate._hash));
+                    return similarity === undefined ? candidate : { ...candidate, _similarity: similarity };
+                });
             },
             collectionId,
             llmConnection,

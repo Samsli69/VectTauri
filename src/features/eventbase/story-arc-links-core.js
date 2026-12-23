@@ -71,6 +71,26 @@ export const USABLE_DECIDED_SHARE = 0.9;
  */
 export const LINK_PARALLEL_CALLS_DEFAULT = 3;
 export const LINK_PARALLEL_CALLS_MAX = 8;
+
+/** Manual embedding providers whose model lives in a settings field (a connection profile names its own model). */
+const EMBEDDING_MODEL_FIELDS = Object.freeze({
+    openrouter: 'embedding_openrouter_model',
+    ollama: 'embedding_ollama_model',
+    vllm: 'embedding_vllm_model',
+});
+
+/**
+ * R6 shadow (logged only, never enforced): what a deterministic pre-filter would have skipped. A link call is a skip
+ * candidate when its best candidate similarity is below `weakSimilarity`, it shares no structured name with any
+ * candidate, and no candidate sits within `recentContinuityMessages` messages before the event.
+ */
+export const R6_SHADOW = Object.freeze({
+    weakSimilarity: 0.5,
+    recentContinuityMessages: 4,
+});
+
+/** The structured names an event carries: characters, locations, items and concepts, trimmed and case-folded. */
+const STRUCTURED_NAME_FIELDS = ['characters', 'locations', 'items', 'concepts'];
 /** Per event, measured on a 1,437-event pass with GPT-6 Luna at medium reasoning, from a browser on plain HTTP. */
 const LINK_INPUT_TOKENS_PER_EVENT = 1810;
 const LINK_OUTPUT_TOKENS_PER_EVENT = 320;
@@ -253,6 +273,132 @@ export function nearestByVector(vector, events, limit) {
 export function mergeLinkCandidates(nearestEvents, earlierEvents) {
     const byHash = new Map([...nearestEvents, ...earlierEvents.slice(-LINK_RECENT_COUNT)].map(event => [event._hash, event]));
     return inTimelineOrder([...byHash.values()]);
+}
+
+/**
+ * A stored point's dense vector: the array itself, a typed array, or the unnamed vector of a collection that also
+ * holds a sparse one (`{ '': dense, text_sparse }`). Null when none can be read.
+ * @param {unknown} vector
+ * @returns {number[]|null}
+ */
+export function denseVectorOf(vector) {
+    if (Array.isArray(vector)) return vector;
+    if (ArrayBuffer.isView(vector)) return Array.from(vector);
+    if (vector && typeof vector === 'object' && Array.isArray(vector[''])) return vector[''];
+    return null;
+}
+
+/**
+ * The embedding index the current settings name, as stored-vector metadata records it (`embeddingSource`,
+ * `embeddingModel`). A profile's model lives in SillyTavern, so only its source is known here; an absent/empty model
+ * checks nothing, as an old vector without the stamp stays usable.
+ * @param {object} settings - VectFox settings
+ * @returns {{source: string, model: string}}
+ */
+export function embeddingIndexForVectors(settings) {
+    const source = String(settings?.embedding_provider || 'transformers');
+    const onProfile = Boolean(String(settings?.embedding_connection_profile_id || '').trim());
+    const field = EMBEDDING_MODEL_FIELDS[source];
+    return { source, model: !onProfile && field ? String(settings?.[field] || '') : '' };
+}
+
+/**
+ * Whether a listed point's vector belongs to the settings' embedding index. Metadata that names no source or model is
+ * trusted (collections predating the stamp); one that names another model or source is another index's vector.
+ * @param {{metadata?: object}|null|undefined} item - A listed point
+ * @param {{source?: string, model?: string}} index - From embeddingIndexForVectors
+ * @returns {boolean}
+ */
+export function vectorMatchesEmbeddingIndex(item, index) {
+    const metadata = item?.metadata || {};
+    const source = metadata.embeddingSource ?? item?.embeddingSource;
+    const model = metadata.embeddingModel ?? item?.embeddingModel;
+    if (typeof source === 'string' && source && index?.source && source !== index.source) return false;
+    if (typeof model === 'string' && model && index?.model && model !== index.model) return false;
+    return true;
+}
+
+/**
+ * Cosine similarity of two dense vectors, or null when one is missing, empty or another length (another model).
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {number|null}
+ */
+function _cosineOfVectors(a, b) {
+    const left = denseVectorOf(a);
+    const right = denseVectorOf(b);
+    if (!left || !right || left.length === 0 || left.length !== right.length) return null;
+    let dot = 0;
+    let normLeft = 0;
+    let normRight = 0;
+    for (let i = 0; i < left.length; i++) {
+        dot += left[i] * right[i];
+        normLeft += left[i] * left[i];
+        normRight += right[i] * right[i];
+    }
+    if (!(normLeft > 0) || !(normRight > 0)) return null;
+    return dot / Math.sqrt(normLeft * normRight);
+}
+
+/** The structured names an event carries, trimmed and case-folded. */
+function _structuredNamesOf(event) {
+    const names = new Set();
+    for (const field of STRUCTURED_NAME_FIELDS) {
+        for (const name of Array.isArray(event?.[field]) ? event[field] : []) {
+            const text = typeof name === 'string' ? name.trim().toLowerCase() : '';
+            if (text) names.add(text);
+        }
+    }
+    return names;
+}
+
+/**
+ * R6 shadow signals for one link decision, computed before the LLM call and logged only. The call is always sent:
+ * nothing here is enforced.
+ *
+ * Candidate similarity is the cosine of the event's and candidate's stored vectors (the manual pass has both), or the
+ * candidate's `_similarity`, the similarity the candidates search reported for it (the new-event path reads only the
+ * new events' vectors, so its older candidates carry no vector). A candidate with neither is left out of the maximum;
+ * a missing maximum is `null` and never proposes a skip. Shared structured names count the event's characters, locations,
+ * items and concepts that also appear on at least one candidate; recent continuity is a candidate within
+ * R6_SHADOW.recentContinuityMessages messages before the event's window. `wouldSkip` is true only when all three
+ * signals are known and weak/absent.
+ *
+ * Logged format (log.verbose; no enforcement):
+ *   `[VectFox-StoryArc] R6 shadow — message <start>: candidates=<n> maxSimilarity=<0.000|none> sharedNames=<n>
+ *    recentContinuity=<true|false> wouldSkip=<true|false> (logged only; the call is not skipped)`
+ *
+ * @param {object} event - The event to decide, with `vector` when it was read
+ * @param {object[]} candidates - Its candidates, in prompt order
+ * @returns {{maxCandidateSimilarity: number|null, sharedNameCount: number, recentContinuity: boolean, wouldSkip: boolean}}
+ */
+export function storyLinkShadowOf(event, candidates = []) {
+    const eventNames = _structuredNamesOf(event);
+    const sharedNames = new Set();
+    let maxCandidateSimilarity = null;
+    let recentContinuity = false;
+    for (const candidate of candidates) {
+        const vectorSimilarity = _cosineOfVectors(event?.vector, candidate?.vector);
+        const candidateSimilarity = vectorSimilarity ?? (Number.isFinite(candidate?._similarity) ? candidate._similarity : null);
+        if (candidateSimilarity !== null && (maxCandidateSimilarity === null || candidateSimilarity > maxCandidateSimilarity)) {
+            maxCandidateSimilarity = candidateSimilarity;
+        }
+        for (const name of _structuredNamesOf(candidate)) {
+            if (eventNames.has(name)) sharedNames.add(name);
+        }
+        const eventStart = event?.source_window_start == null ? NaN : Number(event.source_window_start);
+        const candidateStart = candidate?.source_window_start == null ? NaN : Number(candidate.source_window_start);
+        if (Number.isFinite(eventStart) && Number.isFinite(candidateStart)) {
+            const gap = eventStart - candidateStart;
+            if (gap >= 0 && gap <= R6_SHADOW.recentContinuityMessages) recentContinuity = true;
+        }
+    }
+    const sharedNameCount = sharedNames.size;
+    const wouldSkip = maxCandidateSimilarity !== null
+        && maxCandidateSimilarity < R6_SHADOW.weakSimilarity
+        && sharedNameCount === 0
+        && !recentContinuity;
+    return { maxCandidateSimilarity, sharedNameCount, recentContinuity, wouldSkip };
 }
 
 /** One event as the link prompt shows it. */
