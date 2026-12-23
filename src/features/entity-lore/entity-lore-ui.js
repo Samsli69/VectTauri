@@ -116,6 +116,8 @@ const NAMES_CHANGED_HINTS = {
     [NAMES_CHANGED_BY.allowAgain]: "A name marked Same as this one was allowed again, so the next run writes it again from scratch, from the events of the names shown on this row.",
 };
 
+const PERSONA_ENTRY_HINT = "Entity-Lore no longer updates this entry, but LoreBase still uses it. You can delete it in TauriTavern's World Info.";
+
 // Each state's pill (§3's table).
 const STATE_PILLS = {
     [ENTITY_STATE.waiting]: row => ({ name: `Waiting, ${row.eventCount} of ${eventsText(row.writeAt)}`, icon: 'fa-hourglass-half' }),
@@ -172,6 +174,8 @@ const STATE_ACTIONS = {
     [ENTITY_STATE.notNamed]: [allowAgain],
     [ENTITY_STATE.sameAs]: [allowAgain],
     [ENTITY_STATE.inLorebook]: [allowAgain],
+    // Only the persona's row can hold an entry of Entity-Lore's, written by mistake.
+    [ENTITY_STATE.excluded]: [openEntry],
 };
 
 // Each action's button on a row.
@@ -267,6 +271,7 @@ function characterRow(row) {
         row.keptApartFrom?.length ? { text: 'Kept apart from', name: row.keptApartFrom.join(' · ') } : null,
         row.lorebookEntry ? lorebookEntryLine(row.lorebookEntry) : null,
         ...(row.state === ENTITY_STATE.inLorebook ? linkLines(row) : []),
+        row.exclusion === EXCLUSION.persona && row.uid !== undefined ? { text: PERSONA_ENTRY_HINT } : null,
         row.state === ENTITY_STATE.sameAs ? { text: "To count the two as one, merge their names on StoryArc's Entity tab." } : null,
         row.namesChangedBy ? { text: NAMES_CHANGED_HINTS[row.namesChangedBy] } : null,
         row.isNamedByUser ? { text: 'You allowed this name again, so its entry is written with no name check.' } : null,

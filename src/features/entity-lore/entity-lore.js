@@ -63,7 +63,7 @@
  */
 
 import { log } from '../../sillytavern/log.js';
-import { getContext, getCurrentChatId } from '../../sillytavern/chat.js';
+import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { eventSource, event_types } from '../../sillytavern/events.js';
 import { confirmPopup } from '../../sillytavern/popup.js';
 import { extension_settings } from '../../sillytavern/settings.js';
@@ -73,6 +73,7 @@ import { chatMessages } from '../../shared/chat-messages.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
 import { counted } from '../../shared/counted.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
+import { chatPersonaNames } from '../../shared/persona-names.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { startTimedRun } from '../../shared/timed-run.js';
 import { getCollectionMeta, setCollectionMeta } from '../collections/index.js';
@@ -91,7 +92,7 @@ import {
 import {
     ENTITY_LORE_SETTING, ENTITY_STATE, ENTRIES_PER_AUTOMATIC_RUN, ENTRY_UPDATE, RECORD_STATE, catchUpEveryEventsOf, dueCounts,
     entityLoreBlocker as blockerOf, entityLoreStates, entriesForName, entriesForRun, entryContentHash, entryKeysOf, eventsAfterLastRead,
-    heldLinks, isEntityLoreOn, isSameName, isWrittenAfreshAfter, nameCheckTitles,
+    heldLinks, isEntityLoreOn, isPersonaRow, isSameName, isWrittenAfreshAfter, nameCheckTitles,
     namesMatchedTo, npcBookName, readEntityLoreRecord, recordOfName, runNowQuestion, runOutcomeText, sliceEventLines,
     splitQuestion, withBookName, withBookStartedOver, withCharacterLocked, withMergedEntry, withMissingEntriesDeleted, withNameAllowedAgain,
     withNameCheckAnswer, withNameDisallowedAgain, withNameInLorebook, withNameMatchedToEntry, withOneEventTime, withSplitName, withWrittenEntry,
@@ -719,7 +720,7 @@ async function chatExclusions(ownBookName) {
     }
     return {
         characterNames: characters.map(character => character.name),
-        personaName: String(getContext().name1 ?? ''),
+        personaNames: chatPersonaNames(),
         loreEntries,
         isInCardDescription: name => characters.some(character => holdsName(character.description, name)),
     };
@@ -864,7 +865,7 @@ async function checkNames(job, due) {
     const candidates = due.map(row => ({
         name: row.name, eventCount: row.eventCount, eventLine: eventLinesOf(job, [row.name])[0] ?? '', keptApartFrom: row.keptApartFrom ?? [],
     }));
-    const { keysByTitle, ...titles } = nameCheckTitles(job.record, job.chat.exclusions.loreEntries);
+    const { keysByTitle, ...titles } = nameCheckTitles(job.record, job.chat.exclusions.loreEntries, job.chat.exclusions.personaNames);
     const check = { candidates, ...titles };
     let step = 'The name check';
     try {
@@ -888,6 +889,9 @@ async function checkNames(job, due) {
             }
             job.record = withNameCheckAnswer(job.record, answer.name, { state: answer.answer, sameAs: answer.sameAs });
             if (answer.answer !== NAME_CHECK_ANSWER.sameAs) continue;
+            // An entry written for the persona by mistake stays as it is.
+            const matched = job.chat.rows.find(row => isSameName(row.name, answer.sameAs)) ?? { name: answer.sameAs };
+            if (isPersonaRow(matched, job.record, job.chat.exclusions)) continue;
             job.record = withNameMatchedToEntry(job.record, answer.sameAs, job.chat.bookEntries.map(entry => entry.uid));
             await keyWrittenEntry(job, answer.sameAs, answer.name);
         }

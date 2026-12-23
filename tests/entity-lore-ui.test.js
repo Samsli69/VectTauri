@@ -75,6 +75,12 @@ describe("a character's row (§3's table)", () => {
         expect(buttonsOf(rowOf(ENTITY_STATE.excluded, { exclusion: EXCLUSION.persona }))).toEqual([]);
     });
 
+    it("says of the persona's entry, written by mistake, that it is updated no more and can be deleted, and opens it", () => {
+        const holder = rowOf(ENTITY_STATE.excluded, { exclusion: EXCLUSION.persona, uid: '3' });
+        expect(buttonsOf(holder)).toEqual(['Open entry']);
+        expect(subsOf(holder)).toEqual(["Entity-Lore no longer updates this entry, but LoreBase still uses it. You can delete it in TauriTavern's World Info."]);
+    });
+
     it("names each button's character and entry, and what it does", () => {
         const [open, catchUpAnyway, rewriteAnyway] = rowOf(ENTITY_STATE.editedByUser, { uid: '3' }).querySelectorAll('button');
         expect({ ...open.dataset }).toEqual({ i18nTitle: 'Open entry', entityLoreAction: ENTITY_LORE_ACTION.openEntry, name: 'Tamsin', uid: '3' });

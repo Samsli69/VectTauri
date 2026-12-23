@@ -38,6 +38,10 @@ The check also catches 1 person under 2 names. If your story says both "Reyes" a
 
 Some names never even get to the check: the chat's character (or a group chat's members), your persona, anyone whose name is already a title or key in one of the chat's lorebooks, and names in the character card's description. They're covered already, so their rows just say why.
 
+Your persona is recognized by every name you've played under in this chat, whole or in part. If you play Wren Ashdown, "Wren" and "Captain Wren" are you, and "Mira Ashdown" isn't. The name check also knows your persona's name, so it can link a nickname to you. The other side of it: an NPC who shares your persona's first name reads as **Your persona** too, and gets no entry.
+
+Did an earlier version write an entry for your persona? Entity-Lore stops updating it, but never deletes it for you. Its row gets an **Open entry** button. LoreBase keeps using the entry until you delete it in TauriTavern's World Info. An entry written under a nickname isn't recognized on its own: merge the nickname with your persona's name on StoryArc's [Entity](story-arc.md#entity) tab.
+
 A name you hid on StoryArc's [Entity](story-arc.md#entity) tab gets no row here at all. Entity-Lore leaves it alone: no name check, no entry, no catch-up. If it already has an entry, that entry stays in the lorebook as it is, and LoreBase still uses it. **Show again** on the Entity tab brings its row back, as it stood.
 
 ## Keeping it up to date
@@ -73,7 +77,7 @@ Under that is the list of characters, 1 row each. The row says where they stand,
 | Not a named character | The name check called it a role | Allow again |
 | Same as Captain Reyes | Another name of a character who has an entry | Allow again |
 | Already in a lorebook | The character is in one of the chat's lorebooks | Allow again, when the name check linked it |
-| This chat's character, Your persona, In the character card | Left out on purpose | none |
+| This chat's character, Your persona, In the character card | Left out on purpose | none, or Open entry when your persona already has one |
 | Locked | Entity-Lore leaves this character alone | Open entry, when there is one, and Lock |
 
 A name you allowed on a **Not a named character** row also gets **Disallow again**, before Lock, whatever its row says.

@@ -27,6 +27,7 @@
 
 import { counted } from '../../shared/counted.js';
 import { bareTitle } from '../../shared/entry-title-core.js';
+import { isPersonaEntry } from '../../shared/persona-names-core.js';
 import { cyrb53 } from '../../shared/point-ids.js';
 
 /** The settings Entity-Lore reads (§8). A missing key reads as its default. */
@@ -578,25 +579,39 @@ export function withBookName(record, bookName) {
 
 /**
  * Why a counted character gets no entry: one of its names, in any case, is the chat's character or a group chat's
- * member, the persona, a title or key of an entry in a book the chat loads that Entity-Lore did not write, or held as
- * a word in the character card's description. Null when none is.
+ * member, one the persona goes by (isPersonaEntry: whole or in part, as events tag "Wren" for Wren Ashdown), a title or
+ * key of an entry in a book the chat loads that Entity-Lore did not write, or held as a word in the character card's
+ * description. Null when none is.
  *
  * @param {{name: string, otherNames?: string[]}} row - From listEntities
  * @param {object} chat
  * @param {string[]} [chat.characterNames] - The chat's character, or a group chat's members
- * @param {string} [chat.personaName]
+ * @param {string[]} [chat.personaNames] - Every name the user plays under in the chat
  * @param {LoreEntry[]} [chat.loreEntries] - The entries of the chat's books that Entity-Lore did not write
  * @param {(name: string) => boolean} [chat.isInCardDescription] - Whether the card's description holds a name as a word
  * @returns {string|null} one of EXCLUSION, or null
  */
-export function exclusionOf(row, { characterNames = [], personaName = '', loreEntries = [], isInCardDescription = () => false } = {}) {
+export function exclusionOf(row, { characterNames = [], personaNames = [], loreEntries = [], isInCardDescription = () => false } = {}) {
     const names = namesOf(row);
     const isAmong = list => list.some(other => String(other).trim() && names.some(name => isSameName(name, other)));
     if (isAmong(characterNames)) return EXCLUSION.chatCharacter;
-    if (isAmong([personaName])) return EXCLUSION.persona;
+    if (names.some(name => isPersonaEntry({ comment: name }, personaNames))) return EXCLUSION.persona;
     if (entryHoldingName(row, loreEntries)) return EXCLUSION.lorebook;
     if (names.some(name => isInCardDescription(name))) return EXCLUSION.cardDescription;
     return null;
+}
+
+/**
+ * Whether a counted character is the persona (exclusionOf), by its own names or one the name check matched to it.
+ *
+ * @param {{name: string, otherNames?: string[]}} row
+ * @param {{entries: Record<string, object>}} record
+ * @param {object} chat - What exclusionOf reads
+ * @returns {boolean}
+ */
+export function isPersonaRow(row, record, { characterNames, personaNames } = {}) {
+    const known = { name: row.name, otherNames: [...(row.otherNames ?? []), ...namesMatchedTo(record, row.name)] };
+    return exclusionOf(known, { characterNames, personaNames }) === EXCLUSION.persona;
 }
 
 /**
@@ -641,6 +656,8 @@ function loreEntryNamer(loreEntries) {
  * names, counts and record always give the same one, so a row never flickers. What the record says comes first; a
  * name with no record is excluded, locked, waiting below Write at, or due.
  *
+ * - The persona gets no entry: one written for them, before Entity-Lore knew the name for theirs, is never due and
+ *   stays as it is, the row keeping its `uid` while the book holds it, for the user to open or delete.
  * - A written entry is deleted by the user once its uid is gone from the book, locked while the user locked its
  *   character (T3), edited by the user once its text no longer matches the hash of its last write (D4), due to be
  *   rewritten once its character's names changed, on StoryArc's Entity tab or by Allow again (D17, `namesChangedBy`),
@@ -679,12 +696,16 @@ export function entityLoreStates(rows, { record, writeAt, catchUpEvery, chat = {
             ...(keptApartFrom.length ? { keptApartFrom } : {}),
             ...(isNamedByUserEntry(entry) ? { isNamedByUser: true } : {}),
         };
-        if (entry?.state === RECORD_STATE.deleted) return { ...row, state: ENTITY_STATE.deletedByUser };
         if (entry?.state === RECORD_STATE.notNamed) return { ...row, state: ENTITY_STATE.notNamed };
         if (entry?.state === RECORD_STATE.sameAs) return { ...row, state: ENTITY_STATE.sameAs, sameAs: entry.sameAs };
         const linked = entry?.state === RECORD_STATE.inLorebook ? heldLinkOf(entry, loreEntries) : null;
         if (linked) return { ...row, state: ENTITY_STATE.inLorebook, lorebookEntry: linked };
         const isLocked = isCharacterLocked(record, row);
+        if (isPersonaRow(row, record, chat)) {
+            const isHeld = entry?.state === RECORD_STATE.written && hashByUid.has(String(entry.uid));
+            return { ...row, ...(isHeld ? { uid: entry.uid } : {}), state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona };
+        }
+        if (entry?.state === RECORD_STATE.deleted) return { ...row, state: ENTITY_STATE.deletedByUser };
         if (entry?.state === RECORD_STATE.written) {
             const written = { uid: entry.uid, writtenAtEvents: entry.writtenAtEvents, lastReadEventSortKey: entry.lastReadEventSortKey };
             if (!hashByUid.has(String(entry.uid))) return { ...row, ...written, state: ENTITY_STATE.deletedByUser };
@@ -900,13 +921,16 @@ function keysShownUnderTitle(title, keys) {
  * case, so a name the chat writes in another language than a book can be linked to its character's entry there; those
  * of them that title more than one entry, which a same_as links to none; and the author keys the second ask shows under
  * each title of another book's entries that has any (keysShownUnderTitle, E5), the keys of every entry it titles merged.
+ * The persona's names come last, but for one a title is already, bare: a nickname of theirs then reads as same_as them,
+ * and gets no entry.
  *
  * @param {{entries: Record<string, object>}} record
  * @param {LoreEntry[]} loreEntries
+ * @param {string[]} [personaNames] - Every name the user plays under in the chat
  * @returns {{entryTitles: string[], sharedTitles: string[], keysByTitle: Map<string, string[]>}} keysByTitle by the
  *   title as entryTitles spells it
  */
-export function nameCheckTitles(record, loreEntries) {
+export function nameCheckTitles(record, loreEntries, personaNames = []) {
     const byTitle = new Map();
     const add = (title, keys) => {
         const shown = String(title).trim();
@@ -921,6 +945,11 @@ export function nameCheckTitles(record, loreEntries) {
     };
     for (const title of writtenEntryTitles(record)) add(title, []);
     for (const entry of loreEntries) add(entry.title, entry.keys);
+    const bareTitles = new Set([...byTitle.values()].map(each => bareTitle(each.title)));
+    for (const name of personaNames) {
+        if (!bareTitles.has(bareTitle(name))) add(name, []);
+        bareTitles.add(bareTitle(name));
+    }
     const titles = [...byTitle.values()];
     const keysByTitle = new Map();
     for (const { title, keys } of titles) {

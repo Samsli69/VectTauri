@@ -68,7 +68,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const host = vi.hoisted(() => ({
     settings: {}, chatId: '', worldNames: [], books: {}, collectionMeta: {}, events: [], merges: {}, chatBooks: [], characters: [],
     selections: {}, chatChangeHandlers: new Set(), isYes: true, isLoreBaseWriting: false, inUseCollectionId: '', ask: null, loreBaseKeys: {},
-    chatMetadata: { integrity: 'harbor-uuid' }, connectionQueue: null,
+    chatMetadata: { integrity: 'harbor-uuid' }, connectionQueue: null, messages: [],
 }));
 
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), enabled: () => true } }));
@@ -100,7 +100,7 @@ vi.mock('../src/sillytavern/world-info.js', () => ({
         Object.assign(host.books[bookName].entries[uid], { comment, content }, keys ? { key: [...keys] } : {});
     }),
 }));
-vi.mock('../src/shared/chat-messages.js', () => ({ chatMessages: () => [] }));
+vi.mock('../src/shared/chat-messages.js', () => ({ chatMessages: () => [], storyMessages: () => host.messages }));
 vi.mock('../src/shared/progress-tracker.js', () => ({
     progressTracker: { show: vi.fn(), setCancelHandler: vi.fn(), updateCurrentItem: vi.fn(), updateProgress: vi.fn(), addError: vi.fn(), complete: vi.fn(), reopen: vi.fn() },
 }));
@@ -253,7 +253,7 @@ beforeEach(() => {
         collectionMeta: {}, events: [], merges: {}, chatBooks: ['Harbor Atlas'], selections: {}, isYes: true, isLoreBaseWriting: false,
         inUseCollectionId: 'harbor-collection', ask: answering(), loreBaseKeys: {},
         characters: [{ name: 'Keeper Orrin', description: 'Keeper Orrin keeps the lighthouse with his cat, Biscuit.' }],
-        connectionQueue: new CallQueue(),
+        connectionQueue: new CallQueue(), messages: [],
     });
     host.chatChangeHandlers.clear();
 });
@@ -376,6 +376,47 @@ describe('a run (§4.2 to §4.6)', () => {
         ];
         await runAfterEventBase();
         expect(checkedNames()).toEqual(['Tamsin']);
+    });
+
+    it('writes no entry for the persona under a longer name, a name the user played under earlier, or a nickname the name check finds', async () => {
+        host.messages = [{ is_user: true, name: 'Ash' }, { is_user: false, name: 'Tamsin' }];
+        host.events = [...eventsNaming('Wren Ashdown', 15), ...eventsNaming('Ash', 14), ...eventsNaming('Birdie', 13), ...eventsNaming('Tamsin', 12)];
+        host.ask = answering({ Birdie: { answer: 'same_as', same_as: 'Wren' } });
+        await runAfterEventBase();
+        expect(checkedNames()).toEqual(['Birdie', 'Tamsin']);
+        expect(createLorebookEntry.mock.calls.map(([, fields]) => fields.comment)).toEqual(['Tamsin']);
+        expect(record().entries.Birdie).toEqual({ state: 'same_as', sameAs: 'Wren' });
+    });
+
+    it("leaves the persona's entry of an earlier run as it is, its keys too, even as the name check finds a nickname of theirs", async () => {
+        host.worldNames.push(BOOK);
+        host.chatBooks.push(BOOK);
+        const entry = { uid: 3, comment: 'Wren', key: ['Wren'], content: 'Wren sails.' };
+        host.books[BOOK] = { entries: { 3: { ...entry } } };
+        const written = { state: 'written', uid: '3', writtenAtEvents: 10, lastReadEventSortKey: 0, contentHash: entryContentHash('Wren sails.') };
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: { Wren: written } } };
+        host.events = [...eventsNaming('Wren', 60), ...eventsNaming('Birdie', 13)];
+        host.ask = answering({ Birdie: { answer: 'same_as', same_as: 'Wren' } });
+        await runAfterEventBase();
+        await runEntityLoreNow();
+        await writeEntityLoreEntryNow('Wren');
+        expect(host.books[BOOK].entries).toEqual({ 3: entry });
+        expect(record().entries).toEqual({ Wren: written, Birdie: { state: 'same_as', sameAs: 'Wren' } });
+    });
+
+    it("adds no key to an entry that is the persona's by a merge alone", async () => {
+        host.worldNames.push(BOOK);
+        host.chatBooks.push(BOOK);
+        const entry = { uid: 3, comment: 'Red', key: ['Red', 'Wren'], content: 'Red sails.' };
+        host.books[BOOK] = { entries: { 3: { ...entry } } };
+        const written = { state: 'written', uid: '3', writtenAtEvents: 10, lastReadEventSortKey: 0, contentHash: entryContentHash('Red sails.') };
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: { Red: written } } };
+        host.merges = { Red: ['Wren'] };
+        host.events = [...eventsNaming('Red', 60), ...eventsNaming('Birdie', 13)];
+        host.ask = answering({ Birdie: { answer: 'same_as', same_as: 'Red' } });
+        await runAfterEventBase();
+        expect(host.books[BOOK].entries).toEqual({ 3: entry });
+        expect(record().entries).toEqual({ Red: written, Birdie: { state: 'same_as', sameAs: 'Red' } });
     });
 
     it('writes at most 5 after an EventBase run, most events first', async () => {
@@ -1383,7 +1424,7 @@ describe('names in another book the chat loads (E1 to E3 of entity-lore-names-ac
         host.events = eventsNaming('Isolde', 12);
         host.ask = answering({ Isolde: { answer: 'same_as', same_as: '[NPC] Ysolde' } });
         await runAfterEventBase();
-        expect(checkText()).toContain('- Captain Brannoc\n- [NPC] Ysolde\n\n');
+        expect(checkText()).toContain('- Captain Brannoc\n- [NPC] Ysolde\n- Wren\n\n');
         expect(log.warn).toHaveBeenCalledWith('[VectFox-EntityLore] The name check: 1 answer could not be read; those names stay due');
         expect(record().entries.Isolde).toMatchObject({ state: 'written' });
         expect(host.loreBaseKeys['Harbor Atlas'][1]).toEqual(['Ysolde', 'harbor witch']);

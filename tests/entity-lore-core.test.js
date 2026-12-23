@@ -200,7 +200,7 @@ describe('the record', () => {
 describe('exclusionOf', () => {
     const chat = {
         characterNames: ['Captain Oswin', 'Wren'],
-        personaName: 'Ash',
+        personaNames: ['Ash'],
         loreEntries: [loreEntry('Harbor Atlas', 1, 'Harbor Watch'), loreEntry('Harbor Atlas', 2, '', ['Tidewardens'])],
         isInCardDescription: name => ['Gull'].includes(name),
     };
@@ -217,7 +217,20 @@ describe('exclusionOf', () => {
         expect(exclusionOf(row('The Captain', 30, ['captain oswin']), chat)).toBe(EXCLUSION.chatCharacter);
         expect(exclusionOf(row('Mira', 30, ['Mirabel']), chat)).toBeNull();
         expect(exclusionOf(row('Mira', 30), {})).toBeNull();
-        expect(exclusionOf(row('Mira', 30), { personaName: '', characterNames: ['  '] })).toBeNull();
+        expect(exclusionOf(row('Mira', 30), { personaNames: [''], characterNames: ['  '] })).toBeNull();
+    });
+
+    it.each([
+        ['Wren', ['Wren Ashdown'], true], ['Mira Ashdown', ['Wren Ashdown'], false], ['Lord Ashdown', ['Wren Ashdown'], false],
+        ['Wren Ashdown', ['Wren'], true], ['Captain Wren', ['Wren'], true], ["Wren's mother", ['Wren'], false], ['Wrenna', ['Wren'], false],
+        ['Corin', ['Wren', 'Corin'], true],
+    ])('takes %s for the persona of %j: %s', (name, personaNames, isPersona) => {
+        expect(exclusionOf(row(name, 30), { personaNames })).toBe(isPersona ? EXCLUSION.persona : null);
+    });
+
+    it('takes a character for the persona by a name merged with theirs, and the chat\'s character never', () => {
+        expect(exclusionOf(row('The Healer', 30, ['Wren']), { personaNames: ['Wren Ashdown'] })).toBe(EXCLUSION.persona);
+        expect(exclusionOf(row('Wren Hale', 30), { personaNames: ['Wren'], characterNames: ['Wren Hale'] })).toBe(EXCLUSION.chatCharacter);
     });
 });
 
@@ -264,6 +277,32 @@ describe('entityLoreStates', () => {
             ['corrie', ENTITY_STATE.sameAs, 'Corin'],
             ['Tess', ENTITY_STATE.deletedByUser, null],
         ]);
+    });
+
+    it("leaves the persona's entry, written by mistake, as it is: never due, whatever the user did to it, and the persona's row once it is deleted", () => {
+        const chat = { personaNames: ['Wren Ashdown'] };
+        const written = withWrittenEntry(emptyRecord(), 'Wren', { uid: 1, writtenAtEvents: 12, content: 'Wren text' });
+        const merged = withMergedEntry(written, { keptName: 'Wren', otherNames: ['Birdie'] }, [1]).record;
+        const statesOf = (record, content) => entityLoreStates([row('Wren', 90)], { record, ...options, chat, bookEntries: [{ uid: 1, content }] });
+        for (const states of [statesOf(written, 'Wren text'), statesOf(written, 'Wren text, by hand'), statesOf(merged, 'Wren text')]) {
+            expect(states[0]).toMatchObject({ state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona, uid: '1' });
+            expect(entriesForRun(states)).toEqual([]);
+            expect(entriesForName(states, 'Wren')).toEqual([]);
+        }
+        const [deleted] = entityLoreStates([row('Wren', 90)], { record: withMissingEntriesDeleted(written, []), ...options, chat });
+        expect(deleted).toMatchObject({ state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona });
+        expect(deleted).not.toHaveProperty('uid');
+    });
+
+    it("takes a character for the persona by a name the name check matched to it, its entry still in the book or not", () => {
+        const chat = { personaNames: ['Wren Ashdown'] };
+        const written = withWrittenEntry(emptyRecord(), 'Red', { uid: 1, writtenAtEvents: 12, content: 'Red text' });
+        const record = withNameCheckAnswer(written, 'Wren', { state: RECORD_STATE.sameAs, sameAs: 'Red' });
+        const [held] = entityLoreStates([row('Red', 90)], { record, ...options, chat, bookEntries: [{ uid: 1, content: 'Red text' }] });
+        expect(held).toMatchObject({ state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona, uid: '1' });
+        const [startedOver] = entityLoreStates([row('Red', 90)], { record: withBookStartedOver(record), ...options, chat });
+        expect(startedOver).toMatchObject({ state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona });
+        expect(startedOver).not.toHaveProperty('uid');
     });
 
     it('makes an entry due again at once when its names changed on StoryArc (D17), unless the user edited or locked it', () => {
@@ -388,6 +427,10 @@ describe('names in another book the chat loads (E1 to E3 of entity-lore-names-ac
             entryTitles: ['Mira', 'Harbor Watch', '[NPC] Ysolde'], sharedTitles: ['Mira', 'Harbor Watch'], keysByTitle: new Map(),
         });
         expect(nameCheckTitles(emptyRecord(), [])).toEqual({ entryTitles: [], sharedTitles: [], keysByTitle: new Map() });
+        // The persona's names too, so a nickname of theirs is same_as them; one a title holds already, bare, only once.
+        const pilot = loreEntry('Harbor Atlas', 4, '[PC] Wren', ['pilot']);
+        expect(nameCheckTitles(emptyRecord(), [pilot], ['wren', 'Ash'])).toMatchObject({ entryTitles: ['[PC] Wren', 'Ash'], sharedTitles: [] });
+        expect(nameCheckTitles(emptyRecord(), [], ['Wren', 'wren'])).toMatchObject({ entryTitles: ['Wren'], sharedTitles: [] });
     });
 
     it("gives the second ask each other book's title with at most 8 of its author keys, in order, each once, none a form of the title or of a key before it (E5)", () => {

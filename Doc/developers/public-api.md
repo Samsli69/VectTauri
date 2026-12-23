@@ -574,7 +574,7 @@ It answers `{ ok: true, chatId, bookName, isBookMade, characters }`. `chatId` is
 | `'not-named'` | Entity-Lore's model found it isn't a named character |
 | `'same-as'` | It's another name of another character in the list |
 | `'in-lorebook'` | It's another name of a character whose entry is in another lorebook |
-| `'excluded'` | Left out: it's the chat's own character, the persona, already in a lorebook, or in the character card |
+| `'excluded'` | Left out: it's the chat's own character, the persona, already in a lorebook, or in the character card. An entry written for the persona by an earlier version is still in `entry` |
 | `'locked'` | The user locked it |
 
 ```js
