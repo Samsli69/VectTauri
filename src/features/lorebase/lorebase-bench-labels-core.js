@@ -141,18 +141,9 @@ export function testerScenesOf(raw) {
 /**
  * The scenes with one more, in place of an earlier label of the same user message; ordered by it, the latest
  * TESTER_LABELS_MAX kept, and the oldest dropped when the labels pass TESTER_LABELS_BYTES_MAX. The newly added label is
- * kept even when it alone is larger than that cap (its entries are already within TESTER_SCENE_ENTRIES_MAX).
- * @param {Array<object>} scenes - From testerScenesOf
- * @param {object} scene - From testerSceneOf
- * @returns {Array<object>}
- */
-export function withTesterScene(scenes, scene) {
-    return withTesterSceneAndNotice(scenes, scene).scenes;
-}
-
-/**
- * withTesterScene, with the sentence to show when the labels reached a cap: what was dropped or left out, or that
- * the labels now hold the most they can. Empty while nothing was capped.
+ * kept even when it alone is larger than that cap (its entries are already within TESTER_SCENE_ENTRIES_MAX). Also
+ * returns the sentence to show when the labels reached a cap: what was dropped or left out, or that the labels now
+ * hold the most they can; empty while nothing was capped.
  * @param {Array<object>} scenes - From testerScenesOf
  * @param {object} scene - From testerSceneOf
  * @returns {{scenes: object[], notice: string}}

@@ -8,8 +8,10 @@ import { benchDatasetOf, validateBenchDataset } from '../src/features/lorebase/l
 import { utf8ByteLength } from '../src/shared/byte-size.js';
 import {
     TESTER_LABELS_BYTES_MAX, TESTER_LABELS_MAX, TESTER_SCENE_ENTRIES_MAX, labelsOfTesterScenes, testerLabelsCapNotice,
-    testerSceneOf, testerScenesOf, withTesterScene, withTesterSceneAndNotice,
+    testerSceneOf, testerScenesOf, withTesterSceneAndNotice,
 } from '../src/features/lorebase/lorebase-bench-labels-core.js';
+
+const withTesterScene = (scenes, scene) => withTesterSceneAndNotice(scenes, scene).scenes;
 
 const report = (overrides = {}) => ({
     sceneIndex: 4,
