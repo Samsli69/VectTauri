@@ -28,8 +28,9 @@ import { getBackend, getBackendForCollection, invalidateBackendHealth, recordQue
 import { resolveBackendForCollection } from '../../shared/collection-ids.js';
 import { getModelFromSettings, resolveEmbeddingProfile, resolveProviderApiUrl } from '../embedding/index.js';
 import { qdrantTarget } from './qdrant-target.js';
-import { isInvalidModelConfigError } from '../../shared/model-config-notifier.js';
+import { isNonRetryableFailure } from '../../shared/non-retryable-error.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
+import { createInsertAttemptBudget, insertAttemptBudgetExhaustedError, insertAttemptBudgetOf } from '../../shared/insert-attempt-budget.js';
 import {
     getOverfetchAmount,
     applyBM25Scoring,
@@ -182,14 +183,18 @@ const isRateLimited = error => RATE_LIMIT_SIGNAL.test(String(error?.message ?? e
  *     t=15s).
  * Attempts still cap at maxHedges + 1 either way.
  *
- * Two failures end the race at once, as themselves, since a fresh connection cannot
- * change them:
- *   - a configuration error (code `invalid_model_config`: a model that is no longer valid,
- *     a collection holding another vector size or made with another CJK tokenizer) fails
- *     the same way on every attempt; its code reaches the caller, which pauses auto-sync
- *     and shows the sticky toast;
+ * A failure that a fresh connection cannot change ends the race at once, as itself:
+ *   - a non-retryable failure (isNonRetryableFailure: a wrong model/configuration, a refused key or
+ *     authorization, an exhausted budget, or a 400/404/422 the provider refused) fails the same way
+ *     on every attempt; its code reaches the caller, which pauses auto-sync and shows the sticky
+ *     toast where it is a configuration error;
  *   - a rate limit (isRateLimited) refuses an attempt fired at once the same way, and more
  *     attempts only prolong it; the caller's retry (RETRY_CONFIG) waits before the next.
+ *
+ * A caller may give `ctx.budget` (insert-attempt-budget.js): every attempt fired — the primary and
+ * each hedge — is a real request and finds the budget spent once the batch's small allowance is
+ * used, so a failing provider costs a bounded number of requests instead of workflow × API ×
+ * hedge. Without a budget the race keeps its own `maxHedges + 1` ceiling.
  *
  * When every attempt has failed: if they all failed within the first hedge slot
  * (thresholdMs), the race saw no stall, so it throws the last attempt's error for the
@@ -204,7 +209,8 @@ const isRateLimited = error => RATE_LIMIT_SIGNAL.test(String(error?.message ?? e
  *   repeat), given a signal that aborts once the race settles
  * @param {number} thresholdMs - Time between attempts (e.g., 15000)
  * @param {number} maxHedges - Number of hedges to fire after primary (e.g., 3)
- * @param {object} ctx - { debugOn, batchIdx, totalBatches, provider } for logging
+ * @param {object} ctx - { debugOn, batchIdx, totalBatches, provider, budget } for logging, and the batch's shared
+ *   attempt budget when the caller keeps one
  * @returns {Promise<*>} - Result of the first attempt to succeed
  */
 export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
@@ -212,7 +218,7 @@ export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
         let settled = false;
         const timers = [];
         const errors = [];
-        const { debugOn, batchIdx, totalBatches, provider } = ctx || {};
+        const { debugOn, batchIdx, totalBatches, provider, budget } = ctx || {};
         // Every attempt's signal: aborted when the race settles, before the caller hears the outcome.
         const raceEnd = new AbortController();
 
@@ -242,17 +248,21 @@ export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
         // stays at maxHedges + 1.
         let hedgesFired = 0;
         let attemptsInFlight = 0;
+        let attemptsStarted = 0;
         const hedgeTimers = new Map();
         const raceStart = performance.now();
+        // A budget is spent by the attempt's own request (the caller's fn takes its unit); the race only asks whether
+        // one more may be fired.
+        const mayAttempt = () => !budget || budget.canTake();
 
         const buildHedgeFatal = () => {
             const lastError = errors.length ? errors[errors.length - 1].error : null;
             const tail = lastError
                 ? `last error: ${lastError?.name || 'Error'}: ${lastError?.message || lastError}`
-                : `${maxHedges + 1} attempts still in-flight at cutoff, none returned`;
+                : `${attemptsInFlight} attempts still in-flight at cutoff, none returned`;
             const elapsed = ((performance.now() - raceStart) / 1000).toFixed(1);
             const fatalErr = new Error(
-                `Hedge fatal: ${maxHedges + 1} attempts via ${provider} failed in ${elapsed}s — ${tail}`,
+                `Hedge fatal: ${attemptsStarted} attempts via ${provider} failed in ${elapsed}s — ${tail}`,
             );
             fatalErr.name = 'HedgeFatalError';
             fatalErr.isHedgeFatal = true;
@@ -260,7 +270,7 @@ export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
         };
 
         const startHedge = (i, isEarly) => {
-            if (settled || i > maxHedges) return;
+            if (settled || i > maxHedges || !mayAttempt()) return;
             hedgesFired = i;
             const scheduled = hedgeTimers.get(i);
             if (scheduled) {
@@ -276,8 +286,10 @@ export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
         };
 
         const fire = (attemptIdx) => {
+            if (!mayAttempt()) return false;
             const start = performance.now();
             attemptsInFlight++;
+            attemptsStarted++;
             fn(raceEnd.signal).then(
                 (r) => {
                     attemptsInFlight--;
@@ -313,7 +325,7 @@ export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
                     }
                     // A configuration error would fail every hedge the same way, and a rate limit
                     // would refuse every hedge fired now (see above).
-                    if (isInvalidModelConfigError(e) || isRateLimited(e)) {
+                    if (isNonRetryableFailure(e) || isRateLimited(e)) {
                         settle('err', e);
                         return;
                     }
@@ -323,7 +335,7 @@ export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
                     // next slot would leave an insert that failed at 0.7s idle until
                     // t=15s, so a failure starts the next hedge at once.
                     if (settled) return;
-                    if (hedgesFired < maxHedges) {
+                    if (hedgesFired < maxHedges && mayAttempt()) {
                         startHedge(hedgesFired + 1, true);
                         return;
                     }
@@ -337,17 +349,21 @@ export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
                     }
                 },
             );
+            return true;
         };
 
         // Primary at t=0
-        fire(0);
+        if (!fire(0)) {
+            settle('err', budget ? insertAttemptBudgetExhaustedError(budget) : new Error('No attempt could be fired'));
+            return;
+        }
 
         // Schedule hedges at t=thresholdMs, 2×thresholdMs, ..., maxHedges×thresholdMs
         for (let i = 1; i <= maxHedges; i++) {
             const scheduled = setTimeout(() => {
                 // A failure may already have brought this slot forward; the clock must
                 // not fire it a second time.
-                if (settled || hedgesFired >= i) return;
+                if (settled || hedgesFired >= i || !mayAttempt()) return;
                 startHedge(i, false);
             }, i * thresholdMs);
             hedgeTimers.set(i, scheduled);
@@ -381,8 +397,9 @@ const RETRY_CONFIG = {
         // the provider's own error instead, which the keywords below retry after a wait. See
         // InternalProject/Vectfox/plans/executed/embedding-resilience-hedge-and-diagnostics.md §6.5.
         if (error?.isHedgeFatal === true) return false;
-        // A configuration error fails the same way on every attempt, whatever words its message holds.
-        if (isInvalidModelConfigError(error)) return false;
+        // A failure a retry cannot change — wrong model/configuration, refused key, exhausted budget, or a 400/404/422
+        // the provider refused — fails the same way on every attempt, whatever words its message holds.
+        if (isNonRetryableFailure(error)) return false;
         // Catch AbortSignal.timeout()'s DOMException ("TimeoutError" / message
         // "signal timed out") before the keyword fallback: "timed out" does not
         // contain "timeout", so the keyword list alone would not retry a request
@@ -489,6 +506,9 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
         // "Embedding calls that don't get stuck", has the trade-offs.
         const BATCH_SIZE = isLocalGpuSource ? 1 : configuredBatchSize;
         const batches = chunkArray(items, BATCH_SIZE);
+        // EventBase's insert retry hands its batch's budget down here, so its retries, this API's retries and every
+        // hedge share one small allowance; any other caller gets one budget per batch chunk below.
+        const sharedBudget = insertAttemptBudgetOf(settings);
 
         log.verbose(`VectFox: Processing ${items.length} items in ${batches.length} batch(es) of up to ${BATCH_SIZE}${hasRateLimit ? ` with rate limit (Max ${rateLimitCalls} calls / ${rateLimitSeconds}s)` : ''}`);
 
@@ -514,17 +534,37 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
         // One batch's retries and logs: each batch gets its own attempt counter and timing, and
         // each line carries `batch X/Y`.
         const makeProcessBatch = (batch, batchIdx, batchItemCount) => async () => {
+            // EventBase's runner hands a pool (one budget per insert batch, kept across its retry rounds); a single
+            // budget is also honoured, and any other caller gets one budget per batch chunk.
+            const budget = sharedBudget?.budgetFor ? sharedBudget.budgetFor(batchIdx) : sharedBudget ?? createInsertAttemptBudget();
             let attemptCount = 0;
+            let lastFailure = null;
             await retry(async () => {
                 attemptCount++;
                 const attemptStart = performance.now();
                 const debugOn = log.enabled('verbose');
+                if (abortSignal?.aborted) throw Object.assign(new Error('Vectorization stopped by user'), { name: 'AbortError' });
+                // The budget is spent: nothing more is sent, and the last real failure is the one the caller sees.
+                if (!budget.canTake()) throw lastFailure ?? insertAttemptBudgetExhaustedError(budget);
                 log.verbose(
                     `VectFox: insert batch ${batchIdx}/${batches.length} attempt ${attemptCount}/${RETRY_CONFIG.maxAttempts} — POST ${batchItemCount} item(s) via ${settings.embedding_provider}${hedgeEnabled ? ' [hedge armed]' : ''}`,
                 );
                 try {
-                    if (abortSignal?.aborted) throw Object.assign(new Error('Vectorization stopped by user'), { name: 'AbortError' });
-                    const insertCall = signal => backend.insertVectorItems(collectionId, batch, settings, signal);
+                    // Every real request — primary, hedge or retry round — takes one unit before it is sent.
+                    const insertCall = signal => {
+                        if (!budget.take()) return Promise.reject(lastFailure ?? insertAttemptBudgetExhaustedError(budget));
+                        let request;
+                        try {
+                            request = backend.insertVectorItems(collectionId, batch, settings, signal);
+                        } catch (error) {
+                            lastFailure = error;
+                            throw error;
+                        }
+                        return Promise.resolve(request).catch(error => {
+                            lastFailure = error;
+                            throw error;
+                        });
+                    };
                     if (hedgeEnabled) {
                         // Each attempt stops on the user's Stop or on the end of its race, whichever comes first.
                         const hedgedInsertCall = raceSignal => insertCall(abortSignal ? AbortSignal.any([abortSignal, raceSignal]) : raceSignal);
@@ -533,6 +573,7 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
                             batchIdx,
                             totalBatches: batches.length,
                             provider: settings.embedding_provider,
+                            budget,
                         });
                     } else {
                         await insertCall(abortSignal);
@@ -560,7 +601,12 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
                     }
                     throw err;
                 }
-            }, { ...RETRY_CONFIG, signal: abortSignal });
+            }, {
+                ...RETRY_CONFIG,
+                // A new round only starts while the batch's budget allows a real request.
+                shouldRetry: error => budget.canTake() && RETRY_CONFIG.shouldRetry(error),
+                signal: abortSignal,
+            });
         };
 
         // Every POST waits its turn on the embedding connection, one call of its rate limit, and a wait for its turn
@@ -698,9 +744,11 @@ function embeddingIdentity(settings) {
  * retryAfterMsOf, src/shared/retry.js): a provider 500 or
  * 429 ("The engine is currently overloaded") tends to clear within a second, and an
  * immediate retry usually meets the same failure. A second failure throws, because
- * every route needs the vector and no fallback could succeed without it. An
- * invalid-model error is not retried: it fails the same way every time and must
- * reach the sticky model-config popup. Nor is a request its signal cancelled.
+ * every route needs the vector and no fallback could succeed without it. A failure
+ * a retry cannot change is not retried (isNonRetryableFailure: a wrong model or
+ * configuration, a refused key or authorization, an exhausted budget, a 400/404/422):
+ * it fails the same way every time, and a model-configuration error must reach the
+ * sticky model-config popup. Nor is a request its signal cancelled.
  *
  * @param {object} backend - VectorBackend instance (see embedQuery)
  * @param {string} searchText - Text to embed
@@ -726,8 +774,9 @@ export const QUERY_EMBEDDING_RETRY_PAUSE_MS = 1000;
 
 /**
  * A query embedding, tried again once after QUERY_EMBEDDING_RETRY_PAUSE_MS (or the failure's Retry-After,
- * when it asks for longer) when it fails for any reason but a wrong
- * configuration, which no retry fixes. Once `signal` fires there is no retry, and the pause before one ends with it.
+ * when it asks for longer) when it fails for a reason a retry may clear. A non-retryable failure
+ * (isNonRetryableFailure: wrong configuration, refused key or authorization, budget, 400/404/422) is thrown
+ * at once, as is one the request's signal cancelled; the pause before a retry ends with that signal.
  * @template T
  * @param {() => Promise<T>} embed
  * @param {AbortSignal|null} [signal] - The request's signal
@@ -737,7 +786,7 @@ async function embedWithOneRetry(embed, signal = null) {
     try {
         return await embed();
     } catch (error) {
-        if (error?.code === 'invalid_model_config' || signal?.aborted) throw error;
+        if (isNonRetryableFailure(error) || signal?.aborted) throw error;
         const pauseMs = Math.max(QUERY_EMBEDDING_RETRY_PAUSE_MS, retryAfterMsOf(error) ?? 0);
         log.warn(`VectFox: query embedding failed, retrying once in ${pauseMs} ms — ${error?.message || error}`);
         await waitUnlessAborted(pauseMs, signal);

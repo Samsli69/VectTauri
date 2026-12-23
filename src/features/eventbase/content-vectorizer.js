@@ -706,10 +706,10 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
         }
         // Insert failures carry Qdrant's own words, too long for a toast; a dialog lets the user read and copy them.
         if (error?.code === 'insert_failed_max_retries') {
-            log.error('[EventBase] Insert failed after 3 retries:', error);
+            log.error('[EventBase] Insert failed after its retries:', error);
             await noticePopup([
                 { text: 'EventBase stopped: the database refused the events.' },
-                { text: 'VectFox tried 3 times. Nothing was half written, and the next run starts where this one stopped.' },
+                { text: 'VectFox tried its insert retries, within a bounded number of requests. Nothing was half written, and the next run starts where this one stopped.' },
                 { text: 'The database said:', name: error.message },
             ], { isWide: true });
             return null;

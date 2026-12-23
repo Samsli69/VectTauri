@@ -10,6 +10,7 @@ import { storyMessages } from '../../shared/chat-messages.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { isInvalidModelConfigError, notifyInvalidModel } from '../../shared/model-config-notifier.js';
+import { isAuthFailure, isBudgetFailure } from '../../shared/non-retryable-error.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { isBackendAvailable, probeBackendHealth } from '../vector-backend/index.js';
@@ -46,9 +47,34 @@ const TRIGGERS_WITHOUT_POPUP = new Set(['MESSAGE_SENT', BEFORE_REPLY_TRIGGER]);
 const RETRY_DELAYS = [5000, 15000, 45000, 120000];
 const RETRY_TRIGGER = 'NEW_CHAT_RETRY';
 const MODEL_PAUSED = 'Auto-sync paused after a model configuration error. Check EventBase output tokens and provider settings.';
+const KEY_PAUSED = 'Auto-sync paused after the provider refused the API key or authorization. Check the EventBase API key or connection profile.';
+const BUDGET_PAUSED = 'Auto-sync paused after the model spending limit was reached. Raise the limit, or turn auto-sync back on.';
 let pendingStart = null;
 let createdId = null;
 let startupStatus = null;
+
+/**
+ * Whether a failed auto-sync run pauses the collection as a wrong model does: the model, the key or the spending
+ * budget must change before a later turn could get through.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isPausableFailure(error) {
+    return isInvalidModelConfigError(error) || isAuthFailure(error) || isBudgetFailure(error);
+}
+
+/**
+ * Turn auto-sync off for the collection that failed, say why on the new-chat status line and show the sticky notice,
+ * as a model-configuration error does.
+ * @param {Error} error
+ * @param {{chatId: string|null, uuid: string|null, registryKey: string}} where
+ */
+function pauseForFailure(error, { chatId, uuid, registryKey }) {
+    notifyInvalidModel(error.message);
+    pauseCollectionAutoSync(registryKey);
+    const status = isBudgetFailure(error) ? BUDGET_PAUSED : isAuthFailure(error) ? KEY_PAUSED : MODEL_PAUSED;
+    statusFor(chatId, uuid, status, registryKey);
+}
 
 export function resetNewChatStart() {
     clearTimeout(pendingStart?.timer);
@@ -395,10 +421,16 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
             return;
         }
         // Thrown on, the error would reach no one who can act, and auto-sync would fail again on every message.
-        if (isInvalidModelConfigError(error)) {
-            notifyInvalidModel(error.message);
-            pauseCollectionAutoSync(activeCollection.registryKey);
-            statusFor(chatId, uuid, MODEL_PAUSED, activeCollection.registryKey);
+        // A wrong model, a refused key or an exhausted budget pauses the collection, as it would meet the same answer
+        // on every later turn.
+        if (isPausableFailure(error)) {
+            pauseForFailure(error, { chatId, uuid, registryKey: activeCollection.registryKey });
+            return;
+        }
+        // The endpoint could not be reached: the LLM call circuit breaker bounds the calls later turns make, and the
+        // next message tries again. Rethrowing here reached no handler (src/index.js runs auto-sync fire-and-forget).
+        if (error?.code === 'connection_failed' || error?.kind === 'connection') {
+            log.warn(`[AutoSync] The EventBase connection failed, so this run stopped; the next message tries again: ${error?.message || error}`);
             return;
         }
         throw error;
@@ -406,15 +438,11 @@ async function synchronizeChat(settings, triggerEvent = null, run = null) {
     log.lifecycle(`[AutoSync] runEventBaseIngestion result: ${result.eventsExtracted} events from ${result.windowsProcessed} windows, ${result.windowsSkipped ?? 0} skipped`);
     log.trace('[AutoSync] runEventBaseIngestion result:', result);
 
-    // A run before a reply that ended has told why itself. A model the provider refused, which ended it, still turns
-    // auto-sync off for the collection, with its sticky popup.
+    // A run before a reply that ended has told why itself. A wrong model, a refused key or an exhausted budget, which
+    // ended it, still turns auto-sync off for the collection, with its sticky popup.
     if (run && !run.isCurrent()) {
         const failure = run.endReason()?.error;
-        if (isInvalidModelConfigError(failure)) {
-            notifyInvalidModel(failure.message);
-            pauseCollectionAutoSync(activeCollection.registryKey);
-            statusFor(chatId, uuid, MODEL_PAUSED, activeCollection.registryKey);
-        }
+        if (isPausableFailure(failure)) pauseForFailure(failure, { chatId, uuid, registryKey: activeCollection.registryKey });
         return;
     }
 
@@ -487,8 +515,8 @@ async function waitForAutoSyncGoingOn() {
 /**
  * Tell how auto-sync before a reply ended before its work did: the step that failed, the steps still running at the
  * limit, or the auto-sync it was still waiting for. The console line gives every step's time; the yellow toast shows
- * once a chat until a run before a reply finishes in time. A model the provider refused gets its sticky popup instead
- * (synchronizeChat).
+ * once a chat until a run before a reply finishes in time. A wrong model, a refused key or an exhausted budget gets
+ * its sticky popup instead (synchronizeChat).
  *
  * @param {import('../../shared/timed-run.js').TimedRun} run
  * @param {{uuid: string|null, isWaitingForAnotherRun: boolean}} when - The chat, and whether the run was still waiting
@@ -500,7 +528,7 @@ function tellStopBeforeReply(run, { uuid, isWaitingForAnotherRun }) {
         ? `${AUTO_SYNC_RUN_NAME} stopped at its ${(run.timeLimitMs / 1000).toFixed(1)} s limit while it waited for the auto-sync already reading the chat, so it read nothing itself. ${SLOW_EXTRACTION_ADVICE}`
         : describeRunEnd(run);
     log.warn(`[AutoSync] ${message} The reply still goes out, with the messages auto-sync did not read in its prompt. Steps: ${describeRunSteps(run)}.`);
-    if (isInvalidModelConfigError(end?.error) || chatsToldOfStopBeforeReply.has(uuid)) return;
+    if (isPausableFailure(end?.error) || chatsToldOfStopBeforeReply.has(uuid)) return;
     chatsToldOfStopBeforeReply.add(uuid);
     toast.warning(
         `${message} The reply still goes out, with the messages auto-sync did not read in its prompt; auto-sync reads them after the reply.`,

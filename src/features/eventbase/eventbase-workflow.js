@@ -35,12 +35,14 @@ import { formatRetrievedMemories, MEMORY_FRAMING } from './eventbase-memory-bloc
 import { readEntityMerges } from './story-arc-entities.js';
 import { accountPersonaNames } from '../../sillytavern/personas.js';
 import { keepSearch, reusableSearch, reuseEpoch, searchReuseKey } from '../../shared/eventbase-search-reuse.js';
-import { TRACE_STATUS, finalizeRetrievalTrace } from '../../shared/retrieval-trace.js';
+import { TRACE_STATUS, finalizeRetrievalTrace, getLastRetrievalTrace } from '../../shared/retrieval-trace.js';
 import { noteMemoryBlockBudget } from '../../shared/context-report.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { isExtractionTimeout } from '../../shared/extraction-timeout.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
 import { isInvalidModelConfigError, notifyInvalidModel, notifyMemoryNotInjected } from '../../shared/model-config-notifier.js';
+import { createInsertAttemptBudgetPool, withInsertAttemptBudget } from '../../shared/insert-attempt-budget.js';
+import { isAuthFailure, isBudgetFailure, isNonRetryableFailure } from '../../shared/non-retryable-error.js';
 import { resolveEventBaseRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
 import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS, describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { log } from '../../sillytavern/log.js';
@@ -101,6 +103,19 @@ export function getCommitBoundary(messages, settings) {
     if (settings?.eventbase_autosync_settle_lag === false) return total; // feature off → no lag
     const lag = getAutoSyncWindowSize(settings);
     return Math.max(0, total - lag);
+}
+
+/**
+ * The fatal code of an insert failure no retry can change: the same codes EventBase's extraction raises, so auto-sync
+ * pauses on a refused key or an exhausted budget as it does on a wrong model, and shows the sticky notice.
+ * @param {Error} error
+ * @returns {'invalid_model_config'|'invalid_api_key'|'spending_limit'}
+ */
+function _insertFatalCodeOf(error) {
+    if (isInvalidModelConfigError(error) || error?.code === 'invalid_model_config') return 'invalid_model_config';
+    if (isAuthFailure(error)) return 'invalid_api_key';
+    if (isBudgetFailure(error)) return 'spending_limit';
+    return 'invalid_model_config';
 }
 
 // ---------------------------------------------------------------------------
@@ -862,33 +877,49 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
      * Wraps insertEvents with up to 3 attempts, 5 then 10 seconds apart, for
      * transient Qdrant hiccups rather than sustained outages. On exhaustion,
      * throws an EventBaseFatalError tagged "insert_failed_max_retries" so the UI
-     * can show the underlying Qdrant message. A configuration error, such as a
-     * collection holding another vector size, fails the same way every time, so
-     * it stops the run at once as an EventBaseFatalError tagged
-     * "invalid_model_config", which pauses auto-sync. In a timed run an attempt
-     * takes no abort signal: once sent it finishes past the run's end, as
-     * Similharity writes it anyway and the window record is written only once
-     * it answers (D11 of reply-search-steps-and-cancel.md). Under the user's
-     * Stop it carries that signal, so Stop cancels the attempt in flight and
-     * its windows stay unread for the next run. Either way, once the run has
-     * stopped no attempt starts, and the wait before one ends at once.
+     * can show the underlying Qdrant message. A failure no retry can change
+     * (isNonRetryableFailure: a wrong model or configuration, a refused key or
+     * authorization, an exhausted budget, or a 400/404/422 the provider refused)
+     * stops the run at once as an EventBaseFatalError whose code pauses auto-sync
+     * as "invalid_model_config" does (auth reaches "invalid_api_key", budget
+     * "spending_limit"). In a timed run an attempt takes no abort signal: once
+     * sent it finishes past the run's end, as Similharity writes it anyway and the
+     * window record is written only once it answers (D11 of
+     * reply-search-steps-and-cancel.md). Under the user's Stop it carries that
+     * signal, so Stop cancels the attempt in flight and its windows stay unread for
+     * the next run. Either way, once the run has stopped no attempt starts, and the
+     * wait before one ends at once.
+     *
+     * Each insert batch has one small real-request budget (INSERT_ATTEMPT_BUDGET),
+     * shared with the vector API through the settings it is handed
+     * (withInsertAttemptBudget): EventBase's retry rounds, the API's retries and the
+     * hedge all take from it, so a failing provider costs a bounded number of
+     * requests instead of stacking 3 × 4 × 4. The pool holds one budget per insert
+     * batch, so a run that sends several batches does not spend another batch's
+     * allowance. Rounds end once any batch's budget is spent, and the last real
+     * failure is the one reported.
      */
     async function _insertWithRetry(events, batchFirstIdx) {
+        const budgets = createInsertAttemptBudgetPool();
+        const insertSettings = withInsertAttemptBudget(settings, budgets);
         let lastErr;
+        let attemptsMade = 0;
         for (let attempt = 1; attempt <= 3; attempt++) {
             if (abortSignal?.aborted) {
                 const err = new Error('Aborted before insert attempt');
                 err.name = 'AbortError';
                 throw err;
             }
+            // The previous attempt spent the batch's budget, hedges included: no further request is sent.
+            if (attempt > 1 && budgets.isExhausted) break;
+            attemptsMade = attempt;
             try {
-                await insertEvents(events, settings, insertSignal, collectionId);
+                await insertEvents(events, insertSettings, insertSignal, collectionId);
                 writeEventBaseProgress(registryKey, { hasNoEventsYet: undefined });
                 if (attempt > 1) log.verbose(`[EventBase] Insert recovered on attempt ${attempt}/3`);
                 return; // success
             } catch (err) {
                 if (err?.name === 'AbortError' || abortSignal?.aborted) throw err;
-                if (isInvalidModelConfigError(err)) throw new EventBaseFatalError(err.message, 'invalid_model_config');
                 // Hedge-fatal bypass: the hedge race ran past its first slot and every fresh-connection
                 // attempt failed or hung, so another round would meet the same stalled upstream. Throw
                 // up to the coordinator so the user can press Continue later when conditions improve.
@@ -896,8 +927,11 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 // and take the waits below.
                 // See InternalProject/Vectfox/plans/executed/embedding-resilience-hedge-and-diagnostics.md §6.5.
                 if (err?.isHedgeFatal === true) throw err;
+                if (isNonRetryableFailure(err)) throw new EventBaseFatalError(err.message, _insertFatalCodeOf(err));
                 lastErr = err;
                 log.warn(`[EventBase] Insert batch starting at window ${batchFirstIdx} attempt ${attempt}/3 failed: ${err?.message || err}`);
+                // The batch's shared attempt budget may be spent (hedges included): the next round would send nothing.
+                if (budgets.isExhausted) break;
                 if (attempt < 3) {
                     // 5s then 10s: the common failure here is Qdrant under transient
                     // load returning truncated JSON (Similharity throws "Unexpected
@@ -916,8 +950,11 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 }
             }
         }
+        const budgetSpent = budgets.isExhausted;
         throw new EventBaseFatalError(
-            `EventBase: insert failed after 3 retries — ${lastErr?.message || lastErr}`,
+            budgetSpent
+                ? `EventBase: insert failed after ${attemptsMade} attempt(s), an insert batch's ${budgets.limit}-request budget spent — ${lastErr?.message || lastErr}`
+                : `EventBase: insert failed after 3 retries — ${lastErr?.message || lastErr}`,
             'insert_failed_max_retries',
         );
     }
@@ -1498,7 +1535,7 @@ function previewAnswer({ lockedLiveCollections, archiveCollections }, found) {
  * @param {boolean} [params.isQuiet] - A preview for a caller that answers with what it found (searchEventBaseAsReply):
  *   none of a reply's popups show, and a failed search is left to its answer; a setup that cannot run still says so
  * @returns {Promise<void|{injectionText: string|null, eventCount: number, events: object[], failureMessage: string,
- *   lockedCollectionsCount: number, archiveCollectionsCount: number, storyArc?: object|null}>} A preview's answer while
+ *   lockedCollectionsCount: number, archiveCollectionsCount: number, storyArc?: object|null, retrievalTrace?: object}>} A preview's answer while
  *   its run goes on: the block, null when there is none; the events it holds, in the order the search ranked them; why
  *   a search failed, '' when none did; and how many collections it searched. Nothing once the run has ended, as its
  *   caller then says why: the reply step's runWithinTimeLimit, or previewEventBaseRetrieval
@@ -1672,6 +1709,25 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
                 : {}),
         });
     };
+    /**
+     * The finalized trace this preview's own search left for the chat, when it has one: not a reply's reused search,
+     * recorded for this chat, and still the current trace. Absent when the inspector was off, the search was reused,
+     * the search failed before recording a trace, or the chat changed.
+     */
+    const dryRunTrace = () => {
+        if (!dryRun || reusedSearch || !traceToken || traceChatKey === null) return null;
+        const currentChatKey = String(getChatUUID() || getCurrentChatId() || '');
+        if (currentChatKey !== traceChatKey) return null;
+        const trace = getLastRetrievalTrace(traceChatKey);
+        if (!trace || trace.finalized !== true) return null;
+        const token = trace.token;
+        return typeof token === 'string' && token !== traceToken ? null : trace;
+    };
+    /** A dry-run answer, with its retrieval trace when the search left one (a reply's answer carries none). */
+    const dryRunAnswer = found => {
+        const trace = dryRunTrace();
+        return previewOf(trace ? { ...found, retrievalTrace: trace } : found);
+    };
 
     log.trace('[EventBase] Retrieval debug:', debug);
     // A search that failed on its setup, such as a deleted embedding profile, fails every turn until the user fixes it,
@@ -1702,7 +1758,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             else if (!hasFailedSearch) toast.info('EventBase: no events matched', 'VectFox Retrieval');
         }
         finalizeTrace([], '');
-        if (dryRun) return previewOf({ failureMessage });
+        if (dryRun) return dryRunAnswer({ failureMessage });
         setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
         return;
     }
@@ -1736,7 +1792,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     if (!injectionText) {
         log.verbose('[EventBase] Injection text empty after formatting');
         finalizeTrace(Array.isArray(injectionResult.selectedEvents) ? injectionResult.selectedEvents : [], '', { storyArc: Boolean(storyArcShape) });
-        if (dryRun) return previewOf({ failureMessage });
+        if (dryRun) return dryRunAnswer({ failureMessage });
         setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
         return;
     }
@@ -1761,7 +1817,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     // Dry-run: return text without touching the extension prompt slot
     if (dryRun) {
         finalizeTrace(injectionResult.selectedEvents, injectionText, { storyArc: Boolean(storyArcShape), budget: injectionResult.budget });
-        return previewOf({ injectionText, eventCount: injectedCount, events: injectionResult.selectedEvents, resolvedEventIds: injectionResult.resolvedEventIds ?? [], failureMessage, storyArc: debug?.storyArc ?? null });
+        return dryRunAnswer({ injectionText, eventCount: injectedCount, events: injectionResult.selectedEvents, resolvedEventIds: injectionResult.resolvedEventIds ?? [], failureMessage, storyArc: debug?.storyArc ?? null });
     }
 
     // Clear any previous EventBase injection
@@ -1813,7 +1869,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
  * popup, as on a reply, and the console line gives every step's time.
  * @param {object} params - runEventBaseRetrieval's, without dryRun and run
  * @returns {Promise<{injectionText: string|null, eventCount: number, events: object[], failureMessage: string,
- *   lockedCollectionsCount: number, archiveCollectionsCount: number, storyArc?: object|null}>}
+ *   lockedCollectionsCount: number, archiveCollectionsCount: number, storyArc?: object|null, retrievalTrace?: object}>}
  */
 export async function previewEventBaseRetrieval(params) {
     const searched = searchedCollectionsOf(params.settings, params);

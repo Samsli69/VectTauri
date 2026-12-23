@@ -272,6 +272,53 @@ describe('auto-sync and the collection in use', () => {
         expect(newChatStartStatus(LATER.registryKey)).toContain('model configuration');
         expect(newChatStartStatus(FIRST.registryKey)).toBeNull();
     });
+
+    it('turns auto-sync off the same way when the provider refuses the API key', async () => {
+        const inUse = { ...LATER, isAutoSyncOn: true, isLockedHere: true };
+        mocks.inUse = { collection: inUse, reason: null, collections: [FIRST, inUse], lockedElsewhere: [] };
+        const refusal = Object.assign(new Error('EventBase: OpenRouter authentication failed (401). Check your API key.'), { code: 'invalid_api_key' });
+        mocks.runEventBaseIngestion.mockRejectedValueOnce(refusal);
+        await expect(runAutoSync(SETTINGS, 'MESSAGE_RECEIVED')).resolves.toBeUndefined();
+        expect(mocks.notifyInvalidModel).toHaveBeenCalledWith(refusal.message);
+        expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledTimes(1);
+        expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_later');
+        expect(newChatStartStatus(LATER.registryKey)).toContain('API key');
+        expect(newChatStartStatus(FIRST.registryKey)).toBeNull();
+    });
+
+    it('pauses on an auth failure told only by the failure\'s words, as an embedding insert can raise one', async () => {
+        const inUse = { ...LATER, isAutoSyncOn: true, isLockedHere: true };
+        mocks.inUse = { collection: inUse, reason: null, collections: [FIRST, inUse], lockedElsewhere: [] };
+        const failure = new Error('[Qdrant] Failed to insert 4 vectors into c: 502 Bad Gateway - {"error":"OpenRouter: 401 Unauthorized (the server refused the API key)"}');
+        mocks.runEventBaseIngestion.mockRejectedValueOnce(failure);
+        await expect(runAutoSync(SETTINGS, 'MESSAGE_RECEIVED')).resolves.toBeUndefined();
+        expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_later');
+        expect(newChatStartStatus(LATER.registryKey)).toContain('API key');
+    });
+
+    it('turns auto-sync off the same way when the model spending limit is reached', async () => {
+        const inUse = { ...LATER, isAutoSyncOn: true, isLockedHere: true };
+        mocks.inUse = { collection: inUse, reason: null, collections: [FIRST, inUse], lockedElsewhere: [] };
+        const spent = Object.assign(new Error('Model spending limit: daily budget insufficient. No call sent.'), { code: 'spending_limit' });
+        mocks.runEventBaseIngestion.mockRejectedValueOnce(spent);
+        await expect(runAutoSync(SETTINGS, 'MESSAGE_RECEIVED')).resolves.toBeUndefined();
+        expect(mocks.notifyInvalidModel).toHaveBeenCalledWith(spent.message);
+        expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_later');
+        expect(newChatStartStatus(LATER.registryKey)).toContain('spending limit');
+    });
+
+    // src/index.js runs auto-sync fire-and-forget: an unreachable endpoint must not reject into nothing, and the LLM
+    // call circuit breaker bounds the calls the next turns make.
+    it('catches a connection failure without pausing the collection or leaving an unhandled rejection', async () => {
+        const inUse = { ...LATER, isAutoSyncOn: true, isLockedHere: true };
+        mocks.inUse = { collection: inUse, reason: null, collections: [FIRST, inUse], lockedElsewhere: [] };
+        // The URL names a key word: the connection failure is still the breaker's to bound, never an auth pause.
+        mocks.runEventBaseIngestion.mockRejectedValueOnce(Object.assign(new Error("EventBase: couldn't reach https://api.apikey.example/v1"), { code: 'connection_failed' }));
+        await expect(runAutoSync(SETTINGS, 'MESSAGE_RECEIVED')).resolves.toBeUndefined();
+        expect(mocks.pauseCollectionAutoSync).not.toHaveBeenCalled();
+        expect(mocks.notifyInvalidModel).not.toHaveBeenCalled();
+        expect(mocks.log.warn).toHaveBeenCalledWith(expect.stringContaining('The EventBase connection failed'));
+    });
 });
 
 // Before the runs-at-a-time tests: one of them leaves its auto-sync going on, which a later run would join.
@@ -594,6 +641,22 @@ describe('one auto-sync run at a time', () => {
         await runAutoSyncBeforeReply(SETTINGS, 60000);
         await vi.waitFor(() => expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_first'));
         expect(mocks.notifyInvalidModel).toHaveBeenCalledWith('model not found');
+        expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+    });
+
+    it('turns auto-sync off when a step met a refused key, with its sticky popup and no yellow toast', async () => {
+        mocks.runEventBaseIngestion.mockImplementation(async ({ run }) => {
+            await run.step({
+                kind: 'model-call',
+                label: 'the extraction call for messages 3 to 4',
+                advice: { whenSlow: 'slow', whenFailed: 'failed' },
+                onFailure: 'end-run',
+            }, async () => { throw Object.assign(new Error('EventBase: OpenRouter authentication failed (401). Check your API key.'), { code: 'invalid_api_key' }); }).catch(() => {});
+            return { eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 };
+        });
+        await runAutoSyncBeforeReply(SETTINGS, 60000);
+        await vi.waitFor(() => expect(mocks.pauseCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_first'));
+        expect(mocks.notifyInvalidModel).toHaveBeenCalledWith('EventBase: OpenRouter authentication failed (401). Check your API key.');
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();
     });
 

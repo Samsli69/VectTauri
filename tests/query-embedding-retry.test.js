@@ -22,6 +22,7 @@ vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => ()
 
 const { getQueryVector, QUERY_EMBEDDING_RETRY_PAUSE_MS } = await import('../src/features/vector-backend/vector-api.js');
 const { clearEmbeddingCache } = await import('../src/features/vector-backend/embedding-cache.js');
+const { throwIfEmbeddingConfigError } = await import('../src/features/embedding/embedding-request-failure.js');
 
 const SETTINGS = { embedding_provider: 'openrouter' };
 
@@ -82,5 +83,73 @@ describe('getQueryVector', () => {
 
         await expect(getQueryVector(backend, 'who won the duel', SETTINGS)).rejects.toBe(invalidModel);
         expect(backend.embedQuery).toHaveBeenCalledTimes(1);
+    });
+
+    // A 401 that Similharity wrapped in a 502 used to be tried twice; a retry meets the same refusal.
+    it.each([
+        ['401', () => Object.assign(new Error('Query embedding via openrouter failed: 401 Unauthorized'), { status: 401 })],
+        ['403', () => new Error('Query embedding via openrouter failed: 403 Forbidden')],
+        ['400', () => new Error('Query embedding via openrouter failed: 400 Bad Request')],
+        ['401 wrapped in a 502', () => new Error('Query embedding via custom failed: 502 Bad Gateway - {"error":"OpenRouter: 401 Unauthorized"}')],
+    ])('does not retry a %s from the embedding request', async (_label, makeFailure) => {
+        const failure = makeFailure();
+        const backend = { embedQuery: vi.fn().mockRejectedValue(failure) };
+
+        await expect(getQueryVector(backend, 'who won the duel', SETTINGS)).rejects.toBe(failure);
+        await vi.advanceTimersByTimeAsync(QUERY_EMBEDDING_RETRY_PAUSE_MS * 2);
+        expect(backend.embedQuery).toHaveBeenCalledTimes(1);
+    });
+
+    it('still retries a 503 once after its pause', async () => {
+        const backend = {
+            embedQuery: vi.fn()
+                .mockRejectedValueOnce(new Error('Query embedding failed: 503 Service Unavailable'))
+                .mockResolvedValueOnce([0.1, 0.2]),
+        };
+
+        const vector = getQueryVector(backend, 'who won the duel', SETTINGS);
+        await vi.advanceTimersByTimeAsync(QUERY_EMBEDDING_RETRY_PAUSE_MS);
+        await expect(vector).resolves.toEqual([0.1, 0.2]);
+        expect(backend.embedQuery).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('throwIfEmbeddingConfigError — refused embeddings at the source', () => {
+    const errorOf = (send) => {
+        try {
+            send();
+            return null;
+        } catch (error) {
+            return error;
+        }
+    };
+
+    it('classifies a 401 wrapped in a 502 as invalid_model_config, so no layer retries it', () => {
+        const error = errorOf(() => throwIfEmbeddingConfigError(SETTINGS, {
+            status: 502,
+            responseText: '{"error":"OpenRouter: 401 Unauthorized (the server refused the API key)"}',
+        }));
+        expect(error).toMatchObject({ code: 'invalid_model_config' });
+        expect(error.message).toMatch(/refused the request as unauthorized/);
+        expect(error.message).not.toMatch(/profile/);
+    });
+
+    it('classifies a plain 401/403 and a refused key named in the text, on any provider', () => {
+        for (const [status, responseText] of [
+            [401, 'Unauthorized'],
+            [403, 'Forbidden'],
+            [500, '{"error":"Invalid API Key"}'],
+            [502, '{"error":{"message":"User not found."}}'],
+        ]) {
+            const error = errorOf(() => throwIfEmbeddingConfigError(SETTINGS, { status, responseText }));
+            expect(error, `${status} ${responseText}`).toMatchObject({ code: 'invalid_model_config' });
+        }
+    });
+
+    it('leaves a connection failure and a bad request to their own error, which the retry predicate decides', () => {
+        const connection = errorOf(() => throwIfEmbeddingConfigError(SETTINGS, { status: 500, responseText: '{"error":"fetch failed (cause: connect ECONNREFUSED)"}' }));
+        expect(connection).toBeNull();
+        const badRequest = errorOf(() => throwIfEmbeddingConfigError(SETTINGS, { status: 400, responseText: '{"error":"Bad Request: context too long"}' }));
+        expect(badRequest).toBeNull();
     });
 });

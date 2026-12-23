@@ -87,6 +87,7 @@ vi.mock('../../../../utils.js', () => ({}));
 const { runEventBaseIngestion, isChatFullyVectorized } = await import('../src/features/eventbase/eventbase-workflow.js');
 const { getUnfinishedWindowFingerprints, clearExtractionCaches, writeEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
 const { EventBaseFatalError, EventBaseExtractionError } = await import('../src/features/eventbase/eventbase-schema.js');
+const { insertAttemptBudgetOf } = await import('../src/shared/insert-attempt-budget.js');
 
 const SETTINGS = { eventbase_window_size: 2, eventbase_window_overlap: 0, eventbase_min_importance_store: 1, eventbase_autosync_window_turns: 1 };
 const WINDOW_SIZE = 2;
@@ -312,6 +313,55 @@ describe('window re-send', () => {
             await expect(manualRun(buildChat(8), newChatUUID())).rejects.toMatchObject({ code: 'invalid_model_config', message: sizeError.message });
 
             expect(insertEvents.mock.calls.length - callsBefore).toBe(1);
+        });
+
+        // The same 401 wrapped in a 502 that the vector API used to retry 16 times and this retry 3 times more.
+        it('stops at once, with no retry, on an insert refused for its key', async () => {
+            const { insertEvents } = await import('../src/features/eventbase/eventbase-store.js');
+            const authError = new Error('[Qdrant] Failed to insert 4 vectors into c: 502 Bad Gateway - {"error":"OpenRouter: 401 Unauthorized (the server refused the API key)"}');
+            insertEvents.mockRejectedValueOnce(authError);
+            const callsBefore = insertEvents.mock.calls.length;
+
+            await expect(manualRun(buildChat(8), newChatUUID())).rejects.toMatchObject({ code: 'invalid_api_key', message: authError.message });
+
+            expect(insertEvents.mock.calls.length - callsBefore).toBe(1);
+        });
+
+        // The batch's small attempt budget is shared with the vector API: once spent (hedges included), no round starts.
+        it('stops when the shared attempt budget is spent, reporting the last real failure', async () => {
+            const { insertEvents } = await import('../src/features/eventbase/eventbase-store.js');
+            insertEvents.mockImplementationOnce(async (_events, passedSettings) => {
+                const budgets = insertAttemptBudgetOf(passedSettings);
+                expect(budgets?.limit).toBe(6);
+                const budget = budgets.budgetFor(1);
+                while (budget.take()) { /* six real requests, as the API and its hedges would have sent */ }
+                throw new Error('[Qdrant] Failed to insert 4 vectors into c: 503 Service Unavailable - {"error":"upstream busy"}');
+            });
+            const callsBefore = insertEvents.mock.calls.length;
+
+            const failure = await manualRun(buildChat(8), newChatUUID()).then(() => null, (error) => error);
+
+            expect(failure).toMatchObject({ code: 'insert_failed_max_retries' });
+            expect(failure.message).toContain('an insert batch\'s 6-request budget spent');
+            expect(failure.message).toContain('503 Service Unavailable');
+            expect(insertEvents.mock.calls.length - callsBefore).toBe(1);
+        });
+
+        // The budget is per run and per batch: the next run after a failure gets its full allowance again.
+        it('starts a later run with a fresh attempt budget after a failed one spent it', async () => {
+            const { insertEvents } = await import('../src/features/eventbase/eventbase-store.js');
+            insertEvents.mockImplementationOnce(async (_events, passedSettings) => {
+                const budget = insertAttemptBudgetOf(passedSettings).budgetFor(1);
+                while (budget.take()) { /* six real requests */ }
+                throw new Error('[Qdrant] Failed to insert 4 vectors into c: 503 Service Unavailable - {"error":"upstream busy"}');
+            });
+            const id = newChatUUID();
+
+            await expect(manualRun(buildChat(8), id)).rejects.toMatchObject({ code: 'insert_failed_max_retries' });
+
+            insertEvents.mockClear();
+            await expect(manualRun(buildChat(8), id)).resolves.toBeDefined();
+            expect(insertEvents).toHaveBeenCalledTimes(1);
         });
 
         it('raises no toast for an insert that gets through on a retry', async () => {

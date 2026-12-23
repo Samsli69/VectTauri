@@ -42,7 +42,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
 }));
 
 const { extractEvents, extractionConnectionLabel } = await import('../src/features/eventbase/eventbase-extractor.js');
-const { EventBaseExtractionError } = await import('../src/features/eventbase/eventbase-schema.js');
+const { EventBaseExtractionError, EventBaseFatalError } = await import('../src/features/eventbase/eventbase-schema.js');
 const { postChatCompletion, LlmCallError, recentLlmCalls } = await import('../src/features/llm-provider/index.js');
 
 const WINDOW = {
@@ -80,6 +80,19 @@ describe.each(['openrouter', 'vllm'])('extractEvents through %s', (providerName)
     it('keeps how long the circuit breaker holds calls back on a window it refused', async () => {
         provider.error = new LlmCallError('EventBase: the circuit breaker is open', { kind: 'circuit_open', retryAfterMs: 42000 });
         await expect(extract(providerName)).rejects.toMatchObject({ name: 'EventBaseExtractionError', refusedForMs: 42000 });
+    });
+
+    // A generic error that names a refused key or an exhausted budget fails on every window retry: it stops the run.
+    it('stops the run on an error that names a refused key or one that names a spending limit', async () => {
+        provider.error = new LlmCallError('Embedding: the provider refused the API key', { kind: 'http', status: 400 });
+        const refusal = await extract(providerName).catch((error) => error);
+        expect(refusal).toBeInstanceOf(EventBaseFatalError);
+        expect(refusal).toMatchObject({ code: 'invalid_api_key', message: 'Embedding: the provider refused the API key' });
+
+        provider.error = new LlmCallError('Model spending limit: daily budget insufficient. No call sent.', { kind: 'http', status: 400 });
+        const spent = await extract(providerName).catch((error) => error);
+        expect(spent).toBeInstanceOf(EventBaseFatalError);
+        expect(spent).toMatchObject({ code: 'spending_limit' });
     });
 
     // Auto-sync before a reply cancels a call still running when its run ends (§3.7 of reply-search-steps-and-cancel.md).

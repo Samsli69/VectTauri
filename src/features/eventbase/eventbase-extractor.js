@@ -44,6 +44,7 @@ import { chineseLanguageNameFor, isCjkLanguageText, shouldGiveStoryLanguageNotic
 import { connectionProfileApi, connectionProfileSource } from '../../sillytavern/connection-profiles.js';
 import { extractionTimeoutMs, isExtractionTimeout } from '../../shared/extraction-timeout.js';
 import { extractionLimits, planPromptParts } from '../../shared/extraction-budget.js';
+import { isAuthFailure, isBudgetFailure } from '../../shared/non-retryable-error.js';
 import { readStoryLanguage } from './story-language.js';
 import { hashSourceMessage } from './eventbase-message-hash.js';
 import { formatMemoryBlock, readMemoryReply } from './eventbase-memory-neighbors-core.js';
@@ -107,8 +108,13 @@ function _mapEventBaseError(e, windowIndex) {
         // (context length, content policy) by text ST does not forward, and a
         // provider can reject a request and take the same one a moment later, so
         // the run sends the window again; if it still fails, notifyUnfinishedWindows
-        // names the rejection's causes once the run is done.
-        default: return new EventBaseExtractionError(e.message, windowIndex, e.rejectionCauses);
+        // names the rejection's causes once the run is done. A failure that names a
+        // refused key or an exhausted budget is different: a retry meets the same
+        // answer, so it stops the run like the kinds above.
+        default:
+            if (isAuthFailure(e)) return new EventBaseFatalError(e.message, 'invalid_api_key');
+            if (isBudgetFailure(e)) return new EventBaseFatalError(e.message, 'spending_limit');
+            return new EventBaseExtractionError(e.message, windowIndex, e.rejectionCauses);
     }
 }
 

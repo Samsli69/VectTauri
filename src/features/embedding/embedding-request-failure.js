@@ -2,11 +2,15 @@
  * What a failed embedding request means, read the same way at every place an embedding request can fail: the query
  * embedding, and Qdrant's and the Standard backend's inserts and queries. A wrong model or configuration, and a key
  * that a llama.cpp, KoboldCPP or Custom profile's server refuses, throw with `code: 'invalid_model_config'`, the code
- * that raises the sticky toast and pauses auto-sync (connection plan §3, §4).
+ * that raises the sticky toast and pauses auto-sync (connection plan §3, §4). So does a request the provider refused
+ * as unauthorized or forbidden, read from its status or its words even when Similharity wrapped it in a 500 or 502:
+ * a 401 does not clear on a retry, and letting it through as a generic 502 cost 16 HTTP attempts and 48 with EventBase's
+ * insert retry (R11).
  */
 
 import { connectionProfileKeyMessage, namesKeyProblem } from '../../shared/connection-profile-key-failure.js';
 import { throwIfModelConfigError } from '../../shared/model-http-errors.js';
+import { isAuthFailure } from '../../shared/non-retryable-error.js';
 import { log } from '../../sillytavern/log.js';
 import { embeddingProfileKind } from './embedding-profile-core.js';
 import { getModelFromSettings, resolveEmbeddingProfile } from './providers.js';
@@ -24,6 +28,15 @@ export function throwIfEmbeddingConfigError(settings, { status, responseText }) 
     if (onProfile?.profileName && namesKeyProblem(responseText)) {
         log.warn(`[VectFox] Embedding: the server of profile "${onProfile.profileName}" refused the key (HTTP ${status}):`, String(responseText).slice(0, 300));
         const message = connectionProfileKeyMessage({ feature: 'Embedding', profileName: onProfile.profileName, storesKey: onProfile.storesKey });
+        throw Object.assign(new Error(message), { code: 'invalid_model_config' });
+    }
+    // A provider refused the request (401/403), directly or wrapped by Similharity in a 500/502, or its text names a
+    // key problem on a manual provider. Every retry would meet the same refusal, so it is a configuration error.
+    if (isAuthFailure({ status, message: String(responseText ?? ''), responseText })) {
+        log.warn(`[VectFox] Embedding: the provider refused the request (HTTP ${status}):`, String(responseText ?? '').slice(0, 300));
+        const message = onProfile?.profileName
+            ? connectionProfileKeyMessage({ feature: 'Embedding', profileName: onProfile.profileName, storesKey: onProfile.storesKey })
+            : 'Embedding: the provider refused the request as unauthorized. Check the embedding API key or connection settings in SillyTavern.';
         throw Object.assign(new Error(message), { code: 'invalid_model_config' });
     }
     throwIfModelConfigError({

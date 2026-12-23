@@ -37,6 +37,8 @@ vi.mock('../src/sillytavern/log.js', () => ({
 }));
 
 const { callWithHedge } = await import('../src/features/vector-backend/vector-api.js');
+const { createInsertAttemptBudget } = await import('../src/shared/insert-attempt-budget.js');
+const { isNonRetryableFailure } = await import('../src/shared/non-retryable-error.js');
 
 const THRESHOLD = 15000;
 const MAX_HEDGES = 3;
@@ -330,5 +332,155 @@ describe('callWithHedge — user abort', () => {
         expect(await outcome).toBe(abort);
         await vi.advanceTimersByTimeAsync(THRESHOLD * (MAX_HEDGES + 1));
         expect(calls).toHaveLength(1); // no early hedge, no scheduled hedge
+    });
+});
+
+// A refusal a fresh connection cannot change ends the race on its first answer, whichever layer wrote it down.
+describe('callWithHedge — failures a retry cannot change', () => {
+    const CASES = [
+        ['a refused key (401 status)', () => Object.assign(new Error('Embedding refused'), { status: 401 })],
+        ['a 403 status', () => new Error('StoryArc links: OpenRouter HTTP 403: Forbidden')],
+        ['a 401 wrapped in a gateway 502', () => new Error('[Qdrant] Failed to insert 2 vectors into c: 502 Bad Gateway - {"error":"OpenRouter: 401 Unauthorized (the server refused the API key)"}')],
+        ['a 400 Bad Request', () => new Error('[Qdrant] Failed to insert 2 vectors into c: 400 Bad Request - {"error":"invalid request"}')],
+        ['a 404 Not Found', () => new Error('[Qdrant] Failed to query collection c: 404 Not Found - {"error":"no such route"}')],
+        ['a 422 Unprocessable Entity', () => new Error('Failed to insert vectors: 422 Unprocessable Entity - {"error":"bad item"}')],
+        ['an invalid_api_key code', () => Object.assign(new Error('refused'), { code: 'invalid_api_key' })],
+        ['a key problem named in the text', () => new Error('Custom embedding: the server refused the API key')],
+        ['an unknown key owner', () => new Error('{"error":{"message":"User not found."}}')],
+        ['a spending limit', () => Object.assign(new Error('Model spending limit: daily budget insufficient. No call sent.'), { kind: 'budget' })],
+    ];
+
+    for (const [label, makeError] of CASES) {
+        it(`ends the race at once on ${label}, as a fresh attempt meets the same answer`, async () => {
+            const { fn, calls } = deferredQueue();
+            const race = callWithHedge(fn, THRESHOLD, MAX_HEDGES, ctx);
+            const outcome = race.then(() => 'resolved', (e) => e);
+            const error = makeError();
+
+            calls[0].rejectIt(error);
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(await outcome).toBe(error);
+            await vi.advanceTimersByTimeAsync(THRESHOLD * (MAX_HEDGES + 1));
+            expect(calls).toHaveLength(1);
+        });
+    }
+
+    // A 503 outage may clear, so the race still hedges (bounded by the batch's budget, not cut at once).
+    it('keeps hedging a 503 outage', async () => {
+        const { fn, calls } = deferredQueue();
+        const race = callWithHedge(fn, THRESHOLD, MAX_HEDGES, ctx);
+
+        calls[0].rejectIt(new Error('503 Service Unavailable'));
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(calls).toHaveLength(2);
+        calls[1].resolveIt('stored');
+        await expect(race).resolves.toBe('stored');
+    });
+});
+
+describe('callWithHedge — the batch attempt budget', () => {
+    /** A queue whose attempts take one unit each, as vector-api's insert attempt does before sending. */
+    function budgetedQueue(budget) {
+        const calls = [];
+        const fn = (signal) => {
+            const taken = budget.take();
+            let resolveIt, rejectIt;
+            const promise = new Promise((res, rej) => { resolveIt = res; rejectIt = rej; });
+            calls.push({ taken, resolveIt, rejectIt, signal });
+            return promise;
+        };
+        return { fn, calls };
+    }
+
+    it('counts each hedge copy against the budget and stops with the last real failure', async () => {
+        const budget = createInsertAttemptBudget(2);
+        const { fn, calls } = budgetedQueue(budget);
+        const race = callWithHedge(fn, THRESHOLD, MAX_HEDGES, { ...ctx, budget });
+        const outcome = race.then(() => 'resolved', (e) => e);
+
+        calls[0].rejectIt(new Error('503 Service Unavailable'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(calls.map(call => call.taken)).toEqual([true, true]); // primary + hedge 1 spent the budget
+
+        calls[1].rejectIt(new Error('503 Service Unavailable'));
+        await vi.advanceTimersByTimeAsync(0);
+        const error = await outcome;
+        expect(error.message).toBe('503 Service Unavailable');
+        expect(error.isHedgeFatal).toBeUndefined();
+
+        await vi.advanceTimersByTimeAsync(THRESHOLD * (MAX_HEDGES + 2));
+        expect(calls).toHaveLength(2);
+        expect(budget.used).toBe(2);
+    });
+
+    it('fires no hedge on the clock once the budget is spent', async () => {
+        const budget = createInsertAttemptBudget(1);
+        const { fn, calls } = budgetedQueue(budget);
+        const race = callWithHedge(fn, THRESHOLD, MAX_HEDGES, { ...ctx, budget });
+
+        await vi.advanceTimersByTimeAsync(THRESHOLD);
+        expect(calls).toHaveLength(1); // hedge 1's slot arrived with nothing left to spend
+
+        calls[0].resolveIt('stored by the primary');
+        await expect(race).resolves.toBe('stored by the primary');
+    });
+
+    it('refuses any attempt when the budget arrives already spent', async () => {
+        const budget = createInsertAttemptBudget(1);
+        budget.take();
+        const { fn, calls } = budgetedQueue(budget);
+
+        const error = await callWithHedge(fn, THRESHOLD, MAX_HEDGES, { ...ctx, budget }).then(() => null, (e) => e);
+
+        expect(calls).toHaveLength(0);
+        expect(error?.isInsertAttemptBudgetExhausted).toBe(true);
+    });
+});
+
+describe('isNonRetryableFailure — the shared retry predicate', () => {
+    it('matches a refused key, a wrong configuration, a budget, a refused request and an abort', () => {
+        for (const error of [
+            Object.assign(new Error('refused'), { status: 401 }),
+            Object.assign(new Error('refused'), { status: 403 }),
+            Object.assign(new Error('refused'), { status: 400 }),
+            Object.assign(new Error('refused'), { status: 404 }),
+            Object.assign(new Error('refused'), { status: 422 }),
+            new Error('the server refused the API key'),
+            new Error('Unauthorized'),
+            new Error('authentication failed'),
+            new Error('User not found.'),
+            Object.assign(new Error('refused'), { code: 'invalid_api_key' }),
+            Object.assign(new Error('gone'), { code: 'invalid_model_config' }),
+            Object.assign(new Error('gone'), { kind: 'model_config' }),
+            Object.assign(new Error('spent'), { code: 'spending_limit' }),
+            new Error('Model spending limit: monthly budget insufficient. No call sent.'),
+            Object.assign(new Error('aborted'), { name: 'AbortError' }),
+            Object.assign(new Error('hedge'), { isHedgeFatal: true }),
+        ]) {
+            expect(isNonRetryableFailure(error), error.message).toBe(true);
+        }
+    });
+
+    it('leaves rate limits, request timeouts, 5xx answers and circuit_open to their own handling', () => {
+        for (const error of [
+            new Error('408 Request Timeout'),
+            new Error('429 Too Many Requests'),
+            new Error('429 rate limit'),
+            new Error('503 Service Unavailable'),
+            new Error('502 Bad Gateway'),
+            new Error('500 Internal Server Error - {"error":"429 Too Many Requests"}'),
+            new Error('signal timed out'),
+            new Error('fetch failed'),
+            new Error('connect ECONNREFUSED'),
+            new Error("StoryArc: couldn't reach https://api.apikey.example/v1 — ECONNREFUSED"),
+            Object.assign(new Error("StoryArc: couldn't reach https://api.apikey.example/v1/401 — ECONNREFUSED"), { kind: 'connection' }),
+            new Error('Agent Mode: timed out waiting for gpt-401'),
+            new Error('EventBase: HTTP 500: the token budget exceeded'),
+            Object.assign(new Error('the circuit breaker is open'), { kind: 'circuit_open' }),
+        ]) {
+            expect(isNonRetryableFailure(error), error.message).toBe(false);
+        }
     });
 });

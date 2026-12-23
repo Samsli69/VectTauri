@@ -28,6 +28,9 @@ const { clearEmbeddingCache } = await import('../src/features/vector-backend/emb
 const { parseRetryAfterMs, retryAfterMsOf } = await import('../src/shared/retry.js');
 const { CallQueue } = await import('../src/shared/call-queue.js');
 const { getBackend } = await import('../src/features/vector-backend/backend-registry.js');
+const {
+    INSERT_ATTEMPT_BUDGET, createInsertAttemptBudget, createInsertAttemptBudgetPool, insertAttemptBudgetOf, withInsertAttemptBudget,
+} = await import('../src/shared/insert-attempt-budget.js');
 
 /** A Custom embedding profile with the hedge on, as an install has it. */
 const SETTINGS = {
@@ -101,6 +104,134 @@ describe('insertVectorItems — a rate limit', () => {
         expect(backend.insertVectorItems).toHaveBeenCalledTimes(4);
         expect(error.message).toContain('429 Too Many Requests');
         expect(error.isHedgeFatal).toBeUndefined();
+    });
+});
+
+describe('insertVectorItems — failures a retry cannot change', () => {
+    const refused = () => new Error('[Qdrant] Failed to insert 2 vectors into c: 502 Bad Gateway - {"error":"OpenRouter: 401 Unauthorized (the server refused the API key)"}');
+
+    it('stops at once on a 401 wrapped in a 502, with one request', async () => {
+        const error = refused();
+        backend.insertVectorItems.mockRejectedValue(error);
+        const insert = insertVectorItems('collection', items, SETTINGS).then(() => 'resolved', (e) => e);
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(await insert).toBe(error);
+        await vi.advanceTimersByTimeAsync(30000);
+        expect(backend.insertVectorItems).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops at once on a 400 Bad Request, with one request', async () => {
+        const error = new Error('[Qdrant] Failed to insert 2 vectors into c: 400 Bad Request - {"error":"invalid request"}');
+        backend.insertVectorItems.mockRejectedValue(error);
+        const insert = insertVectorItems('collection', items, SETTINGS).then(() => 'resolved', (e) => e);
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(await insert).toBe(error);
+        await vi.advanceTimersByTimeAsync(30000);
+        expect(backend.insertVectorItems).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('insertVectorItems — the batch attempt budget', () => {
+    const unavailable = () => new Error('[Qdrant] Failed to insert 2 vectors into c: 503 Service Unavailable - {"error":"upstream busy"}');
+
+    // 4 retry rounds × 4 hedge attempts used to be 16 requests for one batch; the budget caps the batch at 6.
+    it('bounds a 503 outage to six real requests, hedge copies included', async () => {
+        backend.insertVectorItems.mockImplementation(async () => { throw unavailable(); });
+        const insert = insertVectorItems('collection', items, SETTINGS).then(() => 'resolved', (error) => error);
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(backend.insertVectorItems).toHaveBeenCalledTimes(4); // primary + 3 hedges, fired early within the budget
+        await vi.advanceTimersByTimeAsync(4999);
+        expect(backend.insertVectorItems).toHaveBeenCalledTimes(4);
+        await vi.advanceTimersByTimeAsync(1);
+        const error = await insert;
+
+        expect(backend.insertVectorItems).toHaveBeenCalledTimes(6);
+        expect(INSERT_ATTEMPT_BUDGET).toBe(6);
+        expect(error.message).toContain('503 Service Unavailable');
+        expect(error.isHedgeFatal).toBeUndefined();
+    });
+
+    it('keeps a 503 retryable with the hedge off, within the same budget', async () => {
+        backend.insertVectorItems.mockImplementation(async () => { throw unavailable(); });
+        const insert = insertVectorItems('collection', items, { ...SETTINGS, vector_hedge_after_ms: 0 }).then(() => 'resolved', (error) => error);
+
+        await vi.advanceTimersByTimeAsync(5000 + 8000 + 8000);
+        const error = await insert;
+        expect(backend.insertVectorItems).toHaveBeenCalledTimes(4);
+        expect(error.message).toContain('503 Service Unavailable');
+    });
+
+    it('honours a budget shared by the caller, spending it across retry rounds and hedges', async () => {
+        const budget = createInsertAttemptBudget(2);
+        backend.insertVectorItems.mockImplementation(async () => { throw unavailable(); });
+        const insert = insertVectorItems('collection', items, withInsertAttemptBudget(SETTINGS, budget)).then(() => 'resolved', (error) => error);
+
+        await vi.advanceTimersByTimeAsync(0);
+        const error = await insert;
+        expect(backend.insertVectorItems).toHaveBeenCalledTimes(2); // primary + hedge 1; the budget stops the rest
+        expect(error.message).toContain('503 Service Unavailable');
+        expect(budget.used).toBe(2);
+        expect(insertAttemptBudgetOf(SETTINGS)).toBeNull();
+    });
+
+    // The budget belongs to one batch: after a failed batch, the next one starts with its full allowance again.
+    it('gives a later batch a fresh budget after a failed one spent its own', async () => {
+        backend.insertVectorItems.mockImplementation(async () => { throw unavailable(); });
+
+        const first = insertVectorItems('collection', items, SETTINGS).then(() => 'resolved', (error) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect((await first).message).toContain('503 Service Unavailable');
+        expect(backend.insertVectorItems).toHaveBeenCalledTimes(6);
+
+        backend.insertVectorItems.mockReset().mockResolvedValue(undefined);
+        await expect(insertVectorItems('collection', items, SETTINGS)).resolves.toBeUndefined();
+        expect(backend.insertVectorItems).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows six real attempts by default, counting each one and refusing the seventh', () => {
+        const budget = createInsertAttemptBudget();
+        expect(budget.limit).toBe(6);
+        expect(INSERT_ATTEMPT_BUDGET).toBe(6);
+        expect(Array.from({ length: 6 }, () => budget.take())).toEqual([true, true, true, true, true, true]);
+        expect(budget.take()).toBe(false);
+        expect(budget.used).toBe(6);
+        expect(budget.remaining).toBe(0);
+        expect(budget.canTake()).toBe(false);
+    });
+
+    it('keeps one budget per insert batch, so a run with several batches never spends another batch\'s allowance', () => {
+        const pool = createInsertAttemptBudgetPool();
+        expect(pool.limit).toBe(6);
+        expect(pool.isExhausted).toBe(false);
+        const first = pool.budgetFor(1);
+        const second = pool.budgetFor(2);
+        expect(pool.budgetFor(1)).toBe(first);
+        expect(first).not.toBe(second);
+
+        for (let attempt = 0; attempt < 6; attempt++) expect(first.take()).toBe(true);
+        expect(first.take()).toBe(false);
+        expect(pool.isExhausted).toBe(true);
+        expect(second.remaining).toBe(6); // the batch not yet sent keeps its own six
+        expect(pool.used).toBe(6);
+        expect(second.take()).toBe(true);
+        expect(pool.used).toBe(7);
+    });
+
+    it('travels with the settings as a copy, under a symbol no setting loop or body sees', () => {
+        const budget = createInsertAttemptBudget(3);
+        const settings = withInsertAttemptBudget(SETTINGS, budget);
+        expect(insertAttemptBudgetOf(settings)).toBe(budget);
+        expect(insertAttemptBudgetOf(SETTINGS)).toBeNull();
+        expect(settings).not.toBe(SETTINGS);
+        expect(JSON.stringify(settings)).toBe(JSON.stringify(SETTINGS));
+        expect(settings.embedding_provider).toBe(SETTINGS.embedding_provider);
+        expect(budget.remaining).toBe(3);
+        budget.take();
+        expect(insertAttemptBudgetOf(settings).remaining).toBe(2);
     });
 });
 
