@@ -25,7 +25,7 @@
  */
 
 import { chatMessages } from '../../shared/chat-messages.js';
-import { isDuplicateEvent, removeEventsVisibleInContext, retrieveEvents } from './eventbase-retrieval.js';
+import { isDuplicateEvent, removeEventsVisibleInContext, retrieveEvents, searchPiecesWithinCap } from './eventbase-retrieval.js';
 import { dedupeAgainstCoreFacts } from '../collections/index.js';
 import { seatPlannerHits } from './planner-seats-core.js';
 import { databaseSearchStepOf, searchEventCollection } from './eventbase-search.js';
@@ -427,9 +427,16 @@ async function _searchPlannedQueries(params) {
     }
     const maxQueries = Math.max(1, Math.min(6, settings.agentic_retrieval_max_queries || 6));
     const validatedQueries = _validateAndTrimQueries(plan?.queries, maxQueries);
-    if (validatedQueries.length === 0) {
+    // A query the pre-search already sent would only buy a redundant Qdrant search and take a seat from a query that
+    // could find something new; the pre-search already embedded its text. Identical after trim/case to keywordQuery,
+    // searchText or one of the pieces the pre-search searched is dropped; order and seats of the rest are untouched.
+    const preSearchedKeys = _preSearchedQueryKeys(params);
+    const plannedQueries = validatedQueries.filter(query => !preSearchedKeys.has(query.trim().toLowerCase()));
+    if (plannedQueries.length === 0) {
         if (isAgentDebugOn) {
-            log.domain('agent', 'lifecycle', '[VectFox-Agentic] Planner returned 0 valid queries — falling back to pre-search only');
+            log.domain('agent', 'lifecycle', validatedQueries.length > 0
+                ? '[VectFox-Agentic] Every planner query was already searched by the pre-search — falling back to pre-search only'
+                : '[VectFox-Agentic] Planner returned 0 valid queries — falling back to pre-search only');
         }
         return null;
     }
@@ -455,7 +462,7 @@ async function _searchPlannedQueries(params) {
     };
     const embeddingDetail = embeddingProviderLabel(settings);
     // Query by query, so each one's lists are together and no collection takes every turn at the seats.
-    const fanoutPromises = validatedQueries.flatMap(queryText => {
+    const fanoutPromises = plannedQueries.flatMap(queryText => {
         const deadline = Date.now() + queryTimeoutMs;
         let embeddingFailureMessage = '';
         const queryVector = run.step({
@@ -503,7 +510,7 @@ async function _searchPlannedQueries(params) {
     }
 
     if (isAgentDebugOn) {
-        log.domain('agent', 'verbose', `[VectFox-Agentic] Qdrant fanout: ${validatedQueries.length} queries × ${liveCollectionIds.length} collection(s) = ${fanoutPromises.length} parallel calls`);
+        log.domain('agent', 'verbose', `[VectFox-Agentic] Qdrant fanout: ${plannedQueries.length} queries × ${liveCollectionIds.length} collection(s) = ${fanoutPromises.length} parallel calls`);
         log.domain('agent', 'verbose', `[VectFox-Agentic] Qdrant fanout complete: ${tFanoutMs}ms`);
         log.domain('agent', 'verbose', '[VectFox-Agentic] Per-query hits:');
         fanoutResults.forEach((r, i) => {
@@ -513,7 +520,7 @@ async function _searchPlannedQueries(params) {
     }
 
     return {
-        queries: validatedQueries,
+        queries: plannedQueries,
         rationale: typeof plan?.rationale === 'string' ? plan.rationale : null,
         hitLists: fanoutResults.map(result => result.hits),
         llmMs: tLlmMs,
@@ -1009,4 +1016,21 @@ function _validateAndTrimQueries(queries, maxQueries) {
         if (out.length >= maxQueries) break;
     }
     return out;
+}
+
+/**
+ * The query texts the pre-search already searched (retrieveEvents): keywordQuery and searchText, and the pieces each is
+ * cut into (searchPiecesWithinCap), trimmed and case-folded. Empty or absent texts search nothing.
+ *
+ * @param {{keywordQuery?: string|null, searchText?: string|null, settings?: object}} params - The retrieval params
+ * @returns {Set<string>}
+ */
+function _preSearchedQueryKeys({ keywordQuery, searchText, settings }) {
+    const keys = new Set();
+    for (const text of [keywordQuery, searchText]) {
+        if (!text || !String(text).trim()) continue;
+        keys.add(String(text).trim().toLowerCase());
+        for (const piece of searchPiecesWithinCap(String(text), settings)) keys.add(piece.trim().toLowerCase());
+    }
+    return keys;
 }

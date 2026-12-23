@@ -32,9 +32,9 @@ vi.mock('../src/features/collections/index.js', async () => ({
     // The real rule: which events repeat a pinned one.
     dedupeAgainstCoreFacts: (await vi.importActual('../src/features/collections/eventbase-pins.js')).dedupeAgainstCoreFacts,
 }));
-// A search text is one piece here; tests/search-pieces-core.test.js covers the cutting.
+// A search text is cut at blank lines here; tests/search-pieces-core.test.js covers the real cutting.
 vi.mock('../src/features/embedding/index.js', () => ({
-    searchPieces: text => (String(text ?? '').trim() ? [text] : []),
+    searchPieces: text => (String(text ?? '').trim() ? String(text).split(/\n{2,}/).map(piece => piece.trim()).filter(Boolean) : []),
     embeddingProviderLabel: () => 'openrouter (qwen/qwen3-embedding-8b)',
 }));
 
@@ -246,6 +246,60 @@ describe('Agent Mode seats', () => {
         const result = await retrieveEventsForTurn({ ...baseParams, settings: agentOn, run: searchRun(), entityMerges: { Aria: ['the Queen'] } });
 
         expect(ids(result.events)).toEqual(['kept', 'later']);
+    });
+});
+
+// The pre-search already embedded and searched its own texts: a planner query identical to one of them (or to one of
+// the pieces they were cut into) buys a redundant Qdrant search and may take a seat from a query that finds new events.
+describe('Agent Mode planner queries the pre-search already searched', () => {
+    it('drops the queries identical to keywordQuery or searchText, after trim and case, and keeps the rest in order', async () => {
+        planReturns({ queries: ['Where did Nora go?', 'recent chat', 'where did nora go?', 'What happened at the harbor?', 'Where did Nora go', 'recent chat'] });
+        hitsReturn({ 'What happened at the harbor?': [event('new1')], 'Where did Nora go': [event('new2')] });
+
+        const result = await callAgent();
+
+        expect(queryCollectionMock.mock.calls.map(([, text]) => text)).toEqual(['What happened at the harbor?', 'Where did Nora go']);
+        expect(getQueryVectorMock).toHaveBeenCalledTimes(2);
+        expect(result.debug.agenticQueries).toEqual(['What happened at the harbor?', 'Where did Nora go']);
+        expect(ids(result.events)).toEqual(['kept1', 'kept2', 'new1', 'new2']);
+    });
+
+    it('drops a query that only repeats a piece the pre-search searched', async () => {
+        planReturns({ queries: ['second piece', 'recent chat', 'Where did Nora go?', 'a fresh query'] });
+        hitsReturn({ 'a fresh query': [event('new1')] });
+
+        const result = await retrieveEventsForTurn({
+            ...baseParams,
+            searchText: 'recent chat\n\nsecond piece',
+            settings: agentOn,
+            run: searchRun(),
+        });
+
+        expect(queryCollectionMock.mock.calls.map(([, text]) => text)).toEqual(['a fresh query']);
+        expect(result.debug.agenticQueries).toEqual(['a fresh query']);
+        expect(ids(result.events)).toEqual(['kept1', 'kept2', 'new1']);
+    });
+
+    it('keeps a near variant of a pre-searched text, since only strict duplicates are dropped', async () => {
+        planReturns({ queries: ['Where did Nora go', 'Where did Nora go now?', 'Recent chat'] });
+        hitsReturn({});
+
+        const result = await callAgent();
+
+        expect(queryCollectionMock.mock.calls.map(([, text]) => text)).toEqual(['Where did Nora go', 'Where did Nora go now?']);
+        expect(result.debug.agenticQueries).toEqual(['Where did Nora go', 'Where did Nora go now?']);
+    });
+
+    it('falls back to the pre-search unchanged when every planner query was already searched', async () => {
+        planReturns({ queries: ['Where did Nora go?', 'recent chat', '  where did nora go?  '] });
+
+        const result = await callAgent();
+
+        expect(result).toBe(preSearch);
+        expect(postChatCompletionMock).toHaveBeenCalledTimes(1); // the planner was paid for, its redundant queries were not run
+        expect(queryCollectionMock).not.toHaveBeenCalled();
+        expect(getQueryVectorMock).not.toHaveBeenCalled();
+        expect(result.debug.failedSearchCount).toBeUndefined();
     });
 });
 
