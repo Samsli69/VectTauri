@@ -14,6 +14,12 @@ vi.mock('../src/features/lorebase/index.js', () => ({
     INPUT_FILTER_REFUSAL: 'input_filter_refusal', JEV_PROFILE_SETTING: 'lorebase_jev_connection_profile_id',
     resolveJevConnection: () => host.connection, askJevInTurn: (...args) => host.askJev(...args),
 }));
+// The real thinking-block reader (withoutThinking), without loading the host modules the LLM provider needs.
+vi.mock('../src/features/llm-provider/index.js', async () => {
+    const parser = await vi.importActual('../src/features/llm-provider/llm-provider-call.js');
+    return { withoutThinking: parser.withoutThinking };
+});
+vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
 
 const { confirmPopup } = await import('../src/sillytavern/popup.js');
 const { TRIAL_CASES, trialReport, trialReportText, trialRequests } = await import('../src/features/living-lore/living-lore-trial-core.js');

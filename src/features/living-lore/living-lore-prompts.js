@@ -3,6 +3,8 @@
  * and the reading of that answer. Every example is generic. Pure.
  */
 
+import { withoutThinking } from '../llm-provider/index.js';
+
 const SYSTEM_PROMPT = 'You keep a roleplay story\'s lorebook true. You are given one entry and the story\'s new events, and you answer '
     + 'with the few edits the events make necessary, as JSON only.';
 
@@ -105,17 +107,36 @@ function jsonValuesIn(text) {
 
 const isEdit = value => typeof value?.find === 'string' && typeof value.replace === 'string';
 
+/** A list the model answered with: empty, or objects (edits); a list of anything else is no answer. */
+const isEditList = value => Array.isArray(value) && value.every(edit => edit && typeof edit === 'object' && !Array.isArray(edit));
+
+/** Whether a text holds a JSON object or list that never closes, a draft cut short. */
+function hasUnfinishedJson(text) {
+    for (let index = 0; index < text.length; index += 1) {
+        if (text[index] !== '{' && text[index] !== '[') continue;
+        const end = endOfValue(text, index);
+        if (end < 0) return true;
+        index = end;
+    }
+    return false;
+}
+
 /**
- * The edits an answer gives, or null when it gives none that can be read whole. The last object holding "edits" is the
- * answer, as a model can write a draft first; one begun after it was cut short, so the draft is no answer. A list, or one edit, counts only as the whole answer: beside anything else
- * it can be a piece of an answer cut short.
+ * The edits an answer gives, or null when it gives none that can be read whole. What the model thought is no answer
+ * (withoutThinking); after it, the last answer is taken, an object holding "edits" or a list of edits (empty included),
+ * as a model can write a draft first; one begun after it was cut short, so the draft is no answer. One edit counts
+ * only as the whole answer: beside anything else it can be a piece of an answer cut short.
  * @param {string|null} raw
  * @returns {unknown[]|null}
  */
 export function readEditsAnswer(raw) {
-    const text = String(raw ?? '').trim();
-    const answer = jsonValuesIn(text).findLast(({ value }) => Array.isArray(value?.edits));
-    if (answer) return /"edits"\s*:/.test(text.slice(answer.end)) ? null : answer.value.edits;
+    const text = withoutThinking(raw);
+    const answer = jsonValuesIn(text).findLast(({ value }) => isEditList(value) || Array.isArray(value?.edits));
+    if (answer) {
+        const after = text.slice(answer.end);
+        if (/"edits"\s*:/.test(after) || hasUnfinishedJson(after)) return null;
+        return isEditList(answer.value) ? answer.value : answer.value.edits;
+    }
     try {
         const whole = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/gi, ''));
         if (Array.isArray(whole)) return whole;

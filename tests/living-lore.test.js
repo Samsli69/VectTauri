@@ -22,6 +22,12 @@ vi.mock('../src/sillytavern/events.js', () => ({
 }));
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(async () => host.isYes) }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { get vecttauri() { return host.settings; } } }));
+// The real thinking-block reader (withoutThinking), without loading the host modules the LLM provider needs.
+vi.mock('../src/features/llm-provider/index.js', async () => {
+    const parser = await vi.importActual('../src/features/llm-provider/llm-provider-call.js');
+    return { withoutThinking: parser.withoutThinking };
+});
+vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../src/shared/toast.js', () => ({ toast: { info: vi.fn(), warning: vi.fn(), success: vi.fn(), error: vi.fn() } }));
 vi.mock('../src/shared/model-config-notifier.js', () => ({ isInvalidModelConfigError: error => error?.code === 'invalid_model_config', notifyInvalidModel: vi.fn() }));
 vi.mock('../src/features/entity-lore/index.js', () => ({ entityLoreBookNameOf: () => host.entityLoreBook }));
@@ -107,6 +113,20 @@ describe('after an EventBase run', () => {
         await runAfterEventBase();
         expect(host.ask.mock.calls[0][0][1].content).toContain('King Aldric is dead.');
         expect(await rowOf()).toMatchObject({ newEventCount: 0, isUpdated: true });
+    });
+
+    it('takes the final answer after the model\'s thinking, not a draft written there', async () => {
+        host.ask = vi.fn(async () => `<think>Maybe ${DEATH}. No, nothing lasting changed.</think>\n[]`);
+        await runAfterEventBase();
+        expect(host.books.Harbor[1].content).toBe(ALIVE);
+        expect(await rowOf()).toMatchObject({ state: 'followed', isUpdated: false, text: ALIVE, newEventCount: 0 });
+    });
+
+    it('applies a bare list the model answers after its thinking', async () => {
+        const edits = [{ find: 'King Aldric rules the harbor.', replace: 'King Aldric is dead.', events: [1], why: 'He was killed.' }];
+        host.ask = vi.fn(async () => `<think>Maybe ${answer([{ find: 'He is kind.', replace: 'He is cruel.', events: [1], why: 'Draft.' }])}</think>\n${JSON.stringify(edits)}`);
+        await runAfterEventBase();
+        expect(await rowOf()).toMatchObject({ state: 'followed', isUpdated: true, text: 'King Aldric is dead.\nHe is kind.' });
     });
 
     it.each([

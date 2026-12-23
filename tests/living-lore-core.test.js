@@ -5,7 +5,14 @@
  *
  * Names are made up and match no story.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+// The real thinking-block reader (withoutThinking), without loading the host modules the LLM provider needs.
+vi.mock('../src/features/llm-provider/index.js', async () => {
+    const parser = await vi.importActual('../src/features/llm-provider/llm-provider-call.js');
+    return { withoutThinking: parser.withoutThinking };
+});
+vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), domain: vi.fn(), enabled: () => false } }));
+vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
 import { anchorsOf, currentTextOf, livingEntryKey, readLivingRecord, textHash } from '../src/shared/living-lore-core.js';
 import { isPersonaEntry } from '../src/shared/persona-names-core.js';
 import {
@@ -304,6 +311,20 @@ describe("the model's answer", () => {
     it('is no edit for an empty list, beside a sentence too', () => {
         for (const raw of ['{"edits": []}', 'Nothing lasting changed.\n\n{"edits": []}', '```json\n{"edits": []}\n```\nDone.', `Draft {"edits": [${one}]} but no: {"edits": []}`, '[]']) {
             expect(readEditsAnswer(raw), raw).toEqual([]);
+        }
+    });
+
+    it('takes the final answer, not a draft written in the model\'s thinking', () => {
+        const draft = `{"edits": [${one}]}`;
+        for (const raw of [`<think>Maybe ${draft}. Hmm, no.</think>\n[]`, `<think>Maybe ${draft}.</think>\n[]`]) {
+            expect(readEditsAnswer(raw), raw).toEqual([]);
+        }
+        for (const raw of [
+            `<think>Maybe ${draft}.</think>\n[${two}]`,
+            `Draft: ${draft}. Final: [${two}]`,
+            `Draft: [${one}]. Final: {"edits": [${two}]}`,
+        ]) {
+            expect(finds(raw), raw).toEqual(['c']);
         }
     });
 

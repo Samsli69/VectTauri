@@ -14,6 +14,12 @@ vi.mock('../src/features/living-lore/index.js', async () => {
     const { answerText, trialReportText, trialSummary } = await import('../src/features/living-lore/living-lore-trial-core.js');
     return { answerText, trialReportText, trialSummary, runJevTrial: (...args) => host.run(...args) };
 });
+// The real thinking-block reader (withoutThinking), without loading the host modules the LLM provider needs.
+vi.mock('../src/features/llm-provider/index.js', async () => {
+    const parser = await vi.importActual('../src/features/llm-provider/llm-provider-call.js');
+    return { withoutThinking: parser.withoutThinking };
+});
+vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
 
 const { toast } = await import('../src/shared/toast.js');
 const { trialReport, trialReportText } = await import('../src/features/living-lore/living-lore-trial-core.js');

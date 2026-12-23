@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 import {
-    indexCollectionEvents, addIndexedEvents, forgetIndexedEvents, newestPositionOf, isCollectionIndexed, secretAudiencesAt, refreshUpdateLinks, updateLookupFor,
+    indexCollectionEvents, addIndexedEvents, forgetIndexedEvents, newestPositionOf, isCollectionIndexed, secretAudiencesAt, refreshUpdateLinks, updateLookupFor, startCollectionListing, closeCollectionListing,
 } from '../src/features/eventbase/eventbase-subject-index.js';
 import { announceEventsRemoved } from '../src/features/eventbase/eventbase-announcements.js';
 
@@ -116,6 +116,18 @@ describe('update links projection', () => {
     it('does nothing for a collection that is not indexed', () => {
         refreshUpdateLinks('missing', [{ event_id: 'b', source_window_end: 20, updates: 'a' }]);
         expect(updateLookupFor('missing')).toBeNull();
+    });
+
+    it('keeps a link rewritten before the collection is first listed', () => {
+        const listing = startCollectionListing('chat');
+        refreshUpdateLinks('chat', [{ event_id: 'b', source_window_end: 20, updates: 'a', text: '[fact] New fact' }]);
+        indexCollectionEvents('chat', [
+            { event_id: 'a', source_window_end: 10, text: '[fact] Old fact' },
+            { event_id: 'b', source_window_end: 20, updates: null, text: '[fact] New fact' },
+        ], listing);
+        closeCollectionListing(listing);
+        expect(updateLookupFor('chat').updaterIdsOf('a')).toEqual(['b']);
+        expect(updateLookupFor('chat').fullEventOf('b')).toMatchObject({ event_id: 'b', updates: 'a' });
     });
 });
 

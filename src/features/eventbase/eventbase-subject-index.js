@@ -217,9 +217,9 @@ export function updateLookupFor(collectionId) {
  *   to keep their record; a missing summary/text keeps the version already indexed)
  */
 export function refreshUpdateLinks(collectionId, events) {
+    noteChange(collectionId, { events });
     const index = _indexByCollection.get(collectionId);
     if (!index) return;
-    noteChange(collectionId, { events });
     for (const event of events ?? []) index.updates.add(event);
 }
 

@@ -4,6 +4,13 @@
  * Names are made up and match no story.
  */
 import { describe, expect, it, vi } from 'vitest';
+// The real thinking-block reader (withoutThinking), without loading the host modules the LLM provider needs.
+vi.mock('../src/features/llm-provider/index.js', async () => {
+    const parser = await vi.importActual('../src/features/llm-provider/llm-provider-call.js');
+    return { withoutThinking: parser.withoutThinking };
+});
+vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), domain: vi.fn(), enabled: () => false } }));
+vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
 import { CHANGE_CUT, changeQuestions, changeScore, isWorthAnEdit, provenEdits, worthQuestions } from '../src/features/living-lore/living-lore-jev-core.js';
 import { checkedQuestions } from '../src/features/vector-backend/builtin-decisions.js';
 
