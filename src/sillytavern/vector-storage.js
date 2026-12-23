@@ -1,7 +1,8 @@
 // vector-storage.js — SillyTavern's own Vector Storage extension, where LoreBase meets it: whether its World Info search
 // is on ("Enabled for World Info"), which force-activates lorebook entries by similarity, and turning that search off
 // through Vector Storage's own /vector-worldinfo-state command, so its settings, its checkbox and the saved value
-// change together. Its chat-message and file search are never touched.
+// change together. Its chat-message and file search are never touched; a diagnostics check reads whether the chat
+// search is on (enabled_chats) so the same memory is not injected twice.
 //
 // SillyTavern's context comes from its page global, read at each call, so importing this file loads nothing of
 // SillyTavern's.
@@ -17,6 +18,22 @@ export function isVectorStorageWorldInfoOn() {
     const extensionSettings = getContext().extensionSettings;
     if (extensionSettings?.disabledExtensions?.includes(VECTOR_STORAGE)) return false;
     return extensionSettings?.vectors?.enabled_world_info === true;
+}
+
+/**
+ * Whether Vector Storage runs with its chat-message search on. Its own search injects old chat messages beside
+ * VectTauri's EventBase block; the two are independent, so a diagnostics check only warns and never turns either off.
+ * @returns {boolean}
+ */
+export function isVectorStorageChatSearchOn() {
+    try {
+        const extensionSettings = getContext().extensionSettings;
+        if (extensionSettings?.disabledExtensions?.includes(VECTOR_STORAGE)) return false;
+        return extensionSettings?.vectors?.enabled_chats === true;
+    } catch {
+        // No host page (tests, startup): nothing to report.
+        return false;
+    }
 }
 
 /**

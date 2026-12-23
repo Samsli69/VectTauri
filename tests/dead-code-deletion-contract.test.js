@@ -433,7 +433,10 @@ describe('Dead code is removed (cleanup contract)', () => {
             const migration = 'src/app/settings-migration-retired-settings.js';
             // The word boundaries leave out keys that only end in one of these names, such as insert_batch_size.
             const retiredKey = /\b(agentic_filters_enabled|agentic_retrieval_candidates_to_show|chunking_strategy|batch_size|chunk_size|enabled_chats|summarize_timeout_ms|webllm_model)\b/;
-            const offenders = grepSourcesWithLines(retiredKey).filter(hit => !hit.startsWith(`${migration}:`));
+            // enabled_chats is also SillyTavern's own Vector Storage chat-search switch (vectors.enabled_chats), read
+            // beside enabled_world_info by vector-storage.js; the retired key above is VectFox's own setting.
+            const offenders = grepSourcesWithLines(retiredKey)
+                .filter(hit => !hit.startsWith(`${migration}:`) && !hit.startsWith('src/sillytavern/vector-storage.js:'));
             expect(existsRel(migration)).toBe(true);
             expect(offenders, offenders.join('\n')).toEqual([]);
         });

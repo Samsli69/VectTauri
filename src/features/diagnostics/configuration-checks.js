@@ -12,6 +12,7 @@ import {
     isCollectionEnabled,
     getCollectionRegistry,
 } from '../collections/index.js';
+import { isVectorStorageChatSearchOn } from '../../sillytavern/vector-storage.js';
 
 /**
  * Check: Query depth, the messages each turn searches with
@@ -119,5 +120,26 @@ export function checkPNGExportCapability() {
             ? 'Full PNG export support (native deflate-raw)'
             : 'PNG export supported (using deflate fallback)',
         category: 'configuration'
+    };
+}
+
+/**
+ * Check: SillyTavern's own Vector Storage chat search, which injects old messages beside EventBase's memory block.
+ * Informational only: both can stay on, but the same passage may then be sent twice.
+ */
+export function checkVectorStorageChatSearch() {
+    if (isVectorStorageChatSearchOn()) {
+        return {
+            name: 'Vector Storage chat search',
+            status: 'warning',
+            message: 'SillyTavern\'s Vector Storage is on for chats, so the same old messages can be injected beside VectTauri\'s memory. Turn off "Enabled for Chat" in Vector Storage\'s settings if you see repeated memories.',
+            category: 'configuration',
+        };
+    }
+    return {
+        name: 'Vector Storage chat search',
+        status: 'pass',
+        message: 'SillyTavern\'s Vector Storage chat search is off (or Vector Storage is disabled).',
+        category: 'configuration',
     };
 }

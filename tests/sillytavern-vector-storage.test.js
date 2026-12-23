@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn() } }));
 
 const { log } = await import('../src/sillytavern/log.js');
-const { isVectorStorageWorldInfoOn, turnOffVectorStorageWorldInfo } = await import('../src/sillytavern/vector-storage.js');
+const { isVectorStorageChatSearchOn, isVectorStorageWorldInfoOn, turnOffVectorStorageWorldInfo } = await import('../src/sillytavern/vector-storage.js');
 
 let extensionSettings;
 const executeSlashCommandsWithOptions = vi.fn();
@@ -50,5 +50,27 @@ describe("Vector Storage's World Info search", () => {
         executeSlashCommandsWithOptions.mockRejectedValueOnce(failure);
         expect(await turnOffVectorStorageWorldInfo()).toBe(false);
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('could not be turned off'), failure);
+    });
+});
+
+describe("Vector Storage's chat search", () => {
+    it('reads as on only while Vector Storage runs with Enabled for Chat', () => {
+        expect(isVectorStorageChatSearchOn()).toBe(true);
+        extensionSettings.vectors.enabled_chats = false;
+        expect(isVectorStorageChatSearchOn()).toBe(false);
+
+        extensionSettings.vectors.enabled_chats = true;
+        extensionSettings.disabledExtensions = ['vectors'];
+        expect(isVectorStorageChatSearchOn()).toBe(false);
+
+        extensionSettings.disabledExtensions = [];
+        delete extensionSettings.vectors;
+        expect(isVectorStorageChatSearchOn()).toBe(false);
+    });
+
+    it('reads as off without a host page', () => {
+        delete globalThis.SillyTavern;
+        expect(isVectorStorageChatSearchOn()).toBe(false);
+        globalThis.SillyTavern = { getContext: () => ({ extensionSettings, executeSlashCommandsWithOptions }) };
     });
 });

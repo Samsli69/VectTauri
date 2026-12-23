@@ -31,7 +31,8 @@ import {
     checkQueryDepth,
     checkCollectionRegistryStatus,
     checkPromptContextConfig,
-    checkPNGExportCapability
+    checkPNGExportCapability,
+    checkVectorStorageChatSearch
 } from './configuration-checks.js';
 
 import {
@@ -125,6 +126,8 @@ export async function runDiagnostics(settings, includeProductionTests = false) {
 
     // Prompt context configuration
     categories.configuration.push(checkPromptContextConfig(settings));
+    // SillyTavern's Vector Storage chat search can inject the same old messages beside EventBase.
+    categories.configuration.push(checkVectorStorageChatSearch());
 
     // PNG export capability
     categories.configuration.push(checkPNGExportCapability());
@@ -185,4 +188,3 @@ export async function runDiagnostics(settings, includeProductionTests = false) {
 
     return results;
 }
-

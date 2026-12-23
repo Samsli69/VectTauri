@@ -77,7 +77,7 @@ describe('the runner', () => {
         ];
         vi.doMock('../src/features/diagnostics/infrastructure-checks.js', () => Object.fromEntries(infrastructureNames.map(name => [name, recorded(name)])));
         vi.doMock('../src/features/diagnostics/configuration-checks.js', () => Object.fromEntries([
-            'checkQueryDepth', 'checkCollectionRegistryStatus', 'checkPromptContextConfig', 'checkPNGExportCapability',
+            'checkQueryDepth', 'checkCollectionRegistryStatus', 'checkPromptContextConfig', 'checkPNGExportCapability', 'checkVectorStorageChatSearch',
         ].map(name => [name, recorded(name)])));
         vi.doMock('../src/features/diagnostics/production-tests.js', () => Object.fromEntries([
             'testEmbeddingGeneration', 'testVectorStorage', 'testPluginEmbeddingGeneration', 'testReciprocalRankFusion', 'testWeightedCombination', 'sweepLeftoverTestCollections',

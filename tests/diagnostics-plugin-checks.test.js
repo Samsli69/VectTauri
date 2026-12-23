@@ -110,7 +110,7 @@ describe('the runner', () => {
             return Object.fromEntries(Object.keys(real).map(name => [name, ['checkServerPlugin', 'checkPluginEndpoints'].includes(name) ? real[name] : quiet(name)]));
         });
         vi.doMock('../src/features/diagnostics/configuration-checks.js', () => Object.fromEntries([
-            'checkQueryDepth', 'checkCollectionRegistryStatus', 'checkPromptContextConfig', 'checkPNGExportCapability',
+            'checkQueryDepth', 'checkCollectionRegistryStatus', 'checkPromptContextConfig', 'checkPNGExportCapability', 'checkVectorStorageChatSearch',
         ].map(name => [name, vi.fn(async () => ({ name, status: 'pass', message: '' }))])));
         vi.doMock('../src/features/diagnostics/production-tests.js', () => ({ isDiagnosticCollection: () => false, sweepLeftoverTestCollections: vi.fn(async () => ({})), snapshotDiagnosticCollections: vi.fn(async () => new Set()) }));
         vi.doMock('../src/features/diagnostics/visualizer-tests.js', () => ({ runVisualizerTests: vi.fn(async () => []) }));
