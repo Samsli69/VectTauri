@@ -28,12 +28,15 @@ const PLANNING_WRAPPER_NAME = '(?:[A-Za-z][\\w~-]*)?planning[\\w~-]*';
  * A pattern for closed thinking blocks and planning wrappers. A block needs its closing tag, since only that
  * says where its thinking ends, and starts at the opener nearest that closer, so a tag never closed cannot
  * pair with a later block and take the story between them.
+ * The planning branch's lookahead names any planning opener by its shape, with no backreference and no run past
+ * a `<`: one that repeats an unclosed `<planning` then scans linearly, where a backreference with `[^>]*` rescanned
+ * the rest of the text at every tag (D1).
  *
  * @param {string} tagNames - The tag names, as a regex alternation
  * @returns {string} The regex source
  */
 const closedThinkingPattern = tagNames => `<(${tagNames})(?:\\s[^<>]*)?>(?:(?!<\\1(?:\\s[^<>]*)?>)[\\s\\S])*?</\\1\\s*>`
-    + `|<(${PLANNING_WRAPPER_NAME})[^>]*>(?:(?!<\\2[^>]*>)[\\s\\S])*?</\\2\\s*>`;
+    + `|<(${PLANNING_WRAPPER_NAME})[^<>]*>(?:(?!<${PLANNING_WRAPPER_NAME}[^<>]*>)[\\s\\S])*?</\\2\\s*>`;
 
 /**
  * Built-in cleaning patterns that users can enable
@@ -410,7 +413,8 @@ export function getActivePatterns() {
         // A pattern that does not compile is flagged in the editor and left out here, so it warns once, not per text.
         for (const custom of (settings.customPatterns || [])) {
             if (custom.enabled !== false && custom.pattern && !patternProblem(custom.pattern, custom.flags)) {
-                patterns.push(custom);
+                // A custom pattern is never built-in code, whatever a saved record says (D5).
+                patterns.push({ ...custom, builtin: false });
             }
         }
     }
@@ -433,7 +437,8 @@ const reportedBlockedPatterns = new Set();
  */
 function applyPattern(text, pattern) {
     // Runtime guard, whatever road the pattern took here (imported, typed by hand, or restored from
-    // settings): a blocked pattern never reaches the engine. Built-ins are code, not user input.
+    // settings): a blocked pattern never reaches the engine. Built-ins are code, not user input; custom
+    // patterns are marked custom by getActivePatterns, so spelling a built-in's source never exempts one (D5).
     if (!pattern.builtin && isBlockedPatternSource(pattern.pattern)) {
         if (!reportedBlockedPatterns.has(pattern.pattern)) {
             reportedBlockedPatterns.add(pattern.pattern);
@@ -650,8 +655,8 @@ export const MAX_CLEANING_IMPORT_PATTERNS = 100;
 export const MAX_IMPORTED_PATTERN_NAME_LEN = 100;
 export const MAX_IMPORTED_REPLACEMENT_LEN = 1000;
 
-/** The built-ins' own sources, trusted wherever they appear: they are code, and a user pattern
- *  spelled exactly like one cleans exactly as it does. */
+/** The built-ins' own sources, trusted only as built-in code, as when the tester tries one. A stored custom
+ *  pattern is never trusted by spelling like one (D5). */
 const BUILTIN_PATTERN_SOURCES = new Set(Object.values(BUILTIN_PATTERNS).map(({ pattern }) => pattern));
 
 /**
@@ -753,9 +758,9 @@ function hasRedosMotif(source) {
     return false;
 }
 
-/** Whether a user pattern source is blocked at runtime: it holds the motif and is no built-in's own source. */
+/** Whether a pattern source is blocked for a user pattern: it holds the motif, whichever built-in it spells. */
 function isBlockedPatternSource(pattern) {
-    return typeof pattern === 'string' && !BUILTIN_PATTERN_SOURCES.has(pattern) && hasRedosMotif(pattern);
+    return typeof pattern === 'string' && hasRedosMotif(pattern);
 }
 
 /**
@@ -893,7 +898,8 @@ export function importPatterns(json) {
  * @returns {{success: boolean, result?: string, error?: string}}
  */
 export function testPattern(pattern, flags, replacement, sampleText) {
-    if (isBlockedPatternSource(pattern)) {
+    // The tester may try a built-in's own source, which is trusted code; a stored custom pattern gets no such trust.
+    if (!BUILTIN_PATTERN_SOURCES.has(pattern) && isBlockedPatternSource(pattern)) {
         return { success: false, error: 'Pattern blocked: it matches a catastrophic-backtracking motif (a quantified group holding a quantifier or alternation) and would freeze the page on a near-miss sample' };
     }
     try {

@@ -243,6 +243,29 @@ describe('strip_thinking_tags builtin', () => {
         for (const text of ['<planning>The door opened.', 'The door opened.</planning>', 'They were planning a heist.']) expect(strip(text)).toBe(text);
     });
 
+    it('starts at the planner opener nearest the closer, as it does for <think>', () => {
+        expect(strip('<planning>outer<planning>inner</planning>after')).toBe('<planning>outerafter');
+        expect(strip('<planning class="x">plan</planning>ok')).toBe('ok');
+    });
+
+    it('cleans a long run of unclosed <planning openers in linear time, without backtracking', () => {
+        const openers = size => '<planning'.repeat(Math.ceil(size / '<planning'.length));
+        for (const clean of [strip, stripReasoningBlocks]) {
+            const times = [16000, 32000, 64000].map((size) => {
+                const text = openers(size);
+                const start = performance.now();
+                expect(clean(text)).toBe(text);
+                return performance.now() - start;
+            });
+            expect(Math.max(...times)).toBeLessThan(100);
+            expect(times[2]).toBeLessThan(times[0] * 8 + 20);
+        }
+        const afterOpener = `<planning>${openers(32000)}`;
+        const start = performance.now();
+        expect(stripReasoningBlocks(afterOpener)).toBe(afterOpener);
+        expect(performance.now() - start).toBeLessThan(100);
+    });
+
     it('needs the closing tag of the same name', () => {
         const text = '<thinking_left>列車停下的動靜很輕。</thinking_right>';
         expect(strip(text)).toBe(text);
@@ -423,6 +446,30 @@ describe('custom pattern ReDoS guard and import caps', () => {
         const outcome = testPattern('^(?:(a+))+$', 'g', '', `${'a'.repeat(22)}!`);
         expect(outcome.success).toBe(false);
         expect(Date.now() - start).toBeLessThan(100);
+    });
+
+    it('does not exempt a custom pattern that spells a built-in source, while the built-in itself still cleans (D5)', () => {
+        for (const builtinId of ['strip_thinking_tags', 'strip_mvu_pictures']) {
+            expect(patternProblem(BUILTIN_PATTERNS[builtinId].pattern, 'gi'), builtinId).not.toBe('');
+        }
+        const source = BUILTIN_PATTERNS.strip_mvu_pictures.pattern;
+        const imported = importPatterns(JSON.stringify([{ name: 'Builtin copy', pattern: source, flags: 'gi' }]));
+        expect(imported.success).toBe(true);
+        expect(imported.count).toBe(0);
+        expect(imported.warnings).toHaveLength(1);
+        expect(getCleaningSettings().customPatterns).toEqual([]);
+
+        const settings = getCleaningSettings();
+        const picture = PICTURE_WRAPS.rendered;
+        settings.enabledBuiltins = ['strip_mvu_pictures'];
+        expect(cleanText(`Mia跑了過來。\n${picture}`)).toBe('Mia跑了過來。');
+
+        settings.enabledBuiltins = [];
+        settings.customPatterns = [{ id: 'copy', name: 'Builtin copy', pattern: source, flags: 'gi', replacement: '', enabled: true, builtin: false }];
+        expect(getActivePatterns()).toEqual([]);
+        expect(cleanText(`Mia跑了過來。\n${picture}`)).toBe(`Mia跑了過來。\n${picture}`);
+        settings.customPatterns = [{ ...settings.customPatterns[0], builtin: true }];
+        expect(getActivePatterns()).toEqual([]);
     });
 
     it('skips every trapped pattern at import, and imports safe ones', () => {
