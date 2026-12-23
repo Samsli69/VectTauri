@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn() } }));
 
 const {
-    announceCollectionInUseChanged, announceEntityNameSplit, announceEntityNamesMerged, announceEventsRemoved, announceRunEnded, setEventBaseListeners,
+    announceCollectionInUseChanged, announceEntityNameSplit, announceEventCorrected, announceEntityNamesMerged, announceEventsRemoved, announceRunEnded, setEventBaseListeners,
 } = await import('../src/features/eventbase/eventbase-announcements.js');
 const { log } = await import('../src/sillytavern/log.js');
 
@@ -21,10 +21,11 @@ afterEach(() => {
 
 describe("EventBase's announcements", () => {
     it('tells each listener its own kind only', () => {
-        const heard = { runs: [], removals: [], inUse: [], merges: [], splits: [] };
+        const heard = { runs: [], removals: [], corrected: [], inUse: [], merges: [], splits: [] };
         setEventBaseListeners({
             onRunEnded: run => heard.runs.push(run),
             onEventsRemoved: (collectionId, eventIds) => heard.removals.push([collectionId, eventIds]),
+            onEventCorrected: collectionId => heard.corrected.push(collectionId),
             onCollectionInUseChanged: inUse => heard.inUse.push(inUse),
             onEntityNamesMerged: merge => heard.merges.push(merge),
             onEntityNameSplit: split => heard.splits.push(split),
@@ -33,6 +34,7 @@ describe("EventBase's announcements", () => {
         announceRunEnded({ collectionId: HARBOR_EVENTS, eventsAdded: 3, windowsProcessed: 2 });
         announceEventsRemoved(HARBOR_EVENTS, ['evt-gate']);
         announceEventsRemoved(HARBOR_EVENTS, null);
+        announceEventCorrected(HARBOR_EVENTS);
         announceCollectionInUseChanged({ chatId: null, collectionId: null });
         announceEntityNamesMerged({ collectionKey: `qdrant:${HARBOR_EVENTS}`, keptName: 'Mara', otherNames: ['Marigold'] });
         announceEntityNameSplit({ collectionKey: `qdrant:${HARBOR_EVENTS}`, keptName: 'Mara', splitName: 'Marigold' });
@@ -40,6 +42,7 @@ describe("EventBase's announcements", () => {
         expect(heard).toEqual({
             runs: [{ collectionId: HARBOR_EVENTS, eventsAdded: 3, windowsProcessed: 2 }],
             removals: [[HARBOR_EVENTS, ['evt-gate']], [HARBOR_EVENTS, null]],
+            corrected: [HARBOR_EVENTS],
             inUse: [{ chatId: null, collectionId: null }],
             merges: [{ collectionKey: `qdrant:${HARBOR_EVENTS}`, keptName: 'Mara', otherNames: ['Marigold'] }],
             splits: [{ collectionKey: `qdrant:${HARBOR_EVENTS}`, keptName: 'Mara', splitName: 'Marigold' }],

@@ -20,7 +20,7 @@
 import { deleteVectorItems, describeEmbeddingFailure, getChunk, insertVectorItems, textWithoutKeywordSuffix } from '../vector-backend/index.js';
 import { getStringHash } from '../../sillytavern/identifiers.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
-import { announceEventsRemoved } from './eventbase-announcements.js';
+import { announceEventCorrected, announceEventsRemoved } from './eventbase-announcements.js';
 import { addIndexedEvents, forgetIndexedEvents } from './eventbase-subject-index.js';
 import { buildEmbedText, parseEmbedText } from './eventbase-schema.js';
 import { eventPointHash, keepWindowsOfRemovedEvents } from './eventbase-store.js';
@@ -67,6 +67,8 @@ function writeStoredText(collectionId, point, editOf, settings) {
         if (!edit) return null;
         const metadata = { ...stored.metadata, ...edit.payload };
         for (const field of ['hash', 'text']) delete metadata[field];
+        // What was read from the event before now read other words (the living lorebook).
+        if (metadata.event_id) metadata.edited_at = Date.now();
         const hash = storedHashFor(metadata, edit.text);
         // A fork/import copy in a shared collection is stored under a UUID point ID
         // (tenantPointId(cible, hash), copiedPointId) while a live write goes under its
@@ -157,6 +159,7 @@ export async function writeEventText(collectionId, event, { text, payload }, set
         forgetIndexedEvents(collectionId, [saved.metadata.event_id]);
         // Its payload holds no text, and the index keeps a replacement's words to recall it.
         addIndexedEvents(collectionId, [{ ...saved.metadata, text: textWithoutKeywordSuffix(text) }]);
+        announceEventCorrected(collectionId);
     }
     return saved;
 }
@@ -249,6 +252,7 @@ export async function writeEventFields(collectionId, eventId, fields, settings, 
         // A changed cast moves the event to another subject.
         forgetIndexedEvents(collectionId, [eventId]);
         addIndexedEvents(collectionId, [editedEvent]);
+        announceEventCorrected(collectionId);
     }
     return saved !== null;
 }

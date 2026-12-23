@@ -35,6 +35,8 @@ import { toast } from '../../shared/toast.js';
 const EMBEDDING_PREFIX = 'VectFox_embedding';
 const JEV_PREFIX = 'VectFox_lorebase_jev';
 const JEV_GROUP_ID = 'VectFox_lorebase_jev_group';
+// The switches that shape a reply's pick by Jev.
+const JEV_REPLY_OPTIONS_ID = 'VectFox_lorebase_jev_reply_options';
 // The first choice of an LLM model's Profile dropdown: it clears the profile, so that model runs on none.
 const DISABLED_PROFILE_TEXT = 'Disabled';
 const ACCURACY_SELECT_ID = 'VectFox_lorebase_accuracy';
@@ -175,9 +177,9 @@ function refreshEmbedding(choice, settings, isManagerAvailable) {
 
 /**
  * Show what LoreBase's Accuracy leaves each model to do: on High Accuracy its own model's Keys and picks, with the Pick
- * limit; on Fast and Cheap [Jev] (plan D16) its own model's Keys and Jev's group, offering Disabled, which clears Jev's
- * profile, then the OpenRouter and Custom profiles, with what keeps the chosen one from running. The Pick limit shows on
- * High Accuracy only, Jev's group on Fast and Cheap [Jev] only.
+ * limit; on Fast and Cheap [Jev] (plan D16) its own model's Keys and Jev's reply options. Jev's profile shows on both, as
+ * the living lorebook asks Jev on either: Disabled, which clears it, then the OpenRouter and Custom profiles, with what
+ * keeps the chosen one from running, or, where replies need one, that none is chosen.
  * @param {object} settings
  * @param {boolean} isManagerAvailable
  * @param {string} accuracy - The dropdown's choice: the saved one, or the one just picked, which another listener saves
@@ -188,15 +190,16 @@ function refreshAccuracyRows(settings, isManagerAvailable, accuracy) {
     setShown(byId('VectFox_lorebase_role_picks'), !isFastAndCheap);
     setShown(byId('VectFox_lorebase_role_keys'), isFastAndCheap);
     setShown(byId('VectFox_lorebase_pick_limit_group'), !isFastAndCheap);
-    setShown(byId(JEV_GROUP_ID), isFastAndCheap);
-    setShown(byId(ids.rows), isFastAndCheap);
-    if (!isFastAndCheap) return;
+    setShown(byId(JEV_GROUP_ID), true);
+    setShown(byId(ids.rows), true);
+    setShown(byId(JEV_REPLY_OPTIONS_ID), isFastAndCheap);
     const profiles = profilesFor(isManagerAvailable, choice => isJevProfileSource(choice.embeddingProvider));
     paintProfileSelect(byId(ids.select), {
         profiles, selectedId: textOf(settings[JEV_PROFILE_SETTING]), isManagerAvailable, pickableEmptyText: DISABLED_PROFILE_TEXT,
     });
     const connection = resolveJevConnection(settings);
-    paintReadout(byId(ids.readout), connection.ok ? [] : [{ status: 'warning', name: connection.problem }]);
+    const isNoneNeeded = !isFastAndCheap && !textOf(settings[JEV_PROFILE_SETTING]);
+    paintReadout(byId(ids.readout), connection.ok || isNoneNeeded ? [] : [{ status: 'warning', name: connection.problem }]);
 }
 
 const HOST_MANAGED_EMBEDDING_NOTE = 'Embedding is handled by the TauriTavern host on the Standard backend.';

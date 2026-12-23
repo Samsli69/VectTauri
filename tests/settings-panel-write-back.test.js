@@ -163,6 +163,7 @@ vi.mock('../src/features/entity-lore/index.js', () => ({
 }));
 vi.mock('../src/features/living-lore/index.js', () => ({
     CHECK_EVERY_EVENTS: { default: 10 },
+    checkLivingEvidenceSoon: vi.fn(),
     checkLivingLoreAfterEventBase: vi.fn(),
     initializeLivingLoreScan: vi.fn(),
 }));
@@ -454,6 +455,25 @@ describe("Entity-Lore's changes at start-up", () => {
         const { onEntityLoreChange } = await import('../src/features/entity-lore/index.js');
         const { announceEntityLoreChanged } = await import('../src/features/public-api/index.js');
         expect(onEntityLoreChange).toHaveBeenCalledWith(announceEntityLoreChanged);
+    });
+});
+
+describe('the events deleted or corrected, at start-up', () => {
+    beforeEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('are told to the living lorebook, the deleted ones even when the public API fails', async () => {
+        await loadPage({});
+        const { setEventBaseListeners } = await import('../src/features/eventbase/index.js');
+        const { checkLivingEvidenceSoon } = await import('../src/features/living-lore/index.js');
+        const { announceEventBaseEventsRemoved } = await import('../src/features/public-api/index.js');
+        const { onEventsRemoved, onEventCorrected } = vi.mocked(setEventBaseListeners).mock.calls.at(-1)[0];
+        vi.mocked(checkLivingEvidenceSoon).mockClear();
+        vi.mocked(announceEventBaseEventsRemoved).mockImplementationOnce(() => { throw new Error('no listener'); });
+        expect(() => onEventsRemoved('harbor', ['evt-gate'])).toThrow('no listener');
+        onEventCorrected('harbor');
+        expect(vi.mocked(checkLivingEvidenceSoon).mock.calls).toEqual([['harbor'], ['harbor']]);
     });
 });
 

@@ -23,8 +23,8 @@ vi.mock('../src/sillytavern/identifiers.js', () => ({ getStringHash: text => [..
 const keepWindowsOfRemovedEvents = vi.hoisted(() => vi.fn());
 const pointHashOf = vi.hoisted(() => id => 7_000_000 + [...String(id)].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000003, 3));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({ keepWindowsOfRemovedEvents, eventPointHash: pointHashOf }));
-const announceEventsRemoved = vi.hoisted(() => vi.fn());
-vi.mock('../src/features/eventbase/eventbase-announcements.js', () => ({ announceEventsRemoved }));
+const { announceEventCorrected, announceEventsRemoved } = vi.hoisted(() => ({ announceEventCorrected: vi.fn(), announceEventsRemoved: vi.fn() }));
+vi.mock('../src/features/eventbase/eventbase-announcements.js', () => ({ announceEventCorrected, announceEventsRemoved }));
 
 const { deleteEventPoints, readEventsById, writeEventFields, writeEventText } = await import('../src/features/eventbase/eventbase-event-edits.js');
 const { inFieldWriteTurn } = await import('../src/features/eventbase/eventbase-write-turns.js');
@@ -46,6 +46,7 @@ beforeEach(() => {
     for (const mock of Object.values(backend)) mock.mockReset().mockResolvedValue(undefined);
     keepWindowsOfRemovedEvents.mockReset();
     announceEventsRemoved.mockReset();
+    announceEventCorrected.mockReset();
 });
 
 describe('writeEventText', () => {
@@ -74,6 +75,8 @@ describe('writeEventText', () => {
         backend.getChunk.mockResolvedValue(storedEvent({ state_basis: 'observed' }));
         const saved = await writeEventText(HARBOR, { hash: EVENT_HASH }, { text: 'He left.', payload: {} }, SETTINGS);
         expect(saved.metadata.state_basis).toBe('edited');
+        expect(saved.metadata.edited_at).toEqual(expect.any(Number));
+        expect(announceEventCorrected).toHaveBeenCalledWith(HARBOR);
         await writeEventFields(HARBOR, 'evt-key', { result: 'He returned.' }, SETTINGS);
         expect(backend.insertVectorItems.mock.calls[1][1][0].metadata.state_basis).toBe('edited');
     });
@@ -107,7 +110,7 @@ describe('writeEventText', () => {
         backend.getChunk.mockResolvedValue(storedEvent({ story_links: LINKS }));
         const saved = await writeEventText(HARBOR, { hash: EVENT_HASH, index: 4 }, { text: 'Orrin hid the brass key.', payload: { name: 'Brass key' } }, SETTINGS);
         expect(backend.getChunk).toHaveBeenCalledWith(HARBOR, EVENT_HASH, SETTINGS);
-        const metadata = { event_id: 'evt-key', importance: 6, story_links: LINKS, name: 'Brass key' };
+        const metadata = { event_id: 'evt-key', importance: 6, story_links: LINKS, name: 'Brass key', edited_at: expect.any(Number) };
         expect(backend.insertVectorItems).toHaveBeenCalledWith(HARBOR, [{ hash: EVENT_HASH, text: 'Orrin hid the brass key.', index: 4, metadata }], SETTINGS);
         expect(backend.deleteVectorItems).not.toHaveBeenCalled();
         expect(saved).toEqual({ hash: EVENT_HASH, metadata });
@@ -203,7 +206,7 @@ describe('writeEventText', () => {
         backend.deleteVectorItems.mockRejectedValue(new Error('Qdrant is down'));
         const failure = await writeEventText(HARBOR, { hash: 5555, index: 4 }, { text: 'Orrin hid the brass key.', payload: {} }, SETTINGS).catch(error => error);
         expect(failure.message).toBe('the new text is saved, but the old copy is still in the collection: Qdrant is down');
-        expect(failure.saved).toEqual({ hash: EVENT_HASH, metadata: { event_id: 'evt-key', importance: 6 } });
+        expect(failure.saved).toEqual({ hash: EVENT_HASH, metadata: { event_id: 'evt-key', importance: 6, edited_at: expect.any(Number) } });
     });
 
     it('waits for a link write under way in the collection, so it reads the links that write stores', async () => {
@@ -247,7 +250,7 @@ describe('an event named by its ID', () => {
         expect(item.text).toBe('[decision] Orrin hid the brass key.\nCAUSE: The guards came.\nCHARS: Orrin, Wren\nKEYS: key');
         expect(item.metadata).toEqual({
             event_id: 'evt-key', event_type: 'decision', importance: 6, cause: 'The guards came.', characters: ['Orrin', 'Wren'],
-            keywords: ['key'], messageIndex: 12, story_links: LINKS,
+            keywords: ['key'], messageIndex: 12, story_links: LINKS, edited_at: expect.any(Number),
         });
         expect(item.index).toBeUndefined();
         expect(backend.deleteVectorItems).not.toHaveBeenCalled();

@@ -35,6 +35,15 @@
 - **Clic de l'utilisateur** : il vaut pour ce que la ligne montrait, dans son chat ; sinon il est refusé avec la raison.
 - **Changement de chat** : identité du chat revérifiée juste avant chaque écriture.
 
+- **Rumeurs et croyances** (`state_basis` `belief` ou `report`) : ni comptées ni montrées au modèle. Un événement privé lui est montré avec ceux qui le connaissent.
+- **Mort, trahison, changement de camp** : l'entrée est vérifiée dès le premier, sans attendre Check every, et passe en premier.
+- **Événement supprimé ou corrigé** : chaque version note les événements cités (`evidence`). L'un d'eux disparu ou corrigé (`edited_at`), la version et celles bâties dessus ne sont plus envoyées, et l'entrée est relue au passage suivant.
+- **Noms fusionnés dans StoryArc** : ils comptent tous pour l'entrée, et pour le persona.
+- **Jev décide** (si un profil Jev est choisi). Avant l'écriture : une question par événement et une d'ensemble ; toutes à 0,25 ou moins, rien n'est écrit. Après : chaque modification doit être prouvée (0,5 ou plus) et ne rien effacer de vrai (0,5 au plus). Une ligne ajoutée refusée est écartée seule ; une correction refusée fait tout refuser, sinon la fiche se contredirait. Les seuils sont dans `living-lore-jev-core.js`. Ils n'ont pas encore été essayés avec le vrai Jev : le bouton **Try Jev** de la carte sert à ça (17 cas inventés, `living-lore-trial-core.js`).
+  - Le modèle qui écrit voit tous les événements, pas seulement ceux que Jev retient : sinon il verrait « le roi perd sa couronne » sans « il la reprend ».
+  - Mort, trahison et changement de camp passent toujours la première étape.
+  - Jev en panne : rien ne change, l'entrée reste à vérifier. Filtre de Google : on continue sans Jev.
+
 ## Hors de cette version
 
 Création de fiches pour les lieux et factions sans entrée, retouche manuelle du texte à jour, API publique, suivi d'un lorebook renommé. Les fiches d'Entity-Lore gardent leur propre rattrapage.

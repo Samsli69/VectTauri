@@ -73,7 +73,7 @@ import { initializeDatabaseBrowser } from './features/database-browser/index.js'
 import {
     chatBookNames, chatCharacters, KEY_CALLS_AT_ONCE_DEFAULT, LOREBOOK_TAG, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, onLoreBookChange, prepareLoreBesideRetrieval,
 } from './features/lorebase/index.js';
-import { CHECK_EVERY_EVENTS, checkLivingLoreAfterEventBase, initializeLivingLoreScan } from './features/living-lore/index.js';
+import { CHECK_EVERY_EVENTS, checkLivingEvidenceSoon, checkLivingLoreAfterEventBase, initializeLivingLoreScan } from './features/living-lore/index.js';
 import { initializeMemoryReceipt } from './features/recap/index.js';
 import { initializeReplyLore } from './features/reply-lore/index.js';
 import { registerSlashCommands } from './features/slash-commands/index.js';
@@ -101,7 +101,7 @@ setInsertedCollectionRegistrar(registerCollection);
 // An EventBase run that ends is told to Entity-Lore too, which writes the entries it made due, the public API's failure
 // leaving it told; and names merged on StoryArc's Entity tab, or split off there, are told to Entity-Lore alone, which
 // keys the entity's entry to match and has it written again. The living lorebook is told of the run's end too, and
-// checks the lorebook entries its events name. A run that added events also has StoryArc offer the names
+// checks the lorebook entries its events name, and of the events deleted or corrected, which its updates may rest on. A run that added events also has StoryArc offer the names
 // that look like one person (suggestEntityMerges), which never throws.
 setEventBaseListeners({
     onRunEnded: (run) => {
@@ -114,7 +114,14 @@ setEventBaseListeners({
             void suggestEntityMerges(run, settings, { rewritesEntityLore: isEntityLoreOn(settings) });
         }
     },
-    onEventsRemoved: announceEventBaseEventsRemoved,
+    onEventsRemoved: (collectionId, eventIds) => {
+        try {
+            announceEventBaseEventsRemoved(collectionId, eventIds);
+        } finally {
+            checkLivingEvidenceSoon(collectionId);
+        }
+    },
+    onEventCorrected: checkLivingEvidenceSoon,
     onCollectionInUseChanged: announceCollectionInUseChanged,
     onEntityNamesMerged,
     onEntityNameSplit,

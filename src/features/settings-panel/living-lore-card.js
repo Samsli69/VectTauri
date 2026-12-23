@@ -1,6 +1,6 @@
 /**
  * The WorldInfo page's Living lorebook card, on its own tab: its switch, off by default, with what keeps it from running
- * once on; Ask before each update; Check every; Check now, which Stop replaces during a run; the status line; and
+ * once on; whether Jev checks the updates; Ask before each update; Check every; Check now, which Stop replaces during a run; the status line; and
  * the entries of the open chat's lorebooks (living-lore-ui.js), searched by title. The entries are read only while the
  * card is shown: as its tab or the page opens, as the chat changes, and as a run ends or an answer of
  * the user's is saved (onLivingLoreChange).
@@ -12,9 +12,10 @@ import { emptyState, notice } from '../../shared/gui-dna/gui-dna-core.js';
 import { LIVING_LORE_SETTING } from '../../shared/living-lore-core.js';
 import { toast } from '../../shared/toast.js';
 import {
-    LIVING_ACTION, acceptLivingUpdate, applyWaitingUpdates, checkEveryOf, checkLivingLoreNow, livingLoreListMarkup, livingLoreProblem, livingLoreStatus,
+    LIVING_ACTION, acceptLivingUpdate, applyWaitingUpdates, checkEveryOf, checkLivingLoreNow, livingLoreDecider, livingLoreListMarkup, livingLoreProblem, livingLoreStatus,
     lockLivingEntry, onLivingLoreChange, readLivingLore, rejectLivingUpdate, stopLivingLore, undoLivingUpdate,
 } from '../living-lore/index.js';
+import { bindLivingLoreTrial } from './living-lore-trial-card.js';
 import { bindNumberSetting } from './number-setting.js';
 import { LIVING_LORE_ELEMENT_ID as ID, WORLDINFO_TAB, WORLDINFO_TABS_ID } from './worldinfo-page-markup.js';
 
@@ -33,6 +34,7 @@ function paintStanding() {
     elementOf(ID.enabled).checked = isOn;
     elementOf(ID.asksFirst).checked = card.settings[LIVING_LORE_SETTING.asksFirst] === true;
     elementOf(ID.notice).innerHTML = problem ? notice({ status: 'warning', text: problem }) : '';
+    elementOf(ID.decider).textContent = livingLoreDecider(card.settings);
     const { isRunning, done, total, text } = livingLoreStatus();
     const progress = total ? `Checking entries: ${done} of ${total}.` : 'Reading the events.';
     elementOf(ID.status).textContent = isRunning ? progress : card.message || text;
@@ -155,6 +157,7 @@ export function bindLivingLoreCard(settings) {
         checkNow().catch(error => log.error(`${LOG} Check now failed:`, error));
     });
     elementOf(ID.stop).addEventListener('click', stopLivingLore);
+    bindLivingLoreTrial();
     elementOf(ID.search).addEventListener('input', (event) => {
         Object.assign(card, { word: event.currentTarget.value, pageIndex: 0 });
         paintEntries();

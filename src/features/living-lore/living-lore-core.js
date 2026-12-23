@@ -36,6 +36,12 @@ const DECORATOR_LINE = /^@@/m;
 const GROWTH_FACTOR = 2;
 const GROWTH_CHARACTERS = 1500;
 const LONGEST_REASON = 300;
+// What a character only thinks or is told: it proves nothing of what is so, so it is neither counted nor shown.
+const HEARSAY = new Set(['belief', 'report']);
+// One of these makes its entries due at once.
+const DECISIVE_TYPES = new Set(['death', 'betrayal', 'faction_change']);
+/** Whether an event is one an entry is written for, whatever else is asked. */
+export const isDecisive = event => DECISIVE_TYPES.has(event.event_type);
 const NAME_LISTS = ['characters', 'locations', 'items', 'concepts', 'factions'];
 
 export const checkEveryOf = (value) => {
@@ -48,10 +54,16 @@ export const longestTextOf = originalLength => Math.max(originalLength * GROWTH_
 
 // ---------------------------------------------------------------------------- Events
 
-/** An event's place among those stored: when its extraction ran, then its place in the story. */
+/** When the user last corrected an event's text; 0 for one never corrected. */
+const editedAtOf = event => Number(event.edited_at) || 0;
+
+/**
+ * An event's place among those stored: when its extraction ran, or when the user corrected it since, as it then says
+ * something new; then its place in the story.
+ */
 export function positionOf(event) {
     const at = typeof event.created_at === 'number' ? event.created_at : Number(/^eb_(\d+)_/.exec(String(event.event_id ?? ''))?.[1] ?? 0);
-    return { at, key: Number(event.timeline_sort_key ?? event.source_window_end ?? 0) || 0 };
+    return { at: Math.max(at, editedAtOf(event)), key: Number(event.timeline_sort_key ?? event.source_window_end ?? 0) || 0 };
 }
 
 const comparePositions = (a, b) => a.at - b.at || a.key - b.key;
@@ -91,17 +103,35 @@ function namesOf(entry) {
         && [...name].length >= (DENSE_SCRIPT.test(name) ? SHORTEST_DENSE_NAME : SHORTEST_NAME));
 }
 
+/**
+ * The names StoryArc's Entity tab merged with one of these, a list for each entity.
+ * @param {string[]} names
+ * @param {Record<string, string[]>} [merges] - Each kept name with the others of its entity
+ * @returns {string[][]}
+ */
+function mergedGroupsOf(names, merges) {
+    const held = new Set(names.map(name => String(name).toLowerCase()));
+    return Object.entries(merges ?? {}).map(([kept, others]) => [kept, ...others]).filter(group => group.some(name => held.has(name.toLowerCase())));
+}
+
+/** Names with every other name merged with one of them, as mergedGroupsOf reads `merges`. */
+export const withMergedNames = (names, merges) => [...new Set([...names, ...mergedGroupsOf(names, merges).flat()])];
+
+/** What a secret's line ends with for the model: who knows it. */
+export const audienceNote = ({ informed_characters: people }) => (Array.isArray(people) && people.length ? ` [known only to ${people.join(', ')}]` : '');
+
 /** A text's letters without case or accents: any name holdsName finds in a text, its letters are in the text's. */
 const lettersOf = text => text.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
 
 /**
- * Finds the stored events that name an entry, in their text or their tags, in the order they were stored.
+ * Finds the stored events that name an entry, in their text or their tags, in the order they were stored, hearsay left out.
  * @param {object[]} events
  * @param {(text: string, name: string) => boolean} holdsName - EventBase's reading of a name in a text
  * @returns {(names: string[]) => object[]}
  */
 export function eventNamer(events, holdsName) {
     const readable = events
+        .filter(event => !HEARSAY.has(event.state_basis))
         .map(event => ({ event, position: positionOf(event), text: [event.text, ...NAME_LISTS.flatMap(list => event[list] ?? [])].filter(Boolean).join('\n') }))
         .map(each => ({ ...each, letters: lettersOf(each.text) }))
         .sort((a, b) => comparePositions(a.position, b.position));
@@ -132,11 +162,21 @@ function skipReasonOf(entry, personaNames) {
     return CODE.test(entry.content) || CODE.test(String(entry.comment ?? '')) ? SKIP_REASON.code : null;
 }
 
-function stateOf({ skipReason, entry, proposal, newEventCount, checkEvery, isAsked }) {
+/**
+ * Whether an entry waits for no count: an update of its lost what proved it, or a decisive event is new to it, one that
+ * came after the last answer that could not be used.
+ */
+function isPressing(entry, newEvents) {
+    if ([...entry.versions, entry.proposal].some(version => version?.isUnfounded)) return true;
+    const failedAt = entry.retryAtCount ? entry.failedAt : null;
+    return newEvents.some(event => isDecisive(event) && (!failedAt || comparePositions(positionOf(event), failedAt) > 0));
+}
+
+function stateOf({ skipReason, entry, proposal, newEventCount, checkEvery, needsOneOnly }) {
     if (skipReason) return LIVING_STATE.skipped;
     if (entry.isLocked) return LIVING_STATE.locked;
     if (proposal) return LIVING_STATE.toReview;
-    return newEventCount >= (isAsked ? 1 : Math.max(checkEvery, entry.retryAtCount)) ? LIVING_STATE.due : LIVING_STATE.followed;
+    return newEventCount >= (needsOneOnly ? 1 : Math.max(checkEvery, entry.retryAtCount)) ? LIVING_STATE.due : LIVING_STATE.followed;
 }
 
 /**
@@ -149,8 +189,10 @@ function stateOf({ skipReason, entry, proposal, newEventCount, checkEvery, isAsk
  * @property {string|null} skipReason - A SKIP_REASON
  * @property {string} original - Its text in its lorebook
  * @property {string} text - Its text in this chat
+ * @property {string[][]} sameNames - The names merged with one of its own, a list for each entity
  * @property {object[]} newEvents - Those naming it since it was last read, in the order they were stored
  * @property {number} newEventCount
+ * @property {boolean} isPressing - Checked first, and as soon as one event is new to it
  * @property {number} reach - The place in the story of the last message its text was read against; -1 before any
  * @property {boolean} isUpdated
  * @property {boolean} canUndo - Not for the oldest version kept once one before it was dropped
@@ -172,9 +214,10 @@ const canUndo = (entry, version) => Boolean(version) && !(entry.isTrimmed && ver
  * @param {boolean} [read.isAsked] - The user asked for the check, so one new event is enough
  * @param {string[]} read.personaNames
  * @param {(names: string[]) => object[]} read.eventsNaming - From eventNamer
+ * @param {Record<string, string[]>} [read.merges] - As mergedGroupsOf reads it
  * @returns {LivingRow}
  */
-export function livingRow({ bookName, entry, record, anchors, checkEvery, isAsked = false, personaNames, eventsNaming }) {
+export function livingRow({ bookName, entry, record, anchors, checkEvery, isAsked = false, personaNames, eventsNaming, merges }) {
     const key = livingEntryKey(bookName, entry.uid);
     const original = String(entry.content ?? '');
     const living = livingEntryFor(record, key, original);
@@ -184,25 +227,27 @@ export function livingRow({ bookName, entry, record, anchors, checkEvery, isAske
     const reads = readsHere(living, version, anchors);
     const readTo = reads.map(read => read.readTo).sort(comparePositions).at(-1);
     const names = namesOf(entry);
-    const newEvents = skipReason ? [] : eventsNaming(names).filter(event => !readTo || comparePositions(positionOf(event), readTo) > 0);
-    const proposal = living.proposal && anchors.has(living.proposal.anchor) && isMadeFrom(living.proposal, text) ? living.proposal : null;
+    const newEvents = skipReason ? [] : eventsNaming(withMergedNames(names, merges)).filter(event => !readTo || comparePositions(positionOf(event), readTo) > 0);
+    const isUrgent = isPressing(living, newEvents);
+    const proposal = living.proposal && !living.proposal.isUnfounded && anchors.has(living.proposal.anchor) && isMadeFrom(living.proposal, text) ? living.proposal : null;
     return {
         bookName, uid: entry.uid, key, title: String(entry.comment ?? '').trim() || names[0] || `#${entry.uid}`,
-        state: stateOf({ skipReason, entry: living, proposal, newEventCount: newEvents.length, checkEvery, isAsked }),
-        skipReason, original, text, newEvents, newEventCount: newEvents.length,
+        state: stateOf({ skipReason, entry: living, proposal, newEventCount: newEvents.length, checkEvery, needsOneOnly: isAsked || isUrgent }),
+        skipReason, original, text, sameNames: mergedGroupsOf(names, merges), newEvents, newEventCount: newEvents.length, isPressing: isUrgent,
         reach: Math.max(-1, ...reads.map(read => anchors.get(read.anchor))),
         isUpdated: Boolean(version), canUndo: canUndo(living, version), version, proposal, shown: textHash(JSON.stringify([text, proposal?.text ?? null])),
     };
 }
 
 /**
- * The entries a run checks: those due, the most new events first.
+ * The entries a run checks: those due, the pressing ones first, then the most new events first.
  * @param {LivingRow[]} rows
  * @param {number} limit
  * @returns {LivingRow[]}
  */
 export function entriesToCheck(rows, limit) {
-    return rows.filter(row => row.state === LIVING_STATE.due).sort((a, b) => b.newEventCount - a.newEventCount).slice(0, limit);
+    return rows.filter(row => row.state === LIVING_STATE.due)
+        .sort((a, b) => Number(b.isPressing) - Number(a.isPressing) || b.newEventCount - a.newEventCount).slice(0, limit);
 }
 
 // ---------------------------------------------------------------------------- The model's edits
@@ -222,12 +267,13 @@ function onlyPlaceOf(text, passage) {
 
 /**
  * An entry's text with the model's edits, or why none is taken. One edit that cannot be trusted refuses them all, as
- * the others may rest on it: a passage the entry does not hold exactly once, no event behind it, code, or an entry grown
+ * the others may rest on it (provenEdits does the same for one Jev finds unproven): a passage the entry does not hold exactly once, no event behind it, code, or an entry grown
  * past longestTextOf.
  * @param {string} body - The entry's text, less its decorator lines
  * @param {unknown[]} edits - {find, replace, events, why}; an empty find adds a line at the end
  * @param {{eventLines: string[], originalLength: number}} shown - What the model was shown; events count from 1
- * @returns {{text: string, changes: import('../../shared/living-lore-core.js').LoreChange[]}|{problem: string}}
+ * @returns {{text: string, changes: import('../../shared/living-lore-core.js').LoreChange[], edits: unknown[]}|{problem: string}}
+ *   edits: the edit each change comes from, so some can be applied without the others
  */
 export function applyEdits(body, edits, { eventLines, originalLength }) {
     const text = body.replace(/\r\n/g, '\n');
@@ -242,9 +288,9 @@ export function applyEdits(body, edits, { eventLines, originalLength }) {
         if (CODE.test(replace) || DECORATOR_LINE.test(replace)) return { problem: 'an edit held code' };
         const start = find ? onlyPlaceOf(text, find) : text.length;
         if (start < 0) return { problem: 'an edit named a passage the entry does not hold exactly once' };
-        placed.push({ start, end: start + find.length, replace, change: { before: find.trim(), after: replace.trim(), why: String(edit.why ?? '').trim().slice(0, LONGEST_REASON), events } });
+        placed.push({ edit, start, end: start + find.length, replace, change: { before: find.trim(), after: replace.trim(), why: String(edit.why ?? '').trim().slice(0, LONGEST_REASON), events } });
     }
-    if (!placed.length) return { text: body, changes: [] };
+    if (!placed.length) return { text: body, changes: [], edits: [] };
     const inOrder = [...placed].sort((a, b) => a.start - b.start);
     if (inOrder.some((edit, index) => index && edit.start < inOrder[index - 1].end)) return { problem: 'two edits changed the same passage' };
     let result = '';
@@ -259,7 +305,7 @@ export function applyEdits(body, edits, { eventLines, originalLength }) {
     if (!result.trim()) return { problem: 'the edits left nothing of the entry' };
     if (CODE.test(result) || DECORATOR_LINE.test(result) && !DECORATOR_LINE.test(text)) return { problem: 'an edit held code' };
     if (result.length > longestTextOf(originalLength)) return { problem: 'the edits made the entry too long' };
-    return { text: result, changes: placed.map(({ change }) => change) };
+    return { text: result, changes: placed.map(({ change }) => change), edits: placed.map(({ edit }) => edit) };
 }
 
 // ---------------------------------------------------------------------------- The record
@@ -276,31 +322,85 @@ function livingEntryFor(record, key, original) {
 const withEntry = (record, key, entry) => ({ ...record, entries: { ...record.entries, [key]: entry } });
 const withRead = (reads, { readTo, anchor }) => [...reads, { readTo, anchor }].slice(-READS_KEPT);
 
+/**
+ * What proves an update: the events its edits cite, for withEvidenceJudged.
+ * @param {string} collectionId - Theirs
+ * @param {object[]} events
+ */
+export const evidenceOf = (collectionId, events) => ({ collectionId, evidence: events.map(event => ({ id: event.event_id, editedAt: editedAtOf(event) })) });
+
+/**
+ * The record with each update marked by whether the events that prove it still stand, neither deleted nor corrected. A
+ * mark goes both ways, until the entry's next change drops what is marked (withoutLost). An update
+ * that names no event, of a locked entry, or proved in another collection than the one the chat uses now, is left as it
+ * is: a branch's collection holds its parent's events, so one of them found there is enough to judge by.
+ * @param {{entries: Record<string, LivingEntry>}} record
+ * @param {object[]} events - All the collection holds
+ * @param {string} collectionId
+ * @returns {{entries: Record<string, LivingEntry>}} The same record when no mark changes
+ */
+export function withEvidenceJudged(record, events, collectionId) {
+    const editedAtById = new Map(events.map(event => [event.event_id, editedAtOf(event)]));
+    const updatesOf = entry => [...entry.versions, entry.proposal].filter(version => version?.evidence?.length);
+    const isShared = Object.values(record.entries).some(entry => updatesOf(entry).some(({ evidence }) => evidence.some(({ id }) => editedAtById.has(id))));
+    let isAnyChanged = false;
+    const judged = (version) => {
+        if (!version?.evidence?.length || (version.collectionId !== collectionId && !isShared)) return version;
+        const isUnfounded = version.evidence.some(({ id, editedAt }) => editedAtById.get(id) !== editedAt);
+        if (isUnfounded === Boolean(version.isUnfounded)) return version;
+        isAnyChanged = true;
+        return { ...version, isUnfounded };
+    };
+    const entries = Object.fromEntries(Object.entries(record.entries)
+        .map(([key, entry]) => [key, entry.isLocked ? entry : { ...entry, versions: entry.versions.map(judged), proposal: judged(entry.proposal) }]));
+    return isAnyChanged ? { ...record, entries } : record;
+}
+
+/**
+ * The record without what this chat no longer sends of an entry: the versions after its current one, whose message or
+ * events are gone, with what was read from them on, and an update no longer offered. Done before each change, as what is
+ * read next would otherwise be taken for a part of what was lost, and read again at every run.
+ */
+export function withoutLost(record, key, original, anchors) {
+    const entry = record.entries[key];
+    if (!entry || entry.baseHash !== textHash(original)) return record;
+    const current = currentVersionOf(entry, original, anchors);
+    const versions = entry.versions.slice(0, entry.versions.indexOf(current) + 1);
+    const isOffered = !entry.proposal || (!entry.proposal.isUnfounded && anchors.has(entry.proposal.anchor));
+    if (versions.length === entry.versions.length && isOffered) return record;
+    const reads = readsHere(entry, current, anchors).filter(read => read !== current);
+    return withEntry(record, key, { ...entry, versions, reads, isTrimmed: entry.isTrimmed && versions.length > 0, proposal: isOffered ? entry.proposal : null });
+}
+
 /** Lock or unlock an entry: locked, it is neither checked nor updated, and this chat keeps sending the text it has. */
 export const withLocked = (record, key, original, isLocked) => withEntry(record, key, { ...livingEntryFor(record, key, original), isLocked });
 
 /** An update that waits for the user's answer. */
-export const withProposal = (record, key, original, proposal) => withEntry(record, key, { ...livingEntryFor(record, key, original), proposal, retryAtCount: 0 });
+export const withProposal = (record, key, original, proposal) => withEntry(record, key, { ...livingEntryFor(record, key, original), proposal, retryAtCount: 0, failedAt: null });
 
 /**
  * A new version of an entry, sent from now on. Past the versions kept, the oldest goes with what was read before the
- * one after it, so a branch cut that far back reads the story again rather than missing what the lost version said.
+ * one after it, so a branch cut that far back reads the story again rather than missing what the lost version said. The
+ * events that prove it stay, on the one after it, whose text was made from its own.
  */
 export function withVersion(record, key, original, version) {
     const entry = livingEntryFor(record, key, original);
-    const versions = [...entry.versions, version].slice(-VERSIONS_KEPT);
-    const isAnyDropped = versions.length <= entry.versions.length;
+    const all = [...entry.versions, version];
+    const [dropped, versions] = [all.slice(0, -VERSIONS_KEPT), all.slice(-VERSIONS_KEPT)];
+    const isAnyDropped = dropped.length > 0;
+    const evidence = [...dropped, versions[0]].flatMap(each => each.evidence ?? []);
+    if (isAnyDropped && evidence.length) versions[0] = { ...versions[0], evidence, collectionId: versions[0].collectionId ?? dropped.at(-1).collectionId };
     const reads = isAnyDropped ? entry.reads.filter(read => comparePositions(read.readTo, versions[0].readTo) >= 0) : entry.reads;
-    return withEntry(record, key, { ...entry, versions, reads, isTrimmed: entry.isTrimmed || isAnyDropped, proposal: null, retryAtCount: 0 });
+    return withEntry(record, key, { ...entry, versions, reads, isTrimmed: entry.isTrimmed || isAnyDropped, proposal: null, retryAtCount: 0, failedAt: null });
 }
 
 /**
  * An entry checked with nothing to change, read up to `readTo`; or, with `retryAtCount`, an answer that could not be
- * used: it is due again once that many new events name it.
+ * used: it is due again once that many new events name it, or a decisive one comes after `failedAt`.
  */
-export function withChecked(record, key, original, { readTo = null, anchor = '', retryAtCount = 0 }) {
+export function withChecked(record, key, original, { readTo = null, anchor = '', retryAtCount = 0, failedAt = null }) {
     const entry = livingEntryFor(record, key, original);
-    return withEntry(record, key, { ...entry, reads: readTo ? withRead(entry.reads, { readTo, anchor }) : entry.reads, retryAtCount });
+    return withEntry(record, key, { ...entry, reads: readTo ? withRead(entry.reads, { readTo, anchor }) : entry.reads, retryAtCount, failedAt });
 }
 
 /**
@@ -310,7 +410,7 @@ export function withChecked(record, key, original, { readTo = null, anchor = '',
 export function withProposalAccepted(record, key, original, anchors) {
     const stored = record.entries[key];
     if (!stored?.proposal || stored.baseHash !== textHash(original)) return null;
-    if (!anchors.has(stored.proposal.anchor) || !isMadeFrom(stored.proposal, currentTextOf(stored, original, anchors))) return null;
+    if (stored.proposal.isUnfounded || !anchors.has(stored.proposal.anchor) || !isMadeFrom(stored.proposal, currentTextOf(stored, original, anchors))) return null;
     return withVersion(record, key, original, stored.proposal);
 }
 

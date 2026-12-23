@@ -1,7 +1,8 @@
 /**
  * The living lorebook (Doc/features/living-lore.md): the entries of the lorebooks the open chat loads follow its story.
  * After an EventBase run, each entry enough new events name is read by LoreBase's model with those events, one call an
- * entry, five entries at most; Check now reads every entry with a new event, once the user says yes. What the events
+ * entry, five entries at most; with a Jev profile, Jev says first whether the events call for an edit, and then whether
+ * each change is proven (living-lore-jev-core.js); Check now reads every entry with a new event, once the user says yes. What the events
  * change becomes an update, applied at once, or proposed on the WorldInfo page with Ask before each update on. An update is kept with
  * the chat (src/shared/living-lore.js) and stands in for the entry's text in its scans (living-lore-scan.js); no
  * lorebook is ever written.
@@ -12,7 +13,7 @@
  * open and holds the messages it rests on, and the entry is still the one the model read, not locked, edited or updated
  * since. Each answer of the user's names the row it was given on, and goes to nothing else.
  */
-import { getCurrentChatId } from '../../sillytavern/chat.js';
+import { getContext, getCurrentChatId } from '../../sillytavern/chat.js';
 import { eventSource, event_types } from '../../sillytavern/events.js';
 import { log } from '../../sillytavern/log.js';
 import { confirmPopup } from '../../sillytavern/popup.js';
@@ -28,15 +29,17 @@ import { startTimedRun } from '../../shared/timed-run.js';
 import { toast } from '../../shared/toast.js';
 import { entityLoreBookNameOf } from '../entity-lore/index.js';
 import {
-    collectionInUse, formatStoryLine, holdsName, inTimelineOrder, readChatStoryEvents, sourceMessageHashes,
+    collectionInUse, formatStoryLine, holdsName, inTimelineOrder, readChatStoryEvents, readEntityMerges, sourceMessageHashes,
 } from '../eventbase/index.js';
 import {
-    THINKING_TOKEN_ALLOWANCE, askTextOnLoreBase, chatBookNames, estimatedTokens, loadBookEntries, resolveLoreBaseLlmConfig, withoutDecoratorLines,
+    INPUT_FILTER_REFUSAL, JEV_PROFILE_SETTING, THINKING_TOKEN_ALLOWANCE, askJevInTurn, askTextOnLoreBase, chatBookNames, estimatedTokens, loadBookEntries,
+    resolveJevConnection, resolveLoreBaseLlmConfig, withoutDecoratorLines,
 } from '../lorebase/index.js';
 import {
-    LIVING_STATE, applyEdits, checkEveryOf, entriesToCheck, eventNamer, eventPlacer, livingRow, longestTextOf, positionOf, withChecked, withLocked, withProposal,
-    withProposalAccepted, withProposalRejected, withUndone, withVersion,
+    LIVING_STATE, applyEdits, audienceNote, checkEveryOf, entriesToCheck, eventNamer, eventPlacer, evidenceOf, isDecisive, livingRow, longestTextOf, positionOf,
+    withChecked, withEvidenceJudged, withLocked, withMergedNames, withProposal, withProposalAccepted, withProposalRejected, withUndone, withVersion, withoutLost,
 } from './living-lore-core.js';
+import { changeQuestions, isWorthAnEdit, provenEdits, ratingsText, worthQuestions } from './living-lore-jev-core.js';
 import { editMessages, readEditsAnswer } from './living-lore-prompts.js';
 
 /** @typedef {import('./living-lore-core.js').LivingRow & {chatId: string}} ShownRow */
@@ -48,6 +51,12 @@ const ENTRIES_PER_AUTOMATIC_RUN = 5;
 const ENTRIES_AT_ONCE = 3;
 const CALL_TIMEOUT_MS = 180000;
 const EVENT_TOKENS_PER_CALL = 30000;
+// The token estimate counts almost nothing in some scripts, and Jev takes 400,000 characters at most, the entry included.
+const EVENT_CHARACTERS_PER_CALL = 150000;
+// Several events can go at once, and the listing is read again only once they are gone.
+const EVIDENCE_DELAY_MS = 300;
+// Past this many failed requests to Jev a run ends, rather than wait on each entry of a long list in turn.
+const JEV_FAILURES_PER_RUN = 3;
 const REQUEST = { maxTokens: 3000 + THINKING_TOKEN_ALLOWANCE, reasoningEffort: 'low' };
 
 const PROBLEM = Object.freeze({
@@ -95,6 +104,16 @@ export function livingLoreProblem(settings = extension_settings.vecttauri) {
     return connection.ok ? null : connection.problem ?? "Set LoreBase's model on the Main tab first.";
 }
 
+/** Jev on the profile chosen for it, as resolveJevConnection gives it; null with none chosen. */
+const jevConnection = settings => (String(settings[JEV_PROFILE_SETTING] ?? '').trim() ? resolveJevConnection(settings) : null);
+
+/** Whether Jev checks the updates, for the card. */
+export function livingLoreDecider(settings = extension_settings.vecttauri) {
+    const jev = jevConnection(settings);
+    if (!jev) return 'Choose a Jev profile on the Main tab, and Jev checks each update before it goes in.';
+    return jev.ok ? `Jev checks each update, on the profile "${jev.profileName}".` : `Jev doesn't check the updates: ${jev.problem}`;
+}
+
 /** How far the run under way is, and what the last one in the open chat came to. */
 export function livingLoreStatus() {
     const isLastHere = lastRun?.chatId === getCurrentChatId();
@@ -125,7 +144,8 @@ const checkEveryNow = () => checkEveryOf(extension_settings.vecttauri[LIVING_LOR
 /**
  * Where each entry of the open chat's lorebooks stands. An event of a message the chat no longer holds counts for none.
  * @param {{isAsked?: boolean}} [options] - isAsked: any new event makes an entry due, for Check now
- * @returns {Promise<{problem: string}|{problem: null, chatId: string, rows: ShownRow[], anchors: Map<string, number>}>}
+ * @returns {Promise<{problem: string}|{problem: null, chatId: string, rows: ShownRow[], anchors: Map<string, number>,
+ *   collectionId: string}>}
  */
 export async function readLivingLore({ isAsked = false } = {}) {
     const chatId = getCurrentChatId();
@@ -133,12 +153,52 @@ export async function readLivingLore({ isAsked = false } = {}) {
     if (story.problem) return { problem: story.problem };
     const entries = await followedEntries(entityLoreBookNameOf(story.registryKey));
     if (getCurrentChatId() !== chatId) return { problem: PROBLEM.otherChat };
+    await judgeEvidence(story);
+    if (getCurrentChatId() !== chatId) return { problem: PROBLEM.otherChat };
     const messages = storyMessages();
     const placeOf = eventPlacer(messages, sourceMessageHashes);
     const events = story.events.map(event => ({ ...event, place: placeOf(event) })).filter(event => event.place !== null);
     const anchors = anchorsOf(messages);
-    const read = { record: openChatLivingRecord(), anchors, checkEvery: checkEveryNow(), isAsked, personaNames: chatPersonaNames(), eventsNaming: eventNamer(events, holdsName) };
-    return { problem: null, chatId, anchors, rows: entries.map(({ bookName, entry }) => ({ ...livingRow({ bookName, entry, ...read }), chatId })) };
+    const merges = readEntityMerges([story.registryKey]);
+    const read = {
+        record: openChatLivingRecord(), anchors, checkEvery: checkEveryNow(), isAsked, merges,
+        personaNames: withMergedNames(chatPersonaNames(), merges), eventsNaming: eventNamer(events, holdsName),
+    };
+    return { problem: null, chatId, anchors, collectionId: story.collectionId, rows: entries.map(({ bookName, entry }) => ({ ...livingRow({ bookName, entry, ...read }), chatId })) };
+}
+
+/** Mark the open chat's updates by the events they rest on, as the collection holds them now. The chat read must still be open. */
+async function judgeEvidence({ events, collectionId }) {
+    const before = openChatLivingRecord();
+    const record = withEvidenceJudged(before, events, collectionId);
+    if (record === before) return false;
+    await saveOpenChatLivingRecord(record);
+    return true;
+}
+
+/**
+ * Stored events of a collection were deleted or corrected: an update of the open chat that rests on one is no longer sent.
+ * It asks nothing of the model; the entry is read again at the next run.
+ * @param {string} collectionId
+ */
+export async function checkLivingEvidence(collectionId) {
+    const settings = extension_settings.vecttauri;
+    if (!isLivingLoreOn(settings) || collectionInUse(settings).collection?.collectionId !== collectionId) return;
+    if (!Object.values(openChatLivingRecord().entries).some(entry => entry.versions.length || entry.proposal)) return;
+    const chatId = getCurrentChatId();
+    const story = await readChatStoryEvents(settings);
+    if (!story.problem && getCurrentChatId() === chatId && await judgeEvidence(story)) tellChanged();
+}
+
+/** The wait of each collection whose events changed. */
+const evidenceTimers = new Map();
+/** checkLivingEvidence, once the deletes or corrections going on in the collection are through. */
+export function checkLivingEvidenceSoon(collectionId) {
+    clearTimeout(evidenceTimers.get(collectionId));
+    evidenceTimers.set(collectionId, setTimeout(() => {
+        evidenceTimers.delete(collectionId);
+        checkLivingEvidence(collectionId).catch(error => log.warn(`${LOG} The updates could not be checked against the stored events:`, error));
+    }, EVIDENCE_DELAY_MS));
 }
 
 // ---------------------------------------------------------------------------- A run
@@ -170,7 +230,9 @@ export async function checkLivingLoreNow() {
     if (chat.problem) return { problem: chat.problem };
     const count = entriesToCheck(chat.rows, Infinity).length;
     if (!count) return { problem: PROBLEM.nothingNew };
-    const question = [{ text: `Check ${counted(count, 'entry', 'entries')} against the new events? LoreBase's model gets one request for each.` }];
+    const requests = jevConnection(extension_settings.vecttauri)?.ok
+        ? "Jev gets up to 2 requests for each, and LoreBase's model one for each Jev lets through." : "LoreBase's model gets one request for each.";
+    const question = [{ text: `Check ${counted(count, 'entry', 'entries')} against the new events? ${requests}` }];
     if (!await confirmPopup(question, { okButton: 'Check', isCostly: true })) return { problem: null };
     if (getCurrentChatId() !== chat.chatId) return { problem: PROBLEM.otherChat };
     const lateProblem = problemNow();
@@ -183,13 +245,18 @@ export async function checkLivingLoreNow() {
 async function runOnDue(limit, options) {
     const run = startTimedRun({ name: LABEL, timeLimitMs: null });
     const chatId = getCurrentChatId();
-    active = { run, chatId, done: 0, total: 0 };
+    active = { run, chatId, done: 0, total: 0, jevFailures: 0 };
     eventSource.on(event_types.CHAT_CHANGED, run.end);
     try {
         let chat = await readLivingLore(options);
         if (await acceptWaiting(chat)) chat = await readLivingLore(options);
         if (chat.problem) log.verbose(`${LOG} Nothing checked: ${chat.problem}`);
-        else await checkEntries({ job: active, placeNames: [...chat.anchors.keys()] }, entriesToCheck(chat.rows, limit));
+        else {
+            const rows = entriesToCheck(chat.rows, limit);
+            await checkEntries({ job: active, placeNames: [...chat.anchors.keys()], collectionId: chat.collectionId }, rows);
+            // An event an answer rests on may have gone while the model wrote it.
+            if (rows.length) await checkLivingEvidence(chat.collectionId);
+        }
     } catch (error) {
         log.error(`${LOG} The run failed:`, error);
     } finally {
@@ -202,17 +269,21 @@ async function runOnDue(limit, options) {
     if (getCurrentChatId() === chatId && !livingLoreProblem()) await runOnDue(ENTRIES_PER_AUTOMATIC_RUN);
 }
 
-const RESULT = Object.freeze({ proposed: 'proposed', updated: 'updated', unchanged: 'unchanged', failed: 'failed', dropped: 'dropped' });
+const RESULT = Object.freeze({ proposed: 'proposed', updated: 'updated', unchanged: 'unchanged', refused: 'refused', failed: 'failed', dropped: 'dropped' });
 
-/** @param {{job: object, placeNames: string[]}} reading - placeNames: the anchor of each message, by its place */
-async function checkEntries({ job, placeNames }, rows) {
+/**
+ * @param {{job: object, placeNames: string[], collectionId: string}} reading - placeNames: the anchor of each message, by
+ *   its place; collectionId: the events'
+ */
+async function checkEntries({ job, placeNames, collectionId }, rows) {
     if (!rows.length) return;
     job.total = rows.length;
     tellChanged();
     const ask = askTextOnLoreBase(resolveLoreBaseLlmConfig(extension_settings.vecttauri), { timeoutMs: CALL_TIMEOUT_MS, contextLabel: LABEL, signal: job.run.signal });
+    const jev = jevAsker(job);
     const queue = new CallQueue({ callsAtOnce: ENTRIES_AT_ONCE });
     const results = await Promise.all(rows.map(row => queue.run(async () => {
-        const result = await checkEntry(job, row, { ask, placeNames });
+        const result = await checkEntry(job, row, { ask, jev, placeNames, collectionId });
         job.done += 1;
         tellChanged();
         return result;
@@ -220,16 +291,46 @@ async function checkEntries({ job, placeNames }, rows) {
     reportRun(job, rows, results);
 }
 
+/**
+ * Jev for a run: asked, it answers each question's chance of yes, or null when Google's input filter blocks what it
+ * reads, as asking again would too. Null without Jev.
+ * @returns {((asked: import('./living-lore-jev-core.js').JevAsked) => Promise<Record<string, number>|null>)|null}
+ */
+function jevAsker(job) {
+    const connection = jevConnection(extension_settings.vecttauri);
+    if (!connection?.ok) {
+        if (connection) log.warn(`${LOG} The updates go in without Jev: ${connection.problem}`);
+        return null;
+    }
+    const { signal } = job.run;
+    return async ({ state, questions }) => {
+        try {
+            const { yes } = await askJevInTurn(connection, state, questions, { signal });
+            signal.throwIfAborted();
+            return yes;
+        } catch (error) {
+            if (signal.aborted) throw error;
+            if (error?.kind === INPUT_FILTER_REFUSAL) {
+                log.warn(`${LOG} Going on without Jev for this entry:`, error);
+                return null;
+            }
+            job.jevFailures += 1;
+            throw error;
+        }
+    };
+}
+
 /** What the run came to, for the card, and a toast for what the user has to see: updates to review, or made. */
 function reportRun(job, rows, results) {
     const titlesOf = result => rows.filter((_, index) => results[index] === result).map(row => row.title);
-    const [proposed, updated, unchanged, failed] = [RESULT.proposed, RESULT.updated, RESULT.unchanged, RESULT.failed].map(titlesOf);
+    const [proposed, updated, unchanged, refused, failed] = [RESULT.proposed, RESULT.updated, RESULT.unchanged, RESULT.refused, RESULT.failed].map(titlesOf);
     const parts = [
         proposed.length && `${proposed.length} to review`, updated.length && `${updated.length} updated`,
-        unchanged.length && `${unchanged.length} unchanged`, failed.length && `${failed.length} failed, see the console`,
+        unchanged.length && `${unchanged.length} unchanged`, refused.length && `${refused.length} refused by Jev`,
+        failed.length && `${failed.length} failed, see the console`,
     ].filter(Boolean);
-    const checked = proposed.length + updated.length + unchanged.length + failed.length;
-    lastRun = { chatId: job.chatId, text: `Last check: ${counted(checked, 'entry', 'entries')}${parts.length ? `. ${parts.join(', ')}` : ''}.` };
+    const checked = proposed.length + updated.length + unchanged.length + refused.length + failed.length;
+    lastRun = { chatId: job.chatId, text: `Last check: ${counted(checked, 'entry', 'entries')}${parts.length ? `. ${parts.join(', ')}` : ''}.${job.jevFailures ? ' Jev could not answer.' : ''}` };
     log.lifecycle(`${LOG} ${lastRun.text}`);
     if (getCurrentChatId() !== job.chatId) return;
     if (proposed.length) toast.info(`Updates to review on the WorldInfo page: ${proposed.join(', ')}.`, TOAST_TITLE);
@@ -241,17 +342,23 @@ function reportRun(job, rows, results) {
  * text was read against first, then the others, each in the story's order.
  */
 function eventsForCall({ newEvents, reach }) {
-    let tokens = 0;
+    let [tokens, characters] = [0, 0];
+    const isFull = () => tokens > EVENT_TOKENS_PER_CALL || characters > EVENT_CHARACTERS_PER_CALL;
     const read = newEvents.filter((event, index) => {
-        tokens += tokens > EVENT_TOKENS_PER_CALL ? 0 : estimatedTokens(formatStoryLine(event));
-        return !index || tokens <= EVENT_TOKENS_PER_CALL;
+        if (!isFull()) {
+            const line = formatStoryLine(event);
+            tokens += estimatedTokens(line);
+            characters += line.length;
+        }
+        return !index || !isFull();
     });
     const isEarlier = event => event.place < reach;
     const earlier = inTimelineOrder(read.filter(isEarlier));
     const later = inTimelineOrder(read.filter(event => !isEarlier(event)));
     // The prompt numbers the lines itself; the chat position a story line opens with would read as another number.
-    const eventLines = [...earlier, ...later].map(event => formatStoryLine(event).replace(/^- #[^:]*:\s*/, ''));
-    return { read, eventLines, earlierCount: earlier.length };
+    const shownEvents = [...earlier, ...later];
+    const eventLines = shownEvents.map(event => formatStoryLine(event).replace(/^- #[^:]*:\s*/, '') + audienceNote(event));
+    return { read, shownEvents, eventLines, earlierCount: earlier.length };
 }
 
 /**
@@ -259,18 +366,18 @@ function eventsForCall({ newEvents, reach }) {
  * cannot be used has it wait for as many new events again, as the same question would get the same answer.
  * @returns {Promise<string>} A RESULT
  */
-async function checkEntry(job, row, { ask, placeNames }) {
-    const { read, eventLines, earlierCount } = eventsForCall(row);
+async function checkEntry(job, row, { ask, jev, placeNames, collectionId }) {
+    const { read, shownEvents, eventLines, earlierCount } = eventsForCall(row);
     // Its own events, and what the text they change rests on: with either gone, the update is not this chat's.
     const anchor = placeNames[Math.max(row.reach, ...read.map(event => event.place))];
     if (!isLivingLoreOn()) job.run.end();
     if (job.run.signal.aborted || !holdsAnchor(anchor)) return RESULT.dropped;
     const body = withoutDecoratorLines(row.text);
     const opening = row.text.slice(0, row.text.length - body.length);
-    const messages = editMessages({ title: row.title, body, eventLines, earlierCount, maxCharacters: longestTextOf(row.original.length) });
-    let raw;
+    const shown = { title: row.title, body, eventLines, earlierCount, sameNames: row.sameNames, macros: nameMacros() };
+    let edited;
     try {
-        raw = await ask(messages, REQUEST);
+        edited = await editedText({ ask, jev }, row, { shown, isDecisiveRead: read.some(isDecisive) });
     } catch (error) {
         if (job.run.signal.aborted) return RESULT.dropped;
         log.warn(`${LOG} ${row.title}: the request failed, so the entry stays due:`, error);
@@ -279,18 +386,50 @@ async function checkEntry(job, row, { ask, placeNames }) {
             job.isModelRefused = true;
             job.run.end();
         }
+        if (job.jevFailures >= JEV_FAILURES_PER_RUN) job.run.end();
         return RESULT.failed;
     }
-    const edited = readEdits(raw, body, { eventLines, originalLength: row.original.length });
     const readTo = positionOf(read.at(-1));
-    const change = changeFor(edited, { row, opening, anchor, readTo });
+    const cited = new Set((edited.edits ?? []).flatMap(edit => edit.events.map(Number)));
+    const evidence = evidenceOf(collectionId, shownEvents.filter((_, index) => cited.has(index + 1)));
+    const change = changeFor(edited, { row, opening, anchor, readTo, evidence, isPartOfStory: read.length < row.newEvents.length });
     if (!await saveAnswer(job, row, { anchor, change })) return RESULT.dropped;
     if (edited.problem) {
         log.warn(`${LOG} ${row.title}: the answer was not used, as ${edited.problem}`);
-        return RESULT.failed;
+        return edited.isRefusedByJev ? RESULT.refused : RESULT.failed;
     }
     if (!edited.changes.length) return RESULT.unchanged;
     return asksFirst() ? RESULT.proposed : RESULT.updated;
+}
+
+/** What {{user}} and {{char}} stand for in an entry, as the events only use names. In a group, {{char}} is whoever speaks. */
+function nameMacros() {
+    const { name1, name2, groupId } = getContext();
+    return [['{{user}}', name1], ['{{char}}', groupId ? '' : name2]].filter(([, name]) => name);
+}
+
+/**
+ * An entry's text as its new events leave it. With Jev, the writing model is asked only when Jev sees something to change,
+ * or a decisive event is among them, and only the changes Jev finds proven are taken.
+ * @param {{ask: Function, jev: ReturnType<typeof jevAsker>}} models
+ * @param {LivingRow} row
+ * @param {{shown: object, isDecisiveRead: boolean}} read - shown: what both models are shown (shownLines)
+ * @returns {Promise<ReturnType<typeof applyEdits> & {isRefusedByJev?: boolean}>} Throws when a request fails
+ */
+async function editedText({ ask, jev }, row, { shown, isDecisiveRead }) {
+    const { body, eventLines } = shown;
+    const limits = { eventLines, originalLength: row.original.length };
+    const worth = await jev?.(worthQuestions(shown));
+    if (worth) log.lifecycle(`${LOG} ${row.title}: Jev on whether to edit: ${ratingsText(worth)}`);
+    if (worth && !isDecisiveRead && !isWorthAnEdit(worth)) return { text: body, changes: [], edits: [] };
+    const edited = readEdits(await ask(editMessages({ ...shown, maxCharacters: longestTextOf(row.original.length) }), REQUEST), body, limits);
+    if (edited.problem || !edited.changes.length) return edited;
+    const proof = await jev?.(changeQuestions(shown, edited));
+    if (!proof) return edited;
+    const kept = provenEdits(proof, edited);
+    log.lifecycle(`${LOG} ${row.title}: Jev takes ${kept.length} of ${counted(edited.edits.length, 'change')}: ${ratingsText(proof)}`);
+    if (kept.length === edited.edits.length) return edited;
+    return kept.length ? applyEdits(body, kept, limits) : { problem: 'Jev found it unproven', isRefusedByJev: true };
 }
 
 const asksFirst = () => extension_settings.vecttauri[LIVING_LORE_SETTING.asksFirst] === true;
@@ -303,14 +442,17 @@ function readEdits(raw, body, shown) {
 }
 
 /** What an answer does to the record. */
-function changeFor(edited, { row, opening, anchor, readTo }) {
+function changeFor(edited, { row, opening, anchor, readTo, evidence, isPartOfStory }) {
     const { key, original } = row;
+    // More events change nothing in the first part of a long story, so it would be refused again for good: on to the next.
+    if (edited.isRefusedByJev && isPartOfStory) return record => withChecked(record, key, original, { readTo, anchor });
     if (edited.problem) {
         const retryAtCount = row.newEventCount + checkEveryNow();
-        return record => withChecked(record, key, original, { retryAtCount });
+        const failedAt = positionOf(row.newEvents.at(-1));
+        return record => withChecked(record, key, original, { retryAtCount, failedAt });
     }
     if (!edited.changes.length) return record => withChecked(record, key, original, { readTo, anchor });
-    const version = { text: opening + edited.text, anchor, readTo, changes: edited.changes, basedOn: textHash(row.text) };
+    const version = { text: opening + edited.text, anchor, readTo, changes: edited.changes, basedOn: textHash(row.text), ...evidence };
     return record => (asksFirst() ? withProposal : withVersion)(record, key, original, version);
 }
 
@@ -322,7 +464,7 @@ async function saveAnswer(job, row, { anchor, change }) {
     const record = openChatLivingRecord();
     const now = standingOf(row.bookName, entry, record);
     if (now.text !== row.text || now.state === LIVING_STATE.locked || now.proposal) return false;
-    await saveOpenChatLivingRecord(change(record));
+    await saveOpenChatLivingRecord(change(withoutLost(record, row.key, row.original, anchorsOf(storyMessages()))));
     return true;
 }
 
@@ -354,7 +496,8 @@ async function answerFor({ bookName, uid, chatId, shown }, change) {
     if (!entry) return { problem: PROBLEM.entryGone };
     const before = openChatLivingRecord();
     if (standingOf(bookName, entry, before).shown !== shown) return { problem: PROBLEM.changed };
-    const record = change(before, livingEntryKey(bookName, uid), String(entry.content ?? ''), anchorsOf(storyMessages()));
+    const [key, original, anchors] = [livingEntryKey(bookName, uid), String(entry.content ?? ''), anchorsOf(storyMessages())];
+    const record = change(withoutLost(before, key, original, anchors), key, original, anchors);
     if (!record) return { problem: PROBLEM.changed };
     await saveOpenChatLivingRecord(record);
     tellChanged();

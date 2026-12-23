@@ -1,6 +1,6 @@
 /**
  * What EventBase tells the listeners src/index.js sets at start-up: a run that ended, finished, stopped or failed;
- * events removed from a collection; and the collection the open chat uses, when that changes (followCollectionInUse
+ * events removed from a collection, or one whose text the user corrected, which the living lorebook hears alone; and the collection the open chat uses, when that changes (followCollectionInUse
  * in eventbase-chat-collections.js), which the public API sends on as `vectfox_eventbase_*` events, Entity-Lore hearing
  * of each run too; and names StoryArc's Entity tab merged into one entity, or split off one, which Entity-Lore hears
  * alone. A whole collection purged is told by the vector backend's own listener (setPurgedCollectionListener). A
@@ -11,10 +11,12 @@ import { forgetIndexedEvents } from './eventbase-subject-index.js';
 import { forgetReusableSearch } from '../../shared/eventbase-search-reuse.js';
 
 /**
- * @type {{onRunEnded: Function|null, onEventsRemoved: Function|null, onCollectionInUseChanged: Function|null,
+ * @type {{onRunEnded: Function|null, onEventsRemoved: Function|null, onEventCorrected: Function|null, onCollectionInUseChanged: Function|null,
  *   onEntityNamesMerged: Function|null, onEntityNameSplit: Function|null}}
  */
-const listeners = { onRunEnded: null, onEventsRemoved: null, onCollectionInUseChanged: null, onEntityNamesMerged: null, onEntityNameSplit: null };
+const listeners = {
+    onRunEnded: null, onEventsRemoved: null, onEventCorrected: null, onCollectionInUseChanged: null, onEntityNamesMerged: null, onEntityNameSplit: null,
+};
 
 /**
  * Sets the listeners told of EventBase's runs, removals and collection in use, and of the names StoryArc merged and
@@ -22,14 +24,16 @@ const listeners = { onRunEnded: null, onEventsRemoved: null, onCollectionInUseCh
  * @param {object} set
  * @param {(run: {collectionId: string, eventsAdded: number, windowsProcessed: number}) => void} [set.onRunEnded]
  * @param {(collectionId: string, eventIds: string[]|null) => void} [set.onEventsRemoved]
+ * @param {(collectionId: string) => void} [set.onEventCorrected]
  * @param {(inUse: {chatId: string|null, collectionId: string|null}) => void} [set.onCollectionInUseChanged]
  * @param {(merge: {collectionKey: string, keptName: string, otherNames: string[]}) => void} [set.onEntityNamesMerged]
  * @param {(split: {collectionKey: string, keptName: string, splitName: string}) => void} [set.onEntityNameSplit]
  */
 export function setEventBaseListeners({
-    onRunEnded = null, onEventsRemoved = null, onCollectionInUseChanged = null, onEntityNamesMerged = null, onEntityNameSplit = null,
+    onRunEnded = null, onEventsRemoved = null, onEventCorrected = null, onCollectionInUseChanged = null, onEntityNamesMerged = null,
+    onEntityNameSplit = null,
 } = {}) {
-    Object.assign(listeners, { onRunEnded, onEventsRemoved, onCollectionInUseChanged, onEntityNamesMerged, onEntityNameSplit });
+    Object.assign(listeners, { onRunEnded, onEventsRemoved, onEventCorrected, onCollectionInUseChanged, onEntityNamesMerged, onEntityNameSplit });
 }
 
 /**
@@ -69,6 +73,14 @@ export function announceEventsRemoved(collectionId, eventIds) {
     // A swipe searches again rather than bring them back (eventbase-search-reuse.js).
     forgetReusableSearch();
     tell('onEventsRemoved', collectionId, eventIds);
+}
+
+/**
+ * The user, or an extension they allowed, changed the text of one of a collection's stored events.
+ * @param {string} collectionId
+ */
+export function announceEventCorrected(collectionId) {
+    tell('onEventCorrected', collectionId);
 }
 
 /**

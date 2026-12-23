@@ -215,7 +215,7 @@ const METADATA_STRING_FIELDS = [
 // Chunk Visualizer clears it.
 const METADATA_STRING_OR_NULL_FIELDS = ['DateTime', 'real_world_date', 'updates', 'name'];
 const METADATA_NUMBER_FIELDS = [
-    'importance', 'created_at', 'read_started_at', 'timestamp', 'schema_version', 'eventbase_schema_version', 'partNumber',
+    'importance', 'created_at', 'edited_at', 'read_started_at', 'timestamp', 'schema_version', 'eventbase_schema_version', 'partNumber',
 ];
 const METADATA_WHOLE_NUMBER_FIELDS = [
     'source_window_start', 'source_window_end', 'window_event_order', 'timeline_sort_key', 'change_number',

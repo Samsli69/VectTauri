@@ -9,11 +9,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
     settings: {}, chatId: 'chat-1', metadata: {}, chat: [], books: {}, chatBooks: [], events: [], ask: null, handlers: new Set(), isYes: true,
-    connection: { ok: true }, entityLoreBook: '', bookSaves: 0,
+    connection: { ok: true }, entityLoreBook: '', bookSaves: 0, jevConnection: null, askJev: null, groupId: null,
 }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), domain: vi.fn(), enabled: () => false } }));
 vi.mock('../src/sillytavern/chat.js', () => ({
-    getContext: () => ({ name1: 'Wren', chat: host.chat, chatMetadata: host.metadata }), getCurrentChatId: () => host.chatId,
+    getContext: () => ({ name1: 'Wren', name2: 'Brann', groupId: host.groupId, chat: host.chat, chatMetadata: host.metadata }), getCurrentChatId: () => host.chatId,
     saveChatMetadataField: vi.fn(async (key, value) => { host.metadata[key] = structuredClone(value); }),
 }));
 vi.mock('../src/sillytavern/events.js', () => ({
@@ -31,13 +31,18 @@ vi.mock('../src/features/eventbase/index.js', async () => ({
     sourceMessageHashes: message => [message.mes],
     formatStoryLine: event => `- #${event.source_window_end}: ${event.text}`,
     collectionInUse: () => ({ collection: { collectionId: 'harbor', registryKey: 'qdrant:harbor' } }),
+    readEntityMerges: () => host.merges,
     readChatStoryEvents: vi.fn(async () => (host.events.length ? { collectionId: 'harbor', registryKey: 'qdrant:harbor', events: host.events } : { problem: 'This chat has no stored events yet.' })),
 }));
 vi.mock('../src/features/lorebase/index.js', async () => ({
     THINKING_TOKEN_ALLOWANCE: 8000,
+    INPUT_FILTER_REFUSAL: 'input_filter_refusal',
+    JEV_PROFILE_SETTING: 'lorebase_jev_connection_profile_id',
+    resolveJevConnection: () => host.jevConnection,
+    askJevInTurn: (...args) => host.askJev(...args),
     askTextOnLoreBase: () => (...args) => host.ask(...args),
     chatBookNames: () => host.chatBooks,
-    estimatedTokens: text => text.length,
+    estimatedTokens: vi.fn(text => text.length),
     loadBookEntries: vi.fn(async (bookName) => {
         if (host.books[bookName] instanceof Error) throw host.books[bookName];
         return structuredClone(Object.values(host.books[bookName] ?? {}));
@@ -49,9 +54,11 @@ vi.mock('../src/features/lorebase/index.js', async () => ({
 const { confirmPopup } = await import('../src/sillytavern/popup.js');
 const { toast } = await import('../src/shared/toast.js');
 const { notifyInvalidModel } = await import('../src/shared/model-config-notifier.js');
+const { readChatStoryEvents } = await import('../src/features/eventbase/index.js');
+const { estimatedTokens } = await import('../src/features/lorebase/index.js');
 const { LIVING_LORE_KEY } = await import('../src/shared/living-lore-core.js');
 const {
-    acceptLivingUpdate, applyWaitingUpdates, checkLivingLoreAfterEventBase, checkLivingLoreNow, livingLoreStatus, lockLivingEntry, onLivingLoreChange, readLivingLore,
+    acceptLivingUpdate, applyWaitingUpdates, checkLivingEvidence, checkLivingEvidenceSoon, checkLivingLoreAfterEventBase, checkLivingLoreNow, livingLoreStatus, livingLoreDecider, lockLivingEntry, onLivingLoreChange, readLivingLore,
     rejectLivingUpdate, stopLivingLore, undoLivingUpdate,
 } = await import('../src/features/living-lore/living-lore.js');
 
@@ -69,10 +76,10 @@ beforeEach(() => {
     vi.clearAllMocks();
     stopLivingLore();
     Object.assign(host, {
-        settings: { living_lore_enabled: true, vector_backend: 'qdrant' }, chatId: 'chat-1', metadata: {}, isYes: true, connection: { ok: true }, entityLoreBook: '',
+        settings: { living_lore_enabled: true, vector_backend: 'qdrant' }, chatId: 'chat-1', metadata: {}, isYes: true, connection: { ok: true }, entityLoreBook: '', merges: {},
         chat: Array.from({ length: 40 }, (_, index) => ({ mes: `line ${index}`, send_date: `day ${index}`, is_user: index % 2 === 0, name: index % 2 === 0 ? 'Wren' : 'Narrator' })),
         books: { Harbor: { 1: { uid: 1, comment: 'King Aldric', key: ['Aldric'], content: ALIVE } } }, chatBooks: ['Harbor'],
-        events: naming('Aldric', 12), ask: vi.fn(async () => DEATH),
+        events: naming('Aldric', 12), ask: vi.fn(async () => DEATH), groupId: null, jevConnection: { ok: true, profileName: 'Jev' }, askJev: vi.fn(async () => { throw new Error('not to be asked'); }),
     });
     host.handlers.clear();
 });
@@ -281,6 +288,245 @@ describe('events of earlier messages, read late', () => {
         expect((await rowOf()).text).toBe('King Aldric is dead.\nHe is kind and loves pears.');
         host.chat = host.chat.slice(0, 13);
         expect((await rowOf()).text).toBe(ALIVE);
+    });
+});
+
+describe('what the events say of themselves', () => {
+    it('shows the model who knows a secret, and never a rumour', async () => {
+        host.events = naming('Aldric', 12).with(0, { ...naming('Aldric', 1)[0], text: 'Aldric is said to be a ghost.', state_basis: 'report' })
+            .with(1, { ...naming('Aldric', 2)[1], informed_characters: ['Mira'] });
+        await checkLivingLoreNow();
+        const { content } = host.ask.mock.calls[0][0][1];
+        expect(content).not.toContain('ghost');
+        expect(content).toContain('Aldric acted, part 2. [known only to Mira]');
+    });
+
+    it('checks an entry at once for a death', async () => {
+        host.events = [{ ...naming('Aldric', 1)[0], event_type: 'death' }];
+        await runAfterEventBase();
+        expect(await rowOf()).toMatchObject({ isUpdated: true });
+    });
+
+    it('counts the events of every name merged with the entry\'s, the persona\'s too', async () => {
+        host.events = naming('Harbor King', 12);
+        host.merges = { Aldric: ['Harbor King'] };
+        await runAfterEventBase();
+        expect((await rowOf()).isUpdated).toBe(true);
+        expect(host.ask.mock.calls[0][0][1].content).toContain('These names are one and the same: Aldric, Harbor King.');
+        host.merges = { Wren: ['Aldric'] };
+        expect((await rowOf()).state).toBe('skipped');
+    });
+});
+
+describe('with a Jev profile', () => {
+    const CROWN = { find: '', replace: 'Ysolde wears his crown.', events: [2], why: 'She was crowned.' };
+    /** Jev answering `worth` before the writing, and `changes` after it: each question by name, 0 for the others. */
+    const jevSays = (worth, changes = {}) => {
+        host.askJev = vi.fn(async (_jev, _state, questions) => ({
+            yes: Object.fromEntries(Object.keys(questions).map(name => [name, ('all' in questions ? worth : changes)[name] ?? 0])),
+        }));
+    };
+    beforeEach(() => { host.settings.lorebase_jev_connection_profile_id = 'p-jev'; });
+
+    it('asks the writing model nothing when Jev sees nothing to change, and counts the events as read', async () => {
+        jevSays({});
+        await runAfterEventBase();
+        expect(host.askJev).toHaveBeenCalledTimes(1);
+        expect(host.askJev.mock.calls[0][1]).toContain(ALIVE);
+        expect(host.ask).not.toHaveBeenCalled();
+        expect(await rowOf()).toMatchObject({ isUpdated: false, newEventCount: 0, state: 'followed' });
+        expect(livingLoreStatus().text).toBe('Last check: 1 entry. 1 unchanged.');
+    });
+
+    it('sends the update Jev finds proven', async () => {
+        jevSays({ n1: 0.9 }, { proven1: 0.9 });
+        await runAfterEventBase();
+        expect(host.askJev).toHaveBeenCalledTimes(2);
+        expect((await rowOf()).text).toBe('King Aldric is dead.\nHe is kind.');
+    });
+
+    it('leaves out the line Jev finds unproven, whose events then prove nothing', async () => {
+        host.ask = vi.fn(async () => answer([{ find: 'x', replace: 'x', events: [3], why: '' }, ...JSON.parse(DEATH).edits, CROWN]));
+        jevSays({ all: 0.9 }, { proven1: 0.8 });
+        await runAfterEventBase();
+        const { text, version } = await rowOf();
+        expect(text).toBe('King Aldric is dead.\nHe is kind.');
+        expect(version.changes).toHaveLength(1);
+        expect(version.evidence.map(({ id }) => id)).toEqual(['Aldric-0']);
+    });
+
+    it('takes nothing when a correction is unproven, as the crown would then have two heads', async () => {
+        host.ask = vi.fn(async () => answer([...JSON.parse(DEATH).edits, CROWN]));
+        jevSays({ all: 0.9 }, { proven2: 0.8 });
+        await runAfterEventBase();
+        expect(await rowOf()).toMatchObject({ text: ALIVE, isUpdated: false });
+    });
+
+    it('goes on to the next part of a long story when Jev refuses what the first part gave', async () => {
+        host.events = naming('Aldric', 12).map((event, index) => (index < 10 ? { ...event, text: `Aldric ${'x'.repeat(4000)}` } : event));
+        jevSays({ all: 0.9 });
+        await runAfterEventBase();
+        const { newEventCount } = await rowOf();
+        expect(newEventCount).toBeGreaterThan(0);
+        expect(newEventCount).toBeLessThan(12);
+        expect(livingLoreStatus().text).toContain('1 refused by Jev');
+    });
+
+    it('reads no more of events in any script than Jev can be sent', async () => {
+        estimatedTokens.mockReturnValue(1);
+        host.events = naming('Aldric', 20).map(event => ({ ...event, text: `Aldric ${'ж'.repeat(30000)}` }));
+        jevSays({});
+        await runAfterEventBase();
+        estimatedTokens.mockImplementation(text => text.length);
+        expect(host.askJev.mock.calls[0][1].length).toBeLessThan(200000);
+        expect((await rowOf()).newEventCount).toBeGreaterThan(0);
+    });
+
+    it('tells Jev and the writing model who {{user}} and {{char}} are, {{char}} but in a group', async () => {
+        host.books.Harbor[1].content = `${ALIVE} He serves {{user}} and {{char}}.`;
+        jevSays({ all: 0.9 });
+        await runAfterEventBase();
+        for (const text of [host.askJev.mock.calls[0][1], host.ask.mock.calls[0][0][1].content]) expect(text).toContain('In the entry, {{user}} is Wren.\nIn the entry, {{char}} is Brann.');
+        Object.assign(host, { groupId: 'g1', metadata: {} });
+        await runAfterEventBase();
+        expect(host.askJev.mock.calls.at(-1)[1]).not.toContain('Brann');
+    });
+
+    it('changes nothing when Jev finds no change proven, and reads the same events again once more come', async () => {
+        jevSays({ all: 0.9 }, { proven1: 0.9, lost1: 0.8 });
+        await runAfterEventBase();
+        expect(await rowOf()).toMatchObject({ isUpdated: false, newEventCount: 12, state: 'followed' });
+        expect(livingLoreStatus().text).toBe('Last check: 1 entry. 1 refused by Jev.');
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(1);
+        host.events = naming('Aldric', 22);
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('has a death written whatever Jev says before, but checked after', async () => {
+        host.events = [{ ...naming('Aldric', 1)[0], event_type: 'death' }];
+        jevSays({}, { proven1: 0.1 });
+        await runAfterEventBase();
+        expect(host.askJev).toHaveBeenCalledTimes(2);
+        expect((await rowOf()).isUpdated).toBe(false);
+        host.metadata = {};
+        jevSays({}, { proven1: 0.9 });
+        await runAfterEventBase();
+        expect((await rowOf()).isUpdated).toBe(true);
+    });
+
+    it.each([['before the writing', 0, 0], ['after it', 1, 1]])('changes nothing when Jev fails %s, and leaves the entry due', async (_, answersFirst, writings) => {
+        let calls = 0;
+        host.askJev = vi.fn(async () => {
+            calls += 1;
+            if (calls > answersFirst) throw new Error('HTTP 502');
+            return { yes: { all: 0.9 } };
+        });
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(writings);
+        expect(await rowOf()).toMatchObject({ isUpdated: false, state: 'due' });
+        expect(livingLoreStatus().text).toBe('Last check: 1 entry. 1 failed, see the console. Jev could not answer.');
+    });
+
+    const manyEntries = () => {
+        host.books.Harbor = Object.fromEntries(Array.from({ length: 12 }, (_, uid) => [uid, { uid, comment: 'King Aldric', key: ['Aldric'], content: ALIVE }]));
+    };
+    it.each([[2, 12], [3, 0]])('goes on after %i failures of Jev in a run, or not: the last entry is reached or never asked about', async (failures, asked) => {
+        manyEntries();
+        let calls = 0;
+        host.askJev = vi.fn(async (_jev, _state, questions) => {
+            calls += 1;
+            if (calls <= failures) throw new Error('HTTP 502');
+            // Slower than a failure, so those come first.
+            await new Promise((resolve) => { setTimeout(resolve, 1); });
+            return { yes: Object.fromEntries(Object.keys(questions).map(name => [name, 0])) };
+        });
+        await checkLivingLoreNow();
+        expect(host.ask).not.toHaveBeenCalled();
+        expect((await readLivingLore()).rows.filter(row => row.newEventCount === 0)).toHaveLength(asked && asked - failures);
+        expect(livingLoreStatus().text).toContain('Jev could not answer.');
+    });
+
+    it("goes on without Jev for what Google's filter blocks", async () => {
+        host.askJev = vi.fn(async () => { throw Object.assign(new Error('blocked'), { kind: 'input_filter_refusal' }); });
+        manyEntries();
+        await checkLivingLoreNow();
+        expect((await readLivingLore()).rows.every(row => row.isUpdated)).toBe(true);
+        expect(host.askJev).toHaveBeenCalledTimes(24);
+        expect(livingLoreStatus().text).not.toContain('Jev');
+    });
+
+    it('asks for nothing more once stopped while Jev answers', async () => {
+        host.askJev = vi.fn(async () => { stopLivingLore(); return { yes: { all: 1 } }; });
+        await runAfterEventBase();
+        expect(host.ask).not.toHaveBeenCalled();
+        expect((await rowOf()).isUpdated).toBe(false);
+    });
+
+    it('says who decides, and works as before with a profile that cannot be used', async () => {
+        expect(livingLoreDecider()).toBe('Jev checks each update, on the profile "Jev".');
+        host.jevConnection = { ok: false, problem: "Jev's profile is gone." };
+        expect(livingLoreDecider()).toBe("Jev doesn't check the updates: Jev's profile is gone.");
+        await runAfterEventBase();
+        expect(host.askJev).not.toHaveBeenCalled();
+        expect((await rowOf()).isUpdated).toBe(true);
+        host.settings.lorebase_jev_connection_profile_id = '';
+        expect(livingLoreDecider()).toContain('Choose a Jev profile');
+    });
+
+    it('tells Check now\'s question what is asked of each', async () => {
+        jevSays({});
+        await checkLivingLoreNow();
+        expect(confirmPopup.mock.calls[0][0][0].text).toContain('Jev');
+        host.metadata = {};
+        host.jevConnection = { ok: false, problem: 'x' };
+        await checkLivingLoreNow();
+        expect(confirmPopup.mock.calls[1][0][0].text).not.toContain('Jev');
+    });
+});
+
+describe('an event deleted or corrected by the user', () => {
+    beforeEach(() => runAfterEventBase());
+
+    it('takes the update it proved away at once, with no request', async () => {
+        const listener = vi.fn();
+        const stop = onLivingLoreChange(listener);
+        expect((await rowOf()).isUpdated).toBe(true);
+        host.events = host.events.slice(1);
+        await checkLivingEvidence('harbor');
+        stop();
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(host.metadata[LIVING_LORE_KEY].entries[Object.keys(host.metadata[LIVING_LORE_KEY].entries)[0]].versions[0].isUnfounded).toBe(true);
+        expect((await rowOf()).text).toBe(ALIVE);
+        expect(host.ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('has the entry read again from the events that stand, at the next run', async () => {
+        host.events = host.events.with(0, { ...host.events[0], text: 'Aldric was wounded.', edited_at: 900 });
+        host.ask = vi.fn(async () => answer([{ find: 'He is kind.', replace: 'He is wounded.', events: [1], why: 'x' }]));
+        await runAfterEventBase();
+        expect(host.ask.mock.calls[0][0][1].content).toContain(ALIVE);
+        expect((await rowOf()).text).toBe('King Aldric rules the harbor.\nHe is wounded.');
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('is heard of once for several events gone together, whatever else goes in another collection', async () => {
+        host.events = host.events.slice(1);
+        readChatStoryEvents.mockClear();
+        for (const collection of ['harbor', 'harbor', 'other']) checkLivingEvidenceSoon(collection);
+        await vi.waitFor(() => expect(Object.values(host.metadata[LIVING_LORE_KEY].entries)[0].versions[0].isUnfounded).toBe(true));
+        expect(readChatStoryEvents).toHaveBeenCalledTimes(1);
+    });
+
+    it('changes nothing for another collection, or an event that proved nothing', async () => {
+        const saved = structuredClone(host.metadata);
+        host.events = host.events.slice(0, 11);
+        await checkLivingEvidence('harbor');
+        host.events = [];
+        await checkLivingEvidence('other');
+        expect(host.metadata).toEqual(saved);
     });
 });
 

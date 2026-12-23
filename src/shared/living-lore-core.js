@@ -17,9 +17,13 @@ import { cyrb53 } from './point-ids.js';
  * @typedef {{before: string, after: string, why: string, events: string[]}} LoreChange
  * @typedef {{text: string, anchor: string, readTo: ReadPosition, changes: LoreChange[], basedOn?: number}} LoreVersion -
  *   anchor: the last message it rests on, as anchorsOf names it; basedOn: the hash of the text its changes were made to
+ * A version also names the stored events that prove it: `evidence`, each {id, editedAt}, from the collection
+ * `collectionId`. With one deleted or corrected since, it is `isUnfounded`, and is no longer sent.
+ *
  * @typedef {{baseHash: number|null, versions: LoreVersion[], reads: Array<{readTo: ReadPosition, anchor: string}>,
- *   proposal: LoreVersion|null, isLocked: boolean, isTrimmed: boolean, retryAtCount: number}} LivingEntry - versions:
- *   oldest first; isTrimmed: whether one older than those was dropped
+ *   proposal: LoreVersion|null, isLocked: boolean, isTrimmed: boolean, retryAtCount: number,
+ *   failedAt: ReadPosition|null}} LivingEntry - versions: oldest first; isTrimmed: whether one older than those was dropped;
+ *   failedAt: with retryAtCount, the last event new to it when an answer could not be used
  */
 
 /** The settings the living lorebook reads. */
@@ -41,7 +45,7 @@ const listOf = (value, isMember) => (Array.isArray(value) ? value.filter(isMembe
 const withChanges = version => ({ ...version, changes: listOf(version.changes, isObject) });
 
 /** @returns {LivingEntry} */
-export const emptyLivingEntry = () => ({ baseHash: null, versions: [], reads: [], proposal: null, isLocked: false, isTrimmed: false, retryAtCount: 0 });
+export const emptyLivingEntry = () => ({ baseHash: null, versions: [], reads: [], proposal: null, isLocked: false, isTrimmed: false, retryAtCount: 0, failedAt: null });
 
 function readLivingEntry(stored) {
     return {
@@ -52,6 +56,7 @@ function readLivingEntry(stored) {
         isLocked: stored.isLocked === true,
         isTrimmed: stored.isTrimmed === true,
         retryAtCount: Number.isFinite(stored.retryAtCount) ? stored.retryAtCount : 0,
+        failedAt: isPosition(stored.failedAt) ? stored.failedAt : null,
     };
 }
 
@@ -85,8 +90,8 @@ export function anchorsOf(messages) {
 }
 
 /**
- * The version of an entry this chat sends: the newest whose last message is in the chat, made from the entry as its
- * author has it now; null when the entry is sent as it is.
+ * The version of an entry this chat sends: the newest whose last message is in the chat and whose events stand, with those
+ * of every version it was made on, made from the entry as its author has it now; null when the entry is sent as it is.
  * @param {LivingEntry|undefined} entry
  * @param {string} original - The entry's text in its lorebook
  * @param {Map<string, number>} anchors
@@ -94,7 +99,8 @@ export function anchorsOf(messages) {
  */
 export function currentVersionOf(entry, original, anchors) {
     if (!entry?.versions.length || entry.baseHash !== textHash(original)) return null;
-    return entry.versions.findLast(version => anchors.has(version.anchor)) ?? null;
+    const unfounded = entry.versions.findIndex(version => version.isUnfounded);
+    return entry.versions.slice(0, unfounded < 0 ? undefined : unfounded).findLast(version => anchors.has(version.anchor)) ?? null;
 }
 
 /** The text of an entry this chat sends (currentVersionOf), or its author's. */

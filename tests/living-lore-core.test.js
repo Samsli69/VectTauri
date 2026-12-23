@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vitest';
 import { anchorsOf, currentTextOf, livingEntryKey, readLivingRecord, textHash } from '../src/shared/living-lore-core.js';
 import { isPersonaEntry } from '../src/shared/persona-names-core.js';
 import {
-    LIVING_STATE, SKIP_REASON, applyEdits, checkEveryOf, entriesToCheck, eventNamer, eventPlacer, livingRow, withChecked, withLocked, withProposal,
-    withProposalAccepted, withProposalRejected, withUndone, withVersion,
+    LIVING_STATE, SKIP_REASON, applyEdits, audienceNote, checkEveryOf, entriesToCheck, eventNamer, eventPlacer, livingRow, withChecked, withEvidenceJudged, withLocked, withMergedNames,
+    withProposal, withProposalAccepted, withProposalRejected, withUndone, withVersion, withoutLost,
 } from '../src/features/living-lore/living-lore-core.js';
 import { editMessages, readEditsAnswer } from '../src/features/living-lore/living-lore-prompts.js';
 import { distinguishRepeats, hashSourceMessage, sourceMessageHashes } from '../src/features/eventbase/eventbase-message-hash.js';
@@ -185,6 +185,7 @@ describe("the model's edits", () => {
         expect(apply([edit('King Aldric rules the harbor.', 'King Aldric is dead.')])).toEqual({
             text: 'King Aldric is dead.\nHe is old and kind.',
             changes: [{ before: 'King Aldric rules the harbor.', after: 'King Aldric is dead.', why: 'He died.', events: ['Aldric died.'] }],
+            edits: [edit('King Aldric rules the harbor.', 'King Aldric is dead.')],
         });
     });
 
@@ -198,8 +199,8 @@ describe("the model's edits", () => {
     });
 
     it('come to nothing when none is given or none changes a word', () => {
-        expect(apply([])).toEqual({ text: ORIGINAL, changes: [] });
-        expect(apply([edit('old and kind', 'old and kind')])).toEqual({ text: ORIGINAL, changes: [] });
+        expect(apply([])).toEqual({ text: ORIGINAL, changes: [], edits: [] });
+        expect(apply([edit('old and kind', 'old and kind')])).toEqual({ text: ORIGINAL, changes: [], edits: [] });
     });
 
     it('are read whatever the line endings the entry has', () => {
@@ -273,6 +274,8 @@ describe('the prompt', () => {
         expect(user.content).toContain(ORIGINAL);
         expect(user.content).toContain('1. Aldric died.\n2. Ysolde was crowned.');
         expect(user.content).toContain('{"edits": []}');
+        expect(user.content).toContain('known only to');
+        expect(user.content).toMatch(/only says, believes or fears/);
         expect(user.content).not.toContain('Earlier events');
     });
 
@@ -307,6 +310,136 @@ describe("the model's answer", () => {
     it('is read as one edit when it is one, and as nothing when cut short or no JSON', () => {
         expect(finds(one)).toEqual(['a']);
         for (const raw of [`{"edits": [${one}, {"find": "c`, 'Draft: {"edits": []}. Rather: {"edits": [{"find": "c', `[${one}, {"find": "c`, 'The king is dead.', '', null, '{"answer": 1}']) expect(readEditsAnswer(raw), String(raw)).toBeNull();
+    });
+});
+
+describe('which events tell what is so', () => {
+    const naming = (...events) => rowOf(EMPTY, { eventsNaming: eventNamer(events, holdsName) });
+    it.each(['belief', 'report'])('leaves out an event that is only a %s', (basis) => {
+        expect(naming(event(1, 'Aldric is dead.', { event_type: 'death', state_basis: basis }))).toMatchObject({ newEventCount: 0, state: LIVING_STATE.followed });
+    });
+
+    it.each(['observed', 'edited', undefined])('reads an event whose basis is %s', (basis) => {
+        expect(naming(event(1, 'Aldric is dead.', { state_basis: basis })).newEventCount).toBe(1);
+    });
+
+    it('notes who knows a secret, and nothing for what anyone may know', () => {
+        expect(audienceNote({ informed_characters: ['Mira', 'Leon'] })).toBe(' [known only to Mira, Leon]');
+        expect(audienceNote({ informed_characters: [] })).toBe('');
+        expect(audienceNote({})).toBe('');
+    });
+
+    it('checks an entry at once for a death, a betrayal or a change of side, and those first', () => {
+        for (const type of ['death', 'betrayal', 'faction_change']) expect(naming(event(1, 'Aldric fell.', { event_type: type })).state).toBe(LIVING_STATE.due);
+        expect(naming(event(1, 'Aldric fell.', { event_type: 'travel' })).state).toBe(LIVING_STATE.followed);
+        const many = { ...rowOf(EMPTY), key: 'many' };
+        const death = { ...naming(event(1, 'Aldric fell.', { event_type: 'death' })), key: 'death' };
+        expect(entriesToCheck([many, death], 1)[0].key).toBe('death');
+    });
+
+    it('does not ask about the same death again at each run once an answer could not be used, but asks about the next', () => {
+        const record = withChecked(EMPTY, KEY, ORIGINAL, { retryAtCount: 11, failedAt: { at: 1, key: 1 } });
+        const stateWith = (...events) => rowOf(record, { eventsNaming: eventNamer(events, holdsName) }).state;
+        const death = number => event(number, 'Aldric fell.', { event_type: 'death' });
+        expect(stateWith(death(1))).toBe(LIVING_STATE.followed);
+        expect(stateWith(death(1), event(2, 'Aldric left.'))).toBe(LIVING_STATE.followed);
+        expect(stateWith(death(1), death(2))).toBe(LIVING_STATE.due);
+    });
+
+    it('counts an event the user corrected since as new', () => {
+        const checked = withChecked(EMPTY, KEY, ORIGINAL, { readTo: { at: 12, key: 12 }, anchor: 'day 9' });
+        const corrected = EVENTS.with(3, { ...EVENTS[3], edited_at: 50 });
+        expect(rowOf(checked, { eventsNaming: eventNamer(corrected, holdsName) }).newEvents.map(each => each.event_id)).toEqual(['e4']);
+    });
+});
+
+describe('names merged into one', () => {
+    const merges = { 'Aldric': ['Harbor King', 'the Old Man'], 'Mira': ['Mimi'] };
+    it('all stand for the entry one of them names, in any case', () => {
+        expect(withMergedNames(['King Aldric', 'aldric'], merges)).toEqual(['King Aldric', 'aldric', 'Aldric', 'Harbor King', 'the Old Man']);
+        expect(withMergedNames(['Harbor King'], merges)).toEqual(['Harbor King', 'Aldric', 'the Old Man']);
+        expect(withMergedNames(['Lighthouse'], merges)).toEqual(['Lighthouse']);
+        expect(withMergedNames(['Aldric'], undefined)).toEqual(['Aldric']);
+    });
+});
+
+describe('an update whose events were deleted or corrected', () => {
+    const anchors = anchorsOf(messages(10));
+    const on = (...ids) => ({ collectionId: 'harbor', evidence: ids.map(id => ({ id, editedAt: 0 })) });
+    const updated = withVersion(EMPTY, KEY, ORIGINAL, { ...DEAD, ...on('e1', 'e2') });
+    const judged = (record, events, collectionId = 'harbor') => withEvidenceJudged(record, events, collectionId);
+
+    it('is sent while they stand', () => {
+        expect(judged(updated, EVENTS)).toBe(updated);
+        expect(rowOf(judged(updated, EVENTS)).text).toBe(DEAD.text);
+    });
+
+    it.each([
+        ['one is deleted', EVENTS.slice(1)],
+        ['one is corrected', EVENTS.with(1, { ...EVENTS[1], edited_at: 50 })],
+    ])('is no longer sent once %s, and the entry is checked again at once', (_, events) => {
+        const row = rowOf(judged(updated, events), { eventsNaming: eventNamer(events, holdsName), checkEvery: 50 });
+        expect(row).toMatchObject({ text: ORIGINAL, isUpdated: false, state: LIVING_STATE.due });
+        expect(row.newEventCount).toBe(events.length);
+    });
+
+    it('is sent again once they are back, as after a listing that was not whole', () => {
+        expect(rowOf(judged(judged(updated, EVENTS.slice(5)), EVENTS)).text).toBe(DEAD.text);
+    });
+
+    it('takes the updates made on it with it, and leaves the one before', () => {
+        const three = [['Two.', 'e3', 10], ['Three.', 'e4', 11]].reduce((record, [text, id, at]) => withVersion(record, KEY, ORIGINAL, { ...DEAD, text, readTo: { at, key: at }, ...on(id) }), updated);
+        expect(rowOf(judged(three, EVENTS.filter(each => each.event_id !== 'e3'))).text).toBe(DEAD.text);
+    });
+
+    it('still takes everything made on it away once too old to be kept', () => {
+        let record = EMPTY;
+        for (let number = 1; number <= 9; number += 1) record = withVersion(record, KEY, ORIGINAL, { ...DEAD, text: `Version ${number}`, ...on(`e${number}`) });
+        expect(rowOf(judged(record, EVENTS)).text).toBe('Version 9');
+        for (const lost of ['e1', 'e2']) {
+            const events = EVENTS.filter(each => each.event_id !== lost);
+            const marked = judged(record, events);
+            expect(rowOf(marked).text).toBe(ORIGINAL);
+            const again = withVersion(withoutLost(marked, KEY, ORIGINAL, anchors), KEY, ORIGINAL, { ...DEAD, ...on('e5') });
+            expect(rowOf(judged(again, events))).toMatchObject({ text: DEAD.text, canUndo: true });
+        }
+    });
+
+    it('has the entry checked at once even while it waited after an answer that could not be used', () => {
+        const waiting = withChecked(updated, KEY, ORIGINAL, { retryAtCount: 40, failedAt: { at: 12, key: 12 } });
+        expect(rowOf(waiting).state).toBe(LIVING_STATE.followed);
+        expect(rowOf(judged(waiting, EVENTS.slice(1))).state).toBe(LIVING_STATE.due);
+    });
+
+    it('is offered no more while it waits', () => {
+        const waiting = judged(withProposal(EMPTY, KEY, ORIGINAL, { ...DEAD, ...on('e1') }), EVENTS.slice(1));
+        expect(rowOf(waiting).proposal).toBeNull();
+        expect(withProposalAccepted(waiting, KEY, ORIGINAL, anchors)).toBeNull();
+    });
+
+    it('stays when the entry is locked, when it names no event, and when the chat now uses another collection', () => {
+        expect(rowOf(judged(withLocked(updated, KEY, ORIGINAL, true), [])).text).toBe(DEAD.text);
+        const old = withVersion(EMPTY, KEY, ORIGINAL, DEAD);
+        expect(judged(old, [])).toBe(old);
+        expect(judged(updated, [event(90, 'Aldric.')], 'other')).toBe(updated);
+    });
+
+    it("is judged in a branch's own collection, which holds the same events", () => {
+        expect(rowOf(judged(updated, EVENTS.slice(1), 'branch')).text).toBe(ORIGINAL);
+    });
+
+    it.each([
+        ['its events are gone', record => judged(record, EVENTS.slice(1)), anchors],
+        ['its message is not in this branch', record => record, anchorsOf([...messages(4), { send_date: 'other' }])],
+    ])('is not checked again and again once %s', (_, change, here) => {
+        const lost = change(updated);
+        const checked = withChecked(withoutLost(lost, KEY, ORIGINAL, here), KEY, ORIGINAL, { readTo: { at: 12, key: 12 }, anchor: [...here.keys()].at(-1) });
+        expect(rowOf(checked, { anchors: here })).toMatchObject({ text: ORIGINAL, newEventCount: 0, state: LIVING_STATE.followed });
+    });
+
+    it('is left alone by the clean-up while it is sent', () => {
+        expect(withoutLost(updated, KEY, ORIGINAL, anchors)).toBe(updated);
+        expect(withoutLost(EMPTY, KEY, ORIGINAL, anchors)).toBe(EMPTY);
     });
 });
 

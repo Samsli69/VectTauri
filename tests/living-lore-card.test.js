@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ chatId: 'chat-1', settings: {}, chat: null, status: null, problem: null, listener: null }));
+const host = vi.hoisted(() => ({ chatId: 'chat-1', settings: {}, chat: null, status: null, problem: null, listener: null, decider: '' }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => host.chatId }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { get vecttauri() { return host.settings; } }, saveSettingsDebounced: vi.fn() }));
@@ -23,6 +23,7 @@ vi.mock('../src/features/living-lore/index.js', async () => ({
     readLivingLore: vi.fn(async () => host.chat),
     livingLoreStatus: () => host.status,
     livingLoreProblem: () => host.problem,
+    livingLoreDecider: () => host.decider,
     onLivingLoreChange: (listener) => { host.listener = listener; },
     applyWaitingUpdates: vi.fn(async () => {}), acceptLivingUpdate: vi.fn(async () => ({ problem: null })), rejectLivingUpdate: vi.fn(async () => ({ problem: null })),
     undoLivingUpdate: vi.fn(async () => ({ problem: 'It changed.' })), lockLivingEntry: vi.fn(async () => ({ problem: null })),
@@ -69,6 +70,14 @@ describe('the Living lorebook card', () => {
     it('is on its own tab, off, and does not ask first', () => {
         expect(element(ID.card).closest('[data-vfx-subtab-panel]').dataset.vfxSubtabPanel).toBe(WORLDINFO_TAB.livingLore);
         expect([element(ID.enabled).checked, element(ID.asksFirst).checked]).toEqual([false, false]);
+    });
+
+    it('says who checks the updates, as it stands each time the tab opens', async () => {
+        for (const decider of ['Choose a Jev profile.', 'Jev checks each update.']) {
+            host.decider = decider;
+            await open([row()]);
+            expect(element(ID.decider).textContent).toBe(decider);
+        }
     });
 
     it('shows an update to review: out, in, why and the events, as text', async () => {

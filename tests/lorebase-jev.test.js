@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ connectionConsequence: null }));
+const host = vi.hoisted(() => ({ connectionConsequence: null, queueOf: null }));
 
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn() } }));
 vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json', 'X-CSRF-Token': 'session' }) }));
@@ -19,9 +19,10 @@ vi.mock('../src/features/lorebase/lorebase-connection.js', () => ({ connectionCo
 vi.mock('../src/features/llm-provider/index.js', async () => ({
     ...await vi.importActual('../src/features/llm-provider/llm-call-report.js'),
     ...await vi.importActual('../src/features/llm-provider/model-spending.js'),
+    modelCallQueueOf: connection => host.queueOf(connection),
 }));
 
-const { askJev, resolveJevConnection, testJevConnection } = await import('../src/features/lorebase/lorebase-jev.js');
+const { askJev, askJevInTurn, resolveJevConnection, testJevConnection } = await import('../src/features/lorebase/lorebase-jev.js');
 const { setLlmCallFinishedListener, setOwnRequestMarker } = await import('../src/features/llm-provider/llm-call-report.js');
 const { markOwnRequest } = await import('../src/features/public-api/public-api-core.js');
 const { CALL_TIMEOUT_MS } = await import('../src/features/lorebase/lorebase-reply-core.js');
@@ -54,6 +55,18 @@ beforeEach(() => {
     };
     globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ yes: { e1: 0.37 }, inputTokens: 40, usd: 0.000014 }) }));
     setLlmCallFinishedListener(null);
+});
+
+describe('a call that waits its turn', () => {
+    it("goes through its connection's queue on the caller's signal, and answers as askJev does", async () => {
+        const run = vi.fn((call, _options) => call());
+        host.queueOf = vi.fn(() => ({ run }));
+        const jev = resolveJevConnection({ lorebase_jev_connection_profile_id: 'p-or' });
+        const { signal } = new AbortController();
+        expect((await askJevInTurn(jev, STATE, QUESTIONS, { signal })).yes).toEqual({ e1: 0.37 });
+        expect(host.queueOf).toHaveBeenCalledWith(jev.connection);
+        expect(run.mock.calls[0][1]).toEqual({ signal });
+    });
 });
 
 describe("Jev's connection", () => {

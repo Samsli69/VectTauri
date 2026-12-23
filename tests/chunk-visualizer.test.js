@@ -45,7 +45,7 @@ vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
     keepWindowsOfRemovedEvents,
     eventPointHash: id => 7_000_000 + [...String(id)].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000003, 3),
 }));
-vi.mock('../src/features/eventbase/eventbase-announcements.js', () => ({ announceEventsRemoved }));
+vi.mock('../src/features/eventbase/eventbase-announcements.js', () => ({ announceEventCorrected: vi.fn(), announceEventsRemoved }));
 vi.mock('../src/features/eventbase/index.js', async () => ({
     ...(await import('../src/features/eventbase/eventbase-event-edits.js')),
     writeStoredFields: (await import('../src/features/eventbase/eventbase-write-turns.js')).writeStoredFields,
@@ -324,7 +324,7 @@ describe('editing an event', () => {
         await vi.waitFor(() => expect(saveState()).toBe('No changes.'));
         expect(getChunk).toHaveBeenCalledWith(EVENTS.id, pointHashOf('evt-harbor-1'), SETTINGS);
         const [stored] = backend.insertVectorItems.mock.calls[0][1];
-        expect(stored.metadata).toEqual({ event_id: 'evt-harbor-1', keywords: ['orrin', 'key'], importance: 6, story_links: links });
+        expect(stored.metadata).toEqual({ event_id: 'evt-harbor-1', keywords: ['orrin', 'key'], importance: 6, story_links: links, edited_at: expect.any(Number) });
     });
 
     it('saves nothing for an event gone since the list was read, says so, and keeps the edit', async () => {

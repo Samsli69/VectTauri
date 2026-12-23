@@ -803,10 +803,10 @@ Détails : [Doc/features/entity-lore.md](Doc/features/entity-lore.md).
 |---|---|---|
 | **Use the living lorebook** | Off | Active la fonction. Éteinte, chaque entrée part telle que son lorebook la contient. |
 | **Ask before each update** | Off | Éteint : les mises à jour s’appliquent toutes seules. Allumé : chacune attend **Accept** ou **Reject**. **Undo** revient en arrière dans les deux cas. |
-| **Check every** | 10 événements | Une entrée est relue quand ce nombre de nouveaux événements la citent (3–50). |
+| **Check every** | 10 événements | Une entrée est relue quand ce nombre de nouveaux événements la citent (3–50). Une mort, une trahison ou un changement de camp n’attend pas. |
 | **Check now** | — | Relit toutes les entrées citées par un nouvel événement, après confirmation du nombre d’appels. |
 
-Un appel par entrée relue, cinq au plus après chaque lecture d’EventBase. Seuls les passages devenus faux changent ; la carte montre avant, après, la raison et les événements. **Lock** protège une entrée. Les entrées sur ton persona, celles d’Entity-Lore et celles qui contiennent du code de modèle ne sont pas suivies. Une branche garde seulement les mises à jour antérieures à son point de départ.
+Un appel par entrée relue, cinq au plus après chaque lecture d’EventBase. Avec un profil **Jev**, Jev dit d’abord si l’entrée doit changer, puis vérifie ce qui a été écrit : ce que les événements ne prouvent pas est écarté (trois appels au plus par entrée, dont deux à Jev). **Try Jev** l’essaie sur 17 cas inventés, sans rien envoyer de tes chats. Seuls les passages devenus faux changent ; la carte montre avant, après, la raison et les événements. Une rumeur ne compte pas comme un fait. Supprimer ou corriger un événement retire les mises à jour qui le citent. **Lock** protège une entrée. Les entrées sur ton persona, celles d’Entity-Lore et celles qui contiennent du code de modèle ne sont pas suivies. Une branche garde seulement les mises à jour antérieures à son point de départ.
 
 Détails : [Doc/features/living-lore.md](Doc/features/living-lore.md).
 
@@ -1330,8 +1330,8 @@ Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `
 Dernier relevé complet le 22/12/2026 (Node 24.12.0), après les correctifs de l’audit du 21/12 :
 
 ```text
-394 fichiers de tests passés, 1 ignoré (395)
-6 463 tests passés, 6 ignorés (6 469)
+397 fichiers de tests passés, 1 ignoré (398)
+6 540 tests passés, 6 ignorés (6 546)
 ```
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.

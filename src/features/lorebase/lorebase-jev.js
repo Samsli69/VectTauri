@@ -11,7 +11,7 @@ import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { CONNECTION_PROFILE_PROVIDER } from '../../shared/constants.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import {
-    LLM_CALL_CONNECTIONS, LLM_CALL_FEATURES, LLM_CALL_OUTCOMES, outcomeOfFailedCall, ownRequestSignal, reportLlmCallFinished, reserveModelCall,
+    LLM_CALL_CONNECTIONS, LLM_CALL_FEATURES, LLM_CALL_OUTCOMES, modelCallQueueOf, outcomeOfFailedCall, ownRequestSignal, reportLlmCallFinished, reserveModelCall,
 } from '../llm-provider/index.js';
 import { connectionConsequence } from './lorebase-connection.js';
 import { INPUT_FILTER_REFUSAL, inputFilterReasonOf } from './lorebase-jev-core.js';
@@ -107,6 +107,18 @@ export async function askJev(jev, state, questions, { signal = null } = {}) {
         : null;
     report(LLM_CALL_OUTCOMES.ok, usage, answer?.usd);
     return answer;
+}
+
+/**
+ * askJev for a call no reply waits on, in its turn on Jev's connection (modelCallQueueOf): the living lorebook's.
+ * @param {{fields: object, profileName: string|null, connection: object}} jev - From resolveJevConnection, ok
+ * @param {string} state
+ * @param {Record<string, {type: string, instructions: string}>} questions
+ * @param {{signal: AbortSignal}} run - signal: ends the wait, or cancels the call
+ * @returns {ReturnType<typeof askJev>}
+ */
+export function askJevInTurn(jev, state, questions, { signal }) {
+    return modelCallQueueOf(jev.connection).run(() => askJev(jev, state, questions, { signal }), { signal });
 }
 
 /**

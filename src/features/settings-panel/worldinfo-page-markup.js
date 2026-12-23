@@ -74,7 +74,7 @@ function loreBaseBooksCard() {
 // picks go whole within the Lore budget (§5 and Q4 of lorebook-multi-vector.md: 1,000 to 12,000 tokens,
 // LORE_BUDGET_MIN and LORE_BUDGET_MAX in lorebase-reply-core.js), and choosing one sets the Pick limit and Lore budget
 // it starts from (accuracyPresetOf). connection-rows.js shows the title of the own model's role, the Pick limit, which
-// shows on High Accuracy only, and Jev's group, which shows on Fast and Cheap [Jev] only. Last, the Vectors line names
+// shows on High Accuracy only, and Jev's group, whose reply options show on Fast and Cheap [Jev] only: the living lorebook asks Jev on either. Last, the Vectors line names
 // VectFox's embedding model, which writes every selected entry's vectors on either choice, with the button to the Core
 // page that sets it; lorebase-model-card.js fills it. The option values are FAST_AND_CHEAP and High Accuracy's in
 // lorebase-reply-core.js.
@@ -136,8 +136,10 @@ function loreBaseModelCard() {
                     ])}
                 </div>
                 ${testConnectionButton('VectFox_lorebase_jev', { hintText: 'Asks Jev one made-up question, never your chat.' })}
-                ${switchRow({ id: 'VectFox_lorebase_jev_scene_keys', title: "Scene keys in Jev's pool", description: 'Above 100 entries, Jev is also asked about up to 20 entries the scene names.', isSpan: true, isAdvanced: true })}
-                ${switchRow({ id: 'VectFox_lorebase_jev_descriptions', title: 'Jev reads descriptions', description: "Each of Jev's questions ends with the entry's description. Costs more tokens.", isSpan: true, isAdvanced: true })}
+                <div id="VectFox_lorebase_jev_reply_options" class="vfx-grid vfx-span">
+                    ${switchRow({ id: 'VectFox_lorebase_jev_scene_keys', title: "Scene keys in Jev's pool", description: 'Above 100 entries, Jev is also asked about up to 20 entries the scene names.', isSpan: true, isAdvanced: true })}
+                    ${switchRow({ id: 'VectFox_lorebase_jev_descriptions', title: 'Jev reads descriptions', description: "Each of Jev's questions ends with the entry's description. Costs more tokens.", isSpan: true, isAdvanced: true })}
+                </div>
             </div>
             ${field([
                 fieldLabel({ text: 'Vectors' }),
@@ -241,11 +243,15 @@ export const LIVING_LORE_ELEMENT_ID = Object.freeze({
     card: 'VectFox_living_lore_card',
     enabled: 'VectFox_living_lore_enabled',
     notice: 'VectFox_living_lore_notice',
+    decider: 'VectFox_living_lore_decider',
     asksFirst: 'VectFox_living_lore_asks_first',
     checkEvery: 'VectFox_living_lore_check_every_events',
     checkNow: 'VectFox_living_lore_check_now',
     stop: 'VectFox_living_lore_stop',
     status: 'VectFox_living_lore_status',
+    tryJev: 'VectFox_living_lore_try_jev',
+    copyTrial: 'VectFox_living_lore_copy_trial',
+    trialResult: 'VectFox_living_lore_trial_result',
     search: 'VectFox_living_lore_search',
     list: 'VectFox_living_lore_list',
     pager: 'VectFox_living_lore_pager',
@@ -253,7 +259,8 @@ export const LIVING_LORE_ELEMENT_ID = Object.freeze({
 
 // The Living lorebook card (Doc/features/living-lore.md): its switch, off by default, and the notice living-lore-card.js
 // fills; Ask before each update, off by default, as updates go in by themselves; Check every (10 events by
-// default, 3 to 50, CHECK_EVERY_EVENTS in living-lore-core.js); Check now, or Stop during a run; then the entries.
+// default, 3 to 50, CHECK_EVERY_EVENTS in living-lore-core.js); Check now, or Stop during a run; then the entries;
+// and Try Jev, which living-lore-trial-card.js wires.
 function livingLoreCard() {
     const id = LIVING_LORE_ELEMENT_ID;
     return `<section id="${id.card}" class="vfx-card">
@@ -261,11 +268,12 @@ function livingLoreCard() {
         <div class="vfx-card-body vfx-stack">
             ${switchRow({ id: id.enabled, title: 'Use the living lorebook', description: "Off by default. Needs Qdrant and LoreBase's model." })}
             <div id="${id.notice}"></div>
+            <p id="${id.decider}" class="vfx-hint"></p>
             ${switchRow({ id: id.asksFirst, title: 'Ask before each update', description: 'Off: updates go in by themselves. Undo works either way.' })}
             ${field([
                 fieldLabel({ text: 'Check every', forId: id.checkEvery }),
                 sliderNumber({ id: id.checkEvery, min: 3, max: 50, step: 1, title: 'Events' }),
-                hint({ text: 'An entry is checked, one request each, once this many new events name it.' }),
+                hint({ text: 'An entry is checked once this many new events name it.' }),
             ])}
             ${field([
                 controlRow([buttonWithId({ id: id.checkNow, text: 'Check now', icon: 'fa-play' }), buttonWithId({ id: id.stop, text: 'Stop', icon: 'fa-stop' })]),
@@ -276,6 +284,12 @@ function livingLoreCard() {
             ${controlRow([`<input type="text" id="${id.search}" class="vfx-input" placeholder="Search titles" title="Search titles">`])}
             <div id="${id.list}" class="vfx-list"></div>
             <div id="${id.pager}"></div>
+            ${groupTitle({ icon: 'fa-flask', text: 'Try Jev' })}
+            ${field([
+                controlRow([buttonWithId({ id: id.tryJev, text: 'Try Jev', icon: 'fa-bolt' }), buttonWithId({ id: id.copyTrial, text: 'Copy results', icon: 'fa-copy' })]),
+                hint({ text: 'Asks Jev about made-up cases, never your chat. Asks you first.' }),
+            ])}
+            <div id="${id.trialResult}" aria-live="polite"></div>
         </div>
     </section>`;
 }
