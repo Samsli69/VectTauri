@@ -108,6 +108,8 @@ Before each reply, VectTauri searches with your recent messages, ranks what it f
 
 The **RAG** page sets the text around them. **Context prompt** goes before the events, like "The following may be relevant to your conversation with {{user}}", and macros work there. **XML tag** wraps them in a tag, so the AI can tell them apart from the rest of the prompt.
 
+Stored events are treated as untrusted data, since a collection can be imported or edited: before injection, `{{…}}` macro delimiters in event-derived text are spaced out, the wrapper tag names (the configured XML tag, `VectFoxMemory`, `VectFoxSummarizer` and `memory`) are escaped inside event text, and line breaks in event fields are folded so an event cannot forge a block line or close the block. User-written framing, the **Context prompt** and recent messages keep their macros.
+
 **Injection format**, on the **ChatHistory** page, sets how each event is written there:
 
 - **DenseText** writes compact lines, the default.
