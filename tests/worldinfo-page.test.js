@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * The settings panel's WorldInfo page on GUI-DNA (src/features/settings-panel/worldinfo-page-markup.js): three tabs on
+ * The settings panel's WorldInfo page on GUI-DNA (src/features/settings-panel/worldinfo-page-markup.js): four tabs on
  * the Sub-tabs gene, opening on Main, which holds LoreBase's books and model cards, LoreBase's switch first, then
- * Entity-Lore, whose card holds its switch, its two counts, Run now and the character list, and LoreBase tester; nothing
+ * Entity-Lore, whose card holds its switch, its two counts, Run now and the character list, Living lorebook and LoreBase tester; nothing
  * of the old vector search; every
  * control keeps the id its wiring uses; the page is drawn from GUI-DNA alone with none of the old debug tools; the
  * LoreBase book list says what each book of the open chat has selected and where it is locked, then Add a lorebook
@@ -106,8 +106,8 @@ describe('WorldInfo page markup', () => {
         expect(new Set(ids).size).toBe(ids.length);
     });
 
-    it("holds its five cards in their tabs' order, LoreBase's books always shown, with the list empty and the door to the selection screen", () => {
-        expect([...document.querySelectorAll('.vfx-card-title')].map(title => title.textContent)).toEqual(['LoreBase books', 'LoreBase model', 'Entity-Lore', 'LoreBase tester', 'LoreBase bench']);
+    it("holds its six cards in their tabs' order, LoreBase's books always shown, with the list empty and the door to the selection screen", () => {
+        expect([...document.querySelectorAll('.vfx-card-title')].map(title => title.textContent)).toEqual(['LoreBase books', 'LoreBase model', 'Entity-Lore', 'Living lorebook', 'LoreBase tester', 'LoreBase bench']);
         const books = document.getElementById('VectFox_lorebase_books_card');
         expect(books.style.display).toBe('');
         expect(document.getElementById('VectFox_lorebase_books').innerHTML).toBe('');
@@ -181,11 +181,12 @@ describe('WorldInfo page tabs (§2.2 of entity-lore.md)', () => {
     });
     const cardsOn = tab => [...document.querySelectorAll(`[data-vfx-subtab-panel="${tab}"] > .vfx-card`)].map(card => card.id);
 
-    it('are Main, Entity-Lore and LoreBase tester on the Sub-tabs gene, each with its icon, opening on Main', () => {
+    it('are Main, Entity-Lore, Living lorebook and LoreBase tester on the Sub-tabs gene, each with its icon, opening on Main', () => {
         const gene = document.querySelector(`[data-vfx-subtabs="${WORLDINFO_TABS_ID}"]`);
         expect([...gene.querySelectorAll('[data-vfx-subtab]')].map(tab => [tab.dataset.vfxSubtab, tab.textContent.trim(), tab.querySelector('i').className])).toEqual([
             [WORLDINFO_TAB.main, 'Main', 'fa-solid fa-sliders'],
             [WORLDINFO_TAB.entityLore, 'Entity-Lore', 'fa-solid fa-users-viewfinder'],
+            [WORLDINFO_TAB.livingLore, 'Living lorebook', 'fa-solid fa-seedling'],
             [WORLDINFO_TAB.tester, 'LoreBase tester', 'fa-solid fa-flask'],
         ]);
         expect([...gene.querySelectorAll('[data-vfx-subtab-panel]')].filter(panel => !panel.hidden).map(panel => panel.dataset.vfxSubtabPanel)).toEqual([WORLDINFO_TAB.main]);
@@ -194,6 +195,7 @@ describe('WorldInfo page tabs (§2.2 of entity-lore.md)', () => {
     it("hold LoreBase's books and model cards on Main, Entity-Lore's card on its tab and the tester and the bench on their own", () => {
         expect(cardsOn(WORLDINFO_TAB.main)).toEqual(['VectFox_lorebase_books_card', 'VectFox_lorebase_model_card']);
         expect(cardsOn(WORLDINFO_TAB.entityLore)).toEqual(['VectFox_entity_lore_card']);
+        expect(cardsOn(WORLDINFO_TAB.livingLore)).toEqual(['VectFox_living_lore_card']);
         expect(cardsOn(WORLDINFO_TAB.tester)).toEqual(['VectFox_lorebase_tester_card', 'VectFox_lorebase_bench_card']);
     });
 

@@ -44,6 +44,7 @@ import { publicApiPageMarkup } from './publicapi-page-markup.js';
 import { bindPublicApiWritesCard, refreshPublicApiWritesCard } from './publicapi-writes-card.js';
 import { ragPageMarkup } from './rag-page-markup.js';
 import { bindEntityLoreCard, refreshEntityLoreCard } from './entity-lore-card.js';
+import { bindLivingLoreCard, refreshLivingLoreCard } from './living-lore-card.js';
 import { bindLoreBaseAccuracy } from './lorebase-accuracy-setting.js';
 import { bindLoreBaseBooksCard, refreshLoreBaseBooks } from './lorebase-books-card.js';
 import { bindLoreBaseModelCard, refreshLoreBaseModelCard } from './lorebase-model-card.js';
@@ -145,6 +146,7 @@ function panelTabsWithHooks() {
                 refreshLoreBaseModelCard();
                 refreshLoreBaseTester();
                 refreshEntityLoreCard();
+                refreshLivingLoreCard();
             },
         },
         storyarc: {
@@ -1515,7 +1517,7 @@ function bindSettingsEvents(settings, callbacks) {
             saveSettingsDebounced();
         });
 
-    // LoreBase books and tester, and Entity-Lore's card (WorldInfo page): drawn for the open chat, again on each chat change
+    // LoreBase books and tester, Entity-Lore's card and the living lorebook's (WorldInfo page): drawn for the open chat, again on each chat change
     // and as the page opens.
     bindLoreBaseBooksCard(settings);
     refreshLoreBaseBooks();
@@ -1526,6 +1528,8 @@ function bindSettingsEvents(settings, callbacks) {
     eventSource.on(event_types.CHAT_CHANGED, refreshLoreBaseTester);
     bindEntityLoreCard(settings);
     eventSource.on(event_types.CHAT_CHANGED, refreshEntityLoreCard);
+    bindLivingLoreCard(settings);
+    eventSource.on(event_types.CHAT_CHANGED, refreshLivingLoreCard);
     // LoreBase's Entries at once: how many entries' keys are written at once, read by each call as it starts.
     bindNumberSetting(settings, { id: 'VectFox_lorebase_key_calls_at_once', key: 'lorebase_key_calls_at_once', initial: keyCallsAtOnceOf(settings.lorebase_key_calls_at_once), isInteger: true });
 

@@ -161,6 +161,11 @@ vi.mock('../src/features/entity-lore/index.js', () => ({
     onEntityNamesMerged: vi.fn(),
     onEventBaseRunEnded: vi.fn(),
 }));
+vi.mock('../src/features/living-lore/index.js', () => ({
+    CHECK_EVERY_EVENTS: { default: 10 },
+    checkLivingLoreAfterEventBase: vi.fn(),
+    initializeLivingLoreScan: vi.fn(),
+}));
 vi.mock('../src/features/keyword-search/index.js', () => ({
     CJK_TOKENIZER_MODES: { intl: 'intl', jieba: 'jieba', jieba_tw: 'jieba_tw' },
     setCjkTokenizerMode: vi.fn(),

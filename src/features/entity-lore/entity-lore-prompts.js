@@ -25,7 +25,8 @@
  * ============================================================================
  */
 
-import { RECORD_STATE, bareTitle, isSameName } from './entity-lore-core.js';
+import { bareTitle } from '../../shared/entry-title-core.js';
+import { RECORD_STATE, isSameName } from './entity-lore-core.js';
 
 /** The name check's answers (§4.3). not_named and same_as are the record's own states, which withNameCheckAnswer takes. */
 export const NAME_CHECK_ANSWER = Object.freeze({ named: 'named', notNamed: RECORD_STATE.notNamed, sameAs: RECORD_STATE.sameAs });

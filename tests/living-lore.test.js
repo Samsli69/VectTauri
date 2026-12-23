@@ -1,0 +1,415 @@
+/**
+ * The living lorebook's runs and answers (src/features/living-lore/living-lore.js), with its real rules, prompt and
+ * record, and SillyTavern, EventBase's reads and LoreBase's connection
+ * mocked as they behave.
+ *
+ * Names are made up and match no story.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const host = vi.hoisted(() => ({
+    settings: {}, chatId: 'chat-1', metadata: {}, chat: [], books: {}, chatBooks: [], events: [], ask: null, handlers: new Set(), isYes: true,
+    connection: { ok: true }, entityLoreBook: '', bookSaves: 0,
+}));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), domain: vi.fn(), enabled: () => false } }));
+vi.mock('../src/sillytavern/chat.js', () => ({
+    getContext: () => ({ name1: 'Wren', chat: host.chat, chatMetadata: host.metadata }), getCurrentChatId: () => host.chatId,
+    saveChatMetadataField: vi.fn(async (key, value) => { host.metadata[key] = structuredClone(value); }),
+}));
+vi.mock('../src/sillytavern/events.js', () => ({
+    event_types: { CHAT_CHANGED: 'chat_id_changed' },
+    eventSource: { on: (_name, handler) => host.handlers.add(handler), removeListener: (_name, handler) => host.handlers.delete(handler) },
+}));
+vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(async () => host.isYes) }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { get vecttauri() { return host.settings; } } }));
+vi.mock('../src/shared/toast.js', () => ({ toast: { info: vi.fn(), warning: vi.fn(), success: vi.fn(), error: vi.fn() } }));
+vi.mock('../src/shared/model-config-notifier.js', () => ({ isInvalidModelConfigError: error => error?.code === 'invalid_model_config', notifyInvalidModel: vi.fn() }));
+vi.mock('../src/features/entity-lore/index.js', () => ({ entityLoreBookNameOf: () => host.entityLoreBook }));
+vi.mock('../src/features/eventbase/index.js', async () => ({
+    holdsName: (await import('../src/features/eventbase/story-arc-entity-core.js')).holdsName,
+    inTimelineOrder: events => [...events].sort((a, b) => a.timeline_sort_key - b.timeline_sort_key),
+    sourceMessageHashes: message => [message.mes],
+    formatStoryLine: event => `- #${event.source_window_end}: ${event.text}`,
+    collectionInUse: () => ({ collection: { collectionId: 'harbor', registryKey: 'qdrant:harbor' } }),
+    readChatStoryEvents: vi.fn(async () => (host.events.length ? { collectionId: 'harbor', registryKey: 'qdrant:harbor', events: host.events } : { problem: 'This chat has no stored events yet.' })),
+}));
+vi.mock('../src/features/lorebase/index.js', async () => ({
+    THINKING_TOKEN_ALLOWANCE: 8000,
+    askTextOnLoreBase: () => (...args) => host.ask(...args),
+    chatBookNames: () => host.chatBooks,
+    estimatedTokens: text => text.length,
+    loadBookEntries: vi.fn(async (bookName) => {
+        if (host.books[bookName] instanceof Error) throw host.books[bookName];
+        return structuredClone(Object.values(host.books[bookName] ?? {}));
+    }),
+    resolveLoreBaseLlmConfig: () => host.connection,
+    withoutDecoratorLines: (await import('../src/features/lorebase/lorebase-decorators-core.js')).withoutDecoratorLines,
+}));
+
+const { confirmPopup } = await import('../src/sillytavern/popup.js');
+const { toast } = await import('../src/shared/toast.js');
+const { notifyInvalidModel } = await import('../src/shared/model-config-notifier.js');
+const { LIVING_LORE_KEY } = await import('../src/shared/living-lore-core.js');
+const {
+    acceptLivingUpdate, applyWaitingUpdates, checkLivingLoreAfterEventBase, checkLivingLoreNow, livingLoreStatus, lockLivingEntry, onLivingLoreChange, readLivingLore,
+    rejectLivingUpdate, stopLivingLore, undoLivingUpdate,
+} = await import('../src/features/living-lore/living-lore.js');
+
+const ALIVE = 'King Aldric rules the harbor.\nHe is kind.';
+const answer = (edits) => JSON.stringify({ edits });
+const DEATH = answer([{ find: 'King Aldric rules the harbor.', replace: 'King Aldric is dead.', events: [1], why: 'He was killed.' }]);
+const naming = (name, count) => Array.from({ length: count }, (_, index) => ({
+    event_id: `${name}-${index}`, text: `${name} acted, part ${index + 1}.`, created_at: 100 + index, timeline_sort_key: index, source_window_start: index, source_window_end: index, source_message_hashes: [`line ${index}`],
+}));
+const settle = async () => { for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => { setTimeout(resolve, 0); }); };
+const runAfterEventBase = async (run = { collectionId: 'harbor', eventsAdded: 2 }) => { checkLivingLoreAfterEventBase(run); await settle(); };
+const rowOf = async (uid = 1) => (await readLivingLore()).rows.find(row => row.uid === uid);
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    stopLivingLore();
+    Object.assign(host, {
+        settings: { living_lore_enabled: true, vector_backend: 'qdrant' }, chatId: 'chat-1', metadata: {}, isYes: true, connection: { ok: true }, entityLoreBook: '',
+        chat: Array.from({ length: 40 }, (_, index) => ({ mes: `line ${index}`, send_date: `day ${index}`, is_user: index % 2 === 0, name: index % 2 === 0 ? 'Wren' : 'Narrator' })),
+        books: { Harbor: { 1: { uid: 1, comment: 'King Aldric', key: ['Aldric'], content: ALIVE } } }, chatBooks: ['Harbor'],
+        events: naming('Aldric', 12), ask: vi.fn(async () => DEATH),
+    });
+    host.handlers.clear();
+});
+
+describe('after an EventBase run', () => {
+    it('proposes the update of an entry enough new events name when asked to ask first, with one call, and writes no lorebook', async () => {
+        host.settings.living_lore_asks_first = true;
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(1);
+        const row = await rowOf();
+        expect(row).toMatchObject({ state: 'to_review', text: ALIVE, proposal: { text: 'King Aldric is dead.\nHe is kind.' } });
+        expect(row.proposal.changes).toEqual([{ before: 'King Aldric rules the harbor.', after: 'King Aldric is dead.', why: 'He was killed.', events: ['Aldric acted, part 1.'] }]);
+        expect(host.books.Harbor[1].content).toBe(ALIVE);
+        expect(toast.info).toHaveBeenCalledTimes(1);
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('applies it at once by itself, asking nothing, and reads on from the updated text', async () => {
+        await runAfterEventBase();
+        expect(host.books.Harbor[1].content).toBe(ALIVE);
+        expect(await rowOf()).toMatchObject({ state: 'followed', isUpdated: true, newEventCount: 0, text: 'King Aldric is dead.\nHe is kind.' });
+        host.events = [...host.events, ...naming('Aldric', 24).slice(12)];
+        host.ask = vi.fn(async () => answer([]));
+        await runAfterEventBase();
+        expect(host.ask.mock.calls[0][0][1].content).toContain('King Aldric is dead.');
+        expect(await rowOf()).toMatchObject({ newEventCount: 0, isUpdated: true });
+    });
+
+    it.each([
+        ['no event added', () => ({ collectionId: 'harbor', eventsAdded: 0 })],
+        ["another chat's collection", () => ({ collectionId: 'other', eventsAdded: 2 })],
+        ['the living lorebook off', () => { host.settings.living_lore_enabled = false; }],
+        ['VectTauri off', () => { host.settings.enabled = false; }],
+        ['no Qdrant', () => { host.settings.vector_backend = 'standard'; }],
+        ['no model', () => { host.connection = { ok: false, problem: 'No model.' }; }],
+    ])('asks nothing with %s', async (_, change) => {
+        await runAfterEventBase(change() ?? undefined);
+        expect(host.ask).not.toHaveBeenCalled();
+    });
+
+    it("asks nothing about the persona's entry, a disabled one, a locked one, or Entity-Lore's own", async () => {
+        host.books = {
+            Harbor: {
+                1: { uid: 1, comment: 'Wren', key: ['Aldric'], content: 'The hero.' },
+                2: { uid: 2, comment: 'King Aldric', key: ['Aldric'], content: ALIVE, disable: true },
+                3: { uid: 3, comment: 'Aldric', key: [], content: ALIVE },
+            },
+            NPCs: { 1: { uid: 1, comment: 'Aldric', key: [], content: ALIVE } },
+        };
+        host.chatBooks = ['Harbor', 'NPCs'];
+        host.entityLoreBook = 'NPCs';
+        await lockLivingEntry(await rowOf(3), true);
+        await runAfterEventBase();
+        expect(host.ask).not.toHaveBeenCalled();
+        expect((await readLivingLore()).rows.map(row => [row.bookName, row.uid, row.state])).toEqual([['Harbor', 1, 'skipped'], ['Harbor', 3, 'locked']]);
+    });
+
+    it('knows a persona the user played under earlier in the chat', async () => {
+        host.chat[0].name = 'Aldric';
+        await runAfterEventBase();
+        expect(host.ask).not.toHaveBeenCalled();
+    });
+
+    it('checks five entries at most, the others at the next run', async () => {
+        host.books.Harbor = Object.fromEntries(Array.from({ length: 7 }, (_, uid) => [uid, { uid, comment: `Place ${uid}`, key: ['Aldric'], content: ALIVE }]));
+        host.ask = vi.fn(async () => answer([]));
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(5);
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(7);
+    });
+
+    it('reads a long story in parts, the oldest first, and goes on from there', async () => {
+        host.events = naming('Aldric', 12).map(event => ({ ...event, text: `${event.text} ${'x'.repeat(5000)}` }));
+        host.ask = vi.fn(async () => answer([]));
+        await runAfterEventBase();
+        expect(host.ask.mock.calls[0][0][1].content).toContain('part 1.');
+        expect(host.ask.mock.calls[0][0][1].content).not.toContain('part 12.');
+        const { newEventCount } = await rowOf();
+        expect(newEventCount).toBeGreaterThan(0);
+        expect(newEventCount).toBeLessThan(12);
+    });
+
+    it('keeps the decorator lines that open an entry, and does not show them', async () => {
+        host.books.Harbor[1].content = `@@activate\n${ALIVE}`;
+        await runAfterEventBase();
+        expect(host.ask.mock.calls[0][0][1].content).not.toContain('@@activate');
+        expect((await rowOf()).text).toBe('@@activate\nKing Aldric is dead.\nHe is kind.');
+    });
+
+    it('goes on without a lorebook that cannot be read', async () => {
+        host.books.Broken = new Error('gone');
+        host.chatBooks = ['Broken', 'Harbor'];
+        await runAfterEventBase();
+        expect((await rowOf()).isUpdated).toBe(true);
+    });
+});
+
+describe('an answer that cannot be used', () => {
+    it.each([
+        ['an invented passage', answer([{ find: 'Queen Mab', replace: 'x', events: [1] }])],
+        ['no JSON', 'The king is dead, long live the king.'],
+    ])('changes nothing for %s, and the entry waits for more events', async (_, text) => {
+        host.ask = vi.fn(async () => text);
+        await runAfterEventBase();
+        expect(await rowOf()).toMatchObject({ state: 'followed', newEventCount: 12, proposal: null, isUpdated: false });
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(1);
+        expect(livingLoreStatus().text).toContain('1 failed');
+    });
+
+    it('leaves the entry due after a call that failed', async () => {
+        host.ask = vi.fn(async () => { throw new Error('offline'); });
+        await runAfterEventBase();
+        expect((await rowOf()).state).toBe('due');
+    });
+
+    it('stops at a model the provider refuses, and says so', async () => {
+        host.books.Harbor = Object.fromEntries(Array.from({ length: 5 }, (_, uid) => [uid, { uid, comment: `Place ${uid}`, key: ['Aldric'], content: ALIVE }]));
+        host.ask = vi.fn(async () => { throw Object.assign(new Error('no such model'), { code: 'invalid_model_config' }); });
+        await runAfterEventBase();
+        expect(notifyInvalidModel).toHaveBeenCalledTimes(1);
+        expect(host.ask.mock.calls.length).toBeLessThan(5);
+    });
+});
+
+describe('what happens while the model answers', () => {
+    const answeringAfter = async (change) => {
+        const held = [];
+        host.ask = vi.fn(() => new Promise((resolve) => { held.push(resolve); }));
+        checkLivingLoreAfterEventBase({ collectionId: 'harbor', eventsAdded: 2 });
+        await vi.waitFor(() => expect(host.ask).toHaveBeenCalled());
+        await change();
+        for (const release of held) release(DEATH);
+        await settle();
+    };
+
+    it('writes nothing in the chat opened meanwhile, nor in the one left', async () => {
+        const left = host.metadata;
+        await answeringAfter(() => {
+            host.chatId = 'chat-2';
+            host.metadata = {};
+            for (const handler of [...host.handlers]) handler();
+        });
+        expect([left, host.metadata]).toEqual([{}, {}]);
+    });
+
+    it.each([
+        ['the user edits the entry', () => { host.books.Harbor[1].content = 'Rewritten by hand.'; }],
+        ['the user deletes it', () => { delete host.books.Harbor[1]; }],
+        ['the user locks it', async () => lockLivingEntry(await rowOf(), true)],
+        ['the user presses Stop', () => stopLivingLore()],
+        ['the user turns it off', () => { host.settings.living_lore_enabled = false; }],
+    ])('drops the answer when %s', async (_, change) => {
+        await answeringAfter(change);
+        expect(Object.values(host.metadata[LIVING_LORE_KEY]?.entries ?? {}).flatMap(entry => entry.versions)).toEqual([]);
+    });
+
+    it('drops the answers resting on messages deleted meanwhile, those still waiting their turn too', async () => {
+        host.books.Harbor = Object.fromEntries(Array.from({ length: 5 }, (_, uid) => [uid, { uid, comment: `Place ${uid}`, key: ['Aldric'], content: ALIVE }]));
+        await answeringAfter(() => {
+            host.chat = host.chat.slice(0, 5);
+            host.ask.mockResolvedValue(DEATH);
+        });
+        expect((await readLivingLore()).rows.map(row => row.text)).toEqual(Array(5).fill(ALIVE));
+        expect(host.ask).toHaveBeenCalledTimes(3);
+    });
+
+    it('sends no further request once it is turned off', async () => {
+        host.books.Harbor = Object.fromEntries(Array.from({ length: 5 }, (_, uid) => [uid, { uid, comment: `Place ${uid}`, key: ['Aldric'], content: ALIVE }]));
+        await answeringAfter(() => {
+            host.settings.enabled = false;
+            host.ask.mockResolvedValue(DEATH);
+        });
+        expect(host.ask).toHaveBeenCalledTimes(3);
+    });
+
+    it('checks once more for the EventBase run that ended meanwhile', async () => {
+        await answeringAfter(() => {
+            host.books.Harbor[2] = { uid: 2, comment: 'Aldric Keep', key: ['Aldric'], content: ALIVE };
+            checkLivingLoreAfterEventBase({ collectionId: 'harbor', eventsAdded: 1 });
+            host.ask.mockResolvedValue(DEATH);
+        });
+        expect((await rowOf(2)).isUpdated).toBe(true);
+    });
+});
+
+describe('events of earlier messages, read late', () => {
+    // The king's death at message 30, then the events of messages 0 to 9, read after it.
+    beforeEach(async () => {
+        host.events = naming('Aldric', 40).slice(20, 31);
+        await runAfterEventBase();
+        host.events = [...host.events, ...naming('Aldric', 10).map(event => ({ ...event, event_id: `late-${event.event_id}`, created_at: 500 }))];
+        host.ask = vi.fn(async () => answer([{ find: 'He is kind.', replace: 'He is kind and loves pears.', events: [1], why: 'x' }]));
+        await runAfterEventBase();
+    });
+
+    it('are shown to the model as earlier than what the entry tells', () => {
+        const { content } = host.ask.mock.calls[0][0][1];
+        expect(content).toMatch(/Earlier events[^\n]*:\n1\. Aldric acted, part 1\./);
+        expect(content).not.toContain('New events');
+    });
+
+    it('make an update that goes with the one it was made on, in a branch cut between the two', async () => {
+        expect((await rowOf()).text).toBe('King Aldric is dead.\nHe is kind and loves pears.');
+        host.chat = host.chat.slice(0, 13);
+        expect((await rowOf()).text).toBe(ALIVE);
+    });
+});
+
+describe('an update still waiting once the user is no longer asked', () => {
+    const waiting = async () => {
+        host.settings.living_lore_asks_first = true;
+        await runAfterEventBase();
+        expect((await rowOf()).state).toBe('to_review');
+    };
+
+    it('goes in as soon as it is told to, and not while the user is still asked', async () => {
+        await waiting();
+        await applyWaitingUpdates();
+        expect((await rowOf()).state).toBe('to_review');
+        host.settings.living_lore_asks_first = false;
+        await applyWaitingUpdates();
+        expect(await rowOf()).toMatchObject({ isUpdated: true, proposal: null, text: 'King Aldric is dead.\nHe is kind.' });
+        expect(host.ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes in at the next run, which reads the entry on from it', async () => {
+        await waiting();
+        host.settings.living_lore_asks_first = false;
+        host.events = [...host.events, ...naming('Aldric', 24).slice(12)];
+        host.ask = vi.fn(async () => answer([]));
+        await runAfterEventBase();
+        expect(host.ask.mock.calls[0][0][1].content).toContain('King Aldric is dead.');
+        expect(await rowOf()).toMatchObject({ isUpdated: true, newEventCount: 0 });
+    });
+});
+
+describe("the user's answer", () => {
+    beforeEach(() => {
+        host.settings.living_lore_asks_first = true;
+        return runAfterEventBase();
+    });
+
+    it('accepted: this chat sends the update; undone: the original again, not proposed anew', async () => {
+        expect(await acceptLivingUpdate(await rowOf())).toEqual({ problem: null });
+        expect(await rowOf()).toMatchObject({ text: 'King Aldric is dead.\nHe is kind.', isUpdated: true });
+        expect(await undoLivingUpdate(await rowOf())).toEqual({ problem: null });
+        expect(await rowOf()).toMatchObject({ text: ALIVE, isUpdated: false, newEventCount: 0 });
+    });
+
+    it('rejected: nothing changes and the same events ask nothing again', async () => {
+        expect(await rejectLivingUpdate(await rowOf())).toEqual({ problem: null });
+        expect(await rowOf()).toMatchObject({ state: 'followed', text: ALIVE, newEventCount: 0 });
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('is refused, with why, when the entry was edited since', async () => {
+        const shown = await rowOf();
+        host.books.Harbor[1].content = 'Rewritten by hand.';
+        expect((await acceptLivingUpdate(shown)).problem).toEqual(expect.any(String));
+        delete host.books.Harbor[1];
+        expect((await acceptLivingUpdate(shown)).problem).toEqual(expect.any(String));
+    });
+
+    it('goes to the update shown alone: a second Undo click takes nothing more back', async () => {
+        await acceptLivingUpdate(await rowOf());
+        host.events = [...host.events, ...naming('Aldric', 24).slice(12)];
+        host.ask = vi.fn(async () => answer([{ find: 'He is kind.', replace: 'He was kind.', events: [1], why: 'x' }]));
+        await runAfterEventBase();
+        await acceptLivingUpdate(await rowOf());
+        const shown = await rowOf();
+        expect(shown.text).toContain('He was kind.');
+        expect((await undoLivingUpdate(shown)).problem).toBeNull();
+        expect((await undoLivingUpdate(shown)).problem).toEqual(expect.any(String));
+        expect((await rowOf()).text).toBe('King Aldric is dead.\nHe is kind.');
+    });
+
+    it("goes to no other chat holding an update of its own, from a row of the chat before", async () => {
+        const shown = await rowOf();
+        host.chatId = 'chat-2';
+        host.metadata = structuredClone(host.metadata);
+        for (const answerIt of [acceptLivingUpdate, rejectLivingUpdate, row => lockLivingEntry(row, true)]) expect((await answerIt(shown)).problem).toEqual(expect.any(String));
+        expect((await rowOf()).state).toBe('to_review');
+    });
+
+    it('goes to no other chat, opened while the lorebook was read', async () => {
+        const answered = acceptLivingUpdate(await rowOf());
+        host.chatId = 'chat-2';
+        host.metadata = {};
+        expect((await answered).problem).toEqual(expect.any(String));
+        expect(host.metadata).toEqual({});
+    });
+
+    it('is told to those who listen', async () => {
+        const listener = vi.fn();
+        const stop = onLivingLoreChange(listener);
+        await acceptLivingUpdate(await rowOf());
+        expect(listener).toHaveBeenCalled();
+        stop();
+        listener.mockClear();
+        await undoLivingUpdate(await rowOf());
+        expect(listener).not.toHaveBeenCalled();
+    });
+});
+
+describe('Check now', () => {
+    it('asks first, naming how many calls, and checks every entry with a new event', async () => {
+        host.events = naming('Aldric', 2);
+        await checkLivingLoreNow();
+        expect(JSON.stringify(confirmPopup.mock.calls[0][0])).toContain('1 entry');
+        expect(confirmPopup.mock.calls[0][1]).toMatchObject({ isCostly: true });
+        expect((await rowOf()).isUpdated).toBe(true);
+    });
+
+    it('asks nothing of the model after a no, or when nothing is new', async () => {
+        host.isYes = false;
+        expect(await checkLivingLoreNow()).toEqual({ problem: null });
+        host.events = naming('Mira', 5);
+        expect((await checkLivingLoreNow()).problem).toEqual(expect.any(String));
+        expect(host.ask).not.toHaveBeenCalled();
+    });
+
+    it('asks again about an entry whose last answer could not be used', async () => {
+        host.ask = vi.fn(async () => 'no JSON');
+        await runAfterEventBase();
+        host.ask = vi.fn(async () => DEATH);
+        expect(await checkLivingLoreNow()).toEqual({ problem: null });
+        expect((await rowOf()).isUpdated).toBe(true);
+    });
+
+    it('says why it cannot run', async () => {
+        host.events = [];
+        expect((await checkLivingLoreNow()).problem).toBe('This chat has no stored events yet.');
+        host.settings.living_lore_enabled = false;
+        expect((await checkLivingLoreNow()).problem).toEqual(expect.any(String));
+    });
+});

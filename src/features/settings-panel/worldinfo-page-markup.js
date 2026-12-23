@@ -2,15 +2,17 @@
  * ============================================================================
  * WORLDINFO PAGE, STATIC MARKUP
  * ============================================================================
- * The settings panel's WorldInfo page on GUI-DNA, on three sub-tabs. Main holds
+ * The settings panel's WorldInfo page on GUI-DNA, on four sub-tabs. Main holds
  * LoreBase's switch, its books for the open chat, each with its state, with the
  * door to its selection screen and Add a lorebook, and LoreBase's model with its
  * setup notice, its Accuracy and the embedding model that writes its vectors.
  * Entity-Lore holds its card: its switch, its two counts, its book, Run now and
- * the open chat's characters. LoreBase tester holds the tester.
+ * the open chat's characters. Living lorebook holds its card: its switches, how
+ * often it checks, Check now and the chat's entries. LoreBase tester holds the
+ * tester.
  * Every control keeps the id settings-panel.js, lorebase-books-card.js,
- * lorebase-model-card.js, lorebase-tester-card.js, entity-lore-card.js or
- * connection-rows.js wires it by. The LoreBase book list and the tester's
+ * lorebase-model-card.js, lorebase-tester-card.js, entity-lore-card.js,
+ * living-lore-card.js or connection-rows.js wires it by. The LoreBase book list and the tester's
  * reports are built here as well; the Entity-Lore card's notice, book line and
  * rows are Entity-Lore's own (entity-lore-ui.js). Pure: builds strings.
  * ============================================================================
@@ -234,13 +236,57 @@ function entityLoreCard() {
     </section>`;
 }
 
+/** The Living lorebook card's elements, by the ids living-lore-card.js wires. */
+export const LIVING_LORE_ELEMENT_ID = Object.freeze({
+    card: 'VectFox_living_lore_card',
+    enabled: 'VectFox_living_lore_enabled',
+    notice: 'VectFox_living_lore_notice',
+    asksFirst: 'VectFox_living_lore_asks_first',
+    checkEvery: 'VectFox_living_lore_check_every_events',
+    checkNow: 'VectFox_living_lore_check_now',
+    stop: 'VectFox_living_lore_stop',
+    status: 'VectFox_living_lore_status',
+    search: 'VectFox_living_lore_search',
+    list: 'VectFox_living_lore_list',
+    pager: 'VectFox_living_lore_pager',
+});
+
+// The Living lorebook card (Doc/features/living-lore.md): its switch, off by default, and the notice living-lore-card.js
+// fills; Ask before each update, off by default, as updates go in by themselves; Check every (10 events by
+// default, 3 to 50, CHECK_EVERY_EVENTS in living-lore-core.js); Check now, or Stop during a run; then the entries.
+function livingLoreCard() {
+    const id = LIVING_LORE_ELEMENT_ID;
+    return `<section id="${id.card}" class="vfx-card">
+        ${cardHeader({ icon: 'fa-seedling', title: 'Living lorebook', description: "Keeps lorebook entries true to this chat's story. Your lorebooks are never changed." })}
+        <div class="vfx-card-body vfx-stack">
+            ${switchRow({ id: id.enabled, title: 'Use the living lorebook', description: "Off by default. Needs Qdrant and LoreBase's model." })}
+            <div id="${id.notice}"></div>
+            ${switchRow({ id: id.asksFirst, title: 'Ask before each update', description: 'Off: updates go in by themselves. Undo works either way.' })}
+            ${field([
+                fieldLabel({ text: 'Check every', forId: id.checkEvery }),
+                sliderNumber({ id: id.checkEvery, min: 3, max: 50, step: 1, title: 'Events' }),
+                hint({ text: 'An entry is checked, one request each, once this many new events name it.' }),
+            ])}
+            ${field([
+                controlRow([buttonWithId({ id: id.checkNow, text: 'Check now', icon: 'fa-play' }), buttonWithId({ id: id.stop, text: 'Stop', icon: 'fa-stop' })]),
+                hint({ text: 'Checks every entry a new event names. Asks first, naming how many.' }),
+            ])}
+            <p id="${id.status}" class="vfx-hint" aria-live="polite"></p>
+            ${groupTitle({ icon: 'fa-book', text: "This chat's entries" })}
+            ${controlRow([`<input type="text" id="${id.search}" class="vfx-input" placeholder="Search titles" title="Search titles">`])}
+            <div id="${id.list}" class="vfx-list"></div>
+            <div id="${id.pager}"></div>
+        </div>
+    </section>`;
+}
+
 /** The page's Sub-tabs gene, by its id, and its tabs (§2.2 of entity-lore.md). Main opens first. */
 export const WORLDINFO_TABS_ID = 'VectFox_worldinfo_tabs';
-export const WORLDINFO_TAB = Object.freeze({ main: 'main', entityLore: 'entity-lore', tester: 'tester' });
+export const WORLDINFO_TAB = Object.freeze({ main: 'main', entityLore: 'entity-lore', livingLore: 'living-lore', tester: 'tester' });
 
 /**
- * The WorldInfo page's three tabs: Main, with the LoreBase books and LoreBase model cards; Entity-Lore, with its card;
- * and LoreBase tester, with the tester card.
+ * The WorldInfo page's four tabs: Main, with the LoreBase books and LoreBase model cards; Entity-Lore and Living
+ * lorebook, each with its card; and LoreBase tester, with the tester card.
  *
  * @returns {string}
  */
@@ -250,6 +296,7 @@ export function worldInfoPageMarkup() {
         tabs: [
             { tab: WORLDINFO_TAB.main, icon: 'fa-sliders', text: 'Main', body: loreBaseBooksCard() + loreBaseModelCard() },
             { tab: WORLDINFO_TAB.entityLore, icon: 'fa-users-viewfinder', text: 'Entity-Lore', body: entityLoreCard() },
+            { tab: WORLDINFO_TAB.livingLore, icon: 'fa-seedling', text: 'Living lorebook', body: livingLoreCard() },
             { tab: WORLDINFO_TAB.tester, icon: 'fa-flask', text: 'LoreBase tester', body: loreBaseTesterCard() + loreBaseBenchCard() },
         ],
     });

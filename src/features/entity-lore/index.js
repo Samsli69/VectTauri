@@ -16,7 +16,7 @@
 //
 // Re-exports only. Code outside this folder imports the feature here, never its files (.dependency-cruiser.cjs).
 export {
-    allowEntityLoreAgain, catchUpEntityLoreEntryNow, disallowEntityLoreAgain, entityLoreBlocker, entityLoreProblem, isEntityLoreWriting, lastEntityLoreRun,
+    allowEntityLoreAgain, catchUpEntityLoreEntryNow, disallowEntityLoreAgain, entityLoreBlocker, entityLoreBookNameOf, entityLoreProblem, isEntityLoreWriting, lastEntityLoreRun,
     lockEntityLoreCharacter, onEntityLoreChange, onEntityLoreRunEnded, onEntityNameSplit, onEntityNamesMerged, onEventBaseRunEnded,
     readEntityLoreCharacters, runEntityLoreNow, writeEntityLoreEntryNow,
 } from './entity-lore.js';

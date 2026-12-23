@@ -58,6 +58,7 @@ export {
     ADD_TO_CHAT, addLoreBookToChat, booksToAdd, chatBookLocks, chatBookNames, chatCharacters, decidedUidsHere, newLoreSelectionHere,
     selectionInUseHere, useLoreSelectionHere,
 } from './lorebase-chat-books.js';
+export { withoutDecoratorLines } from './lorebase-decorators-core.js';
 export { LOREBOOK_TAG } from './lorebase-delivery-core.js';
 export { carryRepliesOf } from './lorebase-extras-core.js';
 export { loreBasePicksCarriedBy } from './lorebase-delivery.js';

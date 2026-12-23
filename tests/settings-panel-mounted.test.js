@@ -47,6 +47,7 @@ vi.mock('../src/features/settings-panel/api-key-boxes.js', () => ({ OPENROUTER_K
 vi.mock('../src/features/settings-panel/autosync-collection-in-use.js', () => stub(['bindCollectionInUse']));
 vi.mock('../src/features/settings-panel/publicapi-writes-card.js', () => stub(['bindPublicApiWritesCard', 'refreshPublicApiWritesCard']));
 vi.mock('../src/features/settings-panel/entity-lore-card.js', () => stub(['bindEntityLoreCard', 'refreshEntityLoreCard']));
+vi.mock('../src/features/settings-panel/living-lore-card.js', () => stub(['bindLivingLoreCard', 'refreshLivingLoreCard']));
 vi.mock('../src/features/settings-panel/lorebase-accuracy-setting.js', () => stub(['bindLoreBaseAccuracy']));
 vi.mock('../src/features/settings-panel/lorebase-books-card.js', () => stub(['bindLoreBaseBooksCard', 'refreshLoreBaseBooks']));
 vi.mock('../src/features/settings-panel/lorebase-model-card.js', () => stub(['bindLoreBaseModelCard', 'refreshLoreBaseModelCard']));

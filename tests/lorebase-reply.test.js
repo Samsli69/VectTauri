@@ -950,6 +950,29 @@ describe("the calls on LoreBase's connection", () => {
         expect(log.verbose).toHaveBeenCalledWith(expect.stringMatching(/^LoreBase: sends 1 pick whole, about [0-9]+ tokens; the lore budget leaves out 1 more$/u));
     });
 
+    it("measures an entry the living lorebook updated by the text this chat sends, its vectors still the lorebook's", async () => {
+        const words = count => Array.from({ length: count }, (_, index) => `word${index}`).join(' ');
+        const { livingEntryKey, textHash } = await import('../src/shared/living-lore-core.js');
+        host.books['Harbor Atlas'] = { entries: { 0: { ...LIGHTHOUSE, content: 'Short.' }, 1: { ...TIDEWARDENS, content: words(500) } } };
+        postChatCompletion.mockResolvedValue(pickOf(1, 2));
+        const { chat, chatMetadata } = host.context;
+        const tight = { ...settings, lorebase_lore_budget_tokens: 1 };
+        expect((await prepareLoreForReply('normal', tight)).sentPicks).toHaveLength(2);
+
+        host.settings.vecttauri.living_lore_enabled = true;
+        host.context.chat = chat.map((message, index) => ({ ...message, send_date: `day ${index}` }));
+        host.context.chatMetadata = { ...chatMetadata, vecttauri_living_lore: { entries: { [livingEntryKey('Harbor Atlas', 0)]: {
+            baseHash: textHash('Short.'), versions: [{ text: words(600), anchor: 'day 0', readTo: { at: 1, key: 1 }, changes: [] }],
+        } } } };
+        try {
+            expect((await prepareLoreForReply('normal', tight)).sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+            expect(host.books['Harbor Atlas'].entries[0].content).toBe('Short.');
+        } finally {
+            delete host.settings.vecttauri.living_lore_enabled;
+            Object.assign(host.context, { chat, chatMetadata });
+        }
+    });
+
     it('asks for no pick when the scene leaves the lore no share', async () => {
         postChatCompletion.mockResolvedValue(pickOf(1, 2));
         const lore = await prepareLoreForReply('normal', { ...settings, _sceneBudget: { caps: { lore: 0 } } });

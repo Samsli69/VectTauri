@@ -102,6 +102,7 @@ Autour de cette mémoire, VectTauri propose :
 | **StoryArc** | Suivre les fils narratifs et relier les événements entre eux pour répondre aux questions sur le passé. |
 | **LoreBase** | Laisser un LLM choisir les entrées de lorebook utiles à chaque réponse, au lieu des seuls mots-clés. |
 | **Entity-Lore** | Écrire automatiquement une entrée de lorebook pour chaque personnage nommé récurrent. |
+| **Living lorebook** *(VectTauri)* | Tenir les entrées de lorebook à jour de l’histoire, pour ce chat seulement. |
 | **Story State** *(VectTauri)* | Une note courte sur la situation actuelle, injectée à chaque réponse. |
 | **Core Facts** *(VectTauri)* | Des événements épinglés, toujours injectés. |
 | **Last retrieval** *(VectTauri)* | Voir ce qui a été injecté ou écarté à la dernière réponse, et pourquoi. |
@@ -284,7 +285,7 @@ Le panneau est découpé en pages :
 | **Core** | Backend vectoriel, embedding, modèle EventBase, récupération, position d’injection, scoring des mots-clés, tokenizer. |
 | **ChatHistory** | Extraction EventBase, récupération, poids du re-rank, prompt d’extraction, Story State, Core Facts, Last retrieval, Roleplay memory (dont langue), sauvegardes locales et dépenses. |
 | **AutoSync** | Synchronisation automatique, collection utilisée dans ce chat, Summarizer Injection, Ghosting. |
-| **WorldInfo** | LoreBase (lorebooks, modèle, testeur) et Entity-Lore. |
+| **WorldInfo** | LoreBase (lorebooks, modèle, testeur), Entity-Lore et Living lorebook. |
 | **RAG** | Texte et balise XML autour de la mémoire injectée. |
 | **AgentMode** | Planificateur de recherches. |
 | **StoryArc** | Mode StoryArc, liens entre événements, graphe, entités. |
@@ -794,6 +795,21 @@ Le modèle LoreBase vérifie d’abord les nouveaux noms : « Mira » et « Capi
 
 Détails : [Doc/features/entity-lore.md](Doc/features/entity-lore.md).
 
+### Living lorebook *(VectTauri)*
+
+**But :** les entrées de tes lorebooks suivent l’histoire. Le roi meurt : son entrée le dit, **dans ce chat seulement**. Le lorebook d’origine n’est jamais modifié. Nécessite **Qdrant** et le modèle de LoreBase.
+
+| Réglage | Défaut | Usage |
+|---|---|---|
+| **Use the living lorebook** | Off | Active la fonction. Éteinte, chaque entrée part telle que son lorebook la contient. |
+| **Ask before each update** | Off | Éteint : les mises à jour s’appliquent toutes seules. Allumé : chacune attend **Accept** ou **Reject**. **Undo** revient en arrière dans les deux cas. |
+| **Check every** | 10 événements | Une entrée est relue quand ce nombre de nouveaux événements la citent (3–50). |
+| **Check now** | — | Relit toutes les entrées citées par un nouvel événement, après confirmation du nombre d’appels. |
+
+Un appel par entrée relue, cinq au plus après chaque lecture d’EventBase. Seuls les passages devenus faux changent ; la carte montre avant, après, la raison et les événements. **Lock** protège une entrée. Les entrées sur ton persona, celles d’Entity-Lore et celles qui contiennent du code de modèle ne sont pas suivies. Une branche garde seulement les mises à jour antérieures à son point de départ.
+
+Détails : [Doc/features/living-lore.md](Doc/features/living-lore.md).
+
 ---
 
 ## Page RAG
@@ -1259,6 +1275,7 @@ Chaque écriture d’une autre extension attend l’accord de l’utilisateur : 
 | [Doc/features/slash-commands.md](Doc/features/slash-commands.md) | Toutes les slash commands, avec exemples. |
 | [Doc/features/lorebase.md](Doc/features/lorebase.md) | LoreBase : fonctionnement, coûts, écran de sélection, clés et descriptions. |
 | [Doc/features/entity-lore.md](Doc/features/entity-lore.md) | Entity-Lore : contenu, déclenchement, appels LLM. |
+| [Doc/features/living-lore.md](Doc/features/living-lore.md) | Living lorebook : entrées tenues à jour par chat, réglages, coûts. |
 | [Doc/features/story-arc.md](Doc/features/story-arc.md) | StoryArc : onglets, liens, entités, blocs. |
 | [Doc/features/recall-lab.md](Doc/features/recall-lab.md) | Recall Lab : où, ce qui est mesuré, schéma JSON v1, métriques, A/B, fixture et limites. |
 | [Doc/features/action-page-tools.md](Doc/features/action-page-tools.md) | Les outils de la page Action : Database Browser (notice et pastilles « Kept after deleted end »), Text Cleaning, Query Tester, Recall Lab, Embedding calls & cache (Backend health, tokens rapportés), Memory budget (Context), aperçu du résumé. |
@@ -1313,8 +1330,8 @@ Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `
 Dernier relevé complet le 22/12/2026 (Node 24.12.0), après les correctifs de l’audit du 21/12 :
 
 ```text
-390 fichiers de tests passés, 1 ignoré (391)
-6 315 tests passés, 6 ignorés (6 321)
+394 fichiers de tests passés, 1 ignoré (395)
+6 463 tests passés, 6 ignorés (6 469)
 ```
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.

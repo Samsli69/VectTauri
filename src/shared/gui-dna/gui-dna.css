@@ -1029,6 +1029,11 @@
     transition: background-color var(--vfx-motion), border-color var(--vfx-motion);
 }
 
+/* A button not shown carries `hidden`, kept here, as its own display would show it. */
+.vfx-ui .vfx-btn[hidden] {
+    display: none;
+}
+
 .vfx-ui .vfx-btn:hover {
     border-color: var(--vfx-border-strong);
 }

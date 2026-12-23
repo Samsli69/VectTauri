@@ -26,6 +26,7 @@ import { lastGenerationPastCommands } from '../../shared/last-generation.js';
 import { generationPastCommands } from '../../shared/last-generation-core.js';
 import { notifyInvalidModel, notifySetupIncomplete } from '../../shared/model-config-notifier.js';
 import { renamedChatIds } from '../../shared/renamed-chat.js';
+import { withLivingText } from '../../shared/living-lore.js';
 import { resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
 import { ON_STEP_FAILURE, STEP_KINDS, describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { llmConnectionLabel, modelCallQueueOf } from '../llm-provider/index.js';
@@ -215,7 +216,8 @@ async function booksTakingPart(settings, run) {
             log.verbose(`LoreBase: ${unready} selected entries of lorebook "${book.bookName}" have no keys or vectors yet, so they send nothing`);
             unreadyBooks.push({ bookName: book.bookName, count: unready });
         }
-        if (entries.length) ready.push({ ...book, entries, keysByUid, descriptionsByUid: storedDescriptionsOf(book.bookName) });
+        // Its text is this chat's from here on, as the scan sends it; what its keys and vectors were made from is above.
+        if (entries.length) ready.push({ ...book, entries: withLivingText(book.bookName, entries), keysByUid, descriptionsByUid: storedDescriptionsOf(book.bookName) });
     }
     return { books: ready, unreadyBooks };
 }

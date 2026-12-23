@@ -26,6 +26,7 @@
  */
 
 import { counted } from '../../shared/counted.js';
+import { bareTitle } from '../../shared/entry-title-core.js';
 import { cyrb53 } from '../../shared/point-ids.js';
 
 /** The settings Entity-Lore reads (§8). A missing key reads as its default. */
@@ -110,12 +111,6 @@ const isPlainObject = value => typeof value === 'object' && value !== null && !A
 const isNameText = value => typeof value === 'string' && Boolean(value.trim());
 /** A counted character's names: its kept name, then its other names. */
 const namesOf = row => [row.name, ...(row.otherNames ?? [])];
-// A title bare (E1 of entity-lore-names-across-languages.md): its leading bracketed tags and a trailing note in
-// parentheses taken off, in any case, as a book's titles carry tags and notes a model leaves off: "Orla" for
-// "[👤] Orla". LoreBase's entryTitle takes off one category prefix only, so "[DLC][角色][Orla]" keeps "[角色][Orla]".
-const LEADING_TAGS = /^(?:\s*(?:\[[^\]]*\]|【[^】]*】))+/u;
-const TRAILING_NOTE = /[(（][^()（）]*[)）]\s*$/u;
-export const bareTitle = title => String(title).replace(LEADING_TAGS, '').replace(TRAILING_NOTE, '').trim().toLowerCase();
 
 function wholeNumberIn(value, { default: fallback, min, max }) {
     const number = Number.parseInt(value, 10);

@@ -136,6 +136,14 @@ const recordChanges = new CallQueue({ callsAtOnce: 1 });
 const storedRecordOf = collectionKey => readEntityLoreRecord(getCollectionMeta(collectionKey).entityLore);
 
 /**
+ * The lorebook Entity-Lore writes a collection's characters in: the living lorebook leaves its entries to Entity-Lore,
+ * which catches them up itself.
+ * @param {string} collectionKey - The collection's registry key
+ * @returns {string} '' while it has none
+ */
+export const entityLoreBookNameOf = collectionKey => storedRecordOf(collectionKey).bookName;
+
+/**
  * What a run writes: the entries it picks from the states, and the due names its name check asks about. A run after an
  * EventBase run and Run now ask about every name due, so the record fills up (§4.3); a row's button about its own,
  * caught up or rewritten as the button says (ENTRY_UPDATE). A name the user named (D24) is never asked about.

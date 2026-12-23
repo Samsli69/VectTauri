@@ -236,6 +236,9 @@ describe('the one read path', () => {
             'features/eventbase/extraction-coverage.js': ['storyMessages'],
             'features/eventbase/scene-budget.js': ['storyMessages'],    // the scene the memory budget reads, in story order
             'features/diagnostics/rp-review.js': ['storyMessages'],
+            'features/living-lore/living-lore.js': ['storyMessages'], // the message an update rests on, by its events' message numbers
+            'shared/living-lore.js': ['storyMessages'],
+            'shared/persona-names.js': ['storyMessages'],
             'features/recap/recap-dialog.js': ['storyMessages'],      // the branch Where were we? shows
             'features/settings-panel/settings-panel.js': ['storyMessages'],
             'features/vecttauri/story-state.js': ['storyMessages'], // verify the same prefix EventBase read

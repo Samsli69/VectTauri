@@ -64,6 +64,7 @@ import { rewindStoryState } from './features/vecttauri/index.js';
 import { setMessageSource } from './shared/chat-messages.js';
 import { isVectFoxEnabled } from './shared/feature-gate.js';
 import { followGenerations } from './shared/last-generation.js';
+import { LIVING_LORE_SETTING } from './shared/living-lore-core.js';
 import { runNetworkStartup } from './app/network-startup.js';
 
 // VectFox modules - UI
@@ -72,6 +73,7 @@ import { initializeDatabaseBrowser } from './features/database-browser/index.js'
 import {
     chatBookNames, chatCharacters, KEY_CALLS_AT_ONCE_DEFAULT, LOREBOOK_TAG, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, onLoreBookChange, prepareLoreBesideRetrieval,
 } from './features/lorebase/index.js';
+import { CHECK_EVERY_EVENTS, checkLivingLoreAfterEventBase, initializeLivingLoreScan } from './features/living-lore/index.js';
 import { initializeMemoryReceipt } from './features/recap/index.js';
 import { initializeReplyLore } from './features/reply-lore/index.js';
 import { registerSlashCommands } from './features/slash-commands/index.js';
@@ -98,7 +100,8 @@ setInsertedCollectionRegistrar(registerCollection);
 // switch is on, and the message sources other extensions register, which story order asks about each message it reads.
 // An EventBase run that ends is told to Entity-Lore too, which writes the entries it made due, the public API's failure
 // leaving it told; and names merged on StoryArc's Entity tab, or split off there, are told to Entity-Lore alone, which
-// keys the entity's entry to match and has it written again. A run that added events also has StoryArc offer the names
+// keys the entity's entry to match and has it written again. The living lorebook is told of the run's end too, and
+// checks the lorebook entries its events name. A run that added events also has StoryArc offer the names
 // that look like one person (suggestEntityMerges), which never throws.
 setEventBaseListeners({
     onRunEnded: (run) => {
@@ -106,6 +109,7 @@ setEventBaseListeners({
             announceEventBaseRunEnded(run);
         } finally {
             onEventBaseRunEnded(run);
+            checkLivingLoreAfterEventBase(run);
             const settings = extension_settings.vecttauri ?? {};
             void suggestEntityMerges(run, settings, { rewritesEntityLore: isEntityLoreOn(settings) });
         }
@@ -293,6 +297,11 @@ const defaultSettings = {
     [ENTITY_LORE_SETTING.enabled]: false,
     [ENTITY_LORE_SETTING.writeAtEvents]: WRITE_AT_EVENTS.default,           // Write at: a named character's entry is written at this many events, 3 to 50
     [ENTITY_LORE_SETTING.catchUpEveryEvents]: CATCH_UP_EVERY_EVENTS.default, // Catch up every: caught up after this many more events, 10 to 100
+
+    // The living lorebook: its switch on the WorldInfo page's Living lorebook tab, off until the user turns it on
+    [LIVING_LORE_SETTING.enabled]: false,
+    [LIVING_LORE_SETTING.asksFirst]: false,                                // Ask before each update: off, updates go in by themselves
+    [LIVING_LORE_SETTING.checkEvery]: CHECK_EVERY_EVENTS.default,           // Check every: an entry is checked once this many new events name it, 3 to 50
 
     // How text splits into words for BM25
     cjk_tokenizer_mode: CJK_TOKENIZER_MODES.intl, // intl | jieba | jieba_tw | tiny_segmenter | korean | others
@@ -902,6 +911,10 @@ jQuery(async () => {
 
         // LoreBase settles Vector Storage's World Info search before a reply, and arms each World Info scan
         ['initialize-lorebase', () => initializeLoreBase()],
+
+        // This chat's text of the lorebook entries its story changed, in each World Info scan: after LoreBase, whose added
+        // books are in the scan by then
+        ['initialize-living-lore', () => initializeLivingLoreScan()],
 
         // The latest reply's lorebook entries, for the wand menu's Last reply's lore
         ['initialize-reply-lore', () => initializeReplyLore()],
