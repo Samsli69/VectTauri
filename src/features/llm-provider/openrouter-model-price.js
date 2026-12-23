@@ -6,10 +6,31 @@
  * no key. VectFox shows a price only where it can read one: a model run on
  * manual OpenRouter. Any other model, on a connection profile or vLLM, has no
  * price VectFox can know, so the caller shows tokens alone.
+ *
+ * The public list is one document for every model, so a successful read is kept for a short while (ten minutes) and a
+ * read already in flight is shared: opening several price displays, or changing a model, costs one request, not one
+ * each. A failed read is never kept, so the next display tries again.
  * ============================================================================
  */
 
 import { log } from '../../sillytavern/log.js';
+
+/** How long a read of the public model list is reused, in ms. */
+export const OPENROUTER_CATALOGUE_TTL_MS = 10 * 60 * 1000;
+
+/** @type {{data: any, expiresAt: number}|null} */
+let cachedCatalogue = null;
+/** @type {Promise<any>|null} The read in flight, shared by every caller while it runs. */
+let inflightCatalogue = null;
+
+/**
+ * Forget the cached model list and the read in flight. For tests, so each case sees only its own fetch.
+ * @internal
+ */
+export function resetOpenRouterCatalogueCache() {
+    cachedCatalogue = null;
+    inflightCatalogue = null;
+}
 
 /**
  * A model's price per token on OpenRouter. A prompt is priced at the cache-write price where the model has one, as a
@@ -32,9 +53,27 @@ export async function readOpenRouterModelPrice(modelId) {
     }
 }
 
+/**
+ * OpenRouter's public model list. A successful read is reused for OPENROUTER_CATALOGUE_TTL_MS, and concurrent callers
+ * share the one read in flight (single-flight); a failed read is not cached, so the next caller retries. A caller's
+ * signal cancels the read it starts; a caller that joins a read in flight is answered by that read.
+ * @param {AbortSignal} [signal] - Cancels the request
+ * @returns {Promise<any[]>} The list's `data`
+ */
 export async function readOpenRouterCatalogue(signal) {
-    const response = await fetch('https://openrouter.ai/api/v1/models', { method: 'GET', ...(signal ? { signal } : {}) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const { data } = await response.json();
-    return data;
+    if (cachedCatalogue && Date.now() < cachedCatalogue.expiresAt) return cachedCatalogue.data;
+    if (inflightCatalogue) return inflightCatalogue;
+    const request = (async () => {
+        const response = await fetch('https://openrouter.ai/api/v1/models', { method: 'GET', ...(signal ? { signal } : {}) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const { data } = await response.json();
+        cachedCatalogue = { data, expiresAt: Date.now() + OPENROUTER_CATALOGUE_TTL_MS };
+        return data;
+    })();
+    inflightCatalogue = request;
+    try {
+        return await request;
+    } finally {
+        if (inflightCatalogue === request) inflightCatalogue = null;
+    }
 }
