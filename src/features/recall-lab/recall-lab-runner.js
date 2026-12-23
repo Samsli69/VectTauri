@@ -34,6 +34,7 @@ import {
     validateDataset,
     validateOverrides,
 } from './recall-lab-core.js';
+import { countMissCauses, missCausesForRow, summarizeTrace } from './recall-lab-causes-core.js';
 import { evaluateMatchedQuestion, fingerprintOf, matchedAggregate, sameChatShare } from './recall-lab-match-core.js';
 import { embeddingInfoOf, extensionVersionOf, redactFailureText, redactSnapshot, sha256Hex, snapshotWithHash } from '../../shared/lab-report.js';
 
@@ -81,6 +82,8 @@ function normalizeRunOutput(raw) {
         ? value.resolvedEventIds.map(id => String(id).trim()).filter(Boolean)
         : [];
     const bytes = Number.isFinite(value.injectedBytes) && value.injectedBytes > 0 ? Math.round(value.injectedBytes) : 0;
+    // Only the compact projection travels on: keys, statuses, ranks and short notes, never summaries or text.
+    const retrievalTrace = summarizeTrace(value.retrievalTrace);
     return {
         injectedEventIds,
         resolvedEventIds,
@@ -88,6 +91,7 @@ function normalizeRunOutput(raw) {
         injectedBytes: bytes,
         injectionText: typeof value.injectionText === 'string' ? value.injectionText : '',
         failureMessage: typeof value.failureMessage === 'string' ? redactFailureText(value.failureMessage) : '',
+        ...(retrievalTrace ? { retrievalTrace } : {}),
     };
 }
 
@@ -249,14 +253,31 @@ export async function runRecallLab({
     // By fingerprint, each profile's misses are read from its own collection.
     const matchedScore = collectionEvents => (question, run, k) => evaluateMatchedQuestion(question, run.injectedEvents ?? [], {
         k, labels: compared.labels, collectionEvents, matching, resolvedEventIds: run.resolvedEventIds ?? [],
+        retrievalTrace: run.retrievalTrace ?? null,
     });
     // The exact-ID figures mean something on A only: B's event IDs are never the labels, read on A.
     const EXACT_ONLY = { exactRecallAtK: null, foundByOtherEvent: null };
     const scoredRun = (runs, collectionEvents, { isLabelCollection }) => {
-        if (!compared) return evaluateRun(parsed.dataset, runs, { k: effectiveK });
+        if (!compared) {
+            const run = evaluateRun(parsed.dataset, runs, { k: effectiveK });
+            const perQuery = run.perQuery.map(row => {
+                const retrievalTrace = runs.get(row.id)?.retrievalTrace ?? null;
+                const missCauses = missCausesForRow(row, retrievalTrace);
+                return {
+                    ...row,
+                    missCauses,
+                    ...(retrievalTrace ? { retrievalTrace } : {}),
+                };
+            });
+            const missReasons = countMissCauses(perQuery.flatMap(row => Object.values(row.missCauses)));
+            return { ...run, perQuery, aggregate: { ...run.aggregate, missReasons } };
+        }
         const run = evaluateRun(parsed.dataset, runs, { k: effectiveK, scoreQuestion: matchedScore(collectionEvents) });
-        const aggregate = { ...run.aggregate, ...matchedAggregate(run.perQuery), ...(isLabelCollection ? {} : EXACT_ONLY) };
-        const perQuery = isLabelCollection ? run.perQuery : run.perQuery.map(row => ({ ...row, ...EXACT_ONLY }));
+        const perQuery = (isLabelCollection ? run.perQuery : run.perQuery.map(row => ({ ...row, ...EXACT_ONLY }))).map(row => {
+            const retrievalTrace = runs.get(row.id)?.retrievalTrace ?? null;
+            return retrievalTrace ? { ...row, retrievalTrace } : row;
+        });
+        const aggregate = { ...run.aggregate, ...matchedAggregate(perQuery), ...(isLabelCollection ? {} : EXACT_ONLY) };
         return { ...run, perQuery, aggregate };
     };
     const runA = scoredRun(runsA, compared?.eventsA, { isLabelCollection: true });

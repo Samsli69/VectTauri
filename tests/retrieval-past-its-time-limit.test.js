@@ -92,6 +92,7 @@ const { runWithinTimeLimit } = await import('../src/shared/timed-run.js');
 const { resetRetrievalFailureNotifications } = await import('../src/shared/model-config-notifier.js');
 const { retrieveEventsForTurn } = await import('../src/features/eventbase/agentic-retrieval.js');
 const { log } = await import('../src/sillytavern/log.js');
+const { clearRetrievalTraces, recordRetrievalTrace } = await import('../src/shared/retrieval-trace.js');
 
 const TIME_LIMIT_MS = 15000;
 const EVENTBASE_BLOCK = '3_vectfox_eventbase';
@@ -102,6 +103,19 @@ const CHAT = [{ is_user: true, mes: 'who won the duel' }];
 const EMBEDDING = { kind: 'embedding', label: 'embedding the search text', detail: 'openrouter (qwen/qwen3-embedding-8b)' };
 const EMBEDDING_FAILURE = "Query embedding via 'openrouter' failed: 500";
 const DELETED_PROFILE = 'Embedding: its connection profile was deleted in SillyTavern. Choose another on the Core page.';
+const CHAT_UUID = 'late-memory-uuid';
+
+/**
+ * A mocked turn that records a finalized-capable trace for this chat, as the real retrieveEvents does, and hands
+ * the workflow its token; `events` is what the turn answers.
+ */
+function tracedTurn(events = [{ event_id: 'evt-duel', summary: 'the duel at the mill' }]) {
+    return () => {
+        const trace = { candidates: [{ key: 'evt-duel', status: 'injected', rank: 1, note: null }], totalCandidates: 1, truncated: false };
+        const traceToken = recordRetrievalTrace(CHAT_UUID, trace, { isPreview: true });
+        return { events, debug: { failedSearchCount: 0, rawCount: events.length, traceToken, traceChatKey: CHAT_UUID } };
+    };
+}
 /**
  * A setup failure's message naming its own profile: the sticky popup says each message once a session
  * (notifyInvalidModel), so each test that shows it fails on a profile of its own.
@@ -295,6 +309,30 @@ describe('a preview, as the Query Tester runs it', () => {
         await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS });
 
         expect(retrieveEventsForTurn).toHaveBeenLastCalledWith(expect.objectContaining({ isPreview: true }));
+    });
+
+    it('exposes the finalized trace of its own search, and none when the search left no trace', async () => {
+        clearRetrievalTraces();
+        state.turn = tracedTurn();
+        const preview = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel' });
+        expect(preview.retrievalTrace).toMatchObject({
+            finalized: true,
+            injectedCount: 1,
+            candidates: [expect.objectContaining({ key: 'evt-duel', status: 'injected' })],
+        });
+        expect(state.prompts).toEqual({});
+
+        // An empty search finalizes its trace too, and the answer still carries it.
+        clearRetrievalTraces();
+        state.turn = tracedTurn([]);
+        const empty = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel' });
+        expect(empty).toMatchObject({ injectionText: null, events: [], eventCount: 0 });
+        expect(empty.retrievalTrace).toMatchObject({ finalized: true, injectedCount: 0 });
+
+        // No trace when the inspector is off or the mocked turn records none: no key is added.
+        state.turn = () => ({ events: FOUND.events, debug: { failedSearchCount: 0, rawCount: 1 } });
+        const bare = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: { ...SETTINGS, eventbase_inspector_enabled: false }, testMessage: 'who won the duel' });
+        expect(bare).not.toHaveProperty('retrievalTrace');
     });
 
     it('returns what it found, its events among it, and neither injects it nor says it was injected', async () => {
@@ -513,6 +551,16 @@ describe('a reply that reads what the last reply read, such as a swipe', () => {
         // And the reply's search is still the one kept, for its exact text.
         await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel', isQuiet: true });
         expect(retrieveEventsForTurn).toHaveBeenCalledTimes(3);
+    });
+
+    it('a preview that reused the last reply\'s search exposes no trace of its own', async () => {
+        clearRetrievalTraces();
+        state.turn = tracedTurn();
+        await reply();
+        const preview = await previewEventBaseRetrieval({ chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, testMessage: 'who won the duel', isQuiet: true });
+        expect(retrieveEventsForTurn).toHaveBeenCalledTimes(1);
+        expect(preview.injectionText).toBe(MEMORY_FRAMING + '\n\n- the duel at the mill');
+        expect(preview).not.toHaveProperty('retrievalTrace');
     });
 });
 

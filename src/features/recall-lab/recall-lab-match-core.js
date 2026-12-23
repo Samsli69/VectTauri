@@ -19,6 +19,9 @@
  */
 
 import { evaluateQuestion, expectedFactsOf } from './recall-lab-core.js';
+import {
+    MISS_CAUSE, NOT_STORED_NOTE, UNKNOWN_NOTE, causeOfKey, countMissCauses, summarizeTrace,
+} from './recall-lab-causes-core.js';
 
 /** How far under the summary threshold a stored event on the same messages, of the same type, is a near miss. */
 export const NEAR_MISS_MARGIN = 0.15;
@@ -266,11 +269,14 @@ function explainMiss(fact, fingerprints, collectionEvents, injectedEvents, match
  * @param {{summaryThreshold: number, sameType: boolean}} options.matching
  * @param {string[]} [options.resolvedEventIds] - Injected stale events whose replacement is present, or whose
  *   replacement summary is shown in the mark; they count as stale injected but not as a false supersession
+ * @param {object|null} [options.retrievalTrace] - The question's compact retrieval trace (or the raw trace), for the
+ *   cause of each missed fact: the stored event's key is looked up in it; absent gives unknown
  * @returns {object}
  */
-export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, collectionEvents, matching, resolvedEventIds = [] }) {
+export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, collectionEvents, matching, resolvedEventIds = [], retrievalTrace = null }) {
     const events = Array.isArray(injectedEvents) ? injectedEvents : [];
     const stored = Array.isArray(collectionEvents) ? collectionEvents : [];
+    const trace = summarizeTrace(retrievalTrace);
     const facts = expectedFactsOf(question);
     const forbidden = (question.forbiddenEventIds ?? []).map(String);
     const stale = (question.staleEventIds ?? []).map(String);
@@ -300,6 +306,20 @@ export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, c
     const injected = new Set(injectedIds);
     const expectedIndexes = labelIndexes('expected');
     const exact = evaluateQuestion(question, injectedIds, { k, resolvedEventIds: [...resolved] });
+    const misses = expectedIndexes.filter(index => foundAt[index] < 0)
+        .map(index => {
+            const miss = explainMiss(labelSets[index].ids, labelSets[index].fingerprints, stored, events, matching);
+            if (miss.reason === 'not-stored') return { ...miss, cause: MISS_CAUSE.NOT_STORED, causeNote: NOT_STORED_NOTE };
+            // The stored event that matches the label is what the trace can explain; without a key, the cause stays unknown.
+            const storedKey = miss.closest?.eventId;
+            const found = storedKey ? causeOfKey(storedKey, trace, { stored: true }) : { cause: MISS_CAUSE.UNKNOWN, note: UNKNOWN_NOTE, rank: null };
+            return {
+                ...miss,
+                cause: found.cause,
+                causeNote: found.note,
+                ...(found.rank !== null ? { causeRank: found.rank } : {}),
+            };
+        });
     return {
         ...scored,
         injectedEventIds: injectedIds,
@@ -314,8 +334,7 @@ export function evaluateMatchedQuestion(question, injectedEvents, { k, labels, c
         duplicateInjectedCount: injectedIds.length - new Set(injectedIds).size,
         exactRecallAtK: exact.recallAtK,
         foundByOtherEvent: expectedIndexes.filter(index => foundAt[index] >= 0 && !labelSets[index].ids.some(id => injected.has(id))).length,
-        misses: expectedIndexes.filter(index => foundAt[index] < 0)
-            .map(index => explainMiss(labelSets[index].ids, labelSets[index].fingerprints, stored, events, matching)),
+        misses,
     };
 }
 
@@ -346,7 +365,8 @@ export function sameChatShare(collectionEvents, chatHashes) {
  * an unlabelled event, and the missed facts by reason.
  *
  * @param {object[]} rows - Rows scored by evaluateMatchedQuestion
- * @returns {{exactRecallAtK: number, foundByOtherEvent: number, notStored: number, storedNotFound: number, nearMisses: number}}
+ * @returns {{exactRecallAtK: number, foundByOtherEvent: number, notStored: number, storedNotFound: number,
+ *   nearMisses: number, missReasons: Record<string, number>}}
  */
 export function matchedAggregate(rows) {
     const list = Array.isArray(rows) ? rows : [];
@@ -357,5 +377,6 @@ export function matchedAggregate(rows) {
         notStored: misses.filter(miss => miss.reason === 'not-stored').length,
         storedNotFound: misses.filter(miss => miss.reason === 'stored-not-found').length,
         nearMisses: misses.filter(miss => miss.isNearMiss).length,
+        missReasons: countMissCauses(misses.map(miss => miss?.cause ?? MISS_CAUSE.UNKNOWN)),
     };
 }

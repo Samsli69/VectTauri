@@ -14,6 +14,7 @@ import { button, emptyState, field, fieldLabel, hint, notice, resultList, select
 import { cardHeader, navBrand, pageHeader } from '../../shared/gui-dna/panel-page-genes.js';
 import { escapeHtml } from '../../shared/html-escape.js';
 import { formatDelta, formatNumber, formatPercent } from './recall-lab-core.js';
+import { causeLabel, missReasonsSummary } from './recall-lab-causes-core.js';
 
 /** The dialog's element ids and part hooks. */
 export const RECALL_LAB_IDS = Object.freeze({
@@ -118,6 +119,7 @@ export function recallLabMarkup() {
 }
 
 function metricLines(aggregate) {
+    const missedReasons = missReasonsSummary(aggregate.missReasons);
     return [
         { text: 'Questions', name: String(aggregate.questions) },
         { text: 'Recall@K', name: formatPercent(aggregate.recallAtK) },
@@ -130,6 +132,7 @@ function metricLines(aggregate) {
         { text: 'Avg injected events', name: formatNumber(aggregate.avgInjectedCount, 2) },
         { text: 'Avg injected bytes', name: formatNumber(aggregate.avgInjectedBytes, 0) },
         { text: 'Failed questions', name: String(aggregate.failedQuestions), ...(aggregate.failedQuestions ? { status: 'warning' } : {}) },
+        ...(missedReasons ? [{ text: 'Why memories were missed', name: missedReasons }] : []),
     ];
 }
 
@@ -159,7 +162,9 @@ function missText(miss) {
         ? ` · closest: "${miss.closest.summary}" (${FAILED_CRITERIA[miss.closest.failed] ?? 'matches'}, overlap ${formatPercent(miss.closest.overlap)})`
         : '';
     const label = miss.labelSummary ? ` ("${miss.labelSummary}")` : '';
-    return `Missed ${miss.fact.join(' or ')}${label}: ${MISS_REASONS[miss.reason] ?? miss.reason}${closest}${miss.isNearMiss ? ' · check' : ''}`;
+    // "not stored" already says its cause; a stored miss adds what the trace says became of it.
+    const cause = miss.cause && miss.cause !== miss.reason ? ` (${causeLabel(miss.cause)})` : '';
+    return `Missed ${miss.fact.join(' or ')}${label}: ${MISS_REASONS[miss.reason] ?? miss.reason}${cause}${closest}${miss.isNearMiss ? ' · check' : ''}`;
 }
 
 function deltaLines(comparison) {
@@ -206,7 +211,15 @@ function injectedText(row, prefix = '') {
     const missed = row?.missedExpectedIds ?? [];
     const parts = [`Injected: ${injected.length ? injected.join(', ') : '(none)'}`];
     if (Array.isArray(row?.misses)) parts.push(...row.misses.map(missText));
-    else if (missed.length) parts.push(`Missed: ${missed.join(', ')}`);
+    else if (missed.length) {
+        const causes = row?.missCauses && typeof row.missCauses === 'object' ? row.missCauses : null;
+        if (causes) {
+            parts.push(`Missed ${missed.map(id => {
+                const cause = causes[id]?.cause;
+                return cause ? `${id} (${causeLabel(cause)})` : id;
+            }).join(' · ')}`);
+        } else parts.push(`Missed: ${missed.join(', ')}`);
+    }
     if (row?.forbiddenInjectedIds?.length) parts.push(`Forbidden: ${row.forbiddenInjectedIds.join(', ')}`);
     if (row?.staleInjectedIds?.length) parts.push(`Stale: ${row.staleInjectedIds.join(', ')}`);
     if (row?.resolvedStaleInjectedIds?.length) parts.push(`Resolved stale: ${row.resolvedStaleInjectedIds.join(', ')}`);

@@ -10,6 +10,7 @@ It is a dry run: nothing is written to EventBase or Qdrant, nothing is injected 
 - [What a run measures](#what-a-run-measures)
 - [Dataset JSON, versions 1 and 2](#dataset-json-versions-1-and-2)
 - [Metrics](#metrics)
+- [Why a memory was missed](#why-a-memory-was-missed)
 - [A/B comparison](#ab-comparison)
 - [Comparing two extractions of one chat](#comparing-two-extractions-of-one-chat)
 - [The RP fixture](#the-rp-fixture)
@@ -39,6 +40,7 @@ What is guaranteed and what is out of scope:
 - **The measured block is the EventBase block only.** The bytes are the UTF-8 length of the dry-run EventBase block (`injectionText`) with its framing, wrapper and Context prompt, before the shared memory budget's finalization. LoreBase, Summarizer, Core Facts, Story State and StoryArc are outside the measurement (StoryArc is forced off; the others are not injected by this dry run).
 - **Per-question failures do not fail the whole run.** An adapter error or a `failureMessage` from the search leaves that question with no injected events, records the error on its row and counts it in `failedQuestions`; the run continues.
 - **Matching is exact** on the trimmed string form of the ID EventBase stores: `event_id`, or the vector hash (`_hash`) when an event has no `event_id`. With a Profile B collection set, both profiles are matched by fingerprint instead (messages, type and summary).
+- **Each question leaves its own retrieval trace.** On a copy of the profile's settings — never on the profile itself or the report snapshot — the adapter turns the memory inspector on and search reuse off, so the dry run finalizes the trace of that question's search (not a reply's reused one). The trace is reduced to keys, statuses, ranks and short notes: no summaries or texts. It is what the miss causes below are read from.
 
 ## Dataset JSON, versions 1 and 2
 
@@ -117,6 +119,23 @@ For one question, with `E` = expected IDs, `F` = forbidden IDs and `S` = stale I
 
 Aggregate recall, MRR and nDCG are macro-averages (mean of the per-question ratios); contamination and false-supersession rates are micro-averages over every labelled ID so a question with many forbidden IDs weighs accordingly. Recall@K and recallAll agree when K covers the whole injected block; the two are kept separate so a top-K cut and a full-block cut can be compared.
 
+## Why a memory was missed
+
+Every missed expected fact gets a cause, read from that question's compact retrieval trace:
+
+- a trace row exists for the event's key (`event_id`, else the vector hash): its status is the cause — `deduped`, `below_top_k`, `below_min_importance`, `filtered_other` (already in recent context), `already_core_fact`, `ceded_to_variety`, `ceded_to_recall`, `trimmed_by_budget`, `replaced_by_story_arc`, or `injected` when the search marked it injected but it did not count as its label — with the trace's note when it has one;
+- a trace exists but holds no row for the event: `not_retrieved` — the search did not return it among its candidates (similarity threshold, ANN candidate pool, or branch isolation; in exact mode the event may also be absent from the collection). When the trace is truncated, the note names how many candidates it holds and how many the search scored; the event may be among those left out;
+- no trace at all: `unknown` — the inspector was off, the search was reused (not in Recall Lab, which turns reuse off), or the search failed before recording a trace.
+
+In exact mode the per-question row carries `missCauses`, a map from each missed expected ID to `{cause, note}` (and `rank` when the trace row has one). There is no `not-stored` cause in exact mode: exact scoring does not read the collection, so an event absent from the trace is `not_retrieved`, not proof that the extraction never stored it.
+
+In the two-collection (fingerprint) mode, each existing miss also carries `cause` and `causeNote`:
+
+- **not stored** keeps cause `not-stored` — the profile's collection does not hold the fact (never extracted, or extracted differently);
+- **stored, not found** looks up the stored event that matches the label (the one named as `closest`) by its key in that profile's trace, giving its status, `not_retrieved` when the trace holds no row for it (without suggesting the event is absent from the collection), or `unknown` without a trace. `causeRank` is kept when the row has a rank.
+
+Each profile's aggregate carries `missReasons`, a count per cause over its missed expected facts or facts (exact counts missed expected IDs; fingerprint counts missed facts). The dialog's metrics show them as **Why memories were missed** (`deduped 3 · below top-k 2 · trimmed by budget 1 · not retrieved 4 · unknown 0`; `unknown 0` is shown whenever any cause is counted), and the per-question table adds the cause beside each missed ID (`Missed A3 (deduped)`) or stored miss (`Missed A3: stored, not found (below top-k)`). The compact trace is included on each scored row that has one as `retrievalTrace` (`{candidates: [{key, status, rank, note}], truncated, totalCandidates}`); the report stays free of candidate summaries and texts.
+
 ## A/B comparison
 
 With overrides set, each question runs twice: profile A (current settings) then profile B (current settings deep-merged with the overrides), both with Agent Mode and Story Arc forced off. The report keeps both runs per question and adds:
@@ -137,6 +156,7 @@ The report carries a snapshot of the settings that actually ran, so two runs can
 - **`profiles.A.settingsHash` / `profiles.B.settingsHash`** — SHA-256 of the canonical JSON of that profile's snapshot.
 - **Left out** — `superadmin`, and every object or list the settings hold except `cleaning` and `debug_domain`: collections, Story State notes, LoreBase's books and selections, former character names, memory profiles. A store added later is left out too. Two runs that differ only in one of these, such as LoreBase's chosen entries, have the same `settingsHash`.
 - **Redacted** — any key whose name is `api_key`, `secret`, `token`, `password` or `authorization` as a whole name segment; its value becomes `[redacted]`, in B's overrides too. This is a name check, not a guarantee: review a report before sharing it. It includes prompts, text-cleaning patterns, provider URLs and budgets, and beside the settings the chat's and collection's names, your questions and notes, B's overrides as you typed them, and, when two collections are compared, the summaries of missed events.
+- **Miss causes and traces** — each scored row's compact `retrievalTrace` holds event keys, trace statuses, ranks and short notes only; candidate summaries and texts are stripped. Exact-mode `missCauses` and fingerprint `misses[].cause` / `causeNote`, and each profile's aggregate `missReasons`, are additive fields in report version 2.
 - **Canonical** — both hashes sort object keys, so they do not depend on property order. `settingsHash` identifies the redacted snapshot, not the live settings.
 
 The 14 runs of 19–20/12/2026 predate this snapshot: their reports carry only B's overrides, which is why their A baselines cannot always be reconstructed. New reports carry the snapshot.
@@ -164,7 +184,7 @@ In rank order, each injected event counts for the one label it matches best amon
 - Each profile shows its collection and event count.
 - Profile A shows `Matcher: <recall>, exact IDs: <recall> (<n> found by an unlabelled event)`. On A, the matcher should agree with exact IDs; a gap means a duplicate of a labelled event found it, which a group would make explicit.
 - Profile B shows `Not stored: <n> (<m> near misses to check) · Stored, not found: <p>`.
-- Each missed fact says why: **not stored in this collection** (the extraction did not keep it), or **stored, not found** (the search missed it). The label's summary is shown beside its closest event on the same messages (for a stored fact, the stored event that matches), with the criterion it failed and its overlap.
+- Each missed fact says why: **not stored in this collection** (the extraction did not keep it), or **stored, not found** (the search missed it), now with the retrieval cause of the stored match (`deduped`, `below_top_k`, `not_retrieved`, `unknown`, ...; see [Why a memory was missed](#why-a-memory-was-missed)). The label's summary is shown beside its closest event on the same messages (for a stored fact, the stored event that matches), with the criterion it failed and its overlap.
 - A **near miss** is a "not stored" fact with an event on its messages within 0.15 under the threshold with the same type, or at the threshold with another type; that event is the one shown. It is marked `check`: read both summaries, the fact may be there in other words.
 
 **The same-chat check.** Collection B's events must come from this chat: under 90 % of its events (those with message hashes) found among the open chat's messages, the run stops; under 100 %, it warns. Events with no message hashes are not checked; when none have any, the check is skipped with a warning. The open chat's messages are those EventBase reads (story order, messages with text). Each collection is read whole before the first question, each event's summary taken from its stored text; a collection that changes while it is read (an extraction writing to it) stops the run.
@@ -211,6 +231,7 @@ The full table, per-type results and methodological limits are in [recall-lab-ru
 ## Limits of v0
 
 - **EventBase only.** It measures the EventBase retrieval block; LoreBase picks, Summarizer Injection, Core Facts, Story State and StoryArc are outside it. Agent Mode and Story Arc are forced off and cannot be enabled by overrides.
+- **Miss causes depend on the trace.** The trace is kept in memory for the last search of the chat, holds at most 60 candidates, and is recorded only while the memory inspector is on; Recall Lab turns the inspector on and search reuse off on its own copy of the settings, so a question's cause is read from its own finalized trace. A trace that could not be recorded (a failed search, or a caller that disabled it) gives `unknown`; an event absent from a truncated trace gives `not_retrieved` with a truncation note, not a claim that it was ranked low. Exact mode cannot say "not stored"; only the two-collection mode can, and it reads the stored match's key from the profile's own trace. Candidate summaries and texts are not kept in the report.
 - **Shared budget not finalized.** The dry run does not apply the shared memory budget's finalization (`scope.sharedBudgetFinalizeApplied: false`); the bytes are the unfinalized EventBase block as formatted.
 - **Reply search set, not per-collection.** A dry run reads the same collections a reply would, including other collections locked here and archives; only a run with a Profile B collection reads one collection per profile.
 - **Two extractions: summaries written without spaces** (Japanese, Chinese) are one word each, so they match only when equal.

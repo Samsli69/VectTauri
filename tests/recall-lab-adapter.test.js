@@ -67,7 +67,7 @@ describe('createEventBaseAdapter', () => {
         expect(preview).toHaveBeenCalledWith({
             chat,
             searchText: 'Where is the key?',
-            settings: { a: 1 },
+            settings: { a: 1, eventbase_inspector_enabled: true, eventbase_reuse_search_on_swipe: false },
             testMessage: 'Where is the key?',
             isQuiet: true,
             contextSize: 8192,
@@ -77,6 +77,28 @@ describe('createEventBaseAdapter', () => {
         expect(result.injectedBytes).toBe(new TextEncoder().encode('The following records describe past story events.\n<events>\nAna took the key.\n</events>').length);
         expect(result.injectionText).toContain('Ana took the key.');
         expect(result.failureMessage).toBe('');
+    });
+
+    it('asks the preview for its own trace (inspector on, reuse off) on a copy, and returns it when present', async () => {
+        const trace = {
+            candidates: [{ key: 'ev-1', status: 'deduped', rank: null, note: 'Dropped as a duplicate.', summary: 'not exported' }],
+            truncated: false,
+            totalCandidates: 1,
+            finalized: true,
+        };
+        const preview = vi.fn(async () => ({ injectionText: 'x', events: [], failureMessage: '', retrievalTrace: trace }));
+        const settings = { a: 1, eventbase_inspector_enabled: false, eventbase_reuse_search_on_swipe: true };
+        const adapter = createEventBaseAdapter({ preview, readChat: () => chat, readContext: () => ({}) });
+        const result = await adapter.runQuery({ query: 'q' }, { settings });
+        expect(preview.mock.calls[0][0].settings).toEqual({ a: 1, eventbase_inspector_enabled: true, eventbase_reuse_search_on_swipe: false });
+        expect(settings).toEqual({ a: 1, eventbase_inspector_enabled: false, eventbase_reuse_search_on_swipe: true });
+        expect(result.retrievalTrace).toBe(trace);
+        const withoutTrace = await createEventBaseAdapter({
+            preview: vi.fn(async () => ({ injectionText: 'x', events: [], failureMessage: '' })),
+            readChat: () => chat,
+            readContext: () => ({}),
+        }).runQuery({ query: 'q' }, { settings: {} });
+        expect(withoutTrace).not.toHaveProperty('retrievalTrace');
     });
 
     it('passes an explicit context size over the host one and tolerates empty previews', async () => {

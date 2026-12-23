@@ -370,5 +370,72 @@ describe('Recall Lab dialog', () => {
             expect(text).toContain("Only 95.0% of collection Copy 2's events have their messages in this chat.");
             expect(text).not.toContain('Missed: A3');
         });
+
+        it('shows each miss cause, on exact rows and fingerprint misses, and the per-profile cause summary', () => {
+            const baseAggregate = { questions: 1, recallAtK: 0.5, recallAll: 0.5, mrr: 1, ndcgAtK: 0.6, completeRecallAtK: 0, contaminationCount: 0, contaminationRate: 0, falseSupersessionCount: 0, falseSupersessionRate: 0, avgInjectedCount: 1, avgInjectedBytes: 10, failedQuestions: 0 };
+            const matching = { mode: 'fingerprint', summaryThreshold: 0.5, sameType: true };
+            const row = (extra = {}) => ({
+                recallAtK: 0.5, mrr: 1, ndcgAtK: 0.6, contaminationCount: 0, falseSupersessionCount: 0,
+                injectedCount: 1, injectedBytes: 10, injectedEventIds: ['B1'], missedExpectedIds: ['A3', 'A4'], ...extra,
+            });
+            const report = {
+                dataset: { name: 'Causes', questionCount: 1 }, k: 10, generatedAt: 'now', collectionName: 'Copy 1',
+                environment: { extensionVersion: '2.0.0', backend: 'qdrant', embedding: { provider: 'custom', model: 'embed-test' } },
+                warnings: [],
+                profiles: {
+                    A: {
+                        name: 'current settings', overrides: null, collectionName: 'Copy 1', eventCount: 3, matching,
+                        aggregate: { ...baseAggregate, exactRecallAtK: 0, foundByOtherEvent: 0, notStored: 0, storedNotFound: 2, nearMisses: 0, missReasons: { below_top_k: 1, deduped: 1 } },
+                    },
+                    B: {
+                        name: 'collection Copy 2', overrides: null, collectionName: 'Copy 2', eventCount: 2, matching,
+                        aggregate: { ...baseAggregate, exactRecallAtK: null, foundByOtherEvent: null, notStored: 0, storedNotFound: 2, nearMisses: 0, missReasons: { below_top_k: 1, not_retrieved: 1 } },
+                    },
+                },
+                comparison: { deltas: { recallAtK: 0, recallAll: 0, mrr: 0, ndcgAtK: 0, contaminationCount: 0, falseSupersessionCount: 0, avgInjectedBytes: 0 }, summary: { better: 0, worse: 0, same: 1 }, rows: [] },
+                perQuery: [{
+                    id: 'q1', query: 'Does Tav own a breastplate?',
+                    A: row({
+                        misses: [
+                            { fact: ['A3'], reason: 'stored-not-found', cause: 'below_top_k', causeNote: 'Ranked below the top-K seats.', closest: { eventId: 'A3', summary: 'Tav sells the breastplate', overlap: 1, failed: null }, isNearMiss: false },
+                            { fact: ['A4'], reason: 'stored-not-found', cause: 'deduped', causeNote: 'Dropped as a duplicate.', closest: { eventId: 'A4', summary: 'Tav keeps the breastplate', overlap: 1, failed: null }, isNearMiss: false },
+                        ],
+                    }),
+                    B: row({
+                        misses: [
+                            { fact: ['A3'], reason: 'stored-not-found', cause: 'below_top_k', closest: { eventId: 'A3', summary: 'Tav sells the breastplate', overlap: 1, failed: null }, isNearMiss: false },
+                            { fact: ['A4'], reason: 'stored-not-found', cause: 'not_retrieved', closest: { eventId: 'A4', summary: 'Tav keeps the breastplate', overlap: 1, failed: null }, isNearMiss: false },
+                        ],
+                    }),
+                }],
+            };
+            const text = new DOMParser().parseFromString(reportMarkup(report), 'text/html').body.textContent;
+            expect(text).toContain('Why memories were missed');
+            expect(text).toContain('deduped 1 · below top-k 1 · unknown 0');
+            expect(text).toContain('below top-k 1 · not retrieved 1 · unknown 0');
+            expect(text).toContain('Missed A3: stored, not found (below top-k)');
+            expect(text).toContain('Missed A4: stored, not found (not retrieved)');
+        });
+
+        it('shows each missed ID with its cause in exact mode', () => {
+            const aggregate = { questions: 1, recallAtK: 0, recallAll: 0, mrr: 0, ndcgAtK: 0, completeRecallAtK: 0, contaminationCount: 0, contaminationRate: 0, falseSupersessionCount: 0, falseSupersessionRate: 0, avgInjectedCount: 1, avgInjectedBytes: 10, failedQuestions: 0, missReasons: { deduped: 1, not_retrieved: 1 } };
+            const report = {
+                dataset: { name: 'Exact causes', questionCount: 1 }, k: 10, generatedAt: 'now', collectionName: 'Chat events',
+                environment: {}, warnings: [],
+                profiles: { A: { name: 'current settings', overrides: null, collectionName: 'Chat events', matching: { mode: 'exact' }, aggregate }, B: null },
+                comparison: null,
+                perQuery: [{
+                    id: 'q1', query: 'Where is the key?',
+                    A: {
+                        recallAtK: 0, mrr: 0, ndcgAtK: 0, contaminationCount: 0, falseSupersessionCount: 0, injectedCount: 1, injectedBytes: 10,
+                        injectedEventIds: ['other'], missedExpectedIds: ['A3', 'A4'],
+                        missCauses: { A3: { cause: 'deduped', note: 'Dropped as a duplicate.' }, A4: { cause: 'not_retrieved', note: 'Not among the candidates.' } },
+                    },
+                }],
+            };
+            const text = new DOMParser().parseFromString(reportMarkup(report), 'text/html').body.textContent;
+            expect(text).toContain('Missed A3 (deduped) · A4 (not retrieved)');
+            expect(text).toContain('deduped 1 · not retrieved 1 · unknown 0');
+        });
     });
 });

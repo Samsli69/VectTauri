@@ -113,6 +113,59 @@ describe('runRecallLab', () => {
         expect(report.profiles.A.aggregate.falseSupersessionCount).toBe(0);
     });
 
+    it('explains each missed expected ID from its question\'s trace, keeps the trace compact and counts causes', async () => {
+        const traceOf = question => {
+            if (question.id === 'q1') return { candidates: [{ key: 'a', status: 'injected', rank: 1, note: null }], totalCandidates: 1, truncated: false };
+            if (question.id === 'q2') {
+                return {
+                    candidates: [
+                        { key: 'a', status: 'injected', rank: 1, note: null, summary: 'SECRET SUMMARY', text: 'SECRET TEXT' },
+                        { key: 'b', status: 'deduped', rank: null, note: 'Dropped as a duplicate.', summary: 'SECRET2' },
+                    ],
+                    totalCandidates: 2,
+                    truncated: false,
+                };
+            }
+            return { candidates: [{ key: 'x', status: 'below_top_k', rank: 1, note: 'Ranked below the top-K seats.' }], totalCandidates: 70, truncated: true };
+        };
+        const adapter = adapterWith(async question => ({
+            injectedEventIds: question.id === 'q3' ? [] : ['a'],
+            injectedBytes: 10,
+            retrievalTrace: traceOf(question),
+        }));
+        const report = await runRecallLab({ dataset, settings: settings(), adapter });
+        const q2 = report.perQuery.find(row => row.id === 'q2').A;
+        const q3 = report.perQuery.find(row => row.id === 'q3').A;
+        expect(q2.missCauses).toEqual({
+            b: { cause: 'deduped', note: 'Dropped as a duplicate.' },
+        });
+        expect(q2.retrievalTrace).toEqual({
+            candidates: [
+                { key: 'a', status: 'injected', rank: 1, note: null },
+                { key: 'b', status: 'deduped', rank: null, note: 'Dropped as a duplicate.' },
+            ],
+            truncated: false,
+            totalCandidates: 2,
+        });
+        expect(q3.missCauses).toEqual({
+            c: { cause: 'not_retrieved', note: expect.stringContaining('1 of 70 candidates') },
+        });
+        expect(q3.retrievalTrace).toMatchObject({ truncated: true, totalCandidates: 70 });
+        expect(report.profiles.A.aggregate.missReasons).toEqual({ deduped: 1, not_retrieved: 1 });
+        expect(JSON.stringify(report)).not.toMatch(/SECRET/);
+    });
+
+    it('marks misses unknown, with no trace in the row, when a question leaves no trace', async () => {
+        const one = { version: 1, name: 'One miss', questions: [{ id: 'q', query: 'Where?', expectedEventIds: ['gone'] }] };
+        const adapter = adapterWith(async () => ({ injectedEventIds: ['other'], injectedBytes: 10 }));
+        const report = await runRecallLab({ dataset: one, settings: {}, adapter });
+        const row = report.perQuery[0].A;
+        expect(row.missCauses).toEqual({ gone: { cause: 'unknown', note: expect.stringContaining('No retrieval trace') } });
+        expect(row).not.toHaveProperty('retrievalTrace');
+        expect(report.profiles.A.aggregate.missReasons).toEqual({ unknown: 1 });
+        expect(report.profiles.A.aggregate.missReasons).toBeDefined();
+    });
+
     it('redacts a key and an address\'s password in the overrides the report repeats, and runs on them as given', async () => {
         const adapter = adapterWith(async () => ({ injectedEventIds: [], injectedBytes: 0 }));
         const overridesB = { qdrant_api_key: 'SECRET1', qdrant_url: 'https://bob:SECRET2@q.example', eventbase_retrieval_top_k: 5 };
@@ -341,8 +394,40 @@ describe('runRecallLab', () => {
             const reworded = ev('B3r', 'item_lost', 'Tav sells his old dwarven armour very cheaply', [H[2]]);
             const adapter = twoCopies({ eventsA: [A1, A2, A3], eventsB: [B1, reworded], injectedA: [A1, A3], injectedB: [B1] });
             const report = await runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyB.registryKey });
-            expect(report.perQuery[0].B.misses).toEqual([expect.objectContaining({ fact: ['A3'], reason: 'not-stored', isNearMiss: true })]);
+            expect(report.perQuery[0].B.misses).toEqual([expect.objectContaining({ fact: ['A3'], reason: 'not-stored', cause: 'not-stored', isNearMiss: true })]);
             expect(report.profiles.B.aggregate).toMatchObject({ recallAtK: 0.5, notStored: 1, nearMisses: 1, storedNotFound: 0 });
+            expect(report.profiles.B.aggregate.missReasons).toEqual({ 'not-stored': 1 });
+        });
+
+        it('attributes a stored but missed fact to its collection\'s trace, and keeps not-stored apart', async () => {
+            const { A1, A2, A3, B1, B3 } = story();
+            const adapter = twoCopies({ eventsA: [A1, A2, A3], eventsB: [B1, B3], injectedA: [A1], injectedB: [B1] });
+            const baseRun = adapter.runQuery;
+            adapter.runQuery = vi.fn(async (question, options) => {
+                const output = await baseRun(question, options);
+                return {
+                    ...output,
+                    retrievalTrace: options.profile === 'B'
+                        ? {
+                            candidates: [
+                                { key: 'B1', status: 'injected', rank: 1, note: null },
+                                { key: 'B3', status: 'below_top_k', rank: 9, note: 'Ranked below the top-K seats.' },
+                            ],
+                            totalCandidates: 2,
+                            truncated: false,
+                        }
+                        : { candidates: [], totalCandidates: 0, truncated: false },
+                };
+            });
+            const report = await runRecallLab({ dataset: breastplate, settings: settings(), adapter, collectionB: copyB.registryKey });
+            expect(report.perQuery[0].B.misses).toEqual([expect.objectContaining({
+                fact: ['A3'], reason: 'stored-not-found', cause: 'below_top_k', causeNote: 'Ranked below the top-K seats.', causeRank: 9,
+            })]);
+            expect(report.perQuery[0].B.retrievalTrace).toMatchObject({ totalCandidates: 2 });
+            expect(report.profiles.B.aggregate.missReasons).toEqual({ below_top_k: 1 });
+            // Profile A's own trace is empty: A3 is stored there, but the trace cannot say why it was missed.
+            expect(report.perQuery[0].A.misses[0]).toMatchObject({ reason: 'stored-not-found', cause: 'not_retrieved' });
+            expect(report.profiles.A.aggregate.missReasons).toEqual({ not_retrieved: 1 });
         });
 
         it('names the labels not found in collection A', async () => {

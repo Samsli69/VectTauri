@@ -10,7 +10,10 @@
  * Nothing is written to EventBase or Qdrant, and no extraction call is made. The
  * query may be embedded by the configured provider (one embedding per question,
  * cached by text). Agent Mode and Story Arc are forced off by the runner, before
- * this adapter sees the settings.
+ * this adapter sees the settings. On its own copy of the settings, the adapter
+ * turns the memory inspector on and search reuse off, so each question leaves its
+ * own finalized retrieval trace for the miss causes; neither the profile's
+ * settings nor the report's snapshot changes.
  * ============================================================================
  */
 
@@ -103,17 +106,25 @@ export function createEventBaseAdapter({
          *
          * @param {{query: string}} question
          * @param {{settings: object, contextSize?: number|null}} options
-         * @returns {Promise<{injectedEventIds: string[], resolvedEventIds: string[], injectedBytes: number, injectionText: string, failureMessage: string}>}
+         * @returns {Promise<{injectedEventIds: string[], resolvedEventIds: string[], injectedEvents: object[],
+         *   injectedBytes: number, injectionText: string, failureMessage: string, retrievalTrace?: object}>}
          */
         async runQuery(question, { settings, contextSize = null, collection = null }) {
             const chat = readChat();
             const windowSize = Number.isFinite(contextSize) && contextSize > 0
                 ? contextSize
                 : readContext()?.maxContext;
+            // A copy, so the profile's settings and the report snapshot stay as the runner made them. The inspector
+            // must record the trace; reuse off means it is this question's search, never the last reply's.
+            const previewSettings = {
+                ...(settings ?? {}),
+                eventbase_inspector_enabled: true,
+                eventbase_reuse_search_on_swipe: false,
+            };
             const result = await preview({
                 chat,
                 searchText: question.query,
-                settings,
+                settings: previewSettings,
                 testMessage: question.query,
                 isQuiet: true,
                 ...(collection ? { onlyCollection: collection } : {}),
@@ -127,6 +138,7 @@ export function createEventBaseAdapter({
             const resolvedEventIds = Array.isArray(result?.resolvedEventIds)
                 ? result.resolvedEventIds.map(id => String(id)).filter(Boolean)
                 : [];
+            const retrievalTrace = result?.retrievalTrace && typeof result.retrievalTrace === 'object' ? result.retrievalTrace : null;
             return {
                 injectedEventIds,
                 resolvedEventIds,
@@ -134,6 +146,7 @@ export function createEventBaseAdapter({
                 injectedBytes: encoder.encode(injectionText).length,
                 injectionText,
                 failureMessage: typeof result?.failureMessage === 'string' ? result.failureMessage : '',
+                ...(retrievalTrace ? { retrievalTrace } : {}),
             };
         },
 
