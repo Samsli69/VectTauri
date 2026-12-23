@@ -870,6 +870,73 @@ describe("the card's rows (§3)", () => {
         expect(progressTracker.show).not.toHaveBeenCalled();
     });
 
+    it("never rewrites or deletes a note that took a character's uid after their entry was deleted", async () => {
+        host.events = eventsNaming('Tamsin', 40);
+        writtenBook({ 3: { uid: 3, comment: 'Harbor notes', key: ['notes'], content: 'A note I wrote by hand.' } });
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: {
+            Tamsin: { state: 'written', uid: '3', writtenAtEvents: 10, contentHash: entryContentHash('Tamsin trades salt.') },
+        } } };
+        expect((await readEntityLoreCharacters()).states.find(each => each.name === 'Tamsin').state).toBe('deleted_by_user');
+        expect(await writeEntityLoreEntryNow('Tamsin')).toEqual({ problem: null, outcome: null });
+        await runAfterEventBase();
+        expect(host.ask).not.toHaveBeenCalled();
+        expect(saveEntryWithVectors).not.toHaveBeenCalled();
+        expect(deleteEntryWithVectors).not.toHaveBeenCalled();
+        expect(host.books[BOOK].entries[3]).toEqual({ uid: 3, comment: 'Harbor notes', key: ['notes'], content: 'A note I wrote by hand.' });
+        expect(record().entries.Tamsin.state).toBe('deleted');
+    });
+
+    it('leaves a note that took the uid of a name the user named when Disallow again runs', async () => {
+        host.events = eventsNaming('the ferrymen', 19);
+        writtenBook({ 3: { uid: 3, comment: 'Harbor notes', key: ['notes'], content: 'A note I wrote by hand.' } });
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: {
+            'the ferrymen': { state: 'written', uid: '3', writtenAtEvents: 19, contentHash: entryContentHash('They row the ferry.'), isNamedByUser: true },
+        } } };
+        expect(await disallowEntityLoreAgain('the ferrymen')).toEqual({ problem: null });
+        expect(deleteEntryWithVectors).not.toHaveBeenCalled();
+        expect(host.books[BOOK].entries[3]).toEqual({ uid: 3, comment: 'Harbor notes', key: ['notes'], content: 'A note I wrote by hand.' });
+        expect(record().entries['the ferrymen']).toEqual({ state: 'not_named' });
+    });
+
+    it('does not overwrite an entry the user edits again while Rewrite anyway is being written', async () => {
+        host.events = eventsNaming('Tamsin', 14);
+        writtenBook({ 0: { uid: 0, comment: 'Tamsin', key: ['Tamsin'], content: 'Tamsin trades salt, as the user wrote.' } });
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: {
+            Tamsin: { state: 'written', uid: '0', writtenAtEvents: 10, contentHash: entryContentHash('Tamsin trades salt.') },
+        } } };
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        host.ask = vi.fn(async () => { await held; return entryAbout('Tamsin'); });
+        const answer = writeEntityLoreEntryNow('Tamsin');
+        await vi.waitFor(() => expect(host.ask).toHaveBeenCalled());
+        host.books[BOOK].entries[0].content = 'Tamsin, edited again while the model wrote.';
+        release();
+        expect(await answer).toMatchObject({ problem: null });
+        expect(host.books[BOOK].entries[0]).toEqual({ uid: 0, comment: 'Tamsin', key: ['Tamsin'], content: 'Tamsin, edited again while the model wrote.' });
+        expect(saveEntryWithVectors).not.toHaveBeenCalled();
+        expect(record().entries.Tamsin).toMatchObject({ writtenAtEvents: 10 });
+        expect(log.verbose).toHaveBeenCalledWith('[VectFox-EntityLore] Tamsin: its entry changed while it was being written, so the rewrite is not saved');
+    });
+
+    it('does not overwrite an entry the user edits again while Catch up anyway is being written', async () => {
+        host.events = eventsNaming('Tamsin', 14);
+        writtenBook({ 0: { uid: 0, comment: 'Tamsin', key: ['Tamsin'], content: 'Tamsin trades salt, as the user wrote.' } });
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: {
+            Tamsin: { state: 'written', uid: '0', writtenAtEvents: 10, lastReadEventSortKey: host.events[5].timeline_sort_key, contentHash: entryContentHash('Tamsin trades salt.') },
+        } } };
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        host.ask = vi.fn(async () => { await held; return entryAbout('Tamsin'); });
+        const answer = catchUpEntityLoreEntryNow('Tamsin');
+        await vi.waitFor(() => expect(host.ask).toHaveBeenCalled());
+        host.books[BOOK].entries[0].content = 'Tamsin, edited again while the catch-up wrote.';
+        release();
+        expect(await answer).toMatchObject({ problem: null });
+        expect(host.books[BOOK].entries[0]).toEqual({ uid: 0, comment: 'Tamsin', key: ['Tamsin'], content: 'Tamsin, edited again while the catch-up wrote.' });
+        expect(saveEntryWithVectors).not.toHaveBeenCalled();
+        expect(log.verbose).toHaveBeenCalledWith('[VectFox-EntityLore] Tamsin: its entry changed while it was being written, so the catch-up is not saved');
+    });
+
     it('writes nothing for a name in no state a button writes, and says why while Entity-Lore cannot run', async () => {
         host.events = [...eventsNaming('Tamsin', 4), ...eventsNaming('Wren', 11)];
         expect(await writeEntityLoreEntryNow('Tamsin')).toEqual({ problem: null, outcome: null });

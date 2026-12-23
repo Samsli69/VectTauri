@@ -270,6 +270,30 @@ export function entryContentHash(content) {
 }
 
 /**
+ * The kept name the record holds a name's entry under, in any case; null when none.
+ *
+ * @param {{entries: Record<string, object>}} record
+ * @param {string} name
+ * @returns {string|null}
+ */
+export function recordKeyOf(record, name) {
+    return Object.keys(record.entries).find(each => isSameName(each, name)) ?? null;
+}
+
+/**
+ * Whether a book entry is still the one Entity-Lore wrote for a kept name: its title (comment) is the name it was
+ * written under, or the entry handed in carries none to compare (a uid alone). An entry whose uid the book gave to
+ * another one, as when the character's entry was deleted and a personal note made in its place, is not its own.
+ *
+ * @param {string} keptName - The name the record holds the entry under
+ * @param {{comment?: string}|null|undefined} entry - The book entry at the recorded uid
+ * @returns {boolean}
+ */
+export function isCharacterEntryOf(keptName, entry) {
+    return typeof entry?.comment !== 'string' || isSameName(entry.comment, keptName);
+}
+
+/**
  * The record with an entry written for a kept name: its uid, the count it was written at, the place in the story of the
  * newest event it was written from, where its next catch-up starts (§5.2), and its text's hash, no longer due for a
  * change of its names (D17). A name the user named keeps that mark (D24).
@@ -352,19 +376,24 @@ function withEntryForgotten(record, name) {
 }
 
 /**
- * The record with every written entry whose uid the book no longer holds marked deleted, so it is never written again
- * until Allow again (§6).
+ * The record with every written entry whose uid the book no longer holds, or that another entry holds now (its title no
+ * longer the kept name's), marked deleted, so it is never written again until Allow again (§6).
  *
  * @param {object} record
- * @param {Array<string|number>} bookUids - The uids of the entries the book holds now
+ * @param {Array<string|number|{uid: string|number, comment?: string}>} bookEntries - The entries the book holds now,
+ *   or their uids
  * @returns {object} a new record
  */
-export function withMissingEntriesDeleted(record, bookUids) {
-    const held = new Set(bookUids.map(String));
-    const entries = Object.fromEntries(Object.entries(record.entries).map(([name, entry]) => [
-        name,
-        entry.state === RECORD_STATE.written && !held.has(String(entry.uid)) ? { ...entry, state: RECORD_STATE.deleted } : entry,
-    ]));
+export function withMissingEntriesDeleted(record, bookEntries) {
+    const held = new Map(bookEntries.map((each) => {
+        const isEntry = typeof each === 'object' && each !== null;
+        return [String(isEntry ? each.uid : each), isEntry ? each : null];
+    }));
+    const entries = Object.fromEntries(Object.entries(record.entries).map(([name, entry]) => {
+        if (entry.state !== RECORD_STATE.written) return [name, entry];
+        const isHeldByCharacter = held.has(String(entry.uid)) && isCharacterEntryOf(name, held.get(String(entry.uid)));
+        return [name, isHeldByCharacter ? entry : { ...entry, state: RECORD_STATE.deleted }];
+    }));
     return { ...record, entries };
 }
 
@@ -685,12 +714,14 @@ function loreEntryNamer(loreEntries) {
  *   `lastReadEventSortKey`, `namesChangedBy`, `sameAs`, `exclusion`, `lorebookEntry`, `keptApartFrom` or `isNamedByUser`
  */
 export function entityLoreStates(rows, { record, writeAt, catchUpEvery, chat = {}, bookEntries = [] }) {
-    const hashByUid = new Map(bookEntries.map(entry => [String(entry.uid), entryContentHash(entry.content)]));
+    const entryByUid = new Map(bookEntries.map(entry => [String(entry.uid), entry]));
+    const hashByUid = new Map([...entryByUid].map(([uid, entry]) => [uid, entryContentHash(entry.content)]));
     const loreEntries = chat.loreEntries ?? [];
     const lorebookEntryNaming = loreEntryNamer(loreEntries);
     return rows.map((counted) => {
         const keptApartFrom = namesKeptApartFrom(record, counted, rows);
         const entry = recordOfName(record, counted.name);
+        const recordName = recordKeyOf(record, counted.name) ?? counted.name;
         const row = {
             ...counted,
             ...(keptApartFrom.length ? { keptApartFrom } : {}),
@@ -702,18 +733,21 @@ export function entityLoreStates(rows, { record, writeAt, catchUpEvery, chat = {
         if (linked) return { ...row, state: ENTITY_STATE.inLorebook, lorebookEntry: linked };
         const isLocked = isCharacterLocked(record, row);
         if (isPersonaRow(row, record, chat)) {
-            const isHeld = entry?.state === RECORD_STATE.written && hashByUid.has(String(entry.uid));
+            const isHeld = entry?.state === RECORD_STATE.written && hashByUid.has(String(entry.uid))
+                && isCharacterEntryOf(recordName, entryByUid.get(String(entry.uid)));
             return { ...row, ...(isHeld ? { uid: entry.uid } : {}), state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona };
         }
         if (entry?.state === RECORD_STATE.deleted) return { ...row, state: ENTITY_STATE.deletedByUser };
         if (entry?.state === RECORD_STATE.written) {
             const written = { uid: entry.uid, writtenAtEvents: entry.writtenAtEvents, lastReadEventSortKey: entry.lastReadEventSortKey };
             if (!hashByUid.has(String(entry.uid))) return { ...row, ...written, state: ENTITY_STATE.deletedByUser };
-            if (isLocked) return { ...row, ...written, state: ENTITY_STATE.locked };
-            if (hashByUid.get(String(entry.uid)) !== entry.contentHash) return { ...row, ...written, state: ENTITY_STATE.editedByUser };
-            if (entry.namesChangedBy) return { ...row, ...written, state: ENTITY_STATE.rewriteDue, namesChangedBy: entry.namesChangedBy };
+            const held = { ...written, entryHash: hashByUid.get(String(entry.uid)) };
+            if (!isCharacterEntryOf(recordName, entryByUid.get(String(entry.uid)))) return { ...row, ...held, state: ENTITY_STATE.deletedByUser };
+            if (isLocked) return { ...row, ...held, state: ENTITY_STATE.locked };
+            if (held.entryHash !== entry.contentHash) return { ...row, ...held, state: ENTITY_STATE.editedByUser };
+            if (entry.namesChangedBy) return { ...row, ...held, state: ENTITY_STATE.rewriteDue, namesChangedBy: entry.namesChangedBy };
             const isCatchUpDue = row.eventCount >= entry.writtenAtEvents + catchUpEvery;
-            return { ...row, ...written, state: isCatchUpDue ? ENTITY_STATE.catchUpDue : ENTITY_STATE.written };
+            return { ...row, ...held, state: isCatchUpDue ? ENTITY_STATE.catchUpDue : ENTITY_STATE.written };
         }
         const exclusion = exclusionOf(row, chat);
         if (exclusion === EXCLUSION.lorebook) return { ...row, state: ENTITY_STATE.excluded, exclusion, lorebookEntry: lorebookEntryNaming(row) };

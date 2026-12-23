@@ -172,6 +172,13 @@ describe('the record', () => {
         expect(record.entries.Mira.state).toBe('written');
     });
 
+    it('marks deleted a written entry whose uid the book gave to another entry, whose title is not its own', () => {
+        const record = withWrittenEntry(emptyRecord(), 'Mira', { uid: 4, writtenAtEvents: 12, content: 'Mira text' });
+        const after = withMissingEntriesDeleted(record, [{ uid: 4, comment: 'Harbor notes', content: 'A note of my own.' }]);
+        expect(after.entries.Mira).toMatchObject({ state: RECORD_STATE.deleted, uid: '4' });
+        expect(withMissingEntriesDeleted(record, [{ uid: 4, comment: 'Mira', content: 'Mira text' }]).entries.Mira.state).toBe(RECORD_STATE.written);
+    });
+
     it('starts over when its book is missing: no book named, written entries due again, the other answers kept', () => {
         let record = withBookName(emptyRecord(), 'VectFox NPCs - Harbor');
         record = withWrittenEntry(record, 'Mira', { uid: 4, writtenAtEvents: 12, content: 'a' });
@@ -265,6 +272,20 @@ describe('entityLoreStates', () => {
         ]);
         const [, corin] = entityLoreStates([row('Mira', 41), row('Corin', 42)], { record, ...options, bookEntries });
         expect(corin).toMatchObject({ uid: '2', writtenAtEvents: 12, lastReadEventSortKey: 90000 });
+    });
+
+    it("reads a note that took the character's uid as deleted, never as an update the user accepted, while a real edit is still theirs", () => {
+        const record = withWrittenEntry(emptyRecord(), 'Tess', { uid: 3, writtenAtEvents: 12, content: 'Tess text' });
+        const note = [{ uid: 3, comment: 'Harbor notes', content: 'A note of my own.' }];
+        const [reused, byHand] = [
+            entityLoreStates([row('Tess', 80)], { record, ...options, bookEntries: note })[0],
+            entityLoreStates([row('Tess', 80)], { record, ...options, bookEntries: [{ uid: 3, comment: 'Tess', content: 'Tess text, by hand.' }] })[0],
+        ];
+        expect(reused).toMatchObject({ name: 'Tess', state: ENTITY_STATE.deletedByUser, uid: '3' });
+        expect(entriesForName([reused], 'Tess', ENTRY_UPDATE.rewrite)).toEqual([]);
+        expect(entriesForName([reused], 'Tess', ENTRY_UPDATE.catchUp)).toEqual([]);
+        expect(byHand).toMatchObject({ state: ENTITY_STATE.editedByUser });
+        expect(entriesForName([byHand], 'Tess', ENTRY_UPDATE.rewrite)).toEqual([expect.objectContaining({ state: ENTITY_STATE.rewriteDue, isEditAccepted: true })]);
     });
 
     it("puts the record first, found in any case, over the exclusions and Write at", () => {

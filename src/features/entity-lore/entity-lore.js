@@ -92,8 +92,8 @@ import {
 import {
     ENTITY_LORE_SETTING, ENTITY_STATE, ENTRIES_PER_AUTOMATIC_RUN, ENTRY_UPDATE, RECORD_STATE, catchUpEveryEventsOf, dueCounts,
     entityLoreBlocker as blockerOf, entityLoreStates, entriesForName, entriesForRun, entryContentHash, entryKeysOf, eventsAfterLastRead,
-    heldLinks, isEntityLoreOn, isPersonaRow, isSameName, isWrittenAfreshAfter, nameCheckTitles,
-    namesMatchedTo, npcBookName, readEntityLoreRecord, recordOfName, runNowQuestion, runOutcomeText, sliceEventLines,
+    heldLinks, isCharacterEntryOf, isEntityLoreOn, isPersonaRow, isSameName, isWrittenAfreshAfter, nameCheckTitles,
+    namesMatchedTo, npcBookName, readEntityLoreRecord, recordKeyOf, recordOfName, runNowQuestion, runOutcomeText, sliceEventLines,
     splitQuestion, withBookName, withBookStartedOver, withCharacterLocked, withMergedEntry, withMissingEntriesDeleted, withNameAllowedAgain,
     withNameCheckAnswer, withNameDisallowedAgain, withNameInLorebook, withNameMatchedToEntry, withOneEventTime, withSplitName, withWrittenEntry,
     writeAtEventsOf, writtenEntryUids,
@@ -392,7 +392,9 @@ async function disallowAgainIn(collectionKey, name) {
         const record = book?.record ?? storedRecordOf(collectionKey);
         const disallowed = withNameDisallowedAgain(record, name);
         if (!disallowed) return { problem: `${name} was never allowed again, so there is nothing to disallow.` };
-        const isEntryHeld = disallowed.entryUid !== null && Boolean(book?.bookEntries.some(entry => String(entry.uid) === disallowed.entryUid));
+        const heldEntry = disallowed.entryUid === null ? null : book?.bookEntries.find(entry => String(entry.uid) === String(disallowed.entryUid)) ?? null;
+        const isEntryHeld = Boolean(heldEntry) && isCharacterEntryOf(recordKeyOf(record, name) ?? name, heldEntry);
+        if (heldEntry && !isEntryHeld) log.verbose(`${LOG} ${name}: the entry at #${heldEntry.uid} is no longer theirs, so it is left as it is`);
         if (isEntryHeld) await deleteEntryWithVectors(record.bookName, disallowed.entryUid, extension_settings.vecttauri);
         saveChatRecord(collectionKey, disallowed.record);
         log.lifecycle(`${LOG} ${name}: disallowed again, so it reads as not a named character${isEntryHeld ? `; its entry in "${record.bookName}" is deleted` : ''}`);
@@ -672,7 +674,7 @@ async function readChatEntities(settings) {
         record = withBookStartedOver(record);
     } else if (record.bookName) {
         bookEntries = Object.values((await loadWorldInfo(record.bookName))?.entries ?? {});
-        record = withMissingEntriesDeleted(record, bookEntries.map(entry => entry.uid));
+        record = withMissingEntriesDeleted(record, bookEntries);
     }
     const exclusions = await chatExclusions(record.bookName);
     const states = statesOf(settings, { registryKey, events, merges, rows, record, exclusions, bookEntries });
@@ -1015,6 +1017,7 @@ function isRunAbandoned(job) {
 async function writeOneEntry(job, pick) {
     const otherNames = [...pick.otherNames, ...namesMatchedTo(job.record, pick.name)];
     const isUpdate = pick.state === ENTITY_STATE.catchUpDue || pick.state === ENTITY_STATE.rewriteDue;
+    const isCatchUp = pick.state === ENTITY_STATE.catchUpDue;
     const events = eventsToRead(job.chat, job.record, pick);
     if (!events.length) {
         log.verbose(`${LOG} ${pick.name}: no event names them since their entry was last written, so its catch-up waits`);
@@ -1022,12 +1025,24 @@ async function writeOneEntry(job, pick) {
     }
     let written;
     try {
-        const standingEntry = isUpdate ? (await bookEntryOf(job, pick.uid))?.content ?? null : null;
-        if (isUpdate && standingEntry === null) return false;
+        const standingEntry = isUpdate ? await bookEntryOf(job, pick.uid) : null;
+        if (isUpdate && !standingEntry) return false;
+        // The uid must still hold the character's own entry, and the one the row was picked from: a note that took
+        // its place, or an edit made since, is never overwritten.
+        if (isUpdate && !isCharacterEntryOf(pick.name, standingEntry)) {
+            log.verbose(`${LOG} ${pick.name}: the entry at #${pick.uid} is no longer theirs, so its ${isCatchUp ? 'catch-up' : 'rewrite'} is left alone`);
+            return false;
+        }
+        const readEntry = isUpdate ? { contentHash: entryContentHash(standingEntry.content), comment: String(standingEntry.comment ?? '') } : null;
+        if (isUpdate && pick.entryHash !== undefined && readEntry.contentHash !== pick.entryHash) {
+            log.verbose(`${LOG} ${pick.name}: its entry changed since it was chosen, so its ${isCatchUp ? 'catch-up' : 'rewrite'} is not written`);
+            return false;
+        }
         // A catch-up and a rewrite keep what the entry holds (§5.2), which after a split, or Allow again on a name
         // matched to it, holds that name's events (D17).
-        const content = await entryText(job, pick, { otherNames, events, standingEntry: isWrittenAfreshAfter(pick.namesChangedBy) ? null : standingEntry });
-        written = { content, lastReadEventSortKey: timelineValueOf(events.at(-1)) };
+        const standingContent = isUpdate && !isWrittenAfreshAfter(pick.namesChangedBy) ? standingEntry.content : null;
+        const content = await entryText(job, pick, { otherNames, events, standingEntry: standingContent });
+        written = { content, lastReadEventSortKey: timelineValueOf(events.at(-1)), readEntry };
     } catch (error) {
         if (error instanceof StoppedWaitingError) throw error;
         // A call the run's end cancelled in flight: no failure, and the entry stays due.
@@ -1180,16 +1195,25 @@ async function chatBook(job) {
  * Save an entry caught up or rewritten (§5.3): the book added to the chat again when the user unlinked it, which only the
  * run's own chat may be; the entry in the selection in use there (selectWrittenEntry); then LoreBase's entry save, which
  * writes its vectors, its keys its names and those it had. An entry the user deleted meanwhile is left gone, and one
- * they edited is left as it is, unless they asked to catch it up or rewrite it anyway (`isEditAccepted`); one LoreBase
- * cannot save while it writes stays due.
+ * they edited is left as it is, unless they asked to catch it up or rewrite it anyway (`isEditAccepted`); one they
+ * changed again while its call ran is left as it stands then, and one no longer the character's own (a note that took
+ * its uid) is never touched; one LoreBase cannot save while it writes stays due.
  * @returns {Promise<boolean>} Whether the entry stays due, as LoreBase writes
  */
-async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventSortKey }) {
+async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventSortKey, readEntry }) {
     if (isRunAbandoned(job)) return true;
     const entry = await bookEntryOf(job, pick.uid);
     const written = recordOfName(job.record, pick.name);
-    if (!entry || (!pick.isEditAccepted && entryContentHash(entry.content) !== written?.contentHash)) return false;
     const isCatchUp = pick.state === ENTITY_STATE.catchUpDue;
+    if (!entry || !isCharacterEntryOf(pick.name, entry)) return false;
+    const entryHash = entryContentHash(entry.content);
+    const expectedHash = pick.entryHash ?? (pick.isEditAccepted ? readEntry?.contentHash : written?.contentHash);
+    const hasChanged = expectedHash === undefined || entryHash !== expectedHash
+        || (Boolean(readEntry) && (entryHash !== readEntry.contentHash || String(entry.comment ?? '') !== readEntry.comment));
+    if (hasChanged) {
+        log.verbose(`${LOG} ${pick.name}: its entry changed while it was being written, so the ${isCatchUp ? 'catch-up' : 'rewrite'} is not saved`);
+        return false;
+    }
     if (isLoreBaseWriting()) {
         log.verbose(`${LOG} ${pick.name}: LoreBase is writing, so its ${isCatchUp ? 'catch-up' : 'rewrite'} waits for the next run`);
         return true;
