@@ -25,6 +25,7 @@ Before you start, pick the **Advanced** view at the foot of VectTauri's page lis
 - [What VectTauri does on each generation](#what-vecttauri-does-on-each-generation): replies, quiet generations and slash commands
 - [VectTauri's own LLM calls](#vecttauris-own-llm-calls): for usage trackers
 - [What you don't need the API for](#what-you-dont-need-the-api-for): what VectTauri already does on its own
+- [Agent tools](#agent-tools): the read-only memory tools VectTauri registers with TauriTavern's native Agent
 
 ## Words this page uses
 
@@ -1015,3 +1016,16 @@ A long chat doesn't need a summarizer that hides old messages just to keep the p
 And if your users run a summarizer anyway, a message source makes the two work together (see Message sources above).
 
 Basically, check `isReady()`, wait for `vectfox_ready` if you have to, and from there everything goes through the one object, your writes too, after the user says yes. The mark is the only thing outside it: your users switch it on, and you read it right off the request's signal. And before you write any of it, look at the list right above... what you need may already be a setting.
+
+## Agent tools
+
+TauriTavern's native Agent can call tools while it works. When the host offers `window.__TAURITAVERN__.api.agent.tools.register` (TauriTavern 2.4.0 and later), VectTauri registers two **read-only memory tools** with it:
+
+| Stable tool ID | What it does |
+| --- | --- |
+| `extension/vecttauri:search_memory` | Runs the reply's own EventBase search on the open chat for a query, without injecting anything, and returns up to 20 compact matching events. Costs an embedding call, plus StoryArc or Agent Mode model calls when those modes are on |
+| `extension/vecttauri:where_were_we` | Reads the open chat's latest stored events, still-open threads and Story State note, as VectTauri's "Where were we?" recap shows them. Local read only: no model or embedding call |
+
+They are not members of `globalThis.VectFox` and are not called through it. VectTauri registers them itself, once per page load, after its public API is ready: on SillyTavern or an older TauriTavern nothing is registered and VectTauri leaves a verbose console line. Both tools read the **open chat only**; a run targeting another chat or a session is refused with a clear `{ ok: false, reason, message }` answer, and nothing is written to the prompt or to EventBase. Their `contexts` is `['chat']`, so TauriTavern does not offer them to session runs.
+
+The extension ID is `vecttauri`. TauriTavern builds each stable ID as `extension/<extensionId>:<name>`, and in TauriTavern 2.4.0 the extension chooses `extensionId` itself; it is not tied to VectTauri's folder (`VectTauri`) or its manifest. TauriTavern only gives the model the tools a profile lists in `tools.allow`, so add the two IDs above to the profile's tools. See [Memory tools for TauriTavern's native Agent](../features/agent-tools.md) for the arguments, results, cost, refusal reasons, limits and how to enable them in a profile.

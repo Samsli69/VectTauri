@@ -74,6 +74,7 @@ import {
     chatBookNames, chatCharacters, KEY_CALLS_AT_ONCE_DEFAULT, LOREBOOK_TAG, LORE_BUDGET_DEFAULT, PICK_LIMIT_DEFAULT, initializeLoreBase, onLoreBookChange, prepareLoreBesideRetrieval,
 } from './features/lorebase/index.js';
 import { CHECK_EVERY_EVENTS, checkLivingEvidenceSoon, checkLivingLoreAfterEventBase, initializeLivingLoreScan } from './features/living-lore/index.js';
+import { initializeAgentTools } from './features/agent-tools/index.js';
 import { initializeMemoryReceipt } from './features/recap/index.js';
 import { initializeReplyLore } from './features/reply-lore/index.js';
 import { registerSlashCommands } from './features/slash-commands/index.js';
@@ -1004,10 +1005,17 @@ jQuery(async () => {
             eventSource.on(event_types.WORLDINFO_SETTINGS_UPDATED, refreshWiDepthDebounced);
         }],
 
-        // Last: VectFox.isReady() turns true, the public calls answer from the settings, and vectfox_ready goes out once.
+        // VectFox.isReady() turns true, the public calls answer from the settings, and vectfox_ready goes out once.
         // Awaited, so the success line below is logged only after readiness has resolved.
         ['announce-public-api-ready', async () => {
             await announcePublicApiReady(settings);
+        }],
+
+        // Last: TauriTavern's native Agent gets VectTauri's two read-only memory tools once the public API is ready.
+        // Started without awaiting: registration waits on the host and logs its own failures, so a host without the
+        // Agent tools API (SillyTavern, an older TauriTavern) or a slow IPC never holds up or fails start-up.
+        ['register-agent-tools', () => {
+            initializeAgentTools();
         }],
     ];
 
