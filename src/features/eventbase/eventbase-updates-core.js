@@ -13,7 +13,7 @@
  * ============================================================================
  */
 
-import { eventSummaryFromText } from '../../shared/eventbase-injection-core.js';
+import { eventSummaryFromText, unprovenNoteOf } from '../../shared/eventbase-injection-core.js';
 import { sourceWindow } from './eventbase-message-hash.js';
 
 /** Most events a chain may hold, the retrieved event included. */
@@ -62,13 +62,16 @@ function targetIdOf(event, id) {
     return target && target !== id ? target : null;
 }
 
+/** Whether an event is a belief or a report: neither changes a fact of the story. */
+const isUnproven = event => Boolean(unprovenNoteOf(event));
+
 /**
  * The update projection of one collection's indexed events. Filled by the subject index from the whole-collection
  * listing and kept current by inserts, removals and edits; only the update projection is refreshed when a stored
  * link is rewritten alone.
  */
 export class UpdateIndex {
-    /** @type {Map<string, {position: number|null, summary: string, window: object}>} */
+    /** @type {Map<string, {position: number|null, summary: string, window: object, isUnproven: boolean}>} */
     records = new Map();
     /** @type {Map<string, object>} Full events of the events that carry `updates`. */
     full = new Map();
@@ -94,6 +97,7 @@ export class UpdateIndex {
             position: position ?? previousRecord?.position ?? null,
             summary,
             window: sourceWindow(event),
+            isUnproven: 'state_basis' in event ? isUnproven(event) : previousRecord?.isUnproven ?? false,
         });
         const target = targetIdOf(event, id);
         if (!target) return;
@@ -152,7 +156,7 @@ export class UpdateIndex {
 /**
  * Follow the events that update an event, from the retrieved one forward. Every branch is walked: `all` holds every
  * reachable updater, newest first, at most `maxChain - 1` of them. The newest one is what `superseded_by` names; the
- * other branches are shown as earlier updates.
+ * other branches are shown as earlier updates. A belief or a report supersedes nothing, and is walked past.
  *
  * @param {string} startId
  * @param {object} options
@@ -177,7 +181,7 @@ function forwardChain(startId, { lookup, isCurrent, maxChain }) {
             const record = lookup.recordOf(updaterId);
             if (!record || record.position == null || !isCurrent(record, updaterId)) continue;
             seen.add(updaterId);
-            nodes.set(updaterId, record);
+            if (!record.isUnproven) nodes.set(updaterId, record);
             queue.push(updaterId);
         }
         if (seen.size >= UPDATE_WALK_LIMIT) {
@@ -358,7 +362,7 @@ export function resolveUpdateLinks(events, {
             }
         }
         const targetId = targetIdOf(event, id);
-        const target = targetId ? info.lookup.recordOf(targetId) : null;
+        const target = targetId && !isUnproven(event) ? info.lookup.recordOf(targetId) : null;
         if (target && target.position != null
             && currentFor({ window: target.window, collectionId: info.collectionId, eventId: targetId })) {
             mark.updates = { eventId: targetId, position: target.position, summary: target.summary ?? '' };

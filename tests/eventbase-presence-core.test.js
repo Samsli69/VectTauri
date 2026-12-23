@@ -60,7 +60,7 @@ describe('private disclosures', () => {
     });
 
     it('accepts a later explicit disclosure of that single thread in the same frame', () => {
-        const disclosures = (text, from) => text === 'The secret of the crown' && from === 5 ? ['Queen'] : [];
+        const disclosures = (text, from) => text === 'The secret of the crown' && from === 5 ? [{ name: 'Queen', position: 9, isSure: false }] : [];
         const blockEvents = [secret, { ...secret, _sortFrame: 'local' }, { ...secret, _sortFrame: 'other' },
             { ...secret, open_threads: ['The secret of the crown', 'An unpaid debt'] }, { ...secret, source_window_end: undefined }];
         expect(labels({ blockEvents, ownFrames: ['local'], disclosures, merges: { Aria: ['Queen'] } }))

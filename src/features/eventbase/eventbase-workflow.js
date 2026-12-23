@@ -1705,6 +1705,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         return;
     }
 
+    const merges = ownCollection ? readEntityMerges([ownCollection.registryKey]) : {};
     let scene;
     if (settings.eventbase_presence_hints !== false && ownCollection) {
         // Walk only the end of long chats. A speaker may never say their own name.
@@ -1719,11 +1720,11 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
                 ...(testMessage ? [testMessage] : []),
             ],
             personaNames: accountPersonaNames(),
-            merges: readEntityMerges([ownCollection.registryKey]),
+            merges,
         };
     }
     const memoryInput = {
-        events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, sourceChat, coreFacts,
+        events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, sourceChat, coreFacts, merges,
         topSimilarity: settings._sceneBudget ? Math.max(...events.map(eventSimilarityOf)) : null,
         contextSize: contextSize ?? (settings.eventbase_adaptive_budget === true ? getContext()?.maxContext : undefined),
     };

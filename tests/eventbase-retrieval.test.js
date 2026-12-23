@@ -593,6 +593,21 @@ describe('retrieveEvents: the similarity threshold', () => {
         expect(events[0]._finalScore).toBeCloseTo(events[0]._formulaScore + 0.2);
     });
 
+    it('has the server skip every event while Skip visible events covers the whole chat, and none while it is off', async () => {
+        const thresholdAt = async (depth, chatLength) => {
+            backend.hybridQueryWithRerank.mockClear();
+            await retrieveEvents({
+                searchText: 'the duel', keywordQuery: 'the duel', chatLength, settings: { ...qdrantSettings, deduplication_depth: depth },
+                liveCollectionIds: ['qdrant:vf_eventbase_x'], additionalCandidates: [], skipLiveQuery: false,
+            });
+            return backend.hybridQueryWithRerank.mock.calls[0][4].visibleThreshold;
+        };
+        // Below 0 the server reads the skip as off.
+        expect(await thresholdAt(50, 24)).toBe(0);
+        expect(await thresholdAt(50, 100)).toBe(50);
+        expect(await thresholdAt(0, 24)).toBe(-1);
+    });
+
     it('runs no plain search at threshold 0, where every re-ranked event stays', async () => {
         const { events } = await retrieve(qdrantSettings);
         expect(backend.queryCollection).not.toHaveBeenCalled();

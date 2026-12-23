@@ -102,6 +102,58 @@ describe('updates at recall', () => {
         expect(result.resolvedEventIds).toEqual(['x']);
     });
 
+    it('says what the newer event changed once the budget cuts the old one, within the budget', () => {
+        const a = event('a', 10, { summary: 'Ana lives in the lighthouse', text: '[fact] Ana lives in the lighthouse\n' + 'x'.repeat(100) });
+        const b = event('b', 200, { updates: 'a', summary: 'Ana moves to the mill', text: '[fact] Ana moves to the mill' });
+        const others = Array.from({ length: 4 }, (_, i) => event('n' + i, 30 + i, { text: '[fact] ' + 'noise '.repeat(20) }));
+        indexCollectionEvents('up', [a, b, ...others]);
+        let cutCount = 0;
+        for (let cap = 400; cap <= 2400; cap += 100) {
+            const settings = {
+                eventbase_injection_format: 'densetext', eventbase_adaptive_budget: true,
+                _sceneBudget: { contextProfile: 1, totalBytes: 100000, caps: { eventBase: cap }, allocate: false },
+            };
+            const result = render([b, ...others, a], { settings, contextSize: 8192 });
+            const isOldKept = ids(result).includes('a');
+            const said = ' — Ana lives in the lighthouse';
+            const isSaid = result.text.includes('updates: msg 10' + said);
+            // Left out only when the old event is there to say it, or there is no room for it.
+            const hasRoom = new TextEncoder().encode(result.text).length + (isSaid ? 0 : new TextEncoder().encode(said).length) <= cap;
+            expect(isSaid).toBe(!isOldKept && hasRoom);
+            if (ids(result).length > 1) expect(new TextEncoder().encode(result.text).length).toBeLessThanOrEqual(cap);
+            if (isSaid) cutCount += 1;
+        }
+        expect(cutCount).toBeGreaterThan(0);
+    });
+
+    it('leaves the old event\'s summary out when it would take the block past the budget', () => {
+        const cappedAt = (events, cap) => render(events, { contextSize: 8192, settings: {
+            eventbase_injection_format: 'densetext', eventbase_adaptive_budget: true,
+            _sceneBudget: { contextProfile: 1, totalBytes: 100000, caps: { eventBase: cap }, allocate: false },
+        } });
+        const long = 'Ana lives in the lighthouse '.repeat(12).trim();
+        const a = event('a', 10, { summary: long, text: `[fact] ${long}` });
+        const b = event('b', 20, { updates: 'a' });
+        indexCollectionEvents('up', [a, b]);
+        const whole = cappedAt([b, a], 100).budget;
+        const tight = cappedAt([b, a], whole.bytes + 10);
+        expect(whole.overBytes).toBeGreaterThan(0);
+        expect(ids(tight)).toEqual(['b']);
+        expect(tight.text).toMatch(/updates: msg 10(?! —)/);
+        expect(tight.budget.overBytes).toBe(0);
+
+        // Several events that changed one: a wider budget never keeps fewer events.
+        const updaters = [30, 40, 50].map(end => event('u' + end, end, { updates: 'a' }));
+        const noise = [60, 70].map(end => event('n' + end, end, { text: '[fact] ' + 'noise '.repeat(20) }));
+        indexCollectionEvents('up', [a, ...updaters, ...noise]);
+        let keptCount = 0;
+        for (let cap = 400; cap <= 3000; cap += 10) {
+            const count = ids(cappedAt([...updaters, a, ...noise], cap)).length;
+            expect(count).toBeGreaterThanOrEqual(keptCount);
+            keptCount = count;
+        }
+    });
+
     it('never keeps a superseded event alone under a byte budget, including a reserved seat', () => {
         const a = event('a', 10, { summary: 'Old fact '.repeat(40), text: '[item_lost] ' + 'Old fact '.repeat(40) });
         const b = event('b', 20, { event_type: 'item_acquired', updates: 'a', summary: 'New fact '.repeat(40), text: '[item_acquired] ' + 'New fact '.repeat(40) });

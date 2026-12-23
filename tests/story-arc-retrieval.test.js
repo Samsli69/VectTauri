@@ -722,6 +722,40 @@ describe('retrieveEventsForTurn with StoryArc mode', () => {
             expect(postChatCompletionMock).toHaveBeenCalledTimes(1);
         });
 
+        it('keeps the event the player named by its open thread or its date, once, in its place in the block', async () => {
+            const promise = event(20, 'Nora owes Maro the silver compass', { _recallReason: 'thread', _sortFrame: COLLECTION });
+            retrieveEventsMock.mockResolvedValue({ ...preSearch, events: [event(9, 'pre-search hit'), promise] });
+            llmReplies({ shape: 'scene', subject: 'Nora' });
+            queryReturns([steps[29], steps[14]]);
+            const result = await callAgent(storyArcOn);
+            expect(starts(result.events)).toContain(20);
+            expect(starts(result.events)).not.toContain(9);
+            expect(result.events).toHaveLength(11);
+            expect(result.debug.storyArc.finalCount).toBe(11);
+            expect(new Set(result.events.map(each => each._sortFrame)).size).toBe(1);
+        });
+
+        it('writes the event the player named with the names StoryArc keeps, like the rest of its block', async () => {
+            entityMerges = { Nora: ['Oracle'] };
+            const promise = event(20, 'Oracle owes Maro the silver compass', { characters: ['Oracle', 'Maro'], _recallReason: 'thread', _sortFrame: COLLECTION });
+            listReturns([...steps, promise]);
+            retrieveEventsMock.mockResolvedValue({ ...preSearch, events: [promise] });
+            llmReplies({ shape: 'scene', subject: 'Nora' });
+            queryReturns([steps[29], steps[14]]);
+            const { events } = await callAgent(storyArcOn);
+            expect(events.find(each => each.event_id === 'id20').text).toBe('Nora owes Maro the silver compass');
+        });
+
+        it('adds nothing for one its block holds already, nor to a question about the past', async () => {
+            retrieveEventsMock.mockResolvedValue({ ...preSearch, events: [{ ...steps[29], _recallReason: 'thread' }] });
+            llmReplies({ shape: 'scene', subject: 'Nora' }, { shape: 'chain', subject: 'Nora' });
+            queryReturns([steps[29], steps[14]]);
+            expect((await callAgent(storyArcOn)).events).toHaveLength(10);
+            retrieveEventsMock.mockResolvedValue({ ...preSearch, events: [event(20, 'a promise', { _recallReason: 'thread' })] });
+            queryReturns([steps[29], steps[14]]);
+            expect(starts((await callAgent(storyArcOn)).events)).not.toContain(20);
+        });
+
         // The block is the chain recipe with no subject, as the free chain was judged.
         it('searches with the message alone, not the router\'s subject', async () => {
             entityMerges = { Nora: ['Oracle'] };

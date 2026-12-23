@@ -230,16 +230,16 @@ Une trentaine de produits comparés d'après leur documentation, leurs tickets e
 
 - **Détails perdus** ([2603.02473](https://arxiv.org/abs/2603.02473)) : secours par mots exacts dans les messages bruts.
 - **Tri par Jev** ([2609.34227](https://arxiv.org/abs/2609.34227)) : un appel pour écarter les souvenirs hors sujet ; il réduit cependant l'abstention correcte.
-- **Vue passée ou présente** ([2607.01935](https://arxiv.org/abs/2607.01935)) : garder l'ancien fait quand la question vise le passé.
-- **Croyances passées** ([2603.14646](https://arxiv.org/abs/2603.14646)) : écrire « X l'ignorait jusqu'au message N ».
-- **Qui a dit quoi** ([2602.01313](https://arxiv.org/abs/2602.01313)) : garder la source d'un ouï-dire.
-- **Amorce et paiement** ([2601.07033](https://arxiv.org/abs/2601.07033)) : un déclencheur facultatif sur un fil ouvert.
+- **Vue passée ou présente** ([2607.01935](https://arxiv.org/abs/2607.01935)) : garder l'ancien fait quand la question vise le passé. **Vérifié le 23/12, après l'audit** : l'ancien fait est déjà gardé et marqué. Corrigé : une rumeur ne remplace plus un fait, et le nouveau fait dit ce qu'il a changé quand le budget coupe l'ancien.
+- **Croyances passées** ([2603.14646](https://arxiv.org/abs/2603.14646)) : écrire « X l'ignorait jusqu'au message N ». **Fait le 23/12, après l'audit**, sous la forme « Informed later: X (msg N) » : les données prouvent la confidence, pas l'ignorance d'avant.
+- **Qui a dit quoi** ([2602.01313](https://arxiv.org/abs/2602.01313)) : garder la source d'un ouï-dire. **En partie, le 23/12, après l'audit** : un ouï-dire privé ou récent est signalé comme non confirmé. Pas de champ pour la source, que le résumé est déjà censé dire.
+- **Amorce et paiement** ([2601.07033](https://arxiv.org/abs/2601.07033)) : un déclencheur facultatif sur un fil ouvert. **Écarté le 23/12** : une entrée de lorebook au nom du personnage le fait déjà. Corrigé : un fil ou une date que le joueur nomme n'est plus perdu quand StoryArc garde son bloc.
 - **Notes réécrites en chaîne** ([2606.27472](https://arxiv.org/abs/2606.27472)) : reconstruire parfois Story State depuis les événements.
 - **Omissions à l'extraction** ([2511.03506](https://arxiv.org/abs/2511.03506)) : relire 30 événements à côté de leurs messages.
 - **Graphes** ([2601.01280](https://arxiv.org/abs/2601.01280)) : gain incertain, donc pas de graphe complet.
-- **Contexte long** ([2603.04814](https://arxiv.org/abs/2603.04814)) : ne rien rechercher quand tout le chat est déjà visible.
+- **Contexte long** ([2603.04814](https://arxiv.org/abs/2603.04814)) : ne rien rechercher quand tout le chat est déjà visible. **Écarté le 23/12** : aucun signal sûr. Corrigé : « Skip visible events » plus grand que le chat était sans effet avec « Re-rank in Qdrant ».
 - **Juges automatiques** ([2508.10014](https://arxiv.org/abs/2508.10014)) : vérifier qu'un juge reconnaît qui parle avant de s'y fier.
-- **Requêtes réécrites** ([2603.13301](https://arxiv.org/abs/2603.13301)) : écarter une requête du planificateur sans aucun mot de la scène.
+- **Requêtes réécrites** ([2603.13301](https://arxiv.org/abs/2603.13301)) : écarter une requête du planificateur sans aucun mot de la scène. **Écarté le 23/12** : il est fait pour remplacer « ton père » par un nom, donc de bonnes requêtes seraient perdues.
 - **Cache de prompt** ([2601.06007](https://arxiv.org/abs/2601.06007)) : ne pas réordonner les souvenirs.
 - **Embeddings locaux** ([2607.25180](https://arxiv.org/abs/2607.25180)) : modèle multilingue de 124 Mio, faible en chinois sur les longs textes.
 - **Jeux de questions publics** : ZH-4O ([2509.11860](https://arxiv.org/abs/2509.11860)), longs jeux de rôle en chinois, et MemGround ([2604.14158](https://arxiv.org/abs/2604.14158)), qui contient un scénario de jeu sur table. Ils éviteraient de mesurer sur une partie personnelle ; licences à vérifier.

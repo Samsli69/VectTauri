@@ -2,7 +2,7 @@ import { formatEventsForInjectionDetailed, formatStoryArcForInjection } from './
 import { consolidateMemories, currentMemory, memoryDetails, memoryTier, retainedMemory } from './memory-tiers.js';
 import { branchCheck } from './eventbase-message-hash.js';
 import { changedSinceLabels } from './eventbase-subject-keys-core.js';
-import { evolutionFor, indexedSocialCue, knownCharacterNames, newestPositionOf, threadDisclosures, updateLookupFor, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
+import { evolutionFor, indexedSocialCue, informedLater, knownCharacterNames, newestPositionOf, threadDisclosures, updateLookupFor, withStateHints, withThreadStatus } from './eventbase-subject-index.js';
 import { collectionIdOfFrame, resolveUpdateLinks } from './eventbase-updates-core.js';
 import { notPresentLabels } from './eventbase-presence-core.js';
 import { retrievalLimits } from '../../shared/scene-budget-core.js';
@@ -56,12 +56,13 @@ function _storyArcByteLimit({ settings, contextSize, shared, topSimilarity }) {
  * cache holds unannotated events so each swipe can use its own scene and index.
  * @param {object} params - `settings._sceneBudget` (scene-budget-core.js) replaces the fixed 15% and 8% targets;
  *   `coreFacts` are the pinned events the Core Facts block sends, which no `updates` link pulls in again;
- *   `topSimilarity` is the strongest raw match among the events, for its relevance bonus
+ *   `topSimilarity` is the strongest raw match among the events, for its relevance bonus;
+ *   `merges` are StoryArc's entity merges of the chat's collection: { kept name: [other names] }
  * @returns {{text: string, includedCount: number, requestedCount: number, selectedEvents: object[],
  *   resolvedEventIds: string[], budget?: {maxBytes: number, bytes: number, droppedBytes: number, overBytes: number,
  *     protectedOverBytes: number, fullBytes?: number, droppedCount?: number}}}
  */
-export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared, coreFacts = [], topSimilarity = null }) {
+export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared, coreFacts = [], topSimilarity = null, merges = {} }) {
     const current = branchCheck(sourceChat);
     const ownFrames = ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [];
     const verified = currentMemory(sourceChat, ownFrames);
@@ -109,6 +110,13 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
         knownNames: knownCharacterNames(ownCollection.collectionId),
     }) : undefined;
     let block = ownCollection ? withThreadStatus(events, ownCollection.collectionId, ownCollection.registryKey, current) : events;
+    if (ownCollection && Array.isArray(sourceChat)) {
+        block = block.map((event, index) => {
+            if (!ownFrames.includes(event._sortFrame) || !current(event)) return event;
+            const later = informedLater(events[index], ownCollection.collectionId, current, merges);
+            return later.length ? { ...event, _informedLater: later } : event;
+        });
+    }
     if (ownCollection && settings.eventbase_state_hints === true) {
         block = withStateHints(block, ownCollection.collectionId, ownCollection.registryKey, current);
     }
@@ -140,12 +148,12 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
         });
     }
     // The marks live on copies used only for formatting; the selected events keep their identity and cache. A summary
-    // is shown only when the event it names is not in this block. StoryArc keeps it always: its byte cut can drop the
+    // is shown only when the event it names is not among the ones present. StoryArc keeps it always: its byte cut can drop the
     // replacement line after this point, and the summary is then the only sign of the current state.
     const displayMarks = new Map();
-    const applyUpdateMarks = (blockEvents, currentEvents, keepSummaries = false) => {
+    const applyUpdateMarks = (blockEvents, currentEvents, { presentEvents = currentEvents, keepSummaries = false } = {}) => {
         if (!updateMarks.size) return blockEvents;
-        const ids = new Set(currentEvents.map(event => String(event.event_id)));
+        const ids = new Set(presentEvents.map(event => String(event.event_id)));
         const shown = mark => {
             if (!mark) return undefined;
             return { ...mark, summary: keepSummaries || !ids.has(String(mark.eventId)) ? mark.summary : '' };
@@ -186,7 +194,7 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
         const maxBytes = _storyArcByteLimit({ settings, contextSize, shared, topSimilarity });
         const options = { ...marks, arcAgeAt };
         if (Number.isFinite(maxBytes)) options.maxBytes = maxBytes;
-        block = applyUpdateMarks(block, events, true);
+        block = applyUpdateMarks(block, events, { keepSummaries: true });
         const formatted = formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, options);
         const selectedEvents = Array.isArray(formatted.keptIndexes)
             ? events.filter((_, index) => formatted.keptIndexes.includes(index))
@@ -222,8 +230,7 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
             return { ...event, state_hints: hints };
         });
     }
-    block = applyUpdateMarks(block, events);
-    const full = formatEventsForInjectionDetailed(block, settings, marks);
+    const full = formatEventsForInjectionDetailed(applyUpdateMarks(block, events), settings, marks);
     if ((!shared && settings.eventbase_adaptive_budget !== true) || !Number.isFinite(contextSize) || contextSize <= 0 || block.length < 2) {
         return { ...full, selectedEvents: events, resolvedEventIds: resolvedUpdateIds(events) };
     }
@@ -286,10 +293,14 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
         if (count > 1 && reserved >= count) indexes[count - 1] = reserved;
         indexes = withRequired(indexes);
         const pick = rows => rows && indexes.map(i => rows[i]);
-        const formatted = formatEventsForInjectionDetailed(pick(block), settings, {
+        const picked = pick(events);
+        const formatWith = presentEvents => formatEventsForInjectionDetailed(applyUpdateMarks(pick(block), picked, { presentEvents }), settings, {
             changedSince: pick(marks.changedSince), notPresent: pick(marks.notPresent),
         });
-        return { ...formatted, selectedEvents: pick(events), requestedCount: events.length, isProtected: count === 1 };
+        // A mark says by its summary what the budget cut at its other end, where there is room for it.
+        let formatted = formatWith(picked);
+        if (updateMarks.size && encoder.encode(formatted.text).length > bytes) formatted = formatWith(events);
+        return { ...formatted, selectedEvents: picked, requestedCount: events.length, isProtected: count === 1, resolvedEventIds: resolvedUpdateIds(picked) };
     };
     // If even the smallest reserved pair overflows, try the ordinary prefix.
     if (reserved > 1 && encoder.encode(render(2).text).length > bytes) reserved = -1;
@@ -308,6 +319,5 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
     return {
         ...bestResult,
         budget: budgetOf(best.text, best.selectedEvents, Math.max(0, fullBytes - encoder.encode(best.text).length), Boolean(best.isProtected)),
-        resolvedEventIds: resolvedUpdateIds(best.selectedEvents),
     };
 }

@@ -62,12 +62,70 @@ it('tracks confirmed recipients separately from reports, guesses and reused thre
         disclosure(4, 'Dan', { resolved_threads: ['letter'], open_threads: [] }), disclosure(5, 'Eli'),
     ];
     indexCollectionEvents('mine', events);
-    expect(prompt(first)).toContain('Informed then: Ana. Informed later: Bo, Dan.');
+    expect(prompt(first)).toContain('Informed then: Ana. Informed later: Bo (msg 2), Dan (msg 4). Others need separate evidence.');
     expect(prompt(first, chat.slice(0, 2))).not.toContain('Informed later');
+    // Told in every format, with the state cues off too; never on another chat's event of the same thread.
+    const inStoryArc = formatRetrievedMemories({ ownCollection, sourceChat: chat, events: [first], settings: {}, storyArcShape: 'scene' }).text;
+    expect(inStoryArc).toContain('(Informed then: Ana. Informed later: Bo (msg 2), Dan (msg 4). Others need separate evidence.)');
+    expect(prompt({ ...first, _sortFrame: 'other' })).toContain('Informed then: Ana. Others need separate evidence.');
+    expect(first).not.toHaveProperty('_informedLater');
     const rows = characterLedger([...events, observed(6, 'Bo witnesses a ceremony.'), observed(7, 'Ana believes a rumor.')]);
     expect(rows).toContainEqual({ text: 'Bo', name: 'Private information · msg 2' });
     expect(rows).toContainEqual({ text: 'Bo', name: 'witness · msg 6' });
     expect(JSON.stringify(rows)).not.toMatch(/Cy|Bystander|Sensitive|letter|rumor/);
+});
+
+it('names who was told later when the extractor gave no basis, and the first eight of a crowd', () => {
+    const told = (i, people, patch) => observed(i, 'Sensitive detail.', {
+        characters: people, open_threads: ['letter'], informed_characters: people, state_basis: undefined, ...patch,
+    });
+    const first = told(1, ['Ana']);
+    const crowd = Array.from({ length: 11 }, (_, i) => 'NPC' + i);
+    indexCollectionEvents('mine', [first, told(2, ['ana', 'Bo']), told(3, ['Cy'], { state_basis: 'belief' }), told(4, ['Bo', 'Dan'])]);
+    expect(prompt(first)).toContain('Informed then: Ana. Informed later: Bo (msg 2), Dan (msg 4). Others need separate evidence.');
+    addIndexedEvents('mine', [told(5, crowd)]);
+    expect(prompt(first)).toContain('NPC5 (msg 5), 5 more. Others need separate evidence.');
+});
+
+it('names nobody as told later by an edited record, whose first basis is lost, and one person once whatever the case', () => {
+    const told = (i, person, patch) => observed(i, 'Sensitive detail.', {
+        characters: [person], open_threads: ['letter'], informed_characters: [person], ...patch,
+    });
+    const first = told(1, 'Ana');
+    indexCollectionEvents('mine', [first, told(2, 'Bo'), told(3, 'Cy', { state_basis: 'edited' }), told(5, 'bo')]);
+    expect(prompt(first)).toContain('Informed then: Ana. Informed later: Bo (msg 2). Others need separate evidence.');
+});
+
+it('counts the names StoryArc merged as one person among those told later', () => {
+    const told = (i, person) => observed(i, 'Sensitive detail.', { characters: [person], open_threads: ['letter'], informed_characters: [person] });
+    const first = told(1, 'Aria');
+    indexCollectionEvents('mine', [first, told(2, 'the Queen'), told(3, 'Captain Bo'), told(4, 'Bo')]);
+    const line = extra => formatRetrievedMemories({ ownCollection, sourceChat: chat, events: [first], settings: {}, ...extra }).text;
+    const merges = { Aria: ['The Queen'], Bo: ['Captain Bo'] };
+    expect(line({ merges })).toContain('Informed then: Aria. Informed later: Bo (msg 3). Others need separate evidence.');
+    expect(line({ merges, storyArcShape: 'scene' })).toContain('Informed then: Aria. Informed later: Bo (msg 3). Others need separate evidence.');
+    expect(line({})).toContain('Informed later: the Queen (msg 2), Captain Bo (msg 3), Bo (msg 4).');
+});
+
+it('says the same of an edited private event with the state cues on or off, once', () => {
+    const first = observed(1, 'Sensitive detail.', { open_threads: ['letter'], informed_characters: ['Ana'], state_basis: 'edited' });
+    indexCollectionEvents('mine', [first, observed(2, 'Sensitive detail.', { open_threads: ['letter'], informed_characters: ['Bo'] })]);
+    for (const isOn of [true, false]) {
+        const { text } = formatRetrievedMemories({ ownCollection, sourceChat: chat, events: [first], settings: { eventbase_state_hints: isOn } });
+        expect(text).toContain('Edited audience: Ana. Verify against the story. Informed later: Bo (msg 2). Others need separate evidence.');
+        expect(text.match(/Edited audience/g)).toHaveLength(1);
+    }
+});
+
+it('says of a private rumour or belief that it is one, in every format, and nothing more of a private fact', () => {
+    const whispered = basis => observed(1, 'Ana whispers to Bo that the duke is dead.', { event_type: 'revelation', informed_characters: ['Ana', 'Bo'], state_basis: basis });
+    const shapes = [{ settings: {} }, { settings: { eventbase_injection_format: 'densetext', eventbase_state_hints: true } }, { settings: {}, storyArcShape: 'chain' }];
+    for (const shape of shapes) {
+        const text = basis => formatRetrievedMemories({ ownCollection, sourceChat: chat, events: [whispered(basis)], ...shape }).text;
+        expect(text('report')).toContain('Informed then: Ana, Bo. Reported account. Unconfirmed. Others need separate evidence.');
+        expect(text('belief')).toContain('Informed then: Ana, Bo. Character belief. May be mistaken. Others need separate evidence.');
+        expect(text('observed')).toContain('Informed then: Ana, Bo. Others need separate evidence.');
+    }
 });
 
 it('resolves paraphrased facts, reversed ownership and directional relationships across languages', () => {

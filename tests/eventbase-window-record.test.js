@@ -324,7 +324,7 @@ describe("the subject index a listing fills", () => {
         const metadata = { ...bond('disclosure', 22), open_threads: ['Crown'], informed_characters: ['Elena'] };
         listingHolds([{ hash: 1, text: 'a confidence', metadata }]);
         await loadEventWindows(registryKey, SETTINGS);
-        expect(threadDisclosures(collectionId, 'Crown', 10)).toEqual(['Elena']);
+        expect(threadDisclosures(collectionId, 'Crown', 10)).toMatchObject([{ name: 'Elena' }]);
         announceEventsRemoved(collectionId, ['disclosure']);
         expect(threadDisclosures(collectionId, 'Crown', 10)).toEqual([]);
     });

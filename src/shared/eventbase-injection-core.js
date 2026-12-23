@@ -61,7 +61,7 @@ export function eventSummaryFromText(text) {
  */
 function _cleanEventForInjection(event, timeAgo = '') {
     const hints = [...(event.state_hints ?? [])];
-    if (Array.isArray(event.informed_characters) && event.informed_characters.length && !hints.some(hint => /^(Informed then|Edited audience):/u.test(hint))) {
+    if (Array.isArray(event.informed_characters) && event.informed_characters.length) {
         hints.push(audienceCue(event));
     }
     return {
@@ -398,15 +398,32 @@ const STORY_ARC_HEADER_BY_SHAPE = {
     current: `The latest events of this thread, newest → oldest. ${STORY_LINE_NOTE}`,
 };
 
-// Keep every link, all audience/state annotations and the position in story order.
-// Only reduce details of verified older events. A why/chain query needs both causal fields.
+const UNPROVEN_NOTES = new Map([['belief', 'Character belief. May be mistaken.'], ['report', 'Reported account. Unconfirmed.']]);
+/** What a line says of an event known by a belief or a report, by its state_basis; '' for one the story shows. */
+export const unprovenNoteOf = event => UNPROVEN_NOTES.get(event?.state_basis) ?? '';
+
+const MAX_LATER_NAMES = 8;
+const isPlainName = person => typeof person === 'string' && person.trim() && !/[<>\r\n]/u.test(person);
+
+/** Who was told an event's secret later, each with the message, the first told first: `_informedLater`, from the memory block. */
+function informedLaterText(event) {
+    const later = (event._informedLater ?? []).filter(({ name }) => isPlainName(name));
+    if (!later.length) return '';
+    const shown = later.slice(0, MAX_LATER_NAMES).map(({ name, position }) => `${name} (msg ${position})`);
+    if (later.length > shown.length) shown.push(`${later.length - shown.length} more`);
+    return ` Informed later: ${shown.join(', ')}.`;
+}
+
+/** Who knows a private event, then and since, and whether it is a belief or a report. */
 function audienceCue(event) {
     const people = event.informed_characters;
     if (!Array.isArray(people) || !people.length) return '';
-    const valid = people.every(person => typeof person === 'string' && person.trim() && !/[<>\r\n]/u.test(person));
+    const valid = people.every(isPlainName);
     const label = event.state_basis === 'edited' ? 'Edited audience' : 'Informed then';
     const audience = valid ? label + ': ' + people.join(', ') : 'Private audience uncertain';
-    return audience + '. Others need separate evidence.';
+    const note = unprovenNoteOf(event);
+    const check = event.state_basis === 'edited' ? ' Verify against the story.' : '';
+    return `${audience}.${check}${informedLaterText(event)}${note ? ` ${note}` : ''} Others need separate evidence.`;
 }
 
 function arcAudience(event) {
@@ -414,6 +431,8 @@ function arcAudience(event) {
     return cue ? ' (' + cue + ')' : '';
 }
 
+// Keep every link, all audience/state annotations and the position in story order.
+// Only reduce details of verified older events. A why/chain query needs both causal fields.
 function arcLine(event, shape, age) {
     if (!(age > 100) || event.importance >= 8 || event.thread_status?.length ||
         event.informed_characters?.length || !eventSummaryFromText(event.text)) return formatStoryLine(event);

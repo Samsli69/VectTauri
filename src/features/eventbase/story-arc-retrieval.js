@@ -341,7 +341,7 @@ export function startStoryRecipeReads(params) {
  * @param {(storedEvents: object[], keptNames: {question: string, subject: string}) => Promise<string[]|null>} [params.pickThreads] - Asks an LLM which threads could hold the answer; null when that failed
  * @param {(events: object[], keptNames: {question: string, subject: string}, lineCount: number) => Promise<object[]|null>} [params.chooseBlockEvents] - Asks an LLM which of a long block's events answer the question; null when that failed. Without it or shouldCutByRule, no block is cut
  * @param {boolean} [params.shouldCutByRule] - Cut a long block by the fixed rule, with no LLM, as an ordinary turn does
- * @returns {Promise<{events: object[], blockShape: string, ruleName: string, cutRuleName: string, pickedThreadCount: number, entityNames: {name: string, keptName: string}[], failedSearchCount: number, searchFailureMessage: string, setupFailureMessage: string}>} blockShape says which block the events suit, entityNames which other names the question used, failedSearchCount how many of the recipe's searches failed, so its events may be missing some, and setupFailureMessage the first that failed on its setup
+ * @returns {Promise<{events: object[], readable?: (events: object[]) => object[], blockShape: string, ruleName: string, cutRuleName: string, pickedThreadCount: number, entityNames: {name: string, keptName: string}[], failedSearchCount: number, searchFailureMessage: string, setupFailureMessage: string}>} readable leaves out the events whose messages are gone and writes the others with the kept names, as the block's are; blockShape says which block the events suit, entityNames which other names the question used, failedSearchCount how many of the recipe's searches failed, so its events may be missing some, and setupFailureMessage the first that failed on its setup
  */
 export async function retrieveStoryRecipeEvents(route, params) {
     const { chatLength, sourceChat, settings, storyArcCollectionKey, skipContextDedup, startedReads, pickThreads = async () => [], chooseBlockEvents, shouldCutByRule = false } = params;
@@ -389,6 +389,7 @@ export async function retrieveStoryRecipeEvents(route, params) {
     const ruleName = pickedThreads === null ? STORY_ROUTE_RULE.THREAD_PICK_FAILED : selection.ruleName;
     return {
         events,
+        readable,
         blockShape: selection.blockShape,
         ruleName: events.length || isWaitingForLinks ? ruleName : STORY_ROUTE_RULE.RECIPE_FOUND_NOTHING,
         cutRuleName,

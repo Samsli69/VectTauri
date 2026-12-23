@@ -18,7 +18,7 @@ import { holdsName } from './story-arc-entity-core.js';
  * @param {string[]} params.recentTexts - The scene's last messages, as the prompt shows them
  * @param {string[]} [params.speakerNames] - Recent non-user speakers, even if a line never names its speaker
  * @param {string[]} [params.ownFrames] - Bare and registry names of the active collection
- * @param {(text: string, from: number) => string[]} [params.disclosures] - Names explicitly informed later in this chat
+ * @param {(text: string, from: number) => Array<{name: string}>} [params.disclosures] - Who is explicitly informed later in this chat
  * @param {string[]} params.personaNames - The user's persona names, never marked
  * @param {Record<string, string[]>} params.merges - StoryArc's entity merges: { kept name: [other names] }
  * @returns {Array<string[]|null>} One entry per block event, in the block's order; names sorted
@@ -59,7 +59,7 @@ export function notPresentLabels({ blockEvents, knownNames, recentTexts, persona
         const threads = event?.open_threads;
         if (disclosures && audience.length && Array.isArray(threads) && threads.length === 1 && !event.resolved_threads?.length
             && Number.isSafeInteger(event.source_window_end) && event.source_window_end >= 0 && (event._sortFrame == null || ownFrames.includes(event._sortFrame))) {
-            for (const name of disclosures(threads[0], event.source_window_end)) named.add(keyOf(name));
+            for (const { name } of disclosures(threads[0], event.source_window_end)) named.add(keyOf(name));
         }
         const absent = present.filter(({ key }) => !named.has(key)).map(({ kept }) => kept);
         return absent.length ? absent : null;

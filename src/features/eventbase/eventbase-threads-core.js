@@ -22,6 +22,9 @@ function labels(values) {
  * Keep every source, including past resolutions, so deleting a swipe's ending
  * restores the earlier status without writing a separate copy of the story.
  */
+/** An edit replaces the basis the event had, so an edited record may have been a rumour. */
+const UNSURE_BASES = new Set(['belief', 'report', 'edited']);
+
 export class ThreadIndex {
     byKey = new Map();
     byEvent = new Map();
@@ -52,7 +55,7 @@ export class ThreadIndex {
         for (const key of keys) {
             if (!this.byKey.has(key)) this.byKey.set(key, new Map());
             this.byKey.get(key).set(id, { window, position, closed: resolved.has(key) && !opened.has(key), informed,
-                observed: event.state_basis === 'observed' && Array.isArray(event.characters)
+                isSure: !UNSURE_BASES.has(event.state_basis) && Array.isArray(event.characters)
                     && informed.every(name => event.characters.includes(name)),
                 text: opened.get(key) ?? resolved.get(key) });
         }
@@ -86,15 +89,27 @@ export class ThreadIndex {
         return open;
     }
 
-    disclosures(text, from, current = () => true, observedOnly = false) {
+    /**
+     * Who later events of a thread tell its secret, through its first closure.
+     * @param {string} text - The thread's label
+     * @param {number} from - The position it is known from
+     * @param {(window: object) => boolean} current
+     * @returns {Array<{name: string, position: number, isSure: boolean}>} Each name once, case ignored, by the first event
+     *   telling it, a sure one before any other: told in the scene, not in a belief, a report or an edited record; in the order told
+     */
+    disclosures(text, from, current = () => true) {
         if (!Number.isSafeInteger(from) || from < 0) return [];
         const key = threadKey(text);
         const until = this.closure(key, from, current);
-        const names = new Set();
-        for (const { position, informed, window, observed } of this.byKey.get(key)?.values() ?? []) {
-            if ((!observedOnly || observed) && position > from && position <= until && current(window)) for (const name of informed) names.add(name);
+        const told = new Map();
+        for (const { position, informed, window, isSure } of this.byKey.get(key)?.values() ?? []) {
+            if (position <= from || position > until || !current(window)) continue;
+            for (const name of informed) {
+                const known = told.get(threadKey(name));
+                if (!known || (isSure && !known.isSure) || (isSure === known.isSure && position < known.position)) told.set(threadKey(name), { name, position, isSure });
+            }
         }
-        return [...names];
+        return [...told.values()].sort((a, b) => a.position - b.position);
     }
 
     annotate(event, current = () => true) {

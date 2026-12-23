@@ -79,10 +79,10 @@ describe('persistent thread evidence', () => {
             tells(6, 'Ana'), tells(15, 'Bo'), { ...tells(18, 'Cy'), open_threads: [secret, debt] },
             { ...tells(27, 'Dan'), open_threads: [], resolved_threads: [secret] }, tells(60, 'Elle'),
         ]);
-        expect(threadDisclosures('chat', secret, 6)).toEqual(['Bo', 'Dan']);
+        expect(threadDisclosures('chat', secret, 6)).toEqual([{ name: 'Bo', position: 15, isSure: false }, { name: 'Dan', position: 27, isSure: false }]);
         expect(threadDisclosures('other', secret, 6)).toEqual([]);
         expect(threadDisclosures('chat', secret, undefined)).toEqual([]);
         forgetIndexedEvents('chat', ['Dan', 'Elle']);
-        expect(threadDisclosures('chat', secret, 6)).toEqual(['Bo']);
+        expect(threadDisclosures('chat', secret, 6).map(({ name }) => name)).toEqual(['Bo']);
     });
 });

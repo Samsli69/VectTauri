@@ -34,6 +34,7 @@ import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS } from '../../shared/timed-r
 import { isMessageKnown, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
+import { unprovenNoteOf } from '../../shared/eventbase-injection-core.js';
 import { noteMemoryBlockBudget } from '../../shared/context-report.js';
 import { log } from '../../sillytavern/log.js';
 
@@ -583,6 +584,8 @@ function _format(events, fullDetail = false, maxChars = 0, maxBytes = 0) {
         // Mentioning a character does not establish that they heard a secret.
         const informed = evt.metadata?.informed_characters;
         if (Array.isArray(informed) && informed.length) blockLines.push(`  Informed then: ${informed.join(', ')}`);
+        const note = unprovenNoteOf(evt.metadata);
+        if (note) blockLines.push(`  ${note}`);
         if (fullDetail) {
             for (const d of _detailLines(evt.metadata || {})) blockLines.push(`  ${d}`);
         }

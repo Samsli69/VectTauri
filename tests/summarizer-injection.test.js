@@ -368,6 +368,16 @@ describe('buildSummarizerInjection (the Summarizer preview path)', () => {
         expect(out.text.split('\n')).toContain('  Informed then: Heron, Engni');
     });
 
+    it.each([
+        ['report', '  Reported account. Unconfirmed.'], ['belief', '  Character belief. May be mistaken.'], ['observed', null], [undefined, null],
+    ])('says of an event known by %s how sure it is, private or not', async (basis, line) => {
+        for (const informed of [undefined, ['Heron']]) {
+            mocks.listChunks.mockResolvedValue({ items: [ev(8, '[TALK] The duke is dead', { characters: ['Heron'], informed_characters: informed, state_basis: basis })] });
+            const { text } = await buildSummarizerInjection(SETTINGS({ summarizer_injection_full_detail: false }));
+            expect(text.split('\n').filter(each => /Reported|belief/.test(each))).toEqual(line ? [line] : []);
+        }
+    });
+
     it('full-detail mode lists structured fields (content-only) under each summary', async () => {
         mocks.listChunks.mockResolvedValue({ items: [
             ev(8, '[TALK] Pact sealed', {

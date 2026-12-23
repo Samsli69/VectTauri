@@ -173,24 +173,11 @@ export function socialReport(events) {
 }
 
 // A cue describes the evidence at that point in the story, never another person's present knowledge.
-export function socialCue(point, history, current, disclosed = []) {
+// Who knows a private event is said by its own line (audienceCue in eventbase-injection-core.js).
+export function socialCue(point, history, current) {
     const event = asRecord(point);
-    if (!event || (event.state_basis !== 'observed' && !(event.state_basis === 'edited' && event.informed_characters?.length))) return '';
+    if (event?.state_basis !== 'observed' || event.informed_characters?.length) return '';
     const cast = names(event.characters);
-    if (event.informed_characters?.length) {
-        const informed = names(event.informed_characters);
-        const known = [...cast].filter(([key]) => informed.has(key)).map(([, name]) => name);
-        if (!known.length || known.length !== event.informed_characters.length) return '';
-        if (event.state_basis === 'edited') {
-            const edited = 'Edited audience: ' + known.join(', ') + '. Verify against the story.';
-            return edited.length <= 160 ? edited : '';
-        }
-        const later = [...names(disclosed)].filter(([key]) => !informed.has(key)).map(([, name]) => name);
-        const first = 'Informed then: ' + known.join(', ') + '.';
-        const extra = later.length ? ' Informed later: ' + later.join(', ') + '.' : '';
-        const cue = first + (first.length + extra.length <= 125 ? extra : '') + ' Others need separate evidence.';
-        return cue.length <= 160 ? cue : '';
-    }
     const holders = knowledge(event, cast);
     if (holders.length) {
         const cue = holders.map(holder => holder.name + ' · ' + holder.kind).join(', ') + ' at the time; do not assume shared knowledge.';

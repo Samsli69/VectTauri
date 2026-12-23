@@ -30,7 +30,7 @@ Basically, it's the 1 useful thing a rolling summary does, always reminding the 
 
 Each label gives the last source message of the recorded window, counting from zero. A missing position reads “message unknown”. A window may cover a flashback. The number says nothing about elapsed story time.
 
-“Informed then” lists the recorded audience of a private exchange even with full detail off. With full detail on, “Open then” and “Resolved then” describe the state at that moment. A later event can change it.
+“Informed then” lists the recorded audience of a private exchange even with full detail off. With full detail on, “Open then” and “Resolved then” describe the state at that moment. A later event can change it. An event the story only tells as a rumor or a belief says so too: “Reported account. Unconfirmed.” or “Character belief. May be mistaken.”
 
 A few things to know:
 

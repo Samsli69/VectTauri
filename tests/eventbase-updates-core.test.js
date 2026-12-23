@@ -122,6 +122,29 @@ describe('resolveUpdateLinks', () => {
         expect(result.required.get(a).map(item => item.event_id)).toEqual(['c', 'd', 'b']);
     });
 
+    it.each(['report', 'belief'])('lets no %s supersede a fact, nor say it updates one, but walks past it to the fact after', (basis) => {
+        const a = event('a', 10);
+        const rumour = event('r', 20, { updates: 'a', state_basis: basis });
+        const alone = resolve([a, rumour], buildIndex(a, rumour));
+        expect(alone.events).toEqual([a, rumour]);
+        expect(alone.marks.size).toBe(0);
+        const b = event('b', 30, { updates: 'r', state_basis: 'observed' });
+        const walked = resolve([a], buildIndex(a, rumour, b));
+        expect(walked.events.map(item => item.event_id)).toEqual(['b', 'a']);
+        expect(markOf(walked, 'a').supersededBy).toMatchObject({ eventId: 'b' });
+        expect(markOf(resolve([rumour], buildIndex(a, rumour, b)), 'r')).toMatchObject({ supersededBy: { eventId: 'b' } });
+    });
+
+    it('lets an edited record supersede, and remembers a rumour through a rewrite that carries only some fields', () => {
+        const a = event('a', 10);
+        expect(resolve([a], buildIndex(a, event('b', 20, { updates: 'a', state_basis: 'edited' }))).addedIds).toEqual(['b']);
+        const index = buildIndex(a, event('r', 20, { updates: 'a', state_basis: 'report' }));
+        index.add({ event_id: 'r', source_window_end: 20, updates: 'a' });
+        expect(resolve([a], index).addedIds).toEqual([]);
+        index.add(event('r', 20, { updates: 'a', state_basis: 'observed' }));
+        expect(resolve([a], index).addedIds).toEqual(['r']);
+    });
+
     it('terminates on a cycle instead of walking forever', () => {
         const a = event('a', 10, { updates: 'b' });
         const b = event('b', 20, { updates: 'a' });

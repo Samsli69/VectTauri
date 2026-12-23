@@ -21,7 +21,7 @@ import { EvolutionHistory } from '../../shared/character-evolution.js';
 import { EmotionalHistory, socialCue } from '../../shared/rp-social.js';
 import { newestEvidence, sourceWindow } from './eventbase-message-hash.js';
 import { StateIndex } from './eventbase-state-core.js';
-import { ThreadIndex } from './eventbase-threads-core.js';
+import { ThreadIndex, threadKey } from './eventbase-threads-core.js';
 import { subjectKeysOf } from './eventbase-subject-keys-core.js';
 import { UpdateIndex } from './eventbase-updates-core.js';
 
@@ -317,13 +317,33 @@ export function openThreadLabels(collectionId, current) {
     return _indexByCollection.get(collectionId)?.threads.openLabels(current) ?? [];
 }
 
-/** Only for verified memories from the active collection. Resolve a disclosure
- * before thread annotations remove the labels of resolved threads. */
+/** Only for verified memories from the active collection. */
 export function indexedSocialCue(event, collectionId, current) {
-    const index = _indexByCollection.get(collectionId);
-    const later = event.informed_characters?.length && event.open_threads?.length === 1 && !event.resolved_threads?.length
-        ? index?.threads.disclosures(event.open_threads[0], event.source_window_end, current, true) : [];
-    return socialCue(event, index?.emotions, current, later);
+    return socialCue(event, _indexByCollection.get(collectionId)?.emotions, current);
+}
+
+/**
+ * Who a later scene tells a private event's secret, for one of a single open thread. Only for a verified memory from the
+ * active collection, as stored: thread annotations remove the labels of resolved threads.
+ * @param {object} event
+ * @param {string} collectionId
+ * @param {(window: object) => boolean} current
+ * @param {Record<string, string[]>} [merges] - StoryArc's entity merges: { kept name: [other names] }
+ * @returns {Array<{name: string, position: number}>} Each person once, by the kept name
+ */
+export function informedLater(event, collectionId, current, merges = {}) {
+    if (!event.informed_characters?.length || event.open_threads?.length !== 1 || event.resolved_threads?.length) return [];
+    const keptByKey = new Map(Object.entries(merges).flatMap(([kept, others]) => others.map(other => [threadKey(other), kept])));
+    const keptOf = name => keptByKey.get(threadKey(name)) ?? name;
+    const known = new Set(event.informed_characters.map(name => threadKey(keptOf(name))));
+    const later = [];
+    for (const { name, position, isSure } of threadDisclosures(collectionId, event.open_threads[0], event.source_window_end, current)) {
+        const key = threadKey(keptOf(name));
+        if (!isSure || known.has(key)) continue;
+        known.add(key);
+        later.push({ name: keptOf(name), position });
+    }
+    return later;
 }
 
 export function evolutionFor(collectionId) {

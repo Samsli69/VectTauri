@@ -3,6 +3,7 @@
  * event in its own chat. Message order need not be the story's chronological
  * order. A later note never erases a memory, proves a cure or transfers an item.
  */
+import { unprovenNoteOf } from '../../shared/eventbase-injection-core.js';
 import { newestEvidence } from './eventbase-message-hash.js';
 import { parseStoryTime } from '../../shared/story-time.js';
 import { subjectKeysOf } from './eventbase-subject-keys-core.js';
@@ -44,7 +45,7 @@ function stateOf(event, keys) {
 function note(source, records, current) {
     if (!source.key) {
         if (source.basis === 'edited') return 'Edited record. Verify against the story.';
-        return source.basis === 'belief' ? 'Character belief. May be mistaken.' : 'Reported account. Unconfirmed.';
+        return unprovenNoteOf({ state_basis: source.basis });
     }
     const evidence = newestEvidence(records, current);
     // Do not let listing order promote a mixed-evidence tie to observed.

@@ -149,8 +149,9 @@ async function _retrieveWithStoryArc(params) {
             });
         // Without links the ordinary turn's block is only the closest hits, so it keeps the pre-search.
         // An event the Core Facts block holds is not injected again in StoryArc's block.
-        const blockEvents = dedupeAgainstCoreFacts(recalled.events, preSearch.coreFacts);
-        const isBlockKept = blockEvents.length > 0 && !(isOrdinary && recalled.ruleName === STORY_ROUTE_RULE.LINKS_NOT_GENERATED);
+        const recipeEvents = dedupeAgainstCoreFacts(recalled.events, preSearch.coreFacts);
+        const isBlockKept = recipeEvents.length > 0 && !(isOrdinary && recalled.ruleName === STORY_ROUTE_RULE.LINKS_NOT_GENERATED);
+        const blockEvents = isOrdinary && isBlockKept ? _withSceneRecall(recipeEvents, preSearch.events, recalled.readable) : recipeEvents;
         storyArc.ruleName = isOrdinary && isBlockKept ? STORY_ROUTE_RULE.ORDINARY_TURN : recalled.ruleName;
         storyArc.cutRuleName = isBlockKept ? recalled.cutRuleName : '';
         storyArc.finalCount = isBlockKept ? blockEvents.length : 0;
@@ -172,6 +173,22 @@ async function _retrieveWithStoryArc(params) {
     const kept = { events: preSearch.events, coreFacts: preSearch.coreFacts, debug: { ...preSearch.debug, storyArc } };
     // A router that failed cost the turn StoryArc's block, which the turn reports as it does Agent Mode's planner.
     return routerFailureMessage ? _withFailedSearch(kept, routerFailureMessage) : kept;
+}
+
+/**
+ * An ordinary turn's block with the one event the pre-search seated because the player named its open thread or its date
+ * (eventbase-scene-recall.js), which the block would drop with the rest of the pre-search. It takes the block's frame,
+ * as StoryArc names the same collection otherwise, so it is sent in its place in the story, and the names StoryArc keeps.
+ *
+ * @param {object[]} blockEvents - At least one
+ * @param {object[]} preSearchEvents
+ * @param {(events: object[]) => object[]} readable - From retrieveStoryRecipeEvents
+ * @returns {object[]}
+ */
+function _withSceneRecall(blockEvents, preSearchEvents, readable) {
+    const named = preSearchEvents.find(event => event._recallReason);
+    if (!named || blockEvents.some(event => String(event.event_id) === String(named.event_id))) return blockEvents;
+    return [...blockEvents, ...readable([{ ...named, _sortFrame: blockEvents[0]._sortFrame }])];
 }
 
 /**

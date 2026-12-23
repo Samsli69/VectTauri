@@ -913,7 +913,8 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
     }
     const halfLife = !chatLength || chatLength === 0 ? 40 : Math.max(40, chatLength * 0.20);
     const dedupDepthForFilter = settings.deduplication_depth ?? 0;
-    const visibleThresholdForFilter = dedupDepthForFilter > 0 ? chatLength - dedupDepthForFilter : -1;
+    // Below 0 the server reads the skip as off, so a depth past the whole chat is 0, which skips every event placed in it.
+    const visibleThresholdForFilter = dedupDepthForFilter > 0 ? Math.max(0, chatLength - dedupDepthForFilter) : -1;
     const rerankParams = {
         weights: rerankWeights,
         chatLength: chatLength || 0,
