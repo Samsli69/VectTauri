@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => {
         runEventBaseRetrieval: vi.fn(async () => {}),
         previewEventBaseRetrieval: vi.fn(async () => {}),
         runSummarizerInjection: vi.fn(async () => {}),
+        injectExactQuotes: vi.fn(),
         applyGhosting: vi.fn(),
         loadMessagesReadForGhosting: vi.fn(async () => {}),
         // Which messages EventBase has read, as the reply step takes it before the recap.
@@ -81,6 +82,7 @@ vi.mock('../src/features/eventbase/eventbase-workflow.js', () => ({
     previewEventBaseRetrieval: mocks.previewEventBaseRetrieval,
     runEventBaseRetrieval: mocks.runEventBaseRetrieval,
 }));
+vi.mock('../src/features/eventbase/exact-quotes.js', () => ({ injectExactQuotes: mocks.injectExactQuotes }));
 vi.mock('../src/features/eventbase/summarizer-injection.js', () => ({
     applyGhosting: mocks.applyGhosting, loadMessagesReadForGhosting: mocks.loadMessagesReadForGhosting,
     runSummarizerInjection: mocks.runSummarizerInjection, messagesReadForGhosting: mocks.messagesReadForGhosting,
@@ -109,7 +111,7 @@ function seedPreviousGeneration() {
     });
 }
 
-const REPLY_STEP_TAGS = ['3_vectfox_eventbase', '3_vecttauri_corefacts', '3_vecttauri_storystate', '3_vectfox_summarizer'];
+const REPLY_STEP_TAGS = ['3_vectfox_eventbase', '3_vecttauri_corefacts', '3_vecttauri_storystate', '3_vectfox_summarizer', '3_vecttauri_exactquotes'];
 const valueOf = (tag) => mocks.extensionPrompts[tag].value;
 const CHAT = [{ mes: 'Where did we leave the map?', is_user: true }];
 
@@ -222,6 +224,29 @@ describe('runEventBaseReplyStep with the master switch ON', () => {
 
         expect(mocks.runEventBaseRetrieval.mock.calls[0][0].searchText).toBe('Light the lantern.\nThe pier lamps went out.');
         expect(chat.map(message => message.mes)).toEqual(['The pier lamps went out.<aside>status panel</aside>', '<aside>{"check":"none"}</aside>\nLight the lantern.']);
+    });
+
+    it('hands over the exact quotes, to run once ghosting has taken its messages out, and only with its switch on and a search', async () => {
+        mocks.collectionInUse.mockReturnValue(IN_USE);
+        const settings = { enabled: true, query: 2, position: 1, depth: 2 };
+        const onQuoting = vi.fn();
+        await runEventBaseReplyStep(CHAT, settings, 'normal', 8192, undefined, { onQuoting });
+        await runEventBaseReplyStep(CHAT, { ...settings, eventbase_exact_quotes: true, should_search_eventbase_on_reply: false }, 'normal', 8192, undefined, { onQuoting });
+        await runEventBaseReplyStep(CHAT, { ...settings, eventbase_exact_quotes: true }, 'quiet', 8192, undefined, { onQuoting });
+        expect(mocks.injectExactQuotes).not.toHaveBeenCalled();
+
+        const on = { ...settings, eventbase_exact_quotes: true };
+        onQuoting.mockClear();
+        await runEventBaseReplyStep(CHAT, on, 'normal', 8192, undefined, { onQuoting });
+        // The caller runs it, once LoreBase's text is known too.
+        expect(mocks.injectExactQuotes).not.toHaveBeenCalled();
+        const [[quote]] = onQuoting.mock.calls;
+        await quote('lore');
+        expect(mocks.injectExactQuotes).toHaveBeenCalledExactlyOnceWith(CHAT, on, IN_USE, 8192, { loreText: 'lore', signal: null });
+        expect(mocks.injectExactQuotes.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.applyGhosting.mock.invocationCallOrder.at(-1));
+
+        mocks.injectExactQuotes.mockImplementationOnce(() => { throw new Error('unreadable'); });
+        await expect(quote('')).resolves.toBeUndefined();
     });
 
     it('runs no auto-sync before the reply while ghosting is off', async () => {

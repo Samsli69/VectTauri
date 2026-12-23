@@ -58,6 +58,7 @@ export {
     previewEventBaseRetrieval,
 } from './eventbase-workflow.js';
 export { formatStoryLine } from './eventbase-injection.js';
+export { previewExactQuotes } from './exact-quotes.js';
 export { setMemoryCutWarning } from './memory-cut-warning.js';
 export { chineseScriptNameOf, getEventBaseExtractionPrompt } from './prompts-i18n.js';
 export { isStoryArcActive } from './story-arc-core.js';

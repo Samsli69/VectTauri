@@ -38,7 +38,7 @@ import {
     embeddingUsageMarkup,
     coverageMarkup,
     contextMarkup,
-    queryResultsMarkup,
+    queryResultsMarkup, quotesMarkup,
     versionPillsMarkup,
 } from './diagnostics-dialog-markup.js';
 import { toast } from '../../shared/toast.js';
@@ -372,7 +372,7 @@ async function runQuery() {
     try {
         const run = await runQueryTest(message);
         if (!dialog) return;
-        partOf('query-results').innerHTML = queryResultsMarkup(queryOutcome(run.eventBase, run), run.eventBase);
+        partOf('query-results').innerHTML = queryResultsMarkup(queryOutcome(run.eventBase, run), run.eventBase) + quotesMarkup(run.quotes);
         for (const output of partOf('query-results').querySelectorAll('textarea')) output.readOnly = true;
         setText('query-state', '');
     } catch (error) {

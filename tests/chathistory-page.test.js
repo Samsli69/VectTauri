@@ -41,7 +41,7 @@ describe('ChatHistory page markup', () => {
             'VectFox_eventbase_min_importance_store', 'VectFox_eventbase_max_events_per_window', 'VectFox_eventbase_temperature',
             'VectFox_eventbase_max_tokens', 'VectFox_eventbase_timeout_ms', 'VectFox_eventbase_adaptive_timeout_cap_ms', 'VectFox_eventbase_timeout_split_limit', 'VectFox_eventbase_retrieval_top_k',
             'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold', 'VectFox_eventbase_shared_budget', 'VectFox_eventbase_adaptive_budget',
-            'VectFox_eventbase_compress_lore', 'VectFox_eventbase_preview_memory', 'VectFox_eventbase_arc_compression', 'VectFox_eventbase_context_profile', 'VectFox_eventbase_scene_budget', 'VectFox_eventbase_block_allocation', 'VectFox_eventbase_thread_recall', 'VectFox_eventbase_date_recall', 'VectFox_eventbase_state_hints', 'VectFox_eventbase_character_evolution', 'VectFox_eventbase_memory_aware_extraction',
+            'VectFox_eventbase_compress_lore', 'VectFox_eventbase_preview_memory', 'VectFox_eventbase_arc_compression', 'VectFox_eventbase_context_profile', 'VectFox_eventbase_scene_budget', 'VectFox_eventbase_block_allocation', 'VectFox_eventbase_thread_recall', 'VectFox_eventbase_date_recall', 'VectFox_eventbase_exact_quotes', 'VectFox_eventbase_quote_similarity', 'VectFox_eventbase_state_hints', 'VectFox_eventbase_character_evolution', 'VectFox_eventbase_memory_aware_extraction',
             'VectFox_eventbase_version_labels', 'VectFox_eventbase_presence_hints',
             'EventBase re-rank weights',
         ]);
@@ -67,9 +67,10 @@ describe('ChatHistory page markup', () => {
     it('pairs a slider with each retrieval, Core Facts and Story State setting on the same limits', () => {
         const ranges = [...document.querySelectorAll('.vfx-range[data-vfx-slider-for]')];
         expect(ranges.map(range => range.dataset.vfxSliderFor)).toEqual(['VectFox_eventbase_min_importance_store', 'VectFox_eventbase_max_events_per_window',
-            'VectFox_eventbase_retrieval_top_k', 'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold',
+            'VectFox_eventbase_retrieval_top_k', 'VectFox_eventbase_retrieval_min_importance', 'VectFox_eventbase_score_threshold', 'VectFox_eventbase_quote_similarity',
             'VectFox_eventbase_core_facts_max', 'VectFox_story_state_update_every', 'VectFox_story_state_max_chars', 'VectFox_story_state_max_tokens']);
         expect(limitsOf('VectFox_eventbase_score_threshold')).toEqual(['0', '1', '0.05']);
+        expect(limitsOf('VectFox_eventbase_quote_similarity')).toEqual(['0', '1', '0.01']);
         for (const range of ranges) {
             const box = document.getElementById(range.dataset.vfxSliderFor);
             expect(box.type).toBe('number');

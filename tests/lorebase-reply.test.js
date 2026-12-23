@@ -1211,6 +1211,22 @@ describe('the World Info scan that follows the reply (§5.7)', () => {
         expect(forcedActivations()).toEqual([tidewardensSent]);
     });
 
+    it('runs what waits for its text once both are done, and holds the picks only after', async () => {
+        postChatCompletion.mockResolvedValueOnce(pickOf(2));
+        const told = [];
+        let finishQuotes;
+        const beforeHold = vi.fn(() => new Promise(resolve => { finishQuotes = resolve; }));
+        const interceptor = prepareLoreBesideRetrieval('normal', settings, async () => { told.push('retrieved'); }, {}, text => told.push(text), { beforeHold });
+        await vi.waitFor(() => expect(beforeHold).toHaveBeenCalledTimes(1));
+        expect(told).toEqual(['retrieved', expect.stringContaining('tidewardens')]);
+        await scan();
+        expect(forcedActivations()).toEqual([]);
+        finishQuotes();
+        await interceptor;
+        await scan();
+        expect(forcedActivations()).toEqual([tidewardensSent]);
+    });
+
     it('holds the picks when the retrieval beside them fails, and throws its failure again, as the reply goes on', async () => {
         postChatCompletion.mockResolvedValueOnce(pickOf(2));
         const timedOut = new Error('EventBase retrieval timed out');

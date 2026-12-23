@@ -2,7 +2,7 @@ import { noticePopup } from '../sillytavern/popup.js';
 
 export async function previewMemory(ticket, loreText) {
     const body = document.createElement('div');
-    const labels = { eventBase: 'EventBase', recap: 'Recap', pins: 'Core facts', state: 'Story state', lore: 'LoreBase' };
+    const labels = { eventBase: 'EventBase', recap: 'Recap', pins: 'Core facts', state: 'Story state', lore: 'LoreBase', quotes: 'Exact quotes' };
     for (const [key, text] of Object.entries({ ...ticket.texts, lore: loreText })) {
         if (!text) continue;
         const heading = document.createElement('strong');

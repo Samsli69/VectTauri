@@ -392,6 +392,8 @@ const defaultSettings = {
     eventbase_block_allocation: false,            // Share the scene budget between the memory blocks; needs eventbase_scene_budget
     eventbase_thread_recall: true,
     eventbase_date_recall: true,
+    eventbase_exact_quotes: true,                 // Quote an old message that holds the player's exact words when no memory does (exact-quotes-core.js)
+    eventbase_quote_similarity: 0.8,              // The least cosine of an expression quoted by its meaning; 0 quotes by the very words only
     eventbase_state_hints: true,
     eventbase_character_evolution: true,
     eventbase_memory_aware_extraction: false,     // Show the extractor the nearest stored events (eventbase-memory-neighbors.js)
@@ -589,11 +591,12 @@ async function prepareReplyMemory(chat, contextSize, type, { isReply, signal }) 
     const preview = isReply && settings.eventbase_preview_memory === true;
     let loreText = '';
     let prepared;
+    let quoteExactWords;
     let selectedEvents;
     const onSelected = events => { selectedEvents = events; };
     const loreBytes = await prepareLoreBesideRetrieval(type, replySettings, async () => {
-        prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize, onSelected, { signal });
-    }, { chat, maxContext: contextSize }, preview ? text => { loreText = text; } : undefined, { signal });
+        prepared = await runEventBaseReplyStep(chat, replySettings, type, contextSize, onSelected, { signal, onQuoting: quote => { quoteExactWords = quote; } });
+    }, { chat, maxContext: contextSize }, text => { loreText = text; }, { signal, beforeHold: async () => quoteExactWords?.(loreText) });
     if (signal?.aborted) return;
     prepared?.finalize?.(prepared, loreBytes);
     const memoryBudget = recordMemoryBlocks(ticket, extension_prompts, contextSize, loreBytes, selectedEvents, settings.eventbase_compress_lore === true, replySettings);

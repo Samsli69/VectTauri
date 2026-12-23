@@ -455,6 +455,21 @@ describe('the Diagnostics dialog', () => {
         expect(results.querySelector('textarea').readOnly).toBe(true);
         expect(results.textContent).not.toContain('Lorebook');
 
+        host.query = {
+            eventBase: { lockedCollectionsCount: 1 }, eventBaseThreshold: 0,
+            quotes: { text: '- msg 4, Mara: “<b>The silver key.</b>”', compared: { text: 'silvery key', least: 0.8, needed: 0.95, outcome: 'far', ranked: [{ text: 'silver <i>key</i>', score: 0.912, isInPrompt: false }, { text: 'key ring', score: 0.5, isInPrompt: true }] } },
+        };
+        click('query');
+        await vi.waitFor(() => expect(part('query-results').textContent).toContain('Exact quotes'));
+        expect(part('query-results').textContent).toContain('Nothing found');
+        expect(part('query-results').querySelector('textarea').value).toContain('<b>The silver key.</b>');
+        expect(part('query-results').textContent).toContain('“silvery key” compared by meaning, 0.95 needed');
+        expect(part('query-results').textContent).toContain('Your 0.80 is raised to 0.95 here, as other wordings score close too.');
+        expect(part('query-results').textContent).toContain('No wording is close enough, so the thing alone was looked for.');
+        expect(part('query-results').textContent).toContain('0.91');
+        expect(part('query-results').textContent).toContain('key ring (already in the prompt)');
+        expect(part('query-results').querySelector('b, i:not(.fa-solid)')).toBeNull();
+
         host.query = { eventBase: { lockedCollectionsCount: 1, archiveCollectionsCount: 1 }, eventBaseThreshold: 0.4 };
         click('query');
         await vi.waitFor(() => expect(part('query-results').textContent).toContain('Nothing found'));

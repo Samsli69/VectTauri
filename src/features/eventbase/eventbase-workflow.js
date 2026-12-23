@@ -19,7 +19,7 @@ import { collectionNameOf, isCollectionEnabled } from '../collections/index.js';
 import { getSavedHashes } from '../vector-backend/index.js';
 import { cleanText } from '../text-cleaning/index.js';
 import { searchArchiveEvents } from './eventbase-retrieval.js';
-import { EVENTBASE_PROMPT_TAG, CORE_FACTS_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
+import { EVENTBASE_PROMPT_TAG, CORE_FACTS_PROMPT_TAG, EXACT_QUOTES_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { EventBaseFatalError, EventBaseExtractionError } from './eventbase-schema.js';
 import { extractEvents, extractionCallQueue, extractionConnectionLabel } from './eventbase-extractor.js';
 import { eventSimilarityOf, vectorDatabaseOf } from './eventbase-search.js';
@@ -1777,7 +1777,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
             // A newer reply or a chat switch may have taken over while lore was being prepared.
             if (!slot || extension_prompts[EVENTBASE_PROMPT_TAG] !== slot || slot.value !== injectionText || getChatUUID() !== uuid) return;
             const encoder = new TextEncoder();
-            const other = [CORE_FACTS_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG];
+            const other = [CORE_FACTS_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG, EXACT_QUOTES_PROMPT_TAG];
             const usedBytes = loreBytes + encoder.encode(prefix + suffix).length +
                 other.reduce((sum, tag) => sum + encoder.encode(extension_prompts[tag]?.value || '').length, 0);
             const result = formatRetrievedMemories({ ...memoryInput, shared: { ...prepared, usedBytes } });

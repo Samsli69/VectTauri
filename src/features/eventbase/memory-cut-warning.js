@@ -6,7 +6,7 @@
 // another extension's own call through generateRaw sends them too, with a prompt of its own that never holds the
 // memory.
 
-import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
+import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, EXACT_QUOTES_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { amount_gen, max_context, oai_settings } from '../../sillytavern/connection-settings.js';
 import { eventSource, event_types } from '../../sillytavern/events.js';
 import { log } from '../../sillytavern/log.js';
@@ -20,6 +20,7 @@ const BLOCKS = [
     { tag: SUMMARIZER_PROMPT_TAG, name: 'the Summarizer Injection block' },
     { tag: CORE_FACTS_PROMPT_TAG, name: 'the Core Facts block' },
     { tag: STORY_STATE_PROMPT_TAG, name: 'the Story State block' },
+    { tag: EXACT_QUOTES_PROMPT_TAG, name: 'the exact quotes block' },
 ];
 
 /**

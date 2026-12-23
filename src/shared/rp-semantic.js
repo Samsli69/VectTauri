@@ -2,6 +2,7 @@ import { semanticConflictCheck } from './lore-conflicts.js';
 import { utf8ByteLength } from './byte-size.js';
 import { waitUnlessAborted } from './abortable-wait.js';
 import { resolveRetrievalTimeoutMs } from './retrieval-budget.js';
+import { cosineOf, vectorNorm } from './vector-math.js';
 
 const MIN_COSINE = 0.88;
 const status = name => [{ text: 'Semantic comparison', name }];
@@ -26,16 +27,6 @@ function worldPassages(world) {
         }
     }
     return found;
-}
-
-function norm(vector, dimension) {
-    if (!Array.isArray(vector) || vector.length !== dimension || dimension > 16384) return 0;
-    let sum = 0;
-    for (const value of vector) {
-        if (!Number.isFinite(value)) return 0;
-        sum += value * value;
-    }
-    return Number.isFinite(sum) ? Math.sqrt(sum) : 0;
 }
 
 // A cancelled dialog or a timeout stops the wait even if a transport ignores cancellation.
@@ -71,7 +62,7 @@ export async function semanticReport(summaries, world, settings, embed, { signal
         if (signal?.aborted) return [];
         if (!vectors) return status('Time limit reached. Check the retrieval timeout.');
         if (!Array.isArray(vectors) || vectors.length !== texts.length) return status('Incomplete embedding response.');
-        const norms = texts.map((_, i) => norm(vectors[i], vectors[0]?.length));
+        const norms = texts.map((_, i) => vectorNorm(vectors[i], vectors[0]?.length));
         if (norms.some(n => !n)) return status('Incompatible embedding vectors.');
         const rows = [];
         const check = semanticConflictCheck(world);
@@ -87,10 +78,7 @@ export async function semanticReport(summaries, world, settings, embed, { signal
             for (const [text, number] of lore) {
                 if (text === event) continue;
                 const j = texts.indexOf(text);
-                let score = 0;
-                for (let k = 0; k < vectors[i].length; k++) {
-                    score += (vectors[i][k] / norms[i]) * (vectors[j][k] / norms[j]);
-                }
+                const score = cosineOf(vectors[i], norms[i], vectors[j], norms[j]);
                 if (possible && score >= MIN_COSINE && score > (conflict?.score ?? 0)) {
                     const kind = possible(text);
                     if (kind) conflict = { number, score, kind };

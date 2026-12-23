@@ -22,12 +22,12 @@
  */
 
 import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
-import { getContext } from '../../sillytavern/chat.js';
 import { getWorldInfoSettings, getSortedEntries } from '../../sillytavern/world-info.js';
-import { chatMessages, openChatStoryOrder } from '../../shared/chat-messages.js';
+import { openChatStoryOrder } from '../../shared/chat-messages.js';
 import { getBackend } from '../vector-backend/index.js';
 import { NOT_IN_USE_REASON, collectionInUse, noCollectionInUseText } from './eventbase-chat-collections.js';
 import { vectorDatabaseOf } from './eventbase-search.js';
+import { chatIndicesOfPrompt } from './prompt-story.js';
 import { fetchWindowRangeItems } from './eventbase-window-range-read.js';
 import { ensureVectorizationTip, loadEventWindows, messageReadCheckAsItStands, messageReadCheckOf } from './eventbase-store.js';
 import { ON_STEP_FAILURE, RunEndedError, STEP_KINDS } from '../../shared/timed-run.js';
@@ -210,32 +210,6 @@ export function messagesReadForGhosting(settings, inUse = null) {
 }
 
 /**
- * The chat message each message of the prompt copies, as its index in the chat, or -1 for one that copies none.
- * SillyTavern builds the prompt from the chat less its hidden messages, keeping a hidden one with tool calls while tool
- * calling is on, and numbers each copy by its place in that list (`index`). The interceptors that run before VectFox's
- * may take copies out or add their own, as Vector Storage and other memory extensions do, so a copy is found by its
- * number, never by its place in the prompt. A copy whose sender, name or date differ from the message its number points
- * to copies none.
- * @param {object[]} prompt - The interceptor's chat array (coreChat)
- * @param {object[]} chat - The chat as SillyTavern holds it (chatMessages)
- * @param {boolean} isToolCallingOn - Whether SillyTavern keeps a hidden message with tool calls in the prompt
- * @returns {number[]}
- */
-function chatIndicesOfPrompt(prompt, chat, isToolCallingOn) {
-    const promptSources = [];
-    for (const [index, message] of chat.entries()) {
-        if (!message.is_system || (isToolCallingOn && Array.isArray(message.extra?.tool_invocations))) promptSources.push(index);
-    }
-    return prompt.map((copy) => {
-        const chatIndex = Number.isInteger(copy?.index) ? promptSources[copy.index] : undefined;
-        const message = chatIndex === undefined ? undefined : chat[chatIndex];
-        const isCopy = message !== undefined && copy.is_user === message.is_user && copy.name === message.name
-            && copy.send_date === message.send_date;
-        return isCopy ? chatIndex : -1;
-    });
-}
-
-/**
  * Ephemeral "ghosting": keep the most recent N messages verbatim and take ALL older
  * messages EventBase has read out of the OUTGOING prompt only. The chat array we get is
  * ST's interceptor working copy, so the saved chat + UI never change and the whole effect
@@ -301,7 +275,7 @@ export function applyGhosting(chat, settings, inUse = null, isMessageRead = null
         // EventBase reads the story in story order, so the messages it read are mapped back to the chat.
         const storyOrder = openChatStoryOrder();
         const isInMemory = chatMessagesInMemory(storyOrder, isMessageRead ?? messageReadCheckOf(collection.registryKey));
-        const chatIndices = chatIndicesOfPrompt(chat, chatMessages(), getContext()?.isToolCallingSupported?.() === true);
+        const chatIndices = chatIndicesOfPrompt(chat);
         const uncopiedCount = chatIndices.filter(chatIndex => chatIndex < 0).length;
         if (uncopiedCount > 0) {
             log.domain('injection', 'verbose', `[Ghost] ${uncopiedCount} prompt message(s) copy no chat message, so they stay`);

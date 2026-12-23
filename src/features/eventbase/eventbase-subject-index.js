@@ -30,6 +30,7 @@ import { UpdateIndex } from './eventbase-updates-core.js';
  *   index: Map<string, Map<string, object>>,
  *   names: Map<string, string[]>,
  *   places: Map<string, {locations: string[], position: number, window: object}>,
+ *   secrets: Map<string, {audience: string, window: object}>,
  *   threads: ThreadIndex,
  *   emotions: EmotionalHistory,
  *   evolution: EvolutionHistory,
@@ -89,7 +90,7 @@ export function closeCollectionListing(listing) {
  * @param {CollectionIndex} collection
  * @param {object[]} events
  */
-function addTo({ index, names, places, threads, states, emotions, evolution, updates }, events) {
+function addTo({ index, names, places, secrets, threads, states, emotions, evolution, updates }, events) {
     _castByNames.delete(names);
     _placesByMap.delete(places);
     for (const event of events ?? []) {
@@ -110,6 +111,11 @@ function addTo({ index, names, places, threads, states, emotions, evolution, upd
             if (locations.length) places.set(String(event.event_id), { locations, position: event.source_window_end, window });
             else places.delete(String(event.event_id));
         }
+        if (event.event_id) {
+            const audience = (Array.isArray(event.informed_characters) ? event.informed_characters : []).map(name => String(name ?? '').trim()).filter(Boolean).join(', ');
+            if (audience) secrets.set(String(event.event_id), { audience, window });
+            else secrets.delete(String(event.event_id));
+        }
         const position = event?.source_window_end;
         const eventId = event?.event_id;
         if (!Number.isSafeInteger(position) || position < 0 || !eventId) continue;
@@ -125,13 +131,14 @@ function addTo({ index, names, places, threads, states, emotions, evolution, upd
  * @param {CollectionIndex} collection
  * @param {string[]} eventIds
  */
-function forgetFrom({ index, names, places, threads, states, emotions, evolution, updates }, eventIds) {
+function forgetFrom({ index, names, places, secrets, threads, states, emotions, evolution, updates }, eventIds) {
     _castByNames.delete(names);
     _placesByMap.delete(places);
     const removed = new Set(eventIds.map(String));
     for (const eventId of removed) {
         names.delete(eventId);
         places.delete(eventId);
+        secrets.delete(eventId);
         updates.forget(eventId);
         threads.forget(eventId);
         emotions.forget(eventId);
@@ -154,7 +161,7 @@ function forgetFrom({ index, names, places, threads, states, emotions, evolution
  * @param {ReturnType<typeof startCollectionListing>} [listing]
  */
 export function indexCollectionEvents(collectionId, events, listing) {
-    const collection = { index: new Map(), names: new Map(), places: new Map(), threads: new ThreadIndex(), states: new StateIndex(), emotions: new EmotionalHistory(), evolution: new EvolutionHistory(), updates: new UpdateIndex() };
+    const collection = { index: new Map(), names: new Map(), places: new Map(), secrets: new Map(), threads: new ThreadIndex(), states: new StateIndex(), emotions: new EmotionalHistory(), evolution: new EvolutionHistory(), updates: new UpdateIndex() };
     addTo(collection, events);
     for (const change of listing?.journal.changes.slice(listing.from) ?? []) {
         if (change.eventIds === null) return;
@@ -245,6 +252,20 @@ export function knownCharacterNames(collectionId) {
     const cast = [...byLowerCase.values()];
     _castByNames.set(source, cast);
     return cast.slice();
+}
+
+/**
+ * Who alone knows each secret the events read from a message tell, so its words are not quoted as common knowledge.
+ * @param {string} collectionId
+ * @param {number} position - The message's place in story order
+ * @param {(window: object) => boolean} current - Whether a window's messages are still the open chat's (branchCheck)
+ * @returns {string[]} Each audience once, its names joined; empty when the collection is not indexed
+ */
+export function secretAudiencesAt(collectionId, position, current) {
+    const secrets = [...(_indexByCollection.get(collectionId)?.secrets.values() ?? [])];
+    return [...new Set(secrets
+        .filter(({ window }) => window.source_window_start <= position && position <= window.source_window_end && current(window))
+        .map(({ audience }) => audience))];
 }
 
 /**

@@ -78,7 +78,7 @@ async function reviewStory(settings, world, signal, edit) {
 async function reviewTokens(sample, signal) {
     const { getTokenCountAsync } = await import('../../sillytavern/tokenizers.js');
     const lines = [];
-    const labels = { eventBase: 'EventBase / StoryArc', recap: 'Recent memory', pins: 'Core Facts', state: 'Story State', world: 'World Info' };
+    const labels = { eventBase: 'EventBase / StoryArc', recap: 'Recent memory', pins: 'Core Facts', state: 'Story State', quotes: 'Exact quotes', world: 'World Info' };
     for (const [key, text] of Object.entries({ ...sample.texts, world: sample.world })) {
         if (signal.aborted) return [];
         const count = text ? await getTokenCountAsync(text) : null;

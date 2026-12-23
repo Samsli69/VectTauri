@@ -252,8 +252,9 @@ describe('the one read path', () => {
             'features/lorebase/lorebase-tester.js': ['chatMessages'],
             // The chat by its message IDs: /vf-vectorize's end= held to its last.
             'features/slash-commands/slash-commands.js': ['chatMessages'],
-            // Ghosting: story order mapped back to the chat.
-            'features/eventbase/summarizer-injection.js': ['chatMessages', 'openChatStoryOrder'],
+            // Story order mapped back to the chat: ghosting, and what the prompt holds of it, which the exact quotes read too.
+            'features/eventbase/summarizer-injection.js': ['openChatStoryOrder'],
+            'features/eventbase/prompt-story.js': ['chatMessages', 'openChatStoryOrder'],
         });
     });
 

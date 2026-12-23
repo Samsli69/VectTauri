@@ -106,6 +106,13 @@ function retrievalCard() {
             ${switchRow({ id: 'VectFox_eventbase_block_allocation', title: 'Split memory between blocks', description: 'Shares the memory budget between events, recap, pins, state and lore by scene.', isSpan: true, isAdvanced: true, isDisabled: true })}
             ${switchRow({ id: 'VectFox_eventbase_thread_recall', title: 'Recall open threads', description: 'Give a relevant pending thread a place in regular search results.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_date_recall', title: 'Recall by date', description: 'Favor an event from the exact story date you type (YYYY-MM-DD).', isSpan: true, isAdvanced: true })}
+            ${switchRow({ id: 'VectFox_eventbase_exact_quotes', title: 'Quote exact words', description: 'Name something no memory holds, and the old message that says it is quoted.', isSpan: true, isAdvanced: true })}
+            ${field([
+                fieldLabel({ text: 'Quote similar wording', forId: 'VectFox_eventbase_quote_similarity', hasHelp: true }),
+                sliderNumber({ id: 'VectFox_eventbase_quote_similarity', min: 0, max: 1, step: 0.01, title: 'Similarity' }),
+                hint({ text: 'How close “the silvery key” must be to “the key of silver”. 0 needs the very words.' }),
+                detail({ text: 'When your very words are nowhere, up to 30 short expressions of older messages that share one of them go to your embedding provider in one request. Charges may apply. Too high finds nothing, too low quotes the wrong thing. The right number depends on the model: Query Tester shows the scores.' }),
+            ], { isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_state_hints', title: 'Character state hints', description: 'Trace changes in feelings, their direction and who learned private information.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_character_evolution', title: 'Character evolution', description: 'Track turning points in new events and recall changes without rewriting character cards.', isSpan: true, isAdvanced: true })}
             ${switchRow({ id: 'VectFox_eventbase_memory_aware_extraction', title: 'Show stored events to the extractor', description: 'Shows the extractor nearby stored events, to skip repeats and link changes.', isSpan: true, isAdvanced: true })}

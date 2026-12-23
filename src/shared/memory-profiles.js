@@ -9,6 +9,7 @@ export const memoryFields = [
     ['eventbase_presence_hints', 'Presence hints'],
     ['eventbase_thread_recall', 'Recall open threads'],
     ['eventbase_date_recall', 'Recall by date'],
+    ['eventbase_exact_quotes', 'Quote exact words'],
     ['eventbase_arc_compression', 'Compress older StoryArc events'],
 ];
 

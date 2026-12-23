@@ -1,4 +1,4 @@
-import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from './constants.js';
+import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, EXACT_QUOTES_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from './constants.js';
 
 import { eventSummaryFromText } from './eventbase-injection-core.js';
 import { compressLoreCopies } from './lore-compression.js';
@@ -10,7 +10,7 @@ const size = value => typeof value === 'string' ? encoder.encode(value).length :
 const valid = n => Number.isSafeInteger(n) && n >= 0;
 const tokens = bytes => valid(bytes) ? Math.ceil(bytes / 3) : null;
 /** The injected memory blocks, in the order the report and its budget use. */
-const MEMORY_BLOCKS = ['eventBase', 'recap', 'pins', 'state', 'lore'];
+const MEMORY_BLOCKS = ['eventBase', 'recap', 'pins', 'state', 'lore', 'quotes'];
 let pending;
 let latest;
 let sample;
@@ -49,7 +49,7 @@ export function startContextReport(prompts) {
 }
 
 /**
- * Record the five block figures and the reply's memory-budget balance. The balance is
+ * Record the six block figures and the reply's memory-budget balance. The balance is
  * returned for the caller to log and kept for contextReport().memoryBudget. Every byte it
  * reports is the UTF-8 size of the block's final text (framing included; loreBytes as
  * LoreBase prepared it), compared with the scene/profile caps and total when one applies,
@@ -73,6 +73,7 @@ export function recordMemoryBlocks(ticket, slots, context, loreBytes, selectedEv
     ticket.texts = {
         eventBase: slot(EVENTBASE_PROMPT_TAG), recap: slot(SUMMARIZER_PROMPT_TAG),
         pins: slot(CORE_FACTS_PROMPT_TAG), state: slot(STORY_STATE_PROMPT_TAG),
+        quotes: slot(EXACT_QUOTES_PROMPT_TAG),
     };
     ticket.blocks = Object.fromEntries(Object.entries(ticket.texts).map(([key, text]) => [key, tokens(size(text))]));
     ticket.blocks.lore = tokens(loreBytes);
@@ -82,6 +83,7 @@ export function recordMemoryBlocks(ticket, slots, context, loreBytes, selectedEv
         pins: size(ticket.texts.pins) ?? 0,
         state: size(ticket.texts.state) ?? 0,
         lore: valid(loreBytes) ? loreBytes : 0,
+        quotes: size(ticket.texts.quotes) ?? 0,
     };
     ticket.memoryBudget = _memoryBudgetOf({
         budget: ticket.budget ?? settings?._sceneBudget ?? null,
@@ -114,7 +116,7 @@ export function recordSceneBudget(ticket, budget) {
  * dropped event/line counts, and whether a protected minimum pushed it over its target)
  * for the memory-budget balance of the pending reply. A no-op outside a reply.
  *
- * @param {string} block - eventBase | recap | pins | state | lore
+ * @param {string} block - eventBase | recap | pins | state | lore | quotes
  * @param {{requested?: number, dropped?: number, protectedOver?: boolean}} info
  */
 export function noteMemoryBlockBudget(block, info) {

@@ -28,6 +28,9 @@ export const CORE_FACTS_PROMPT_TAG = '3_vecttauri_corefacts';
 /** Extension prompt tag for Story State (per-chat current situation note) */
 export const STORY_STATE_PROMPT_TAG = '3_vecttauri_storystate';
 
+/** Extension prompt tag for the exact quotes (old messages that hold the words the player uses) */
+export const EXACT_QUOTES_PROMPT_TAG = '3_vecttauri_exactquotes';
+
 // =============================================================================
 // PERFORMANCE & RATE LIMITING
 // =============================================================================

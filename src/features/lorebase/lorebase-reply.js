@@ -637,10 +637,12 @@ export async function pickForScene({ settings, messages, signal = null, books = 
  * @param {{chat: Array<{name: string, mes: string}>, maxContext: number}} replyScan - The interceptor's chat and
  *   context size
  * @param {(text: string) => void} [onPrepared] - Handed the block as the scan sends it
- * @param {{signal?: AbortSignal|null}} [options] - The user's Stop (src/shared/reply-stop.js)
+ * @param {{signal?: AbortSignal|null, beforeHold?: () => Promise<void>}} [options] - signal: the user's Stop
+ *   (src/shared/reply-stop.js); beforeHold: run once both are done and before the picks are held, for work that reads the
+ *   text handed to onPrepared; it must not throw
  * @returns {Promise<number>} UTF-8 bytes for the context report and shared budget, zero without picks
  */
-export async function prepareLoreBesideRetrieval(type, settings, retrieve, replyScan, onPrepared, { signal = null } = {}) {
+export async function prepareLoreBesideRetrieval(type, settings, retrieve, replyScan, onPrepared, { signal = null, beforeHold } = {}) {
     holdLoreForNextScan(null);
     const chatId = getCurrentChatId();
     const lore = prepareLoreForReply(type, settings, onPrepared, { signal });
@@ -649,6 +651,7 @@ export async function prepareLoreBesideRetrieval(type, settings, retrieve, reply
         await retrieve();
     } finally {
         replyLore = await lore;
+        if (!signal?.aborted) await beforeHold?.();
         // A Stop during the retrieval, the pick already made: nothing is held for a later scan.
         if (signal?.aborted) replyLore = null;
         holdLoreForNextScan(replyLore, chatId);

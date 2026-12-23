@@ -228,7 +228,7 @@ Une trentaine de produits comparés d'après leur documentation, leurs tickets e
 
 ### 5.2 Pistes secondaires
 
-- **Détails perdus** ([2603.02473](https://arxiv.org/abs/2603.02473)) : secours par mots exacts dans les messages bruts.
+- **Détails perdus** ([2603.02473](https://arxiv.org/abs/2603.02473)) : secours par mots exacts dans les messages bruts. **Fait le 23/12/2026** : interrupteur **Quote exact words**, voir [eventbase.md](../features/eventbase.md).
 - **Tri par Jev** ([2609.34227](https://arxiv.org/abs/2609.34227)) : un appel pour écarter les souvenirs hors sujet ; il réduit cependant l'abstention correcte.
 - **Vue passée ou présente** ([2607.01935](https://arxiv.org/abs/2607.01935)) : garder l'ancien fait quand la question vise le passé. **Vérifié le 23/12, après l'audit** : l'ancien fait est déjà gardé et marqué. Corrigé : une rumeur ne remplace plus un fait, et le nouveau fait dit ce qu'il a changé quand le budget coupe l'ancien.
 - **Croyances passées** ([2603.14646](https://arxiv.org/abs/2603.14646)) : écrire « X l'ignorait jusqu'au message N ». **Fait le 23/12, après l'audit**, sous la forme « Informed later: X (msg N) » : les données prouvent la confidence, pas l'ignorance d'avant.

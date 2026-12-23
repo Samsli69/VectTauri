@@ -386,6 +386,7 @@ export function healthMarkup(view) {
 
 /** The Query Tester's output box. */
 const QUERY_OUTPUT_ID = 'vectfox_diag_query_output_eventbase';
+const QUOTES_OUTPUT_ID = 'vectfox_diag_query_output_quotes';
 
 function queryPage() {
     const message = card({
@@ -418,6 +419,45 @@ export function queryResultsMarkup(outcome, eventBase) {
         ])
         : emptyState({ icon: 'fa-circle-info', text: outcome.reason });
     return `<section class="vfx-card">${cardHeader({ icon: 'fa-timeline', title: 'EventBase', actions: pill, isCollapsible: false })}<div class="vfx-card-body">${body}</div></section>`;
+}
+
+/** Why a comparison by meaning quoted nothing itself. */
+const COMPARISON_NOTES = {
+    quoted: '',
+    far: 'No wording is close enough, so the thing alone was looked for.',
+    inPrompt: 'The closest is already in the prompt, so it is not quoted again.',
+    habit: 'The closest is said in many messages, so none of them is quoted.',
+    failed: 'The comparison by meaning failed; the console has more.',
+};
+
+/**
+ * The exact quotes a reply would add, and the expressions compared by meaning with their scores, for the user to set how
+ * close they must be.
+ *
+ * @param {{text: string, compared: object|null}|null} quotes - previewExactQuotes', null with Quote exact words off
+ * @returns {string}
+ */
+export function quotesMarkup(quotes) {
+    if (!quotes) return '';
+    const { text, compared } = quotes;
+    const scores = compared?.ranked.length ? resultList({
+        heading: { text: `“${compared.text}” compared by meaning, ${compared.needed.toFixed(2)} needed` },
+        lines: compared.ranked.slice(0, 5).map(one => ({ text: one.score.toFixed(2), name: `${one.text}${one.isInPrompt ? ' (already in the prompt)' : ''}` })),
+    }) : '';
+    const isRaised = Boolean(scores) && compared.needed.toFixed(2) > compared.least.toFixed(2);
+    const notes = compared ? [
+        isRaised ? `Your ${compared.least.toFixed(2)} is raised to ${compared.needed.toFixed(2)} here, as other wordings score close too.` : '',
+        COMPARISON_NOTES[compared.outcome],
+    ].filter(Boolean) : [];
+    const body = stack([
+        text ? textarea({ id: QUOTES_OUTPUT_ID, value: text, rows: 5, isCode: true, title: 'Exact quotes' })
+            : emptyState({ icon: 'fa-circle-info', text: 'No older message is quoted.' }),
+        scores,
+        ...notes.map(note => `<p class="vfx-hint">${escapeHtml(note)}</p>`),
+        '<p class="vfx-hint">An estimate: which messages the prompt keeps is known only when a reply is sent.</p>',
+    ]);
+    const pill = statusPill({ name: text ? 'Quoted' : 'Nothing quoted', status: text ? 'success' : 'neutral' });
+    return `<section class="vfx-card">${cardHeader({ icon: 'fa-quote-left', title: 'Exact quotes', actions: pill, isCollapsible: false })}<div class="vfx-card-body">${body}</div></section>`;
 }
 
 /**
@@ -502,6 +542,7 @@ export function contextMarkup(report, profile, reserve) {
             panel('VectTauri before World Info scan', [
                 block('EventBase / StoryArc', b.eventBase), block('Recent memory', b.recap),
                 block('Core Facts', b.pins), block('Story State', b.state), block('LoreBase picks', b.lore),
+                block('Exact quotes', b.quotes),
                 block(plan.partial ? 'Known subtotal' : 'Memory subtotal', plan.subtotal),
             ]),
         ], { isPair: true }) + notice({ text: '≈ uses three UTF-8 bytes per token. The host can trim or replace prepared blocks.' }),
@@ -559,6 +600,7 @@ const MEMORY_BUDGET_BLOCKS = [
     ['pins', 'Core Facts'],
     ['state', 'Story State'],
     ['lore', 'LoreBase picks'],
+    ['quotes', 'Exact quotes'],
 ];
 
 const MEMORY_BUDGET_SOURCES = {

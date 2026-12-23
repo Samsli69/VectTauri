@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 import {
-    indexCollectionEvents, addIndexedEvents, forgetIndexedEvents, newestPositionOf, isCollectionIndexed, refreshUpdateLinks, updateLookupFor,
+    indexCollectionEvents, addIndexedEvents, forgetIndexedEvents, newestPositionOf, isCollectionIndexed, secretAudiencesAt, refreshUpdateLinks, updateLookupFor,
 } from '../src/features/eventbase/eventbase-subject-index.js';
 import { announceEventsRemoved } from '../src/features/eventbase/eventbase-announcements.js';
 
@@ -59,6 +59,27 @@ describe('EventBase subject index', () => {
         expect(newestPositionOf('chat', KEY)).toBe(10);
         announceEventsRemoved('chat', null);
         expect(isCollectionIndexed('chat')).toBe(false);
+    });
+});
+
+describe('the audiences of the private events told in a message', () => {
+    const told = (event_id, start, end, informed_characters) => ({ event_id, characters: ['Mara', 'Lina'], source_window_start: start, source_window_end: end, ...(informed_characters && { informed_characters }) });
+    beforeEach(() => forgetIndexedEvents('chat', null));
+
+    it('gives each audience once, for the windows that hold the message in the open chat', () => {
+        indexCollectionEvents('chat', [told('a', 4, 9, ['Mara', 'Lina']), told('b', 6, 9, ['Mara', 'Lina']), told('c', 6, 12, ['Tomas']), told('d', 4, 9)]);
+        expect(secretAudiencesAt('chat', 4, () => true)).toEqual(['Mara, Lina']);
+        expect(secretAudiencesAt('chat', 6, () => true)).toEqual(['Mara, Lina', 'Tomas']);
+        expect(secretAudiencesAt('chat', 13, () => true)).toEqual([]);
+        expect(secretAudiencesAt('chat', 6, window => window.source_window_end === 12)).toEqual(['Tomas']);
+        expect(secretAudiencesAt('other', 6, () => true)).toEqual([]);
+    });
+
+    it('forgets the audience of a removed event, and of one no longer private', () => {
+        indexCollectionEvents('chat', [told('a', 4, 9, ['Mara']), told('b', 4, 9, ['Lina'])]);
+        forgetIndexedEvents('chat', ['a']);
+        addIndexedEvents('chat', [told('b', 4, 9)]);
+        expect(secretAudiencesAt('chat', 5, () => true)).toEqual([]);
     });
 });
 

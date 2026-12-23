@@ -3,11 +3,12 @@
  * vectfox_rearrangeChat). It empties the last turn's blocks first, so a turn that injects nothing, a quiet prompt
  * among them, never sends the last turn's memory; then, on any generation but a quiet prompt, while VectFox is on and
  * the chat is long enough, it runs EventBase retrieval, unless Search memory on each reply is off, then the Summarizer
- * injection and ghosting. With ghosting on, auto-sync reads the turn the user's message settled beside the search, in
- * a timed run of its own under the Retrieval timeout, and the Summarizer waits for it (runAutoSyncBeforeReply). What
- * EventBase has read, the Summarizer injection and VectTauri's Core Facts / Story State injection are independent, so
- * they run together and the reply waits for the slowest, not for their sum; ghosting still waits for the read that
- * says what EventBase has read. Each runs in a timed run of its own (runWithinTimeLimit, src/shared/timed-run.js), its
+ * injection and ghosting, and last hands over the exact quotes (exact-quotes.js). With ghosting on, auto-sync reads
+ * the turn the user's message settled beside the search, in a timed run of its own under the Retrieval timeout, and the
+ * Summarizer waits for it (runAutoSyncBeforeReply). What EventBase has read, the Summarizer injection and VectTauri's
+ * Core Facts / Story State injection are independent, so they run together and the reply waits for the slowest, not for
+ * their sum; ghosting still waits for the read that says what EventBase has read. Each runs in a timed run of its own
+ * (runWithinTimeLimit, src/shared/timed-run.js), its
  * requests the run's steps: one that is slow or fails sends the reply without that memory, cancels its requests and
  * says which step was running, and one that settles after its run ended publishes nothing.
  * All three read the chat's collection in use, which the step asks the one route for once (collectionInUse); with none
@@ -20,7 +21,7 @@ import { log } from '../../sillytavern/log.js';
 import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
 import { chatMessages } from '../../shared/chat-messages.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
-import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
+import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, EXACT_QUOTES_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { lastGenerationPastCommands } from '../../shared/last-generation.js';
 import { isQuietPrompt } from '../../shared/last-generation-core.js';
@@ -32,6 +33,7 @@ import { cleanText } from '../text-cleaning/index.js';
 import { collectionInUse, showNoCollectionInUse } from './eventbase-chat-collections.js';
 import { purgeDeletedTailEventsBeforeReply, runAutoSyncBeforeReply } from './eventbase-chat-sync.js';
 import { feedFieldsOfStoredEvent } from './eventbase-feed.js';
+import { injectExactQuotes } from './exact-quotes.js';
 import { EVENTBASE_SEARCH_RUN_NAME, previewEventBaseRetrieval, runEventBaseRetrieval } from './eventbase-workflow.js';
 import { isStoryArcActive } from './story-arc-core.js';
 import {
@@ -108,8 +110,9 @@ function warnOfReplyWithoutCollection(inUse, settings, hasSearch) {
 }
 
 /**
- * Empties the EventBase and Summarizer blocks. SillyTavern keeps an extension prompt until it is overwritten, so each
- * reply step starts here, before any of its exits: a turn VectFox skips must not send the last turn's memory.
+ * Empties the EventBase, Summarizer, Core Facts, Story State and exact quotes blocks. SillyTavern keeps an extension
+ * prompt until it is overwritten, so each reply step starts here, before any of its exits: a turn VectFox skips must not
+ * send the last turn's memory.
  * @param {object} settings - VectFox settings
  */
 export function clearInterceptorPrompts(settings) {
@@ -117,6 +120,7 @@ export function clearInterceptorPrompts(settings) {
     setExtensionPrompt(CORE_FACTS_PROMPT_TAG, '', settings.position, settings.depth, false);
     setExtensionPrompt(STORY_STATE_PROMPT_TAG, '', settings.position, settings.depth, false);
     setExtensionPrompt(SUMMARIZER_PROMPT_TAG, '', settings.position, settings.depth, false);
+    setExtensionPrompt(EXACT_QUOTES_PROMPT_TAG, '', settings.position, settings.depth, false);
 }
 
 /**
@@ -173,12 +177,14 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
  * @param {string} type - SillyTavern's generation type
  * @param {number} [contextSize] - Context available to the generation interceptor
  * @param {Function} [onSelected] - Receives the events kept after trimming for this reply.
- * @param {{signal?: AbortSignal|null}} [options] - The user's Stop (src/shared/reply-stop.js): it ends the step at once,
- *   with nothing told
+ * @param {{signal?: AbortSignal|null, onQuoting?: (quote: (loreText: string) => Promise<void>) => void}} [options] -
+ *   signal: the user's Stop (src/shared/reply-stop.js), which ends the step at once, with nothing told; onQuoting: handed
+ *   the search for the exact quotes, for the caller to run with the text of LoreBase's picks once they are made and this
+ *   step has ended. It never throws
  * @returns {Promise<void|{recapIds: string[], pinnedIds: string[], collectionId: string|null, registryKey: string|null, finalize?: Function}>}
  *   When sharing the budget, the caller can finalize the search once all other prompt slots have settled.
  */
-export async function runEventBaseReplyStep(chat, settings, type, contextSize, onSelected, { signal = null } = {}) {
+export async function runEventBaseReplyStep(chat, settings, type, contextSize, onSelected, { signal = null, onQuoting } = {}) {
     try {
         clearInterceptorPrompts(settings);
         if (isQuietPrompt(type, lastGenerationPastCommands())) {
@@ -281,6 +287,16 @@ export async function runEventBaseReplyStep(chat, settings, type, contextSize, o
             if (!settings.eventbase_branch_isolation) applyGhosting(chat, settings, inUse, isMessageRead);
         } catch (error) {
             log.error('VectFox Ghost: taking messages out of the prompt failed (non-fatal):', error);
+        }
+        // Last, as it looks for what this prompt's memory and messages do not hold; LoreBase's pick may still run.
+        if (queryText && settings.eventbase_exact_quotes === true) {
+            onQuoting?.(async (loreText) => {
+                try {
+                    await injectExactQuotes(chat, settings, inUse, contextSize, { loreText, signal });
+                } catch (error) {
+                    log.warn('VectFox: looking for the player\'s words in older messages failed, so this reply quotes none:', error);
+                }
+            });
         }
         if (settings.eventbase_shared_budget === true) {
             return {

@@ -476,6 +476,7 @@ Sur une nouvelle installation, les huit options ci-dessous sont actives. Chaque 
 |---|---|---|
 | Adapter la mémoire au contexte disponible | **Automatic context profile** et **Scene-based memory budget** | Advanced → EventBase retrieval |
 | Retrouver un engagement ou une date | **Recall open threads** et **Recall by date** | Advanced → EventBase retrieval |
+| Retrouver un détail qu’aucun souvenir n’a gardé | **Quote exact words** | Advanced → EventBase retrieval |
 | Suivre un personnage dans le temps | **Character state hints** et **Character evolution** | Advanced → EventBase retrieval |
 | Prioriser les souvenirs et éviter les répétitions | **Memory tiers** et **Consolidate overlapping memories** | Roleplay memory |
 
@@ -550,6 +551,8 @@ Dans la vue **Advanced** de **ChatHistory**, le profil automatique, le budget pa
 | **Split memory between blocks** | Avec le budget selon la scène, répartit la place entre souvenirs retrouvés, résumé, épingles, Story State et lore selon le type de scène. Une part ne fait que baisser le réglage de chaque bloc, jamais l’augmenter, et retire des éléments entiers. StoryArc n’a pas de part propre : au finalize partagé, il reçoit la place que les autres blocs laissent, par lignes entières (tête et première ligne protégées). |
 | **Recall open threads** | Une question sur une dette ou une promesse peut réserver une place à un fil encore ouvert parmi les souvenirs déjà retrouvés. |
 | **Recall by date** | Une date unique comme `1620-06-15` donne la priorité à un événement de cette date dans le récit. Elle passe avant un fil ouvert. |
+| **Quote exact words** | Quand ton message nomme quelque chose qu’aucun souvenir ne contient (« la clé en argent »), l’ancien message qui en parle est cité, deux au plus. Les mots exacts ne demandent aucun appel. |
+| **Quote similar wording** | 0,8 par défaut. Si tes mots exacts ne sont nulle part, « la clé argentée » peut retrouver « la clé en argent » : jusqu’à 30 courtes expressions de tes anciens messages partent vers ton fournisseur d’embeddings, en une requête. 0 désactive. Query Tester montre les scores pour régler ce nombre. |
 | **Character state hints** | Ajoute de courtes indications sur les évolutions d’état, les possessions et les relations. Le prompt intégré distingue aussi les croyances et les propos rapportés lors des prochaines extractions. |
 | **Show stored events to the extractor** | Extraction consciente de la mémoire, **désactivée par défaut**. Avant chaque fenêtre, montre au modèle EventBase jusqu’à 6 événements déjà stockés proches (3 récents, 3 similaires). Il saute ce qu’ils contiennent déjà et relie un fait modifié à l’événement qu’il change (`updates`, schéma 1.7). Au rappel, le lien est lu : l’ancien événement est marqué `superseded_by`, le remplaçant est tiré dans le bloc simple, et StoryArc affiche son résumé. Aucun appel modèle en plus : une lecture de la base et quelques centaines de tokens par fenêtre. La relecture d’une plage s’en passe. Détails et méthode pour en juger : [EventBase](Doc/features/eventbase.md#memory-aware-extraction). |
 
@@ -1330,8 +1333,8 @@ Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `
 Dernier relevé complet le 23/12/2026 (Node 24.12.0), après les correctifs de l’audit du 21/12 :
 
 ```text
-397 fichiers de tests passés, 1 ignoré (398)
-6 616 tests passés, 6 ignorés (6 622)
+400 fichiers de tests passés, 1 ignoré (401)
+6 707 tests passés, 6 ignorés (6 713)
 ```
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.

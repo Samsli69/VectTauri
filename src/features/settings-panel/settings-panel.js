@@ -1803,13 +1803,14 @@ function bindSettingsEvents(settings, callbacks) {
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_top_k', key: 'eventbase_retrieval_top_k', initial: settings.eventbase_retrieval_top_k ?? 10, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_retrieval_min_importance', key: 'eventbase_retrieval_min_importance', initial: settings.eventbase_retrieval_min_importance ?? 1, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_score_threshold', key: 'eventbase_score_threshold', initial: settings.eventbase_score_threshold ?? 0 });
+    bindNumberSetting(settings, { id: 'VectFox_eventbase_quote_similarity', key: 'eventbase_quote_similarity', initial: settings.eventbase_quote_similarity ?? 0.8 });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_max_search_pieces', key: 'eventbase_max_search_pieces', initial: settings.eventbase_max_search_pieces ?? 4, isInteger: true });
     bindNumberSetting(settings, { id: 'VectFox_eventbase_core_facts_max', key: 'eventbase_core_facts_max', initial: settings.eventbase_core_facts_max ?? 0, isInteger: true });
 
     // Opt-in switches on the ChatHistory page.
     for (const key of [
         'story_state_enabled', 'story_state_locked', 'eventbase_preview_memory', 'eventbase_arc_compression',
-        'eventbase_shared_budget', 'eventbase_adaptive_budget', 'eventbase_compress_lore', 'eventbase_context_profile', 'eventbase_scene_budget', 'eventbase_block_allocation', 'eventbase_thread_recall', 'eventbase_date_recall', 'eventbase_state_hints', 'eventbase_character_evolution',
+        'eventbase_shared_budget', 'eventbase_adaptive_budget', 'eventbase_compress_lore', 'eventbase_context_profile', 'eventbase_scene_budget', 'eventbase_block_allocation', 'eventbase_thread_recall', 'eventbase_date_recall', 'eventbase_exact_quotes', 'eventbase_state_hints', 'eventbase_character_evolution',
         'eventbase_memory_aware_extraction',
     ]) {
         $(`#VectFox_${key}`)

@@ -1,9 +1,9 @@
 import { beforeEach, it, expect } from 'vitest';
 import {
     clearContextReport, contextPlan, contextReport, finishContextReport, memoryBudgetLogLines,
-    noteMemoryBlockBudget, recordMemoryBlocks, recordSceneBudget, startContextReport,
+    noteMemoryBlockBudget, recordMemoryBlocks, recordSceneBudget, reviewSample, startContextReport,
 } from '../src/shared/context-report.js';
-import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../src/shared/constants.js';
+import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, EXACT_QUOTES_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../src/shared/constants.js';
 
 beforeEach(clearContextReport);
 const slots = { [EVENTBASE_PROMPT_TAG]: { value: '秘密' } };
@@ -132,7 +132,7 @@ describe('the real memory-budget balance in contextReport()', () => {
             totalBytes: 600,
             caps: { eventBase: 200, recap: 100, pins: 100, state: 100, lore: 100 },
             targets: { eventBase: 200, recap: 100, pins: 100, state: 100, lore: 100 },
-            actualBytes: { eventBase: 300, recap: 120, pins: 150, state: 80, lore: 150 },
+            actualBytes: { eventBase: 300, recap: 120, pins: 150, state: 80, lore: 150, quotes: 0 },
             actualTotalBytes: 800,
             overCaps: { eventBase: 100, recap: 20, pins: 50, lore: 50 },
             overTargets: { eventBase: 100, recap: 20, pins: 50, lore: 50 },
@@ -143,7 +143,7 @@ describe('the real memory-budget balance in contextReport()', () => {
         finishContextReport(1, []);
         expect(contextReport().memoryBudget).toEqual(balance);
         const lines = memoryBudgetLogLines(balance);
-        expect(lines[0]).toBe('[MemoryBudget] actual total 800 B (eventBase 300 B, recap 120 B, pins 150 B, state 80 B, lore 150 B) vs total budget 600 B (+200 B over) (scene-split)');
+        expect(lines[0]).toBe('[MemoryBudget] actual total 800 B (eventBase 300 B, recap 120 B, pins 150 B, state 80 B, lore 150 B, quotes 0 B) vs total budget 600 B (+200 B over) (scene-split)');
         expect(lines).toContain('[MemoryBudget] dropped: eventBase 1, recap 2, pins 1, state 1');
         expect(lines).toContain('[MemoryBudget] eventBase 300 B is 100 B over its 200 B cap (protected minimum kept whole)');
         expect(lines).toContain('[MemoryBudget] recap 120 B is 20 B over its 100 B cap');
@@ -158,11 +158,11 @@ describe('the real memory-budget balance in contextReport()', () => {
         const sharedBalance = contextReport().memoryBudget;
         expect(sharedBalance).toMatchObject({
             source: 'shared', totalBytes: 1842, caps: null, targets: null,
-            actualBytes: { eventBase: 2000, recap: 0, pins: 0, state: 0, lore: 0 },
+            actualBytes: { eventBase: 2000, recap: 0, pins: 0, state: 0, lore: 0, quotes: 0 },
             actualTotalBytes: 2000, overCaps: null, overTargets: {}, overTotalBytes: 158, dropped: {},
         });
         expect(memoryBudgetLogLines(sharedBalance)).toEqual([
-            '[MemoryBudget] actual total 2000 B (eventBase 2000 B, recap 0 B, pins 0 B, state 0 B, lore 0 B) vs total budget 1842 B (+158 B over) (shared)',
+            '[MemoryBudget] actual total 2000 B (eventBase 2000 B, recap 0 B, pins 0 B, state 0 B, lore 0 B, quotes 0 B) vs total budget 1842 B (+158 B over) (shared)',
             '[MemoryBudget] total 2000 B is 158 B over the 1842 B budget',
         ]);
 
@@ -175,7 +175,7 @@ describe('the real memory-budget balance in contextReport()', () => {
             overTargets: { eventBase: 1019 }, overCaps: null, overTotalBytes: 0,
         });
         expect(memoryBudgetLogLines(adaptiveBalance)).toEqual([
-            '[MemoryBudget] actual total 2000 B (eventBase 2000 B, recap 0 B, pins 0 B, state 0 B, lore 0 B) vs no total budget (adaptive)',
+            '[MemoryBudget] actual total 2000 B (eventBase 2000 B, recap 0 B, pins 0 B, state 0 B, lore 0 B, quotes 0 B) vs no total budget (adaptive)',
             '[MemoryBudget] eventBase 2000 B is 1019 B over its 981 B target',
         ]);
     });
@@ -186,7 +186,7 @@ describe('the real memory-budget balance in contextReport()', () => {
         finishContextReport(1, []);
         expect(contextReport().memoryBudget).toEqual({
             source: 'none', totalBytes: null, caps: null, targets: null,
-            actualBytes: { eventBase: 200, recap: 0, pins: 0, state: 0, lore: 40 },
+            actualBytes: { eventBase: 200, recap: 0, pins: 0, state: 0, lore: 40, quotes: 0 },
             actualTotalBytes: 240, overCaps: null, overTargets: {}, overTotalBytes: 0,
             protectedOverTargets: {}, dropped: {},
         });
@@ -194,6 +194,14 @@ describe('the real memory-budget balance in contextReport()', () => {
         recordMemoryBlocks(empty, {}, 4096, 0);
         finishContextReport(1, []);
         expect(contextReport().memoryBudget).toBeNull();
+    });
+
+    it('counts the exact quotes among the memory of the reply', () => {
+        recordMemoryBlocks(startContextReport([]), { [EXACT_QUOTES_PROMPT_TAG]: { value: 'q'.repeat(90) } }, 4096, 0);
+        finishContextReport(1, []);
+        expect(contextReport().blocks.quotes).toBe(30);
+        expect(contextReport().memoryBudget).toMatchObject({ actualTotalBytes: 90, actualBytes: { quotes: 90 } });
+        expect(reviewSample().texts.quotes).toHaveLength(90);
     });
 
     it('ignores a note outside a pending reply and on a stale ticket', () => {
