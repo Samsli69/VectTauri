@@ -116,7 +116,9 @@ export function livingLoreDecider(settings = extension_settings.vecttauri) {
 
 /** How far the run under way is, and what the last one in the open chat came to. */
 export function livingLoreStatus() {
-    const isLastHere = lastRun?.chatId === getCurrentChatId();
+    // No run yet, and no chat open, both read as undefined: without the null check they compare equal and
+    // `lastRun.text` throws while the panel mounts (TauriTavern's Extensions drawer before a chat is open).
+    const isLastHere = lastRun !== null && lastRun.chatId === getCurrentChatId();
     return { isRunning: Boolean(active), done: active?.done ?? 0, total: active?.total ?? 0, text: isLastHere ? lastRun.text : '' };
 }
 

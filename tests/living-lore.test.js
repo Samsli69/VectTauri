@@ -659,3 +659,14 @@ describe('Check now', () => {
         expect((await checkLivingLoreNow()).problem).toEqual(expect.any(String));
     });
 });
+
+describe('the status line before any run', () => {
+    it('shows no run when no chat is open, though both chat ids are undefined', async () => {
+        // Fresh module: no run has happened yet, so the last run is null. TauriTavern's Extensions drawer mounts
+        // the panel in that state, with getCurrentChatId() undefined; reading `lastRun.text` there broke mounting.
+        vi.resetModules();
+        host.chatId = undefined;
+        const fresh = await import('../src/features/living-lore/living-lore.js');
+        expect(fresh.livingLoreStatus()).toEqual({ isRunning: false, done: 0, total: 0, text: '' });
+    });
+});
