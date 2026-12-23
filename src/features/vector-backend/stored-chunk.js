@@ -5,7 +5,7 @@
  * one format and a chunk stored again keeps its fields.
  */
 
-const KEYWORD_SUFFIX = / \[KEYWORDS: [^\]]*\]$/;
+const KEYWORD_MARKER = ' [KEYWORDS: ';
 
 /**
  * Each keyword's text, whether it is stored as a word (EventBase) or as an object with a `text` field (older chunks).
@@ -26,8 +26,14 @@ export function keywordTexts(keywords) {
  * @returns {string}
  */
 export function textWithoutKeywordSuffix(text) {
-    return String(text ?? '').replace(KEYWORD_SUFFIX, '');
+    const value = String(text ?? '');
+    if (!value.endsWith(']')) return value;
+    const start = value.lastIndexOf(KEYWORD_MARKER);
+    return start >= 0 ? value.slice(0, start) : value;
 }
+
+/** A keyword as the suffix can hold it: a closing bracket would end the suffix early, so it becomes a space. */
+const suffixKeywordOf = word => word.replace(/\]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /**
  * A chunk's text with its keywords appended, replacing a suffix the text already carries, or the bare text when it has
@@ -39,8 +45,8 @@ export function textWithoutKeywordSuffix(text) {
  */
 export function textWithKeywordSuffix(text, keywords) {
     const bare = textWithoutKeywordSuffix(text);
-    const words = keywordTexts(keywords);
-    return words.length > 0 ? `${bare} [KEYWORDS: ${words.join(' ')}]` : bare;
+    const words = keywordTexts(keywords).map(suffixKeywordOf).filter(Boolean);
+    return words.length > 0 ? `${bare}${KEYWORD_MARKER}${words.join(' ')}]` : bare;
 }
 
 /**

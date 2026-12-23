@@ -70,6 +70,8 @@ export function loreBaseReports() {
 /**
  * Make a reply's report once its pick is done. Never throws: the reply's lore must not wait on the tester.
  * A try's report (Try a pick) has no reply to wait for, and no reply scan to measure SillyTavern's keys on.
+ * The report belongs to the chat the turn ran in: one that ends after another chat was opened is dropped, so it is
+ * never filed under the wrong chat.
  * @param {object} turn
  * @param {import('./lorebase-reply-core.js').ReplyLore} turn.lore
  * @param {Array<{bookName: string, entries: object[]}>} turn.books - The books taking part
@@ -77,20 +79,27 @@ export function loreBaseReports() {
  * @param {string} turn.accuracy - The choice the turn ran on, from loreBaseAccuracyOf: 'fast' or 'high'
  * @param {number} turn.seconds - LoreBase's whole time on the reply
  * @param {boolean} [turn.isReply] - false for a try, which sends no reply
+ * @param {string|null} [turn.chatId] - The chat the turn ran in; the open chat when omitted
+ * @returns {ReplyReport|null} The report, or null when none was made
  */
-export function recordReplyReport({ lore, books, type, accuracy, seconds, isReply = true }) {
+export function recordReplyReport({ lore, books, type, accuracy, seconds, isReply = true, chatId }) {
+    const currentChatId = getCurrentChatId() ?? null;
+    if (chatId !== undefined && (chatId ?? null) !== currentChatId) {
+        log.verbose('LoreBase: another chat was opened while the pick ran, so the tester keeps no report of it');
+        return null;
+    }
     let body;
     try {
         body = replyReport({ lore, books, seconds });
     } catch (error) {
         log.warn("LoreBase: the tester could not make this reply's report:", error);
-        return;
+        return null;
     }
     // The user message the pick answered, which a bench label is of (lorebase-bench-labels-core.js).
     const messages = chatMessages();
     const sceneIndex = messages.findLastIndex(message => message?.is_user);
     const report = {
-        id: nextReportId++, chatId: getCurrentChatId() ?? null, type, accuracy, madeAt: Date.now(), ...body,
+        id: nextReportId++, chatId: chatId === undefined ? currentChatId : chatId ?? null, type, accuracy, madeAt: Date.now(), ...body,
         sceneIndex: sceneIndex >= 0 ? sceneIndex : null, lastUserMessage: sceneIndex >= 0 ? String(messages[sceneIndex].mes ?? '') : '',
         scan: null, isTry: !isReply, isUnderWay: isReply, messageIndex: null, swipeId: null, promptWorldInfo: null,
         isScanSeen: false, isMeasuring: false, measureFailure: null, tokens: null, keysState: isReply ? 'unmeasured' : 'unavailable',
@@ -99,6 +108,7 @@ export function recordReplyReport({ lore, books, type, accuracy, seconds, isRepl
     reportOfLore.set(lore, report);
     reports = [report, ...reports].slice(0, KEPT_REPORTS);
     reportsChanged();
+    return report;
 }
 
 /**

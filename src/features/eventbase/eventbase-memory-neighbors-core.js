@@ -15,8 +15,21 @@
 import { parseEmbedText } from './eventbase-schema.js';
 import { getMemoryBlockText } from './prompts-i18n.js';
 
-/** The suffix Qdrant appends to a stored text so its sparse vector carries the keywords. */
-const KEYWORD_SUFFIX = / \[KEYWORDS: [^\]]*\]$/;
+/** The marker Qdrant appends to a stored text so its sparse vector carries the keywords. */
+const KEYWORD_MARKER = ' [KEYWORDS: ';
+
+/**
+ * A stored text without its keyword suffix. The last marker wins, so a keyword that held `]` (older writes) or a
+ * text that quoted the marker still strips only the suffix Qdrant wrote.
+ * @param {unknown} text
+ * @returns {string}
+ */
+function withoutKeywordSuffix(text) {
+    const value = String(text ?? '');
+    if (!value.endsWith(']')) return value;
+    const start = value.lastIndexOf(KEYWORD_MARKER);
+    return start >= 0 ? value.slice(0, start) : value;
+}
 
 /** How many stored windows count as recent, and how many recent and similar events a window is shown at most. */
 export const MEMORY_NEIGHBOR_LIMITS = Object.freeze({ recentWindows: 2, recent: 3, similar: 3 });
@@ -42,7 +55,7 @@ export function neighborOf(item) {
     const fields = item.metadata && typeof item.metadata === 'object' ? item.metadata : item;
     // Qdrant appends the keywords to the stored text; strip them before reading the content fields back, or a
     // keyword suffix on the last line (RESULT, CHARS, …) would leak into that field.
-    const parsed = parseEmbedText(String(item.text ?? fields.text ?? '').replace(KEYWORD_SUFFIX, ''));
+    const parsed = parseEmbedText(withoutKeywordSuffix(item.text ?? fields.text ?? ''));
     const eventId = textOf(fields.event_id);
     const summary = textOf(fields.summary) || textOf(parsed.summary);
     if (!eventId || !summary) return null;

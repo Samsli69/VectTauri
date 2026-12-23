@@ -431,13 +431,13 @@ async function openChatTurn(settings, run) {
  * tester's report.
  * @param {object} settings - VectFox settings
  * @param {import('./lorebase-reply-core.js').ReplyLore} lore
- * @param {{books: object[]}} turn - From openChatTurn
+ * @param {{books: object[], chatId: string}} turn - From openChatTurn
  * @param {{type: string, isReply: boolean, seconds: number}} kind - The generation's type, or a try's, which sends no
  *   reply, and how long the pick took
  */
 function tellTurnLore(settings, lore, turn, { type, isReply, seconds }) {
     reportReplyLore(lore, turn.books, seconds);
-    recordReplyReport({ lore, books: turn.books, type, accuracy: loreBaseAccuracyOf(settings.lorebase_accuracy), seconds, isReply });
+    recordReplyReport({ lore, books: turn.books, type, accuracy: loreBaseAccuracyOf(settings.lorebase_accuracy), seconds, isReply, chatId: turn.chatId ?? null });
 }
 
 /**

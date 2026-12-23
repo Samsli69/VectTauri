@@ -42,6 +42,15 @@ describe('neighborOf', () => {
         expect(n.result).toBe('Tav wins');
         expect(n.summary).toBe('A fight.');
     });
+
+    it('strips a suffix whose keyword held a closing bracket, by its last marker', () => {
+        const n = neighborOf({
+            text: '[combat] A fight.\nRESULT: Tav wins [KEYWORDS: fight]]',
+            metadata: { event_id: 'e4', event_type: 'combat', source_window_start: 4, timeline_sort_key: 40000 },
+        });
+        expect(n.result).toBe('Tav wins');
+        expect(n.summary).toBe('A fight.');
+    });
 });
 
 describe('selectNeighbors', () => {

@@ -25,6 +25,17 @@ describe('the keyword suffix Qdrant storage appends', () => {
         expect(textWithoutKeywordSuffix('[KEYWORDS: gate] opens the log.')).toBe('[KEYWORDS: gate] opens the log.');
         expect(textWithoutKeywordSuffix(undefined)).toBe('');
     });
+
+    it('keeps a keyword holding a closing bracket from breaking the round trip', () => {
+        const bare = 'The [KEYWORDS: harbor] key';
+        const stamped = textWithKeywordSuffix(bare, ['harbor]']);
+        expect(stamped).toBe(`${bare} [KEYWORDS: harbor]`);
+        expect(textWithoutKeywordSuffix(stamped)).toBe(bare);
+        expect(textWithKeywordSuffix(stamped, ['harbor]'])).toBe(stamped);
+        expect(textWithKeywordSuffix('The key', ['harbor]', 'a]b'])).toBe('The key [KEYWORDS: harbor a b]');
+        expect(textWithoutKeywordSuffix('The key [KEYWORDS: harbor]]')).toBe('The key');
+        expect(textWithKeywordSuffix('The key', [']'])).toBe('The key');
+    });
 });
 
 describe('the payload a backend stores with a chunk', () => {

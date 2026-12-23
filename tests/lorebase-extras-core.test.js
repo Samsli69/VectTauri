@@ -90,6 +90,28 @@ describe("what the last replies sent, as the chat's metadata keeps it", () => {
         expect(withSendsRecorded(records, 3, [a]).map(record => record.at)).toEqual([1, 3]);
     });
 
+    it("keeps what each member of a group chat sent to the same user message, a swipe replacing its own member's record only", () => {
+        let records = withSendsRecorded([], 3, [c]);
+        records = withSendsRecorded(records, 5, [a], 'Orrin');
+        records = withSendsRecorded(records, 5, [b], 'Wren');
+        expect(records).toEqual([
+            { at: 3, entries: [c] },
+            { at: 5, member: 'Orrin', entries: [a] },
+            { at: 5, member: 'Wren', entries: [b] },
+        ]);
+        expect(carriedFrom(records, 7, 3)).toEqual([b, a, c]);
+        expect(carriedFrom(records, 7, 2)).toEqual([b, a]);
+        expect(carriedFrom(records, 7, 1)).toEqual([b]);
+
+        records = withSendsRecorded(records, 5, [c], 'Orrin');
+        expect(records).toEqual([
+            { at: 3, entries: [c] },
+            { at: 5, member: 'Orrin', entries: [c] },
+            { at: 5, member: 'Wren', entries: [b] },
+        ]);
+        expect(carriedFrom(records, 7, 3)).toEqual([b, c]);
+    });
+
     it('carries what the last replies before this user message sent, the latest first, never the reply it answers again', () => {
         const records = [{ at: 1, entries: [a] }, { at: 3, entries: [b, a] }, { at: 5, entries: [c] }];
         expect(carriedFrom(records, 5, 2)).toEqual([b, a]);
@@ -100,6 +122,7 @@ describe("what the last replies sent, as the chat's metadata keeps it", () => {
 
     it('reads back only well-formed records', () => {
         expect(recentSendsOf([{ at: 2, entries: [a, 'x'] }, { at: 'x', entries: [] }, null])).toEqual([{ at: 2, entries: [a] }]);
+        expect(recentSendsOf([{ at: 2, member: 'Orrin', entries: [a] }])).toEqual([{ at: 2, member: 'Orrin', entries: [a] }]);
         expect(recentSendsOf(undefined)).toEqual([]);
     });
 });

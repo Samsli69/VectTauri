@@ -542,6 +542,23 @@ describe('Carry over', () => {
         await prepareLoreForReply('normal', { ...settings, ...fast });
         expect(host.context.chatMetadata).not.toHaveProperty('vectfox_lorebase_recent');
     });
+
+    it('keeps what each member of a group chat sent to one message, and carries it over to the next', async () => {
+        const carry = { ...settings, ...fast, lorebase_carry_replies: 2 };
+        Object.assign(host.context, { groupId: 'group-1', name2: 'Keeper Orrin' });
+        host.jevAnswer = { yes: { e1: 0.9, e2: 0.1 } };
+        await prepareLoreForReply('normal', carry);
+        host.context.name2 = 'Wren';
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.9 } };
+        const second = await prepareLoreForReply('normal', carry);
+        expect(second.sentPicks.map(pick => pick.title)).toEqual(['Tidewardens']);
+
+        host.context.name2 = 'Keeper Orrin';
+        nextTurn();
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.1 } };
+        const third = await prepareLoreForReply('normal', carry);
+        expect(third.sentPicks.map(pick => [pick.title, pick.via ?? 'pick'])).toEqual([['Tidewardens', 'carry'], ['Lighthouse of Vell', 'carry']]);
+    });
 });
 
 describe('Fast and Cheap [Jev] (D16)', () => {
@@ -685,6 +702,19 @@ describe('Try a pick (§5.10)', () => {
         expect(await tryLoreBasePick(settings)).toEqual({ problem: 'The chat holds no user message for a reply to answer.' });
         expect(postChatCompletion).not.toHaveBeenCalled();
         expect(recordReplyReport).not.toHaveBeenCalled();
+    });
+
+    it("hands the tester the chat the try ran in, so one that finishes after another chat opens is filed in no chat", async () => {
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        postChatCompletion.mockImplementationOnce(async () => { await held; return pickOf(1); });
+        const trying = tryLoreBasePick(settings);
+        await vi.waitFor(() => expect(postChatCompletion).toHaveBeenCalled());
+        host.chatId = 'chat-desert';
+        release();
+        expect(await trying).toEqual({ problem: null });
+        expect(recordReplyReport).toHaveBeenCalledTimes(1);
+        expect(recordReplyReport.mock.calls[0][0]).toMatchObject({ type: 'try', isReply: false, chatId: 'chat-harbor' });
     });
 
     it('returns a keys read that failed as its problem, naming the step, logged with every step, and never throws', async () => {

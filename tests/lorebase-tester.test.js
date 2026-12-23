@@ -103,6 +103,19 @@ describe("this session's reports", () => {
         expect(tester.loreBaseReports()).toEqual([]);
     });
 
+    it("keeps no report of a turn that ends after another chat was opened, so none is filed under the wrong chat", () => {
+        const chatId = host.chatId;
+        const kept = tester.recordReplyReport({ lore: replyLore(), books, type: 'try', accuracy: 'default', seconds: 1, isReply: false, chatId });
+        expect(kept).toMatchObject({ chatId, type: 'try', isTry: true });
+        expect(tester.loreBaseReports()).toHaveLength(1);
+
+        host.chatId = 'chat-other';
+        const dropped = tester.recordReplyReport({ lore: replyLore(), books, type: 'try', accuracy: 'default', seconds: 1, isReply: false, chatId });
+        expect(dropped).toBeNull();
+        expect(tester.loreBaseReports()).toEqual([]);
+        expect(log.verbose).toHaveBeenCalledWith('LoreBase: another chat was opened while the pick ran, so the tester keeps no report of it');
+    });
+
     it("keeps what the scan reads at the interceptor's end: the chat as SillyTavern reads it, the context size and the card's fields", () => {
         const report = reply({ type: 'swipe', isEnded: false });
         expect(report.scan).toEqual({

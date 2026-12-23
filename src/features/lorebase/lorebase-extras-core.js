@@ -83,42 +83,70 @@ export const CARRY_REPLIES_MAX = 5;
 
 /**
  * What the last replies sent, as the chat's metadata keeps it: one record per user message a reply answered, by its
- * index in the chat, with the entries the pick sent; what is not one is skipped.
+ * index in the chat, with the entries the pick sent, and in a group chat the member whose reply it was; what is not
+ * one is skipped.
  * @param {unknown} raw
- * @returns {Array<{at: number, entries: Array<{bookName: string, uid: number}>}>}
+ * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number}>}>}
  */
 export function recentSendsOf(raw) {
     if (!Array.isArray(raw)) return [];
     return raw
         .filter(record => Number.isInteger(record?.at) && Array.isArray(record.entries))
-        .map(record => ({ at: record.at, entries: pinsOf(record.entries) }));
+        .map(record => ({
+            at: record.at,
+            ...(typeof record.member === 'string' && record.member ? { member: record.member } : {}),
+            entries: pinsOf(record.entries),
+        }));
 }
 
 /**
  * The records with what a reply to the user message at `at` sent, in place of what an earlier reply to it sent, as a
- * swipe or a regenerate answers that same message; the latest CARRY_REPLIES_MAX kept. A record past `at` is of a reply
- * since deleted, or left out by a branch, so it goes too.
- * @param {Array<{at: number, entries: object[]}>} records - From recentSendsOf
+ * swipe or a regenerate answers that same message. In a group chat each member's reply to the same message is its own
+ * record (`member`), so the other members' sends stay: a swipe replaces that member's record alone. A record with no
+ * member is an older one, replaced by the next reply to that message. The latest CARRY_REPLIES_MAX kept, in reply
+ * order. A record past `at` is of a reply since deleted, or left out by a branch, so it goes too.
+ * @param {Array<{at: number, member?: string, entries: object[]}>} records - From recentSendsOf
  * @param {number} at - The index in the chat of the user message the reply answers
  * @param {Array<{bookName: string, uid: number}>} entries - What the pick sent
- * @returns {Array<{at: number, entries: Array<{bookName: string, uid: number}>}>}
+ * @param {string} [member] - In a group chat, the member whose reply this is
+ * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number}>}>}
  */
-export function withSendsRecorded(records, at, entries) {
-    const others = records.filter(record => record.at < at);
-    return [...others, { at, entries: pinsOf(entries) }].sort((a, b) => a.at - b.at).slice(-CARRY_REPLIES_MAX);
+export function withSendsRecorded(records, at, entries, member = '') {
+    const recorded = { at, ...(member ? { member } : {}), entries: pinsOf(entries) };
+    const memberOf = record => (typeof record.member === 'string' ? record.member : '');
+    const isReplyReplaced = record => record.at === at && (memberOf(record) === member || !memberOf(record));
+    const kept = [];
+    let isReplaced = false;
+    for (const record of records) {
+        if (record.at > at) continue;
+        if (record.at === at && isReplyReplaced(record)) {
+            if (!isReplaced) kept.push(recorded);
+            isReplaced = true;
+            continue;
+        }
+        kept.push(record);
+    }
+    if (!isReplaced) kept.push(recorded);
+    return kept.sort((a, b) => a.at - b.at).slice(-CARRY_REPLIES_MAX);
 }
 
 /**
  * The entries a reply to the user message at `at` carries over: those the picks of the last `replies` replies before it
- * sent, the latest first, each once.
- * @param {Array<{at: number, entries: object[]}>} records - From recentSendsOf
+ * sent, the latest first, each once. The replies of a group chat to one user message count one by one, the last
+ * member's first.
+ * @param {Array<{at: number, member?: string, entries: object[]}>} records - From recentSendsOf
  * @param {number} at
  * @param {number} replies - 0 carries nothing
  * @returns {Array<{bookName: string, uid: number}>}
  */
 export function carriedFrom(records, at, replies) {
-    const before = records.filter(record => record.at < at).sort((a, b) => b.at - a.at).slice(0, Math.max(0, replies));
-    return pinsOf(before.flatMap(record => record.entries));
+    const before = records
+        .map((record, order) => ({ record, order }))
+        .filter(({ record }) => record.at < at)
+        .sort((left, right) => right.record.at - left.record.at || right.order - left.order)
+        .slice(0, Math.max(0, replies))
+        .flatMap(({ record }) => record.entries);
+    return pinsOf(before);
 }
 
 /**

@@ -2,7 +2,8 @@
  * What the last replies of the open chat sent, so an entry the pick sent keeps going in on the next replies, after the
  * pick's own, even when the pick no longer chooses it (Carry over, lorebase-extras-core.js). LoreBase records only a
  * reply's own pick, never a try, and a swipe or a regenerate replaces the record of the reply it answers again, as
- * each is keyed by the user message it answers. The records live in the chat's metadata, so each chat has its own.
+ * each is keyed by the user message it answers, and in a group chat by the member who replied too. The records live
+ * in the chat's metadata, so each chat has its own.
  */
 import { getContext, saveChatMetadataField } from '../../sillytavern/chat.js';
 import { chatMessages } from '../../shared/chat-messages.js';
@@ -18,6 +19,12 @@ const RECENT_KEY = 'vectfox_lorebase_recent';
 export function answeredMessageIndex() {
     const index = chatMessages().findLastIndex(message => message?.is_user);
     return index >= 0 ? index : null;
+}
+
+/** In a group chat, the member whose reply this is; '' in a chat with one character, where replies to one message replace each other. */
+function speakerHere() {
+    const context = getContext();
+    return context?.groupId ? String(context.name2 ?? '').trim() : '';
 }
 
 /**
@@ -37,6 +44,6 @@ export function carriedHere(at, replies) {
  * @returns {Promise<void>}
  */
 export async function recordSendsHere(at, entries) {
-    const records = withSendsRecorded(recentSendsOf(getContext()?.chatMetadata?.[RECENT_KEY]), at, entries);
+    const records = withSendsRecorded(recentSendsOf(getContext()?.chatMetadata?.[RECENT_KEY]), at, entries, speakerHere());
     await saveChatMetadataField(RECENT_KEY, records);
 }

@@ -1043,6 +1043,33 @@ describe('Story State after cutting the end of a chat', () => {
         setFormerNames({});
     });
 
+    it('keeps the note when a group chat renames only some of its characters, each at its own depth', async () => {
+        const { setFormerNames } = await import('../src/shared/former-names.js');
+        const { historyOf, matches } = await import('../src/features/vecttauri/story-state-history.js');
+        const cast = () => [
+            { mes: 'A1 opens the door.', name: 'A1', is_user: false },
+            { mes: 'Who goes there?', name: 'Wren', is_user: true },
+            { mes: 'B0 answers from the dark.', name: 'B0', is_user: false },
+        ];
+        setFormerNames({ A1: ['A0'] });
+        mocks.live = cast();
+        setStoryStateText(uuid, NOTE_A);
+        const anchor = getStoryStateRecord(uuid).anchor;
+        const legacy = { end: anchor.end, fingerprint: anchor.fingerprint, version: anchor.version };
+        expect(anchor.speakers).toEqual(['A1', 'B0']);
+
+        setFormerNames({ A1: ['A0'], B2: ['B1', 'B0'] });
+        mocks.live = cast().map(message => (message.name === 'B0' ? { ...message, name: 'B2' } : message));
+        expect(matches(anchor, mocks.live)).toBe(true);
+        expect(matches(legacy, mocks.live)).toBe(true);
+        expect(historyOf(mocks.live)(3).speakers).toEqual(['A1', 'B2']);
+        expect(runStoryStateInjection(settings).injected).toBe(true);
+
+        mocks.live[2] = { ...mocks.live[2], mes: 'B2 says something else.' };
+        expect(runStoryStateInjection(settings).injected).toBe(false);
+        setFormerNames({});
+    });
+
     it('discards the running and queued walks and rejects late ingestion of the deleted text', async () => {
         let finish;
         mocks.postChatCompletion.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
