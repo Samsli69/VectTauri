@@ -37,6 +37,7 @@ documentation d'utilisation sous `Doc/features`, `Doc/getting-started`,
 | 2026-12-20 | 6 | Recall Lab compare deux extractions d'un même chat (branche `feat/recall-lab-two-extractions`, design `docs/superpowers/specs/2026-12-20-recall-lab-two-extractions-design.md`) : dataset v2 (groupes « un des deux suffit », `matching`), menu **Profile B collection**, chaque profil lit sa seule collection (`onlyCollection` du dry-run), événements reconnus par messages sources + type + résumé (Dice ≥ 0,5), raisons des manqués (non stocké / stocké non trouvé), quasi-manqués à vérifier, contrôle même chat (arrêt sous 90 %), rapport v2. Non mesuré sur un vrai chat. |
 | 2026-12-18 | 2 | Phase 1B (`81dca871`) : StoryArc dans le budget mémoire, `memoryBudget` + carte Memory budget (bytes), refus de purge par événement (`/vf-status`, notice et pastilles « Kept after deleted end »), tokens d'embeddings rapportés ; documentation Phase 1B (`53fe33d4`) ; CI GitHub verte sur les runs `50352149325` (code) et `50356207737` (docs), `phase0` + `webkit-replay`. |
 | 2026-12-22 | 2 | **Où en étions-nous ?** : ligne *Where were we?* du menu baguette (10 derniers événements de la branche, 12 fils en suspens au plus, note Story State) et reçu *N memories used* sous la dernière réponse, sans appel modèle ni écriture (design `docs/superpowers/specs/2026-12-22-where-were-we-design.md`). Pas encore essayé dans TauriTavern. |
+| 2026-12-23 | 21 | Cinq correctifs de l'audit du 22/12, pertes de données rares, **lorebook vivant** + Jev décide, Entity-Lore sans le persona, parsing d'extraction robuste, rumeurs/secret et « Informed later », **Check coverage** (messages lus sans souvenir, relecture sur la grille d'auto-sync), **mots exacts**, panneau sans chat ; puis la vague d'audit du 23/12 (§9) : 17 petits commits `ccc8c0ef..0945adf2` + documentation (source des souvenirs, outils agent, causes Recall Lab, correctifs de justesse/robustesse, premiers leviers déterministes). |
 
 Les **Phases 0** (`c68a483c`, run CI `50160342483`), **1A** (`125510f9`, code, run `50171441289` ; `88e9e30d`, documentation, run `50172520866`) et **1B** (`81dca871`, code, run `50352149325` ; `53fe33d4`, documentation, run `50356207737`) sont poussées sur `origin/main` et vertes sur `phase0` et `webkit-replay` ; voir §1.8, §1.9 et §1.10.
 
@@ -83,6 +84,7 @@ Extension SillyTavern/TauriTavern sans serveur : EventBase extrait des événeme
 - **Budget partagé** (benchmark du 14/12, voir 1.3) : à 5 000 msgs, budget partagé+adaptatif 8 904 octets contre 10 554 sans, sans perdre de faits de référence.
 - **Tests (relevé final du 18/12/2026, après Phase 1B)** : `npm test` vert sous Node 24.12.0 et Node 26.15.1 (~22,5 s) — 356 fichiers passés + 1 ignoré (357), 5 666 tests passés + 6 ignorés (5 672). Couverture (`npm run test:coverage`, Node 24.12.0) : lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 % hors vendor ; 48 modules critiques gatés par `tools/check-coverage-floors.mjs` (42 + `eventbase-deleted-messages-core.js` + 5 `recall-lab/*`, dont `retrieval-trace.js` mesuré 100 % lignes / 98,7 % branches), 10 modules UI/mountless rapportés sans plancher. Suite passée de 4 464 tests (H0, 6 déc.) à ces 5 672.
 - **Tests (relevé du 23/12/2026, avec le lorebook vivant)** : `npm test` vert sous Node 24.12.0 — 400 fichiers passés + 1 ignoré (401), 6 708 tests passés + 6 ignorés (6 714). Couverture remesurée le 20/12, avant le banc : 85,27 % instructions, 80,51 % branches, 90,66 % fonctions, 86,00 % lignes ; 48 planchers OK, 10 modules UI/mountless rapportés.
+- **Tests (relevé final du 23/12/2026, après la vague d'audit §9)** : `npm test` vert sous Node 26.15.1 — **407 fichiers passés + 1 ignoré (408), 6 952 tests passés + 6 ignorés (6 958)**. Couverture non remesurée après cette vague ; les 48 planchers critiques et les 10 modules UI/mountless rapportés sont inchangés (`tools/check-coverage-floors.mjs`). Les 4 échecs de fusion observés en cours de route (compteurs docs-truth, table des lecteurs de `chatMessages`, mock diagnostic) sont corrigés.
 - **Tests (relevé du 19/12/2026, après les correctifs de l'audit)** : `npm test` vert sous Node 24.12.0 — 361 fichiers passés + 1 ignoré (362), 5 719 tests passés + 6 ignorés (5 725). Couverture non remesurée depuis le 18/12.
 
 ### 1.8 Phase 0 — 17/12/2026 (contrat de vérité documentaire et durcissement)
@@ -137,7 +139,7 @@ Statut au 18/12/2026, dédupliqué entre les sources. « Ouvert » = expliciteme
 
 - **Template d'extraction ré-envoyé en entier à chaque micro-fenêtre** (~3 500 tok pour 2 messages) : le coût dominant mesuré par modèle, pas par mesure — aucun `cache_control` explicite. Les usages renvoyés par les fournisseurs sont désormais journalisés par **Model usage** pour les appels de génération (tokens d'entrée/sortie, cache, raisonnement, coût) ; les embeddings restent hors ledger.
 - **Annulation dépendante du host** : le signal porté par SillyTavern (marqueur non énumérable) peut être perdu si l'hôte wrappe le signal → timeout/annulation VectFox perdus alors que l'UI abandonne. Aucun fallback runtime. Plusieurs chemins (extraction manuelle, liens StoryArc, clés LoreBase, Entity-Lore, StoryState) n'ont qu'une annulation d'attente en file, pas du réseau.
-- **Amplification de retries** : workflow × API vectorielle × hedge pouvait atteindre ~48 POST par lot en panne fournisseur (hedges perdants avortés côté navigateur, pas côté serveur). Le breaker + le rate-limit par défaut (60/min, Lot B) bornent le pire cas ; le budget total de tentatives reste une suggestion (§3.2, R11).
+- **Amplification de retries** : workflow × API vectorielle × hedge pouvait atteindre ~48 POST par lot en panne fournisseur (hedges perdants avortés côté navigateur, pas côté serveur). **Corrigé le 23/12** (§9.7, L1) : un budget partagé de 6 requêtes réelles par lot d'insert, un prédicat unique non réessayable (auth/401/403, configuration, budget, 400/404/422), l'auto-sync mise en pause sur auth/budget, et `connection_failed` attrapé. Le breaker et le rate-limit (60/min, Lot B) restent en place.
 - **Travail spéculatif payant** : recette StoryArc lancée avant la réponse du routeur (jetée si échec), double embedding du dernier message dans certains chemins. Le planner n'est plus payé avant vérification des collections live (corrigé ; test `agent-mode-planner`).
 - **Observabilité des coûts partielle** : les appels de génération (EventBase, StoryArc, StoryState, Agent Mode, LoreBase/Jev) sont reportés par feature avec usage et coût dans **Diagnostics → Backend health → Model usage** ; depuis la Phase 1A (§1.9), les embeddings ont leurs propres compteurs et le cache exact dans **Diagnostics → Backend health → Embedding calls & cache** (requêtes, textes, échecs, durées, par source ; hits/misses/évictions/entrées), et depuis la Phase 1B (§1.10) les **tokens rapportés** par le fournisseur/plugin (`promptTokens`, `totalTokens`, `tokenReports`, `tokensUnknown`, `Calls without token report`). Ils **restent hors ledger et sans tarif ni coût USD** : aucun USD n'est calculé, les appels sans rapport restent inconnus et ne sont pas estimés. Limites : compteurs de session non persistés, appels côté hôte exclus, `batch-embeddings` du plugin hors TauriTavern = 1 requête, dédoublonnage TauriTavern non validé sur hôte réel, aucun texte/secret/erreur stocké. Jev ne fournit pas de tokens de complétion, et les échecs StoryState restent en `warn` console seulement.
 - **Entity-Lore/LoreBase** : tranche unique jusqu'à 30 000 tok pour Entity-Lore, réécriture = tout l'historique du personnage renvoyé ; TOC High Accuracy non bornée ; previews/API/query-tester hors mémoïsation (repaient planner/router/embeddings à chaque invocation identique).
@@ -157,6 +159,7 @@ Statut au 18/12/2026, dédupliqué entre les sources. « Ouvert » = expliciteme
 - **Hash sparse FNV-1a 32-bit** : collisions (~25 % dès 50k tokens uniques selon l'estimation du 12/12) → dégradation BM25 silencieuse.
 - **Standard + Qdrant Cloud sans fetch natif** : si le cluster refuse l'origine du WebView et que l'hôte n'expose pas de fetch HTTP natif, l'appel échoue. Sur Standard, le Summarizer lit encore la collection clé par clé au premier tour d'une session.
 - **Modes manuels OpenRouter/vLLM en voie de retrait** (annoncé, échéance « 3 months after the VectTauri release that brought connection profiles ») : ni retirés ni stabilisés à ce jour.
+- **Corrigés le 23/12** (§9.3) : échec de lecture du store intégré pris pour une absence (B4), KoboldCPP qui ne pouvait pas indexer en Standard (H1), export au-delà de la limite d'import de 400 Mio (B3/D7), fusions refusées non exportées (B7), mot-clé contenant `]` (B6), suppression manuelle qui laissait épingles et liens orphelins, fork échoué qui purgeait toute la cible, « Progress » figé après import annulé (D8). Non corrigés : `AbortError` hôte non reconnu comme timeout, `writeSecret` qui peut lever, noms longs > 255 octets, repli Qdrant `http.fetch` mort, double coût Standard à confirmer, H2 (profil sans clé), collections mixtes Standard, scans 50 000 résiduels, hash sparse FNV-1a.
 
 ### 2.4 Sémantique RP (limites assumées, pas des bugs de code)
 
@@ -171,6 +174,7 @@ Statut au 18/12/2026, dédupliqué entre les sources. « Ouvert » = expliciteme
 - **Dernier tour jamais lu** par auto-sync tant que le chat n'est pas continué (settle-lag, par conception) ; un vieux chat court (≤ 4 msgs) compte comme nouveau chat ; les branches au greeting démarrent sans les événements du parent ; une collection créée vide reste listée jusqu'à suppression manuelle.
 - **Suppression de messages** : seuls les événements des messages supprimés en fin de chat sont purgés automatiquement (dès `MESSAGE_DELETED`, snapshot immuable par collection + file sérialisée, attente d'un run auto-sync déjà en lecture, protection des événements neufs d'un chat ré-étendu, progression non réécrite si une autre lecture l'a avancée, puis vérification avant la recherche de la réponse suivante bornée par le Retrieval timeout). Une suppression au milieu du chat ou un résumé qui remplace des messages entraîne un refus (`story-moved`, `moved-at-the-cut`, `nothing-kept`) : rien n'est supprimé, le refus reste journalisé en Verbose. Depuis la Phase 1A, la page AutoSync affiche l'avertissement `Memories of messages deleted at the end of this chat were kept (N events): the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.` Depuis la Phase 1B (§1.10), l'état `getDeletedTailRefusal` porte aussi `eventKeys` (≤ 50 : `event_id`, sinon hash) et `eventCount` ; `/vf-status` renvoie `deletedTailRefusal` et une ligne `Warning:` ; le Chunk Visualizer affiche la notice et la pastille **Kept after deleted end** ; supprimer les lignes marquées appelle `removeDeletedTailRefusalKeys` (clés retirées, `eventCount` réduit, refus oublié pour relire la collection au prochain contrôle, effacé quand plus rien). L'état est aussi effacé par une vérification ultérieure non refusée, un reset, une suppression/import, ou quand le chat n'est plus plus court que le tip. Limites : refus et clés en mémoire seulement (perdus au rechargement) ; plafond de 50 clés alors que `eventCount` peut être plus grand (le prochain contrôle reliste) ; un événement sans `event_id` ni hash est compté mais non marqué.
 - **Budget mémoire : minima protégés et couverture partielle (§1.10)** : StoryArc est désormais coupé par lignes entières sous budget de scène/profil ou partagé (tête + 1re ligne protégées), mais le budget adaptatif seul ne le coupe pas ; les minima protégés (1er événement, tête + 1re ligne StoryArc, dernier récapitulatif, 1er pick LoreBase) restent entiers et peuvent dépasser cap/cible/total ; les octets EventBase incluent framing/RAG/XML tandis que le cap porte sur le corps ; le bonus de forte correspondance peut dépasser le total ; LoreBase n'a pas de compteur d'écartés ; `memoryBudget` précède la compression du lore ; aucune validation sur hôte réel.
+- **Audit du 23/12/2026 (§9)** : corrigés dans la vague — N1 (brouillon `<think>` du lorebook vivant), A7 (lien `updates` au 1er listage), C1/C3 (Entity-Lore : édition pendant réécriture, uid réutilisé), C4/C5/C7 (Carry over de groupe, ancres Story State, Try a pick), B6 (mot-clé `]`), D1/D5 (ReDoS `planning`, motif custom copié), A6 (reçu sous image), D6 (clé dans Copy report), D8 (Progress après import annulé), suppression manuelle (pins/liens), fork échoué, B4/B3/B7/H1 KoboldCPP, check Vector Storage chat. **Restent ouverts** : A2 (pins/`updates` déplacés vers le 1er événement d'une fenêtre relue), A4 (relecture après suppression de tous les événements), A5 (fenêtres vides repayées après fork), C6 (héritage par uid réutilisé), C8 (étiquettes de banc ~2 Mo), D2/D4 (macros/fermeture de balise par un événement importé), H2 (profil sans clé), renommage de branche pendant copie, auto-sync éteinte pendant changement de chat, avertissement « One shared collection », stats de mots 10 000, refus de purge non persisté, noms longs, `AbortError` hôte, `writeSecret` qui lève, repli Qdrant mort, double coût Standard. Voir §9.4.
 
 ---
 ### 2.5 Sécurité (résidus assumés, modèle de menace inchangé)
@@ -207,6 +211,7 @@ frontière de sécurité (l'`owner` est auto-déclaré). Résidus connus :
 
 ### 2.7 Dette de code et de documentation
 
+- **Corrigés le 23/12 (audit §9)** : `Doc/features/search.md` dit désormais que le tri JS lit le **cosinus brut** (et que le re-rank natif lit le RRF) ; la parité du shim intégré est reformulée (contrat 4.0.0, comportements 4.0.2–4.0.5) ; README ne promet plus l'édition des champs structurés dans le Chunk Visualizer (ils sont en lecture seule) ; `protect: 5` et `rrfScoreScale` restent sans effet de production (non supprimés) ; `enabled_chats` du Vector Storage est lu par le check Diagnostics (le contrat des réglages retirés nomme cette exception).
 - **Corrigés le 19/12** : la ligne **StoryArc links** du Database Browser lit la collection page par page tant que le transport annonce `hasMore` (elle s'arrêtait en silence à 10 000 points) ; le réglage **Cached collections** vidé (`null`/`''`) revient au défaut 4 au lieu du plancher 1 ; une liste de modèles OpenRouter en échec n'est plus mise en cache pour la session (le clic suivant redemande) et son log ne dit plus « shows all 0 ».
 - **Corrigés le 19/12 (audit)** : la page **Size** du Database Browser et l'export d'une collection lisent l'index de la source et du modèle de la collection (avec le plugin Similharity externe, hors TauriTavern, ils lisaient celui du modèle réglé, vide ou faux pour une collection Standard d'un autre modèle ; sous TauriTavern, le shim intégré range les chunks par collection seule et ignore source et modèle, donc rien ne changeait) ; Size lit jusqu'à 50 000 entrées et dit « N of its M entries read » au-delà (plafond muet de 5 000) ; `getSavedHashes` sur Qdrant lit toutes les pages (plafond muet de 10 000 : confirmations de Start over et d'import, comptes de secours, fausse « silent insert loss » au-delà de 10 000 événements d'un run) ; le repère d'auto-sync se calcule sur tous les événements (il lisait 10 000 points en ordre de hash et pouvait tomber trop tôt) ; un BM25 `b` à 0 reste 0 au lieu de 0,75. Une lecture paginée partagée (`readEveryPage`) échoue sur une route qui ignore `offset` plutôt que de compter deux fois. Limite, hors TauriTavern seulement : sur SillyTavern sans le plugin, le repli Standard (hashes seuls) lit toujours l'index du modèle réglé ; sous TauriTavern, le shim intégré répond toujours, et ce repli n'est jamais pris. Seconde passe : le **scan de mots-clés** du Database Browser lit toutes les pages (il lisait 500 chunks par collection, en ordre de hash, et proposait des mots-clés et des comptes incomplets, sous TauriTavern aussi) ; la lecture des événements de **Story Arc** lit toutes les pages de 50 000 (au-delà, une lecture tronquée passait pour complète et se mettait en cache) ; la page Size cherche sa plus grosse entrée par une boucle et non `Math.max(...)` sur jusqu'à 50 000 arguments. Ensuite : l'écriture des **clés LoreBase** laisse 90 s à chaque appel du modèle LoreBase (elle avait les 30 s d'un choix pendant une réponse, qu'un modèle qui réfléchit ou un fournisseur chargé dépasse) et une entrée dont les 3 essais ont dépassé le délai le dit (« The LoreBase model did not answer within 90 seconds. ») au lieu du « The operation was aborted. » de WebKit. Un 502, 503 ou 429 que TauriTavern rapporte sous la forme « Custom OpenAI endpoint failed with status 502: … » compte comme une panne du fournisseur (console seulement) et non plus comme un refus de la requête, qui affichait un avertissement renvoyant à tort vers les réglages du modèle (StoryArc links, EventBase, LoreBase). Nouveau : après une passe EventBase qui ajoute des événements, StoryArc propose dans une fenêtre les noms qui désignent sans doute la même personne (« Chisa » / « Chisa Yukizome » : un nom dont tous les mots sont dans un seul nom plus long, en comptant aussi les noms fusionnés ou cachés, sans appel LLM), chaque paire réglable sur Merge, Not the same person ou Decide later, la fenêtre s'ouvrant sur Later ; elle attend la fin d'une réponse ou d'une autre fenêtre (10 min au plus) ; un refus, ou un Split de l'onglet Entity, est gardé avec la collection et copié par un fork, pas par l'export ; interrupteur **Suggest merges during chat** dans l'onglet Entity. L'onglet Entity relit les fusions enregistrées avant d'en faire ou d'en défaire une, et se rafraîchit après une fusion faite dans la fenêtre. Les liens StoryArc des nouveaux événements rattrapent aussi, à chaque lecture, jusqu'à 5 anciens événements restés non décidés après un appel en échec : il ne fallait plus Regenerate links pour eux.
 
@@ -236,6 +241,8 @@ Classées par le consensus des sources. Les listes énumérées d'origine (annex
 ### 3.2 Réductions de coûts déterministes (R1–R13, 12/12 — état relu dans le code le 22/12)
 
 Relecture du code seulement : aucun test ni mesure de coût. Les économies chiffrées de l'audit d'origine sont des modèles, pas des mesures.
+
+**État au 23/12/2026 (après la vague §9.7)** : R1 fait ; R4 partiel ; R11 **corrigé** (budget partagé de 6 requêtes réelles par lot + arrêt sur échec non réessayable) ; R9 partiel (cache OpenRouter, pas de mémo previews/Read again) ; R6 partiel (vecteurs stockés réutilisés pour les liens des nouveaux événements, gate de similarité en shadow seulement) ; R2/R8 ouverts (gates en shadow non livrés ; requêtes planner dédupliquées) ; R3 ouvert (à mesurer avant de changer le défaut) ; R5, R7, R10, R13 ouverts ; R12 écarté. Détail, mesures locales et limites : §9.7.
 
 **Fait ou partiel**
 
@@ -339,9 +346,9 @@ Chaque fichier ci-dessous a été lu, synthétisé dans ce document (§1 histori
 
 Ces fichiers restent la documentation produit et de référence — ce document ne les remplace pas, il les indexe :
 
-- **`README.md`** — manuel produit complet (interface, réglages, RP, FAQ) + journal des modifications résumé (§25) ; Phases 0 (`c68a483c`), 1A (`125510f9`) et 1B (`81dca871`) journalisées. Les traductions `README_JP/KR/ZH.md` sont des traductions de l'ancien README VectFox, figées et périmées (plugin serveur encore présenté comme requis) — à retraduire ou retirer un jour, non touchées ici.
+- **`README.md`** — manuel produit complet (interface, réglages, RP, FAQ) + journal des modifications résumé (§25) ; Phases 0 (`c68a483c`), 1A (`125510f9`) et 1B (`81dca871`) journalisées, ainsi que la vague du 23/12 (`ccc8c0ef..0945adf2` et sa documentation, §9). Les traductions `README_JP/KR/ZH.md` sont des traductions de l'ancien README VectFox, figées et périmées (plugin serveur encore présenté comme requis) — à retraduire ou retirer un jour, non touchées ici.
 - **`Doc/getting-started/`** (install, first-setup, qdrant-local, faq, types-of-memory, writing-lorebook-entries) — guides de démarrage vivants.
-- **`Doc/features/`** (eventbase, search, recent-memory, vectorizing, multi-language, slash-commands, lorebase, entity-lore, story-arc, recall-lab, action-page-tools) — documentation des fonctionnalités. Défauts périmés de `eventbase.md`, fausse mention de Pick limit 12 et liste « 4 tools » corrigés le 17/12 (Phase 0), `recall-lab.md` ajouté ; Phase 1A : `action-page-tools.md` couvre la carte `Embedding calls & cache` ; Phase 1B : `eventbase.md` décrit StoryArc dans le budget, `action-page-tools.md` couvre `Memory budget (bytes)`, les tokens d'embeddings et les pastilles de refus ; gardés par `tests/docs-truth.test.js`.
+- **`Doc/features/`** (eventbase, search, recent-memory, vectorizing, multi-language, slash-commands, lorebase, entity-lore, living-lore, story-arc, recall-lab, action-page-tools, agent-tools) — documentation des fonctionnalités. Défauts périmés de `eventbase.md`, fausse mention de Pick limit 12 et liste « 4 tools » corrigés le 17/12 (Phase 0), `recall-lab.md` ajouté ; Phase 1A : `action-page-tools.md` couvre la carte `Embedding calls & cache` ; Phase 1B : `eventbase.md` décrit StoryArc dans le budget, `action-page-tools.md` couvre `Memory budget (bytes)`, les tokens d'embeddings et les pastilles de refus ; le 23/12 : `eventbase.md` gagne « Where a memory came from », `recall-lab.md` les causes des manqués, `agent-tools.md` est ajouté, `search.md` corrige le tri JS ; gardés par `tests/docs-truth.test.js`.
 - **`Doc/developers/public-api.md`** — référence de l'API publique (référence dev vivante).
 - **`Doc/technical/`** restants (`auto-sync.md`, `collection_helper.md`, `dev_helper.md`, `hybrid-backend-comparison.md`) — notes techniques internes vivantes mais hétérogènes ; `benchmarking.md` est consolidé ci-dessus (§1.7 et §4). `auto-sync.md` décrit le nettoyage des suppressions de la Phase 0, l'avertissement de refus sur la page AutoSync (Phase 1A, `getDeletedTailRefusal`) et le refus par événement (Phase 1B : `eventKeys`/`eventCount`, `/vf-status`, notice et pastilles du Chunk Visualizer, `removeDeletedTailRefusalKeys`).
 - **`Doc/formation/`** — dossier de formation et de revue (20/12/2026) : `etat-des-lieux-2026-12-20.md` (synthèse fonctionnelle, priorités, recherche), `parcours-ia-llm.md` (8 modules, exercices, glossaire, diagnostic), `bibliographie-llm-rp.md` (23 fiches + 10 prépublications 2026), `recall-lab-runs-2026-12-20.md` (14 runs réels, 5 jeux, limites de méthode), `audit-complet-2026-12-22.md` (bugs, concurrence, recherche, idées ; résumé en §8). Documents vivants, hors règle « un seul lieu » pour les audits : la synthèse décisionnelle est repliée ci-dessous (§7).
@@ -509,3 +516,139 @@ Ensuite, les pertes de données rares. **Corrigées le 22/12** : fork pendant un
 8. Poids lexical dans le tri final sur Qdrant — nouveau.
 
 Gains rapides : délai LoreBase réglable, contrats de comportement TauriTavern en CI. Proposition pour le §3.6 : pas de seuil fixe pour annoncer « rien de pertinent », il se dérègle quand la mémoire grandit.
+
+**Mis à jour le 23/12/2026 (§9)** : 3 → la **source** est livrée (lecture seule), la correction structurée, « Remplacé par » et l'annulation restent à faire ; 6 → les **causes** des manqués sont livrées, les questions sans réponse et les réponses changées restent à faire ; 7 → les deux outils mémoire lecture seule sont livrés (`search_memory`, `where_were_we`), à valider en hôte réel ; 4 → inchangé (dialogue de branche et « continuer dans un nouveau chat » restent à faire) ; 5 → inchangé (R3 à mesurer) ; 8 → inchangé ; 1 → inchangé ; 2 → inchangé. Deux thèmes neufs de l'audit : **déterminisme** (§9.7) et **agents/RAG/embeddings/décision** (§9.8).
+
+---
+
+## 9. Audit du 23/12/2026 — expérience RP, déterminisme et agents/RAG/embeddings
+
+Audit demandé par le propriétaire du projet, sur `d0e3dae6` (`main`), 21 commits après l'audit du 22/12. Quatre audits conduits en parallèle : bugs et pertes de données, fonctionnalités RP/UX, coûts et déterminisme, hôte TauriTavern et concepts agent/RAG/embedding/décision. Aucun hôte TauriTavern lancé, Qdrant réel ni modèle payant sollicité : preuves par lecture du code, scripts locaux, faux hôtes et suite de tests. Les lectures de TauriTavern viennent de sa source et de ses docs (`main` 2.5.1, canari `ab025138`). La vague de correctifs issue de cet audit est livrée en petits commits **`ccc8c0ef..0945adf2`** (17 commits), suivis du commit de documentation ; chaque commit porte son périmètre et ses tests.
+
+### 9.1 Ce qui a changé depuis le 22/12
+
+Les cinq bugs majeurs du 22/12 sont fermés (Standard Custom/Ollama/llama.cpp/vLLM, message du profil sans clé, erreur fournisseur en 200, note Story State vidée, rapports Lab sans données de chat), ainsi que A1, A3, B1, B2, B5. Le lot du 23/12 a livré : **lorebook vivant** et Jev décide, Entity-Lore sans le persona, parsing d'extraction robuste (listes multiples, prose, brouillons), rumeurs/secret et « Informed later », **Check coverage** (messages lus sans souvenir, relecture sur la grille d'auto-sync), **mots exacts**, panneau réglages sans chat.
+
+### 9.2 Verdict
+
+Le moteur reste solide et très testé. Les risques restants sont des **courses et des identités ambiguës**, pas l'architecture : Entity-Lore (uid réutilisé, édition pendant réécriture), lorebook vivant (brouillon `<think>`), index `updates` (A7), retries amplifiés et re-embeddings évitables. Pour l'expérience RP, le manque principal n'est plus un algorithme mais la **confiance/provenance** (voir la source, corriger, annuler), le **premier succès guidé**, la **continuité** (branche/nouveau chat) et l'**accès de l'agent natif à la mémoire**. La roadmap était en retard sur le code (items livrés encore « à faire », R1–R13, deux affirmations doc) ; le §9.10 corrige.
+
+### 9.3 Bugs corrigés dans cette vague
+
+| ID | Bug | Commit |
+|---|---|---|
+| **N1** | Lorebook vivant : un brouillon `<think>` s'appliquait à la place de la réponse finale (dont `[]`) ; liste finale nue mal lue. | `31cec940` |
+| **A7** | Lien `updates` réécrit avant le premier listage perdu jusqu'au rechargement. | `31cec940` |
+| **C1/C3** | Entity-Lore écrasait une note perso au même `uid` qu'une fiche supprimée, ou une édition faite pendant « Rewrite/Catch up anyway ». | `3696150b` |
+| **C4/C5/C7** | Carry over de groupe ne gardait qu'un membre ; ancres Story State perdues sur renommages décalés ; « Try a pick » rangé dans le mauvais chat. | `f86039e2` |
+| **B6** | Mot-clé contenant `]` cassait le suffixe `[KEYWORDS: …]` (stockage, relecture, voisins d'extraction). | `f86039e2` |
+| **D1/D5** | Nettoyage `planning` quadratique (8 Ko → 4,3 ms, 32 Ko → 68 ms ; WebKitGTK pire) ; motif custom copié d'un builtin exempté du garde ReDoS. | `60db44de` |
+| **—** | Suppression manuelle laissant épingles, liens StoryArc et `updates` orphelins ; fork échoué purgeant toute la collection cible. | `5714f496` |
+| **B4/H1** | Échec de lecture du store intégré pris pour une absence ; KoboldCPP ne pouvait pas indexer en Standard. | `1fba253e` |
+| **B3/D7/B7/D8** | Export > 400 Mio refusé trop tard ; fusions refusées non exportées/importées ; « Progress » figé après import annulé. | `8ae4c38b` |
+| **A6** | Reçu de mémoire affiché sous une image générée ou un message média. | `84bea30d` |
+| **D6** | « Copy report » recopiait une clé écrite dans la console. | `b2082063` |
+| **—** | Check Diagnostics quand Vector Storage cherche aussi dans les chats (double injection possible). | `ccc8c0ef` |
+
+### 9.4 Bugs et limites encore ouverts
+
+| ID | Bug / limite | Où | Effort |
+|---|---|---|---|
+| **A2** | Épingles Core Facts et liens `updates` déplacés vers le **premier** événement de la fenêtre relue. | `eventbase-window-replacement-core.js` | M |
+| **A4** | Supprimer tous les événements fait tout relire et repayer au prochain Catch up. | `eventbase-workflow.js` | M |
+| **A5** | Après fork, les fenêtres du parent sans événement sont repayées ; l'estimation surcompte. | `eventbase-fork-core.js` | S–M |
+| **C6** | Entrée créée à l'`uid` d'une supprimée hérite sélection/épingle/clés. | `lorebase-delivery-core.js`, `lorebase-keys.js` | M |
+| **C8** | Étiquettes du banc LoreBase jusqu'à ~2 Mo dans le fichier du chat. | `lorebase-bench-labels-core.js` | S |
+| **D2/D4** | Macros d'un événement importé exécutées ; un événement peut fermer la balise mémoire ou imiter ses lignes. | `eventbase-workflow.js`, `eventbase-injection-core.js` | S |
+| **H2** | Profil sans clé toujours refusé par TauriTavern (choix : secret vide ou clé factice). | `connection-profiles.js` | M |
+| **—** | Renommer une branche pendant la copie laisse le verrou sur l'ancien nom ; auto-sync éteinte pendant un changement de chat ; « One shared collection » activé sans avertir ; stats de mots plafonnées à 10 000 sans le dire ; refus de purge non persisté ; noms > 255 octets ; `AbortError` hôte non reconnu comme timeout ; `writeSecret` qui peut lever ; repli Qdrant `http.fetch` mort ; double coût Standard à confirmer ; `protect: 5` et `rrfScoreScale` sans effet de production. | voir §8 et audit du 22/12 | S–M |
+
+### 9.5 Expérience RP : livré et reste à faire
+
+**Livré**
+
+- **Voir la source d'un souvenir** (`a336a35c`) : depuis le Chunk Visualizer et chaque ligne de « Where were we? », une popup montre les messages d'origine avec un statut honnête (`verified`, `changed`, `moved`, `missing`, `unverified`, `no-source`), l'**Event ID** distinct du hash du point, sans écriture ni appel. Limites : chat ouvert seulement, pas encore depuis Last retrieval ni le reçu.
+- **Outils mémoire pour l'agent TauriTavern** (`e34b0281`) : `extension/vecttauri:search_memory` et `extension/vecttauri:where_were_we`, lecture seule, chat ouvert seulement, refus d'un autre chat ou d'une session. Voir §9.8.
+- **Recall Lab explique ses échecs** (`0945adf2`) : cause de chaque attendu manqué lue dans la trace, résumé par profil, causes en mode deux collections. Questions sans réponse et réponses changées restent à faire.
+- **Robustesse et quick wins** : suppression/fork, export/import, store, KoboldCPP, reçu média, Copy report, check Vector Storage, mots-clés, ReDoS.
+
+**Reste prioritaire** (ordre proposé)
+
+1. **Compléter « Voir la source, corriger, annuler »** : édition structurée (type, importance, personnages, objets, fils) au lieu du texte seul, « Remplacé par » qui écrit un lien `updates`, annulation de la dernière suppression (journal en mémoire), source depuis Last retrieval (ajouter les empreintes bornées aux lignes de trace). Corrige aussi A2.
+2. **Premier lancement guidé + 3 préréglages réversibles** : carte « Mise en route » (stockage → embeddings → modèle EventBase → lire le chat → premier rappel), presets Découverte/Campagne/MJ limités à une liste blanche de réglages mémoire, aperçu + retour arrière, jamais backend/profil/clés. Installation existante non perturbée.
+3. **Continuer dans un nouveau chat + dialogue de branche** : A (dialogue à l'ouverture d'une branche, S–M) puis B (partager la collection du chat précédent, `Where were we?` partagé), puis C (copie avec marqueur de provenance `carried_from`, sinon rétention/contexte-dedup rejettent ou sur-injectent).
+4. **Mesurer R3 et trancher la dédup** (cf. §9.7) ; protocole deux copies et évaluation RP.
+5. **Reste des quick wins** : délai LoreBase réglable, avertissement « One shared collection », `event_id`/numérotation harmonisée, Where were we? 15–30 événements, coût par réponse/campagne, fils ouverts actionnables, recherche sans accents.
+
+**À ne pas faire** (reconduit) : seuil fixe « rien de pertinent » (les faux positifs passent de 5 % à >84 % quand la mémoire grandit, *The Price of Scale*), tracker d'état chiffré, résumés récursifs remplaçant les événements, cross-encoder par défaut, oubli par suppression, tirage aléatoire, graphe complet, écritures automatiques par l'agent.
+
+### 9.6 Revue de la roadmap
+
+- **Corrections de statut** : R1 fait, R4 partiel, R11 corrigé, R9/R6 partiels, R2/R3/R5/R7/R8/R10/R13 ouverts, R12 écarté (§9.7). « Where were we? », reçu, `updates` au rappel, banc LoreBase et cinq correctifs du 22/12 ne sont plus « à faire ».
+- **Corrections doc** : `search.md` (tri JS = cosinus brut, pas RRF), parité du shim (contrat 4.0.0, comportements 4.0.2–4.0.5), champs structurés du Chunk Visualizer en lecture seule, README/HISTORIQUE mis à jour. Restent : README_JP/KR/ZH, `protect: 5`, `rrfScoreScale`, branches mortes, jeux de questions personnels hors git.
+- **Reclassement** : la preuve (R3, dédup, protocole deux copies, RP) reste P0, mais les features de confiance et d'adoption (source, onboarding) passent devant de nouveaux réglages ; le déterminisme L1/L2A/L4A/L5 est fait, L3/R2/R8 restent en shadow, R13 n'est pas un levier de régime.
+
+### 9.7 Déterminisme : mesures, leviers et limites
+
+**Ce qui gaspillait (mesuré localement, sans clé)**
+
+| Gaspillage | Mesure | Gain |
+|---|---|---|
+| 401 d'embedding emballé en 502 → `retry` 4 × hedge 4 | **16 tentatives** par insert (48 avec `_insertWithRetry`) ; 401 query → 2 ; clés → 3/entrée ; liens → 12 appels pour 5 événements | Très fort en panne, nul en succès |
+| Liens StoryArc des nouveaux événements | 1 embedding par événement ré-émis alors que le vecteur vient d'être stocké | 1 requête en moins/événement |
+| Catalogue OpenRouter | re-fetché à chaque estimation (3 appelants) | Latence + quota |
+| Previews/tests (Query Tester, Recall Lab, API publique) | embeddings + recherche + routeur/planner à chaque appel identique | 2–6 embeddings + 2 recherches |
+| Requêtes planner déjà cherchées | le planner peut réémettre le texte du dernier message ou la requête | Recherche Qdrant + sièges |
+| R7 Jev ≤ 100 | toutes les entrées questionnées : 3 600–4 800 tok/tour (7 300 avec descriptions) | Shadow requis |
+| R2/R8 | routeur 1 000–1 300 tok/tour ; planner 2 400–3 300 tok/tour | Shadow requis |
+| R3 fenêtres 2 messages | template **15 795 car. ≈ 4 000–5 290 tok** ; 100 msgs = 50 appels ≈ **200–265 k tok** de template seul ; 4 msgs ≈ 100–132 k ; 6 msgs ≈ 68–90 k | Le plus gros, mais qualité/fraîcheur |
+
+**Livré le 23/12**
+
+- **L1** (`15f1b53e`) : prédicat unique non réessayable (auth/401/403, configuration, budget, 400/404/422 hors 408/429), budget partagé de 6 requêtes réelles par lot d'insert (hedges inclus), 429/5xx conservés, auto-sync pausée sur auth/budget, `connection_failed` attrapé, message d'échec corrigé.
+- **L2A + R6 shadow** (`825d7b77`) : vecteurs stockés réutilisés pour les liens des nouveaux événements (`listChunks` avec `includeVectors`, `queryVector`, fallback exact), signaux `wouldSkip` journalisés sans sauter d'appel.
+- **L4A** (`a99e6d22`) : requêtes planner identiques à la pré-recherche retirées.
+- **L5 partiel** (`f1564d35`) : catalogue OpenRouter mémoïsé 10 min, single-flight, échecs non cachés.
+
+**Reste** : L3 (pool Jev déterministe ≤100, shadow d'abord), R2/R8 gates en shadow et sortie anticipée du planner, R5 (Story State sans appel inutile — off par défaut), R9 previews/Read again (mémo exact avec epoch), R13 (seul le routeur à effort `none` mérite un plafond ; pas une économie de régime), R3 (mesurer avant de changer le défaut : deux copies, fenêtres 2 vs 4/6, `max_events_per_window` relevé, Recall Lab deux collections, `Model usage` `cached_tokens`). **Écartés** : R12 (filtre zéro-événement, perte permanente), seuil fixe d'abstention. **Principe** : clés de cache exactes (SHA-256 + modèle + provider + endpoint + dimension), no-op skips, vecteurs stockés, bornage des tentatives, ordre stable pour le cache KV ; ne pas promettre `cache_control` (dépend du fournisseur).
+
+### 9.8 Agents, RAG, embeddings et modèles de décision
+
+**Contrats hôte TauriTavern (vérifiés dans la source/docs, pas d'hôte lancé)**
+
+- **`api.agent.tools.register(definition, execute)` — v2.4.0+** : `extensionId`, `name`, `description`, `inputSchema` (`type:'object'`), `contexts` (`chat`/`session`), `enabled` ; ID stable `extension/<extensionId>:<name>` ; `execute(args, context)` reçoit `{ runId, invocationId, callId, target, signal, attachImage }` ; `target` = chat ou session ; **timeout 60 s** ; pas de champ lecture seule (discipline) ; le profil doit lister l'ID dans `tools.allow` ; pas d'unregister ; doublon refusé.
+- **`api.db` — v2.3.0+** : base locale TriviumDB (vecteurs, texte, relations, index texte, TQL) ; **une dimension par base** ; pas de calcul d'embedding ; index texte manuel ; **pas de change feed** → candidat backend pour EventBase seul (prototype), pas remplacement direct de Qdrant.
+- **`/proxy/<URL>`** (v2.5.0) remplace le repli mort `window.__TAURITAVERN__.http.fetch` (absent de l'API). `window.__TAURITAVERN__` est documenté (`abiVersion` 2).
+
+**Livré** (`e34b0281`) : deux outils en lecture seule, `extensionId: 'vecttauri'` (constante centralisée ; TauriTavern 2.4.0 ne lie pas l'ID au dossier ni au manifeste), enregistrés après l'API publique, non bloquants, sans effet hors hôte compatible. `search_memory` exécute le preview dry-run réel (fonctionne aussi en Standard, embeddings + routeur/planner selon les modes, rien injecté) ; `where_were_we` lit localement (aucun appel) ; ciblage du chat ouvert refusé sinon (`chat-mismatch`, `session-unsupported`). Tests avec faux hôte uniquement ; à valider en hôte réel. Détail : [agent-tools.md](../features/agent-tools.md).
+
+**Où le concept d'agent s'applique** — déjà : Agent Mode (planificateur mono-tour, ≤6 requêtes, ≤5 sièges), Jev, routeur/liens/thread-pick/cut StoryArc, sélecteur LoreBase, Entity-Lore, Jev du lorebook vivant. Maintenant : outils mémoire. Ensuite : fils ouverts actionnables, curation **advisory** (doublons, contradictions, liens orphelins), Agent Mode itératif après éval, contrôle de cohérence de la dernière réponse, mémoire inter-chats/session. **Jamais d'écriture automatique par l'agent en v1.**
+
+**RAG** — déjà : hybride BM25+dense, RRF, re-rank JS, variété, dédup, StoryArc, Agent Mode, Exact Quotes, LoreBase, cross-chat via collections verrouillées/archives. Priorités : poids lexical final sur Qdrant (S, 0 par défaut, A/B Recall Lab v3/v4/v5), abstention calibrée par modèle après éval (pas de seuil fixe), fenêtres 4/6 (R3), secours sémantique sur messages bruts, RAG lorebook/inter-chats plus tard ; MMR/HyDE sans éval = non.
+
+**Embeddings** — déjà : vecteur d'événement, requêtes, Exact Quotes, dédup optionnelle, liens StoryArc via vecteurs stockés, LoreBase, `rp-semantic`, cache exact 256 + single-flight + compteurs/tokens. Manques : similarité pour fusions d'entités (règle de mots seulement), liaison de fils, clustering/consolidation, seuils calibrés par modèle (0,92 dédup, 0,8 quote, 0,88 diagnostic sont ponctuels), embeddings locaux de l'hôte comme choix sans clé, encodeur sparse appris après mesure.
+
+**Modèles de décision** — déterministe pour fils, compaction, validations, tags, ordre, filtres ; LLM/Jev pour abstention, contradictions, fusions ambiguës, name-check, gates d'extraction ; ne pas remplacer routeur/liens/pick par une similarité nue sans A/B. Données : Recall Lab (74 questions réelles + fixture 42), banc LoreBase, trial living lore (20 cas), micro-A/B extraction. Pas de classifieur entraîné sur 74 questions ; pas de juge LLM de voix/cohérence sans validation. `api.db` : critères = rappel ≥ Qdrant sur v3/v4/v5 et recherche rapide sur ~2 000 souvenirs, EventBase seul d'abord ; abandon sinon.
+
+### 9.9 Mesures et prochaines étapes
+
+| Mesure | État |
+|---|---|
+| Partie réelle dans TauriTavern (avec/sans mémoire) | Guide prêt, aucun résultat |
+| Fenêtres 4/6 (R3), coût d'une séance | À faire (protocole sans code) |
+| StoryArc, Agent Mode, génération RP | Hors Recall Lab |
+| Deux extractions comparées sur une vraie partie | Outil livré, jamais utilisé en réel |
+| Vitesse du stockage TauriTavern | Protocole §4 jamais déroulé |
+| LoreBase sur vraies scènes | Banc livré, aucun résultat |
+| Outils agent en hôte réel | Contrat lu + faux hôte ; aucun run Agent |
+
+**Ordre proposé** : (1) valider la vague du 23/12 en hôte réel ; (2) compléter source/corriger/annuler + quick wins ; (3) onboarding ; (4) mesurer R3 + dédup ; (5) déterminisme L3/R2/R8/R9 ; (6) branche/nouveau chat ; (7) `api.db` sur chiffres. **Critère de sortie** inchangé : un nouvel utilisateur voit un souvenir revenir en < 10 min ; un A/B reproductible par expérience ; une décision écrite par fonctionnalité coûteuse.
+
+### 9.10 Corrections aux sections précédentes
+
+- §2.2/§2.3/§2.4 : retries, store, export, KoboldCPP, suppression/fork, Entity-Lore, lorebook vivant, liens/pins, reçu, Copy report et check Vector Storage sont corrigés le 23/12 ; les autres points cités restent ouverts (§9.4).
+- §2.7 : `search.md`, parité du shim, champs du Chunk Visualizer corrigés ; `protect: 5` et `rrfScoreScale` restent sans effet de production.
+- §3.2 : état R1–R13 au 23/12 en tête de section et §9.7.
+- §6 : docs vivantes mises à jour (README, eventbase, search, recall-lab, action-page-tools, agent-tools, public-api).
+- §8.3 : idées 3, 6 et 7 partiellement ou totalement livrées (§9.5).
+- Le rapport détaillé de l'audit du 22/12 reste [`Doc/formation/audit-complet-2026-12-22.md`](formation/audit-complet-2026-12-22.md) ; la présente section est la synthèse du 23/12 et prime pour les statuts.
