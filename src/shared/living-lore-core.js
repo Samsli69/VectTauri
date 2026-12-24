@@ -28,7 +28,8 @@ import { cyrb53 } from './point-ids.js';
 
 /** The settings the living lorebook reads. */
 export const LIVING_LORE_SETTING = Object.freeze({
-    enabled: 'living_lore_enabled', asksFirst: 'living_lore_asks_first', checkEvery: 'living_lore_check_every_events',
+    enabled: 'living_lore_enabled', asksFirst: 'living_lore_asks_first', followPersona: 'living_lore_follow_persona',
+    checkEvery: 'living_lore_check_every_events',
 });
 /** The chat metadata field the record is kept in. */
 export const LIVING_LORE_KEY = 'vecttauri_living_lore';

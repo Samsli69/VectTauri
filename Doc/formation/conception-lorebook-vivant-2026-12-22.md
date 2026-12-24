@@ -5,7 +5,7 @@
 ## Décisions du propriétaire
 
 - La mise à jour vaut **pour cette partie seulement** ; le lorebook d'origine n'est jamais écrit.
-- **Jamais d'entrée pour le persona** : une entrée qui parle de lui n'est pas suivie.
+- **Pas d'entrée pour le persona par défaut** : une entrée qui parle de lui n'est pas suivie ; l'option **Also follow entries about your persona** (24/12/2026) permet de la suivre comme les autres.
 - Chaque changement est visible, justifié et annulable. Il s'applique tout seul, sans demander (décision du 23/12) ; demander d'abord reste une option.
 
 ## Approches

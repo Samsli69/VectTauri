@@ -148,6 +148,16 @@ describe('where an entry stands', () => {
         expect(rowOf(withProposal(EMPTY, KEY, ORIGINAL, DEAD)).state).toBe(LIVING_STATE.toReview);
     });
 
+    it('follows an entry about the persona when asked to, and sends its updates again', () => {
+        const persona = { ...ENTRY, comment: 'Wren' };
+        expect(rowOf(EMPTY, { entry: persona, followPersona: true })).toMatchObject({ state: LIVING_STATE.due, skipReason: null });
+        const record = withVersion(EMPTY, KEY, ORIGINAL, DEAD);
+        expect(rowOf(record, { entry: persona })).toMatchObject({
+            state: LIVING_STATE.skipped, skipReason: SKIP_REASON.persona, text: ORIGINAL, isUpdated: false,
+        });
+        expect(rowOf(record, { entry: persona, followPersona: true })).toMatchObject({ text: DEAD.text, isUpdated: true });
+    });
+
     it('has read what it was checked on, and starts over once the user edits the original', () => {
         const checked = withChecked(EMPTY, KEY, ORIGINAL, { readTo: { at: 12, key: 12 }, anchor: 'day 9' });
         expect(rowOf(checked)).toMatchObject({ state: LIVING_STATE.followed, newEventCount: 0 });

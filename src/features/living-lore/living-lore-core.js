@@ -156,9 +156,9 @@ function readsHere(entry, current, anchors) {
     return current ? [...reads, current] : reads;
 }
 
-function skipReasonOf(entry, personaNames) {
+function skipReasonOf(entry, personaNames, followPersona = false) {
     if (!String(entry.content ?? '').trim()) return SKIP_REASON.empty;
-    if (isPersonaEntry(entry, personaNames)) return SKIP_REASON.persona;
+    if (!followPersona && isPersonaEntry(entry, personaNames)) return SKIP_REASON.persona;
     return CODE.test(entry.content) || CODE.test(String(entry.comment ?? '')) ? SKIP_REASON.code : null;
 }
 
@@ -213,17 +213,18 @@ const canUndo = (entry, version) => Boolean(version) && !(entry.isTrimmed && ver
  * @param {number} read.checkEvery
  * @param {boolean} [read.isAsked] - The user asked for the check, so one new event is enough
  * @param {string[]} read.personaNames
+ * @param {boolean} [read.followPersona] - Whether entries about the persona are followed too
  * @param {(names: string[]) => object[]} read.eventsNaming - From eventNamer
  * @param {Record<string, string[]>} [read.merges] - As mergedGroupsOf reads it
  * @returns {LivingRow}
  */
-export function livingRow({ bookName, entry, record, anchors, checkEvery, isAsked = false, personaNames, eventsNaming, merges }) {
+export function livingRow({ bookName, entry, record, anchors, checkEvery, isAsked = false, personaNames, followPersona = false, eventsNaming, merges }) {
     const key = livingEntryKey(bookName, entry.uid);
     const original = String(entry.content ?? '');
     const living = livingEntryFor(record, key, original);
+    const skipReason = skipReasonOf(entry, personaNames, followPersona);
     const version = currentVersionOf(living, original, anchors);
-    const text = version?.text ?? original;
-    const skipReason = skipReasonOf(entry, personaNames);
+    const text = skipReason ? original : version?.text ?? original;
     const reads = readsHere(living, version, anchors);
     const readTo = reads.map(read => read.readTo).sort(comparePositions).at(-1);
     const names = namesOf(entry);
@@ -235,7 +236,8 @@ export function livingRow({ bookName, entry, record, anchors, checkEvery, isAske
         state: stateOf({ skipReason, entry: living, proposal, newEventCount: newEvents.length, checkEvery, needsOneOnly: isAsked || isUrgent }),
         skipReason, original, text, sameNames: mergedGroupsOf(names, merges), newEvents, newEventCount: newEvents.length, isPressing: isUrgent,
         reach: Math.max(-1, ...reads.map(read => anchors.get(read.anchor))),
-        isUpdated: Boolean(version), canUndo: canUndo(living, version), version, proposal, shown: textHash(JSON.stringify([text, proposal?.text ?? null])),
+        isUpdated: Boolean(version) && !skipReason, canUndo: !skipReason && canUndo(living, version), version, proposal,
+        shown: textHash(JSON.stringify([text, proposal?.text ?? null])),
     };
 }
 

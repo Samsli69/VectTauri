@@ -310,6 +310,7 @@ const defaultSettings = {
     // The living lorebook: its switch on the WorldInfo page's Living lorebook tab, off until the user turns it on
     [LIVING_LORE_SETTING.enabled]: false,
     [LIVING_LORE_SETTING.asksFirst]: false,                                // Ask before each update: off, updates go in by themselves
+    [LIVING_LORE_SETTING.followPersona]: false,                             // Follow entries about the persona too: off, they are left alone
     [LIVING_LORE_SETTING.checkEvery]: CHECK_EVERY_EVENTS.default,           // Check every: an entry is checked once this many new events name it, 3 to 50
 
     // How text splits into words for BM25

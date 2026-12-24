@@ -254,6 +254,7 @@ export const LIVING_LORE_ELEMENT_ID = Object.freeze({
     notice: 'VectFox_living_lore_notice',
     decider: 'VectFox_living_lore_decider',
     asksFirst: 'VectFox_living_lore_asks_first',
+    followPersona: 'VectFox_living_lore_follow_persona',
     checkEvery: 'VectFox_living_lore_check_every_events',
     checkNow: 'VectFox_living_lore_check_now',
     stop: 'VectFox_living_lore_stop',
@@ -268,7 +269,8 @@ export const LIVING_LORE_ELEMENT_ID = Object.freeze({
 
 // The Living lorebook card (Doc/features/living-lore.md): its switch, off by default, and the notice living-lore-card.js
 // fills; Ask before each update, off by default, as updates go in by themselves; Check every (10 events by
-// default, 3 to 50, CHECK_EVERY_EVENTS in living-lore-core.js); Check now, or Stop during a run; then the entries;
+// default, 3 to 50, CHECK_EVERY_EVENTS in living-lore-core.js); Also follow entries about the persona, off by default;
+// Check now, or Stop during a run; then the entries;
 // and Try Jev, which living-lore-trial-card.js wires.
 function livingLoreCard() {
     const id = LIVING_LORE_ELEMENT_ID;
@@ -279,6 +281,7 @@ function livingLoreCard() {
             <div id="${id.notice}"></div>
             <p id="${id.decider}" class="vfx-hint"></p>
             ${switchRow({ id: id.asksFirst, title: 'Ask before each update', description: 'Off: updates go in by themselves. Undo works either way.' })}
+            ${switchRow({ id: id.followPersona, title: 'Also follow entries about your persona', description: 'Off: leaves entries that look like your persona alone. On: follows them too.' })}
             ${field([
                 fieldLabel({ text: 'Check every', forId: id.checkEvery }),
                 sliderNumber({ id: id.checkEvery, min: 3, max: 50, step: 1, title: 'Events' }),

@@ -8,6 +8,8 @@ import { extension_settings } from '../sillytavern/settings.js';
 import { storyMessages } from './chat-messages.js';
 import { isVectFoxEnabled } from './feature-gate.js';
 import { LIVING_LORE_KEY, LIVING_LORE_SETTING, anchorsOf, currentTextOf, livingEntryKey, readLivingRecord } from './living-lore-core.js';
+import { isPersonaEntry } from './persona-names-core.js';
+import { chatPersonaNames } from './persona-names.js';
 
 /** Whether the living lorebook is on: its switch, and VectTauri's. Off, every entry is sent as its lorebook has it. */
 export const isLivingLoreOn = (settings = extension_settings.vecttauri) => isVectFoxEnabled(settings) && settings?.[LIVING_LORE_SETTING.enabled] === true;
@@ -28,9 +30,12 @@ export function livingTextReader() {
     const { entries } = openChatLivingRecord();
     if (!Object.values(entries).some(entry => entry.versions.length)) return asWritten;
     const anchors = anchorsOf(storyMessages());
+    const followsPersona = extension_settings.vecttauri?.[LIVING_LORE_SETTING.followPersona] === true;
+    const personaNames = followsPersona ? [] : chatPersonaNames();
     return (bookName, entry) => {
         const living = entries[livingEntryKey(bookName, entry.uid)];
-        return living ? currentTextOf(living, entry.content, anchors) : entry.content;
+        if (!living || (!followsPersona && isPersonaEntry(entry, personaNames))) return entry.content;
+        return currentTextOf(living, entry.content, anchors);
     };
 }
 

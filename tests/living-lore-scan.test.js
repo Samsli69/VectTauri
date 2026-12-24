@@ -11,7 +11,7 @@ import { oneSelectionRecord } from './lorebase-book-record.js';
 
 const host = vi.hoisted(() => ({ listeners: [], ready: [], chat: [], metadata: {}, settings: { vecttauri: {} }, books: {}, forced: [] }));
 vi.mock('../src/sillytavern/chat.js', () => ({
-    getContext: () => ({ chat: host.chat, chatMetadata: host.metadata }), getCurrentChatId: () => 'chat-harbor', saveChatMetadataField: vi.fn(),
+    getContext: () => ({ name1: 'Wren', chat: host.chat, chatMetadata: host.metadata }), getCurrentChatId: () => 'chat-harbor', saveChatMetadataField: vi.fn(),
 }));
 // SillyTavern waits for each listener before the next; one made last runs after the others.
 vi.mock('../src/sillytavern/events.js', () => ({
@@ -47,7 +47,10 @@ const recordOf = (bookName, uid) => withVersion(readLivingRecord(undefined), liv
     { text: DEAD, anchor: 'day 5', readTo: { at: 1, key: 1 }, changes: [] });
 const scan = async () => {
     const cached = { uid: 3, comment: 'King', key: ['king'], content: ALIVE };
-    const loaded = { globalLore: [{ world: 'Harbor', ...cached }, { world: 'Harbor', uid: 4, key: ['bell'], content: 'A bell.' }], characterLore: [], chatLore: [], personaLore: [] };
+    const loaded = {
+        globalLore: [{ world: 'Harbor', ...cached }, { world: 'Harbor', uid: 4, key: ['bell'], content: 'A bell.' }], characterLore: [], chatLore: [],
+        personaLore: [{ world: 'Harbor', uid: 5, comment: 'Wren', key: ['Wren'], content: ALIVE }],
+    };
     for (const listener of host.listeners) await listener(loaded);
     return loaded;
 };
@@ -81,6 +84,14 @@ describe("the living lorebook's text in a scan", () => {
         const { chatLore } = await scan();
         expect(chatLore.map(entry => entry.content)).toEqual([DEAD]);
         expect(host.books.Added.entries[0].content).toBe(ALIVE);
+    });
+
+    it("sends the persona's update only while the persona is followed", async () => {
+        host.metadata = { [LIVING_LORE_KEY]: recordOf('Harbor', 5) };
+        host.settings.vecttauri.living_lore_follow_persona = true;
+        expect((await scan()).personaLore[0].content).toBe(DEAD);
+        host.settings.vecttauri.living_lore_follow_persona = false;
+        expect((await scan()).personaLore[0].content).toBe(ALIVE);
     });
 
     it.each([

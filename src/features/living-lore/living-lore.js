@@ -142,6 +142,7 @@ async function followedEntries(entityLoreBook) {
 }
 
 const checkEveryNow = () => checkEveryOf(extension_settings.vecttauri[LIVING_LORE_SETTING.checkEvery]);
+const followPersonaNow = () => extension_settings.vecttauri[LIVING_LORE_SETTING.followPersona] === true;
 
 /**
  * Where each entry of the open chat's lorebooks stands. An event of a message the chat no longer holds counts for none.
@@ -163,7 +164,7 @@ export async function readLivingLore({ isAsked = false } = {}) {
     const anchors = anchorsOf(messages);
     const merges = readEntityMerges([story.registryKey]);
     const read = {
-        record: openChatLivingRecord(), anchors, checkEvery: checkEveryNow(), isAsked, merges,
+        record: openChatLivingRecord(), anchors, checkEvery: checkEveryNow(), isAsked, merges, followPersona: followPersonaNow(),
         personaNames: withMergedNames(chatPersonaNames(), merges), eventsNaming: eventNamer(events, holdsName),
     };
     return { problem: null, chatId, anchors, collectionId: story.collectionId, rows: entries.map(({ bookName, entry }) => ({ ...livingRow({ bookName, entry, ...read }), chatId })) };
@@ -465,7 +466,7 @@ async function saveAnswer(job, row, { anchor, change }) {
     if (!entry || String(entry.content ?? '') !== row.original) return false;
     const record = openChatLivingRecord();
     const now = standingOf(row.bookName, entry, record);
-    if (now.text !== row.text || now.state === LIVING_STATE.locked || now.proposal) return false;
+    if (now.text !== row.text || now.state === LIVING_STATE.locked || now.state === LIVING_STATE.skipped || now.proposal) return false;
     await saveOpenChatLivingRecord(change(withoutLost(record, row.key, row.original, anchorsOf(storyMessages()))));
     return true;
 }
@@ -483,7 +484,8 @@ async function entryNow(bookName, uid) {
 
 /** An entry's text, update and lock in the open chat, its events left aside. */
 const standingOf = (bookName, entry, record) => livingRow({
-    bookName, entry, record, anchors: anchorsOf(storyMessages()), checkEvery: 1, personaNames: [], eventsNaming: () => [],
+    bookName, entry, record, anchors: anchorsOf(storyMessages()), checkEvery: 1, personaNames: chatPersonaNames(),
+    followPersona: followPersonaNow(), eventsNaming: () => [],
 });
 
 /**

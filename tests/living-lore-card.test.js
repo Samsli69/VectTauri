@@ -69,7 +69,7 @@ beforeEach(() => {
 describe('the Living lorebook card', () => {
     it('is on its own tab, off, and does not ask first', () => {
         expect(element(ID.card).closest('[data-vfx-subtab-panel]').dataset.vfxSubtabPanel).toBe(WORLDINFO_TAB.livingLore);
-        expect([element(ID.enabled).checked, element(ID.asksFirst).checked]).toEqual([false, false]);
+        expect([element(ID.enabled).checked, element(ID.asksFirst).checked, element(ID.followPersona).checked]).toEqual([false, false, false]);
     });
 
     it('says who checks the updates, as it stands each time the tab opens', async () => {
@@ -158,12 +158,13 @@ describe('the Living lorebook card', () => {
     });
 
     it('saves its switches', () => {
-        for (const [id, key] of [[ID.enabled, 'living_lore_enabled'], [ID.asksFirst, 'living_lore_asks_first']]) {
+        host.chat = { problem: null, chatId: 'chat-1', rows: [] };
+        for (const [id, key] of [[ID.enabled, 'living_lore_enabled'], [ID.asksFirst, 'living_lore_asks_first'], [ID.followPersona, 'living_lore_follow_persona']]) {
             element(id).checked = true;
             element(id).dispatchEvent(new Event('change'));
             expect(host.settings[key]).toBe(true);
         }
-        expect(saveSettingsDebounced).toHaveBeenCalledTimes(2);
+        expect(saveSettingsDebounced).toHaveBeenCalledTimes(3);
         expect(living.stopLivingLore).not.toHaveBeenCalled();
         expect(living.applyWaitingUpdates).not.toHaveBeenCalled();
         element(ID.asksFirst).checked = false;

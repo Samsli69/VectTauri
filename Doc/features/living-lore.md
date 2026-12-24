@@ -10,7 +10,7 @@ After EventBase reads new messages, the living lorebook counts the new events th
 
 Names you merged on StoryArc's Entity tab count as one: with "Harbor King" merged into "Aldric", events about either count for Aldric's entry.
 
-Any enabled entry of a lorebook the chat loads is followed: people, places, factions, objects, whether you wrote it or downloaded it, and whether its keys or LoreBase bring it in.
+Any enabled entry of a lorebook the chat loads is followed: people, places, factions, objects, whether you wrote it or downloaded it, and whether its keys or LoreBase bring it in. An entry that looks like it is about your persona is left alone unless **Also follow entries about your persona** is on.
 
 ## Your lorebooks are never changed
 
@@ -57,7 +57,7 @@ Each line gives Jev's score and what it should have been, the wrong ones first. 
 
 ## What it leaves alone
 
-- **An entry about your persona.** It's titled by their name, whole or in part, or by `{{user}}`, or it's keyed by their name first. Every name you've played under in the chat counts. An entry about someone else can still mention your persona. If your persona is called Rose, an entry titled and keyed "Rose Garden" is left alone too. When in doubt, it doesn't touch it.
+- **An entry about your persona**, unless **Also follow entries about your persona** is on. It's titled by their name, whole or in part, or by `{{user}}`, or it's keyed by their name first. Every name you've played under in the chat counts. An entry about someone else can still mention your persona. If your persona is called Rose, an entry titled and keyed "Rose Garden" is left alone too. With the option off, when in doubt it doesn't touch it. The check is a guess: turning the setting on follows those entries too, so a place or a family named after your persona can be updated as well.
 - **Entity-Lore's entries**, which catch up by themselves.
 - **Entries with template code**, macros other than `{{user}}` and `{{char}}`, or scripts.
 - **Disabled and empty entries.**
@@ -76,6 +76,7 @@ All of an answer's edits are refused when one of them names a passage the entry 
 |---|---|---|
 | **Use the living lorebook** | Off | Off, every entry is sent as its lorebook has it. Updates are kept for when you turn it back on. |
 | **Ask before each update** | Off | Each update waits for your **Accept** or **Reject**. |
+| **Also follow entries about your persona** | Off | Off, entries the check takes for your persona are sent as their lorebook has them. On, they follow the story like any other entry. Updates already made are kept for when you turn it back on. |
 | **Check every** | 10 events | How many new events name an entry before it's checked, 3 to 50. A death, a betrayal or a change of side doesn't wait. |
 | **Check now** | | Checks every entry with at least 1 new event. Asks first, with the number of requests. |
 

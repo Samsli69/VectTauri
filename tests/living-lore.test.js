@@ -158,6 +158,18 @@ describe('after an EventBase run', () => {
         expect((await readLivingLore()).rows.map(row => [row.bookName, row.uid, row.state])).toEqual([['Harbor', 1, 'skipped'], ['Harbor', 3, 'locked']]);
     });
 
+    it("follows the persona's entry when asked to, and keeps its updates while the option is off", async () => {
+        host.settings.living_lore_follow_persona = true;
+        host.books = { Harbor: { 1: { uid: 1, comment: 'Wren', key: ['Aldric'], content: 'The hero.' } } };
+        host.ask = vi.fn(async () => answer([{ find: 'The hero.', replace: 'The hero is dead.', events: [1], why: 'He was killed.' }]));
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(1);
+        expect(await rowOf(1)).toMatchObject({ state: 'followed', isUpdated: true, text: 'The hero is dead.' });
+        host.settings.living_lore_follow_persona = false;
+        expect(await rowOf(1)).toMatchObject({ state: 'skipped', skipReason: 'persona', isUpdated: false, text: 'The hero.' });
+        expect(host.metadata[LIVING_LORE_KEY].entries[Object.keys(host.metadata[LIVING_LORE_KEY].entries)[0]].versions).toHaveLength(1);
+    });
+
     it('knows a persona the user played under earlier in the chat', async () => {
         host.chat[0].name = 'Aldric';
         await runAfterEventBase();

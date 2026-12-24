@@ -33,6 +33,7 @@ function paintStanding() {
     const problem = isOn ? livingLoreProblem() : null;
     elementOf(ID.enabled).checked = isOn;
     elementOf(ID.asksFirst).checked = card.settings[LIVING_LORE_SETTING.asksFirst] === true;
+    elementOf(ID.followPersona).checked = card.settings[LIVING_LORE_SETTING.followPersona] === true;
     elementOf(ID.notice).innerHTML = problem ? notice({ status: 'warning', text: problem }) : '';
     elementOf(ID.decider).textContent = livingLoreDecider(card.settings);
     const { isRunning, done, total, text } = livingLoreStatus();
@@ -148,6 +149,7 @@ export function bindLivingLoreCard(settings) {
     bindSwitch(ID.asksFirst, LIVING_LORE_SETTING.asksFirst, (isOn) => {
         if (!isOn) applyWaitingUpdates().catch(error => log.error(`${LOG} The updates waiting could not be applied:`, error));
     });
+    bindSwitch(ID.followPersona, LIVING_LORE_SETTING.followPersona, () => drawAgain());
     bindNumberSetting(settings, { id: ID.checkEvery, key: LIVING_LORE_SETTING.checkEvery, initial: checkEveryOf(settings[LIVING_LORE_SETTING.checkEvery]), isInteger: true });
     elementOf(ID.checkEvery).addEventListener('input', () => {
         clearTimeout(card.countTimer);
