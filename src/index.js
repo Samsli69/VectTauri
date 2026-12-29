@@ -490,6 +490,7 @@ const defaultSettings = {
     // under StoryArc mode. A3 (Qdrant) only.
     agentic_retrieval_enabled: false,                  // Master toggle (default OFF)
     story_arc_mode_enabled: false,                     // StoryArc mode: routes questions about the story's past to time-ordered searches. AgentMode's planner does not run under it
+    story_arc_auto_link: true,                         // Link new events as they are read, and run a collection's first link pass automatically (cost shown, stoppable); off waits for Regenerate links
     story_arc_link_provider: CONNECTION_PROFILE_PROVIDER, // StoryArc's own model, a profile none chosen on a new install: a link needs a model that thinks,
     story_arc_link_model: 'openai/gpt-6-luna',         // which AgentMode's planner does not
     story_arc_link_connection_profile_id: '',          // read only while story_arc_link_provider is 'connection_profile'

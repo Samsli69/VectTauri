@@ -97,6 +97,7 @@ vi.mock('../src/sillytavern/log.js', () => ({
 }));
 
 const {
+    autoLinkFirstPass,
     buildCollectionLinksFile,
     deleteStoryLinks,
     describeStoryLinkPass,
@@ -121,6 +122,9 @@ const settings = {
     story_arc_mode_enabled: true,
     story_arc_link_provider: 'openrouter',
     story_arc_link_model: 'openai/gpt-6-luna',
+    // The tests below hold the manual policy: only a collection that has had a pass links new events. The
+    // automatic first pass has its own describe block.
+    story_arc_auto_link: false,
 };
 const stored = (hash, start, extra = {}) => ({ _hash: hash, event_id: `id${hash}`, source_window_start: start, text: `[other] event ${hash}`, ...extra });
 const chunk = (hash, start, extra = {}) => ({
@@ -941,6 +945,86 @@ describe('linkNewStoryEvents', () => {
         expect(updateChunkMetadataMock).not.toHaveBeenCalled();
         expect(notifyInvalidModelMock).not.toHaveBeenCalled();
         expect(logWarnMock.mock.lastCall[0]).toContain('5 of 5 events were not linked');
+    });
+});
+
+describe('linkNewStoryEvents with Auto-link new events', () => {
+    const autoSettings = { ...settings, story_arc_auto_link: true };
+    const runAuto = (newEventIds, extra = {}) => linkNewStoryEvents({
+        collectionId: COLLECTION, newEventIds, settings: { ...autoSettings, ...extra },
+    });
+
+    it('links a new chat\'s first events without waiting for Regenerate links', async () => {
+        listStoryEventsMock.mockResolvedValue([stored(1, 10), stored(2, 20)]);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        callLlmForJsonMock.mockResolvedValue({ links: [{ id: 'E1', type: 'continues', thread: 'A' }] });
+
+        await runAuto(['id1', 'id2']);
+
+        expect(writtenLinks()).toEqual({ 1: [], 2: [{ event_id: 'id1', type: 'continues', thread: 'A' }] });
+        expect(progressMock.show).not.toHaveBeenCalled();
+    });
+
+    it('links every undecided event in a small backlog, not only the newest five', async () => {
+        const backlog = Array.from({ length: 10 }, (_, i) => stored(i + 1, (i + 1) * 10));
+        listStoryEventsMock.mockResolvedValue([...backlog, stored(100, 1000)]);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        callLlmForJsonMock.mockResolvedValue({ links: [] });
+
+        await runAuto(['id100']);
+
+        expect(Object.keys(writtenLinks())).toHaveLength(11);
+        expect(progressMock.show).not.toHaveBeenCalled();
+    });
+
+    it('runs a full pass with its cost shown when more than 50 events are undecided', async () => {
+        const events = Array.from({ length: 60 }, (_, i) => stored(i + 1, (i + 1) * 10));
+        listStoryEventsMock.mockResolvedValue(events);
+        fetchPortableChunksMock.mockResolvedValue(events.map(event => chunk(event._hash, event.source_window_start)));
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        callLlmForJsonMock.mockResolvedValue({ links: [] });
+
+        await runAuto(['id60']);
+
+        expect(progressMock.show.mock.calls.some(([title]) => title === 'Linking story events')).toBe(true);
+        expect(globalThis.toastr.info).toHaveBeenCalled();
+        expect(globalThis.toastr.info.mock.calls[0][0]).toContain('automatically');
+        expect(updateChunkMetadataMock).toHaveBeenCalledTimes(60);
+        expect(writtenLinks()[1]).toEqual([]);
+    });
+});
+
+describe('autoLinkFirstPass', () => {
+    const autoSettings = { ...settings, story_arc_auto_link: true };
+    const useCollection = (collectionId) => collectionInUseMock.mockReturnValue({
+        collection: { collectionId, registryKey: `qdrant:${collectionId}`, name: 'Auto First' },
+        reason: null, collections: [], lockedElsewhere: [],
+    });
+
+    it('starts a collection\'s first pass, once, with its cost shown', async () => {
+        useCollection('vf_eventbase_auto_first');
+        listStoryEventsMock.mockResolvedValue([stored(1, 10), stored(2, 20)]);
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20)]);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+
+        const result = await autoLinkFirstPass(autoSettings);
+
+        expect(result.started).toBe(true);
+        expect(progressMock.show.mock.calls.some(([title]) => title === 'Linking story events')).toBe(true);
+        expect(globalThis.toastr.info.mock.calls[0][0]).toContain('automatically');
+        expect(updateChunkMetadataMock).toHaveBeenCalled();
+        expect((await autoLinkFirstPass(autoSettings)).started).toBe(false);
+    });
+
+    it('does nothing when Auto-link new events is off, or the collection already has a decided event', async () => {
+        useCollection('vf_eventbase_auto_off');
+        listStoryEventsMock.mockResolvedValue([stored(1, 10)]);
+        expect((await autoLinkFirstPass({ ...autoSettings, story_arc_auto_link: false })).started).toBe(false);
+
+        useCollection('vf_eventbase_auto_decided');
+        listStoryEventsMock.mockResolvedValue([stored(1, 10, { story_links: [] })]);
+        expect((await autoLinkFirstPass(autoSettings)).started).toBe(false);
+        expect(updateChunkMetadataMock).not.toHaveBeenCalled();
     });
 });
 

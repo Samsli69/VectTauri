@@ -38,6 +38,7 @@ describe('storyArcPageMarkup', () => {
 
     it.each([
         'VectFox_story_arc_mode_enabled',
+        'VectFox_story_arc_auto_link',
         'VectFox_story_arc_link_provider',
         'VectFox_story_arc_link_model',
         'VectFox_story_arc_regenerate_links',
@@ -255,6 +256,19 @@ describe('the links line and pill: how far the collection in use is linked', () 
         expect(line).toContain('vfx-result-line is-danger');
         expect(line).toContain('0 of 12 events decided, 0 with links. StoryArc searches without links until Regenerate links links them, after showing the cost.');
         expect(storyLinkPill(coverage(0))).toEqual({ status: 'danger', text: '0 of 12 events decided' });
+    });
+
+    it('says the first pass runs automatically when Auto-link new events is on', () => {
+        const line = storyLinkStatusMarkup(coverage(0), { autoLink: true });
+        expect(line).toContain('vfx-result-line is-danger');
+        expect(line).toContain('0 of 12 events decided, 0 with links. StoryArc searches without links until the first link pass runs automatically, showing its cost.');
+        expect(line).not.toContain('Regenerate links');
+    });
+
+    it('says the next read catches up a partly linked collection when Auto-link new events is on', () => {
+        const line = storyLinkStatusMarkup(coverage(8), { autoLink: true });
+        expect(line).toContain('The next read catches up the events not decided.');
+        expect(line).not.toContain('Regenerate links catches up');
     });
 
     it('names the collection as text', () => {

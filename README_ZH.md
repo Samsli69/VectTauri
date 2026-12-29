@@ -50,7 +50,7 @@ VectFox 原本是從 VectHare 分支出來的，那是一個很棒的擴充功�
 
 請讀下面的 [SillyTavern 連線設定檔](#sillytavern-連線設定檔)，那是你唯一需要改的地方。然後打開 Auto-sync、Summarizer 和 Ghosting，用預設的設定就好。你應該不需要重新向量化你的 EventBase collection，不過重新向量化會把資料庫裡舊的標籤汰換掉，也沒有壞處。記得重新啟動 SillyTavern 伺服器，讓它更新到最新的伺服器外掛。伺服器外掛現在是必裝的。當然，任何新功能你想開都可以開。
 
-- **StoryArc**，在 **StoryArc** 頁面：打開 **Enable StoryArc mode**，選一個連結模型，之前就有的聊天按一次 **Regenerate links**。[StoryArc](Doc/features/story-arc.md)。（它讓 VectFox 在回想記憶時，交回一條完整的事件鏈）
+- **StoryArc**，在 **StoryArc** 頁面：打開 **Enable StoryArc mode**，選一個連結模型。連結會自動產生；之前就有的聊天在打開 StoryArc 頁面時會自動跑第一次，也可以按 **Regenerate links**。[StoryArc](Doc/features/story-arc.md)。（它讓 VectFox 在回想記憶時，交回一條完整的事件鏈）
 - **LoreBase**，在 **WorldInfo** 頁面：設定好 **LoreBase model** 卡片，按 **Choose entries**，再打開 **Use LoreBase**。[LoreBase](Doc/features/lorebase.md)。（它讓 VectFox 依照目前的故事狀況，送出你的世界書條目）
 - **Entity-Lore**，在 **WorldInfo** 頁面的 **Entity-Lore** 分頁，要等 StoryArc 和 LoreBase 都在運作。[Entity-Lore](Doc/features/entity-lore.md)。（它讓 VectFox 自動幫新的 NPC 寫世界書條目）
 
@@ -136,7 +136,7 @@ VectFox 不是追蹤器。它不會追蹤一直在變的東西，像是數值、
 
 StoryArc 需要 Qdrant，它的連結模型每則訊息會多 1 次小的 LLM 呼叫。詳細內容在 [StoryArc](Doc/features/story-arc.md)。
 
-要開啟它，到 **StoryArc** 頁面打開 **Enable StoryArc mode**。之前就有的聊天，要按一次 **Regenerate links**，讓舊的事件也連結起來。開始前它會先告訴你費用。**Events at once** 是同時送給 AI 模型的 LLM 呼叫數量。如果你用的是 OpenRouter，可以一路拉到 8，加快產生連結的速度。如果你用的是本機模型，就應該調低到 1。
+要開啟它，到 **StoryArc** 頁面打開 **Enable StoryArc mode**。連結會自動產生；之前就有的聊天在打開 StoryArc 頁面時會自動跑第一次（也可以按 **Regenerate links**）。開始時會顯示估計費用和 **Stop** 按鈕。**Events at once** 是同時送給 AI 模型的 LLM 呼叫數量。如果你用的是 OpenRouter，可以一路拉到 8，加快產生連結的速度。如果你用的是本機模型，就應該調低到 1。
 
 ![StoryArc 頁面](image/story-arc.webp)
 

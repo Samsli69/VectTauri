@@ -81,7 +81,7 @@ If you want to keep it off, press **Sync chat** on the **Action** page whenever 
 
 Each of these is optional, and each one has its own page:
 
-- **StoryArc**, on the **StoryArc** page (needs Qdrant): turn on **Enable StoryArc mode**, pick a link model, and press **Regenerate links** once for a chat you already have. [StoryArc](../features/story-arc.md). (It hands you back a complete event chain on memory recall)
+- **StoryArc**, on the **StoryArc** page (needs Qdrant): turn on **Enable StoryArc mode** and pick a link model. Links are written automatically; a chat you already have gets its first pass when the StoryArc page opens (or from **Regenerate links**). [StoryArc](../features/story-arc.md). (It hands you back a complete event chain on memory recall)
 - **LoreBase**, on the **WorldInfo** page (needs Qdrant): set up the **LoreBase model** card, press **Choose entries**, and turn on **Use LoreBase**. [LoreBase](../features/lorebase.md). (It injects your lorebook entries based on the current story state)
 - **Entity-Lore**, on the **WorldInfo** page's **Entity-Lore** tab, once StoryArc and LoreBase both run (needs Qdrant). [Entity-Lore](../features/entity-lore.md). (It automatically writes a lorebook entry for each new NPC)
 - **Summarizer Injection** and **Ghosting**, on the **AutoSync** page. [Recent memory and ghosting](../features/recent-memory.md). (Unless you have a reason, always enable this)

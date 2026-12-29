@@ -24,7 +24,7 @@ import { clearCollectionMetadataCache, clearEmbeddingCache, resetBackendHealth }
 import { reinitializeQdrantBackend } from './qdrant-connection-core.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import {
-    describeStoryLinkPass, hideStoryArcPage, linkEstimateText, linkParallelCallsOf, linkPassChoices, openContentVectorizer, readStoryLinkCoverage, runStoryLinkPass,
+    autoLinkFirstPass, describeStoryLinkPass, hideStoryArcPage, linkEstimateText, linkParallelCallsOf, linkPassChoices, openContentVectorizer, readStoryLinkCoverage, runStoryLinkPass,
     showNoCollectionInUse, showStoryArcPage, storyArcPageMarkup, storyLinkPill, storyLinkStatusMarkup, wireStoryArcPage,
 } from '../eventbase/index.js';
 import { getHealthPillHtml, refreshHealthPill } from '../diagnostics/index.js';
@@ -152,7 +152,7 @@ function panelTabsWithHooks() {
         },
         storyarc: {
             onOpen: () => {
-                refreshStoryLinkStatus(extension_settings.vecttauri);
+                refreshStoryLinkStatus(extension_settings.vecttauri, { autoStart: true });
                 return showStoryArcPage();
             },
             onClose: hideStoryArcPage,
@@ -167,11 +167,13 @@ const LINK_PILL_STATUS_CLASSES = 'is-accent is-success is-warning is-danger';
 
 /**
  * Show how far the collection in use is linked, in the StoryArc tab: the links line and the pill, green with every
- * event decided, yellow with some, red with none (storyLinkStatusMarkup); the pill hidden on a problem.
+ * event decided, yellow with some, red with none (storyLinkStatusMarkup); the pill hidden on a problem. On the page's
+ * open (autoStart), a collection with no links starts its first pass automatically when Auto-link new events is on.
  */
-async function refreshStoryLinkStatus(settings) {
+async function refreshStoryLinkStatus(settings, { autoStart = false } = {}) {
     const $status = $('#VectFox_story_arc_link_status');
     const $pill = $('#VectFox_story_arc_link_pill');
+    const autoLink = settings.story_arc_auto_link !== false;
     let coverage;
     try {
         coverage = await readStoryLinkCoverage(settings);
@@ -179,13 +181,19 @@ async function refreshStoryLinkStatus(settings) {
         log.warn('VectFox StoryArc: could not read link status:', err);
         coverage = { problem: 'Could not read this chat\'s links. See the console.' };
     }
-    $status.html(storyLinkStatusMarkup(coverage));
+    $status.html(storyLinkStatusMarkup(coverage, { autoLink }));
     if (coverage.problem) {
         $pill.hide();
         return;
     }
     const pill = storyLinkPill(coverage);
     $pill.removeClass(LINK_PILL_STATUS_CLASSES).addClass(`is-${pill.status}`).text(pill.text).show();
+    if (autoStart && autoLink && coverage.decidedCount === 0) {
+        // Opening the StoryArc page on a collection with no links starts its first pass; the pass shows its cost and a
+        // Stop button, and its own update redraws this line.
+        autoLinkFirstPass(settings, { parallelCalls: linkParallelCallsOf($('#VectFox_story_arc_link_parallel_calls').val()) })
+            .catch(err => log.warn('VectFox StoryArc: automatic link pass failed:', err));
+    }
 }
 
 /** Show a link pass's cost, and run it if the player accepts, with as many events at once as the card's slider says. */
@@ -803,6 +811,14 @@ function bindSettingsEvents(settings, callbacks) {
         .prop('checked', !!settings.story_arc_mode_enabled)
         .on('change', function() {
             settings.story_arc_mode_enabled = $(this).prop('checked');
+            Object.assign(extension_settings.vecttauri, settings);
+            saveSettingsDebounced();
+        });
+
+    $('#VectFox_story_arc_auto_link')
+        .prop('checked', settings.story_arc_auto_link !== false)
+        .on('change', function() {
+            settings.story_arc_auto_link = $(this).prop('checked');
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
         });
@@ -1647,10 +1663,14 @@ function bindSettingsEvents(settings, callbacks) {
     const _refreshAutoSync = () => refreshAutoSyncCheckbox(extension_settings.vecttauri);
     document.addEventListener('vectfox:autosync-status', _refreshAutoSync);
     document.addEventListener('vectfox:collections-updated', _refreshAutoSync);
-    // Links imported in the Database Browser change what this line reports.
-    document.addEventListener('vectfox:collections-updated', () => {
+    // Links imported in the Database Browser, a link pass that ended, or a run that stored new events change what this
+    // line reports.
+    const _refreshStoryLinkStatusIfShown = () => {
         if ($('#VectFox_story_arc_link_status').is(':visible')) refreshStoryLinkStatus(extension_settings.vecttauri);
-    });
+    };
+    document.addEventListener('vectfox:collections-updated', _refreshStoryLinkStatusIfShown);
+    document.addEventListener('vectfox:story-links-updated', _refreshStoryLinkStatusIfShown);
+    document.addEventListener('vectfox:eventbase-synced', _refreshStoryLinkStatusIfShown);
 
     document.addEventListener('vectfox:eventbase-synced', () => {
         // The chat just gained a collection because the user was sent here by

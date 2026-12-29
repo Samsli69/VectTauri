@@ -863,7 +863,8 @@ Inutile d’activer Agent Mode en plus : StoryArc fait le même travail, en mieu
 | Réglage | Usage |
 |---|---|
 | **Enable StoryArc mode** | Active le mode : un petit appel LLM par message, sur le modèle de liens. |
-| **Regenerate links / Relink all** | Décide les liens des événements qui n’en ont pas (ou de tous). La couverture indique combien sont décidés. |
+| **Auto-link new events** | Actif par défaut : les nouveaux événements sont reliés au fil de la lecture, et une collection sans lien lance sa première passe automatiquement (coût estimé affiché, bouton Stop). Désactivé : la collection attend **Regenerate links**, qui montre le coût avant de commencer. |
+| **Regenerate links / Relink all** | Décide les liens des événements qui n’en ont pas (ou de tous). La couverture indique combien sont décidés. Utile pour relier à nouveau, ou rattraper quand **Auto-link new events** est désactivé. |
 | **Events at once** | Événements décidés en parallèle (1–8, 3 à l’ouverture de la page). |
 | **Block size** | Quelle part de l’histoire une question sur le passé lit (0,4–1,0). |
 | **Max tokens** | Sortie maximale de chaque appel du modèle de liens, raisonnement compris (1 000–32 000). |
@@ -1347,11 +1348,11 @@ npm test
 
 Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports, les contrôles hôte et la suite Vitest. **La sortie de `npm test` fait foi.**
 
-Dernier relevé complet le 24/12/2026 (Node 26.15.1), après la vague d’audit, ses correctifs et le préréglage Essai :
+Dernier relevé complet le 29/12/2026 (Node 26.15.1), après la vague d’audit, ses correctifs, le préréglage Essai et les liens StoryArc automatiques :
 
 ```text
 409 fichiers de tests passés, 1 ignoré (410)
-7 033 tests passés, 6 ignorés (7 039)
+7 041 tests passés, 6 ignorés (7 047)
 ```
 
 Couverture remesurée le 24/12/2026 (`npm run test:coverage`, Node 26.15.1) : **lignes 89,24 %, branches 82,74 %, fonctions 92,70 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless rapportés. Le relevé du 18/12 reste ci-dessous pour mémoire.

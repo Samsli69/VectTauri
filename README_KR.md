@@ -50,7 +50,7 @@ VectFox는 원래 훌륭한 익스텐션인 VectHare에서 갈라져 나왔습�
 
 아래 [SillyTavern 연결 프로필](#sillytavern-연결-프로필)을 읽어 주세요. 바꿔야 하는 건 그것 하나뿐입니다. 그리고 Auto-sync, Summarizer, Ghosting을 켜고 기본 설정을 그대로 쓰세요. EventBase 컬렉션을 다시 벡터화할 필요는 없을 겁니다. 다만 다시 벡터화하면 DB의 예전 태그가 정리되니, 해도 손해는 없습니다. SillyTavern 서버를 재시작해서 최신 서버 플러그인으로 업데이트되게 하는 것을 잊지 마세요. 이제 서버 플러그인은 필수입니다. 물론 새 기능은 원한다면 얼마든지 켜도 됩니다.
 
-- **StoryArc**, **StoryArc** 페이지에서: **Enable StoryArc mode**를 켜고, 링크 모델을 고르고, 전부터 있던 채팅은 **Regenerate links**를 1번 누릅니다. [StoryArc](Doc/features/story-arc.md). (기억을 불러올 때 VectFox가 완전한 이벤트 사슬을 돌려줄 수 있게 됩니다)
+- **StoryArc**, **StoryArc** 페이지에서: **Enable StoryArc mode**를 켜고 링크 모델을 고릅니다. 링크는 자동으로 생성됩니다. 전부터 있던 채팅은 StoryArc 페이지를 열 때 첫 패스가 자동으로 돌고, **Regenerate links**로도 시작할 수 있습니다. [StoryArc](Doc/features/story-arc.md). (기억을 불러올 때 VectFox가 완전한 이벤트 사슬을 돌려줄 수 있게 됩니다)
 - **LoreBase**, **WorldInfo** 페이지에서: **LoreBase model** 카드를 설정하고, **Choose entries**를 누르고, **Use LoreBase**를 켭니다. [LoreBase](Doc/features/lorebase.md). (VectFox가 지금 스토리 상황에 맞춰 로어북 항목을 넣을 수 있게 됩니다)
 - **Entity-Lore**, **WorldInfo** 페이지의 **Entity-Lore** 탭에서. StoryArc와 LoreBase가 둘 다 돌아가고 있어야 합니다. [Entity-Lore](Doc/features/entity-lore.md). (VectFox가 새 NPC의 로어북 항목을 자동으로 만들 수 있게 됩니다)
 
@@ -136,7 +136,7 @@ VectFox는 트래커가 아닙니다. 스탯, 위치, 복장처럼 계속 바뀌
 
 StoryArc에는 Qdrant가 필요하고, 링크 모델이 메시지마다 작은 LLM 호출을 1번 더 합니다. 자세한 내용은 [StoryArc](Doc/features/story-arc.md)에 있습니다.
 
-켜려면 **StoryArc** 페이지에서 **Enable StoryArc mode**를 켭니다. 전부터 있던 채팅은 **Regenerate links**를 1번 눌러서 예전 이벤트도 연결해 줍니다. 시작하기 전에 비용을 먼저 보여 줍니다. **Events at once**는 AI 모델에 동시에 보내는 LLM 호출 수입니다. OpenRouter를 쓴다면 8까지 쭉 올려서 링크 생성을 빠르게 할 수 있습니다. 로컬 모델이라면 1로 낮추세요.
+켜려면 **StoryArc** 페이지에서 **Enable StoryArc mode**를 켭니다. 링크는 자동으로 생성됩니다. 전부터 있던 채팅은 StoryArc 페이지를 열 때 첫 패스가 자동으로 돌고(**Regenerate links**로도 시작 가능), 시작할 때 예상 비용과 **Stop** 버튼을 보여 줍니다. **Events at once**는 AI 모델에 동시에 보내는 LLM 호출 수입니다. OpenRouter를 쓴다면 8까지 쭉 올려서 링크 생성을 빠르게 할 수 있습니다. 로컬 모델이라면 1로 낮추세요.
 
 ![StoryArc 페이지](image/story-arc.webp)
 

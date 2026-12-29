@@ -26,6 +26,7 @@
 
 import { fetchPortableChunks } from '../collections/index.js';
 import { CallQueue, StoppedWaitingError } from '../../shared/call-queue.js';
+import { counted } from '../../shared/counted.js';
 import { exportFileHeader } from '../../shared/export-file-header.js';
 import { resolveStoryArcMaxTokens } from '../../shared/retrieval-budget.js';
 import { startTimedRun } from '../../shared/timed-run.js';
@@ -87,8 +88,34 @@ const LINK_WRITES_AT_ONCE = LINK_PARALLEL_CALLS_MAX;
 const NEW_EVENT_POOL_SIZE = 40;
 /** Most hits that search asks for, when many later events may stand before the earlier ones. */
 const NEW_EVENT_POOL_LIMIT = 1000;
-/** @type {Map<string, Promise<void>>} The last linkNewStoryEvents run of each collection, while it goes on. */
-const _newEventLinkTurns = new Map();
+/** The last link work of each collection, while it goes on: a pass and a new-event step never decide the same event at once. */
+const _linkTurns = new Map();
+/** Collections whose first pass the StoryArc page already started automatically in this page load. */
+const _autoLinkAttempted = new Set();
+
+/**
+ * Run one piece of link work for a collection after the work already queued for it. A failed turn does not stop the
+ * next one; each caller gets its own rejection.
+ * @template T
+ * @param {string} collectionId
+ * @param {() => Promise<T>} work
+ * @returns {Promise<T>}
+ */
+function _inLinkTurn(collectionId, work) {
+    const previous = _linkTurns.get(collectionId) ?? Promise.resolve();
+    const turn = previous.catch(() => {}).then(work);
+    _linkTurns.set(collectionId, turn);
+    return turn.finally(() => {
+        if (_linkTurns.get(collectionId) === turn) _linkTurns.delete(collectionId);
+    });
+}
+
+/** Tell an open StoryArc page that a collection's links changed, so its line redraws. */
+function _notifyLinksUpdated() {
+    if (typeof globalThis.document?.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        globalThis.document.dispatchEvent(new CustomEvent('vectfox:story-links-updated'));
+    }
+}
 
 /**
  * One LLM decision, without storing it, in its turn on the link model's connection. Events with nothing earlier need no
@@ -341,7 +368,10 @@ async function _linkEvents({ events, parallelCalls, findCandidates, collectionId
 
     const batchesAtOnce = new CallQueue({ callsAtOnce: parallelCalls });
     await Promise.all(batches.map(batch => batchesAtOnce.run(() => runBatch(batch))));
-    if (tally.finishedCount - tally.failedCount > 0) invalidateStoryEventsCache(collectionId);
+    if (tally.finishedCount - tally.failedCount > 0) {
+        invalidateStoryEventsCache(collectionId);
+        _notifyLinksUpdated();
+    }
     return tally;
 }
 
@@ -450,7 +480,8 @@ export async function readStoryLinkCoverage(settings) {
 }
 
 /**
- * Link a collection's stored events, from the StoryArc tab. Shows progress and a Stop button.
+ * Link a collection's stored events, from the StoryArc tab or an automatic first pass. Shows progress and a Stop
+ * button. Its work waits for any link work already queued on the collection.
  *
  * @param {object} params
  * @param {string} params.collectionId - The collection whose cost was shown
@@ -459,7 +490,12 @@ export async function readStoryLinkCoverage(settings) {
  * @param {number} [params.parallelCalls] - Events decided at once, from the tab's Events at once
  * @returns {Promise<{decidedCount: number, failedCount: number, isStopped: boolean}>}
  */
-export async function runStoryLinkPass({ collectionId, settings, shouldRelinkDecided, parallelCalls = LINK_PARALLEL_CALLS_DEFAULT }) {
+export function runStoryLinkPass(params) {
+    return _inLinkTurn(params.collectionId, () => _runStoryLinkPass(params));
+}
+
+/** runStoryLinkPass' work, in the collection's link turn. */
+async function _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided, parallelCalls = LINK_PARALLEL_CALLS_DEFAULT }) {
     const llmConnection = resolveStoryLinkLlmConfig(settings);
     if (!llmConnection.ok) throw new Error(llmConnection.problem ?? `StoryArc link model is not ready: ${llmConnection.reason}`);
 
@@ -523,12 +559,13 @@ export async function runStoryLinkPass({ collectionId, settings, shouldRelinkDec
 }
 
 /**
- * Give an ingestion run's new events their links, in the background, in a collection
- * that has had a link pass (shouldLinkNewEvents); any other waits for Regenerate
- * links, which shows the cost first. It decides too the earliest older events left
- * undecided, UNDECIDED_CATCH_UP_LIMIT at most, so an event whose calls failed is tried
- * again at the next run. Never throws, since ingestion has already succeeded, and a
- * failed event stays undecided for the next run or the StoryArc button.
+ * Give an ingestion run's new events their links. With Auto-link new events on (the default), new events get linked
+ * even in a collection that has had no link pass yet, and a collection with more than NEW_EVENT_LINK_LIMIT undecided
+ * events gets a full pass in the open, its cost shown and its Stop button. With auto-link off, only a collection that
+ * has had a pass (shouldLinkNewEvents) links new events in the background; any other waits for Regenerate links, which
+ * shows the cost first. With auto-link off it decides too the earliest older events left undecided,
+ * UNDECIDED_CATCH_UP_LIMIT at most, so an event whose calls failed is tried again at the next run. Never throws,
+ * since ingestion has already succeeded, and a failed event stays undecided for the next run or the StoryArc button.
  *
  * The new events' vectors are read in one request and reused as each event's query vector (the text still feeds the
  * sparse/BM25 leg), so the step does not embed their text a second time; a missing, unreadable or other-model vector
@@ -542,14 +579,9 @@ export async function runStoryLinkPass({ collectionId, settings, shouldRelinkDec
  * @returns {Promise<void>}
  */
 export function linkNewStoryEvents(params) {
-    const { collectionId } = params;
-    // One run at a time in a collection: the next lists its events once this one has stored its decisions, so an
+    // One link step at a time in a collection: the next lists its events once this one has stored its decisions, so an
     // event is never decided twice at once.
-    const turn = (_newEventLinkTurns.get(collectionId) ?? Promise.resolve()).then(() => _linkNewStoryEvents(params));
-    _newEventLinkTurns.set(collectionId, turn);
-    return turn.finally(() => {
-        if (_newEventLinkTurns.get(collectionId) === turn) _newEventLinkTurns.delete(collectionId);
-    });
+    return _inLinkTurn(params.collectionId, () => _linkNewStoryEvents(params));
 }
 
 /**
@@ -598,7 +630,9 @@ function _hitSimilarityOf(hit) {
 async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
     try {
         if (!isStoryArcActive(settings) || !newEventIds.length) return;
-        if (newEventIds.length > NEW_EVENT_LINK_LIMIT) {
+        const autoLink = settings.story_arc_auto_link !== false;
+        // Without auto-link, a large batch waits for Regenerate links, which shows its cost first.
+        if (!autoLink && newEventIds.length > NEW_EVENT_LINK_LIMIT) {
             toast.info(`${newEventIds.length} new events have no StoryArc links yet. Use the StoryArc tab to link them, where the cost is shown first.`, 'VectFox StoryArc');
             return;
         }
@@ -612,12 +646,21 @@ async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
         const newIds = new Set(newEventIds);
         const newEvents = inTimelineOrder(events.filter(event => newIds.has(event.event_id)));
         const olderEvents = events.filter(event => !newIds.has(event.event_id));
-        if (!shouldLinkNewEvents(olderEvents)) {
+        const undecided = inTimelineOrder(events.filter(event => !isDecided(event)));
+        if (autoLink && undecided.length > NEW_EVENT_LINK_LIMIT) {
+            // A first pass on a collection with no links, or a large backlog left by failed calls, runs in the open:
+            // its cost is shown and the progress panel's Stop ends it. A new chat no longer waits for the button.
+            await _autoLinkPass({ collectionId, settings, llmConnection, undecidedCount: undecided.length });
+            return;
+        }
+        if (!autoLink && !shouldLinkNewEvents(olderEvents)) {
             log.verbose(`[VectFox-StoryArc] ${collectionId} has had no link pass, so its ${newEvents.length} new events wait for Regenerate links`);
             return;
         }
-        const leftUndecided = inTimelineOrder(olderEvents.filter(event => !isDecided(event))).slice(0, UNDECIDED_CATCH_UP_LIMIT);
-        const eventsToLink = inTimelineOrder([...leftUndecided, ...newEvents]);
+        const eventsToLink = autoLink
+            ? undecided
+            : inTimelineOrder([...inTimelineOrder(olderEvents.filter(event => !isDecided(event))).slice(0, UNDECIDED_CATCH_UP_LIMIT), ...newEvents]);
+        if (!eventsToLink.length) return;
         const ordered = inTimelineOrder(events);
         const eventByHash = new Map(events.map(event => [event._hash, event]));
         // No Stop button: only an invalid model or a run of failures ends it, and the same signal then cancels a
@@ -669,6 +712,56 @@ async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
     } catch (err) {
         log.warn('[VectFox-StoryArc] Linking new events failed:', err);
     }
+}
+
+/**
+ * A collection's full link pass from the background link step: its cost is shown in a toast and the progress panel's
+ * Stop ends it. Runs inside the collection's link turn.
+ *
+ * @param {{collectionId: string, settings: object, llmConnection: object, undecidedCount: number}} params
+ * @returns {Promise<void>}
+ */
+async function _autoLinkPass({ collectionId, settings, llmConnection, undecidedCount }) {
+    const price = await readLinkModelPrice(settings);
+    const estimate = estimateStoryLinkPass(undecidedCount, price, NEW_EVENT_PARALLEL_CALLS);
+    const cost = estimate.costUsd === null ? 'price unknown' : `about $${estimate.costUsd.toFixed(2)}`;
+    toast.info(
+        `StoryArc is linking ${counted(undecidedCount, 'event')} automatically on ${llmConnection.model || 'the link model'} (${cost}). Stop in the progress panel to cancel.`,
+        'VectFox StoryArc',
+        { timeOut: 12000 },
+    );
+    await _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: false, parallelCalls: NEW_EVENT_PARALLEL_CALLS });
+}
+
+/**
+ * Start the first link pass when the StoryArc page shows a collection with no event decided, if Auto-link new events
+ * is on. Runs at most once per collection per page load and never while a link step is already under way; the pass
+ * shows its cost and a Stop button, and a failed pass leaves the button for the player.
+ *
+ * @param {object} settings
+ * @param {{parallelCalls?: number}} [options] - parallelCalls: events decided at once, from the page's Events at once
+ * @returns {Promise<{started: boolean, decidedCount?: number, failedCount?: number, isStopped?: boolean}>}
+ */
+export async function autoLinkFirstPass(settings, { parallelCalls = LINK_PARALLEL_CALLS_DEFAULT } = {}) {
+    if (!isStoryArcActive(settings) || settings.story_arc_auto_link === false) return { started: false };
+    const { problem, collectionId, events } = await readChatStoryEvents(settings);
+    if (problem || !collectionId) return { started: false };
+    const coverage = measureStoryLinkCoverage(events);
+    if (coverage.totalCount === 0 || coverage.decidedCount > 0) return { started: false };
+    if (_autoLinkAttempted.has(collectionId) || _linkTurns.has(collectionId)) return { started: false };
+    const llmConnection = resolveStoryLinkLlmConfig(settings);
+    if (!llmConnection.ok) return { started: false };
+    _autoLinkAttempted.add(collectionId);
+    const price = await readLinkModelPrice(settings);
+    const estimate = estimateStoryLinkPass(coverage.totalCount, price, parallelCalls);
+    const cost = estimate.costUsd === null ? 'price unknown' : `about $${estimate.costUsd.toFixed(2)}`;
+    toast.info(
+        `StoryArc is linking ${counted(coverage.totalCount, 'event')} automatically on ${llmConnection.model || 'the link model'} (${cost}). Stop in the progress panel to cancel.`,
+        'VectFox StoryArc',
+        { timeOut: 12000 },
+    );
+    const result = await runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: false, parallelCalls });
+    return { started: true, ...result };
 }
 
 /**
@@ -828,7 +921,10 @@ async function _storeLinksOnEvents(writes, collectionId, settings, wording) {
     const writesAtOnce = new CallQueue({ callsAtOnce: LINK_WRITES_AT_ONCE });
     try {
         await Promise.all(writes.map(write => writesAtOnce.run(() => storeInTurn(write))));
-        if (writtenCount > 0) invalidateStoryEventsCache(collectionId);
+        if (writtenCount > 0) {
+            invalidateStoryEventsCache(collectionId);
+            _notifyLinksUpdated();
+        }
         const isStopped = !run.isCurrent();
         const outcome = `${writtenCount} of ${writes.length} events ${wording.doneWord}, ${failedCount} failed`;
         log.lifecycle(`[VectFox-StoryArc] ${wording.logName} on ${collectionId}: ${outcome}${stopReason ? `. Stopped: ${stopReason}` : ''}`);

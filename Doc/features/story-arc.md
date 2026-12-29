@@ -59,7 +59,7 @@ Every event gets links to the earlier events it belongs with, or none when it st
 - **caused_by**: that earlier event made this one happen.
 - **reveals**: this event ties an earlier matter to a bigger plot.
 
-The link model writes them. Once a collection has had its links written, its new events get linked as they're read, as you play. An event whose link call fails, after a second try, stays undecided, and the next read tries it again: up to 5 such events each time, the earliest first. A collection that has none yet, like a chat you already had before turning StoryArc on, waits for **Regenerate links** on the StoryArc page. It shows the cost first, then links the whole chat once.
+The link model writes them. New events get linked as they are read, as you play. A collection with no links yet gets its first pass automatically: the pass shows its estimated cost and a Stop button. Turn **Auto-link new events** off to wait for **Regenerate links** on the StoryArc page, which shows the cost first and then links the whole chat once. An event whose link call fails, after a second try, stays undecided. With auto-link on, the next read that stores events links every undecided event (up to 50 in the background); more than 50 run a full pass in the open. With it off, the next read tries up to 5 such events again, the earliest first.
 
 My chat has 1,822 events, and that cost about $0.70 on GPT-6 Luna and took 16 to 24 minutes. **Events at once** sets how many events the link model decides at the same time, from 1 to 8, 3 by default. More is faster, but risks your provider's rate limits.
 
@@ -109,7 +109,8 @@ It has 3 tabs: **Main** for the switch and the settings, **LinkGraph** to see yo
 ![The StoryArc mode card](../../image/story-arc.webp)
 
 - **Enable StoryArc mode**: the switch. It adds 1 small LLM call per message, on the link model, and needs Qdrant. While it's on, Agent Mode doesn't run. StoryArc answers questions about the past way better, and running both would only cost more.
-- **Regenerate links**, and **Events at once**, above. The line under it says how many of this chat's events the link model has decided, and how many of them got links. Once every event is decided, the line turns green and the links are done, even if some events got no link. The **Database Browser** shows the same count under each chat's collection, and can export each chat's links to a file and import them back, so you never pay to link the same chat twice.
+- **Auto-link new events**: on by default. New events get linked as they are read, and a collection with no links yet gets its first pass automatically, with its estimated cost and a Stop button. Off: a collection with no links waits for **Regenerate links**, which shows the cost first.
+- **Regenerate links**, and **Events at once**, above. The line under it says how many of this chat's events the link model has decided, and how many of them got links. Once every event is decided, the line turns green and the links are done, even if some events got no link. **Regenerate links** is still there to relink every event, or to catch up when **Auto-link new events** is off. The **Database Browser** shows the same count under each chat's collection, and can export each chat's links to a file and import them back, so you never pay to link the same chat twice.
 - **Block size**, above.
 - **Max tokens**: the most each call on the link model may write, thinking included, from 1,000 to 32,000, 9,000 by default. Raise it when a thinking model runs out of tokens before its answer.
 - **API connection**: the link model, which writes the links, routes each message, picks threads and cuts the blocks.

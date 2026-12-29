@@ -69,6 +69,7 @@ export { buildEntityNameWriter, eventsNamingEntity, filterEntities, holdsName, l
 export { readStoryLanguage } from './story-language.js';
 export { STORY_LINKS_FILE_TYPE, describeStoryLinkCoverage, describeStoryLinksImport, inTimelineOrder, linkParallelCallsOf, timelineValueOf } from './story-arc-links-core.js';
 export {
+    autoLinkFirstPass,
     buildCollectionLinksFile,
     deleteStoryLinks,
     describeStoryLinkPass,

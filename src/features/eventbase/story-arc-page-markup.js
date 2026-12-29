@@ -81,6 +81,8 @@ function modeCard() {
         ${cardHeader({ icon: 'fa-link', title: 'StoryArc mode', description: 'The switch, and the links it follows.' })}
         <div class="vfx-card-body vfx-stack">
             ${switchRow({ id: 'VectFox_story_arc_mode_enabled', title: 'Enable StoryArc mode', description: 'Adds one small LLM call per message, on the link model. Needs Qdrant.' })}
+            ${switchRow({ id: 'VectFox_story_arc_auto_link', title: 'Auto-link new events', description: 'Links new events as they are read; the first pass runs automatically.' })}
+            ${detail({ text: 'The first pass shows its estimated cost and can be stopped. Turn the switch off to wait for Regenerate links, which shows the cost before starting.' })}
             ${field([
                 fieldLabel({ text: 'Events at once', forId: 'VectFox_story_arc_link_parallel_calls' }),
                 sliderNumber({ id: 'VectFox_story_arc_link_parallel_calls', min: 1, max: LINK_PARALLEL_CALLS_MAX, step: 1, title: 'Events', value: LINK_PARALLEL_CALLS_DEFAULT }),
@@ -117,22 +119,29 @@ function linkUseText({ linkedCount, isMostlyDecided, hasUsableLinks }) {
 /**
  * The links line under Regenerate links: how far the collection in use is linked, in the words of its Database Browser
  * row (describeStoryLinkCoverage), coloured by storyLinkState, green with every event decided, yellow with some, red
- * with none, and what Regenerate links does about it; or, with no collection to read, why (readStoryLinkCoverage's
- * problem), uncoloured.
+ * with none, and what happens next: with auto-link on, the first pass or the next read catches up; with it off,
+ * Regenerate links does. Or, with no collection to read, why (readStoryLinkCoverage's problem), uncoloured.
  * @param {{problem?: string, collectionName?: string, totalCount?: number, decidedCount?: number, linkedCount?: number,
  *   isMostlyDecided?: boolean, hasUsableLinks?: boolean}} coverage - readStoryLinkCoverage's answer
+ * @param {{autoLink?: boolean}} [options] - autoLink: the StoryArc page's Auto-link new events switch (on by default)
  * @returns {string}
  */
-export function storyLinkStatusMarkup(coverage) {
+export function storyLinkStatusMarkup(coverage, { autoLink = false } = {}) {
     if (coverage.problem) return resultList({ lines: [{ name: coverage.problem }] });
     const state = storyLinkState(coverage);
     const counts = `"${coverage.collectionName}": ${describeStoryLinkCoverage(coverage)}.`;
     let next;
     if (state === STORY_LINK_STATE.UNLINKED) {
-        next = 'StoryArc searches without links until Regenerate links links them, after showing the cost.';
+        next = autoLink
+            ? 'StoryArc searches without links until the first link pass runs automatically, showing its cost.'
+            : 'StoryArc searches without links until Regenerate links links them, after showing the cost.';
     } else {
         next = linkUseText(coverage);
-        if (state === STORY_LINK_STATE.PARTLY_LINKED) next += ' Regenerate links catches up the events not decided.';
+        if (state === STORY_LINK_STATE.PARTLY_LINKED) {
+            next += autoLink
+                ? ' The next read catches up the events not decided.'
+                : ' Regenerate links catches up the events not decided.';
+        }
     }
     return resultList({ lines: [{ status: LINK_STATE_STATUS[state], name: `${counts} ${next}` }] });
 }
