@@ -129,7 +129,7 @@ describe('the Try-it preset', () => {
         expect(refresh).toHaveBeenCalledTimes(1);
         expect(collections.setCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', true);
         expect(eventbase.stampAutoSyncMarker).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', host.settings, { floor: 'chatLength' });
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(false);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).style.display).toBe('');
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/preset is applied/i);
         expect(toast.toast.success).toHaveBeenCalled();
         for (const key of FORBIDDEN_KEYS) expect(host.settings[key]).toBe(baseSettings()[key]);
@@ -147,7 +147,7 @@ describe('the Try-it preset', () => {
         expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
         expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
         expect(refresh).not.toHaveBeenCalled();
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(true);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).style.display).toBe('none');
     });
 
     it('leaves auto-sync alone when the chat has no collection, and says to vectorize it once', async () => {
@@ -159,7 +159,7 @@ describe('the Try-it preset', () => {
         expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
         expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
         expect(host.settings).toMatchObject(core.TRY_IT_PRESET);
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(false);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).style.display).toBe('');
     });
 
     it('turns the open chat\'s auto-sync on when the switches were already on', async () => {
@@ -171,7 +171,7 @@ describe('the Try-it preset', () => {
         expect(popup.confirmPopup).toHaveBeenCalledTimes(1);
         expect(collections.setCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', true);
         expect(eventbase.stampAutoSyncMarker).toHaveBeenCalledTimes(1);
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(false);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).style.display).toBe('');
     });
 
     it('does nothing when the switches and the chat\'s auto-sync are already on', async () => {
@@ -207,7 +207,7 @@ describe('the Try-it preset', () => {
         expect(collections.setCollectionAutoSync).toHaveBeenLastCalledWith('qdrant:vf_eventbase_harbor', false);
         expect(eventbase.clearAutoSyncMarker).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor');
         expect(refresh).toHaveBeenCalledTimes(2);
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(true);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).style.display).toBe('none');
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/undone/i);
     });
 

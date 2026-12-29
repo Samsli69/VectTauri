@@ -23,6 +23,7 @@ import { log } from '../../sillytavern/log.js';
 import { confirmPopup } from '../../sillytavern/popup.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { toast } from '../../shared/toast.js';
+import { setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { clearAutoSyncMarker, getChatAutoSyncStatus, stampAutoSyncMarker } from '../eventbase/index.js';
 import { setCollectionAutoSync } from '../collections/index.js';
 import { entityLoreBlocker } from '../entity-lore/index.js';
@@ -48,7 +49,7 @@ function setStatus(text) {
 /** Undo is offered only while the preset can be taken back. */
 function paintUndo() {
     const undo = elementOf(TRY_IT_PRESET_ELEMENT_ID.undo);
-    if (undo) undo.hidden = !lastPreset;
+    setShown(undo, Boolean(lastPreset));
 }
 
 /**

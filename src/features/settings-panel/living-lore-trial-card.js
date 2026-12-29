@@ -4,6 +4,7 @@
  */
 import { log } from '../../sillytavern/log.js';
 import { notice, resultList } from '../../shared/gui-dna/gui-dna-core.js';
+import { setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { toast } from '../../shared/toast.js';
 import { answerText, runJevTrial, trialReportText, trialSummary } from '../living-lore/index.js';
 import { LIVING_LORE_ELEMENT_ID as ID } from './worldinfo-page-markup.js';
@@ -24,7 +25,7 @@ async function tryJev() {
     const [tryButton, result] = [elementOf(ID.tryJev), elementOf(ID.trialResult)];
     report = null;
     tryButton.disabled = true;
-    elementOf(ID.copyTrial).hidden = true;
+    setShown(elementOf(ID.copyTrial), false);
     result.innerHTML = '';
     try {
         const outcome = await runJevTrial((done, total) => { result.innerHTML = progressMarkup(`Asking Jev: ${done} of ${total}.`); });
@@ -33,7 +34,7 @@ async function tryJev() {
         else result.innerHTML = outcome.problem ? notice({ status: 'warning', text: outcome.problem }) : '';
     } finally {
         tryButton.disabled = false;
-        elementOf(ID.copyTrial).hidden = !report;
+        setShown(elementOf(ID.copyTrial), Boolean(report));
     }
 }
 
@@ -50,7 +51,7 @@ async function copyReport() {
 /** Wire the button and its copy. Called once, as the panel is mounted. */
 export function bindLivingLoreTrial() {
     report = null;
-    elementOf(ID.copyTrial).hidden = true;
+    setShown(elementOf(ID.copyTrial), false);
     elementOf(ID.tryJev).addEventListener('click', () => {
         tryJev().catch(error => log.error('[VectTauri living lorebook] The trial of Jev failed:', error));
     });

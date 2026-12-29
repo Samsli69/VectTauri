@@ -183,7 +183,7 @@ describe('the Living lorebook card', () => {
         host.status = { isRunning: true, done: 1, total: 3, text: '' };
         host.listener();
         expect(element(ID.status).textContent).toBe('Checking entries: 1 of 3.');
-        expect([element(ID.checkNow).hidden, element(ID.stop).hidden]).toEqual([true, false]);
+        expect([element(ID.checkNow).style.display, element(ID.stop).style.display]).toEqual(['none', '']);
         element(ID.stop).click();
         expect(living.stopLivingLore).toHaveBeenCalled();
         host.status = { isRunning: false, done: 0, total: 0, text: 'Last check: 3 entries.' };

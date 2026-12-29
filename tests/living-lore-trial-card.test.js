@@ -42,7 +42,7 @@ beforeEach(() => {
 describe('Try Jev', () => {
     it('is on the Living lorebook card, with nothing to copy yet', () => {
         expect(element(ID.card).contains(element(ID.tryJev))).toBe(true);
-        expect(element(ID.copyTrial).hidden).toBe(true);
+        expect(element(ID.copyTrial).style.display).toBe('none');
     });
 
     it('says how far it is, with the button off meanwhile, then shows the wrong answers first, as text', async () => {
@@ -57,6 +57,7 @@ describe('Try Jev', () => {
         end({ problem: null, report: REPORT });
         await settle();
         expect(element(ID.tryJev).disabled).toBe(false);
+        expect(element(ID.copyTrial).style.display).toBe('');
         const lines = [...element(ID.trialResult).querySelectorAll('.vfx-result-line')].map(line => line.textContent);
         expect(lines.find(line => line.includes('should be'))).toContain('Small talk: 0.60, should be no');
         expect(element(ID.trialResult).textContent).toContain('1 of 2 answers right');
@@ -86,6 +87,6 @@ describe('Try Jev', () => {
         element(ID.tryJev).click();
         await settle();
         expect(element(ID.trialResult).textContent).toBe('');
-        expect(element(ID.copyTrial).hidden).toBe(true);
+        expect(element(ID.copyTrial).style.display).toBe('none');
     });
 });

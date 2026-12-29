@@ -9,6 +9,7 @@ import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { log } from '../../sillytavern/log.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { emptyState, notice } from '../../shared/gui-dna/gui-dna-core.js';
+import { setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { LIVING_LORE_SETTING } from '../../shared/living-lore-core.js';
 import { toast } from '../../shared/toast.js';
 import {
@@ -39,8 +40,8 @@ function paintStanding() {
     const { isRunning, done, total, text } = livingLoreStatus();
     const progress = total ? `Checking entries: ${done} of ${total}.` : 'Reading the events.';
     elementOf(ID.status).textContent = isRunning ? progress : card.message || text;
-    elementOf(ID.checkNow).hidden = isRunning;
-    elementOf(ID.stop).hidden = !isRunning;
+    setShown(elementOf(ID.checkNow), !isRunning);
+    setShown(elementOf(ID.stop), isRunning);
 }
 
 function paintEntries() {
