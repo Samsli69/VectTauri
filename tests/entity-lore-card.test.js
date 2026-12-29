@@ -169,6 +169,18 @@ describe('the switch and the notice', () => {
         expect(runEntityLoreNow).toHaveBeenCalledTimes(1);
     });
 
+    it("saves the persona switch and reads the characters again while the card is shown", async () => {
+        showCard();
+        const writePersona = elementOf(ENTITY_LORE_ELEMENT_ID.writePersona);
+        expect(writePersona.checked).toBe(false);
+        writePersona.checked = true;
+        writePersona.dispatchEvent(new Event('change'));
+        await settle();
+        expect(host.settings.entity_lore_write_persona).toBe(true);
+        expect(saveSettingsDebounced).toHaveBeenCalled();
+        expect(readEntityLoreCharacters).toHaveBeenCalled();
+    });
+
     it("opens the StoryArc page or the Main tab from the notice's button", () => {
         host.settings.story_arc_mode_enabled = false;
         refreshEntityLoreCard();

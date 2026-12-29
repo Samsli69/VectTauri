@@ -2,7 +2,7 @@
  * The WorldInfo page's Entity-Lore card (InternalProject/Vectfox/plans/entity-lore.md §3), on the page's Entity-Lore
  * tab: Use Entity-Lore, which StoryArc mode and LoreBase not acting disable while it is off, and which asks Run now's
  * question as it is turned on; the notice naming what keeps Entity-Lore from running, with the button to where it is
- * fixed; Write at and Catch up every; the line naming the chat's book; Run now; the status line, the last run's outcome
+ * fixed; Write an entry for your persona; Write at and Catch up every; the line naming the chat's book; Run now; the status line, the last run's outcome
  * in this chat or why a button did nothing, which a row's button says in a toast as well, as the rows sit below the
  * status line, often out of view; and the open chat's characters, each with its state and the buttons that state
  * offers, Lock among them, a toggle that locks and unlocks its character, and Disallow again, which asks first when it
@@ -65,6 +65,8 @@ function paintStanding() {
     const blocker = entityLoreBlocker(card.settings);
     toggle.checked = isOn;
     toggle.disabled = !isOn && isSwitchGatedBy(blocker);
+    const writePersona = elementOf(ENTITY_LORE_ELEMENT_ID.writePersona);
+    if (writePersona) writePersona.checked = card.settings[ENTITY_LORE_SETTING.writePersona] === true;
     noticeHolder.innerHTML = entityLoreNoticeMarkup({ blocker, isOn });
 }
 
@@ -220,6 +222,12 @@ export function bindEntityLoreCard(settings) {
     const id = ENTITY_LORE_ELEMENT_ID;
     elementOf(id.enabled)?.addEventListener('change', (event) => {
         turnEntityLore(event.currentTarget.checked).catch(error => log.error(`${LOG} Use Entity-Lore could not be switched:`, error));
+    });
+    elementOf(id.writePersona)?.addEventListener('change', (event) => {
+        card.settings[ENTITY_LORE_SETTING.writePersona] = event.currentTarget.checked;
+        Object.assign(extension_settings.vecttauri, card.settings);
+        saveSettingsDebounced();
+        if (isCardShown()) void readCharacters();
     });
     bindNumberSetting(settings, { id: id.writeAt, key: ENTITY_LORE_SETTING.writeAtEvents, initial: writeAtEventsOf(settings[ENTITY_LORE_SETTING.writeAtEvents]), isInteger: true });
     bindNumberSetting(settings, {

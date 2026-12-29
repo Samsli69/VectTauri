@@ -7,6 +7,7 @@ This page takes you from a fresh install to a chat VectTauri remembers. It's 4 s
 - [Connection profiles, first](#connection-profiles-first)
 - [1. Make your 2 profiles](#1-make-your-2-profiles)
 - [2. The Core page](#2-the-core-page)
+- [Try it with one click](#try-it-with-one-click)
 - [3. Vectorize your chat once](#3-vectorize-your-chat-once)
 - [4. Keep it in sync](#4-keep-it-in-sync)
 - [Then turn on what you want](#then-turn-on-what-you-want)
@@ -55,6 +56,12 @@ In TauriTavern's extensions panel, press **Open VectTauri**, and go to the **Cor
 Most other settings work fine on their defaults. Feel free to tweak them later.
 
 **Disabled** is the first choice in the **Profile** dropdown of every model: EventBase, Agent Mode, StoryArc, LoreBase and Jev. Pick it to clear that model's profile, so it's never called. Anything that needs that model then stops, and tells you it has no profile.
+
+## Try it with one click
+
+Once Qdrant and your two profiles are ready, the **Core** page's **Try-it preset** card turns on the memory switches in one go: search memory on each reply, Summarizer Injection, Ghosting, StoryArc mode, LoreBase, Entity-Lore with its persona entry, and the one-turn auto-sync window. It also turns on auto-sync for the open chat when that chat already has a collection, and **Auto-sync new chats** so a new chat gets its collection at the first message. The preview lists every switch that changes and what still keeps the memory from running (Qdrant, a model, no collection yet). The preset never changes the vector backend, connection profiles, keys or models.
+
+Apply it, vectorize the chat once if it has no collection yet (or start a new chat), and talk. **Undo the preset** restores the switches from before it, and the chat's auto-sync if the preset turned it on; the undo lasts until you reload the page.
 
 ## 3. Vectorize your chat once
 

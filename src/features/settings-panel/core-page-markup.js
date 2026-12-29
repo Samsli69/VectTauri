@@ -14,6 +14,7 @@ import { chatProviderOptions, connectionProfileRows, testConnectionButton } from
 import { controlRow, detail, field, fieldLabel, grid, hint, input, notice, select, selectOption } from '../../shared/gui-dna/gui-dna-core.js';
 import { buttonWithId, cardHeader, sliderNumber, switchRow } from '../../shared/gui-dna/panel-page-genes.js';
 import { clearKeyButton, keyInput } from './api-key-markup.js';
+import { TRY_IT_PRESET_ELEMENT_ID } from './try-it-preset-core.js';
 
 
 const HIDDEN = ' style="display:none;"';
@@ -30,6 +31,27 @@ function numberPair({ caption, numbers, hintMarkup, isAdvanced = false }) {
         input({ id, type: 'number', min, placeholder }),
     ]));
     return field([fieldLabel({ text: caption }), grid(fields, { isPair: true }), hintMarkup], { isSpan: true, isAdvanced });
+}
+
+/**
+ * The Core page's Try-it preset card: one button applies the memory switches the card
+ * names, a preview shows every change and the open chat's auto-sync, and Undo is shown
+ * while a preset can be taken back. The card itself is wired by try-it-preset-card.js.
+ *
+ * @returns {string}
+ */
+export function tryItPresetMarkup() {
+    const id = TRY_IT_PRESET_ELEMENT_ID;
+    return `<section id="${id.card}" class="vfx-card">
+        ${cardHeader({ icon: 'fa-flask', title: 'Try-it preset', description: 'Memory switches for a first test, plus auto-sync for this chat.' })}
+        <div class="vfx-card-body vfx-grid">
+            ${hint({ text: 'Backend, profiles, keys and models are never changed.' })}
+            ${hint({ text: 'Apply, vectorize once (or start a new chat), and talk. Undo lasts until reload.' })}
+            ${buttonWithId({ id: id.apply, text: 'Apply the preset', icon: 'fa-wand-magic-sparkles' })}
+            ${buttonWithId({ id: id.undo, text: 'Undo the preset', icon: 'fa-rotate-left' })}
+            <div class="vfx-span" role="status" id="${id.status}"></div>
+        </div>
+    </section>`;
 }
 
 function vectorBackendCard() {
@@ -351,6 +373,7 @@ function keywordsCard({ languageModes }) {
  */
 export function corePageMarkup({ languageModes, retrievalTimeout }) {
     return [
+        tryItPresetMarkup(),
         vectorBackendCard(),
         embeddingCard(),
         eventModelCard(),

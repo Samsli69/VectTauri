@@ -388,6 +388,15 @@ describe('a run (§4.2 to §4.6)', () => {
         expect(record().entries.Birdie).toEqual({ state: 'same_as', sameAs: 'Wren' });
     });
 
+    it("writes the persona's entry when asked to", async () => {
+        host.settings.entity_lore_write_persona = true;
+        host.events = eventsNaming('Wren', 12);
+        await runAfterEventBase();
+        expect(checkedNames()).toEqual(['Wren']);
+        expect(createLorebookEntry.mock.calls.map(([, fields]) => fields.comment)).toEqual(['Wren']);
+        expect(record().entries.Wren).toMatchObject({ state: 'written', uid: '0' });
+    });
+
     it("leaves the persona's entry of an earlier run as it is, its keys too, even as the name check finds a nickname of theirs", async () => {
         host.worldNames.push(BOOK);
         host.chatBooks.push(BOOK);

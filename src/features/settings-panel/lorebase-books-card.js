@@ -73,7 +73,7 @@ let writingProgress = null;
  * them runs. The status line's call to choose entries goes once it no longer holds: LoreBase is off, or something is
  * selected.
  */
-function paintLoreBaseSwitch() {
+export function paintLoreBaseSwitch() {
     const isOn = isLoreBaseSwitchedOn();
     const toggle = document.getElementById(SWITCH_ID);
     if (toggle) toggle.checked = isOn;

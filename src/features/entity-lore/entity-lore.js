@@ -676,7 +676,7 @@ async function readChatEntities(settings) {
         bookEntries = Object.values((await loadWorldInfo(record.bookName))?.entries ?? {});
         record = withMissingEntriesDeleted(record, bookEntries);
     }
-    const exclusions = await chatExclusions(record.bookName);
+    const exclusions = await chatExclusions(record.bookName, settings);
     const states = statesOf(settings, { registryKey, events, merges, rows, record, exclusions, bookEntries });
     return { registryKey, events, merges, rows, record, bookEntries, exclusions, states };
 }
@@ -706,9 +706,10 @@ function statesOf(settings, { registryKey, events, merges, rows, record, exclusi
  * the name check is shown and the entries a link names (E1, E2). A book that cannot be read is logged and excludes
  * nothing.
  * @param {string} ownBookName - Entity-Lore's book, '' while it has none
+ * @param {object} settings - VectFox settings
  * @returns {Promise<object>} What exclusionOf reads
  */
-async function chatExclusions(ownBookName) {
+async function chatExclusions(ownBookName, settings) {
     const characters = chatCharacters();
     const loreEntries = [];
     for (const bookName of chatBookNames().filter(name => name !== ownBookName)) {
@@ -723,6 +724,7 @@ async function chatExclusions(ownBookName) {
     return {
         characterNames: characters.map(character => character.name),
         personaNames: chatPersonaNames(),
+        writePersona: settings[ENTITY_LORE_SETTING.writePersona] === true,
         loreEntries,
         isInCardDescription: name => characters.some(character => holdsName(character.description, name)),
     };
@@ -867,7 +869,8 @@ async function checkNames(job, due) {
     const candidates = due.map(row => ({
         name: row.name, eventCount: row.eventCount, eventLine: eventLinesOf(job, [row.name])[0] ?? '', keptApartFrom: row.keptApartFrom ?? [],
     }));
-    const { keysByTitle, ...titles } = nameCheckTitles(job.record, job.chat.exclusions.loreEntries, job.chat.exclusions.personaNames);
+    const personaNames = job.chat.exclusions.writePersona ? [] : job.chat.exclusions.personaNames;
+    const { keysByTitle, ...titles } = nameCheckTitles(job.record, job.chat.exclusions.loreEntries, personaNames);
     const check = { candidates, ...titles };
     let step = 'The name check';
     try {
@@ -893,7 +896,7 @@ async function checkNames(job, due) {
             if (answer.answer !== NAME_CHECK_ANSWER.sameAs) continue;
             // An entry written for the persona by mistake stays as it is.
             const matched = job.chat.rows.find(row => isSameName(row.name, answer.sameAs)) ?? { name: answer.sameAs };
-            if (isPersonaRow(matched, job.record, job.chat.exclusions)) continue;
+            if (!job.chat.exclusions.writePersona && isPersonaRow(matched, job.record, job.chat.exclusions)) continue;
             job.record = withNameMatchedToEntry(job.record, answer.sameAs, job.chat.bookEntries.map(entry => entry.uid));
             await keyWrittenEntry(job, answer.sameAs, answer.name);
         }

@@ -46,12 +46,13 @@ import { ragPageMarkup } from './rag-page-markup.js';
 import { bindEntityLoreCard, refreshEntityLoreCard } from './entity-lore-card.js';
 import { bindLivingLoreCard, refreshLivingLoreCard } from './living-lore-card.js';
 import { bindLoreBaseAccuracy } from './lorebase-accuracy-setting.js';
-import { bindLoreBaseBooksCard, refreshLoreBaseBooks } from './lorebase-books-card.js';
+import { bindLoreBaseBooksCard, paintLoreBaseSwitch, refreshLoreBaseBooks } from './lorebase-books-card.js';
 import { bindLoreBaseModelCard, refreshLoreBaseModelCard } from './lorebase-model-card.js';
 import { bindLoreBaseTester, refreshLoreBaseTester } from './lorebase-tester-card.js';
 import { bindLoreBaseBench } from './lorebase-bench-card.js';
 import { worldInfoPageMarkup } from './worldinfo-page-markup.js';
 import { bindNumberSetting } from './number-setting.js';
+import { bindTryItPreset } from './try-it-preset-card.js';
 import { wireConnectionRows } from './connection-rows.js';
 import { wireActionPage } from './action-page.js';
 import { redactKeyMaterial } from '../../shared/server-error-text.js';
@@ -2270,4 +2271,25 @@ function bindSettingsEvents(settings, callbacks) {
             clearEmbeddingCache();
         },
     });
+
+    // The Core page's Try-it preset: the memory switches it turns on, plus the open chat's auto-sync. Redraw the
+    // controls above from the settings it changed, so the switches, the summarizer's locks and the chat's auto-sync
+    // read as they are now.
+    const refreshTryItPresetControls = async () => {
+        const windowTurns = document.getElementById('VectFox_eventbase_autosync_window_turns');
+        if (windowTurns) windowTurns.value = String(settings.eventbase_autosync_window_turns ?? 1);
+        $('#VectFox_should_search_eventbase_on_reply').prop('checked', settings.should_search_eventbase_on_reply !== false);
+        $('#VectFox_summarizer_injection_enabled').prop('checked', !!settings.summarizer_injection_enabled);
+        _applySummarizerLock();
+        $('#VectFox_eventbase_ghost_enabled').prop('checked', !!settings.eventbase_ghost_enabled);
+        _applyGhostAvailability();
+        $('#VectFox_story_arc_mode_enabled').prop('checked', !!settings.story_arc_mode_enabled);
+        $('#VectFox_eventbase_auto_sync_new_chats').prop('checked', settings.eventbase_auto_sync_new_chats === true);
+        const writeAt = document.getElementById('VectFox_entity_lore_write_at_events');
+        if (writeAt) writeAt.value = String(settings.entity_lore_write_at_events ?? 10);
+        paintLoreBaseSwitch();
+        refreshEntityLoreCard();
+        await refreshAutoSyncCheckbox(settings);
+    };
+    bindTryItPreset(settings, { refresh: refreshTryItPresetControls });
 }

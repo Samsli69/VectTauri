@@ -304,6 +304,7 @@ const defaultSettings = {
 
     // Entity-Lore (entity-lore plan §8): its switch on the WorldInfo page's Entity-Lore tab, off until the user turns it on, and its two counts
     [ENTITY_LORE_SETTING.enabled]: false,
+    [ENTITY_LORE_SETTING.writePersona]: true,                               // Write an entry for your persona: on by default
     [ENTITY_LORE_SETTING.writeAtEvents]: WRITE_AT_EVENTS.default,           // Write at: a named character's entry is written at this many events, 3 to 50
     [ENTITY_LORE_SETTING.catchUpEveryEvents]: CATCH_UP_EVERY_EVENTS.default, // Catch up every: caught up after this many more events, 10 to 100
 

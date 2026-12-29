@@ -239,6 +239,13 @@ describe('exclusionOf', () => {
         expect(exclusionOf(row('The Healer', 30, ['Wren']), { personaNames: ['Wren Ashdown'] })).toBe(EXCLUSION.persona);
         expect(exclusionOf(row('Wren Hale', 30), { personaNames: ['Wren'], characterNames: ['Wren Hale'] })).toBe(EXCLUSION.chatCharacter);
     });
+
+    it('leaves the persona to writePersona, while the chat character, a lorebook entry and the card still exclude', () => {
+        expect(exclusionOf(row('ASH', 30), { ...chat, writePersona: true })).toBeNull();
+        expect(exclusionOf(row('Wren', 30), { ...chat, writePersona: true })).toBe(EXCLUSION.chatCharacter);
+        expect(exclusionOf(row('Tidewardens', 30), { ...chat, writePersona: true })).toBe(EXCLUSION.lorebook);
+        expect(exclusionOf(row('Gull', 30), { ...chat, writePersona: true })).toBe(EXCLUSION.cardDescription);
+    });
 });
 
 describe('entityLoreStates', () => {
@@ -313,6 +320,15 @@ describe('entityLoreStates', () => {
         const [deleted] = entityLoreStates([row('Wren', 90)], { record: withMissingEntriesDeleted(written, []), ...options, chat });
         expect(deleted).toMatchObject({ state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona });
         expect(deleted).not.toHaveProperty('uid');
+    });
+
+    it("writes the persona's entry and follows it when asked to", () => {
+        const chat = { personaNames: ['Wren Ashdown'], writePersona: true };
+        expect(stateOf([row('Wren', 40)], { chat })).toEqual([['Wren', ENTITY_STATE.due, null]]);
+        const record = withWrittenEntry(emptyRecord(), 'Wren', { uid: 1, writtenAtEvents: 12, content: 'Wren text' });
+        expect(stateOf([row('Wren', 40)], { chat, record, bookEntries: [{ uid: 1, content: 'Wren text' }] })).toEqual([
+            ['Wren', ENTITY_STATE.written, 12],
+        ]);
     });
 
     it("takes a character for the persona by a name the name check matched to it, its entry still in the book or not", () => {

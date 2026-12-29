@@ -552,6 +552,8 @@ Both say `'backend-unsupported'` when VectTauri isn't on Qdrant, as LoreBase kee
 
 `entityLore.listCharacters()` gives you the open chat's characters, as the Entity-Lore card on the WorldInfo page lists them: the people StoryArc counts in the chat's events, each with where their entry stands. A name the user hid on StoryArc's Entity tab isn't listed, as Entity-Lore leaves it alone. `capabilities` has `'entitylore.read'` when this VectTauri has it. Reading asks the user nothing.
 
+When **Write an entry for your persona** is on, as it is by default, the persona is listed too, like any other character. With the option off, its row reads `'excluded'`.
+
 It answers `{ ok: true, chatId, bookName, isBookMade, characters }`. `chatId` is the open chat's `chat_metadata.integrity`, `bookName` the chat's own lorebook, the one Entity-Lore writes into, and `isBookMade` is `false` until its first entry makes it. The most events first, each character is:
 
 | Field | What it is |
@@ -575,7 +577,7 @@ It answers `{ ok: true, chatId, bookName, isBookMade, characters }`. `chatId` is
 | `'not-named'` | Entity-Lore's model found it isn't a named character |
 | `'same-as'` | It's another name of another character in the list |
 | `'in-lorebook'` | It's another name of a character whose entry is in another lorebook |
-| `'excluded'` | Left out: it's the chat's own character, the persona, already in a lorebook, or in the character card. An entry written for the persona by an earlier version is still in `entry` |
+| `'excluded'` | Left out: it's the chat's own character, the persona (unless **Write an entry for your persona** is on), already in a lorebook, or in the character card. An entry written for the persona by an earlier version is still in `entry` while the option is off |
 | `'locked'` | The user locked it |
 
 ```js
@@ -724,6 +726,8 @@ Another tab of TauriTavern holding older settings can save over your change, as 
 ### Changing Entity-Lore
 
 Every `entityLore` write takes `owner`, works on the open chat only, and names a character by its `name`, as `listCharacters` gives it, in any case. Each does what the same button of the Entity-Lore card does, and only for a character whose row shows that button: for any other, it answers `'entitylore-blocked'` and changes nothing.
+
+When **Write an entry for your persona** is on, the persona is a character like the others for these calls: its row offers Write now, Catch up now, Rewrite now, Lock, and the rest according to its state.
 
 | Call | What it does | The card's button | The states it takes |
 |---|---|---|---|

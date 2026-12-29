@@ -33,6 +33,7 @@ import { cyrb53 } from '../../shared/point-ids.js';
 /** The settings Entity-Lore reads (§8). A missing key reads as its default. */
 export const ENTITY_LORE_SETTING = Object.freeze({
     enabled: 'entity_lore_enabled',
+    writePersona: 'entity_lore_write_persona',
     writeAtEvents: 'entity_lore_write_at_events',
     catchUpEveryEvents: 'entity_lore_catch_up_every_events',
 });
@@ -616,15 +617,16 @@ export function withBookName(record, bookName) {
  * @param {object} chat
  * @param {string[]} [chat.characterNames] - The chat's character, or a group chat's members
  * @param {string[]} [chat.personaNames] - Every name the user plays under in the chat
+ * @param {boolean} [chat.writePersona] - Whether Entity-Lore also writes the persona's entry
  * @param {LoreEntry[]} [chat.loreEntries] - The entries of the chat's books that Entity-Lore did not write
  * @param {(name: string) => boolean} [chat.isInCardDescription] - Whether the card's description holds a name as a word
  * @returns {string|null} one of EXCLUSION, or null
  */
-export function exclusionOf(row, { characterNames = [], personaNames = [], loreEntries = [], isInCardDescription = () => false } = {}) {
+export function exclusionOf(row, { characterNames = [], personaNames = [], writePersona = false, loreEntries = [], isInCardDescription = () => false } = {}) {
     const names = namesOf(row);
     const isAmong = list => list.some(other => String(other).trim() && names.some(name => isSameName(name, other)));
     if (isAmong(characterNames)) return EXCLUSION.chatCharacter;
-    if (names.some(name => isPersonaEntry({ comment: name }, personaNames))) return EXCLUSION.persona;
+    if (!writePersona && names.some(name => isPersonaEntry({ comment: name }, personaNames))) return EXCLUSION.persona;
     if (entryHoldingName(row, loreEntries)) return EXCLUSION.lorebook;
     if (names.some(name => isInCardDescription(name))) return EXCLUSION.cardDescription;
     return null;
@@ -685,8 +687,9 @@ function loreEntryNamer(loreEntries) {
  * names, counts and record always give the same one, so a row never flickers. What the record says comes first; a
  * name with no record is excluded, locked, waiting below Write at, or due.
  *
- * - The persona gets no entry: one written for them, before Entity-Lore knew the name for theirs, is never due and
- *   stays as it is, the row keeping its `uid` while the book holds it, for the user to open or delete.
+ * - The persona gets no entry unless chat.writePersona is true: one written for them before the option was on is
+ *   never due while it is off and stays as it is, the row keeping its `uid` while the book holds it, for the user to
+ *   open or delete. With the option on, the persona follows the same rules as any other character.
  * - A written entry is deleted by the user once its uid is gone from the book, locked while the user locked its
  *   character (T3), edited by the user once its text no longer matches the hash of its last write (D4), due to be
  *   rewritten once its character's names changed, on StoryArc's Entity tab or by Allow again (D17, `namesChangedBy`),
@@ -732,7 +735,7 @@ export function entityLoreStates(rows, { record, writeAt, catchUpEvery, chat = {
         const linked = entry?.state === RECORD_STATE.inLorebook ? heldLinkOf(entry, loreEntries) : null;
         if (linked) return { ...row, state: ENTITY_STATE.inLorebook, lorebookEntry: linked };
         const isLocked = isCharacterLocked(record, row);
-        if (isPersonaRow(row, record, chat)) {
+        if (!chat.writePersona && isPersonaRow(row, record, chat)) {
             const isHeld = entry?.state === RECORD_STATE.written && hashByUid.has(String(entry.uid))
                 && isCharacterEntryOf(recordName, entryByUid.get(String(entry.uid)));
             return { ...row, ...(isHeld ? { uid: entry.uid } : {}), state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona };

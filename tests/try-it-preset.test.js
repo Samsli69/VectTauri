@@ -1,0 +1,251 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The Core page's Try-it preset (src/features/settings-panel/try-it-preset-core.js and
+ * try-it-preset-card.js), with the popup, the chat, the collection and EventBase mocked.
+ *
+ * Guards that:
+ *   - the whitelist holds memory switches only: never the vector backend, a provider,
+ *     a connection profile or a key, and every switch has a preview label,
+ *   - the preview lists each switch that moves and the chat's auto-sync, and nothing is
+ *     written when it is cancelled,
+ *   - applying saves the switches, turns the open chat's auto-sync on from now on when it
+ *     has a collection, and leaves it alone when the chat has none or changed meanwhile,
+ *   - undo restores the switches exactly, including a key the settings did not hold, and
+ *     turns the auto-sync back off,
+ *   - a chat whose switches are already on still gets its auto-sync turned on, and nothing
+ *     is offered when there is nothing left to do,
+ *   - Qdrant and the remaining Entity-Lore blocker are named in the preview.
+ *
+ * Names are made up and match no story.
+ */
+/* global document -- this file runs under the jsdom environment */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const host = vi.hoisted(() => ({
+    settings: {}, chatId: 'Harbor Tales - 2026-01-01', status: null, blocker: null, isYes: true,
+}));
+
+vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => host.chatId }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn() } }));
+vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(async () => host.isYes) }));
+vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn() }));
+vi.mock('../src/shared/toast.js', () => ({ toast: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+vi.mock('../src/features/eventbase/index.js', () => ({
+    getChatAutoSyncStatus: vi.fn(async () => host.status),
+    stampAutoSyncMarker: vi.fn(async () => 0),
+    clearAutoSyncMarker: vi.fn(),
+}));
+vi.mock('../src/features/collections/index.js', () => ({ setCollectionAutoSync: vi.fn() }));
+vi.mock('../src/features/entity-lore/index.js', () => ({ entityLoreBlocker: vi.fn(() => host.blocker) }));
+
+const FORBIDDEN_KEYS = [
+    'vector_backend', 'embedding_provider', 'embedding_openrouter_api_key', 'lorebase_connection_profile_id',
+    'story_arc_link_model', 'enabled',
+];
+
+const baseSettings = () => ({
+    vector_backend: 'qdrant',
+    should_search_eventbase_on_reply: false,
+    summarizer_injection_enabled: false,
+    eventbase_ghost_enabled: false,
+    eventbase_autosync_window_turns: 4,
+    eventbase_auto_sync_new_chats: false,
+    story_arc_mode_enabled: false,
+    lorebase_enabled: false,
+    entity_lore_enabled: false,
+    entity_lore_write_persona: false,
+    entity_lore_write_at_events: 10,
+    embedding_provider: 'openrouter',
+    embedding_openrouter_api_key: 'secret',
+    lorebase_connection_profile_id: 'profile-1',
+    story_arc_link_model: 'openai/gpt-6-luna',
+    enabled: true,
+});
+
+let card;
+let core;
+let popup;
+let settingsModule;
+let eventbase;
+let collections;
+let toast;
+let markup;
+
+const flush = () => new Promise(resolve => { setTimeout(resolve, 0); });
+const element = id => document.getElementById(id);
+const click = async id => {
+    element(id).click();
+    await flush();
+    await flush();
+};
+const linesOfLastPopup = () => popup.confirmPopup.mock.calls.at(-1)[0];
+
+beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    host.settings = baseSettings();
+    host.chatId = 'Harbor Tales - 2026-01-01';
+    host.status = {
+        state: 'partial', registryKey: 'qdrant:vf_eventbase_harbor', collectionName: 'Harbor',
+        isAutoSyncOn: false, chatMessageCount: 10, readMessageCount: 8,
+    };
+    host.blocker = null;
+    host.isYes = true;
+    settingsModule = await import('../src/sillytavern/settings.js');
+    settingsModule.extension_settings.vecttauri = host.settings;
+    core = await import('../src/features/settings-panel/try-it-preset-core.js');
+    markup = await import('../src/features/settings-panel/core-page-markup.js');
+    card = await import('../src/features/settings-panel/try-it-preset-card.js');
+    popup = await import('../src/sillytavern/popup.js');
+    eventbase = await import('../src/features/eventbase/index.js');
+    collections = await import('../src/features/collections/index.js');
+    toast = await import('../src/shared/toast.js');
+    document.body.innerHTML = markup.tryItPresetMarkup();
+});
+
+describe('the Try-it preset', () => {
+    it('names only memory switches, never the backend, a profile or a key', () => {
+        for (const key of FORBIDDEN_KEYS) expect(Object.keys(core.TRY_IT_PRESET)).not.toContain(key);
+        for (const key of Object.keys(core.TRY_IT_PRESET)) {
+            expect(core.TRY_IT_PRESET_LABELS[key], `label for ${key}`).toBeTruthy();
+        }
+    });
+
+    it('previews each change and applies the switches and the chat\'s auto-sync after confirmation', async () => {
+        const refresh = vi.fn();
+        card.bindTryItPreset(host.settings, { refresh });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(popup.confirmPopup).toHaveBeenCalledTimes(1);
+        const lines = linesOfLastPopup();
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Summarizer Injection', name: 'off → on' }));
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Auto-sync this chat', name: 'on' }));
+        expect(lines.some(line => line.text?.includes('2 messages are not read yet'))).toBe(true);
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Models, profiles, keys and the vector backend are not changed.' }));
+
+        expect(host.settings).toMatchObject(core.TRY_IT_PRESET);
+        expect(settingsModule.saveSettingsDebounced).toHaveBeenCalled();
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(collections.setCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', true);
+        expect(eventbase.stampAutoSyncMarker).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', host.settings, { floor: 'chatLength' });
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(false);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/preset is applied/i);
+        expect(toast.toast.success).toHaveBeenCalled();
+        for (const key of FORBIDDEN_KEYS) expect(host.settings[key]).toBe(baseSettings()[key]);
+    });
+
+    it('changes nothing when the preview is cancelled', async () => {
+        host.isYes = false;
+        const refresh = vi.fn();
+        card.bindTryItPreset(host.settings, { refresh });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(popup.confirmPopup).toHaveBeenCalledTimes(1);
+        expect(host.settings).toEqual(baseSettings());
+        expect(settingsModule.saveSettingsDebounced).not.toHaveBeenCalled();
+        expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(refresh).not.toHaveBeenCalled();
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(true);
+    });
+
+    it('leaves auto-sync alone when the chat has no collection, and says to vectorize it once', async () => {
+        host.status = { state: 'no-collection' };
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(linesOfLastPopup().some(line => line.text?.includes('has no collection yet'))).toBe(true);
+        expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(host.settings).toMatchObject(core.TRY_IT_PRESET);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(false);
+    });
+
+    it('turns the open chat\'s auto-sync on when the switches were already on', async () => {
+        host.settings = { ...baseSettings(), ...core.TRY_IT_PRESET };
+        settingsModule.extension_settings.vecttauri = host.settings;
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(popup.confirmPopup).toHaveBeenCalledTimes(1);
+        expect(collections.setCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', true);
+        expect(eventbase.stampAutoSyncMarker).toHaveBeenCalledTimes(1);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(false);
+    });
+
+    it('does nothing when the switches and the chat\'s auto-sync are already on', async () => {
+        host.settings = { ...baseSettings(), ...core.TRY_IT_PRESET };
+        host.status = { state: 'fully-vectorized', registryKey: 'qdrant:vf_eventbase_harbor', isAutoSyncOn: true };
+        settingsModule.extension_settings.vecttauri = host.settings;
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(popup.confirmPopup).not.toHaveBeenCalled();
+        expect(settingsModule.saveSettingsDebounced).not.toHaveBeenCalled();
+        expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
+        expect(toast.toast.info).toHaveBeenCalled();
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/already on/i);
+    });
+
+    it('undo restores the switches exactly, including a key the settings did not hold, and the auto-sync', async () => {
+        delete host.settings.entity_lore_write_at_events;
+        const refresh = vi.fn();
+        card.bindTryItPreset(host.settings, { refresh });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+        expect(host.settings.entity_lore_write_at_events).toBe(3);
+        expect(collections.setCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', true);
+
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.undo);
+
+        expect(popup.confirmPopup).toHaveBeenCalledTimes(2);
+        expect(Object.prototype.hasOwnProperty.call(host.settings, 'entity_lore_write_at_events')).toBe(false);
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.should_search_eventbase_on_reply).toBe(false);
+        expect(host.settings.vector_backend).toBe('qdrant');
+        expect(host.settings.embedding_openrouter_api_key).toBe('secret');
+        expect(collections.setCollectionAutoSync).toHaveBeenLastCalledWith('qdrant:vf_eventbase_harbor', false);
+        expect(eventbase.clearAutoSyncMarker).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor');
+        expect(refresh).toHaveBeenCalledTimes(2);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).hidden).toBe(true);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/undone/i);
+    });
+
+    it('leaves auto-sync alone when the chat changed while the preview was open', async () => {
+        popup.confirmPopup.mockImplementationOnce(async () => {
+            host.chatId = 'Another chat';
+            return true;
+        });
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(host.settings).toMatchObject(core.TRY_IT_PRESET);
+        expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/chat changed/i);
+    });
+
+    it('names Qdrant and the remaining Entity-Lore blocker in the preview', async () => {
+        host.settings.vector_backend = 'standard';
+        host.blocker = { fix: 'Set LoreBase\'s model on the Main tab first.' };
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+        let lines = linesOfLastPopup();
+        expect(lines.some(line => line.text?.includes('Qdrant is not the vector backend'))).toBe(true);
+        expect(lines.some(line => line.text === host.blocker.fix)).toBe(false);
+
+        vi.clearAllMocks();
+        vi.resetModules();
+        host.settings = { ...baseSettings(), vector_backend: 'qdrant' };
+        settingsModule = await import('../src/sillytavern/settings.js');
+        settingsModule.extension_settings.vecttauri = host.settings;
+        popup = await import('../src/sillytavern/popup.js');
+        core = await import('../src/features/settings-panel/try-it-preset-core.js');
+        card = await import('../src/features/settings-panel/try-it-preset-card.js');
+        document.body.innerHTML = markup.tryItPresetMarkup();
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+        lines = linesOfLastPopup();
+        expect(lines.some(line => line.text === host.blocker.fix)).toBe(true);
+    });
+});

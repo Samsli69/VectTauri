@@ -202,6 +202,7 @@ export const ENTITY_LORE_ELEMENT_ID = Object.freeze({
     card: 'VectFox_entity_lore_card',
     enabled: 'VectFox_entity_lore_enabled',
     notice: 'VectFox_entity_lore_notice',
+    writePersona: 'VectFox_entity_lore_write_persona',
     writeAt: 'VectFox_entity_lore_write_at_events',
     catchUpEvery: 'VectFox_entity_lore_catch_up_every_events',
     book: 'VectFox_entity_lore_book',
@@ -213,7 +214,7 @@ export const ENTITY_LORE_ELEMENT_ID = Object.freeze({
 });
 
 // Entity-Lore's card (§3 of entity-lore.md): Use Entity-Lore, off by default, and the notice entity-lore-card.js fills
-// with what keeps it from running; Write at (10 events by default, 3 to 50, WRITE_AT_EVENTS in entity-lore-core.js) and
+// with what keeps it from running; Write an entry for your persona, on by default; Write at (10 events by default, 3 to 50, WRITE_AT_EVENTS in entity-lore-core.js) and
 // Catch up every (30 by default, 10 to 100, CATCH_UP_EVERY_EVENTS); the line naming the chat's book; Run now and the
 // last run's line; then the open chat's characters, searched by name, a page at a time, which entity-lore-ui.js draws.
 function entityLoreCard() {
@@ -223,6 +224,7 @@ function entityLoreCard() {
         <div class="vfx-card-body vfx-stack">
             ${switchRow({ id: id.enabled, title: 'Use Entity-Lore', description: 'Off by default. Needs StoryArc mode and Use LoreBase.' })}
             <div id="${id.notice}"></div>
+            ${switchRow({ id: id.writePersona, title: 'Write an entry for your persona', description: "On by default. Writes the persona's entry too, in this chat's book." })}
             ${field([
                 fieldLabel({ text: 'Write at', forId: id.writeAt }),
                 sliderNumber({ id: id.writeAt, min: 3, max: 50, step: 1, title: 'Events' }),

@@ -106,6 +106,7 @@ Autour de cette mémoire, VectTauri propose :
 | **Story State** *(VectTauri)* | Une note courte sur la situation actuelle, injectée à chaque réponse. |
 | **Core Facts** *(VectTauri)* | Des événements épinglés, toujours injectés. |
 | **Last retrieval** *(VectTauri)* | Voir ce qui a été injecté ou écarté à la dernière réponse, et pourquoi. |
+| **Try-it preset** *(VectTauri)* | Allumer d’un coup les interrupteurs de mémoire pour un premier essai, avec aperçu et annulation. |
 | **Slash commands** | Piloter VectTauri depuis des Quick Replies et des scripts (`/vf-search`, `/vf-sync`…). |
 | **Public API** | Permettre à d’autres extensions de lire et, avec votre accord, modifier les données. |
 
@@ -189,6 +190,8 @@ VectTauri s’appuie sur les **profils de connexion** de TauriTavern : un profil
 8. *(Optionnel)* **AutoSync → Summarizer Injection**, puis **Ghosting**.
 9. *(Optionnel)* **WorldInfo → LoreBase** et **Entity-Lore** (Qdrant requis).
 10. *(Optionnel)* **AgentMode** ou **StoryArc** une fois que le reste fonctionne.
+
+**Pour un essai rapide :** une fois Qdrant et les profils prêts, la carte **Try-it preset** en haut de la page **Core** allume les interrupteurs de mémoire (EventBase, Summarizer Injection, Ghosting, StoryArc, LoreBase, Entity-Lore et l’entrée du persona) et l’auto-sync du chat ouvert. Elle ne touche ni au backend, ni aux profils, ni aux clés, ni aux modèles. Un aperçu liste chaque changement et ce qui manque encore ; **Undo the preset** restaure l’état précédent jusqu’au rechargement de la page. Pour un chat neuf, **Auto-sync new chats** crée la collection au premier message ; pour un chat existant sans collection, vectorisez-le une fois.
 
 Une fois ces choix faits, le reste fonctionne bien avec les valeurs par défaut.
 
@@ -785,11 +788,12 @@ Une entrée contient cinq sections : **[Identity]**, **[Personality]**, **[Backg
 | Réglage | Défaut | Usage |
 |---|---|---|
 | **Use Entity-Lore** | Off | Active la fonction. |
-| **Write at** | 10 événements | Un personnage nommé reçoit son entrée quand ce nombre d’événements le citent (3–50). |
+| **Write an entry for your persona** | Off | Écrit aussi une entrée pour votre persona, dans le même livre de chat, à partir des événements qui le nomment. |
+| **Write at** | 10 événements | Un personnage nommé reçoit son entrée quand ce nombre d'événements le citent (3–50). |
 | **Catch up every** | 30 événements | Après ce nombre d’événements supplémentaires, l’entrée est mise à jour avec les événements écrits depuis sa dernière écriture (10–100). |
 | **Run now** | — | Écrit toutes les entrées dues maintenant, après confirmation du nombre. |
 
-Le modèle LoreBase vérifie d’abord les nouveaux noms : « Mira » et « Capitaine Reyes » ont une entrée, « le garde » non. « Reyes » et « Capitaine Reyes » donnent une seule entrée. Un nom déjà présent dans un lorebook du chat est relié à cette entrée au lieu d’en créer une seconde. Vos modifications manuelles d’une entrée sont conservées.
+Le modèle LoreBase vérifie d'abord les nouveaux noms : « Mira » et « Capitaine Reyes » ont une entrée, « le garde » non. « Reyes » et « Capitaine Reyes » donnent une seule entrée. Un nom déjà présent dans un lorebook du chat est relié à cette entrée au lieu d'en créer une seconde. Votre persona est laissé de côté par défaut ; **Write an entry for your persona** lui écrit une entrée à son tour. Vos modifications manuelles d'une entrée sont conservées.
 
 **Allow again / Disallow again :**
 
@@ -1343,14 +1347,14 @@ npm test
 
 Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports, les contrôles hôte et la suite Vitest. **La sortie de `npm test` fait foi.**
 
-Dernier relevé complet le 23/12/2026 (Node 26.15.1), après la vague d’audit et ses correctifs :
+Dernier relevé complet le 24/12/2026 (Node 26.15.1), après la vague d’audit, ses correctifs et le préréglage Essai :
 
 ```text
-408 fichiers de tests passés, 1 ignoré (409)
-7 019 tests passés, 6 ignorés (7 025)
+409 fichiers de tests passés, 1 ignoré (410)
+7 033 tests passés, 6 ignorés (7 039)
 ```
 
-Couverture remesurée le 23/12/2026 (`npm run test:coverage`, Node 24.12.0) : **lignes 89,27 %, branches 82,79 %, fonctions 92,70 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless rapportés. Le relevé du 18/12 reste ci-dessous pour mémoire.
+Couverture remesurée le 24/12/2026 (`npm run test:coverage`, Node 26.15.1) : **lignes 89,24 %, branches 82,74 %, fonctions 92,70 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless rapportés. Le relevé du 18/12 reste ci-dessous pour mémoire.
 
 Couverture du relevé du 18/12 (`npm run test:coverage`, Node 24.12.0) : **lignes 85,22 %, instructions 84,54 %, branches 79,99 %, fonctions 90,00 %** hors `src/vendor/`, au-dessus des seuils globaux de `vitest.config.js` (lignes 78 %, instructions 79 %, branches 74 %, fonctions 85 %). En plus de ces seuils, `npm run check:coverage-floors` (`tools/check-coverage-floors.mjs`) vérifie **48 modules critiques** — 42 modules historiques + `eventbase-deleted-messages-core.js` + les 5 modules `recall-lab/*`, dont `retrieval-trace.js` (100 % lignes, 98,7 % branches) — et rapporte 10 modules UI/mountless sans plancher. `npm run test:coverage` enchaîne Vitest avec couverture puis ce contrôle ; il est OK sur le relevé du 18/12.
 
