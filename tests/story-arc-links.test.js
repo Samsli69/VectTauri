@@ -514,6 +514,15 @@ describe('describeStoryLinkPass', () => {
         expect(pass.model).toBe('openai/gpt-6-luna');
         expect(pass.collectionId).toBe(COLLECTION);
         expect(pass.collectionName).toBe('Harbor Keeper');
+        // A connection profile supplies its own model: the pass names that one, not the stale manual box.
+        resolveLinkConfigMock.mockReturnValueOnce({
+            ok: true, provider: 'connection_profile', model: 'deepseek/deepseek-v4-flash', connectionProfileId: 'p1',
+        });
+        const onProfile = await describeStoryLinkPass({
+            ...settings, story_arc_link_provider: 'connection_profile', story_arc_link_connection_profile_id: 'p1',
+        });
+        expect(onProfile.model).toBe('deepseek/deepseek-v4-flash');
+        expect(onProfile.allEstimate.costUsd).toBeNull();
     });
 
     it('reads nothing while the chat has collections and none in use, handing back the route\'s answer', async () => {

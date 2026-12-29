@@ -207,10 +207,10 @@ async function _runStoryLinkButton(settings) {
     const choice = await choicePopup([
         { icon: 'fa-diagram-project', text: 'Regenerate StoryArc links?' },
         { text: 'Collection:', name: collectionName },
-        { parts: [{ text: "Each event's text goes to " }, { name: model }, { text: ' once, along with up to 13 earlier events.' }] },
+        { parts: [{ text: "Each event's text goes to " }, { name: model || 'the StoryArc connection profile' }, { text: ' once, along with up to 13 earlier events.' }] },
         ...(hasUndecided ? [{ text: 'Events with no decision yet:', name: linkEstimateText(undecidedEstimate) }] : []),
         ...(hasDecided ? [{ text: 'All events, replacing their links:', name: linkEstimateText(allEstimate) }] : []),
-        { text: 'Estimated from one chat on GPT-6 Luna, and a model that thinks more costs more. You can stop at any time, and finished events keep their links.' },
+        { text: 'The estimate is a rough guide: a model that thinks more costs more. You can stop at any time, and finished events keep their links.' },
     ], {
         choices: linkPassChoices({ undecidedCount: undecidedEstimate.eventCount, decidedCount: coverage.decidedCount, totalCount: allEstimate.eventCount }),
     });

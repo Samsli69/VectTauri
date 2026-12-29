@@ -432,7 +432,9 @@ export async function describeStoryLinkPass(settings, parallelCalls = LINK_PARAL
         coverage,
         allEstimate: estimateStoryLinkPass(coverage.totalCount, price, parallelCalls),
         undecidedEstimate: estimateStoryLinkPass(coverage.totalCount - coverage.decidedCount, price, parallelCalls),
-        model: settings.story_arc_link_model,
+        // The model the calls really run on: a connection profile supplies its own, so the manual box (hidden on a
+        // profile, and still holding the default) must not name the pass.
+        model: llmConnection.model,
     };
 }
 
