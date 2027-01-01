@@ -72,7 +72,7 @@ Auto-sync leaves older messages alone, like the ones you skipped with **Keep up 
 
 **Auto-sync new chats**, on the **AutoSync** page and off by default, skips both steps in a chat you start from scratch. At your first message in a chat with no collection, identified as new by the host or holding at most four messages at send time, it makes the chat's collection and turns auto-sync on, reading from the greeting. A toast says so. An older chat with no collection is left alone, since reading it all costs many model calls: vectorize it once as above. A branch or a checkpoint is left alone too: it asks before its first read, below.
 
-Auto-sync waits for the latest turn to settle before it reads it, which is when you send your next message. So a swipe or a regenerate doesn't leave the old reply's events behind.
+Auto-sync waits for the latest turn to settle before it reads it, which is when you send your next message. So a swipe or a regenerate doesn't leave the old reply's events behind. And if you vectorized that turn yourself and swipe it after, auto-sync reads the new version once you go on.
 
 **Toast on extraction** shows a toast each time auto-sync starts a window. **Progress window** shows the progress panel while it runs, which is off by default, so auto-sync stays quiet.
 

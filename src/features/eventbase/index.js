@@ -47,6 +47,7 @@ export {
     ensureEventBaseIndexes,
     getDeletedTailRefusal,
     loadEventWindows,
+    moveAutoSyncMarkerForward,
     removeDeletedTailRefusalKeys,
     readEventBaseProgress,
     stampAutoSyncMarker,

@@ -29,7 +29,7 @@ import { readMemoryNeighbors } from './eventbase-memory-neighbors.js';
 import { hashSourceMessage, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { matchRecoveryWindows } from './recovery-windows.js';
 import { FIRST_TURN_START, chatWindowsOf, lastChatWindowOf, windowsInStretch } from './eventbase-window-grid-core.js';
-import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, followUnfinishedWindows, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, writeEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncReadStart, autoSyncTurnWindowsStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages, FAR_BEHIND_WINDOW_COUNT } from './eventbase-store.js';
+import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, followUnfinishedWindows, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, writeEventBaseProgress, getAutoSyncMarker, moveAutoSyncMarkerBack, autoSyncReadStart, autoSyncTurnWindowsStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages, FAR_BEHIND_WINDOW_COUNT } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatRetrievedMemories, MEMORY_FRAMING } from './eventbase-memory-block.js';
@@ -406,6 +406,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     const storyLanguage = readStoryLanguage(messages, settings);
     log.verbose(`[EventBase] Story language: ${storyLanguage.isCjkStory ? 'CJK' : 'not CJK'}; the "${storyLanguage.promptMode}" extraction prompt (CJK tokenizer mode "${settings.cjk_tokenizer_mode || 'intl'}")`);
 
+    const markerAtRunStart = isAutoSync ? getAutoSyncMarker(registryKey) : undefined;
     await loadEventWindowsBeforeRead(registryKey, settings);
 
     // If the window record says windows were extracted, or left them to the events, but Qdrant has no data
@@ -434,13 +435,22 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
         }
     }
 
-    // A chat that got shorter than its auto-sync marker, as after messages are deleted or a summarizer replaces some
-    // with a summary, has the marker moved back to its unread end before the quick-exit below can end the run, so
-    // auto-sync reads its new messages again. Messages deleted at the end of the chat first lose their events, so the
-    // chat's end is not recalled, and the tip and the marker move back to the first message of the earliest window
-    // removed, so the kept messages of a window cut in two are read again.
+    // Auto-sync turned off while the backend answered above has cleared its marker (clearAutoSyncMarker). Without one,
+    // the run would read every older message auto-sync skips.
+    if (markerAtRunStart !== undefined && getAutoSyncMarker(registryKey) === undefined) {
+        log.verbose('[EventBase] Auto-sync was turned off as this run began, so it reads nothing');
+        return { eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 };
+    }
+
+    // Messages deleted at the end of the chat first lose their events, so the chat's end is not recalled, and the tip
+    // and the marker move back to the first message of the earliest window removed, so the kept messages of a window
+    // cut in two are read again.
     if (isAutoSync) await removeEventsOfDeletedMessages(registryKey, messages, settings, { chatUUID });
-    if (isAutoSync) capAutoSyncMarker(registryKey, messages, { windowSize, step, hashFn: sourceMessageHashes });
+
+    // Auto-sync's marker moves back before the quick-exit below can end the run, when the chat got shorter than it, as
+    // after messages are deleted or a summarizer replaces some with a summary, and when the last reply read before it
+    // was swiped since. So auto-sync reads the new messages, and that reply.
+    if (isAutoSync) moveAutoSyncMarkerBack(registryKey, messages, { windowSize, step, hashFn: sourceMessageHashes });
     // Auto-sync's turn windows start at the turn its start marker falls in and every step after it, whatever window
     // size stamped the marker; a stretch read again on the grid it was read on (gridStart), and every other run's at
     // the message after the greeting.

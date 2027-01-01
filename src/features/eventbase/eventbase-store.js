@@ -66,7 +66,7 @@ import { toast } from '../../shared/toast.js';
 //   autoLinkRetry        — the automatic StoryArc link step's retry wait after a failed or stopped attempt: how many
 //                          attempts in a row failed and when the next may run (getAutoLinkRetry). Kept in the record
 //                          so a reloaded page waits out the same delay instead of paying for the failure again
-//   autoSyncStartMarker  — where auto-sync was turned on: it reads the turns from there (autoSyncReadStart)
+//   autoSyncStartMarker  — where auto-sync starts: it reads the turns from there (autoSyncReadStart)
 //   windowSize           — the window size Vectorize read it with, which Catch up reads with too: set at
 //                          the chat's first read, by New collection and by Start over
 // Every function below that takes a registryKey reads that collection's pointer through
@@ -930,7 +930,7 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
 
             // The first message of the earliest window removed is the first kept message no event holds any longer. Auto-sync
             // reads from there: its start marker moves back to it, as moving the marker back to the chat's unread end looks
-            // only as far back as auto-sync's own windows reach (capAutoSyncMarker).
+            // only as far back as auto-sync's own windows reach (moveAutoSyncMarkerBack).
             let readFrom = messages.length;
             if (removedEvents.length > 0) {
                 forgetEventWindows(registryKey);
@@ -959,20 +959,22 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
 
 // ---------------------------------------------------------------------------
 // AutoSync start-marker (per-chat) — see InternalProject/Vectfox/plans/executed/autosync-independent-window-and-last-n-injection.md §9
+// Auto-sync's start marker — see Doc/technical/auto-sync.md, "Where auto-sync starts"
 // ---------------------------------------------------------------------------
 //
 // The window record below skips a window only once every message in it was
 // read, in windows of any size (isWindowAlreadyExtracted), so a window of
 // auto-sync's size that holds messages read before at another size would read
-// them again. The marker is where auto-sync was turned on: its turn windows
-// start there, at the user's message of the turn the marker falls in
+// them again. The marker is where auto-sync starts: its turn windows start
+// there, at the user's message of the turn the marker falls in
 // (autoSyncReadStart), and every step after it, and it reads none that starts
 // before them. So whatever window size stamped the marker, auto-sync skips no
-// message after it, and reads again at most the one before it. Stamped on
-// auto-sync enable and re-stamped whenever the auto-sync window size setting
-// changes (Phase 2 — see §9.8 of the linked plan). An auto-sync run moves it
-// back to the chat's unread end when the chat got shorter than it
-// (capAutoSyncMarker).
+// message after it, and reads again at most the one before it. Stamped as
+// auto-sync is turned on (stampAutoSyncMarker). A new Auto-sync window size
+// moves it on to the first unread message (moveAutoSyncMarkerForward). An
+// auto-sync run moves it back when the chat got shorter than it, or when the
+// last message read before it was swiped or edited since
+// (moveAutoSyncMarkerBack).
 
 /**
  * A collection's auto-sync start marker.
@@ -993,12 +995,23 @@ export function clearAutoSyncMarker(registryKey) {
 }
 
 /**
- * Move a collection's auto-sync start marker back when the chat got shorter than it, as it does when messages are
- * deleted or a summarizer replaces some with a summary. Past the end, the marker would keep auto-sync from reading
- * anything until the chat grew past it again, the new messages before it included. It moves to the chat's unread end:
- * the messages after the last one the window record holds, among the last that auto-sync leaves unread while it keeps
- * up (the turn it holds back and a window not yet full). So the turn held back before the chat got shorter is read
- * with the new messages, and no message read before is read again.
+ * Move a collection's auto-sync start marker back, as an auto-sync run begins, when messages auto-sync is to read lie
+ * before it. A message read before is read again by it only with one that changed since, in the same window.
+ *
+ * The message right before the marker changed since it was read, as a latest reply read by hand and then swiped: the
+ * marker moves to it, so auto-sync reads its turn again. The tip at the marker says that message was read, and not
+ * skipped, as Keep up from here leaves one.
+ *
+ * The chat got shorter, as when messages are deleted or a summarizer replaces some with a summary, and ends at the
+ * marker or before it. Past the end, the marker would keep auto-sync from reading anything until the chat grew past it
+ * again, the new messages before it included.
+ *   - Its newest message is read, and can still be swiped: the marker goes one of auto-sync's windows back from the
+ *     chat's end when every message in that window is read, as auto-sync then skips it until one changes, and to the
+ *     chat's end otherwise.
+ *   - Its newest message is unread: a marker past the end goes to the chat's unread end, the messages after the last one
+ *     read, among the last that auto-sync leaves unread while it keeps up (the turn it holds back and a window not yet
+ *     full). So the turn held back before the chat got shorter is read with the new messages. A marker right at the end
+ *     stays, as Keep up from here may have put it there.
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @param {object[]} messages - The messages auto-sync reads in the chat
  * @param {{windowSize: number, step: number, hashFn: (message: object) => number|string|string[]}} autoSyncWindow -
@@ -1006,17 +1019,59 @@ export function clearAutoSyncMarker(registryKey) {
  *   which a read window may hold
  * @returns {number|undefined} The marker after the move, or undefined if none is stamped
  */
-export function capAutoSyncMarker(registryKey, messages, { windowSize, step, hashFn }) {
+export function moveAutoSyncMarkerBack(registryKey, messages, { windowSize, step, hashFn }) {
     const marker = getAutoSyncMarker(registryKey);
+    if (typeof marker !== 'number') return marker;
     const messageCount = messages.length;
-    if (typeof marker !== 'number' || marker <= messageCount) return marker;
-    const isMessageRead = messageReadCheckOf(registryKey);
-    const earliestUnreadEnd = Math.max(0, messageCount - (windowSize + step - 1));
-    let movedMarker = messageCount;
-    while (movedMarker > earliestUnreadEnd && !isMessageKnown(hashFn(messages[movedMarker - 1]), isMessageRead)) movedMarker--;
+    const tip = getVectorizationTip(registryKey) ?? 0;
+    const isChatShorter = marker > messageCount || (marker === messageCount && tip > messageCount);
+    if (!isChatShorter && tip !== marker) return marker;
+
+    const isHashRead = messageReadCheckOf(registryKey);
+    const isRead = message => isMessageKnown(hashFn(message), isHashRead);
+    let movedMarker = marker;
+    if (!isChatShorter) {
+        if (marker > 0 && !isRead(messages[marker - 1])) movedMarker = marker - 1;
+    } else if (messageCount > 0 && isRead(messages[messageCount - 1])) {
+        // A marker at the chat's end takes the newest message in by itself when that end is even, and one at 1 would
+        // take in the chat's first message (autoSyncReadStart).
+        const isNewestLeftOut = messageCount % 2 === 1;
+        const windowStart = messageCount - windowSize;
+        const isLatestWindowRead = windowStart >= FIRST_TURN_START && messages.slice(windowStart).every(isRead);
+        movedMarker = isNewestLeftOut && isLatestWindowRead ? Math.max(windowStart, FIRST_TURN_START + 1) : messageCount;
+    } else if (marker > messageCount) {
+        const earliestUnreadEnd = Math.max(0, messageCount - (windowSize + step - 1));
+        movedMarker = messageCount;
+        while (movedMarker > earliestUnreadEnd && !isRead(messages[movedMarker - 1])) movedMarker--;
+    }
+    if (movedMarker === marker) return marker;
     writeEventBaseProgress(registryKey, { autoSyncStartMarker: movedMarker });
-    log.verbose(`[EventBase] AutoSyncMarker ${marker} is past the chat's ${messageCount} messages: moved to ${movedMarker}`);
+    log.verbose(`[EventBase] AutoSyncMarker moved back from ${marker} to ${movedMarker}: ${isChatShorter ? `the chat ends at its ${messageCount} messages` : 'the message before it changed since it was read'}`);
     return movedMarker;
+}
+
+/**
+ * Move a collection's auto-sync start marker on to the first message auto-sync reads that no window read holds, when
+ * the Auto-sync window gets a new size while auto-sync is on. Its windows of the new size then start after the messages
+ * read at the old one, so none is read twice, and no unread one is left before the marker: the turn waiting to settle,
+ * one whose window failed, or one written over deleted messages, whose events still show their old places. It never
+ * goes back, so the messages Keep up from here skipped stay skipped. With every message from the marker on read, it
+ * stays. With no marker, auto-sync reads from the greeting on, and the first unread message is the chat's.
+ *
+ * @param {string} registryKey - The collection's registry key ("backend:id"), of the chat's collection in use, as the
+ *   marker is a message's place in the open chat
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<void>}
+ */
+export async function moveAutoSyncMarkerForward(registryKey, settings) {
+    // Not loaded, the windows the events show count as unread, and the marker stays.
+    await loadEventWindows(registryKey, settings);
+    const marker = getAutoSyncMarker(registryKey) ?? 0;
+    const readStart = autoSyncReadStart(registryKey);
+    const firstUnread = unreadMessagePositions(storyMessages().map(sourceMessageHashes), registryKey).find(place => place >= readStart);
+    if (firstUnread === undefined || firstUnread <= marker) return;
+    writeEventBaseProgress(registryKey, { autoSyncStartMarker: firstUnread });
+    log.verbose(`[EventBase] AutoSyncMarker moved on from ${marker} to ${firstUnread}, the first unread message, for a new Auto-sync window size`);
 }
 
 /**
@@ -1046,21 +1101,20 @@ export function autoSyncTurnWindowsStart(registryKey, step) {
 
 /**
  * Stamp a collection's auto-sync start marker, which gates the windows auto-sync
- * reads into it. The collection is the chat's collection in use, on the current backend
- * (collectionInUse): the marker is a message index into the open chat.
+ * reads into it, as the auto-sync switch turns it on. The collection is the chat's
+ * collection in use, on the current backend (collectionInUse): the marker is a message
+ * index into the open chat.
  *
  * Where it goes:
- *   - With events stored: max(source_window_end) + 1, so auto-sync reads the messages
- *     after the last one an event's window holds, at its own window size; or `floor`, a
- *     message's place, when that is further. The auto-sync switch gives the place its
- *     new messages start at (catchUpBeforeAutoSync), as a window read with no event in
- *     it counts for nothing here, and auto-sync would read the older messages skipped
+ *   - After the last message an event's window holds, max(source_window_end) + 1, so
+ *     auto-sync reads the messages from there on, at its own window size; or to `floor`,
+ *     a message's place, when that is further. The switch gives the place its new
+ *     messages start at (catchUpBeforeAutoSync), as a window read with no event in it
+ *     counts for nothing here, and auto-sync would read the older messages skipped
  *     before such windows.
- *   - With no event, or none that can be listed: the chat's length, whatever the floor,
- *     so auto-sync starts from now on and never reads, window by window, a long chat
- *     that was never vectorized.
- *   - With `floor: 'chatLength'`: the chat's length whatever the events, as Keep up from
- *     here skips every message unread so far.
+ *   - With no event, or none that can be listed: to the floor.
+ *   - With `floor: 'chatLength'`: to the chat's length whatever the events, as Keep up
+ *     from here skips every message unread so far.
  *
  * The chat's length counts its messages as a run does, those with text in story order (storyMessages), the positions
  * its windows and stored events use. Auto-sync's turn windows start at the turn the marker falls in (autoSyncReadStart).
@@ -1090,10 +1144,12 @@ export async function stampAutoSyncMarker(registryKey, settings, options = {}) {
         // its latest events and stamp the marker too early.
         maxEnd = _tipOfPositions(await _readEventPositions(collectionId, settings)) - 1;
     } catch (err) {
-        log.warn(`[EventBase AutoSyncMarker] listChunks failed for ${collectionId} — falling back to chat-tail marker:`, err?.message || err);
+        log.warn(`[EventBase AutoSyncMarker] listChunks failed for ${collectionId} — the marker goes to its floor:`, err?.message || err);
     }
 
-    const marker = maxEnd >= 0 ? Math.max(maxEnd + 1, typeof floor === 'number' ? floor : 0) : chatLength;
+    const marker = maxEnd >= 0
+        ? Math.max(maxEnd + 1, typeof floor === 'number' ? floor : 0)
+        : (chatLengthOption ?? (typeof floor === 'number' ? floor : 0));
     writeEventBaseProgress(registryKey, { autoSyncStartMarker: marker, autoSyncFromHere: undefined });
     log.lifecycle(`[EventBase] AutoSyncMarker stamped: collection=${registryKey}, marker=${marker} (maxEnd=${maxEnd}, floor=${floor}, chatLength=${chatLength})`);
     return marker;
