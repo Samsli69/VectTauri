@@ -612,6 +612,33 @@ describe('window re-send', () => {
             expect(unfinishedCount(chatUUID)).toBe(0);
         });
 
+        it('forgets a failed window whose message was edited when auto-sync reads it again, so it is not reported failed for good', async () => {
+            const chatUUID = newChatUUID();
+            const chat = buildChat(8);
+            const registryKey = collectionKeyOf(chatUUID);
+            // The last committed window (4-5) fails in an auto-sync run and stays on the unfinished record.
+            state.failureFor = (start) => (start === 4 ? extractionError() : null);
+            await autoSyncRun(chat, chatUUID);
+            expect(unfinishedCount(chatUUID)).toBe(1);
+
+            // Its reply is edited: the failed window's fingerprint can never match the chat again.
+            chat[4].mes = 'This reply was edited.';
+            state.failureFor = () => null;
+            state.sends.length = 0;
+            await autoSyncRun(chat, chatUUID);
+
+            expect(state.sends).toEqual([4]);
+            expect(unfinishedCount(chatUUID)).toBe(0);
+            // Auto-sync holds the latest turn (6-7) back, so the committed slice is what reads as up to date.
+            expect(isChatFullyVectorized(chat.slice(0, 6), SETTINGS, registryKey, WINDOW_SIZE, 0)).toBe(true);
+
+            // The next auto-sync quick-exits and nothing is left on the unfinished record.
+            state.sends.length = 0;
+            await autoSyncRun(chat, chatUUID);
+            expect(state.sends).toEqual([]);
+            expect(unfinishedCount(chatUUID)).toBe(0);
+        });
+
         it('ends on a chat read whole before it opens the progress panel', async () => {
             const chatUUID = newChatUUID();
             const chat = buildChat(8);

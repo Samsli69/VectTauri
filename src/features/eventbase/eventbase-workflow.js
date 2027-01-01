@@ -394,6 +394,15 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // The backlog "Keep up from here" skipped: auto-sync reads no window before the floor, so none is left to read once
     // the last window sits before it.
     const autoSyncFloor = isAutoSync ? autoSyncFloorOf(readEventBaseProgress(registryKey), step, firstWindowStart) : 0;
+    // Auto-sync's quick exit reads only the last committed window. A failed window whose messages no longer form a window
+    // of the chat (a message was edited, or left the chat) can never match one again, so its fingerprint would keep the
+    // collection on "1 window failed" and the status partial for good: forget those before the quick exit can pass.
+    if (isAutoSync && getUnfinishedWindowFingerprints(registryKey, windowSize).size > 0) {
+        const chatFingerprints = new Set(chatWindowsOf({ messageCount: messages.length, windowSize, step, firstWindowStart })
+            .flatMap(({ start, end }) => windowFingerprintsOf(messages.slice(start, end + 1).map(sourceMessageHashes))));
+        forgetUnfinishedWindowsNotInChat(registryKey, windowSize, chatFingerprints);
+        log.verbose(`[EventBase] ${getUnfinishedWindowFingerprints(registryKey, windowSize).size} unfinished window(s) on record after forgetting those whose messages changed`);
+    }
 
     // A window holds a full windowSize of messages: the messages after the last full window wait until they fill one,
     // so a partial tail is not read, and its events stored, again on every auto-sync fire.
@@ -418,7 +427,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     const unfinishedFingerprints = recovery
         ? new Set(record.unfinishedWindows ?? [])
         : getUnfinishedWindowFingerprints(registryKey, windowSize);
-    const shouldSendUnfinishedWindows = !isAutoSync && unfinishedFingerprints.size > 0;
+    let shouldSendUnfinishedWindows = !isAutoSync && unfinishedFingerprints.size > 0;
     // A previous grid (auto-sync or a different size) may not align with the current one.
     // Recheck the approved spans against both the live pointer and the current messages.
     const spans = recovery
@@ -434,6 +443,12 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     if (!recovery && shouldSendUnfinishedWindows) {
         const chatFingerprints = new Set(windows.flatMap(win => windowFingerprintsOf(win.msgs.map(sourceMessageHashes))));
         forgetUnfinishedWindowsNotInChat(registryKey, windowSize, chatFingerprints);
+        // Re-read what the forget kept: when only stale fingerprints were on the record, the run can take its early
+        // exit below instead of opening the progress panel for windows already read.
+        const remaining = getUnfinishedWindowFingerprints(registryKey, windowSize);
+        unfinishedFingerprints.clear();
+        for (const fingerprint of remaining) unfinishedFingerprints.add(fingerprint);
+        shouldSendUnfinishedWindows = remaining.size > 0;
         log.verbose(`[EventBase] ${getUnfinishedWindowFingerprints(registryKey, windowSize).size} unfinished window(s) on record for this collection`);
     }
 
