@@ -16,6 +16,10 @@ On the first scene I tested, the keys fired 64 of the entries I gave LoreBase, 2
 
 In the prompt, everything LoreBase sends sits inside a `<VectLorebook>` block, each entry in a tag named after it, like `<Lighthouse_of_Vell>`. So you can tell it apart from TauriTavern's own entries, and so can the AI. The block goes where those entries would go by their World Info position, and picks set to different positions get a block each.
 
+Who an entry is for, and when it may go in, is still up to its own settings in World Info. Say Orrin's Secret has a character filter, so it's only for Keeper Orrin. If LoreBase picks it in another character's chat, TauriTavern still keeps it out. ONLY that one, the other picks of the reply go in like normal. It's the same with generation triggers. And an entry on **Ignore budget** still goes in when TauriTavern's World Info budget is full.
+
+The settings about its keys don't count anymore, like **Trigger %**, **Inclusion Group** and **Delay until recursion**. They only decide what happens once the keys fire, and LoreBase turned those keys off. So when LoreBase picks the entry, it goes in. An entry's timed **Delay** is cleared in LoreBase's copy of the scan too, as [the pills on a row](#the-pills-on-a-row) explains.
+
 Everything is on VectTauri's **WorldInfo** page. The **Main** tab has the **LoreBase books** card, for your books and their entries, and the **LoreBase model** card, for how it picks. The **LoreBase tester** tab shows what it did on each reply.
 
 > **VectTauri note:** **Fast and Cheap [Jev]** works in VectTauri on an OpenRouter or Custom profile. TauriTavern keeps a profile's key hidden from the WebView, so paste your key in the **Jev API key** box of the **Jev** group (TauriTavern only): VectTauri keeps it in TauriTavern's extension store and sends it only to Jev. **High Accuracy** also works end-to-end.
