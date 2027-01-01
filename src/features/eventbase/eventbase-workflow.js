@@ -106,6 +106,24 @@ export function getCommitBoundary(messages, settings) {
 }
 
 /**
+ * A run's window size, overlap and step: the run's overrides when given, else the settings' window.
+ *
+ * @param {object} settings - VectFox settings
+ * @param {number|undefined} [windowSizeOverride]
+ * @param {number|undefined} [windowOverlapOverride]
+ * @returns {{windowSize: number, windowOverlap: number, step: number}}
+ */
+function windowParamsOf(settings, windowSizeOverride, windowOverlapOverride) {
+    const windowSize = windowSizeOverride != null
+        ? Math.max(2, windowSizeOverride)
+        : Math.max(2, settings.eventbase_window_size || 6);
+    const windowOverlap = windowOverlapOverride != null
+        ? Math.max(0, Math.min(windowSize - 1, windowOverlapOverride))
+        : Math.max(0, Math.min(windowSize - 1, settings.eventbase_window_overlap ?? 0));
+    return { windowSize, windowOverlap, step: windowSize - windowOverlap };
+}
+
+/**
  * The fatal code of an insert failure no retry can change: the same codes EventBase's extraction raises, so auto-sync
  * pauses on a refused key or an exhausted budget as it does on a wrong model, and shows the sticky notice.
  * @param {Error} error
@@ -320,13 +338,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
         return { eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 };
     }
 
-    const windowSize = windowSizeOverride != null
-        ? Math.max(2, windowSizeOverride)
-        : Math.max(2, settings.eventbase_window_size || 6);
-    const windowOverlap = windowOverlapOverride != null
-        ? Math.max(0, Math.min(windowSize - 1, windowOverlapOverride))
-        : Math.max(0, Math.min(windowSize - 1, settings.eventbase_window_overlap ?? 0));
-    const step = windowSize - windowOverlap;
+    const { windowSize, windowOverlap, step } = windowParamsOf(settings, windowSizeOverride, windowOverlapOverride);
     const minImportanceStore = settings.eventbase_min_importance_store || 1;
 
     const CONCURRENCY = Math.min(8, Math.max(1, parallelWindows));
@@ -2035,13 +2047,7 @@ function unfinishedCountForStatus(key, size, floor = 0, positions = null) {
  * @returns {boolean}
  */
 export function isChatFullyVectorized(messages, settings, registryKey, windowSizeOverride = undefined, windowOverlapOverride = undefined, firstWindowStart = 0) {
-    const windowSize = windowSizeOverride != null
-        ? Math.max(2, windowSizeOverride)
-        : Math.max(2, settings.eventbase_window_size || 6);
-    const windowOverlap = windowOverlapOverride != null
-        ? Math.max(0, Math.min(windowSize - 1, windowOverlapOverride))
-        : Math.max(0, Math.min(windowSize - 1, settings.eventbase_window_overlap ?? 0));
-    const step = windowSize - windowOverlap;
+    const { windowSize, step } = windowParamsOf(settings, windowSizeOverride, windowOverlapOverride);
     const numbered = distinguishRepeats(messages);
     const progress = readEventBaseProgress(registryKey);
     const floor = autoSyncFloorOf(progress, step, firstWindowStart);
