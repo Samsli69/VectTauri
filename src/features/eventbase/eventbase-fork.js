@@ -132,15 +132,14 @@ export async function findEventBaseForkSource(settings) {
             continue;
         }
         const match = matchCollectionToChat({ events, recordWindows: recordWindowsOf(registryKey) }, messages);
-        const matchedEventCount = match.matchedEvents.length;
+        const matchedEventCount = match.placeByEvent.size;
         // A story of this chat's: matched events with a message of the user's in one, or, when every window read
         // came back with no event, read windows that hold the user's story and no event to compare.
         const isStory = match.isSameStory || (matchedEventCount === 0 && hasWindowsOfStory(match.windows, messages));
         const score = matchedEventCount > 0 ? matchedEventCount : match.windows.length;
-        log.verbose(`[EventBase][fork] ${collectionId}: ${matchedEventCount} of ${events.length} event(s) match this chat's ${messages.length} messages${isStory ? '' : ', none holding a message of the user\'s'}`);
+        log.verbose(`[EventBase][fork] ${collectionId}: ${matchedEventCount} of ${events.length} event(s) match this chat's ${messages.length} messages, ${match.movedEventCount} at another place${isStory ? '' : ', none holding a message of the user\'s'}`);
         if (!isStory || score <= bestScore) continue;
-        bestScore = score;
-        best = {
+        bestScore = score;        best = {
             ...candidate,
             chatId,
             name: collectionNameOf(registryKey),
@@ -181,9 +180,9 @@ export async function findEventBaseForkSource(settings) {
 /**
  * Copy the source's events that are this chat's too into a collection of this chat's own: its first, or its next while
  * it has some already. Then put that collection in use here, the source unlocked here, and set its pointer from what
- * was copied: the windows read, the tip after the last message they cover, and the source collection's window size,
- * so auto-sync goes on from there. The source keeps its events and its other locks.
- *
+ * was copied: the windows read, the tip after the last message an event holds, and the source collection's window size,
+ * so auto-sync goes on from there. An event whose messages stand at another place here takes that place's numbers. The
+ * source keeps its events and its other locks. *
  * Which events are copied is worked out again from the events as they are read with their vectors, and the target is
  * proven empty before writing. Shows the progress panel and can be stopped from it. On failure or stop during the
  * copy, the events written are removed and the new collection's registry entry with them.
@@ -231,15 +230,15 @@ export async function forkEventBaseFromSource(settings, source) {
     try {
         panel.updateProgress(1, 'Reading parent events...');
         const sourceChunks = await fetchPortableChunks(source.collectionId, settings);
-        const match = matchCollectionToChat({
+        const { placeByEvent, movedEventCount, windows, tip: matchedTip } = matchCollectionToChat({
             events: sourceChunks.map(chunk => chunk.metadata),
             recordWindows: recordWindowsOf(source.registryKey),
         }, messages);
-        const matched = new Set(match.matchedEvents);
-        copiedChunks = sourceChunks.filter(chunk => matched.has(chunk.metadata)).map(chunk => toChunkOfChat(chunk, chatUUID));
+        copiedChunks = sourceChunks.filter(chunk => placeByEvent.has(chunk.metadata))
+            .map(chunk => toChunkOfChat(chunk, { chatUUID, place: placeByEvent.get(chunk.metadata) }));
         // The windows a copy counts as read: those of the events that match and those read with no event found, whose
         // messages stand in this chat. The tip goes past the last message any of them covers.
-        const readHashes = match.windows.map(fingerprint => String(fingerprint).split(','));
+        const readHashes = windows.map(fingerprint => String(fingerprint).split(','));
         const placeByHash = new Map();
         messages.forEach((message, place) => {
             for (const hash of sourceMessageHashes(message)) {
@@ -247,14 +246,13 @@ export async function forkEventBaseFromSource(settings, source) {
                 if (!placeByHash.has(key)) placeByHash.set(key, place);
             }
         });
-        const windowsTip = readHashes.reduce((tip, hashes) => Math.max(tip, ...hashes.map(hash => (placeByHash.get(String(hash)) ?? -1) + 1)), 0);
-        const tip = Math.max(match.tip, windowsTip);
+        const windowsTip = readHashes.reduce((furthest, hashes) => Math.max(furthest, ...hashes.map(hash => (placeByHash.get(String(hash)) ?? -1) + 1)), 0);
+        const tip = Math.max(matchedTip, windowsTip);
         // A parent whose shared windows all gave no events has nothing to copy, but those windows are still read: the
         // fork carries their read windows and tip, with an empty target collection. Only a fork with neither events
         // nor read windows has nothing to fork.
         if (copiedChunks.length === 0 && readHashes.length === 0) {
-            throw new Error(`"${source.name}" has no events that match this chat and no read windows to carry over, so nothing was forked`);
-        }
+            throw new Error(`"${source.name}" has no events that match this chat and no read windows to carry over, so nothing was forked`);        }
         const missingVectorCount = copiedChunks.filter(c => !Array.isArray(c.vector) || c.vector.length === 0).length;
         if (missingVectorCount > 0) {
             throw new Error(`${missingVectorCount} of ${copiedChunks.length} events came back without vectors — cannot copy them without re-embedding`);
@@ -332,9 +330,8 @@ export async function forkEventBaseFromSource(settings, source) {
         if (copiedChunks.length === 0) writeEventBaseProgress(target.registryKey, { hasNoEventsYet: true });
 
         isCopyInProgress = false;
-        log.lifecycle(`[EventBase][fork] copied ${copiedChunks.length} event(s) from ${source.collectionId} into ${target.collectionId}; tip=${tip}`);
-        panel.complete(true, copiedChunks.length > 0 ? `Forked ${copiedChunks.length} events from the parent chat` : 'Forked the read windows, with no events to copy');
-        return { collectionId: target.collectionId, registryKey: target.registryKey, eventCount: copiedChunks.length, tip };
+        log.lifecycle(`[EventBase][fork] copied ${copiedChunks.length} of ${sourceChunks.length} event(s) from ${source.collectionId} into ${target.collectionId}, ${movedEventCount} renumbered to this chat's messages; tip=${tip} of ${messages.length} messages`);
+        panel.complete(true, copiedChunks.length > 0 ? `Forked ${copiedChunks.length} events from the parent chat` : 'Forked the read windows, with no events to copy');        return { collectionId: target.collectionId, registryKey: target.registryKey, eventCount: copiedChunks.length, tip };
     } catch (error) {
         if (isCopyInProgress) {
             try {
