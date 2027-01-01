@@ -44,7 +44,7 @@ import {
     typedNameOfFile,
 } from './collection-import-core.js';
 import { retiredContentKindOf } from './retired-content-collections-core.js';
-import { buildRegistryKey, normalizeBackendForId, remapCollectionIdToBackend, remapCollectionIdToHandle, sanitizeHandleId } from '../../shared/collection-ids.js';
+import { COLLECTION_PREFIXES, buildRegistryKey, normalizeBackendForId, remapCollectionIdToBackend, remapCollectionIdToHandle, sanitizeHandleId } from '../../shared/collection-ids.js';
 import { getModelFromSettings } from '../embedding/index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { log } from '../../sillytavern/log.js';
@@ -1127,7 +1127,9 @@ export async function importCollection(exportData, settings, options = {}) {
             scope: getEffectiveScope(collectionId, sourceCollection),
             tags: sourceCollection.tags || [],
             color: sourceCollection.color,
-            contentType: sourceCollection.contentType,
+            // The file's own content type, or for a file that carries none or the 'unknown' sentinel (older exports of
+            // archive collections), the one its ID names: an archive event collection stays archive_event.
+            contentType: contentTypeOfFile(sourceCollection, collectionId),
             createdAt: new Date().toISOString(),
             importedFrom: exportData.exportDate,
             importedAt: new Date().toISOString(),
@@ -1301,10 +1303,30 @@ function copyEventbaseProgress(progress) {
  * @returns {string}
  */
 function detectContentType(collectionId) {
-    if (collectionId.includes('_chat_') || collectionId.includes('_eventbase_')) {
+    const id = String(collectionId || '');
+    if (id.includes('_archiveevent_') || id.startsWith(COLLECTION_PREFIXES.VECTFOX_ARCHIVE_EVENT)) {
+        return 'archive_event';
+    }
+    if (id.includes('_chat_') || id.includes('_eventbase_')) {
         return 'chat';
     }
     return 'unknown';
+}
+
+/**
+ * The content type a file's collection gets: its own when the file names one (other than the 'unknown' sentinel
+ * older exports wrote for archive collections), else the one its ID gives when that is known, never 'unknown' for a
+ * collection the ID identifies.
+ *
+ * @param {object} sourceCollection - The file's `collection`
+ * @param {string} collectionId - The collection ID the import writes to
+ * @returns {string|undefined}
+ */
+function contentTypeOfFile(sourceCollection, collectionId) {
+    const fileType = sourceCollection.contentType;
+    if (fileType && fileType !== 'unknown') return fileType;
+    const detected = detectContentType(collectionId);
+    return detected !== 'unknown' ? detected : fileType;
 }
 
 /** Upload size cap — generous enough for typical chat-history exports

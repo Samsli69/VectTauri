@@ -333,3 +333,44 @@ describe("an import's point IDs", () => {
         expect(insertVectorItems.mock.calls[0][1][0]).not.toHaveProperty('id');
     });
 });
+
+// An archived chat's event collection is named vf_archiveevent_…: its type must survive an export and an import,
+// instead of falling back to 'unknown' for an ID that names neither _chat_ nor _eventbase_.
+describe('an archive collection keeps its content type through export and import', () => {
+    const ARCHIVE_ID = 'vf_archiveevent_qdrant_heron_tamsin_bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+    const ARCHIVE_KEY = `qdrant:${ARCHIVE_ID}`;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        purgeVectorIndex.mockResolvedValue(true);
+        insertVectorItems.mockResolvedValue(undefined);
+        vi.stubGlobal('fetch', vi.fn(async url => {
+            if (String(url).endsWith('/chunks/list')) {
+                return { ok: true, status: 200, json: async () => ({ success: true, items: [{ hash: 1, text: 'an archived event', vector: [0.1, 0.2], metadata: {} }] }) };
+            }
+            throw new Error(`Unexpected request: ${url}`);
+        }));
+    });
+
+    it('exports a collection with no stored type as archive_event, and imports it back as archive_event', async () => {
+        const file = await exportCollection(ARCHIVE_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
+        expect(file.collection.contentType).toBe('archive_event');
+
+        await importCollection(file, SETTINGS, { overwrite: true, forceReembed: true });
+
+        expect(getCollectionMeta(ARCHIVE_KEY).contentType).toBe('archive_event');
+    });
+
+    it("repairs an older file's unknown type from the archive ID when importing it", async () => {
+        const oldFile = {
+            collection: { id: ARCHIVE_ID, name: 'Harbor chat file', contentType: 'unknown' },
+            embedding: { source: 'openrouter', model: '', backend: 'qdrant' },
+            chunks: [{ hash: 1, text: 'an archived event', index: 0, metadata: {} }],
+        };
+
+        await importCollection(oldFile, SETTINGS, { overwrite: true, forceReembed: true });
+
+        expect(getCollectionMeta(ARCHIVE_KEY).contentType).toBe('archive_event');
+    });
+});
