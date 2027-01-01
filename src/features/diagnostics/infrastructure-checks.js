@@ -217,7 +217,7 @@ export async function checkPluginEndpoints() {
             const response = await fetch(ep.url, opts);
             results.push({ name: ep.name, ok: response.status !== 404, status: response.status });
         } catch (error) {
-            results.push({ name: ep.name, ok: false, error: redactKeyMaterial(error.message) });
+            results.push({ name: ep.name, ok: false, error: error.message });
         }
     }
 
