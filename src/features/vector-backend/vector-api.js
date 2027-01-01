@@ -1056,92 +1056,161 @@ function keepScoresAtOrAbove(results, threshold) {
 }
 
 /**
- * Queries multiple collections for a given text.
- * @param {string[]} collectionIds - Collection IDs to query
+ * The collections grouped by the backend that holds each: the one its registry key or ID names, else the active
+ * backend (queryCollection's rule). Collections of one backend are resolved and queried together.
+ * @param {string[]} collectionIds - Registry keys or bare collection IDs
+ * @returns {Array<{ requestedBackend: string|null, backendName: string, entries: Array<{collectionId: string, bareId: string}> }>}
+ */
+function collectionGroupsByBackend(collectionIds) {
+    const groups = new Map();
+    for (const collectionId of collectionIds) {
+        const resolved = resolveBackendForCollection(collectionId);
+        const key = resolved.backend || '\u0000active';
+        let group = groups.get(key);
+        if (!group) {
+            group = { requestedBackend: resolved.backend, backendName: '', entries: [] };
+            groups.set(key, group);
+        }
+        group.entries.push({ collectionId, bareId: resolved.collectionId });
+    }
+    return [...groups.values()];
+}
+
+/** Marks every collection of a backend group failed with `error`, as the backend's own per-collection answers do. */
+function failGroup(processedResults, entries, error) {
+    for (const { collectionId } of entries) {
+        processedResults[collectionId] = { hashes: [], metadata: [], error: error.message };
+    }
+}
+
+/**
+ * Queries multiple collections for a given text. Each collection goes to the backend that holds it (its registry
+ * key's, or its ID's, else the active backend): the backend is resolved once per backend group, one embedding of the
+ * query serves every collection (through the embedding cache), and the caller's signal cancels every request.
+ * @param {string[]} collectionIds - Collection IDs or registry keys to query
  * @param {string} searchText - Text to query
  * @param {number} topK - Number of results to return
  * @param {number} threshold - Score threshold
  * @param {object} settings VectFox settings object
+ * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the embedding and every query it starts
  * @returns {Promise<Record<string, { hashes: number[], metadata: object[], error?: string }>>} - Results mapped to
  *     collection IDs. A collection whose query failed has no hashes and an `error` saying why, so a caller can tell
  *     it from one that matched nothing.
  */
-export async function queryMultipleCollections(collectionIds, searchText, topK, threshold, settings) {
-    const backend = await getBackend(settings);
-
-    // Three-case routing (mirrors queryCollection):
-    //   A3/A2 — native or client-side hybrid per collection
-    //   A1    — BM25 re-rank after bulk ANN (below)
-    const hybridSide = hybridSideOf(backend, settings);
-
-    if (hybridSide) {
-        log.verbose(`[VectFox] Hybrid search (${hybridSide}) for multi-collection query`);
-        const processedResults = {};
-        for (const collectionId of collectionIds) {
-            try {
-                const queryStart = Date.now();
-                // A hybrid search asks the backend for every candidate, so the threshold applies here, to each
-                // result's 0-1 score (cosine on the native path).
-                processedResults[collectionId] = keepScoresAtOrAbove(await hybridSearch(collectionId, searchText, topK, settings), threshold);
-                const queryLatency = Date.now() - queryStart;
-                recordQuery(settings?.vector_backend || 'standard', queryLatency);
-            } catch (error) {
-                log.warn(`[VectFox] Hybrid search failed for ${collectionId}:`, error.message);
-                recordError(settings?.vector_backend || 'standard', error);
-                processedResults[collectionId] = { hashes: [], metadata: [], error: error.message };
-            }
-        }
-        return processedResults;
-    }
-
-    // Standard vector search flow
-    // Get raw results from backend (with overfetch for each collection)
-    const overfetchAmount = getOverfetchAmount(topK);
-    // VEC-18: Track query latency for health dashboard
-    const queryStart = Date.now();
-    let rawResults;
-    try {
-        rawResults = await backend.queryMultipleCollections(collectionIds, searchText, overfetchAmount, threshold, settings);
-        const queryLatency = Date.now() - queryStart;
-        recordQuery(settings?.vector_backend || 'standard', queryLatency);
-    } catch (error) {
-        // VEC-18: Record query error
-        recordError(settings?.vector_backend || 'standard', error);
-        throw error;
-    }
-
-    // Apply scoring to each collection's results
+export async function queryMultipleCollections(collectionIds, searchText, topK, threshold, settings, { signal = null } = {}) {
     const processedResults = {};
+    const overfetchAmount = getOverfetchAmount(topK);
 
-    for (const [collectionId, collectionResults] of Object.entries(rawResults)) {
-        // A collection the backend could not query keeps its error.
-        if (!collectionResults || !collectionResults.metadata || collectionResults.error) {
-            processedResults[collectionId] = collectionResults;
+    for (const group of collectionGroupsByBackend(collectionIds)) {
+        group.backendName = group.requestedBackend || settings?.vector_backend || 'standard';
+        let backend;
+        try {
+            backend = group.requestedBackend
+                ? await getBackendForCollection(group.requestedBackend, settings)
+                : await getBackend(settings);
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            log.warn(`[VectFox] Could not reach the ${group.backendName} backend for the multi-collection query:`, error.message);
+            recordError(group.backendName, error);
+            failGroup(processedResults, group.entries, error);
             continue;
         }
 
-        // Convert to format expected by scoring functions
-        const resultsForBoost = collectionResults.metadata.map((meta, idx) => ({
-            hash: collectionResults.hashes[idx],
-            score: meta.score || 0,
-            metadata: meta,
-            text: meta.text || ''
-        }));
+        // One embedding of the query for every collection of the call: getQueryVector shares it through the exact
+        // embedding cache, whose identity is the provider, model and endpoint, not the backend. null for a
+        // host-embedded source on Standard, whose backend embeds the text itself.
+        let queryVector = null;
+        try {
+            queryVector = await getQueryVector(backend, searchText, settings, { signal });
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            log.warn('[VectFox] Embedding the query failed for the multi-collection search:', error.message);
+            recordError(group.backendName, error);
+            failGroup(processedResults, group.entries, error);
+            continue;
+        }
 
-        let finalResults = await scoreResults(resultsForBoost, searchText, topK, settings, collectionId);
+        // Three-case routing (mirrors queryCollection), per backend group:
+        //   A3/A2 — native or client-side hybrid per collection
+        //   A1    — BM25 re-rank after bulk ANN (below)
+        const hybridSide = hybridSideOf(backend, settings);
 
-        // Convert back to expected format
-        processedResults[collectionId] = {
-            hashes: finalResults.map(r => r.hash),
-            metadata: finalResults.map(r => ({
-                ...r.metadata,
-                score: r.score,
-                originalScore: r.originalScore || r.vectorScore,
-                bm25Score: r.bm25Score,
-                normalizedBM25: r.normalizedBM25,
-                vectorScore: r.vectorScore,
-            }))
-        };
+        if (hybridSide) {
+            log.verbose(`[VectFox] Hybrid search (${hybridSide}) for multi-collection query on ${group.backendName}`);
+            for (const { collectionId } of group.entries) {
+                try {
+                    const queryStart = Date.now();
+                    // A hybrid search asks the backend for every candidate, so the threshold applies here, to each
+                    // result's 0-1 score (cosine on the native path).
+                    processedResults[collectionId] = keepScoresAtOrAbove(
+                        await hybridSearch(collectionId, searchText, topK, settings, { queryVector, signal, backend }),
+                        threshold,
+                    );
+                    recordQuery(group.backendName, Date.now() - queryStart);
+                } catch (error) {
+                    if (signal?.aborted) throw error;
+                    log.warn(`[VectFox] Hybrid search failed for ${collectionId}:`, error.message);
+                    recordError(group.backendName, error);
+                    processedResults[collectionId] = { hashes: [], metadata: [], error: error.message };
+                }
+            }
+            continue;
+        }
+
+        // Standard vector search flow: the group's bare collection IDs, one shared query vector, the same signal.
+        const queryStart = Date.now();
+        let rawResults;
+        try {
+            rawResults = await backend.queryMultipleCollections(
+                group.entries.map(entry => entry.bareId), searchText, overfetchAmount, threshold, settings, queryVector, { signal },
+            );
+            recordQuery(group.backendName, Date.now() - queryStart);
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            // VEC-18: Record query error
+            recordError(group.backendName, error);
+            throw error;
+        }
+
+        // Apply scoring to each collection's results, keyed back to the caller's collection IDs.
+        const entriesByResultKey = new Map();
+        for (const entry of group.entries) {
+            entriesByResultKey.set(entry.bareId, entry);
+            entriesByResultKey.set(entry.collectionId, entry);
+        }
+
+        for (const [resultKey, collectionResults] of Object.entries(rawResults ?? {})) {
+            const entry = entriesByResultKey.get(resultKey);
+            const collectionId = entry?.collectionId ?? resultKey;
+            // A collection the backend could not query keeps its error.
+            if (!collectionResults || !collectionResults.metadata || collectionResults.error) {
+                processedResults[collectionId] = collectionResults;
+                continue;
+            }
+
+            // Convert to format expected by scoring functions
+            const resultsForBoost = collectionResults.metadata.map((meta, idx) => ({
+                hash: collectionResults.hashes[idx],
+                score: meta.score || 0,
+                metadata: meta,
+                text: meta.text || ''
+            }));
+
+            let finalResults = await scoreResults(resultsForBoost, searchText, topK, settings, entry?.bareId ?? resultKey);
+
+            // Convert back to expected format
+            processedResults[collectionId] = {
+                hashes: finalResults.map(r => r.hash),
+                metadata: finalResults.map(r => ({
+                    ...r.metadata,
+                    score: r.score,
+                    originalScore: r.originalScore || r.vectorScore,
+                    bm25Score: r.bm25Score,
+                    normalizedBM25: r.normalizedBM25,
+                    vectorScore: r.vectorScore,
+                }))
+            };
+        }
     }
 
     return processedResults;

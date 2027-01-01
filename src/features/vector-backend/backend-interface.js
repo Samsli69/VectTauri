@@ -117,9 +117,10 @@ export class VectorBackend {
      *   when provided, implementations should query by vector instead of
      *   re-embedding searchText. queryMultipleCollections() in vector-api.js passes it
      *   on the vector-first retrieval path; null on the text-first path.
+     * @param {{signal?: AbortSignal|null}} [request] - signal: cancels every request of the query
      * @returns {Promise<object[]>}
      */
-    async queryMultipleCollections(collectionIds, searchText, topK, threshold, settings, queryVector = null) {
+    async queryMultipleCollections(collectionIds, searchText, topK, threshold, settings, queryVector = null, request = {}) {
         throw new Error('Backend must implement queryMultipleCollections()');
     }
 

@@ -733,7 +733,7 @@ export class QdrantBackend extends VectorBackend {
      * embedding; each collection is then queried by that vector instead of re-embedding
      * searchText.
      */
-    async queryMultipleCollections(collectionIds, searchText, topK, threshold, settings, queryVector = null) {
+    async queryMultipleCollections(collectionIds, searchText, topK, threshold, settings, queryVector = null, { signal = null } = {}) {
         const results = {};
 
         for (const collectionId of collectionIds) {
@@ -768,6 +768,7 @@ export class QdrantBackend extends VectorBackend {
                     method: 'POST',
                     headers: getRequestHeaders(),
                     body: JSON.stringify(body),
+                    signal,
                 });
 
                 if (response.ok) {
@@ -783,6 +784,7 @@ export class QdrantBackend extends VectorBackend {
                     results[collectionId] = { hashes: [], metadata: [], error: errorMsg };
                 }
             } catch (error) {
+                if (signal?.aborted) throw error;
                 log.error(`Failed to query collection ${collectionId}:`, error);
                 results[collectionId] = { hashes: [], metadata: [], error: error.message };
             }

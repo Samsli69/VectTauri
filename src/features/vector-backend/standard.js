@@ -715,9 +715,9 @@ export class StandardBackend extends VectorBackend {
      * plugin. A llama.cpp, KoboldCPP or Custom profile instead embeds the text once through the plugin and queries
      * each collection there, since SillyTavern's route takes no key ID.
      */
-    async queryMultipleCollections(collectionIds, searchText, topK, threshold, settings, queryVector = null) {
+    async queryMultipleCollections(collectionIds, searchText, topK, threshold, settings, queryVector = null, { signal = null } = {}) {
         if (this.pluginAvailable || embeddingProfileKind(settings.embedding_provider)?.sendsKeyId) {
-            return this._queryEachCollectionThroughPlugin(collectionIds, searchText, topK, threshold, settings, queryVector);
+            return this._queryEachCollectionThroughPlugin(collectionIds, searchText, topK, threshold, settings, queryVector, { signal });
         }
         const providerParams = await getProviderSpecificParams(settings, true);
         const model = getModelFromSettings(settings);
@@ -740,6 +740,7 @@ export class StandardBackend extends VectorBackend {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify(requestBody),
+            signal,
         });
 
         if (!response.ok) {
@@ -749,8 +750,9 @@ export class StandardBackend extends VectorBackend {
             const errors = [];
             for (const collectionId of collectionIds) {
                 try {
-                    results[collectionId] = await this.queryCollection(collectionId, searchText, topK, settings, queryVector);
+                    results[collectionId] = await this.queryCollection(collectionId, searchText, topK, settings, queryVector, { signal });
                 } catch (e) {
+                    if (signal?.aborted) throw e;
                     log.error(`VectFox: Query failed for collection ${collectionId}:`, e.message);
                     errors.push(`${collectionId}: ${e.message}`);
                     results[collectionId] = { hashes: [], metadata: [], error: e.message };
@@ -770,16 +772,17 @@ export class StandardBackend extends VectorBackend {
      * routes cannot carry. A failure to embed the text, a rejected key included, stops the whole search; a collection
      * that fails to answer keeps its error, as query-multi's fallback does.
      */
-    async _queryEachCollectionThroughPlugin(collectionIds, searchText, topK, threshold, settings, queryVector) {
+    async _queryEachCollectionThroughPlugin(collectionIds, searchText, topK, threshold, settings, queryVector, { signal = null } = {}) {
         if (!this.pluginAvailable) refuseSillyTavernEmbeddingRoute(settings.embedding_provider, RELOAD_FOR_PLUGIN);
         if (!collectionIds || collectionIds.length === 0) return {};
-        const vector = queryVector ?? await this.embedQuery(searchText, settings);
+        const vector = queryVector ?? await this.embedQuery(searchText, settings, { signal });
         const searchSettings = { ...settings, score_threshold: threshold };
         const results = {};
         await Promise.all(collectionIds.map(async (collectionId) => {
             try {
-                results[collectionId] = await this.queryCollection(collectionId, searchText, topK, searchSettings, vector);
+                results[collectionId] = await this.queryCollection(collectionId, searchText, topK, searchSettings, vector, { signal });
             } catch (error) {
+                if (signal?.aborted) throw error;
                 log.error(`VectFox: Query failed for collection ${collectionId}:`, error);
                 results[collectionId] = { hashes: [], metadata: [], error: error.message };
             }

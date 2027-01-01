@@ -60,7 +60,7 @@ vi.mock('../src/features/keyword-search/bm25-scorer.js', () => ({
     }),
 }));
 
-import { getBackend } from '../src/features/vector-backend/backend-registry.js';
+import { getBackend, getBackendForCollection } from '../src/features/vector-backend/backend-registry.js';
 import {
     DEFAULT_RRF_K,
     hybridSearch,
@@ -681,6 +681,27 @@ describe('hybridSearch', () => {
         const results = await hybridSearch('test-collection', 'query', 10, settings);
 
         expect(results).toEqual({ hashes: [], metadata: [] });
+    });
+
+    it('uses the backend its caller already resolved, without resolving another from the active settings', async () => {
+        const givenBackend = {
+            constructor: { name: 'GivenBackend' },
+            supportsHybridSearch: vi.fn(() => true),
+            hybridQuery: vi.fn(async () => ({ hashes: [7], metadata: [{ text: 'river', score: 0.9 }] })),
+        };
+        const controller = new AbortController();
+
+        const results = await hybridSearch('qdrant:legacy-collection', 'river', 5, { hybrid_native_prefer: true }, {
+            backend: givenBackend, queryVector: [0.5, 0.5], signal: controller.signal,
+        });
+
+        expect(getBackend).not.toHaveBeenCalled();
+        expect(getBackendForCollection).not.toHaveBeenCalled();
+        expect(givenBackend.hybridQuery).toHaveBeenCalledExactlyOnceWith(
+            'qdrant:legacy-collection', 'river', 5, { hybrid_native_prefer: true },
+            expect.objectContaining({ fusionMethod: 'rrf' }), [0.5, 0.5], { signal: controller.signal },
+        );
+        expect(results.hashes).toEqual([7]);
     });
 
     it('should use RRF fusion method by default', async () => {

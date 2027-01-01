@@ -7,7 +7,7 @@
  * The real browser runs; the collections' listing, the query, the dialogs and the host modules are stubbed, and its
  * dialog is the page.
  */
-/* global document -- this file runs under the jsdom environment */
+/* global document, KeyboardEvent -- this file runs under the jsdom environment */
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import $ from 'jquery';
@@ -90,4 +90,42 @@ it('sends a lowest score of 0 as 0, and 0.3 when the box is empty', async () => 
     document.querySelector('#vectfox_search_btn').click();
     await vi.waitFor(() => expect(queryMultipleCollections).toHaveBeenCalled());
     expect(queryMultipleCollections.mock.calls[0][3]).toBe(0.3);
+});
+
+it('hands every search an AbortSignal, and stops the previous one when another starts', async () => {
+    const signals = [];
+    const pending = [];
+    queryMultipleCollections.mockImplementation((ids, piece, topK, threshold, settings, { signal }) => {
+        signals.push(signal);
+        return new Promise(resolve => { pending.push(() => resolve({})); });
+    });
+    void openDatabaseBrowser();
+    await vi.waitFor(() => expect(document.body.innerHTML).toContain(COLLECTION_ID));
+    document.querySelector('#vectfox_semantic_search').value = 'the gate';
+    document.querySelector('#vectfox_search_btn').click();
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[0].aborted).toBe(false);
+
+    document.querySelector('#vectfox_semantic_search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    pending.forEach(resolve => resolve());
+});
+
+it('stops a search in flight when the browser closes', async () => {
+    let signal;
+    queryMultipleCollections.mockImplementation((ids, piece, topK, threshold, settings, request) => {
+        signal = request.signal;
+        return new Promise(() => {});
+    });
+    void openDatabaseBrowser();
+    await vi.waitFor(() => expect(document.body.innerHTML).toContain(COLLECTION_ID));
+    document.querySelector('#vectfox_semantic_search').value = 'the gate';
+    document.querySelector('#vectfox_search_btn').click();
+    await vi.waitFor(() => expect(signal).toBeInstanceOf(AbortSignal));
+    host.close?.();
+    await vi.waitFor(() => expect(signal.aborted).toBe(true));
 });

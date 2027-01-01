@@ -67,7 +67,8 @@ export const DEFAULT_RRF_K = 60;
  * @param {number} topK - Number of results to return
  * @param {object} settings - VectFox settings
  * @param {object} options - Hybrid search options; `signal` cancels every request of the search, and once it fires
- *   no fallback runs
+ *   no fallback runs; `backend` is the backend the caller already resolved for the collection (queryCollection,
+ *   queryMultipleCollections), so an inherited ID without a backend tag does not fall back to the active backend
  * @returns {Promise<{hashes: number[], metadata: object[]}>}
  */
 export async function hybridSearch(collectionId, searchText, topK, settings, options = {}) {
@@ -76,9 +77,8 @@ export async function hybridSearch(collectionId, searchText, topK, settings, opt
     // different backends (e.g. some in Qdrant, some in Vectra), and routing a
     // standard-backend collection to Qdrant would 404.
     const collectionBackend = resolveCollectionBackend(collectionId);
-    const backend = collectionBackend
-        ? await getBackendForCollection(collectionBackend, settings)
-        : await getBackend(settings);
+    const backend = options.backend
+        || (collectionBackend ? await getBackendForCollection(collectionBackend, settings) : await getBackend(settings));
 
     const {
         fusionMethod = settings.hybrid_fusion_method || 'rrf',

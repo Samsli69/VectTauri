@@ -179,6 +179,9 @@ const browserState = {
   openLoreBaseFlags: new Set(),
 };
 
+/** The search in flight, so a new search or closing the browser cancels its requests. */
+let activeSearch = null;
+
 const LOREBASE_TOAST = "VectFox LoreBase";
 const kindWords = (kind) => (kind === KEYS ? "keys" : "vectors");
 
@@ -235,6 +238,8 @@ export async function openDatabaseBrowser() {
     await closed;
   } finally {
     browserState.isOpen = false;
+    activeSearch?.abort();
+    activeSearch = null;
     log.lifecycle("VectFox Database Browser: Closed");
   }
 }
@@ -1946,17 +1951,25 @@ async function performSearch() {
 
   $("#vectfox_search_btn").prop("disabled", true);
   $results.html(searchRunningMarkup());
+  activeSearch?.abort();
+  const search = new AbortController();
+  activeSearch = search;
   try {
     // A query over the embedding provider's piece size is searched in pieces, merged to one result per hash.
     const pieceResults = await Promise.all(searchPieces(query, browserState.settings)
-      .map((piece) => queryMultipleCollections(collectionIds, piece, topK, threshold, browserState.settings)));
+      .map((piece) => queryMultipleCollections(collectionIds, piece, topK, threshold, browserState.settings, { signal: search.signal })));
+    if (search.signal.aborted) return;
     const results = mergeSearchPieceResults(pieceResults, topK);
     renderSearchResults(filterResultsByKeywords(results), results);
   } catch (error) {
+    if (search.signal.aborted) return;
     log.error("VectFox: Search failed", error);
     $results.html(searchFailedMarkup(error.message));
   } finally {
-    $("#vectfox_search_btn").prop("disabled", false);
+    if (activeSearch === search) {
+      activeSearch = null;
+      $("#vectfox_search_btn").prop("disabled", false);
+    }
   }
 }
 
