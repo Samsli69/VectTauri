@@ -23,7 +23,7 @@ import {
 import { clearCollectionMetadataCache, clearEmbeddingCache, resetBackendHealth } from '../vector-backend/index.js';
 import { reinitializeQdrantBackend } from './qdrant-connection-core.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
-import { isNewChatForAutoSync } from '../eventbase/index.js';
+import { collectionInUse, isNewChatForAutoSync } from '../eventbase/index.js';
 import {
     autoLinkFirstPass, describeStoryLinkPass, hideStoryArcPage, linkEstimateText, linkParallelCallsOf, linkPassChoices, openContentVectorizer, readStoryLinkCoverage, runStoryLinkPass,
     showNoCollectionInUse, showStoryArcPage, storyArcPageMarkup, storyLinkPill, storyLinkStatusMarkup, wireStoryArcPage,
@@ -438,12 +438,15 @@ function bindSettingsEvents(settings, callbacks) {
             const enabling = $(this).prop('checked');
             const $checkbox = $(this);
             const chatId = getCurrentChatId();
+            // The collection this switch belongs to, read before the first await: unchecking it
+            // after another chat opened still turns this collection off, never the one now open.
+            const registryKeyAtStart = collectionInUse(settings).collection?.registryKey ?? null;
 
             const { askWhichChatCollection, getChatAutoSyncStatus, useChatCollection, resetNewChatStart } = await import('../eventbase/index.js');
             resetNewChatStart();
             const { setCollectionAutoSync } = await import('../collections/index.js');
             let status = await getChatAutoSyncStatus(settings);
-            log.verbose(`[AutoSync][checkbox] ${enabling ? 'CHECK' : 'UNCHECK'} → status.state=${status.state}, chatId=${chatId || '(none)'}, collection=${status.registryKey || status.collectionId || '(none)'}`);
+            log.verbose(`[AutoSync][checkbox] ${enabling ? 'CHECK' : 'UNCHECK'} → status.state=${status.state}, chatId=${chatId || '(none)'}, collection=${status.registryKey || registryKeyAtStart || status.collectionId || '(none)'}`);
 
             // What was read is of the chat now open: nothing of it goes to the chat the switch was turned on in.
             const isChatLeft = async (whatWasDone = 'Auto-sync was not turned on') => {
@@ -454,7 +457,7 @@ function bindSettingsEvents(settings, callbacks) {
             };
             if (enabling && chatId && await isChatLeft()) return;
 
-            if (status.state === 'no-chat') {
+            if (enabling && status.state === 'no-chat') {
                 toast.warning('Open a chat first before enabling auto-sync');
                 $checkbox.prop('checked', false);
                 _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
@@ -594,15 +597,15 @@ function bindSettingsEvents(settings, callbacks) {
 
                 log.lifecycle(`VectFox: Chat auto-sync ENABLED for ${lockKey} (state=${status.state})`);
             } else {
-                // Reverse of the forward bind in the summarizer checkbox handler; the
-                // injection self-clears on its next (now-disabled) turn.
-                _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
-
                 // Off clears ONLY the auto-sync flag, never the chat lock: the lock marks
                 // the collection active for this chat's retrieval too, and the user may
                 // have set it in the DB Browser. Unlocking is the DB Browser's job.
-                if (status.registryKey) {
-                    const lockKey = status.registryKey;
+                // The switch belongs to the chat it was clicked in. If another chat opened while the
+                // status was read, turn off the collection captured then and leave the chat now open
+                // alone: its collection, its marker and Summarizer Injection stay as they are.
+                const chatLeft = (getCurrentChatId() ?? '') !== (chatId ?? '');
+                const lockKey = chatLeft ? registryKeyAtStart : (status.registryKey ?? registryKeyAtStart);
+                if (lockKey) {
                     setCollectionAutoSync(lockKey, false);
 
                     // Clear the marker so re-enabling later re-computes a fresh one
@@ -615,6 +618,15 @@ function bindSettingsEvents(settings, callbacks) {
                     }
 
                     log.lifecycle(`VectFox: Chat auto-sync DISABLED for ${lockKey}`);
+                }
+
+                // Reverse of the forward bind in the summarizer checkbox handler; the
+                // injection self-clears on its next (now-disabled) turn. Only for the chat the
+                // switch was turned off in: another chat may keep its own auto-sync.
+                if (!chatLeft) {
+                    _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
+                } else if (lockKey) {
+                    toast.info(`Another chat was opened. Auto-sync was turned off in ${chatId}.`, 'Auto-sync');
                 }
             }
 

@@ -6,7 +6,8 @@
  * the chat it was turned on in, and during a fork touches neither chat; the timeout and token boxes show the value saved once left; and a Story State update
  * keeps what the user typed in the note box meanwhile, in that chat or in another one opened since; and Save refuses a
  * note over its limit instead of cutting it; and a slow auto-sync or StoryArc status refresh answered after another chat
- * opened leaves the chat now open's view alone.
+ * opened leaves the chat now open's view alone; and unchecking auto-sync while another chat opens turns it off in the
+ * chat it was clicked in without touching the chat now open or Summarizer Injection.
  */
 /* global document, HTMLElement -- this file runs under the jsdom environment */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -99,7 +100,7 @@ const { choicePopup, confirmPopup } = await import('../src/sillytavern/popup.js'
 const { mountSettingsPanel, refreshAutoSyncCheckbox } = await import('../src/features/settings-panel/settings-panel.js');
 const { runStoryStateInjection } = await import('../src/features/vecttauri/index.js');
 const meta = await import('../src/features/collections/collection-metadata.js');
-const { readEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
+const { readEventBaseProgress, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const settle = () => new Promise(resolve => { setTimeout(resolve, 20); });
 
 beforeEach(async () => {
@@ -202,6 +203,64 @@ describe('another chat opened during a fork', () => {
         turnOn();
         await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining("The parent's events were copied into Chat A"), expect.anything()));
         expectChatsUntouched();
+    });
+});
+
+describe('unchecking auto-sync when another chat opens meanwhile', () => {
+    const statusOf = (key, name, count) => ({
+        state: 'fully-vectorized', registryKey: key, collectionId: `vf_eventbase_chat_${name.toLowerCase()}`, collectionName: name,
+        collections: [], isAutoSyncOn: true, chatMessageCount: count, commitBoundary: count - 2, unfinishedWindowCount: 0, readMessageCount: count,
+    });
+
+    it("turns it off in the chat it was clicked in, leaving the chat now open and Summarizer Injection alone", async () => {
+        meta.setCollectionLock(h.keyA, 'Chat A');
+        meta.setCollectionLock(h.keyB, 'Chat B');
+        meta.setCollectionAutoSync(h.keyA, true);
+        meta.setCollectionAutoSync(h.keyB, true);
+        h.store.vecttauri.summarizer_injection_enabled = true;
+        await stampAutoSyncMarker(h.keyA, h.store.vecttauri, { floor: 'chatLength' });
+        expect(readEventBaseProgress(h.keyA).autoSyncStartMarker).toBe(80);
+
+        h.autoSyncStatusGate = () => Promise.resolve(statusOf(h.keyA, 'Ana', 80));
+        await refreshAutoSyncCheckbox(h.store.vecttauri);
+        expect($('#VectFox_autosync_enabled').prop('checked')).toBe(true);
+
+        // The uncheck's own status answer arrives after Chat B opened, as a chat left mid-probe answers.
+        let calls = 0;
+        let releaseStatus;
+        h.autoSyncStatusGate = () => {
+            if (calls++ === 0) return new Promise(resolve => { releaseStatus = resolve; });
+            return Promise.resolve(statusOf(h.keyB, 'Bob', 6));
+        };
+        $('#VectFox_autosync_enabled').prop('checked', false).trigger('input');
+        await vi.waitFor(() => expect(releaseStatus).toBeTruthy());
+        h.chat = 'Chat B';
+        releaseStatus({ state: 'no-chat' });
+        await vi.waitFor(() => expect(meta.isCollectionAutoSyncEnabled(h.keyA)).toBe(false));
+        await settle();
+
+        expect(meta.isCollectionAutoSyncEnabled(h.keyB)).toBe(true);
+        expect(readEventBaseProgress(h.keyA).autoSyncStartMarker).toBeUndefined();
+        expect(h.store.vecttauri.summarizer_injection_enabled).toBe(true);
+        expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+        expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining('Auto-sync was turned off in Chat A'), 'Auto-sync');
+        expect($('#VectFox_autosync_enabled').prop('checked')).toBe(true);
+    });
+
+    it('still turns Summarizer Injection off when the chat stays open', async () => {
+        meta.setCollectionLock(h.keyA, 'Chat A');
+        meta.setCollectionAutoSync(h.keyA, true);
+        h.store.vecttauri.summarizer_injection_enabled = true;
+        h.autoSyncStatusGate = () => Promise.resolve(statusOf(h.keyA, 'Ana', 80));
+        $('#VectFox_autosync_enabled').prop('checked', true);
+
+        $('#VectFox_autosync_enabled').prop('checked', false).trigger('input');
+        await vi.waitFor(() => expect(meta.isCollectionAutoSyncEnabled(h.keyA)).toBe(false));
+        await settle();
+
+        expect(h.store.vecttauri.summarizer_injection_enabled).toBe(false);
+        expect(globalThis.toastr.info).not.toHaveBeenCalled();
+        expect(globalThis.toastr.warning).not.toHaveBeenCalled();
     });
 });
 
