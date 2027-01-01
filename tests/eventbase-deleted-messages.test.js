@@ -107,7 +107,7 @@ vi.mock('../../../../utils.js', () => ({}));
 const formerNames = await import('../src/shared/former-names.js');
 const { runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
 const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
-const { clearExtractionCaches, getDeletedTailRefusal, getVectorizationTip, markWindowExtracted, writeEventBaseProgress, markWindowUnfinished, readEventBaseProgress, removeDeletedTailRefusalKeys, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
+const { clearCachesForDeletedOrImportedCollection, clearExtractionCaches, getDeletedTailRefusal, getVectorizationTip, markWindowExtracted, writeEventBaseProgress, markWindowUnfinished, readEventBaseProgress, removeDeletedTailRefusalKeys, removeEventsOfDeletedMessages, setVectorizationTip, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
 const { getPinnedHashes, setEventsPinned } = await import('../src/features/collections/eventbase-pins.js');
 const { deleteVectorItems } = await import('../src/features/vector-backend/vector-api.js');
@@ -279,6 +279,8 @@ describe('auto-sync on a chat whose end was deleted', () => {
         // A refused check changes nothing: the tip stays past the chat's end.
         expect(getVectorizationTip(key(chatUUID))).toBe(12);
         expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 });
+        // The refusal and its keys are in the collection's record, not only in memory.
+        expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 });
         state.listChunks.mockClear();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         expect(state.listChunks).not.toHaveBeenCalled();
@@ -286,6 +288,7 @@ describe('auto-sync on a chat whose end was deleted', () => {
         // A reset clears the remembered refusal, so the next run checks the collection again.
         clearExtractionCaches(key(chatUUID));
         expect(getDeletedTailRefusal(key(chatUUID))).toBeNull();
+        expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toBeUndefined();
         state.listChunks.mockClear();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         expect(state.listChunks).toHaveBeenCalled();
@@ -593,5 +596,40 @@ describe('a character renamed in the chats already read', () => {
         await vectorize(renamed(story(0, 5)), chatUUID);
         expect(windowsSent()).toEqual([2]);
         expect(readEventBaseProgress(key(chatUUID)).unfinishedWindows).toBeUndefined();
+    });
+});
+
+describe('a refused end-of-chat purge the page reloaded over', () => {
+    it('is read back from the collection record, with its keys and count, and shrinks and clears from there', async () => {
+        const chatUUID = await chatReadTo11();
+        const snapshot = [SUMMARY, ...story(5, 10)];
+        const candidates = state.points.filter(point => point.metadata.source_window_end >= snapshot.length).map(point => point.metadata.event_id);
+        await autoSync(snapshot, chatUUID);
+        const refused = { reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 };
+        expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toEqual(refused);
+
+        vi.resetModules();
+        const reloaded = await import('../src/features/eventbase/eventbase-store.js');
+        expect(reloaded.getDeletedTailRefusal(key(chatUUID))).toEqual(refused);
+
+        // The keys deleted by hand and the reset act on the record read back after the reload.
+        expect(reloaded.removeDeletedTailRefusalKeys(key(chatUUID), [candidates[0]])).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 2 });
+        expect(reloaded.getDeletedTailRefusal(key(chatUUID))).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 2 });
+        reloaded.clearExtractionCaches(key(chatUUID));
+        expect(reloaded.getDeletedTailRefusal(key(chatUUID))).toBeNull();
+        expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toBeUndefined();
+    });
+
+    it('is forgotten when the collection is deleted or imported, even after its keys were trimmed', async () => {
+        const chatUUID = await chatReadTo11();
+        await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
+        const refusal = getDeletedTailRefusal(key(chatUUID));
+        // Deleting a kept event drops the cached check, so the refusal is only left in the record.
+        removeDeletedTailRefusalKeys(key(chatUUID), [refusal.eventKeys[0]]);
+        expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toBeTruthy();
+
+        clearCachesForDeletedOrImportedCollection(collectionIdOf(chatUUID));
+        expect(getDeletedTailRefusal(key(chatUUID))).toBeNull();
+        expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toBeUndefined();
     });
 });

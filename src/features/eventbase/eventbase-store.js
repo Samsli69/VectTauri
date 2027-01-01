@@ -55,6 +55,10 @@ import { toast } from '../../shared/toast.js';
 //   emptiedByUser        — set when the user emptied the collection (every event deleted, or Start over): an empty
 //                          collection with this flag is an empty collection with a right record, not lost data, so
 //                          its record is kept and its windows are not read, and paid for, again
+//   deletedTailRefusal   — the last refused end-of-chat purge while it is still the pending check: why the events of
+//                          messages deleted at the end were kept, and the keys of the candidates (getDeletedTailRefusal).
+//                          Persisted in the record so the AutoSync page, /vf-status and the Database Browser still show
+//                          it after a reload
 //   autoSyncStartMarker  — the first message auto-sync reads; its windows start there
 //   windowSize           — the window size Vectorize read it with, which Catch up reads with too: set at
 //                          the chat's first read, by New collection and by Start over
@@ -101,7 +105,7 @@ const NO_WINDOWS = Object.freeze([]);
  * change it through writeEventBaseProgress.
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
- * @returns {{vectorizationTip?: number, extractedWindows?: string[], isTrimmed?: boolean, hasNoEventsYet?: boolean, emptiedByUser?: boolean, unfinishedWindows?: string[], autoSyncStartMarker?: number, windowSize?: number}}
+ * @returns {{vectorizationTip?: number, extractedWindows?: string[], isTrimmed?: boolean, hasNoEventsYet?: boolean, emptiedByUser?: boolean, deletedTailRefusal?: {reason: string, tip: number, chatLength: number, eventKeys: string[], eventCount: number}, unfinishedWindows?: string[], autoSyncStartMarker?: number, windowSize?: number}}
  */
 export function readEventBaseProgress(registryKey) {
     if (!registryKey) return {};
@@ -682,21 +686,22 @@ export function createWindowReplacement({ collectionId, settings, tipAtRunStart 
 
 // What each collection's last refused check of the chat's end was made under: registry key → `${tip}:${chat length}`.
 // A refusal changes nothing, so the tip stays past the chat's end; the same check is not made again until the tip or the
-// chat's length moves, so a chat that stays as it is reads its collection once.
+// chat's length moves, so a chat that stays as it is reads its collection once. The key is memory-only: a reloaded page
+// lists the collection once more and finds the refusal its pointer recorded.
 const _deletedMessagesRefused = new Map();
 
-// The last refused end-of-chat purge, by registry key: its reason, the tip and chat length it was checked at, and
-// the keys of the stored events whose windows reach the chat's new end (`eventKeys`, at most
-// DELETED_TAIL_CANDIDATE_LIMIT; `eventCount` counts every candidate). Kept beside the cache above so the AutoSync
-// page, /vf-status and the Chunk Visualizer can name the events left in place, instead of that refusal living only
-// in the Verbose log.
-const _deletedTailRefusals = new Map();
+// The last refused end-of-chat purge lives in the collection's pointer (`eventbaseProgress.deletedTailRefusal`): its
+// reason, the tip and chat length it was checked at, and the keys of the stored events whose windows reach the chat's
+// new end (`eventKeys`, at most DELETED_TAIL_CANDIDATE_LIMIT; `eventCount` counts every candidate). Kept in the record
+// so the AutoSync page, /vf-status and the Chunk Visualizer can name the events left in place after a reload, instead
+// of that refusal living only in the Verbose log.
 
 /**
  * The last refused end-of-chat purge for a collection, while it is still the pending check: the events of messages
  * deleted at the end of the chat were kept because the kept story moved or a summary replaced some messages.
- * Cleared by a later successful check, a reset, a delete or an import; shrunk by removeDeletedTailRefusalKeys as
- * the user deletes the kept events in the Database Browser, and cleared when none is left.
+ * Read from the collection's record, so it survives a reload; cleared by a later successful check, a reset, a delete
+ * or an import; shrunk by removeDeletedTailRefusalKeys as the user deletes the kept events in the Database Browser,
+ * and cleared when none is left.
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @returns {{reason: 'nothing-kept'|'story-moved'|'moved-at-the-cut', tip: number, chatLength: number,
@@ -704,14 +709,20 @@ const _deletedTailRefusals = new Map();
  *   eventCount: all candidate events
  */
 export function getDeletedTailRefusal(registryKey) {
-    const refusal = _deletedTailRefusals.get(registryKey);
-    return refusal ? { ...refusal, eventKeys: [...refusal.eventKeys] } : null;
+    return refusalOf(registryKey);
+}
+
+/** The refusal a collection's record holds, as a copy, or null when it holds none (or a malformed one). */
+function refusalOf(registryKey) {
+    const refusal = readEventBaseProgress(registryKey).deletedTailRefusal;
+    if (!refusal || typeof refusal !== 'object' || Array.isArray(refusal) || !Array.isArray(refusal.eventKeys)) return null;
+    return { ...refusal, eventKeys: [...refusal.eventKeys] };
 }
 
 /** Forget a refused end-deletion check, as its collection is reset, emptied, deleted or imported. */
 function forgetDeletedTailRefusal(registryKey) {
     _deletedMessagesRefused.delete(registryKey);
-    _deletedTailRefusals.delete(registryKey);
+    writeEventBaseProgress(registryKey, { deletedTailRefusal: undefined });
 }
 
 /**
@@ -731,20 +742,20 @@ function forgetDeletedTailRefusal(registryKey) {
  *   eventKeys: string[], eventCount: number}|null} The updated refusal, or null when none is left
  */
 export function removeDeletedTailRefusalKeys(registryKey, removedKeys) {
-    const refusal = _deletedTailRefusals.get(registryKey);
+    const refusal = refusalOf(registryKey);
     if (!refusal) return null;
     const removed = new Set((Array.isArray(removedKeys) ? removedKeys : []).map(String));
-    if (removed.size === 0) return getDeletedTailRefusal(registryKey);
-    const listed = Array.isArray(refusal.eventKeys) ? refusal.eventKeys : [];
+    if (removed.size === 0) return refusal;
+    const listed = refusal.eventKeys;
     const eventKeys = listed.filter(key => !removed.has(String(key)));
     const removedCount = listed.length - eventKeys.length;
-    if (removedCount === 0) return getDeletedTailRefusal(registryKey);
+    if (removedCount === 0) return refusal;
     const eventCount = Math.max(0, (Number.isInteger(refusal.eventCount) ? refusal.eventCount : listed.length) - removedCount);
     if (eventCount === 0) {
         forgetDeletedTailRefusal(registryKey);
         return null;
     }
-    _deletedTailRefusals.set(registryKey, { ...refusal, eventKeys, eventCount });
+    writeEventBaseProgress(registryKey, { deletedTailRefusal: { ...refusal, eventKeys, eventCount } });
     // The collection lost candidates: a later check re-reads it and recomputes the candidates, including any beyond
     // the key cap, instead of trusting the cached check key.
     _deletedMessagesRefused.delete(registryKey);
@@ -810,11 +821,11 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
             log.verbose(`[EventBase] Removed no event of ${collectionId} for the chat's shorter end (${refusal})`);
             _deletedMessagesRefused.set(registryKey, checkKey);
             const { eventKeys, eventCount } = deletedTailCandidates(storedEvents, messages.length);
-            _deletedTailRefusals.set(registryKey, { reason: refusal, tip, chatLength: messages.length, eventKeys, eventCount });
+            writeEventBaseProgress(registryKey, { deletedTailRefusal: { reason: refusal, tip, chatLength: messages.length, eventKeys, eventCount } });
             return 0;
         }
         // This check was not refused: an older refusal no longer describes the collection.
-        _deletedTailRefusals.delete(registryKey);
+        writeEventBaseProgress(registryKey, { deletedTailRefusal: undefined });
 
         if (removedEvents.length > 0) {
             try {
@@ -1358,8 +1369,11 @@ export function clearCachesForDeletedOrImportedCollection(collectionId) {
     for (const registryKey of new Set([..._eventWindowsByRegistryKey.keys(), ..._eventWindowLoads.keys()])) {
         if (isThatCollection(registryKey)) forgetEventWindows(registryKey);
     }
-    for (const registryKey of [..._deletedMessagesRefused.keys()]) {
-        if (isThatCollection(registryKey)) forgetDeletedTailRefusal(registryKey);
+    // Its refused end-of-chat purge, which the record holds: a collection long unloaded still has one to clear.
+    const refusalKeys = new Set([..._deletedMessagesRefused.keys(), ...getCollectionRegistry(), ...Object.keys(extension_settings?.vecttauri?.collections ?? {})]);
+    for (const registryKey of refusalKeys) {
+        if (!isThatCollection(registryKey)) continue;
+        if (_deletedMessagesRefused.has(registryKey) || refusalOf(registryKey)) forgetDeletedTailRefusal(registryKey);
     }
 }
 

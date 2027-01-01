@@ -203,7 +203,10 @@ describe('Deleted messages documentation', () => {
         expect(readme).toMatch(/`\/vf-status` ajoute le même refus/);
         expect(readme).toMatch(/`deletedTailRefusal`, `eventCount`, `note`/);
         expect(readme).toMatch(/Warning:/);
-        expect(readme).toMatch(/perdus au rechargement/);
+        expect(readme).toMatch(/conservés dans la progression de la collection \(ils survivent au rechargement/);
+        expect(readme).not.toMatch(/refus et ses clés ne vivent qu’en mémoire/);
+        expect(autoSyncDoc).toMatch(/eventbaseProgress\.deletedTailRefusal/);
+        expect(autoSyncDoc).not.toMatch(/memory-only \(lost on reload\)/);
         expect(readme).not.toMatch(/`\/vf-status` reste inchangé/);
         expect(readme).not.toMatch(/visibilité par événement[^\n]*reste à faire/);
         expect(readme).not.toMatch(/n[’']apparaît pour l[’']instant que dans les journaux/);
