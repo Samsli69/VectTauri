@@ -206,4 +206,33 @@ describe('tokenizer sentinel cache across Qdrant servers', () => {
         expect(await fetchCollectionMetadata(COLLECTION)).toEqual({ cjk_tokenizer_mode: 'intl' });
         expect(reads()).toBe(4);
     });
+
+    it('does not cache an absent sentinel, so the first write stamps a lock the next read sees (VEC-02)', async () => {
+        let payload = null;
+        const read = vi.fn(async () => ({ ok: true, json: async () => ({ payload }) }));
+        vi.stubGlobal('fetch', read);
+
+        expect(await fetchCollectionMetadata(COLLECTION, 'tenant-a')).toBeNull();
+        payload = { cjk_tokenizer_mode: 'intl' };
+        expect(await fetchCollectionMetadata(COLLECTION, 'tenant-a')).toEqual({ cjk_tokenizer_mode: 'intl' });
+        expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it('invalidates one tenant sentinel without dropping another tenant\'s cached lock (VEC-02)', async () => {
+        const read = vi.fn(async (_url, init) => {
+            const body = JSON.parse(init.body);
+            const tenant = body.filters?.content_type;
+            return { ok: true, json: async () => ({ payload: { cjk_tokenizer_mode: tenant === 'tenant-a' ? 'jieba' : 'intl' } }) };
+        });
+        vi.stubGlobal('fetch', read);
+
+        expect(await fetchCollectionMetadata('vecttauri_main', 'tenant-a')).toEqual({ cjk_tokenizer_mode: 'jieba' });
+        expect(await fetchCollectionMetadata('vecttauri_main', 'tenant-b')).toEqual({ cjk_tokenizer_mode: 'intl' });
+        invalidateCollectionMetadata('vecttauri_main', 'tenant-a');
+        expect(await fetchCollectionMetadata('vecttauri_main', 'tenant-a')).toEqual({ cjk_tokenizer_mode: 'jieba' });
+        expect(read).toHaveBeenCalledTimes(3);
+        // tenant-b's entry stayed cached.
+        expect(await fetchCollectionMetadata('vecttauri_main', 'tenant-b')).toEqual({ cjk_tokenizer_mode: 'intl' });
+        expect(read).toHaveBeenCalledTimes(3);
+    });
 });

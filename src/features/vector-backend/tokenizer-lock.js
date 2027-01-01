@@ -90,7 +90,9 @@ export async function fetchCollectionMetadata(actualCollectionId, tenant = null)
         }
         const data = await resp.json();
         const payload = data?.payload || null;
-        metadataCache.set(cacheKey, payload);
+        // No sentinel is not a fact to keep: the collection's first write stamps one (or a purge deletes the lock),
+        // and a cached null would hide that until the page reloads.
+        if (payload) metadataCache.set(cacheKey, payload);
         return payload;
     } catch (error) {
         log.warn(`[TokenizerLock] The record of ${actualCollectionId} could not be read:`, error);
@@ -99,11 +101,33 @@ export async function fetchCollectionMetadata(actualCollectionId, tenant = null)
 }
 
 /**
- * Forget the cached sentinel for a collection on every server, so the next search reads it again after a purge.
+ * Forget the cached sentinel of a collection, on every server, so the next search reads it again after a purge.
+ * With `tenant`, only that tenant's lock is forgotten (and the multi-tenant reads that include it): a sentinel
+ * deleted or rewritten for one tenant of a shared collection leaves the other tenants' cached locks alone. `tenant`
+ * null (or omitted before this argument existed: undefined) forgets every lock of the collection, the collection-wide
+ * sentinel being what every tenant read falls back on.
+ *
+ * @param {string} actualCollectionId - the resolved Qdrant collection name
+ * @param {string|string[]|null} [tenant] - the tenant whose lock changed, several tenants, or null/undefined for all
  */
-export function invalidateCollectionMetadata(actualCollectionId) {
+export function invalidateCollectionMetadata(actualCollectionId, tenant = undefined) {
+    const tenants = tenant == null
+        ? null
+        : new Set((Array.isArray(tenant) ? tenant : [tenant]).filter(Boolean));
+    const scoped = tenant !== undefined && tenant !== null && (tenants === null || tenants.size === 0);
     for (const key of [...metadataCache.keys()]) {
-        if (key.split('\u0000')[1] === actualCollectionId) metadataCache.delete(key);
+        const parts = key.split('\u0000');
+        if (parts[1] !== actualCollectionId) continue;
+        const tenantPart = parts[2] || '';
+        if (tenant === undefined || tenant === null || scoped) {
+            metadataCache.delete(key);
+            continue;
+        }
+        if (tenantPart.startsWith('one:') && tenants.has(tenantPart.slice(4))) {
+            metadataCache.delete(key);
+        } else if (tenantPart.startsWith('any:') && tenantPart.slice(4).split('\u001f').some(id => tenants.has(id))) {
+            metadataCache.delete(key);
+        }
     }
 }
 

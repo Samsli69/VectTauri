@@ -273,4 +273,26 @@ describe('a search of a tenant of the shared collection', () => {
         await sharedSearch();
         expect(metadataReads().map(body => body.filters.content_type)).toEqual([COLLECTION_ID, OTHER, COLLECTION_ID]);
     });
+
+    it('re-reads the sentinel after a delete empties the tenant and it is vectorized with another tokenizer (VEC-02)', async () => {
+        invalidateCollectionMetadata('vecttauri_main');
+        let mode = 'jieba_tw';
+        fetch.mockImplementation(async (url) => {
+            if (String(url).endsWith('/chunks/collection-metadata')) return { ok: true, json: async () => ({ payload: { cjk_tokenizer_mode: mode } }) };
+            if (String(url).endsWith('/chunks/delete')) return { ok: true, json: async () => ({ success: true }) };
+            if (String(url).endsWith('/chunks/hybrid-query-rerank')) return { ok: true, json: async () => ({ results: [] }) };
+            throw new Error(`unexpected request ${url}`);
+        });
+        host.root.vecttauri = { ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' };
+
+        await sharedSearch();
+        expect(metadataReads()).toHaveLength(1);
+
+        // Start over deletes the last event of the tenant (its sentinel goes with it); the new vectorization uses intl.
+        await backend.deleteVectorItems(COLLECTION_ID, [7], { ...searchCopy(), qdrant_multitenancy: true });
+        mode = 'intl';
+
+        expect(await fetchCollectionMetadata('vecttauri_main', COLLECTION_ID)).toEqual({ cjk_tokenizer_mode: 'intl' });
+        expect(metadataReads()).toHaveLength(2);
+    });
 });

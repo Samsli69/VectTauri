@@ -521,7 +521,9 @@ export class QdrantBackend extends VectorBackend {
         if (items.length === 0) return;
 
         const strippedCollectionId = this._stripRegistryPrefix(collectionId);
-        const actualCollectionId = qdrantTarget(collectionId, settings).collectionId;
+        const target = qdrantTarget(collectionId, settings);
+        const actualCollectionId = target.collectionId;
+        const sentinelTenant = target.filters?.[TENANT_FIELD] ?? null;
 
         // Compute sparse vectors per item. The browser owns tokenization (CJK pipeline lives
         // here), so we encode each item's text into Qdrant's {indices, values} format and
@@ -637,6 +639,8 @@ export class QdrantBackend extends VectorBackend {
 
             log.verbose(`VectFox Qdrant: Batch ${batchNum}/${batches.length} completed (${batch.length} vectors)`);
         }
+        // The first write of a tenant stamps its sentinel (or a legacy one is refused): the cached lock may be stale.
+        invalidateCollectionMetadata(actualCollectionId, sentinelTenant);
         try {
             if (!insertedCollectionRegistrar) throw new Error('no registrar set: index.js calls setInsertedCollectionRegistrar() at startup');
             // The canonical registry-key form ("backend:id") — see Doc/technical/collection_helper.md
@@ -674,6 +678,8 @@ export class QdrantBackend extends VectorBackend {
             const errorBody = await readErrorBody(response, 'No response body');
             throw new Error(`[Qdrant] Failed to delete vectors from ${collectionId}: ${response.status} ${response.statusText} - ${errorBody}`);
         }
+        // Deleting the last point of a tenant (Start over) drops its sentinel: the cached lock must be read again.
+        invalidateCollectionMetadata(target.collectionId, target.filters?.[TENANT_FIELD] ?? null);
     }
 
     /**

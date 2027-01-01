@@ -20,13 +20,15 @@ vi.mock('../../../../utils.js', () => ({
 // The update path's ensure gate (tokenizer-lock) sits at this unit boundary;
 // tests flip it to simulate a loader that fails or a slow one that loaded.
 const ensureHost = vi.hoisted(() => ({ ensureTokenizerModeLoaded: vi.fn(async () => true) }));
+const invalidateHost = vi.hoisted(() => ({ invalidateCollectionMetadata: vi.fn() }));
 vi.mock('../src/features/vector-backend/tokenizer-lock.js', () => ({
     ensureTokenizerModeLoaded: ensureHost.ensureTokenizerModeLoaded,
+    invalidateCollectionMetadata: invalidateHost.invalidateCollectionMetadata,
 }));
 
 import { builtinFetch, isBuiltinRoute } from '../src/features/vector-backend/builtin-similharity.js';
 import { handleBuiltinQdrant } from '../src/features/vector-backend/builtin-qdrant.js';
-import { ensureTokenizerModeLoaded } from '../src/features/vector-backend/tokenizer-lock.js';
+import { ensureTokenizerModeLoaded, invalidateCollectionMetadata } from '../src/features/vector-backend/tokenizer-lock.js';
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
 
 const H = '/api/plugins/similharity';
@@ -1272,6 +1274,41 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
             .filter(point => point.payload?.type === '_vecttauri_meta')).toHaveLength(0);
 
         expect((await insert('jieba')).ok).toBe(true);
+        expect(invalidateCollectionMetadata).toHaveBeenCalledWith('vecttauri_main', 'tenant-a');
+    });
+
+    it('drops the tenant sentinel when a delete empties the tenant (Start over) and invalidates its cached lock (VEC-02)', async () => {
+        const { stores } = statefulQdrant();
+        await initializeLocal();
+        const insert = mode => post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', source: 'custom', model: 'm',
+            nativeSparse: true, cjkTokenizerMode: mode,
+            items: [{
+                hash: 7, text: 'memory', index: 0, vector: [1, 0],
+                sparseVector: { indices: [42], values: [1], tokenizerMode: mode },
+                metadata: { content_type: 'tenant-a' },
+            }],
+        });
+        expect((await insert('intl')).ok).toBe(true);
+        expect([...stores.get('vecttauri_main').points.values()]
+            .filter(point => point.payload?.type === '_vecttauri_meta')).toHaveLength(1);
+        // Writing the sentinel documents the new lock.
+        expect(invalidateCollectionMetadata).toHaveBeenCalledWith('vecttauri_main', 'tenant-a');
+
+        invalidateCollectionMetadata.mockClear();
+        const deleted = await post(`${H}/chunks/delete`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main',
+            filters: { content_type: 'tenant-a' }, hashes: [7],
+        });
+        expect(deleted.ok).toBe(true);
+        expect([...stores.get('vecttauri_main').points.values()]
+            .filter(point => point.payload?.type === '_vecttauri_meta')).toHaveLength(0);
+        expect(invalidateCollectionMetadata).toHaveBeenCalledWith('vecttauri_main', 'tenant-a');
+
+        // Re-vectorizing the emptied tenant stamps its new sentinel and invalidates the cached lock again.
+        invalidateCollectionMetadata.mockClear();
+        expect((await insert('jieba')).ok).toBe(true);
+        expect(invalidateCollectionMetadata).toHaveBeenCalledWith('vecttauri_main', 'tenant-a');
     });
 
     it('answers a shared collection\'s tokenizer lock per tenant and reads its own tenant lock on a text update (SENTINEL-MULTITENANT)', async () => {

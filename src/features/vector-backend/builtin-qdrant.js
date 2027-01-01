@@ -16,6 +16,7 @@ import { canEmbedInWebView, embedSingleInWebView, embedTextsInWebView } from './
 import { KEY_SLOTS, canKeepBuiltinKeys, hasBuiltinKey, resolveQdrantApiKey } from './builtin-credentials.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
 import { COLLECTION_PREFIXES } from '../../shared/collection-ids.js';
+import { invalidateCollectionMetadata } from './tokenizer-lock.js';
 
 const PLUGIN_PREFIX = '/api/plugins/similharity';
 const MULTITENANCY_COLLECTION = 'vecttauri_main';
@@ -701,6 +702,8 @@ async function setCollectionMetadata(collectionId, metadata, vectorSize, options
             },
         }],
     }, options);
+    // A sentinel was just written: the cached lock of that tenant (or of the whole collection) is stale.
+    invalidateCollectionMetadata(resolved, tenant);
 }
 
 /**
@@ -721,6 +724,7 @@ async function deleteTenantSentinelIfPresent(collectionId, tenant, options = {})
         const points = Array.isArray(response?.result) ? response.result : [];
         if (!points.some(point => point?.id !== undefined && String(point.id) === String(sentinelId))) return;
         await request('POST', collectionPath(resolved, '/points/delete?wait=true'), { points: [sentinelId] }, options);
+        invalidateCollectionMetadata(resolved, tenant);
     } catch (error) {
         if (error.status !== 404) throw error;
     }
@@ -1938,6 +1942,7 @@ async function purgeCollection(collectionId, body, options = {}) {
             filter: buildFilter(body, resolved),
         }, options);
         await deleteTenantSentinelIfPresent(resolved, sentinelTenantOf(resolved, body), options);
+        invalidateCollectionMetadata(resolved, sentinelTenantOf(resolved, body));
         return;
     }
 
@@ -1947,6 +1952,7 @@ async function purgeCollection(collectionId, body, options = {}) {
     } catch (error) {
         if (error.status !== 404) throw error;
     }
+    invalidateCollectionMetadata(resolved);
 }
 
 // ---------------------------------------------------------------------------
