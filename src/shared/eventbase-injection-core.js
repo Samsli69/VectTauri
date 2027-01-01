@@ -537,6 +537,17 @@ const STORY_ARC_HEADER_BY_SHAPE = {
     current: `The latest events of this thread, newest → oldest. ${STORY_LINE_NOTE}`,
 };
 
+/**
+ * Whether a memory block is StoryArc's, by the note every StoryArc header ends with. Block size sets how many lines
+ * such a block has, on an ordinary turn too, where Events per reply sets the length of any other memory block.
+ *
+ * @param {string} text - The memory block, as placed in the prompt
+ * @returns {boolean}
+ */
+export function isStoryArcBlock(text) {
+    return text.includes(STORY_LINE_NOTE);
+}
+
 const UNPROVEN_NOTES = new Map([['belief', 'Character belief. May be mistaken.'], ['report', 'Reported account. Unconfirmed.']]);
 /** What a line says of an event known by a belief or a report, by its state_basis; '' for one the story shows. */
 export const unprovenNoteOf = event => UNPROVEN_NOTES.get(event?.state_basis) ?? '';

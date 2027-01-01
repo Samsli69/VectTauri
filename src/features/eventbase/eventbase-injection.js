@@ -5,5 +5,6 @@ export {
     formatLabelledStoryLine,
     formatStoryArcForInjection,
     formatStoryLine,
+    isStoryArcBlock,
     storyLinePosition,
 } from '../../shared/eventbase-injection-core.js';
