@@ -194,12 +194,16 @@ describe('canEmbedQueryTexts', () => {
         expect(canEmbedQueryTexts({})).toBe(false);
     });
 
-    it('in TauriTavern, follows the sources the built-in transport embeds in the WebView', () => {
+    it('in TauriTavern, follows the sources the built-in transport embeds in the WebView (VEC-03)', () => {
         globalThis.window = { __TAURI_RUNNING__: true };
         try {
             expect(canEmbedQueryTexts({ embedding_provider: 'transformers', vector_backend: 'qdrant' })).toBe(false);
             expect(canEmbedQueryTexts({ embedding_provider: 'ollama', vector_backend: 'qdrant', ...MANUAL })).toBe(true);
-            expect(canEmbedQueryTexts({ embedding_provider: 'openrouter', vector_backend: 'standard', embedding_openrouter_model: 'baai/bge-m3' })).toBe(false);
+            // Standard's /batch-embeddings route embeds the WebView-supported sources in built-in mode, unlike a
+            // single query, which the host still embeds itself.
+            expect(canEmbedQueryTexts({ embedding_provider: 'transformers', vector_backend: 'standard' })).toBe(false);
+            expect(canEmbedQueryTexts({ embedding_provider: 'ollama', vector_backend: 'standard', ...MANUAL })).toBe(true);
+            expect(canEmbedQueryTexts({ embedding_provider: 'openrouter', vector_backend: 'standard', embedding_openrouter_model: 'baai/bge-m3' })).toBe(true);
             expect(canEmbedQueryTexts({ embedding_provider: 'custom', vector_backend: 'standard' })).toBe(true);
         } finally {
             delete globalThis.window;

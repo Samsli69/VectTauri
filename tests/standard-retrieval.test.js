@@ -19,7 +19,9 @@ vi.mock('../../../../extensions.js', () => ({
 vi.mock('../src/sillytavern/connection-settings.js', () => ({
     oai_settings: {},
 }));
-vi.mock('../src/features/embedding/index.js', () => ({
+vi.mock('../src/sillytavern/secrets.js', () => ({ SECRET_KEYS: {} }));
+vi.mock('../src/features/embedding/index.js', async (importOriginal) => ({
+    ...(await importOriginal()),
     getModelFromSettings: () => 'test-model',
     embeddingProfileKind: () => null,
     embeddingProfileRequestFields: async () => ({}),
@@ -118,6 +120,52 @@ describe('StandardBackend.embedQueries', () => {
 
         expect(vectors).toBeNull();
         expect(fetchQueryEmbeddings).not.toHaveBeenCalled();
+    });
+
+    it.each(['openrouter', 'ollama'])('embeds the query texts for %s in the built-in transport, whose batch route embeds it (VEC-03)', async (source) => {
+        globalThis.window = { __TAURI_RUNNING__: true };
+        try {
+            const settings = {
+                ...SETTINGS,
+                embedding_provider: source,
+                ...(source === 'openrouter'
+                    ? { embedding_openrouter_model: 'openai/text-embedding-3-small' }
+                    : { embedding_ollama_url_override: true, embedding_ollama_url: 'http://127.0.0.1:11434', embedding_ollama_model: 'nomic-embed-text' }),
+            };
+
+            const vectors = await backend.embedQueries(['the duel', 'the key'], settings);
+
+            expect(vectors).toEqual([[0.25, 0.75], [0.25, 0.75]]);
+            expect(fetchQueryEmbeddings).toHaveBeenCalledTimes(1);
+        } finally {
+            delete globalThis.window;
+        }
+    });
+
+    it('still returns null for transformers in the built-in transport, which only the host embeds (VEC-03)', async () => {
+        globalThis.window = { __TAURI_RUNNING__: true };
+        try {
+            const vectors = await backend.embedQueries(['the duel'], { ...SETTINGS, embedding_provider: 'transformers' });
+
+            expect(vectors).toBeNull();
+            expect(fetchQueryEmbeddings).not.toHaveBeenCalled();
+        } finally {
+            delete globalThis.window;
+        }
+    });
+
+    it('keeps a single query host-embedded on Standard in the built-in transport, as only the batch route returns vectors (VEC-03)', async () => {
+        globalThis.window = { __TAURI_RUNNING__: true };
+        try {
+            const openrouter = { ...SETTINGS, embedding_provider: 'openrouter', embedding_openrouter_model: 'openai/text-embedding-3-small' };
+            const ollama = { ...SETTINGS, embedding_provider: 'ollama', embedding_ollama_url_override: true, embedding_ollama_url: 'http://127.0.0.1:11434', embedding_ollama_model: 'nomic-embed-text' };
+
+            expect(await backend.embedQuery('the duel', openrouter)).toBeNull();
+            expect(await backend.embedQuery('the duel', ollama)).toBeNull();
+            expect(fetchQueryEmbedding).not.toHaveBeenCalled();
+        } finally {
+            delete globalThis.window;
+        }
     });
 });
 

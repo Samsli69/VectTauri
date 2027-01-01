@@ -226,10 +226,14 @@ export function embeddingSetupProblem(settings) {
 
 /**
  * Whether VectFox can embed query texts itself and get their vectors back, as a comparison by meaning needs them
- * (Quote similar wording, exact-quotes.js). On Standard only the client-side sources are embedded for VectFox; the host
- * embeds every other source inside its own query request and hands back no vector. On Qdrant the plugin's batch route
- * embeds the texts server-side, and in TauriTavern the built-in transport embeds the WebView-supported sources only.
- * `embeddingSetupProblem` still says whether the provider is configured at all.
+ * (Quote similar wording, exact-quotes.js). This is the batch route (/batch-embeddings), not a single query: on
+ * Standard a single query stays host-embedded for every source but the client-side ones (embedQuery returns null for
+ * them, the host embeds the text inside its query request and hands back no vector), while the batch route returns
+ * the vectors themselves. On Standard, VectFox embeds the client-side sources itself; in TauriTavern the built-in
+ * transport also embeds every WebView-supported source (WEBVIEW_EMBEDDING_SOURCES: the manual HTTP providers and
+ * OpenRouter included). On Qdrant the plugin's batch route embeds the texts server-side, and in TauriTavern the
+ * built-in transport embeds the WebView-supported sources only. `embeddingSetupProblem` still says whether the
+ * provider is configured at all.
  *
  * @param {object} settings - VectFox settings
  * @returns {boolean}
@@ -237,8 +241,11 @@ export function embeddingSetupProblem(settings) {
 export function canEmbedQueryTexts(settings) {
     const provider = String(settings?.embedding_provider || '');
     if (!provider) return false;
-    if (String(settings?.vector_backend || 'standard') !== 'qdrant' && !CLIENT_SIDE_SOURCES.includes(provider)) return false;
-    if (globalThis.window?.__TAURI_RUNNING__ === true) return WEBVIEW_EMBEDDING_SOURCES.includes(provider);
+    const builtin = globalThis.window?.__TAURI_RUNNING__ === true;
+    if (String(settings?.vector_backend || 'standard') !== 'qdrant') {
+        return (builtin ? WEBVIEW_EMBEDDING_SOURCES : CLIENT_SIDE_SOURCES).includes(provider);
+    }
+    if (builtin) return WEBVIEW_EMBEDDING_SOURCES.includes(provider);
     return true;
 }
 

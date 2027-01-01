@@ -32,6 +32,7 @@ import {
     embeddingProfileKind,
     embeddingProfileRequestFields,
     getModelFromSettings,
+    canEmbedQueryTexts,
     refuseSillyTavernEmbeddingRoute,
     resolveProviderApiUrl,
     throwIfEmbeddingConfigError,
@@ -566,9 +567,10 @@ export class StandardBackend extends VectorBackend {
 
     /**
      * Embed several query texts in one request (fetchQueryEmbeddings), for a caller that needs the vectors themselves:
-     * Quote similar wording's comparison by meaning. As embedQuery, only the client-side sources are embedded for
-     * VectFox, and null is returned for a host-embedded source or without the transport, so a caller skips the
-     * comparison instead of sending a request the host answers without vectors.
+     * Quote similar wording's comparison by meaning. The batch route returns the vectors, so the sources it can embed
+     * are accepted (canEmbedQueryTexts: the client-side sources, and in TauriTavern every WebView-supported source)
+     * while a source only the host embeds in its own query request (Transformers) still returns null, as without the
+     * transport, so a caller skips the comparison instead of sending a request the host answers without vectors.
      * @param {string[]} searchTexts
      * @param {object} settings - VectFox settings
      * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the request
@@ -576,7 +578,8 @@ export class StandardBackend extends VectorBackend {
      */
     async embedQueries(searchTexts, settings, { signal = null } = {}) {
         if (!this.pluginAvailable) return null;
-        if (!CLIENT_SIDE_SOURCES.includes(settings.embedding_provider)) return null;
+        // Standard is the backend here whichever one the active setting names: its own batch route decides.
+        if (!canEmbedQueryTexts({ ...settings, vector_backend: 'standard' })) return null;
         return fetchQueryEmbeddings(searchTexts, settings, await getProviderSpecificParams(settings, true), { signal });
     }
 
