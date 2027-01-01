@@ -42,6 +42,7 @@ import {
 import {
     branchChatIdAtActivation, findEmbeddingMismatch, hasWindowsOfStory, matchCollectionToChat, pinsCarriedToBranch, toChunkOfChat,
 } from './eventbase-fork-core.js';
+import { isListingWithPayload } from './eventbase-window-record-core.js';
 import { sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 import { currentChatIdOf } from '../../shared/renamed-chat.js';
@@ -129,6 +130,12 @@ export async function findEventBaseForkSource(settings) {
         } catch (error) {
             log.warn(`[EventBase][fork] ${collectionId}: its events could not be read, so it is not compared with this chat:`, error);
             unread ??= { name: collectionNameOf(registryKey), error };
+            continue;
+        }
+        // A listing without the events' payload (hashes alone) cannot prove which events are this chat's: its record's
+        // windows were read from it, but fetching the events back to copy them would fail.
+        if (!isListingWithPayload(events.map(metadata => ({ metadata })))) {
+            log.verbose(`[EventBase][fork] ${collectionId}: its events came back without their payload, so it is not compared with this chat`);
             continue;
         }
         const match = matchCollectionToChat({ events, recordWindows: recordWindowsOf(registryKey) }, messages);

@@ -186,6 +186,13 @@ describe("another chat's collection locked to this chat", () => {
         await expect(findEventBaseForkSource(SETTINGS)).resolves.toEqual(NOTHING);
     });
 
+    it('is none for a listing without payload, even when its record holds windows of this chat', async () => {
+        host.lockedHere = [keyOf(OTHER)];
+        host.events[OTHER] = [{ _hash: 1 }, { _hash: 2 }];
+        host.recordWindows[keyOf(OTHER)] = ['101,102'];
+        await expect(findEventBaseForkSource(SETTINGS)).resolves.toEqual(NOTHING);
+    });
+
     it('is none on the other backend', async () => {
         host.lockedHere = [`vectra:${OTHER}`];
         await expect(findEventBaseForkSource(SETTINGS)).resolves.toEqual(NOTHING);
