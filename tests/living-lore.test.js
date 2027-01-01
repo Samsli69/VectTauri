@@ -176,6 +176,31 @@ describe('after an EventBase run', () => {
         expect(host.ask).not.toHaveBeenCalled();
     });
 
+    it("treats an entry named only by a merged persona name as the persona's in the card and in an answer", async () => {
+        host.settings.living_lore_follow_persona = true;
+        await runAfterEventBase();
+        expect((await rowOf()).isUpdated).toBe(true);
+        host.settings.living_lore_follow_persona = false;
+        host.merges = { Wren: ['Aldric'] };
+        const row = await rowOf();
+        expect(row).toMatchObject({ state: 'skipped', skipReason: 'persona', text: ALIVE, isUpdated: false });
+        expect(await undoLivingUpdate(row)).toEqual({ problem: null });
+        expect((await rowOf()).isUpdated).toBe(false);
+        expect(Object.values(host.metadata[LIVING_LORE_KEY].entries).flatMap(entry => entry.versions)).toEqual([]);
+    });
+
+    it("drops an answer for an entry that became the persona's through a merge while its model wrote it", async () => {
+        host.settings.living_lore_follow_persona = true;
+        host.ask = vi.fn(async () => {
+            host.settings.living_lore_follow_persona = false;
+            host.merges = { Wren: ['Aldric'] };
+            return DEATH;
+        });
+        await runAfterEventBase();
+        expect(await rowOf()).toMatchObject({ state: 'skipped', skipReason: 'persona', text: ALIVE, isUpdated: false });
+        expect(Object.values(host.metadata[LIVING_LORE_KEY]?.entries ?? {}).flatMap(entry => entry.versions)).toEqual([]);
+    });
+
     it('checks five entries at most, the others at the next run', async () => {
         host.books.Harbor = Object.fromEntries(Array.from({ length: 7 }, (_, uid) => [uid, { uid, comment: `Place ${uid}`, key: ['Aldric'], content: ALIVE }]));
         host.ask = vi.fn(async () => answer([]));

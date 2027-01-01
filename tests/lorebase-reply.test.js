@@ -43,6 +43,7 @@ const host = vi.hoisted(() => ({
     // Fast and Cheap [Jev]: Jev's connection, and its answer.
     jevConnection: null,
     jevAnswer: null,
+    merges: {},
 }));
 
 vi.mock('../src/sillytavern/chat.js', () => ({
@@ -123,6 +124,10 @@ vi.mock('../src/features/lorebase/lorebase-connection.js', async () => ({
     describeLoreBaseConnectionProblem: (reason, problem) => `${problem} Until then the entries selected for LoreBase stay out of replies.`,
 }));
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: vi.fn(), choicePopup: vi.fn() }));
+vi.mock('../src/features/eventbase/index.js', () => ({
+    collectionInUse: () => ({ collection: { collectionId: 'harbor', registryKey: 'qdrant:harbor' } }),
+    readEntityMerges: () => host.merges,
+}));
 vi.mock('../src/sillytavern/vector-storage.js', () => ({
     isVectorStorageWorldInfoOn: () => host.isWorldInfoSearchOn,
     turnOffVectorStorageWorldInfo: vi.fn(async () => { host.isWorldInfoSearchOn = false; return true; }),
@@ -243,6 +248,7 @@ beforeEach(() => {
         connection: { provider: 'connection_profile', connectionProfileId: 'p-jev' },
     };
     host.jevAnswer = { yes: { e1: 0.64, e2: 0.2 }, inputTokens: 40, usd: 0.00002 };
+    host.merges = {};
     // A fresh generation record for each test: a plain reply.
     afterCommands('normal', {});
 });
@@ -1041,6 +1047,34 @@ describe("the calls on LoreBase's connection", () => {
             expect(host.books['Harbor Atlas'].entries[0].content).toBe('Short.');
         } finally {
             delete host.settings.vecttauri.living_lore_enabled;
+            Object.assign(host.context, { chat, chatMetadata });
+        }
+    });
+
+    it("sends the lorebook's text for a persona entry named only by a merged name, until the persona is followed", async () => {
+        const words = count => Array.from({ length: count }, (_, index) => `word${index}`).join(' ');
+        const { livingEntryKey, textHash } = await import('../src/shared/living-lore-core.js');
+        host.books['Harbor Atlas'] = { entries: { 0: { ...LIGHTHOUSE, content: 'Short.' }, 1: { ...TIDEWARDENS, content: words(500) } } };
+        postChatCompletion.mockResolvedValue(pickOf(1, 2));
+        const { chat, chatMetadata } = host.context;
+        const tight = { ...settings, lorebase_lore_budget_tokens: 1 };
+        host.settings.vecttauri.living_lore_enabled = true;
+        host.settings.vecttauri.living_lore_follow_persona = false;
+        host.merges = { Wren: ['Lighthouse of Vell'] };
+        host.context.chat = chat.map((message, index) => ({ ...message, send_date: `day ${index}` }));
+        host.context.chatMetadata = { ...chatMetadata, vecttauri_living_lore: { entries: { [livingEntryKey('Harbor Atlas', 0)]: {
+            baseHash: textHash('Short.'), versions: [{ text: words(600), anchor: 'day 0', readTo: { at: 1, key: 1 }, changes: [] }],
+        } } } };
+        try {
+            // Its merged name makes the entry the persona's: the lorebook's short text stands, so both picks fit.
+            expect((await prepareLoreForReply('normal', tight)).sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell', 'Tidewardens']);
+            // Followed, the chat's updated text stands in, too long for both within the budget.
+            host.settings.vecttauri.living_lore_follow_persona = true;
+            expect((await prepareLoreForReply('normal', tight)).sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+        } finally {
+            delete host.settings.vecttauri.living_lore_enabled;
+            delete host.settings.vecttauri.living_lore_follow_persona;
+            host.merges = {};
             Object.assign(host.context, { chat, chatMetadata });
         }
     });

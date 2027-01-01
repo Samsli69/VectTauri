@@ -21,6 +21,20 @@ const bareName = name => bareTitle(String(name ?? '').normalize('NFKC'));
 const wordsOf = name => bareName(name).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 const holdsAll = (words, others) => others.every(word => words.includes(word));
 
+/**
+ * The names StoryArc's Entity tab merged with one of these, a list for each entity.
+ * @param {string[]} names
+ * @param {Record<string, string[]>} [merges] - Each kept name with the others of its entity
+ * @returns {string[][]}
+ */
+export function mergedGroupsOf(names, merges) {
+    const held = new Set(names.map(name => String(name).toLowerCase()));
+    return Object.entries(merges ?? {}).map(([kept, others]) => [kept, ...others]).filter(group => group.some(name => held.has(name.toLowerCase())));
+}
+
+/** Names with every other name merged with one of them, as mergedGroupsOf reads `merges`. */
+export const withMergedNames = (names, merges) => [...new Set([...names, ...mergedGroupsOf(names, merges).flat()])];
+
 /** The persona's name opening a title, then punctuation: "Wren, hero of the harbor". */
 const opensAsName = (title, persona) => new RegExp(`^${persona.join('[^\\p{L}\\p{N}]+')}\\s*[,:;–—]`, 'u').test(bareName(title));
 

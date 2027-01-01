@@ -37,7 +37,7 @@ import {
 } from '../lorebase/index.js';
 import {
     LIVING_STATE, applyEdits, audienceNote, checkEveryOf, entriesToCheck, eventNamer, eventPlacer, evidenceOf, isDecisive, livingRow, longestTextOf, positionOf,
-    withChecked, withEvidenceJudged, withLocked, withMergedNames, withProposal, withProposalAccepted, withProposalRejected, withUndone, withVersion, withoutLost,
+    withChecked, withEvidenceJudged, withLocked, withProposal, withProposalAccepted, withProposalRejected, withUndone, withVersion, withoutLost,
 } from './living-lore-core.js';
 import { changeQuestions, isWorthAnEdit, provenEdits, ratingsText, worthQuestions } from './living-lore-jev-core.js';
 import { editMessages, readEditsAnswer } from './living-lore-prompts.js';
@@ -141,6 +141,12 @@ async function followedEntries(entityLoreBook) {
     return entries;
 }
 
+/** StoryArc's entity merges of the open chat's collection, so a name merged with the persona's reads as theirs too. */
+function chatMerges() {
+    const collection = collectionInUse(extension_settings.vecttauri).collection;
+    return collection ? readEntityMerges([collection.registryKey]) : {};
+}
+
 const checkEveryNow = () => checkEveryOf(extension_settings.vecttauri[LIVING_LORE_SETTING.checkEvery]);
 const followPersonaNow = () => extension_settings.vecttauri[LIVING_LORE_SETTING.followPersona] === true;
 
@@ -165,7 +171,7 @@ export async function readLivingLore({ isAsked = false } = {}) {
     const merges = readEntityMerges([story.registryKey]);
     const read = {
         record: openChatLivingRecord(), anchors, checkEvery: checkEveryNow(), isAsked, merges, followPersona: followPersonaNow(),
-        personaNames: withMergedNames(chatPersonaNames(), merges), eventsNaming: eventNamer(events, holdsName),
+        personaNames: chatPersonaNames(merges), eventsNaming: eventNamer(events, holdsName),
     };
     return { problem: null, chatId, anchors, collectionId: story.collectionId, rows: entries.map(({ bookName, entry }) => ({ ...livingRow({ bookName, entry, ...read }), chatId })) };
 }
@@ -482,11 +488,14 @@ async function entryNow(bookName, uid) {
     }
 }
 
-/** An entry's text, update and lock in the open chat, its events left aside. */
-const standingOf = (bookName, entry, record) => livingRow({
-    bookName, entry, record, anchors: anchorsOf(storyMessages()), checkEvery: 1, personaNames: chatPersonaNames(),
-    followPersona: followPersonaNow(), eventsNaming: () => [],
-});
+/** An entry's text, update and lock in the open chat, its events left aside, its persona names with StoryArc's merges. */
+function standingOf(bookName, entry, record) {
+    const merges = chatMerges();
+    return livingRow({
+        bookName, entry, record, anchors: anchorsOf(storyMessages()), checkEvery: 1, personaNames: chatPersonaNames(merges),
+        followPersona: followPersonaNow(), merges, eventsNaming: () => [],
+    });
+}
 
 /**
  * Change one entry's record, in the chat its row was read in, while it still stands as that row shows it.

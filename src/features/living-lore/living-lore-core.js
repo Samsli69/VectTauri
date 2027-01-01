@@ -6,7 +6,7 @@
  */
 import { bareTitle } from '../../shared/entry-title-core.js';
 import { currentTextOf, currentVersionOf, emptyLivingEntry, livingEntryKey, textHash } from '../../shared/living-lore-core.js';
-import { isPersonaEntry } from '../../shared/persona-names-core.js';
+import { isPersonaEntry, mergedGroupsOf, withMergedNames } from '../../shared/persona-names-core.js';
 
 /** @typedef {import('../../shared/living-lore-core.js').LivingEntry} LivingEntry */
 /** @typedef {import('../../shared/living-lore-core.js').LoreVersion} LoreVersion */
@@ -103,19 +103,7 @@ function namesOf(entry) {
         && [...name].length >= (DENSE_SCRIPT.test(name) ? SHORTEST_DENSE_NAME : SHORTEST_NAME));
 }
 
-/**
- * The names StoryArc's Entity tab merged with one of these, a list for each entity.
- * @param {string[]} names
- * @param {Record<string, string[]>} [merges] - Each kept name with the others of its entity
- * @returns {string[][]}
- */
-function mergedGroupsOf(names, merges) {
-    const held = new Set(names.map(name => String(name).toLowerCase()));
-    return Object.entries(merges ?? {}).map(([kept, others]) => [kept, ...others]).filter(group => group.some(name => held.has(name.toLowerCase())));
-}
-
-/** Names with every other name merged with one of them, as mergedGroupsOf reads `merges`. */
-export const withMergedNames = (names, merges) => [...new Set([...names, ...mergedGroupsOf(names, merges).flat()])];
+export { withMergedNames };
 
 /** What a secret's line ends with for the model: who knows it. */
 export const audienceNote = ({ informed_characters: people }) => (Array.isArray(people) && people.length ? ` [known only to ${people.join(', ')}]` : '');

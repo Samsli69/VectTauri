@@ -26,7 +26,7 @@ import { lastGenerationPastCommands } from '../../shared/last-generation.js';
 import { generationPastCommands } from '../../shared/last-generation-core.js';
 import { notifyInvalidModel, notifySetupIncomplete } from '../../shared/model-config-notifier.js';
 import { renamedChatIds } from '../../shared/renamed-chat.js';
-import { withLivingText } from '../../shared/living-lore.js';
+import { livingTextReader, withLivingText } from '../../shared/living-lore.js';
 import { resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
 import { ON_STEP_FAILURE, STEP_KINDS, describeRunEnd, describeRunSteps, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { llmConnectionLabel, modelCallQueueOf } from '../llm-provider/index.js';
@@ -60,6 +60,7 @@ import { booksWithUnreadVectors, followEditedBooks, readBookVectors, searchReply
 import { isEntryReady } from './lorebase-readiness.js';
 import { capLoreTokens } from '../../shared/scene-budget-core.js';
 import { toast } from '../../shared/toast.js';
+import { collectionInUse, readEntityMerges } from '../eventbase/index.js';
 
 const LOREBASE = 'LoreBase';
 // A try's report type: the pick for the next reply, with no reply sent.
@@ -203,6 +204,9 @@ async function booksTakingPart(settings, run) {
     }
     if (!books.length) return { books, unreadyBooks: [] };
     const bookNames = books.map(book => book.bookName);
+    // StoryArc's entity merges of the open chat's collection, so a name merged with the persona's reads as theirs too.
+    const collection = collectionInUse(settings).collection;
+    const textOf = livingTextReader({ merges: collection ? readEntityMerges([collection.registryKey]) : {} });
     const unreadVectorBooks = booksWithUnreadVectors(bookNames, settings);
     const [keys] = await Promise.all([
         run.step(bookReadStep("reading the lorebooks' keys"), signal => readBookKeys(bookNames, { signal })),
@@ -221,7 +225,7 @@ async function booksTakingPart(settings, run) {
             unreadyBooks.push({ bookName: book.bookName, count: unready });
         }
         // Its text is this chat's from here on, as the scan sends it; what its keys and vectors were made from is above.
-        if (entries.length) ready.push({ ...book, entries: withLivingText(book.bookName, entries), keysByUid, descriptionsByUid: storedDescriptionsOf(book.bookName) });
+        if (entries.length) ready.push({ ...book, entries: withLivingText(book.bookName, entries, textOf), keysByUid, descriptionsByUid: storedDescriptionsOf(book.bookName) });
     }
     return { books: ready, unreadyBooks };
 }

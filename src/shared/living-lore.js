@@ -22,16 +22,19 @@ export const saveOpenChatLivingRecord = record => saveChatMetadataField(LIVING_L
 
 /**
  * Reads the text of an entry the open chat sends, against its messages as they are now.
+ * @param {{merges?: Record<string, string[]>|null}} [options] - merges: StoryArc's entity merges of the chat's
+ *   collection, so a name merged with the persona's reads as the persona's too (chatPersonaNames); none by default, as
+ *   shared code reads no feature's merges
  * @returns {(bookName: string, entry: {uid: number|string, content?: string}) => string|undefined}
  */
-export function livingTextReader() {
+export function livingTextReader({ merges = null } = {}) {
     const asWritten = (_bookName, entry) => entry.content;
     if (!isLivingLoreOn()) return asWritten;
     const { entries } = openChatLivingRecord();
     if (!Object.values(entries).some(entry => entry.versions.length)) return asWritten;
     const anchors = anchorsOf(storyMessages());
     const followsPersona = extension_settings.vecttauri?.[LIVING_LORE_SETTING.followPersona] === true;
-    const personaNames = followsPersona ? [] : chatPersonaNames();
+    const personaNames = followsPersona ? [] : chatPersonaNames(merges);
     return (bookName, entry) => {
         const living = entries[livingEntryKey(bookName, entry.uid)];
         if (!living || (!followsPersona && isPersonaEntry(entry, personaNames))) return entry.content;

@@ -9,7 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { oneSelectionRecord } from './lorebase-book-record.js';
 
-const host = vi.hoisted(() => ({ listeners: [], ready: [], chat: [], metadata: {}, settings: { vecttauri: {} }, books: {}, forced: [] }));
+const host = vi.hoisted(() => ({ listeners: [], ready: [], chat: [], metadata: {}, settings: { vecttauri: {} }, books: {}, forced: [], merges: {} }));
 vi.mock('../src/sillytavern/chat.js', () => ({
     getContext: () => ({ name1: 'Wren', chat: host.chat, chatMetadata: host.metadata }), getCurrentChatId: () => 'chat-harbor', saveChatMetadataField: vi.fn(),
 }));
@@ -31,6 +31,10 @@ vi.mock('../src/sillytavern/world-info.js', () => ({
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: host.settings, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/sillytavern/vector-storage.js', () => ({ isVectorStorageWorldInfoOn: () => false }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), domain: vi.fn(), enabled: () => false } }));
+vi.mock('../src/features/eventbase/index.js', () => ({
+    collectionInUse: () => ({ collection: { collectionId: 'harbor', registryKey: 'qdrant:harbor' } }),
+    readEntityMerges: () => host.merges,
+}));
 
 const { LIVING_LORE_KEY, livingEntryKey, readLivingRecord } = await import('../src/shared/living-lore-core.js');
 const { withVersion } = await import('../src/features/living-lore/living-lore-core.js');
@@ -57,6 +61,7 @@ const scan = async () => {
 
 beforeEach(() => {
     host.forced = [];
+    host.merges = {};
     host.chat = messages(10);
     host.metadata = { [LIVING_LORE_KEY]: recordOf('Harbor', 3) };
     host.settings.vecttauri = { living_lore_enabled: true, lorebase_enabled: true, vector_backend: 'qdrant' };
@@ -92,6 +97,15 @@ describe("the living lorebook's text in a scan", () => {
         expect((await scan()).personaLore[0].content).toBe(DEAD);
         host.settings.vecttauri.living_lore_follow_persona = false;
         expect((await scan()).personaLore[0].content).toBe(ALIVE);
+    });
+
+    it("treats an entry named only by a name merged with the persona's as the persona's, sending its update only while followed", async () => {
+        host.merges = { Wren: ['King'] };
+        host.metadata = { [LIVING_LORE_KEY]: recordOf('Harbor', 3) };
+        host.settings.vecttauri.living_lore_follow_persona = false;
+        expect((await scan()).globalLore[0].content).toBe(ALIVE);
+        host.settings.vecttauri.living_lore_follow_persona = true;
+        expect((await scan()).globalLore[0].content).toBe(DEAD);
     });
 
     it.each([

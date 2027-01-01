@@ -5,14 +5,22 @@
  */
 import { eventSource, event_types } from '../../sillytavern/events.js';
 import { log } from '../../sillytavern/log.js';
+import { extension_settings } from '../../sillytavern/settings.js';
 import { livingTextReader } from '../../shared/living-lore.js';
+import { collectionInUse, readEntityMerges } from '../eventbase/index.js';
 
 const LISTS = ['globalLore', 'characterLore', 'chatLore', 'personaLore'];
+
+/** StoryArc's entity merges of the open chat's collection, so a name merged with the persona's reads as theirs too. */
+function chatMerges() {
+    const collection = collectionInUse(extension_settings.vecttauri).collection;
+    return collection ? readEntityMerges([collection.registryKey]) : {};
+}
 
 /** A failure leaves the scan as SillyTavern loaded it. */
 function setLivingTexts(loaded) {
     try {
-        const textOf = livingTextReader();
+        const textOf = livingTextReader({ merges: chatMerges() });
         let count = 0;
         for (const entry of LISTS.flatMap(list => loaded?.[list] ?? [])) {
             const text = textOf(entry.world, entry);
