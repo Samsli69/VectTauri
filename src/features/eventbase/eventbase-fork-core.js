@@ -132,6 +132,21 @@ export function pinsCarriedToBranch(parentPins, copiedChunks) {
 }
 
 /**
+ * The chat ID a fork's locks and parent unlock belong to when it activates its collection. A branch renamed while the
+ * copy ran has a new chat ID (CHAT_RENAMED): while the branch is still the open chat, that live ID is the name it has
+ * now; when another chat is open by then, the rename the page load followed gives it; else the ID it started with.
+ *
+ * @param {{chatId: string, chatUUID: string, followedChatId?: string, openChatId?: string|null, openChatUUID?: string|null}} names -
+ *   chatId: the branch's ID when the fork started; chatUUID: the branch's UUID; followedChatId: currentChatIdOf(chatId);
+ *   openChatId/openChatUUID: the chat open now
+ * @returns {string}
+ */
+export function branchChatIdAtActivation({ chatId, chatUUID, followedChatId = chatId, openChatId = null, openChatUUID = null }) {
+    if (openChatUUID && openChatUUID === chatUUID && openChatId) return String(openChatId);
+    return String(followedChatId || chatId);
+}
+
+/**
  * First chunk embedded with a different provider or model than the current
  * settings, or null. Fields absent from a chunk's payload are not compared.
  *

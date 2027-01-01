@@ -24,6 +24,7 @@ vi.mock('../src/sillytavern/identifiers.js', () => ({
 
 const metadata = await import('../src/features/collections/collection-metadata.js');
 const { log } = await import('../src/sillytavern/log.js');
+const { currentChatIdOf, rememberChatRename } = await import('../src/shared/renamed-chat.js');
 
 const HARBOR = 'qdrant:vf_eventbase_qdrant_wren_harbor_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 const ARCHIVE = 'qdrant:vf_archiveevent_qdrant_wren_harbor_cccccccc-3333-4333-8333-cccccccccccc';
@@ -73,5 +74,25 @@ describe("a chat's rename", () => {
     it('moves nothing when the name saved is the old one', () => {
         expect(metadata.moveCollectionChatLocks('Wren - harbor', 'Wren - harbor')).toBe(0);
         expect(metadata.getCollectionLocks(HARBOR)).toEqual(['Wren - harbor']);
+    });
+});
+
+describe('a rename followed for work under way across it (a fork copy)', () => {
+    it('resolves the chat ID through the rename chain, including a rename that moved no lock yet', async () => {
+        rememberChatRename('Wren - cove', 'Wren - bay');
+        rememberChatRename('Wren - bay', 'Wren - cape');
+        expect(currentChatIdOf('Wren - cove')).toBe('Wren - cape');
+        expect(currentChatIdOf('Wren - bay')).toBe('Wren - cape');
+        expect(currentChatIdOf('Wren - untouched')).toBe('Wren - untouched');
+
+        // No collection is locked to the branch yet: the rename is still remembered for the fork about to lock it.
+        await metadata.followChatRenameOfCollections({ oldFileName: 'Wren - cape.jsonl', newFileName: 'Wren: port?.jsonl' });
+        expect(currentChatIdOf('Wren - cove')).toBe('Wren port');
+    });
+
+    it('does not follow a rename whose saved name the server could not tell', async () => {
+        host.isCleanerDown = true;
+        await metadata.followChatRenameOfCollections({ oldFileName: 'Wren - quay.jsonl', newFileName: 'Wren - lost.jsonl' });
+        expect(currentChatIdOf('Wren - quay')).toBe('Wren - quay');
     });
 });

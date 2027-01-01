@@ -12,7 +12,7 @@
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { parseRegistryKey, parseCollectionId } from '../../shared/collection-ids.js';
 import { log } from '../../sillytavern/log.js';
-import { renamedChatIds } from '../../shared/renamed-chat.js';
+import { rememberChatRename, renamedChatIds } from '../../shared/renamed-chat.js';
 import { chatLocksOf, planCollectionLockCleanup } from './collection-lock-cleanup-core.js';
 
 // ============================================================================
@@ -494,6 +494,9 @@ export async function followChatRenameOfCollections(renamed) {
         log.warn('VectFox: could not learn the name a renamed chat was saved under, so its collection locks stay on the old name:', error);
         return;
     }
+    // Remembered before moving the locks: an operation under way across the rename (a fork's copy) resolves the chat's
+    // current ID as the rename lands, whichever of the two runs first.
+    rememberChatRename(chatIds.oldChatId, chatIds.newChatId);
     const movedCount = moveCollectionChatLocks(chatIds.oldChatId, chatIds.newChatId);
     if (!movedCount) return;
     log.lifecycle(`VectFox: moved the chat locks of ${movedCount} collection(s) to the renamed chat "${chatIds.newChatId}"`);

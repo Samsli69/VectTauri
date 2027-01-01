@@ -72,6 +72,7 @@ const { insertChunksWithVectors, removeCollectionLock } = await import('../src/f
 const { deleteVectorItems, getSavedHashes } = await import('../src/features/vector-backend/index.js');
 const { useChatCollection } = await import('../src/features/eventbase/eventbase-chat-collections.js');
 const { markWindowExtracted, setVectorizationTip, writeEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
+const { rememberChatRename } = await import('../src/shared/renamed-chat.js');
 
 const SETTINGS = { vector_backend: 'qdrant' };
 const BRANCH_FIRST = `vf_eventbase_qdrant_wren_keeper_${ids.branch}`;
@@ -168,6 +169,41 @@ describe('the chat a fork writes into', () => {
         insertChunksWithVectors.mockImplementationOnce(async () => { host.openChat = OTHER_CHAT; });
         await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}` });
         expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: 'Harbor Night - branch' });
+    });
+
+    it('locks the branch under the name it was renamed to during the copy, and unlocks the parent there', async () => {
+        host.lockedToBranch = [`qdrant:${PARENT_LATER}`];
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        const renamed = 'Harbor Night - storm';
+        insertChunksWithVectors.mockImplementationOnce(async () => {
+            rememberChatRename('Harbor Night - branch', renamed);
+            host.openChat = { id: renamed, uuid: ids.branch };
+        });
+        await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}` });
+        expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: renamed });
+        expect(removeCollectionLock).toHaveBeenCalledWith(`qdrant:${PARENT_LATER}`, 'Harbor Night - branch');
+        expect(removeCollectionLock).toHaveBeenCalledWith(`qdrant:${PARENT_LATER}`, renamed);
+    });
+
+    it('follows a rename followed during the copy even when another chat is open by the end', async () => {
+        host.lockedToBranch = [`qdrant:${PARENT_LATER}`];
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        insertChunksWithVectors.mockImplementationOnce(async () => {
+            rememberChatRename('Harbor Night - branch', 'Harbor Night - bay');
+            rememberChatRename('Harbor Night - bay', 'Harbor Night - cape');
+            host.openChat = OTHER_CHAT;
+        });
+        await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}` });
+        expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: 'Harbor Night - cape' });
+        expect(removeCollectionLock).toHaveBeenCalledWith(`qdrant:${PARENT_LATER}`, 'Harbor Night - cape');
+    });
+
+    it('is the branch under the name it was renamed to since the source was looked up', async () => {
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        const renamed = 'Harbor Night - renamed';
+        host.openChat = { id: renamed, uuid: ids.branch };
+        await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}` });
+        expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: renamed });
     });
 
     it('marks the parent\'s windows read before the split, empty ones included, so the branch does not pay for them again', async () => {

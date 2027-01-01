@@ -40,12 +40,14 @@ import {
     collectSourceMessageHashes,
     selectChunksBeforeSplit,
     toBranchChunk,
+    branchChatIdAtActivation,
     findEmbeddingMismatch,
     summarizeCopiedWindows,
     windowsReadBeforeSplit,
     pinsCarriedToBranch,
 } from './eventbase-fork-core.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
+import { currentChatIdOf } from '../../shared/renamed-chat.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { log } from '../../sillytavern/log.js';
 
@@ -172,10 +174,13 @@ export async function findEventBaseForkSource(settings) {
  */
 export async function forkEventBaseFromSource(settings, source) {
     // Another chat opened since would be written into, and lose its whole collection if the copy stops halfway.
-    const { chatId, chatUUID } = source.branch;
-    if (getCurrentChatId() !== chatId || getChatUUID() !== chatUUID) {
-        throw new Error(`Another chat was opened, so nothing was forked. Open ${chatId} and turn auto-sync on there again.`);
+    // A branch renamed since the source was looked up keeps its chat UUID: its live ID is the one to lock and unlock.
+    const { chatId: lookedUpChatId, chatUUID } = source.branch;
+    const openChatId = getCurrentChatId();
+    if (!openChatId || getChatUUID() !== chatUUID) {
+        throw new Error(`Another chat was opened, so nothing was forked. Open ${currentChatIdOf(lookedUpChatId)} and turn auto-sync on there again.`);
     }
+    let chatId = openChatId;
 
     const targetCollectionId = buildEventBaseCollectionId(chatUUID, settings?.vector_backend);
     const targetRegistryKey = buildRegistryKey(targetCollectionId, settings);
@@ -243,6 +248,12 @@ export async function forkEventBaseFromSource(settings, source) {
             }, abortController.signal);
         }
         progressTracker.updateProgress(3, 'Activating for this chat...');
+        // A rename that landed while the copy ran moved its locks (followChatRenameOfCollections) and left its old
+        // name behind: activate under the branch's current ID, and clear the parent's unlock under both names so no
+        // lock stays on the old one whichever moment the rename fell in.
+        const activeChatId = branchChatIdAtActivation({
+            chatId, chatUUID, followedChatId: currentChatIdOf(chatId), openChatId: getCurrentChatId(), openChatUUID: getChatUUID(),
+        });
         registerCollection(targetRegistryKey);
         const { storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges } = getCollectionMeta(source.registryKey);
         setCollectionMeta(targetRegistryKey, { scope: 'chat', storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges });
@@ -251,10 +262,15 @@ export async function forkEventBaseFromSource(settings, source) {
         invalidateCoreFactsCache(targetCollectionId);
         // In use in the branch, its other own collections unlocked there; the parent's collection it copied is a
         // collection of another chat, unlocked below.
-        useChatCollection(targetRegistryKey, { chatId });
-        for (const shared of sharedCollectionsLockedHere({ chatUUID, chatId }).otherChats) {
+        useChatCollection(targetRegistryKey, { chatId: activeChatId });
+        const parentLocks = new Set([
+            ...sharedCollectionsLockedHere({ chatUUID, chatId: activeChatId }).otherChats,
+            ...(activeChatId !== chatId ? sharedCollectionsLockedHere({ chatUUID, chatId }).otherChats : []),
+        ]);
+        for (const shared of parentLocks) {
             if (shared.collectionId !== source.collectionId) continue;
             removeCollectionLock(shared.registryKey, chatId);
+            if (activeChatId !== chatId) removeCollectionLock(shared.registryKey, activeChatId);
         }
 
         const { tip: eventTip, sourceHashLists } = summarizeCopiedWindows(copiedChunks);

@@ -19,6 +19,7 @@ import {
     findEmbeddingMismatch,
     summarizeCopiedWindows,
     windowsReadBeforeSplit,
+    branchChatIdAtActivation,
 } from '../src/features/eventbase/eventbase-fork-core.js';
 
 const message = (name, mes) => ({ name, mes });
@@ -234,5 +235,21 @@ describe('pinsCarriedToBranch', () => {
         const copied = [{ hash: 11 }, { hash: 12 }, { hash: 13 }];
         expect(pinsCarriedToBranch([12, '13', 99], copied)).toEqual([12, 13]);
         expect(pinsCarriedToBranch([], copied)).toEqual([]);
+    });
+});
+
+describe('branchChatIdAtActivation', () => {
+    it('locks the live open branch under the ID it has now, renamed or not', () => {
+        expect(branchChatIdAtActivation({ chatId: 'Harbor Night - branch', chatUUID: 'branch-uuid', followedChatId: 'Harbor Night - branch', openChatId: 'Harbor Night - storm', openChatUUID: 'branch-uuid' }))
+            .toBe('Harbor Night - storm');
+        expect(branchChatIdAtActivation({ chatId: 'Harbor Night - branch', chatUUID: 'branch-uuid', openChatId: 'Harbor Night - branch', openChatUUID: 'branch-uuid' }))
+            .toBe('Harbor Night - branch');
+    });
+
+    it('follows a rename followed while the copy ran when another chat is open by the end', () => {
+        expect(branchChatIdAtActivation({ chatId: 'Harbor Night - branch', chatUUID: 'branch-uuid', followedChatId: 'Harbor Night - storm', openChatId: 'Lantern Street', openChatUUID: 'other-uuid' }))
+            .toBe('Harbor Night - storm');
+        expect(branchChatIdAtActivation({ chatId: 'Harbor Night - branch', chatUUID: 'branch-uuid', followedChatId: 'Harbor Night - branch', openChatId: null, openChatUUID: null }))
+            .toBe('Harbor Night - branch');
     });
 });
