@@ -336,3 +336,80 @@ describe('the progress panel over a SillyTavern popup', () => {
         expect(tracker.panel.parentElement).toBe(popup);
     });
 });
+
+describe('a run owning the progress panel', () => {
+    // Bug EB-05: a pass or auto-sync that ended late overwrote the title, Stop and verdict of the run on the panel.
+    it('keeps the panel, Stop and verdict of the run that holds it, not of an older run', () => {
+        tracker = new ProgressTracker();
+        const first = tracker.show('Entity-Lore', 4, 'Entries');
+        const firstStop = vi.fn();
+        first.setCancelHandler(firstStop);
+        const second = tracker.show('Linking story events', 10, 'Events');
+        const secondStop = vi.fn();
+        second.setCancelHandler(secondStop);
+
+        first.updateProgress(2, 'older status');
+        first.addError('older error');
+        first.clearCancelHandler();
+        first.complete(false, 'older verdict');
+
+        expect(part('title').textContent).toBe('Linking story events');
+        expect(part('status').textContent).not.toContain('older status');
+        expect(part('status').textContent).not.toContain('older verdict');
+        expect(panel().dataset.progressOutcome).toBeUndefined();
+        expect(tracker.isComplete).toBe(false);
+        expect(isShown(part('stop'))).toBe(true);
+        click('stop');
+        expect(secondStop).toHaveBeenCalledTimes(1);
+        expect(firstStop).not.toHaveBeenCalled();
+
+        second.complete(true, '1 entry written');
+        expect(part('status').textContent).toContain('1 entry written');
+        expect(panel().dataset.progressOutcome).toBe('success');
+    });
+
+    it('ignores a run that never took the panel while the run that took it still goes', () => {
+        tracker = new ProgressTracker();
+        const owned = tracker.show('Entity-Lore', 4, 'Entries');
+        const stop = vi.fn();
+        owned.setCancelHandler(stop);
+
+        // An auto-sync that shows no panel and ends: its calls without a handle must not replace the owner's words,
+        // Stop or verdict.
+        tracker.setCancelHandler(() => { throw new Error('background stop'); });
+        tracker.updateProgress(3, 'Auto-sync status');
+        tracker.addError('auto-sync failed');
+        tracker.clearCancelHandler();
+        tracker.complete(false, 'Auto-sync stopped before the reply');
+
+        expect(part('title').textContent).toBe('Entity-Lore');
+        expect(part('status').textContent).not.toContain('Auto-sync');
+        expect(tracker.isComplete).toBe(false);
+        expect(isShown(part('stop'))).toBe(true);
+        click('stop');
+        expect(stop).toHaveBeenCalledTimes(1);
+        owned.complete(true, '1 entry written');
+        expect(panel().dataset.progressOutcome).toBe('success');
+    });
+
+    it('keeps callers without a handle working: show returns one, and direct calls still drive the panel', () => {
+        tracker = new ProgressTracker();
+        const handle = tracker.show('EventBase Extraction', 6, 'Windows');
+        expect(handle).toBeTruthy();
+        tracker.setCancelHandler(() => {});
+        tracker.updateProgress(3, '3 windows read');
+        expect(part('status').textContent).toBe('3 windows read');
+        tracker.complete(true, 'Done');
+        expect(part('status').textContent).toContain('Done');
+        expect(tracker.hasActiveRun()).toBe(false);
+    });
+
+    it('says a run is active until it ends, so a background run can leave its panel alone', () => {
+        tracker = new ProgressTracker();
+        expect(tracker.hasActiveRun()).toBe(false);
+        const run = tracker.show('Entity-Lore', 2, 'Entries');
+        expect(tracker.hasActiveRun()).toBe(true);
+        run.complete(true, 'Done');
+        expect(tracker.hasActiveRun()).toBe(false);
+    });
+});

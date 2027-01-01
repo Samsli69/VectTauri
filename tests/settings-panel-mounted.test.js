@@ -31,7 +31,8 @@ vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {} }))
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: h.store, saveSettingsDebounced: vi.fn(), saveSettings: vi.fn() }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: (_, k) => k === 'then' ? undefined : () => {} }) }));
 vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => h.chat, getContext: () => ({ chatMetadata: { integrity: h.uuid[h.chat], ...(h.mainChat ? { main_chat: h.mainChat } : {}) }, chat: [] }), chat_metadata: { get integrity() { return h.uuid[h.chat]; } }, substituteParams: s => s }));
-vi.mock('../src/sillytavern/events.js', () => ({ eventSource: { on: (name, handler) => { (h.listeners[name] ??= []).push(handler); }, makeLast: vi.fn() }, event_types: { CHAT_CHANGED: 'chat_changed' } }));
+vi.mock('../src/sillytavern/events.js', () => ({ eventSource: { on: (name, handler) => { (h.listeners[name] ??= []).push(handler); }, removeListener: vi.fn(), makeLast: vi.fn() }, event_types: { CHAT_CHANGED: 'chat_changed', GENERATION_ENDED: 'generation_ended', GENERATION_STOPPED: 'generation_stopped' } }));
+vi.mock('../src/sillytavern/generation.js', () => ({ get is_send_press() { return false; }, stopGeneration: vi.fn() }));
 vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../src/sillytavern/popup.js', () => ({ choicePopup: vi.fn(async () => 'catch-up'), noticePopup: vi.fn(), confirmPopup: vi.fn(), openPanelPopup: vi.fn() }));
 vi.mock('../src/shared/chat-messages.js', () => ({ storyMessages: () => Array.from({ length: h.lengths[h.chat] }, (_, i) => ({ mes: 'm' + i, name: 'x', is_user: i % 2 === 0 })), chatMessages: () => [] }));

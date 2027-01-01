@@ -82,8 +82,23 @@ const progressMock = vi.hoisted(() => ({
     updateEmbeddingProgress: vi.fn(),
     addError: vi.fn(),
     complete: vi.fn(),
+    hasActiveRun: vi.fn(),
 }));
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: progressMock }));
+
+// SillyTavern's generation flag and event source: automatic linking waits for the end of a generation.
+const linkGeneration = vi.hoisted(() => ({ isSending: false, listeners: new Map() }));
+vi.mock('../src/sillytavern/generation.js', () => ({ get is_send_press() { return linkGeneration.isSending; } }));
+vi.mock('../src/sillytavern/events.js', () => ({
+    event_types: { GENERATION_ENDED: 'generation_ended', GENERATION_STOPPED: 'generation_stopped' },
+    eventSource: {
+        on: (name, handler) => {
+            if (!linkGeneration.listeners.has(name)) linkGeneration.listeners.set(name, new Set());
+            linkGeneration.listeners.get(name).add(handler);
+        },
+        removeListener: (name, handler) => linkGeneration.listeners.get(name)?.delete(handler),
+    },
+}));
 
 const logWarnMock = vi.fn();
 const logVerboseMock = vi.fn();
@@ -139,6 +154,9 @@ const writtenLinks = () => Object.fromEntries(updateChunkMetadataMock.mock.calls
 beforeEach(() => {
     vi.clearAllMocks();
     resetOpenRouterCatalogueCache();
+    progressMock.hasActiveRun.mockReturnValue(false);
+    linkGeneration.isSending = false;
+    linkGeneration.listeners.clear();
     connection.queue = new CallQueue();
     fetchPortableChunksMock.mockReset();
     queryCollectionMock.mockReset();
@@ -1559,5 +1577,132 @@ describe('links work in one turn per collection', () => {
         expect(deleteResult).toEqual({ writtenCount: 1, failedCount: 0, isStopped: false });
         expect(moveResult).toEqual({ writtenCount: 1, failedCount: 0, isStopped: false });
         expect(writtenLinks()).toEqual({ 1: [link], 2: null });
+    });
+});
+
+describe('automatic linking around a generation and another run\'s panel', () => {
+    const autoSettings = { ...settings, story_arc_auto_link: true };
+    const answerEmptyLinks = async ({ userMessage }) => {
+        const headings = [...userMessage.matchAll(/EVENT N(\d+):/g)].map(match => match[1]);
+        return headings.length
+            ? { results: headings.map(heading => ({ event: `N${heading}`, links: [] })) }
+            : { links: [] };
+    };
+    const fireGenerationEvent = (name) => {
+        linkGeneration.isSending = false;
+        for (const handler of [...(linkGeneration.listeners.get(name) ?? [])]) handler();
+    };
+    const fullPassEvents = () => Array.from({ length: 60 }, (_, i) => stored(i + 1, (i + 1) * 10));
+
+    // Bug EB-05: auto-sync before a reply stored events during generation, and linking ran a full pass beside the reply.
+    it('defers automatic linking while SillyTavern is generating, and runs it once the generation ends', async () => {
+        const collectionId = 'vf_eventbase_generation_defer';
+        const events = fullPassEvents();
+        listStoryEventsMock.mockResolvedValue(events);
+        fetchPortableChunksMock.mockResolvedValue(events.map(event => chunk(event._hash, event.source_window_start)));
+        callLlmForJsonMock.mockImplementation(answerEmptyLinks);
+        linkGeneration.isSending = true;
+
+        await linkNewStoryEvents({ collectionId, newEventIds: ['id60'], settings: autoSettings });
+
+        expect(listStoryEventsMock).not.toHaveBeenCalled();
+        expect(fetchPortableChunksMock).not.toHaveBeenCalled();
+        expect(callLlmForJsonMock).not.toHaveBeenCalled();
+        expect(progressMock.show).not.toHaveBeenCalled();
+        expect(globalThis.toastr.info).not.toHaveBeenCalled();
+        expect(linkGeneration.listeners.get('generation_ended')?.size).toBe(1);
+
+        fireGenerationEvent('generation_ended');
+        await vi.waitFor(() => expect(progressMock.complete).toHaveBeenCalled());
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+        expect(progressMock.show.mock.calls.some(([title]) => title === 'Linking story events')).toBe(true);
+        expect(updateChunkMetadataMock).toHaveBeenCalledTimes(60);
+        expect(linkGeneration.listeners.get('generation_ended').size).toBe(0);
+    });
+
+    it('defers a small backlog too, and links the new event after the generation stops', async () => {
+        const collectionId = 'vf_eventbase_generation_small';
+        listStoryEventsMock.mockResolvedValue([stored(1, 10, { story_links: [] }), stored(2, 20, { story_links: [] }), stored(3, 30)]);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        linkGeneration.isSending = true;
+
+        await linkNewStoryEvents({ collectionId, newEventIds: ['id3'], settings: autoSettings });
+        expect(listStoryEventsMock).not.toHaveBeenCalled();
+        expect(callLlmForJsonMock).not.toHaveBeenCalled();
+
+        fireGenerationEvent('generation_stopped');
+        await vi.waitFor(() => expect(writtenLinks()).toEqual({ 3: [] }));
+        expect(listStoryEventsMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start the StoryArc page\'s first pass while SillyTavern is generating', async () => {
+        linkGeneration.isSending = true;
+        expect((await autoLinkFirstPass(autoSettings)).started).toBe(false);
+        expect(listStoryEventsMock).not.toHaveBeenCalled();
+    });
+
+    // EB-05: an automatic pass must not take the panel and Stop of a run the player is watching.
+    it('leaves another run\'s panel alone, and runs its full pass once that run is gone', async () => {
+        const collectionId = 'vf_eventbase_panel_busy';
+        const events = fullPassEvents();
+        listStoryEventsMock.mockResolvedValue(events);
+        fetchPortableChunksMock.mockResolvedValue(events.map(event => chunk(event._hash, event.source_window_start)));
+        callLlmForJsonMock.mockImplementation(answerEmptyLinks);
+        progressMock.hasActiveRun.mockReturnValue(true);
+
+        await linkNewStoryEvents({ collectionId, newEventIds: ['id60'], settings: autoSettings });
+
+        expect(progressMock.show).not.toHaveBeenCalled();
+        expect(fetchPortableChunksMock).not.toHaveBeenCalled();
+        expect(globalThis.toastr.info).not.toHaveBeenCalled();
+        expect(linkGeneration.listeners.get('generation_ended')?.size ?? 0).toBe(0);
+
+        progressMock.hasActiveRun.mockReturnValue(false);
+        await linkNewStoryEvents({ collectionId, newEventIds: ['id60'], settings: autoSettings });
+        await vi.waitFor(() => expect(progressMock.complete).toHaveBeenCalled());
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+        expect(progressMock.show.mock.calls.some(([title]) => title === 'Linking story events')).toBe(true);
+    });
+
+    // EB-05: the pass drives the panel handle show() returns, so a run that took the panel since keeps its Stop/verdict.
+    it('drives the pass through the panel handle it got, and ends if another run took the panel while events were read', async () => {
+        const collectionId = 'vf_eventbase_panel_handoff';
+        const handle = {
+            setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), updateProgress: vi.fn(), updateEmbeddingProgress: vi.fn(),
+            addError: vi.fn(), complete: vi.fn(), isCurrent: vi.fn(() => false),
+        };
+        progressMock.show.mockReturnValueOnce(handle);
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20)]);
+        callLlmForJsonMock.mockResolvedValue({ links: [] });
+
+        const result = await runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: true });
+
+        expect(handle.setCancelHandler).toHaveBeenCalledWith(expect.any(Function));
+        expect(result).toEqual({ decidedCount: 0, failedCount: 0, isStopped: true });
+        expect(callLlmForJsonMock).not.toHaveBeenCalled();
+        expect(updateChunkMetadataMock).not.toHaveBeenCalled();
+        expect(handle.complete).not.toHaveBeenCalled();
+        expect(handle.clearCancelHandler).toHaveBeenCalled();
+        expect(progressMock.complete).not.toHaveBeenCalled();
+    });
+
+    it('shows and completes a pass through the panel handle show returned', async () => {
+        const collectionId = 'vf_eventbase_panel_handle';
+        const handle = {
+            setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), updateProgress: vi.fn(), updateEmbeddingProgress: vi.fn(),
+            addError: vi.fn(), complete: vi.fn(), isCurrent: () => true,
+        };
+        progressMock.show.mockReturnValueOnce(handle).mockReturnValueOnce(handle);
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10)]);
+
+        const result = await runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: true });
+
+        expect(result).toEqual({ decidedCount: 1, failedCount: 0, isStopped: false });
+        expect(progressMock.show).toHaveBeenCalledTimes(2);
+        expect(progressMock.show.mock.calls.every(([title]) => title === 'Linking story events')).toBe(true);
+        expect(handle.complete).toHaveBeenCalledWith(true, '1 of 1 events decided, 0 with links, 0 failed');
+        expect(progressMock.complete).not.toHaveBeenCalled();
+        expect(progressMock.setCancelHandler).not.toHaveBeenCalled();
+        expect(handle.clearCancelHandler).toHaveBeenCalled();
     });
 });

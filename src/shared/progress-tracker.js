@@ -61,6 +61,10 @@ export class ProgressTracker {
         this.finalStatus = '';
         this.isCancelling = false;
         this.cancelHandler = null;
+        // The run that owns the panel (a symbol, one per show()) and whether it has claimed the panel through its
+        // handle: once it has, calls without a token from another run are ignored (see _acceptsOwner).
+        this.owner = null;
+        this.isOwnerProtected = false;
         this.labels = { itemLabel: 'Progress', unitLabel: DEFAULT_UNIT_LABEL, foundLabel: '' };
         this.elements = null;
         this.stats = freshStats(0);
@@ -76,6 +80,9 @@ export class ProgressTracker {
      *   ("Chunks" unless said; "Messages" on EventBase); foundLabel, when given, names what updateChunks counts ("Events")
      */
     show(operation, totalItems = 0, itemLabel = 'Progress', { unitLabel = DEFAULT_UNIT_LABEL, foundLabel = '' } = {}) {
+        const owner = Symbol('progress-run');
+        this.owner = owner;
+        this.isOwnerProtected = false;
         this.currentOperation = operation;
         this.isComplete = false;
         this.completedSuccess = false;
@@ -97,6 +104,56 @@ export class ProgressTracker {
         this.isVisible = true;
         this.updateDisplay();
         this.refreshCancelButton();
+        return this._panelFor(owner);
+    }
+
+    /**
+     * A handle on the panel for the run that just took it (show's return): its calls carry that run's token, so once
+     * another run takes the panel this one no longer changes its title, numbers, Stop or verdict. Callers that ignore
+     * the handle and keep calling the tracker directly keep working as before.
+     * @param {symbol} owner
+     * @returns {object}
+     */
+    _panelFor(owner) {
+        return {
+            setCancelHandler: handler => this.setCancelHandler(handler, owner),
+            clearCancelHandler: () => this.clearCancelHandler(owner),
+            updateProgress: (processedItems, status = '') => this.updateProgress(processedItems, status, owner),
+            updateBatch: (currentBatch, totalBatches) => this.updateBatch(currentBatch, totalBatches, owner),
+            updateChunks: totalChunks => this.updateChunks(totalChunks, owner),
+            updateEmbeddingProgress: (embeddedChunks, totalChunksToEmbed) => this.updateEmbeddingProgress(embeddedChunks, totalChunksToEmbed, owner),
+            updateCurrentItem: text => this.updateCurrentItem(text, owner),
+            addError: error => this.addError(error, owner),
+            complete: (success, message = '') => this.complete(success, message, owner),
+            /** Whether this run still owns the panel (no other run called show() since). */
+            isCurrent: () => this.owner === owner,
+        };
+    }
+
+    /**
+     * Whether a call belongs to the run that owns the panel. A handle's call carries its run's token and is ignored
+     * once another run took the panel. A call without a token keeps working for older callers while the owning run is
+     * unprotected; once that run has shown its token, a call without one is ignored, so a background run that never
+     * showed a panel (an auto-sync ending, for one) cannot overwrite the panel, Stop or verdict of the run the player
+     * is watching. setCancelHandler is the one exception, and only once that run ended: a new run may wire its Stop
+     * before show() (content-vectorizer's startRun), as it always could.
+     * @param {symbol|undefined} owner
+     * @param {{allowWhenComplete?: boolean}} [options]
+     * @returns {boolean}
+     */
+    _acceptsOwner(owner, { allowWhenComplete = false } = {}) {
+        if (owner === undefined || owner === null) {
+            if (!this.isOwnerProtected) return true;
+            return allowWhenComplete && this.isComplete;
+        }
+        if (owner !== this.owner) return false;
+        this.isOwnerProtected = true;
+        return true;
+    }
+
+    /** Whether a run owns the panel and has not ended yet, so a background run should leave it alone. */
+    hasActiveRun() {
+        return this.owner !== null && !this.isComplete;
     }
 
     /**
@@ -111,16 +168,20 @@ export class ProgressTracker {
     /**
      * Set cancellation callback for the current operation.
      * @param {Function|null} handler - Callback invoked when user clicks Stop
+     * @param {symbol} [owner] - The run's token, from its panel handle; a stale run's call is ignored
      */
-    setCancelHandler(handler) {
+    setCancelHandler(handler, owner) {
+        if (!this._acceptsOwner(owner, { allowWhenComplete: true })) return;
         this.cancelHandler = typeof handler === 'function' ? handler : null;
         this.refreshCancelButton();
     }
 
     /**
      * Clear cancellation callback.
+     * @param {symbol} [owner] - The run's token, from its panel handle; a stale run's call is ignored
      */
-    clearCancelHandler() {
+    clearCancelHandler(owner) {
+        if (!this._acceptsOwner(owner)) return;
         this.cancelHandler = null;
         this.refreshCancelButton();
     }
@@ -160,8 +221,10 @@ export class ProgressTracker {
      * Update progress
      * @param {number} processedItems - Number of items processed so far
      * @param {string} status - Current status message
+     * @param {symbol} [owner] - The run's token, from its panel handle; a stale run's call is ignored
      */
-    updateProgress(processedItems, status = '') {
+    updateProgress(processedItems, status = '', owner) {
+        if (!this._acceptsOwner(owner)) return;
         this.stats.processedItems = processedItems;
         this.updateDisplay(status);
     }
@@ -170,8 +233,10 @@ export class ProgressTracker {
      * Update batch progress
      * @param {number} currentBatch - Current batch number
      * @param {number} totalBatches - Total number of batches
+     * @param {symbol} [owner] - The run's token, from its panel handle; a stale run's call is ignored
      */
-    updateBatch(currentBatch, totalBatches) {
+    updateBatch(currentBatch, totalBatches, owner) {
+        if (!this._acceptsOwner(owner)) return;
         this.stats.currentBatch = currentBatch;
         this.stats.totalBatches = totalBatches;
         this.updateDisplay();
@@ -180,8 +245,10 @@ export class ProgressTracker {
     /**
      * Update what the run found or made: the chunks a collection holds, or the events EventBase found (foundLabel).
      * @param {number} totalChunks
+     * @param {symbol} [owner] - The run's token, from its panel handle; a stale run's call is ignored
      */
-    updateChunks(totalChunks) {
+    updateChunks(totalChunks, owner) {
+        if (!this._acceptsOwner(owner)) return;
         this.stats.totalChunks = totalChunks;
         this.updateDisplay();
     }
@@ -190,8 +257,10 @@ export class ProgressTracker {
      * Update how many units are written of how many, which the bar and the speed follow.
      * @param {number} embeddedChunks - Units written so far
      * @param {number} totalChunksToEmbed - Units to write
+     * @param {symbol} [owner] - The run's token, from its panel handle; a stale run's call is ignored
      */
-    updateEmbeddingProgress(embeddedChunks, totalChunksToEmbed) {
+    updateEmbeddingProgress(embeddedChunks, totalChunksToEmbed, owner) {
+        if (!this._acceptsOwner(owner)) return;
         log.verbose(`[ProgressTracker] updateEmbeddingProgress: ${embeddedChunks}/${totalChunksToEmbed}`);
         const batchSize = embeddedChunks - (this.stats.embeddedChunks || 0);
         if (batchSize > 0 && this.stats.lastBatchStartTime) {
@@ -208,8 +277,10 @@ export class ProgressTracker {
     /**
      * Show the item at work under the pills, such as the collection a run writes; empty hides it.
      * @param {string} text
+     * @param {symbol} [owner] - The run's token, from its panel handle; a stale run's call is ignored
      */
-    updateCurrentItem(text) {
+    updateCurrentItem(text, owner) {
+        if (!this._acceptsOwner(owner)) return;
         setText(this.elements?.current, text || '');
         showPart(this.elements?.current, Boolean(text));
     }
@@ -217,8 +288,10 @@ export class ProgressTracker {
     /**
      * Add error to tracker
      * @param {string} error - Error message
+     * @param {symbol} [owner] - The run's token, from its panel handle; a stale run's call is ignored
      */
-    addError(error) {
+    addError(error, owner) {
+        if (!this._acceptsOwner(owner)) return;
         this.stats.errors.push({ message: String(error), timestamp: Date.now() });
         if (this.elements?.errors) {
             this.elements.errors.innerHTML = progressErrorsMarkup(this.stats.errors.map(each => each.message));
@@ -227,11 +300,13 @@ export class ProgressTracker {
     }
 
     /**
-     * End the run on the panel, which stays until the user closes it.
+     * End the run on the panel, which stays until the user closes it. A stale run's verdict is ignored.
      * @param {boolean} success - Whether operation succeeded
      * @param {string} message - Completion message
+     * @param {symbol} [owner] - The run's token, from its panel handle
      */
-    complete(success, message = '') {
+    complete(success, message = '', owner) {
+        if (!this._acceptsOwner(owner)) return;
         this.isComplete = true;
         this.completedSuccess = success;
         this.isCancelling = false;

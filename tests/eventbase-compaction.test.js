@@ -72,6 +72,12 @@ const progressMock = vi.hoisted(() => ({
 }));
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: progressMock }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), lifecycle: vi.fn(), domain: vi.fn(), error: vi.fn() } }));
+// The link writer now waits out a generation: no generation or host event source runs in these tests.
+vi.mock('../src/sillytavern/generation.js', () => ({ is_send_press: false }));
+vi.mock('../src/sillytavern/events.js', () => ({
+    eventSource: { on: vi.fn(), removeListener: vi.fn() },
+    event_types: { GENERATION_ENDED: 'generation_ended', GENERATION_STOPPED: 'generation_stopped' },
+}));
 // EventBase's route for an edit of its events, which a compaction deletes through, names a new text's ID by this.
 vi.mock('../src/sillytavern/identifiers.js', () => ({ getStringHash: vi.fn() }));
 

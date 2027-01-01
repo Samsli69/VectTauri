@@ -799,14 +799,18 @@ async function writeOnPanel(job, { planned, due, scope }) {
     let done = 0;
     let stillDue = 0;
     let isStoppedByUser = false;
+    // The panel handle ties this run's numbers, Stop and verdict to the run; another run that takes the panel since
+    // keeps its own. The fallback keeps the older test double (show() returning nothing) working.
+    let panel = null;
     const advance = () => {
         done += 1;
-        progressTracker.updateProgress(done);
+        panel.updateProgress(done);
     };
-    progressTracker.show(CONTEXT_LABEL, (due.length ? 1 : 0) + planned.length, 'Entries', { unitLabel: 'Entries' });
+    panel = progressTracker.show(CONTEXT_LABEL, (due.length ? 1 : 0) + planned.length, 'Entries', { unitLabel: 'Entries' }) ?? progressTracker;
+    job.panel = panel;
     // Stop ends the run. Whether it did is kept for the panel's words alone, so a Stop pressed after another end (another
     // chat, a refused model, the book not saved) is not said to have stopped the run.
-    progressTracker.setCancelHandler(() => {
+    panel.setCancelHandler(() => {
         if (run.isCurrent()) {
             isStoppedByUser = true;
             job.settled.isStoppedByUser = true;
@@ -815,7 +819,7 @@ async function writeOnPanel(job, { planned, due, scope }) {
     });
     let picks = planned;
     if (due.length) {
-        progressTracker.updateCurrentItem(`Checking ${counted(due.length, 'name', 'names')}`);
+        panel.updateCurrentItem(`Checking ${counted(due.length, 'name', 'names')}`);
         if (await checkNames(job, due)) {
             picks = scope.pickFrom(statesOf(job.settings, { ...job.chat, record: job.record }));
         } else {
@@ -833,7 +837,7 @@ async function writeOnPanel(job, { planned, due, scope }) {
             return;
         }
         position += 1;
-        progressTracker.updateCurrentItem(`${PICK_DOING[pick.state]} ${pick.name}, ${position} of ${picks.length}`);
+        panel.updateCurrentItem(`${PICK_DOING[pick.state]} ${pick.name}, ${position} of ${picks.length}`);
         try {
             if (await writeOneEntry(job, pick)) stillDue += 1;
         } catch (error) {
@@ -849,7 +853,7 @@ async function writeOnPanel(job, { planned, due, scope }) {
     const text = runOutcomeText(outcome, { stillDue, isStoppedByUser });
     const summary = outcome.bookProblem ? `${text}. ${outcome.bookProblem}` : text;
     const isClean = !outcome.failed && !outcome.bookProblem && !stillDue && !isStoppedByUser;
-    progressTracker.complete(isClean, summary);
+    panel.complete(isClean, summary);
     log.lifecycle(`${LOG} ${summary}${run.isCurrent() || isStoppedByUser ? '' : ' (stopped)'}`);
     return { text: summary, isClean, ...outcome };
 }
@@ -879,7 +883,7 @@ async function checkNames(job, due) {
         const named = candidates.filter(candidate => answers.some(each => each.name === candidate.name && each.answer === NAME_CHECK_ANSWER.named));
         if (named.length && keysByTitle.size && job.run.isCurrent()) {
             step = "The name check's second ask";
-            progressTracker.updateCurrentItem(`Checking ${counted(named.length, 'name', 'names')} against the keys of the chat's lorebooks`);
+            job.panel.updateCurrentItem(`Checking ${counted(named.length, 'name', 'names')} against the keys of the chat's lorebooks`);
             const secondAnswers = await askNameCheck(job, { ...check, candidates: named, keysByTitle }, step);
             for (const answer of secondAnswers) keyedAnswers.add(answer.name);
             answers = answers.map(answer => secondAnswers.find(each => each.name === answer.name) ?? answer);
@@ -1069,7 +1073,7 @@ async function writeOneEntry(job, pick) {
 /** A call that failed: a model the provider refuses raises the sticky popup and ends the run; any other is logged. */
 function failCall(job, what, error) {
     job.outcome.failed += 1;
-    progressTracker.addError(`${what}: ${String(error?.message ?? error).slice(0, 200)}`);
+    job.panel.addError(`${what}: ${String(error?.message ?? error).slice(0, 200)}`);
     if (isInvalidModelConfigError(error)) {
         notifyInvalidModel(error.message);
         job.run.end();

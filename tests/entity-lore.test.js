@@ -369,6 +369,28 @@ describe('a run (§4.2 to §4.6)', () => {
         expect(progressTracker.complete).toHaveBeenCalledWith(true, '1 entry written');
     });
 
+    // Bug EB-05: the run drives the panel handle show() returns, so a pass that takes the panel since keeps its own.
+    it('drives the run through the panel handle show returned', async () => {
+        const handle = {
+            setCancelHandler: vi.fn(), updateCurrentItem: vi.fn(), updateProgress: vi.fn(), addError: vi.fn(), complete: vi.fn(),
+        };
+        progressTracker.show.mockReturnValueOnce(handle);
+        host.events = eventsNaming('Tamsin', 12);
+
+        await runAfterEventBase();
+
+        expect(progressTracker.show).toHaveBeenCalledWith('Entity-Lore', 2, 'Entries', { unitLabel: 'Entries' });
+        expect(handle.setCancelHandler).toHaveBeenCalledWith(expect.any(Function));
+        expect(handle.updateCurrentItem).toHaveBeenCalledWith('Checking 1 name');
+        expect(handle.updateProgress).toHaveBeenLastCalledWith(2);
+        expect(handle.complete).toHaveBeenCalledWith(true, '1 entry written');
+        expect(progressTracker.setCancelHandler).not.toHaveBeenCalled();
+        expect(progressTracker.updateCurrentItem).not.toHaveBeenCalled();
+        expect(progressTracker.updateProgress).not.toHaveBeenCalled();
+        expect(progressTracker.complete).not.toHaveBeenCalled();
+        expect(progressTracker.addError).not.toHaveBeenCalled();
+    });
+
     it("asks nothing about the chat's character, the persona, a name in a book the chat loads or in the card's description, or one below Write at", async () => {
         host.events = [
             ...eventsNaming('Keeper Orrin', 15), ...eventsNaming('Wren', 14), ...eventsNaming('Brannoc', 13), ...eventsNaming('Biscuit', 12),

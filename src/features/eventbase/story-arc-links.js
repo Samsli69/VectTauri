@@ -13,7 +13,8 @@
  * link model's connection with the run's signal and hands that signal to its request,
  * so none starts once the run has ended, a retry included, one in flight is cancelled
  * rather than running to its timeout, and a batch answer already back is stored as it
- * finishes.
+ * finishes. Automatic linking waits out a SillyTavern generation and another run's progress panel, and each pass
+ * and links write drives the panel through its own run handle, so a run that took it since keeps its Stop and verdict.
  * A collection's links can also be saved to a file, put back, deleted, or moved off the events
  * Compact collection removes, with no LLM call.
  * Every pass, read again and links write takes the collection's link turn, so no pass can write over an import's
@@ -38,6 +39,8 @@ import { isAuthFailure, isBudgetFailure, isNonRetryableFailure } from '../../sha
 import { LLM_CALL_FEATURES, modelCallQueueOf, readOpenRouterModelPrice } from '../llm-provider/index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { log } from '../../sillytavern/log.js';
+import { is_send_press } from '../../sillytavern/generation.js';
+import { eventSource, event_types } from '../../sillytavern/events.js';
 import { listChunks } from '../vector-backend/index.js';
 import { callLlmForJson, resolveStoryLinkLlmConfig } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText } from './eventbase-chat-collections.js';
@@ -158,6 +161,57 @@ function _recordAutoLinkOutcome(collectionId, { decidedCount, failedCount, isSto
     } else if (failedCount === 0 || decidedCount > 0) {
         _clearAutoLinkRetry(collectionId);
     }
+}
+
+/** Automatic link steps asked for while SillyTavern was generating, run once the generation ends: collectionId -> {newEventIds, settings}. */
+const _deferredAutoLink = new Map();
+let _deferredAutoLinkListening = false;
+
+/** Run the automatic link steps that waited out a generation, in each collection's link turn like any other. */
+function _runDeferredAutoLinks() {
+    // A host that emits the event before clearing its generating flag gets the steps at the next generation end or read.
+    if (is_send_press || !_deferredAutoLink.size) return;
+    // A collection still waiting out a failed pass keeps its step for a later try, not dropped here.
+    const ready = [..._deferredAutoLink.entries()].filter(([collectionId]) => _autoLinkRetryWaitMs(collectionId) === 0);
+    if (!ready.length) return;
+    for (const [collectionId] of ready) _forgetDeferredAutoLink(collectionId);
+    for (const [collectionId, { newEventIds, settings }] of ready) {
+        void linkNewStoryEvents({ collectionId, newEventIds, settings });
+    }
+}
+
+/** Listen for the end of a generation while automatic link steps wait out one. */
+function _listenForGenerationEnd() {
+    if (_deferredAutoLinkListening) return;
+    _deferredAutoLinkListening = true;
+    eventSource.on(event_types.GENERATION_ENDED, _runDeferredAutoLinks);
+    eventSource.on(event_types.GENERATION_STOPPED, _runDeferredAutoLinks);
+}
+
+function _stopListeningForGenerationEnd() {
+    if (!_deferredAutoLinkListening) return;
+    _deferredAutoLinkListening = false;
+    eventSource.removeListener(event_types.GENERATION_ENDED, _runDeferredAutoLinks);
+    eventSource.removeListener(event_types.GENERATION_STOPPED, _runDeferredAutoLinks);
+}
+
+/** Keep an automatic link step for after the generation it met, merging it with one already waiting for the collection. */
+function _deferAutoLinkStep(collectionId, newEventIds, settings) {
+    const pending = _deferredAutoLink.get(collectionId);
+    if (pending) {
+        pending.newEventIds = [...new Set([...pending.newEventIds, ...newEventIds])];
+        pending.settings = settings;
+    } else {
+        _deferredAutoLink.set(collectionId, { newEventIds: [...newEventIds], settings });
+    }
+    _listenForGenerationEnd();
+    log.verbose(`[VectFox-StoryArc] ${collectionId}: automatic linking waits for the generation to end`);
+}
+
+/** Forget a deferred automatic step of a collection, as when a read or page pass is about to run it. */
+function _forgetDeferredAutoLink(collectionId) {
+    if (!_deferredAutoLink.delete(collectionId) || _deferredAutoLink.size) return;
+    _stopListeningForGenerationEnd();
 }
 
 /** Tell an open StoryArc page that a collection's links changed, so its line redraws. */
@@ -541,8 +595,9 @@ export async function readStoryLinkCoverage(settings) {
  * @returns {Promise<{decidedCount: number, failedCount: number, isStopped: boolean}>}
  */
 export function runStoryLinkPass(params) {
-    // The player's own pass clears any automatic retry wait.
+    // The player's own pass clears any automatic retry wait and any step waiting for a generation to end.
     _clearAutoLinkRetry(params.collectionId);
+    _forgetDeferredAutoLink(params.collectionId);
     return _inLinkTurn(params.collectionId, () => _runStoryLinkPass(params));
 }
 
@@ -552,9 +607,11 @@ async function _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided, 
     if (!llmConnection.ok) throw new Error(llmConnection.problem ?? `StoryArc link model is not ready: ${llmConnection.reason}`);
 
     const run = startTimedRun({ name: 'StoryArc link pass', timeLimitMs: null });
-    progressTracker.show('Linking story events', 0, 'Events', { unitLabel: 'Events' });
-    progressTracker.setCancelHandler(run.end);
-    progressTracker.updateProgress(0, 'Reading stored events and their vectors...');
+    // The panel handle ties its updates, Stop and verdict to this run: another run that takes the panel since keeps
+    // its own, and this pass never overwrites it.
+    let panel = progressTracker.show('Linking story events', 0, 'Events', { unitLabel: 'Events' }) ?? progressTracker;
+    panel.setCancelHandler(run.end);
+    panel.updateProgress(0, 'Reading stored events and their vectors...');
     try {
         const events = await _readEventsWithVectors(collectionId, settings);
         const toLink = shouldRelinkDecided ? events : events.filter(event => !Array.isArray(event.story_links));
@@ -562,12 +619,19 @@ async function _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided, 
         // read is not used for any call or store once the run has ended.
         if (!run.isCurrent()) {
             log.lifecycle(`[VectFox-StoryArc] Link pass on ${collectionId}: 0 of ${toLink.length} events decided, 0 with links, 0 failed`);
-            progressTracker.complete(false, `Stopped by you: 0 of ${toLink.length} events decided, 0 with links, 0 failed. Press the button again to link the rest.`);
+            panel.complete(false, `Stopped by you: 0 of ${toLink.length} events decided, 0 with links, 0 failed. Press the button again to link the rest.`);
+            return { decidedCount: 0, failedCount: 0, isStopped: true };
+        }
+        // Another run took the panel while the events were read: this pass ends quietly rather than take the panel,
+        // its Stop or its verdict from the run the player is watching.
+        if (typeof panel.isCurrent === 'function' && !panel.isCurrent()) {
+            run.end();
+            log.lifecycle(`[VectFox-StoryArc] Link pass on ${collectionId}: 0 of ${toLink.length} events decided, stopped as another run took the progress panel`);
             return { decidedCount: 0, failedCount: 0, isStopped: true };
         }
 
-        progressTracker.show('Linking story events', toLink.length, 'Events', { unitLabel: 'Events' });
-        progressTracker.setCancelHandler(run.end);
+        panel = progressTracker.show('Linking story events', toLink.length, 'Events', { unitLabel: 'Events' }) ?? progressTracker;
+        panel.setCancelHandler(run.end);
 
         const { finishedCount, linkedCount, failedCount, droppedLinkCount, stopReason } = await _linkEvents({
             events: toLink,
@@ -577,11 +641,11 @@ async function _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided, 
             llmConnection,
             settings,
             run,
-            onEventFailed: (event, err) => progressTracker.addError(`Message ${event.source_window_start}: ${err?.message || err}`),
+            onEventFailed: (event, err) => panel.addError(`Message ${event.source_window_start}: ${err?.message || err}`),
             onEventFinished: (tally) => {
                 // The panel works out its speed and what is left from this count. Status goes last, since this call replaces it.
-                progressTracker.updateEmbeddingProgress(tally.finishedCount, toLink.length);
-                progressTracker.updateProgress(tally.finishedCount, `${tally.linkedCount} events linked, ${tally.failedCount} failed`);
+                panel.updateEmbeddingProgress(tally.finishedCount, toLink.length);
+                panel.updateProgress(tally.finishedCount, `${tally.linkedCount} events linked, ${tally.failedCount} failed`);
             },
         });
 
@@ -592,21 +656,21 @@ async function _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided, 
             + (droppedLinkCount ? `, ${droppedLinkCount} invalid links dropped` : '');
         log.lifecycle(`[VectFox-StoryArc] Link pass on ${collectionId}: ${outcome}${stopReason ? `. Stopped: ${stopReason}` : ''}`);
         if (stopReason) {
-            progressTracker.complete(false, `Stopped: ${stopReason} (${outcome})`);
+            panel.complete(false, `Stopped: ${stopReason} (${outcome})`);
         } else if (isStopped) {
-            progressTracker.complete(false, `Stopped by you: ${outcome}. Press the button again to link the rest.`);
+            panel.complete(false, `Stopped by you: ${outcome}. Press the button again to link the rest.`);
         } else if (failedCount > 0) {
-            progressTracker.complete(false, `${outcome}. Press the button again to retry those.`);
+            panel.complete(false, `${outcome}. Press the button again to retry those.`);
         } else {
-            progressTracker.complete(true, outcome);
+            panel.complete(true, outcome);
         }
         return { decidedCount, failedCount, isStopped };
     } catch (err) {
-        progressTracker.addError(err?.message || String(err));
-        progressTracker.complete(false, 'Link pass failed');
+        panel.addError(err?.message || String(err));
+        panel.complete(false, 'Link pass failed');
         throw err;
     } finally {
-        progressTracker.clearCancelHandler();
+        panel.clearCancelHandler();
     }
 }
 
@@ -679,9 +743,9 @@ function _hitSimilarityOf(hit) {
 }
 
 /** linkNewStoryEvents' work, in its turn. It never throws. */
-async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
+async function _linkNewStoryEvents({ collectionId, newEventIds: incomingIds, settings }) {
     try {
-        if (!isStoryArcActive(settings) || !newEventIds.length) return;
+        if (!isStoryArcActive(settings) || !incomingIds.length) return;
         const autoLink = settings.story_arc_auto_link !== false;
         if (autoLink) {
             // A full pass that failed or was stopped waits before the next read pays for it again.
@@ -691,6 +755,16 @@ async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
                 return;
             }
         }
+        if (is_send_press) {
+            // Auto-sync before a reply and the read after a message run inside a SillyTavern generation: automatic
+            // linking waits for it, so no link call or full pass competes with the reply's own calls.
+            _deferAutoLinkStep(collectionId, incomingIds, settings);
+            return;
+        }
+        // A step deferred out of an earlier generation joins this one, so the events it waited with are linked too.
+        const deferred = _deferredAutoLink.get(collectionId);
+        const newEventIds = deferred ? [...new Set([...deferred.newEventIds, ...incomingIds])] : incomingIds;
+        if (deferred) _forgetDeferredAutoLink(collectionId);
         // Without auto-link, a large batch waits for Regenerate links, which shows its cost first.
         if (!autoLink && newEventIds.length > NEW_EVENT_LINK_LIMIT) {
             toast.info(`${newEventIds.length} new events have no StoryArc links yet. Use the StoryArc tab to link them, where the cost is shown first.`, 'VectFox StoryArc');
@@ -792,6 +866,11 @@ async function _linkNewStoryEvents({ collectionId, newEventIds, settings }) {
  * @returns {Promise<void>}
  */
 async function _autoLinkPass({ collectionId, settings, llmConnection, undecidedCount }) {
+    if (progressTracker.hasActiveRun?.()) {
+        // Another run holds the panel and its Stop: automatic linking leaves them alone and tries at the next read.
+        log.verbose(`[VectFox-StoryArc] ${collectionId}: automatic linking waits while another run holds the progress panel`);
+        return;
+    }
     const price = await readLinkModelPrice(settings);
     const estimate = estimateStoryLinkPass(undecidedCount, price, NEW_EVENT_PARALLEL_CALLS);
     const cost = estimate.costUsd === null ? 'price unknown' : `about $${estimate.costUsd.toFixed(2)}`;
@@ -821,15 +900,17 @@ async function _autoLinkPass({ collectionId, settings, llmConnection, undecidedC
  * @returns {Promise<{started: boolean, decidedCount?: number, failedCount?: number, isStopped?: boolean}>}
  */
 export async function autoLinkFirstPass(settings, { parallelCalls = LINK_PARALLEL_CALLS_DEFAULT } = {}) {
-    if (!isStoryArcActive(settings) || settings.story_arc_auto_link === false) return { started: false };
+    if (!isStoryArcActive(settings) || settings.story_arc_auto_link === false || is_send_press) return { started: false };
     const { problem, collectionId, events } = await readChatStoryEvents(settings);
     if (problem || !collectionId) return { started: false };
     const coverage = measureStoryLinkCoverage(events);
     if (coverage.totalCount === 0 || coverage.decidedCount > 0) return { started: false };
     if (_autoLinkAttempted.has(collectionId) || _linkTurns.has(collectionId) || _autoLinkRetryWaitMs(collectionId) > 0) return { started: false };
+    if (progressTracker.hasActiveRun?.()) return { started: false };
     const llmConnection = resolveStoryLinkLlmConfig(settings);
     if (!llmConnection.ok) return { started: false };
     _autoLinkAttempted.add(collectionId);
+    _forgetDeferredAutoLink(collectionId);
     const price = await readLinkModelPrice(settings);
     const estimate = estimateStoryLinkPass(coverage.totalCount, price, parallelCalls);
     const cost = estimate.costUsd === null ? 'price unknown' : `about $${estimate.costUsd.toFixed(2)}`;
@@ -981,8 +1062,10 @@ async function _storeLinksOnEvents(writes, collectionId, settings, wording) {
     let writtenCount = 0;
     let failedCount = 0;
     let consecutiveFailures = 0;
-    progressTracker.show(wording.title, writes.length, 'Events', { unitLabel: 'Events' });
-    progressTracker.setCancelHandler(run.end);
+    // The panel handle ties the writes' numbers, Stop and verdict to this run; another run that takes the panel since
+    // keeps its own.
+    const panel = progressTracker.show(wording.title, writes.length, 'Events', { unitLabel: 'Events' }) ?? progressTracker;
+    panel.setCancelHandler(run.end);
     const storeInTurn = async ({ event, links }) => {
         if (!run.isCurrent()) return;
         try {
@@ -995,14 +1078,14 @@ async function _storeLinksOnEvents(writes, collectionId, settings, wording) {
             if (err instanceof StoppedWaitingError) return;
             failedCount++;
             consecutiveFailures++;
-            progressTracker.addError(`Message ${event.source_window_start}: ${err?.message || err}`);
+            panel.addError(`Message ${event.source_window_start}: ${err?.message || err}`);
             if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
                 stopReason = `${MAX_CONSECUTIVE_FAILURES} events failed in a row. Last error: ${err?.message || err}`;
                 run.end();
             }
         }
-        progressTracker.updateEmbeddingProgress(writtenCount + failedCount, writes.length);
-        progressTracker.updateProgress(writtenCount + failedCount, `${writtenCount} events ${wording.doneWord}, ${failedCount} failed`);
+        panel.updateEmbeddingProgress(writtenCount + failedCount, writes.length);
+        panel.updateProgress(writtenCount + failedCount, `${writtenCount} events ${wording.doneWord}, ${failedCount} failed`);
     };
     const writesAtOnce = new CallQueue({ callsAtOnce: LINK_WRITES_AT_ONCE });
     try {
@@ -1015,17 +1098,17 @@ async function _storeLinksOnEvents(writes, collectionId, settings, wording) {
         const outcome = `${writtenCount} of ${writes.length} events ${wording.doneWord}, ${failedCount} failed`;
         log.lifecycle(`[VectFox-StoryArc] ${wording.logName} on ${collectionId}: ${outcome}${stopReason ? `. Stopped: ${stopReason}` : ''}`);
         if (stopReason) {
-            progressTracker.complete(false, `Stopped: ${stopReason} (${outcome})`);
+            panel.complete(false, `Stopped: ${stopReason} (${outcome})`);
         } else if (isStopped) {
-            progressTracker.complete(false, `Stopped by you: ${outcome}. ${wording.retry} to finish.`);
+            panel.complete(false, `Stopped by you: ${outcome}. ${wording.retry} to finish.`);
         } else if (failedCount > 0) {
-            progressTracker.complete(false, `${outcome}. ${wording.retry} to retry those.`);
+            panel.complete(false, `${outcome}. ${wording.retry} to retry those.`);
         } else {
-            progressTracker.complete(true, outcome);
+            panel.complete(true, outcome);
         }
         return { writtenCount, failedCount, isStopped };
     } finally {
-        progressTracker.clearCancelHandler();
+        panel.clearCancelHandler();
     }
 }
 
