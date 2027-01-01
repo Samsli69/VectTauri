@@ -218,6 +218,18 @@ describe("a reply's pick and what it sends (D18)", () => {
         expect(tight.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
     });
 
+    it('holds entries in any alphabet to the lore budget', async () => {
+        const inRussian = { uid: 5, comment: 'Маяк Велл', content: 'Смотритель Оррин зажигает лампу каждую ночь.\n'.repeat(20) };
+        const inThai = { uid: 6, comment: 'ประภาคารเวลล์', content: 'ผู้ดูแลออร์รินจุดตะเกียงทุกคืน\n'.repeat(20) };
+        const ask = vi.fn(async () => [pickItem(1), pickItem(2)]);
+        const books = [{ bookName: 'Harbor Atlas', entries: [inRussian, inThai] }];
+        const titles = async budget => (await loreForReply({ scene, books, ask, pickLimit: 6, loreBudget: budget }))
+            .sentPicks.map(pick => pick.title);
+
+        expect(await titles(1000)).toEqual(['Маяк Велл', 'ประภาคารเวลล์']);
+        expect(await titles(400)).toEqual(['Маяк Велл']);
+    });
+
     it('marks a pick whose entry has wrapper tags, which go into the block as they are', async () => {
         const wrapped = { uid: 7, comment: 'Vell Lamp', content: '<VellLamp>\nThe lamp burns whale oil.\n</VellLamp>' };
         const ask = vi.fn(async () => [pickItem(1)]);
