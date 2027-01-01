@@ -242,28 +242,115 @@ export async function fetchPortableChunks(collectionId, settings, index = {}) {
 }
 
 /**
+ * Whether a collection's vectors live in Qdrant, and so in one of the two layouts "One shared collection" can have
+ * written them in: the shared collection or a collection of its own.
+ *
+ * @param {object} settings - VectFox settings
+ * @returns {boolean}
+ */
+function isQdrantBackend(settings) {
+    return (settings.vector_backend || 'standard') === 'qdrant';
+}
+
+/**
+ * The settings for the other Qdrant layout than the one "One shared collection" points at now: a collection written
+ * before the option was switched still sits there, and deleteCollection purges it too (`_isDeletedEverywhere`).
+ *
+ * @param {object} settings - VectFox settings
+ * @returns {object}
+ */
+function otherQdrantLayoutSettings(settings) {
+    return { ...settings, qdrant_multitenancy: !settings.qdrant_multitenancy, qdrant_shared_collection: null };
+}
+
+/**
+ * Every place an overwrite import reads the collection it replaces from: both Qdrant layouts for a Qdrant
+ * collection (the current one first), else the one place the current settings name.
+ *
+ * @param {object} settings - VectFox settings
+ * @returns {Array<{settings: object, index: object}>} settings for the read, and the index it names (none yet)
+ */
+function importReadPlaces(settings) {
+    if (!isQdrantBackend(settings)) return [{ settings, index: {} }];
+    return [
+        { settings, index: {} },
+        { settings: otherQdrantLayoutSettings(settings), index: {} },
+    ];
+}
+
+/**
+ * The settings for an overwrite import's purge: both Qdrant layouts for a Qdrant collection, as deleteCollection
+ * purges them (`_isDeletedEverywhere`).
+ *
+ * @param {object} settings - VectFox settings
+ * @returns {object}
+ */
+function importPurgeSettings(settings) {
+    return isQdrantBackend(settings) ? { ...settings, _isDeletedEverywhere: true } : settings;
+}
+
+/**
+ * Distinct chunk hashes the collection holds where an overwrite import replaces it: across both Qdrant layouts for a
+ * Qdrant collection, the same point in both counting once, so the confirm states what the import really deletes.
+ *
+ * @param {string} collectionId - Collection to count
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<number>}
+ */
+async function countChunksForImport(collectionId, settings) {
+    const places = importReadPlaces(settings);
+    if (places.length === 1) return (await getSavedHashes(collectionId, settings)).length;
+    const hashes = new Set();
+    for (const place of places) {
+        const list = await getSavedHashes(collectionId, place.settings);
+        for (const hash of list) hashes.add(hash);
+    }
+    return hashes.size;
+}
+
+/**
  * The snapshot an overwrite import takes of the collection it is about to purge, through the same read an export
- * makes, so a failed or stopped insert can put the original content back instead of leaving the partial import
- * visible. An absent collection (404, or the empty answer the built-in transports give for one) snapshots empty —
- * there is nothing to restore — while a real capture error propagates, and the import aborts before it purges.
+ * makes, across every place that collection can hold points: both Qdrant layouts. One chunk found in both layouts is
+ * kept once, under the first place that holds it, and put back there. An absent collection (404, or the empty answer
+ * the built-in transports give for one) snapshots empty — there is nothing to restore — while a real capture error
+ * propagates, and the import aborts before it purges.
  *
  * @param {string} collectionId - Collection to snapshot
  * @param {object} settings - VectFox settings
- * @returns {Promise<{chunks: Array, rawCount: number}>} The collection's content points in the portable chunk
- *   shape, and how many points the capped read returned before filtering. The raw count is what the caller
+ * @returns {Promise<{chunks: Array, parts: Array<{settings: object, chunks: Array}>, rawCount: number}>} The
+ *   collection's content points in the portable chunk shape, grouped by the place they are restored to, and how many
+ *   points the capped read of one place returned before filtering (the most of any). The raw count is what the caller
  *   checks against the export limit: the read is capped on raw points, so filtering first would let a
  *   truncated snapshot under the limit hide behind its sentinel (raw 50 000 − sentinel = 49 999 content).
  */
 async function captureRollbackSnapshot(collectionId, settings) {
-    try {
-        const chunks = await fetchPortableChunks(collectionId, settings);
-        // The backend's sentinel/metadata point rides along the read with no text or hash; it is not content,
-        // the insert path rewrites it, and reinserting it as a chunk would fail on its missing hash.
-        return { chunks: chunks.filter(chunk => chunk.text && chunk.text.trim()), rawCount: chunks.length };
-    } catch (error) {
-        if (error?.status === 404) return { chunks: [], rawCount: 0 };
-        throw error;
+    const parts = [];
+    const seen = new Set();
+    let rawCount = 0;
+    for (const place of importReadPlaces(settings)) {
+        let chunks;
+        try {
+            chunks = await fetchPortableChunks(collectionId, place.settings, place.index);
+        } catch (error) {
+            if (error?.status === 404) continue;
+            throw error;
+        }
+        rawCount = Math.max(rawCount, chunks.length);
+        const part = [];
+        for (const chunk of chunks) {
+            // The backend's sentinel/metadata point rides along the read with no text or hash; it is not content,
+            // the insert path rewrites it, and reinserting it as a chunk would fail on its missing hash.
+            if (!(chunk.text && chunk.text.trim())) continue;
+            const key = chunk.hash !== undefined && chunk.hash !== null
+                ? `h:${chunk.hash}`
+                : `t:${chunk.text}\u001f${chunk.index}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            part.push(chunk);
+        }
+        if (part.length > 0) parts.push({ settings: place.settings, chunks: part });
     }
+    return { chunks: parts.flatMap(part => part.chunks), parts, rawCount };
 }
 
 // Where an import tries the embedding server (proveSnapshotRestorable). Discovery skips IDs with this prefix
@@ -842,7 +929,7 @@ export async function readImportTarget(exportData, settings) {
     const { sourceId, collectionId, registryKey } = importTargetOf(exportData, settings);
     let chunkCount = null;
     try {
-        chunkCount = (await getSavedHashes(collectionId, settings)).length;
+        chunkCount = await countChunksForImport(collectionId, settings);
     } catch (error) {
         log.warn(`VectFox Import: could not count the chunks of ${collectionId}, which an import replaces:`, error);
     }
@@ -973,11 +1060,14 @@ export async function importCollection(exportData, settings, options = {}) {
         setCollectionMeta(registryKey, { eventbaseProgress: copyEventbaseProgress(eventbaseProgressSnapshot) });
     };
     const restoreRollbackSnapshot = async () => {
-        const purged = await purgeVectorIndex(collectionId, settings);
+        const purged = await purgeVectorIndex(collectionId, importPurgeSettings(settings));
         if (purged === false) throw new Error(`purging the partial import of ${collectionId} failed`);
-        if (rollbackSnapshot.length > 0) {
-            // No abort signal: the restore runs even when the user stopped the import itself.
-            await insertChunksWithVectors(collectionId, rollbackSnapshot, settings);
+        for (const part of rollbackSnapshot.parts) {
+            if (part.chunks.length === 0) continue;
+            // No abort signal: the restore runs even when the user stopped the import itself. Each part goes back
+            // where its points were read from: the current layout, or the other Qdrant layout a collection written
+            // before "One shared collection" was switched still sits in.
+            await insertChunksWithVectors(collectionId, part.chunks, part.settings);
         }
     };
 
@@ -986,19 +1076,17 @@ export async function importCollection(exportData, settings, options = {}) {
         progressTracker.updateProgress(1, 'Preparing collection...');
 
         if (options.overwrite) {
-            let snapshotRawCount = 0;
             try {
                 const snapshot = await captureRollbackSnapshot(collectionId, settings);
-                rollbackSnapshot = snapshot.chunks;
-                snapshotRawCount = snapshot.rawCount;
+                rollbackSnapshot = snapshot;
             } catch (error) {
                 throw new Error(`Import aborted before purging ${collectionId}: the rollback snapshot of the existing collection could not be captured (${error.message}), so it was left untouched.`);
             }
-            if (snapshotRawCount >= EXPORT_CHUNK_LIMIT) {
+            if (rollbackSnapshot.rawCount >= EXPORT_CHUNK_LIMIT || rollbackSnapshot.chunks.length >= EXPORT_CHUNK_LIMIT) {
                 throw new Error(`Import refused: ${collectionId} holds at least ${EXPORT_CHUNK_LIMIT} chunks, so the rollback snapshot taken before purging would be truncated and the original content could not be restored on failure. Nothing was purged.`);
             }
             try {
-                await proveSnapshotRestorable(rollbackSnapshot, settings);
+                await proveSnapshotRestorable(rollbackSnapshot.chunks, settings);
             } catch (error) {
                 throw new Error(`Import aborted before purging ${collectionId}: its chunks could not be embedded again if the import failed (${error.message}), so it was left untouched.`);
             }
@@ -1024,7 +1112,7 @@ export async function importCollection(exportData, settings, options = {}) {
             // below (pointer restored, no rollback purge).
             let purged;
             try {
-                purged = await purgeVectorIndex(collectionId, settings);
+                purged = await purgeVectorIndex(collectionId, importPurgeSettings(settings));
             } catch (e) {
                 throw new Error(`Import aborted: purging ${collectionId} failed (${e.message}), so the existing collection was left untouched and no chunks were imported.`);
             }
@@ -1218,7 +1306,7 @@ export async function importCollection(exportData, settings, options = {}) {
                 }
             } else {
                 log.warn(`VectFox Import: rollback of ${collectionId} failed, so it may hold part of the import instead of its original content:`, rollbackError);
-                if (rollbackSnapshot.length > 0) {
+                if (rollbackSnapshot.chunks.length > 0) {
                     reported = new Error(`${isStopped ? 'The import was stopped' : error.message}. The original content of ${collectionId} could not be put back (${rollbackError.message}), so the collection may be empty or hold part of the import.`, { cause: error });
                 }
             }

@@ -67,8 +67,8 @@ vi.mock('../src/features/vector-backend/index.js', async () => ({
 import { extension_settings } from '../../../../extensions.js';
 import { log } from '../src/sillytavern/log.js';
 import { progressTracker } from '../src/shared/progress-tracker.js';
-import { getBackend, purgeVectorIndex } from '../src/features/vector-backend/index.js';
-import { exportCollection, importCollection } from '../src/features/collections/collection-export.js';
+import { getBackend, getSavedHashes, purgeVectorIndex } from '../src/features/vector-backend/index.js';
+import { exportCollection, importCollection, readImportTarget } from '../src/features/collections/collection-export.js';
 import { buildRegistryKey } from '../src/shared/collection-ids.js';
 
 const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter', embedding_openrouter_model: 'test-model' };
@@ -466,5 +466,109 @@ describe('an export header names the carried vectors\' model, not the current se
         const file = await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' });
 
         expect(file.embedding).toMatchObject({ source: 'openrouter', model: '' });
+    });
+});
+
+// COL-1: a collection written with "One shared collection" on, then read with it off (or the reverse), still sits
+// in the other Qdrant layout. An overwrite import must count it for the confirm, snapshot it, purge it and restore
+// the rollback to the layout it came from — as deleteCollection does with `_isDeletedEverywhere`.
+describe('an overwrite import covers both Qdrant layouts of a collection', () => {
+    const SHARED = 'vecttauri_main';
+    const OFF = { ...SETTINGS, qdrant_multitenancy: false };
+    const ON = { ...SETTINGS, qdrant_multitenancy: true };
+    let layouts;
+    let insertCalls;
+    let insertMode;
+    let purgeSettingsSeen;
+
+    const pointsOf = texts => texts.map((text, i) => storedItem(9000 + i, text, i));
+    const textsIn = layout => (layouts[layout] ?? []).map(item => item.text);
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        layouts = { shared: [], own: [] };
+        insertCalls = 0;
+        insertMode = 'ok';
+        purgeSettingsSeen = [];
+
+        // The plugin's chunk list as the real one answers per layout: the shared collection filters by tenant.
+        vi.stubGlobal('fetch', async (url, request) => {
+            if (!String(url).endsWith('/chunks/list')) throw new Error(`Unexpected request: ${url}`);
+            const body = JSON.parse(request.body || '{}');
+            let items = [];
+            if (body.collectionId === SHARED) {
+                items = body.filters?.content_type === COLLECTION_ID ? layouts.shared : [];
+            } else if (body.collectionId === COLLECTION_ID) {
+                items = layouts.own;
+            }
+            return { ok: true, status: 200, statusText: 'OK', json: async () => ({ success: true, items }) };
+        });
+
+        getSavedHashes.mockImplementation(async (_collectionId, readSettings) => (
+            (readSettings.qdrant_multitenancy ? layouts.shared : layouts.own).map(item => item.hash)
+        ));
+        purgeVectorIndex.mockImplementation(async (_collectionId, purgeSettings) => {
+            purgeSettingsSeen.push(purgeSettings);
+            if (purgeSettings?._isDeletedEverywhere) {
+                layouts.shared = [];
+                layouts.own = [];
+            } else if (purgeSettings?.qdrant_multitenancy) {
+                layouts.shared = [];
+            } else {
+                layouts.own = [];
+            }
+            return true;
+        });
+        getBackend.mockResolvedValue({
+            insertVectorItems: vi.fn(async (_collectionId, items, insertSettings) => {
+                insertCalls += 1;
+                if (insertMode === 'failSecond' && insertCalls === 2) throw new Error('backend boom on batch 2');
+                const layout = insertSettings.qdrant_multitenancy ? 'shared' : 'own';
+                layouts[layout] = [...layouts[layout], ...items.map(item => storedItem(item.hash, item.text, item.index))];
+            }),
+        });
+    });
+
+    it.each([
+        ['off, the old points in the shared collection', OFF, 'shared', 'own'],
+        ['on, the old points in a collection of its own', ON, 'own', 'shared'],
+    ])('with the option %s: confirms the content, replaces it in the current layout and purges the other one', async (_, settings, oldLayout, currentLayout) => {
+        layouts[oldLayout] = pointsOf(['ORIGINAL one', 'ORIGINAL two']);
+
+        const target = await readImportTarget(fileWith(3), settings);
+        expect(target.here.chunkCount).toBe(2);
+
+        const result = await importCollection(fileWith(3), settings, { overwrite: true });
+
+        expect(result).toMatchObject({ success: true, chunkCount: 3 });
+        expect(textsIn(oldLayout)).toEqual([]);
+        expect(textsIn(currentLayout)).toEqual(['IMPORTED 0', 'IMPORTED 1', 'IMPORTED 2']);
+        expect(purgeSettingsSeen.at(-1)).toMatchObject({ _isDeletedEverywhere: true });
+    });
+
+    it.each([
+        ['off, the old points in the shared collection', OFF, 'shared'],
+        ['on, the old points in a collection of its own', ON, 'own'],
+    ])('with the option %s: puts the original points back in their own layout when the insert fails', async (_, settings, oldLayout) => {
+        layouts[oldLayout] = pointsOf(['ORIGINAL one', 'ORIGINAL two']);
+        insertMode = 'failSecond';
+
+        await expect(importCollection(fileWith(250), settings, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom on batch 2');
+
+        expect(textsIn(oldLayout)).toEqual(['ORIGINAL one', 'ORIGINAL two']);
+        expect(textsIn(oldLayout === 'shared' ? 'own' : 'shared')).toEqual([]);
+        // The initial purge and the rollback purge both empty both layouts, so no point of the partial import survives.
+        expect(purgeSettingsSeen.filter(settingsSeen => settingsSeen?._isDeletedEverywhere)).toHaveLength(2);
+    });
+
+    it('counts the distinct chunks of both layouts, once each, for the confirm', async () => {
+        layouts.shared = [storedItem(1, 'SHARED one', 0), storedItem(2, 'BOTH one', 1)];
+        layouts.own = [storedItem(3, 'OWN one', 0), storedItem(2, 'BOTH one', 1)];
+
+        const target = await readImportTarget(fileWith(3), OFF);
+
+        expect(target.here.chunkCount).toBe(3);
     });
 });
