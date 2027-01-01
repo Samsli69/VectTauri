@@ -1349,14 +1349,21 @@ npm test
 
 Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports, les contrôles hôte et la suite Vitest. **La sortie de `npm test` fait foi.**
 
-Dernier relevé complet le 01/01/2027 (Node 26.15.1), après l’audit du 1er janvier et ses 43 correctifs :
+Dernier relevé complet le 01/01/2027 (Node 26.15.1), après l’audit du 1er janvier, ses 43 correctifs et la deuxième vague (points connus ouverts, findings Info et observations) :
+
+```text
+409 fichiers de tests passés, 1 ignoré (410)
+7 356 tests passés, 6 ignorés (7 362)
+```
+
+Couverture remesurée le 01/01/2027 (`npm run test:coverage`, Node 26.15.1) : **lignes 89,92 %, branches 83,26 %, fonctions 93,05 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless rapportés. Le relevé du 01/01 après la première vague (7 203 tests, lignes 89,45 %, branches 83,00 %, fonctions 92,80 %), celui du 29/12 (7 041 tests, lignes 89,24 %, branches 82,74 %, fonctions 92,70 %) et celui du 18/12 restent ci-dessous pour mémoire.
+
+Relevé du 01/01/2027 après la première vague (43 correctifs) :
 
 ```text
 409 fichiers de tests passés, 1 ignoré (410)
 7 203 tests passés, 6 ignorés (7 209)
 ```
-
-Couverture remesurée le 01/01/2027 (`npm run test:coverage`, Node 26.15.1) : **lignes 89,45 %, branches 83,00 %, fonctions 92,80 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless rapportés. Le relevé du 29/12 (7 041 tests, lignes 89,24 %, branches 82,74 %, fonctions 92,70 %) et celui du 18/12 restent ci-dessous pour mémoire.
 
 Relevé du 29/12/2026 (Node 26.15.1), après la vague d’audit, ses correctifs, le préréglage Essai et les liens StoryArc automatiques :
 
