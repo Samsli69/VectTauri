@@ -209,8 +209,9 @@ const isRateLimited = error => RATE_LIMIT_SIGNAL.test(String(error?.message ?? e
  *   repeat), given a signal that aborts once the race settles
  * @param {number} thresholdMs - Time between attempts (e.g., 15000)
  * @param {number} maxHedges - Number of hedges to fire after primary (e.g., 3)
- * @param {object} ctx - { debugOn, batchIdx, totalBatches, provider, budget } for logging, and the batch's shared
- *   attempt budget when the caller keeps one
+ * @param {object} ctx - { debugOn, batchIdx, totalBatches, provider, budget, signal } for logging, the batch's shared
+ *   attempt budget when the caller keeps one, and the caller's abort signal (an AbortError counts as the caller's
+ *   abort only while that signal is aborted)
  * @returns {Promise<*>} - Result of the first attempt to succeed
  */
 export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
@@ -218,7 +219,7 @@ export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
         let settled = false;
         const timers = [];
         const errors = [];
-        const { debugOn, batchIdx, totalBatches, provider, budget } = ctx || {};
+        const { debugOn, batchIdx, totalBatches, provider, budget, signal: callerSignal = null } = ctx || {};
         // Every attempt's signal: aborted when the race settles, before the caller hears the outcome.
         const raceEnd = new AbortController();
 
@@ -318,14 +319,16 @@ export async function callWithHedge(fn, thresholdMs, maxHedges, ctx) {
                     // spamming the console for up to (maxHedges + 1) × thresholdMs (60s
                     // with defaults). Settle the whole race as failed immediately so
                     // the scheduled hedge timers' `!settled` check turns them into no-ops.
-                    // Same applies to any abort propagated from the caller's signal.
-                    if (e?.name === 'AbortError') {
+                    // Only the caller's own abort counts: an AbortError while that signal
+                    // is live came from elsewhere (a host-side abort, a timed-out attempt)
+                    // and, like any other failure, leaves later hedges a chance.
+                    if (e?.name === 'AbortError' && callerSignal?.aborted) {
                         settle('err', e);
                         return;
                     }
                     // A configuration error would fail every hedge the same way, and a rate limit
                     // would refuse every hedge fired now (see above).
-                    if (isNonRetryableFailure(e) || isRateLimited(e)) {
+                    if (isNonRetryableFailure(e, callerSignal) || isRateLimited(e)) {
                         settle('err', e);
                         return;
                     }
@@ -389,7 +392,7 @@ const RETRY_CONFIG = {
     // A provider's Retry-After (when its error carries one) lengthens the wait past the
     // backoff above, capped at 60s by retryAfterMsOf (src/shared/retry.js).
     retryAfterMsOf,
-    shouldRetry: (error) => {
+    shouldRetry: (error, signal = null) => {
         // Hedge-fatal errors carry an isHedgeFatal flag: the hedge race ran past its first
         // slot and every fresh-connection attempt failed or hung, so another round would
         // meet the same stalled upstream. Throw straight up to the coordinator so the user
@@ -399,7 +402,7 @@ const RETRY_CONFIG = {
         if (error?.isHedgeFatal === true) return false;
         // A failure a retry cannot change — wrong model/configuration, refused key, exhausted budget, or a 400/404/422
         // the provider refused — fails the same way on every attempt, whatever words its message holds.
-        if (isNonRetryableFailure(error)) return false;
+        if (isNonRetryableFailure(error, signal)) return false;
         // Catch AbortSignal.timeout()'s DOMException ("TimeoutError" / message
         // "signal timed out") before the keyword fallback: "timed out" does not
         // contain "timeout", so the keyword list alone would not retry a request
@@ -574,6 +577,7 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
                             totalBatches: batches.length,
                             provider: settings.embedding_provider,
                             budget,
+                            signal: abortSignal,
                         });
                     } else {
                         await insertCall(abortSignal);
@@ -604,7 +608,7 @@ export async function insertVectorItems(collectionId, items, settings, onProgres
             }, {
                 ...RETRY_CONFIG,
                 // A new round only starts while the batch's budget allows a real request.
-                shouldRetry: error => budget.canTake() && RETRY_CONFIG.shouldRetry(error),
+                shouldRetry: error => budget.canTake() && RETRY_CONFIG.shouldRetry(error, abortSignal),
                 signal: abortSignal,
             });
         };
@@ -786,7 +790,7 @@ async function embedWithOneRetry(embed, signal = null) {
     try {
         return await embed();
     } catch (error) {
-        if (isNonRetryableFailure(error) || signal?.aborted) throw error;
+        if (isNonRetryableFailure(error, signal) || signal?.aborted) throw error;
         const pauseMs = Math.max(QUERY_EMBEDDING_RETRY_PAUSE_MS, retryAfterMsOf(error) ?? 0);
         log.warn(`VectFox: query embedding failed, retrying once in ${pauseMs} ms — ${error?.message || error}`);
         await waitUnlessAborted(pauseMs, signal);

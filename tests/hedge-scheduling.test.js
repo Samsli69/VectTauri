@@ -321,17 +321,34 @@ describe('callWithHedge — the end of the race aborts every attempt\'s signal',
 describe('callWithHedge — user abort', () => {
     it('settles immediately and fires no further attempts', async () => {
         const { fn, calls } = deferredQueue();
-        const race = callWithHedge(fn, THRESHOLD, MAX_HEDGES, ctx);
+        const controller = new AbortController();
+        const race = callWithHedge(fn, THRESHOLD, MAX_HEDGES, { ...ctx, signal: controller.signal });
         const outcome = race.then(() => 'resolved', (e) => e);
 
         const abort = new Error('aborted');
         abort.name = 'AbortError';
+        controller.abort();
         calls[0].rejectIt(abort);
         await vi.advanceTimersByTimeAsync(0);
 
         expect(await outcome).toBe(abort);
         await vi.advanceTimersByTimeAsync(THRESHOLD * (MAX_HEDGES + 1));
         expect(calls).toHaveLength(1); // no early hedge, no scheduled hedge
+    });
+
+    it('leaves an AbortError that is not the caller\'s abort to the hedge schedule', async () => {
+        const { fn, calls } = deferredQueue();
+        const controller = new AbortController();
+        const race = callWithHedge(fn, THRESHOLD, MAX_HEDGES, { ...ctx, signal: controller.signal });
+
+        const hostAbort = new Error('This operation was aborted');
+        hostAbort.name = 'AbortError';
+        calls[0].rejectIt(hostAbort);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(calls).toHaveLength(2); // the caller is still waiting: a hedge took over at once
+        calls[1].resolveIt('stored');
+        await expect(race).resolves.toBe('stored');
     });
 });
 
@@ -456,8 +473,42 @@ describe('isNonRetryableFailure — the shared retry predicate', () => {
             Object.assign(new Error('gone'), { kind: 'model_config' }),
             Object.assign(new Error('spent'), { code: 'spending_limit' }),
             new Error('Model spending limit: monthly budget insufficient. No call sent.'),
-            Object.assign(new Error('aborted'), { name: 'AbortError' }),
             Object.assign(new Error('hedge'), { isHedgeFatal: true }),
+        ]) {
+            expect(isNonRetryableFailure(error), error.message).toBe(true);
+        }
+    });
+
+    it('matches an AbortError only while the caller\'s signal is aborted', () => {
+        const abortError = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+        const aborted = new AbortController();
+        aborted.abort();
+        const live = new AbortController();
+
+        expect(isNonRetryableFailure(abortError, aborted.signal)).toBe(true);
+        expect(isNonRetryableFailure(abortError, live.signal)).toBe(false);
+        expect(isNonRetryableFailure(abortError)).toBe(false);
+    });
+
+    it('reads a status only where the text states one, never a bare number in prose', () => {
+        for (const error of [
+            new Error('Failed to list chunks: offset 400 is past the end of the collection'),
+            new Error('limit 404 is above the page size'),
+            new Error('max_tokens: 400'),
+            new Error('Agent Mode: timed out waiting for gpt-401'),
+        ]) {
+            expect(isNonRetryableFailure(error), error.message).toBe(false);
+        }
+        for (const error of [
+            new Error('Request failed: status 400'),
+            new Error('HTTP 401 from the provider'),
+            new Error('HTTP/1.1 403 Forbidden'),
+            new Error('{"status": 404}'),
+            new Error('The server answered 422 Unprocessable Entity'),
+            new Error('Query failed (400)'),
+            new Error('failed with 404'),
+            new Error('502 Bad Gateway - {"error":"OpenRouter: 401 Unauthorized"}'),
+            new Error('404'),
         ]) {
             expect(isNonRetryableFailure(error), error.message).toBe(true);
         }

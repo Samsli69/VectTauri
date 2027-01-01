@@ -10,12 +10,15 @@
  *   - an exhausted budget: `kind`/`code` `budget` or `spending_limit`, or a model spending limit message;
  *   - a request the provider refused: a 400, 404 or 422, except 408 (request timeout) and 429 (rate limit), which stay
  *     retryable, as do 5xx answers;
- *   - a request that was cancelled (`AbortError`, which includes a StoppedWaitingError), or a hedge race that already
- *     spent its waiting (`isHedgeFatal`).
+ *   - a request the caller cancelled: an `AbortError` (which includes a StoppedWaitingError) only while the caller's
+ *     signal is aborted, since one whose signal is live came from elsewhere (a host-side abort, a timed-out attempt)
+ *     and may clear; or a hedge race that already spent its waiting (`isHedgeFatal`).
  *
- * A provider status counts wherever it is written: on the error, on its response, in its message, or wrapped inside a
- * gateway's 500 or 502 — Similharity wraps an embedding provider's 401 inside a 502, for instance. `circuit_open` is
- * not matched here: the breaker's call was never sent, and its own callers already decide what to do with it.
+ * A provider status counts where it is stated as one: on the error, on its response, or in its message with its HTTP
+ * context (`HTTP 401`, `status 400`, `400 Bad Request`, `failed (422)`), including wrapped inside a gateway's 500 or
+ * 502 — Similharity wraps an embedding provider's 401 inside a 502, for instance. A bare number the message happens to
+ * hold (`offset 400`, `gpt-401`) names no status. `circuit_open` is not matched here: the breaker's call was never
+ * sent, and its own callers already decide what to do with it.
  */
 
 import { namesKeyProblem } from './connection-profile-key-failure.js';
@@ -27,19 +30,23 @@ const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404, 422]);
 const UNKNOWN_KEY_OWNER = /\buser not found\b/i;
 
 // A connection failure's text can quote its endpoint: a URL may hold words ("api-key") or numbers a status scan would
-// read wrong. The words and bare statuses are read without URLs; a status stated as "HTTP 401" still counts elsewhere.
+// read wrong. The words and statuses are read without URLs; a status stated as "HTTP 401" still counts elsewhere.
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s"'<>]+/gi;
-const BARE_STATUS = /(?<![\w.-])(400|401|403|404|422)(?![\w.-])/g;
 
-// The statuses a message states with its HTTP context ("HTTP 401", "status 502", `"code":401`, ": 502 Bad Gateway -").
+// The statuses a message states with its HTTP context ("HTTP 401", "HTTP/1.1 404", "status 502", `"code":401`,
+// "failed (422)", "failed with 400", ": 502 Bad Gateway -"). A bare number in prose is not read.
 const STATED_STATUS_PATTERNS = [
-    /\bHTTP\s+(\d{3})\b/i,
+    /\bHTTP(?:\/\d(?:\.\d)?)?\s+["']?(\d{3})\b/i,
     /\b(?:status(?:\s+code)?|statusCode|code)\b["']?\s*[:=]?\s*["']?(\d{3})\b/i,
-    /\bfailed with status\s+(\d{3})\b/i,
+    /\bfailed with\s+(?:status\s+|HTTP\s+)?["']?(\d{3})\b/i,
     /\b(?:failed|error|rejected|refused)\s*[:=]\s*["']?(\d{3})\b/i,
-    /(?:^|[:\s(])["']?(\d{3})["']?\s+(?:Bad Request|Unauthorized|Forbidden|Not Found|Request Timeout|Unprocessable(?:\s+Entity)?|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b/i,
+    /\b(?:failed|error|rejected|refused)\s*\(\s*["']?(\d{3})["']?\s*\)/i,
     /:\s*(\d{3})\s+-\s/,
+    /^\s*["']?(\d{3})["']?\s*$/m,
 ];
+
+// A status followed by its reason phrase, wherever it stands ("502 Bad Gateway - {... 401 Unauthorized}").
+const REASON_PHRASE_STATUS = /(?<![\w.-])(\d{3})["']?\s+(?:Bad Request|Unauthorized|Forbidden|Not Found|Request Timeout|Unprocessable(?:\s+Entity)?|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b/gi;
 
 const INVALID_MODEL_CONFIG_CODES = new Set(['invalid_model_config', 'model_config']);
 const AUTH_CODES = new Set(['auth', 'invalid_api_key']);
@@ -74,8 +81,9 @@ function statusNumber(value) {
 }
 
 /**
- * Every HTTP status the failure states, from its fields and its text. The text is read for the statuses a retry
- * cannot fix, so a bare "401" or "400 Bad Request" wrapped in another gateway's message is still found.
+ * Every HTTP status the failure states, from its fields and its text. The text is read only where it states a status
+ * (see STATED_STATUS_PATTERNS and REASON_PHRASE_STATUS), so "401 Unauthorized" wrapped in another gateway's message is
+ * still found while a number such as "offset 400" is not read as one.
  * @param {unknown} error
  * @returns {number[]}
  */
@@ -90,10 +98,10 @@ function statusesOf(error) {
     }
     const text = wordsOf(error);
     for (const pattern of STATED_STATUS_PATTERNS) {
-        const match = pattern.exec(text);
-        if (match) add(Number(match[1]));
+        const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+        for (const match of text.matchAll(global)) add(Number(match[1]));
     }
-    for (const match of text.match(BARE_STATUS) ?? []) add(Number(match));
+    for (const match of text.matchAll(REASON_PHRASE_STATUS)) add(Number(match[1]));
     return statuses;
 }
 
@@ -127,13 +135,16 @@ export function isBudgetFailure(error) {
 /**
  * Whether trying the request again would meet the same failure (see the module doc for what qualifies). Special
  * failures keep their own handling before this: `circuit_open` is not matched, and a caller's abort is matched here so
- * no retry site sends after it.
+ * no retry site sends after it: an `AbortError` counts only while the caller's signal is aborted, since one whose
+ * signal is live came from elsewhere and may clear.
  * @param {unknown} error
+ * @param {AbortSignal|null} [signal] - the caller's signal, which tells a caller's abort from another AbortError
  * @returns {boolean}
  */
-export function isNonRetryableFailure(error) {
+export function isNonRetryableFailure(error, signal = null) {
     if (!error) return false;
-    if (error?.name === 'AbortError' || error?.isHedgeFatal === true || error?.isInsertAttemptBudgetExhausted === true) return true;
+    if (error?.name === 'AbortError') return signal?.aborted === true;
+    if (error?.isHedgeFatal === true || error?.isInsertAttemptBudgetExhausted === true) return true;
     if (INVALID_MODEL_CONFIG_CODES.has(error?.code) || INVALID_MODEL_CONFIG_CODES.has(error?.kind)) return true;
     if (isAuthFailure(error) || isBudgetFailure(error)) return true;
     return statusesOf(error).some(status => NON_RETRYABLE_STATUSES.has(status));

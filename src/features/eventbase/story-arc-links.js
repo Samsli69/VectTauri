@@ -290,8 +290,8 @@ function _stopsLinkRun(error) {
 
 /**
  * Run `work`, trying once more after a failure, unless the failure is one no retry can change (isNonRetryableFailure:
- * wrong model or configuration, refused key or authorization, exhausted budget, 400/404/422, or an abort), or the call
- * never started as its run had ended (StoppedWaitingError), which sent nothing. A store's run, when given, is
+ * wrong model or configuration, refused key or authorization, exhausted budget, 400/404/422, or an abort while the
+ * run's signal is aborted), or the call never started as its run had ended (StoppedWaitingError), which sent nothing. A store's run, when given, is
  * rechecked before the second attempt: a write the queue holds carries no signal of its own, so without the recheck a
  * stopped pass would write again after abandon. The first attempt is never refused this way, so an answer already paid
  * for is still stored as it finishes.
@@ -310,7 +310,7 @@ async function _tryTwice(work, description, run = null) {
             return await work();
         } catch (err) {
             lastError = err;
-            if (isNonRetryableFailure(err) || err instanceof StoppedWaitingError) break;
+            if (isNonRetryableFailure(err, run?.signal) || err instanceof StoppedWaitingError) break;
             log.warn(`[VectFox-StoryArc] ${description} failed on attempt ${attempt} of ${LINK_ATTEMPTS}:`, err);
         }
     }

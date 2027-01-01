@@ -112,6 +112,20 @@ describe('getQueryVector', () => {
         await expect(vector).resolves.toEqual([0.1, 0.2]);
         expect(backend.embedQuery).toHaveBeenCalledTimes(2);
     });
+
+    it('retries an AbortError its caller did not ask for', async () => {
+        const hostAbort = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+        const backend = {
+            embedQuery: vi.fn()
+                .mockRejectedValueOnce(hostAbort)
+                .mockResolvedValueOnce([0.1, 0.2]),
+        };
+
+        const vector = getQueryVector(backend, 'who won the duel', SETTINGS);
+        await vi.advanceTimersByTimeAsync(QUERY_EMBEDDING_RETRY_PAUSE_MS);
+        await expect(vector).resolves.toEqual([0.1, 0.2]);
+        expect(backend.embedQuery).toHaveBeenCalledTimes(2);
+    });
 });
 
 describe('throwIfEmbeddingConfigError — refused embeddings at the source', () => {

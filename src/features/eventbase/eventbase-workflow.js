@@ -966,7 +966,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 // and take the waits below.
                 // See InternalProject/Vectfox/plans/executed/embedding-resilience-hedge-and-diagnostics.md §6.5.
                 if (err?.isHedgeFatal === true) throw err;
-                if (isNonRetryableFailure(err)) throw new EventBaseFatalError(err.message, _insertFatalCodeOf(err));
+                if (isNonRetryableFailure(err, abortSignal)) throw new EventBaseFatalError(err.message, _insertFatalCodeOf(err));
                 lastErr = err;
                 log.warn(`[EventBase] Insert batch starting at window ${batchFirstIdx} attempt ${attempt}/3 failed: ${err?.message || err}`);
                 // The batch's shared attempt budget may be spent (hedges included): the next round would send nothing.
