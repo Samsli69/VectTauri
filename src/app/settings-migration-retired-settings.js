@@ -55,6 +55,8 @@ export const RETIRED_SETTING_KEYS = Object.freeze([
     'eventbase_debug_logging',
     'eventbase_raw_llm_debug',
     'debug_vectorizing_log',
+    // Nothing read this prompt-protection offset: VectFox places its blocks with `position` and `depth`.
+    'protect',
 ]);
 
 /** The log domains of `debug_domain` nothing reads any more, each with what replaced it. */

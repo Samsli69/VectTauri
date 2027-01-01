@@ -1306,7 +1306,7 @@ export class QdrantBackend extends VectorBackend {
      * @param {string} searchText
      * @param {number} topK - Outer formula limit (typically finalTopK × 2 for dedup overfetch)
      * @param {object} settings - VectFox settings
-     * @param {object} rerankParams - { weights, chatLength, halfLife, minImportance, visibleThreshold, applyContextDedupFilter, rrfScoreScale? }
+     * @param {object} rerankParams - { weights, chatLength, halfLife, minImportance, visibleThreshold, applyContextDedupFilter }
      * @param {object} hybridOptions - { prefetchLimit }
      * @param {number[]|null} [queryVector] - The query's embedding, reused by this
      *   call and by both fallbacks; without it the plugin embeds searchText itself

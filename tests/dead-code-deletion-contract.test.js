@@ -442,6 +442,18 @@ describe('Dead code is removed (cleanup contract)', () => {
         });
     });
 
+    describe('protect: 5 and rrfScoreScale — settings and parameters with no effect', () => {
+        it('protect is gone from the defaults and deleted from saved settings by the retired-settings migration', () => {
+            expect(readRel('src/index.js')).not.toMatch(/^\s*protect\s*:/m);
+            expect(readRel('src/app/settings-migration-retired-settings.js')).toContain("'protect'");
+        });
+
+        it('rrfScoreScale is neither sent nor read anywhere in src/', () => {
+            const offenders = grepSourcesWithLines(/\brrfScoreScale\b/);
+            expect(offenders, offenders.join('\n')).toEqual([]);
+        });
+    });
+
     describe('LoreBase B7 — the old vectorized lorebook path', () => {
         it('features/world-info, its vector search and rename check, is gone', () => {
             expect(existsRel('src/features/world-info')).toBe(false);

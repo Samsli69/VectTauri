@@ -1274,8 +1274,8 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
     // this default or re-emit a scale from the client until a pre-registered
     // protocol on a real chat proves otherwise: common fixed candidate
     // pool, median Spearman > 0.95 and min > 0.90, $score regime pinned by
-    // a saved probe. The scale is still read when a caller sends one.
-    const rrfScoreScale = params.rrfScoreScale ?? 1;
+    // a saved probe. The hybrid RRF $score enters the formula unscaled; no
+    // caller sends a scale and none is read here.
     const hybridOptions = { ...(body.hybridOptions || {}), ...(body.options || {}) };
     const topK = Number(body.topK) || 16;
     const prefetchLimit = hybridOptions.prefetchLimit || topK * 4;
@@ -1310,7 +1310,7 @@ async function hybridQueryWithRerank(collectionId, body, options = {}) {
         query: {
             formula: {
                 sum: [
-                    { mult: [weights.cosine, { mult: [rrfScoreScale, '$score'] }] },
+                    { mult: [weights.cosine, '$score'] },
                     { mult: [weights.importance, { div: { left: 'importance', right: 10 } }] },
                     { mult: [weights.persist, { key: 'should_persist', match: { value: true } }] },
                     { mult: [weights.recency, { exp_decay: { x: 'source_window_end', target: chatLength, scale: halfLife, midpoint: 0.5 } }] },

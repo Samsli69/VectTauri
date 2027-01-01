@@ -922,10 +922,10 @@ export async function retrieveEvents({ searchText, keywordQuery, chatLength, sou
         minImportance,
         visibleThreshold: visibleThresholdForFilter,
         applyContextDedupFilter: !skipContextDedup,
-        // No rrfScoreScale is sent (T1 decomposition): backends apply their
-        // own default (builtin: 1). Scaling the RRF $score by 3.0 was
-        // measured NOT to make the native ranking equivalent to this JS
-        // path at the displayed weights — see builtin-qdrant.js.
+        // No RRF scale is sent or read (T1 decomposition): the native formula
+        // uses the hybrid RRF $score unscaled. Scaling it by 3.0 was measured
+        // NOT to make the native ranking equivalent to this JS path at the
+        // displayed weights — see builtin-qdrant.js.
     };
 
     if (log.enabled('verbose')) {

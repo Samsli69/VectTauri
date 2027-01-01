@@ -58,6 +58,8 @@ const savedWithTheKeys = () => ({
     eventbase_debug_logging: false,
     eventbase_raw_llm_debug: false,
     debug_vectorizing_log: false,
+    // The old prompt-protection offset, at the default src/index.js saved.
+    protect: 5,
     ...settingsThatStay(),
     // The Route rules switch's log domain, beside one that stays, as released VectFox 4.1.13 saved it.
     debug_domain: { ...settingsThatStay().debug_domain, story_arc: false },
@@ -69,7 +71,7 @@ describe('migration_remove_retired_settings', () => {
         const result = migration_remove_retired_settings(settings);
 
         expect(result).toEqual({
-            migrated: 21,
+            migrated: 22,
             keys: [
                 'eventbase_compare_rerank',
                 'vector_group_embedding_call',
@@ -91,6 +93,7 @@ describe('migration_remove_retired_settings', () => {
                 'eventbase_debug_logging',
                 'eventbase_raw_llm_debug',
                 'debug_vectorizing_log',
+                'protect',
                 'debug_domain.story_arc',
             ],
         });
