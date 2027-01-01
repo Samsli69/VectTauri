@@ -88,6 +88,8 @@ export class ProgressTracker {
         this.completedSuccess = false;
         this.finalStatus = '';
         this.isCancelling = false;
+        // A new run never inherits the previous run's Stop: it wires its own handler or has none.
+        this.cancelHandler = null;
         this.labels = { itemLabel, unitLabel, foundLabel };
         this.stats = freshStats(totalItems);
 
@@ -310,7 +312,7 @@ export class ProgressTracker {
         this.isComplete = true;
         this.completedSuccess = success;
         this.isCancelling = false;
-        this.clearCancelHandler();
+        this.clearCancelHandler(owner);
         this.stopTimeUpdater();
 
         this.stats.endTime = Date.now();

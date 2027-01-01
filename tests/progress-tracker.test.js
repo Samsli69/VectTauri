@@ -412,4 +412,37 @@ describe('a run owning the progress panel', () => {
         run.complete(true, 'Done');
         expect(tracker.hasActiveRun()).toBe(false);
     });
+
+    it('hides Stop and drops the handler when the run completes through its handle', () => {
+        tracker = new ProgressTracker();
+        const handle = tracker.show('EventBase Extraction', 2, 'Windows');
+        const stop = vi.fn();
+        handle.setCancelHandler(stop);
+        expect(isShown(part('stop'))).toBe(true);
+
+        handle.complete(true, 'Done');
+        expect(tracker.cancelHandler).toBeNull();
+        expect(isShown(part('stop'))).toBe(false);
+        tracker.requestCancel();
+        expect(stop).not.toHaveBeenCalled();
+    });
+
+    it('starts the next run with no Stop handler left from the run before', () => {
+        tracker = new ProgressTracker();
+        const staleStop = vi.fn();
+        const stale = tracker.show('Linking story events', 10, 'Events');
+        stale.setCancelHandler(staleStop);
+
+        const next = tracker.show('Exporting Collection', 3, 'Steps');
+        expect(tracker.cancelHandler).toBeNull();
+        expect(isShown(part('stop'))).toBe(false);
+        tracker.requestCancel();
+        expect(staleStop).not.toHaveBeenCalled();
+
+        const nextStop = vi.fn();
+        next.setCancelHandler(nextStop);
+        click('stop');
+        expect(nextStop).toHaveBeenCalledTimes(1);
+        expect(staleStop).not.toHaveBeenCalled();
+    });
 });
