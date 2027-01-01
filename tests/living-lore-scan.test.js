@@ -9,24 +9,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { oneSelectionRecord } from './lorebase-book-record.js';
 
-const host = vi.hoisted(() => ({ listeners: [], ready: [], chat: [], metadata: {}, settings: { vecttauri: {} }, books: {}, forced: [], merges: {} }));
+const host = vi.hoisted(() => ({ listeners: {}, ready: [], chat: [], metadata: {}, settings: { vecttauri: {} }, books: {}, forced: [], merges: {} }));
 vi.mock('../src/sillytavern/chat.js', () => ({
     getContext: () => ({ name1: 'Wren', chat: host.chat, chatMetadata: host.metadata }), getCurrentChatId: () => 'chat-harbor', saveChatMetadataField: vi.fn(),
 }));
 // SillyTavern waits for each listener before the next; one made last runs after the others.
 vi.mock('../src/sillytavern/events.js', () => ({
     eventSource: {
-        on: (_event, listener) => host.listeners.push(listener),
+        on: (event, listener) => { (host.listeners[event] ??= []).push(listener); },
         once: (_event, listener) => host.ready.push(listener),
-        makeLast: (_event, listener) => { host.listeners = [...host.listeners.filter(each => each !== listener), listener]; },
-        emit: async (_event, forced) => { host.forced.push(...forced); },
+        makeFirst: (event, listener) => { host.listeners[event] = [listener, ...(host.listeners[event] ?? []).filter(each => each !== listener)]; },
+        makeLast: (event, listener) => { host.listeners[event] = [...(host.listeners[event] ?? []).filter(each => each !== listener), listener]; },
+        emit: async (event, forced) => { if (event === 'worldinfo_force_activate') host.forced.push(...forced); },
     },
-    event_types: { APP_READY: 'app_ready', WORLDINFO_ENTRIES_LOADED: 'worldinfo_entries_loaded', WORLDINFO_FORCE_ACTIVATE: 'worldinfo_force_activate' },
+    event_types: { APP_READY: 'app_ready', WORLDINFO_ENTRIES_LOADED: 'worldinfo_entries_loaded', WORLDINFO_FORCE_ACTIVATE: 'worldinfo_force_activate', WORLDINFO_SCAN_DONE: 'worldinfo_scan_done' },
 }));
 vi.mock('../src/sillytavern/identifiers.js', () => ({ getCharaFilename: () => 'keeper' }));
 vi.mock('../src/sillytavern/world-info.js', () => ({
     METADATA_KEY: 'world_info', getWorldInfoSettings: () => ({ world_info: { charLore: [] } }), characterLorebooks: () => [], selected_world_info: [],
     world_names: ['Added'], loadWorldInfo: async bookName => host.books[bookName] ?? null,
+    loreListReadLast: () => 'globalLore', scanLoopLimit: () => Infinity, worldInfoBudget: () => ({ tokens: 10000, setBy: 'context_percent' }),
 }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: host.settings, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/sillytavern/vector-storage.js', () => ({ isVectorStorageWorldInfoOn: () => false }));
@@ -55,7 +57,7 @@ const scan = async () => {
         globalLore: [{ world: 'Harbor', ...cached }, { world: 'Harbor', uid: 4, key: ['bell'], content: 'A bell.' }], characterLore: [], chatLore: [],
         personaLore: [{ world: 'Harbor', uid: 5, comment: 'Wren', key: ['Wren'], content: ALIVE }],
     };
-    for (const listener of host.listeners) await listener(loaded);
+    for (const listener of host.listeners.worldinfo_entries_loaded ?? []) await listener(loaded);
     return loaded;
 };
 
@@ -77,10 +79,10 @@ describe("the living lorebook's text in a scan", () => {
     it("goes in LoreBase's block when LoreBase picks the entry", async () => {
         host.settings.vecttauri.lorebase_books = { Harbor: oneSelectionRecord({ selectedUids: ['3'], lockedToChatIds: ['chat-harbor'] }) };
         holdLoreForNextScan({ sentPicks: [{ bookName: 'Harbor', uid: 3, title: 'King', hasFrame: false }] });
-        await scan();
-        expect(host.forced).toHaveLength(1);
-        expect(host.forced[0].content).toContain(DEAD);
-        expect(host.forced[0].content).not.toContain(ALIVE);
+        const loaded = await scan();
+        const pick = loaded.globalLore.find(entry => entry.uid === 3);
+        expect(pick.content).toContain(DEAD);
+        expect(pick.content).not.toContain(ALIVE);
     });
 
     it('stands in for an entry of a book LoreBase adds to the chat, whose stored copy stays as it was', async () => {

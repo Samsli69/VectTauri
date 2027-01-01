@@ -21,6 +21,7 @@
 import { eventSource, event_types } from '../../sillytavern/events.js';
 import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { log } from '../../sillytavern/log.js';
+import { worldInfoBudget } from '../../sillytavern/world-info.js';
 import { counted } from '../../shared/counted.js';
 import { lastGenerationPastCommands } from '../../shared/last-generation.js';
 import { generationPastCommands } from '../../shared/last-generation-core.js';
@@ -44,6 +45,7 @@ import { pickLimitOf, tableOfContents } from './lorebase-pick-core.js';
 import { preparedLoreBytes } from './lorebase-delivery-core.js';
 import { holdLoreForNextScan, initializeLoreBaseDelivery } from './lorebase-delivery.js';
 import { readBookKeys, storedDescriptionsOf } from './lorebase-keys.js';
+import { showLeftOutLoreToast } from './lorebase-left-out-toast.js';
 import {
     NO_READY_SELECTION, callFailureDetail, couldNotPickMessage, inputFilterRefusalMessage, isReplyGeneration, loreBaseAccuracyOf, loreBudgetOf,
     loreForReply, pickCacheShare, pickedEntryOf, resolveLoreBaseTimeoutMs, unreadyEntriesNotice, wholeEntryTokens,
@@ -59,7 +61,6 @@ import { settleVectorStorageConflict } from './lorebase-vector-storage.js';
 import { booksWithUnreadVectors, followEditedBooks, followRemovedEntries, readBookVectors, searchReplyPool } from './lorebase-vectors.js';
 import { isEntryReady } from './lorebase-readiness.js';
 import { capLoreTokens } from '../../shared/scene-budget-core.js';
-import { toast } from '../../shared/toast.js';
 import { collectionInUse, readEntityMerges } from '../eventbase/index.js';
 
 const LOREBASE = 'LoreBase';
@@ -278,11 +279,6 @@ function reportJevRatings(lore, isNamingBooks) {
     log.trace(`LoreBase: Jev's ratings, best first:\n${lines.join('\n')}`);
 }
 
-function showLeftOutLoreToast(message) {
-    // toastr is SillyTavern's page global, absent where no page is loaded.
-    toast.warning(message, 'VectFox — LoreBase left lore out', { timeOut: 30000, extendedTimeOut: 10000 });
-}
-
 // A failed call on a setup that cannot run, for the sticky popup: a model the provider does not know, or an embedding
 // setup that cannot run.
 const isConfigurationFailure = failure => failure.error?.kind === 'model_config' || failure.error?.code === 'invalid_model_config';
@@ -333,9 +329,13 @@ function reportReplyLore(lore, books, { seconds, isReply }) {
     if (lore.unreadItemCount) log.warn(`LoreBase: the pick named ${lore.unreadItemCount} item(s) not in its table of contents, which were skipped`);
     if (lore.sentPicks.length) {
         const tokens = lore.sentPicks.reduce((total, pick) => total + wholeEntryTokens(pickedEntryOf(books, pick)), 0);
-        const leftOut = lore.picks.length - lore.sentPicks.length;
+        const leftOut = lore.picks.length - lore.sentPicks.length - lore.oversizedPicks.length;
         log.verbose(`LoreBase: sends ${counted(lore.sentPicks.length, 'pick')} whole, about ${tokens} tokens`
             + (leftOut ? `; the lore budget leaves out ${leftOut} more` : ''));
+    }
+    if (lore.oversizedPicks.length) {
+        log.verbose(`LoreBase: passed over ${counted(lore.oversizedPicks.length, 'pick')} as big as SillyTavern's whole World Info budget: `
+            + lore.oversizedPicks.map(pick => `"${pick.title}"`).join(', '));
     }
     if (!lore.failure) return;
     log.warn('LoreBase: the pick failed:', lore.failure.error ?? lore.failure.detail);
@@ -349,7 +349,8 @@ const replyLoreBudget = settings => capLoreTokens(loreBudgetOf(settings.lorebase
 /**
  * A reply's lore on the dropdown's choice (loreBaseAccuracyOf): Jev's picks on Fast and Cheap [Jev] (D16), above 100
  * entries among the search's best (§5 of lorebook-multi-vector.md), else High Accuracy, Luna's pick of at most the Pick
- * limit (D18); on both within the Lore budget. null, with the setup notice, when the choice's connection cannot run.
+ * limit (D18); on both within the Lore budget, a pick too big for SillyTavern's World Info budget passed over. null, with
+ * the setup notice, when the choice's connection cannot run.
  * A reply whose pick reads what the last reply's read, such as a swipe or a regenerate, reuses that pick, unless Reuse
  * picks on swipe is off (lorebase-pick-reuse.js); a try neither reuses one nor is kept, so it always asks.
  * The search's requests and the model's call are steps of the pick's run. Either model's call waits its turn on its
@@ -419,6 +420,7 @@ async function askForReplyLore(settings, turn, run, isReply) {
  */
 async function pickByModel(settings, { books, scene, messages }, run, { model, loreBudget }) {
     const timeoutMs = resolveLoreBaseTimeoutMs(settings);
+    const budgets = { loreBudget, worldInfoBudget: worldInfoBudget().tokens };
     if (model.isJev) {
         const { connection } = model.jev;
         const jevCall = { label: "Jev's rating", detail: llmConnectionLabel({ ...connection, model: model.jev.fields.model }), advice: JEV_CALL_ADVICE };
@@ -428,7 +430,7 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
             ask: (state, questions) => modelCallQueueOf(connection)
                 .run(() => callStep(run, jevCall, signal => askJev(model.jev, state, questions, { signal, timeoutMs }), timeoutMs), { signal: run.signal, isUrgent: true }),
             searchPool: contents => searchReplyPool(books, contents, messages, settings, run),
-            loreBudget,
+            ...budgets,
             withDescriptions: settings.lorebase_jev_descriptions === true,
             sceneKeys: settings.lorebase_jev_scene_keys === true,
         });
@@ -436,7 +438,7 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
     const pickCall = { label: "the LoreBase model's call", detail: llmConnectionLabel(model.connection), advice: LOREBASE_MODEL_CALL_ADVICE };
     // Its answer is read after the step, so one that cannot be read leaves the run going and is told as before.
     const ask = askOnLoreBase(model.connection, { asStep: call => callStep(run, pickCall, call, timeoutMs), signal: run.signal, isUrgent: true, timeoutMs });
-    const lore = await loreForReply({ scene, books, ask, pickLimit: pickLimitOf(settings.lorebase_pick_limit), loreBudget });
+    const lore = await loreForReply({ scene, books, ask, pickLimit: pickLimitOf(settings.lorebase_pick_limit), ...budgets });
     if (settings.lorebase_second_look !== true || lore.failure) return lore;
     // Second look: a crowded scene names more entries than a Pick limit holds, so those the last messages name by
     // their keys and the pick left are asked about once more, in a table of their own.
@@ -457,7 +459,7 @@ async function pickByModel(settings, { books, scene, messages }, run, { model, l
             isUrgent: true,
             timeoutMs,
         });
-        const second = await loreForReply({ scene, books: lookedBooks, ask: askAgain, pickLimit: SECOND_LOOK_PICKS, loreBudget });
+        const second = await loreForReply({ scene, books: lookedBooks, ask: askAgain, pickLimit: SECOND_LOOK_PICKS, ...budgets });
         return withSecondLook(lore, second, books, loreBudget);
     } finally {
         clearTimeout(timer);
@@ -575,7 +577,7 @@ function tellPickRunEnd(settings, failure, turn, { type, isReply, seconds, onPre
         return null;
     }
     const failed = {
-        contentCount: tableOfContents(turn.books).length, picks: [], unreadItemCount: 0, pickSeconds: null, sentPicks: [],
+        contentCount: tableOfContents(turn.books).length, picks: [], unreadItemCount: 0, pickSeconds: null, sentPicks: [], oversizedPicks: [],
         failure: pickFailure,
     };
     const lore = isReply ? withPinsAlone(settings, failed, turn, onPrepared) : failed;
