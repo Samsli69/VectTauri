@@ -235,4 +235,21 @@ describe('a run on a record trimmed to what its events cannot show', () => {
         await vectorize(story(0, 5), chatUUID);
         expect(windowsSent()).toEqual([0, 2, 4]);
     });
+
+    it('says once in a toast that the collection lost its events, unless its record held only a few windows', async () => {
+        const [longChat, shortChat] = [newChatUUID(), newChatUUID()];
+        await vectorize(story(0, 10), longChat);
+        state.points = [];
+        reload(longChat);
+        await vectorize(story(0, 10), longChat);
+        expect(globalThis.toastr.warning).toHaveBeenCalledTimes(1);
+        expect(globalThis.toastr.warning.mock.calls[0][0]).toContain('holds no events any more');
+        await vectorize(story(0, 10), longChat);
+        state.points = [];
+        await vectorize(story(0, 4), shortChat);
+        state.points = [];
+        reload(shortChat);
+        await vectorize(story(0, 4), shortChat);
+        expect(globalThis.toastr.warning).toHaveBeenCalledTimes(1);
+    });
 });

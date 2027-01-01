@@ -28,7 +28,7 @@ import { readMemoryNeighbors } from './eventbase-memory-neighbors.js';
 import { hashSourceMessage, sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { matchRecoveryWindows } from './recovery-windows.js';
 import { chatWindowsOf, windowsInStretch } from './eventbase-window-grid-core.js';
-import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, followUnfinishedWindows, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, writeEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages } from './eventbase-store.js';
+import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, followUnfinishedWindows, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, writeEventBaseProgress, getAutoSyncMarker, capAutoSyncMarker, autoSyncFirstWindowStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages, FAR_BEHIND_WINDOW_COUNT } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatRetrievedMemories, MEMORY_FRAMING } from './eventbase-memory-block.js';
@@ -195,6 +195,26 @@ export function notifyUnfinishedWindows(result, nextStep = 'Resume in Vectorize 
  * message names the collection for the user; its `problem` says what the listing met, for the console.
  */
 export const EVENT_WINDOWS_UNREAD = 'event_windows_unread';
+
+/**
+ * Say that a collection the chat was read into holds no event any more, so its reading record starts over: the chat
+ * counts as unread, which costs calls to read again and leaves its old messages in every prompt. Only the console says
+ * it of a record of a few windows, as those may have found no event.
+ * @param {string} registryKey - The collection's registry key ("backend:id")
+ * @param {{extractedWindows?: string[], isTrimmed?: boolean}} record - Its pointer before it starts over
+ */
+function tellOfEmptiedCollection(registryKey, record) {
+    const windowCount = record.extractedWindows?.length ?? 0;
+    log.warn(`[EventBase] ${registryKey} holds no event, but its record holds ${windowCount} window(s)${record.isTrimmed ? ' and left others to its events' : ''}: the record starts over`);
+    if (!record.isTrimmed && windowCount < FAR_BEHIND_WINDOW_COUNT) return;
+    globalThis.toastr?.warning(
+        `"${collectionNameOf(registryKey)}" holds no events any more, though EventBase had read this chat into it: they were deleted, or the database lost them. `
+        + 'VectFox now counts the chat as unread, so Ghosting leaves its old messages in every prompt, and each reply costs more. '
+        + 'Resume in Vectorize Content reads the chat again, with calls to your EventBase model.',
+        'VectFox: the collection is empty',
+        { timeOut: 30000, extendedTimeOut: 10000 },
+    );
+}
 
 /** What to change when auto-sync before a reply ran out of time on its extraction calls, or on another run's. */
 export const SLOW_EXTRACTION_ADVICE = 'Pick a faster EventBase model, or raise Retrieval timeout (Advanced view), on the Core page.';
@@ -389,7 +409,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             const existingHashes = collectionId ? await getSavedHashes(collectionId, settings) : [];
             const hasReadWindows = (record.extractedWindows?.length ?? 0) > 0 || record.isTrimmed;
             if (!existingHashes?.length && hasReadWindows) {
-                log.verbose('[EventBase] Collection is empty but cache has entries — resetting extraction caches');
+                tellOfEmptiedCollection(registryKey, record);
                 // Clear both window + tip caches. Dropping only the window cache left
                 // the tip-based fast-forward reading a stale tip (e.g. 2382 from a
                 // deleted collection) and skipping every window — the "0 events,
