@@ -31,10 +31,17 @@ const host = vi.hoisted(() => ({
     searchAnswer: null,
     embeddingFailure: null,
     isEmbeddingHeld: false,
+    context: { chatMetadata: {} },
 }));
 
 vi.mock('../src/sillytavern/log.js', () => ({ log: { error: vi.fn(), warn: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn() } }));
-vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(() => ({})), getCurrentChatId: vi.fn(), chat_metadata: {} }));
+vi.mock('../src/sillytavern/chat.js', () => ({
+    getContext: vi.fn(() => host.context), getCurrentChatId: vi.fn(), chat_metadata: {},
+    saveChatMetadataField: vi.fn(async (key, value) => {
+        if (value === undefined) delete host.context.chatMetadata[key];
+        else host.context.chatMetadata[key] = value;
+    }),
+}));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: host.settings, saveSettingsDebounced: vi.fn() }));
 vi.mock('../src/sillytavern/user.js', () => ({ getCurrentUserHandle: () => host.handle }));
 vi.mock('../src/sillytavern/vector-storage.js', () => ({ isVectorStorageWorldInfoOn: () => false }));
@@ -143,6 +150,7 @@ beforeEach(async () => {
     host.searchAnswer = null;
     host.embeddingFailure = null;
     host.isEmbeddingHeld = false;
+    host.context = { chatMetadata: {} };
     globalThis.toastr = { warning: vi.fn() };
     vectors = await import('../src/features/lorebase/lorebase-vectors.js');
     core = await import('../src/features/lorebase/lorebase-vectors-core.js');
@@ -598,6 +606,27 @@ describe('an edit SillyTavern saves', () => {
         expect(host.calls[0]).toEqual({ action: 'prune keys', bookName: BOOK });
         expect(inserted()).toEqual([]);
         expect(deleted().flatMap(call => call.hashes)).toEqual([core.entryPoints(buoy, bookId)[0].hash]);
+    });
+
+    it('drops the selection, pin and vectors of an entry the book lost at once, before the refresh settles', async () => {
+        vi.useFakeTimers();
+        Object.assign(host.settings.vecttauri, SETTINGS);
+        selectEntries([lighthouse, buoy]);
+        host.context.chatMetadata.vectfox_lorebase_pins = [{ bookName: BOOK, uid: 4 }, { bookName: BOOK, uid: 3 }];
+        const { pruneBookKeys } = await import('../src/features/lorebase/lorebase-keys.js');
+        vectors.followRemovedEntries();
+        await vectors.writeBookVectors(BOOK, [lighthouse, buoy], [lighthouse, buoy], host.settings.vecttauri);
+        host.calls = [];
+        host.books[BOOK] = { entries: { 3: lighthouse } };
+        host.handlers.worldinfo_updated(BOOK);
+        await vi.waitFor(() => expect(host.calls.some(call => call.action === 'delete')).toBe(true));
+        const { selectedUidsOf } = await import('../src/features/lorebase/lorebase-selections-core.js');
+        expect(selectedUidsOf(host.settings.vecttauri.lorebase_books[BOOK].selections[0])).toEqual(['3']);
+        expect(host.context.chatMetadata.vectfox_lorebase_pins).toEqual([{ bookName: BOOK, uid: 3 }]);
+        const bookId = core.loreBaseBookCollectionId(BOOK, 'heron');
+        expect(deleted().flatMap(call => call.hashes)).toEqual([core.entryPoints(buoy, bookId)[0].hash]);
+        expect(pruneBookKeys).toHaveBeenCalledWith(BOOK, { heldUids: new Set(['3']) });
+        expect(host.calls.filter(call => call.action === 'prune keys')).toHaveLength(1);
     });
 
     it('writes once for a burst of saves', async () => {

@@ -36,6 +36,7 @@ import { oneSelectionRecord } from './lorebase-book-record.js';
 const host = vi.hoisted(() => ({
     connection: { ok: true }, ask: null, panel: null, lockPlace: null, vectorized: new Set(), vectorFailures: new Set(),
     worldNames: [], listing: { keys: [], vectors: [] }, tenantPoints: [], getBackend: null, savedBooks: {}, heldBooks: [], sizeMismatch: null,
+    context: { chatMetadata: {} },
 }));
 
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), error: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn() } }));
@@ -59,7 +60,13 @@ vi.mock('../src/sillytavern/world-info.js', () => {
     const lorebookNameFor = vi.fn(async bookName => bookName);
     return { deleteLorebookEntry, loadWorldInfo, lorebookNameFor, saveLorebookEntry, saveWholeLorebook, world_names: host.worldNames };
 });
-vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(() => ({})), getCurrentChatId: vi.fn(), chat_metadata: {} }));
+vi.mock('../src/sillytavern/chat.js', () => ({
+    getContext: vi.fn(() => host.context), getCurrentChatId: vi.fn(), chat_metadata: {},
+    saveChatMetadataField: vi.fn(async (key, value) => {
+        if (value === undefined) delete host.context.chatMetadata[key];
+        else host.context.chatMetadata[key] = value;
+    }),
+}));
 vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), getBackend: (...args) => host.getBackend(...args) }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({
     similharityStanding: () => ({ isFound: true, version: '3.4.14', requiredVersion: '3.4.14', isCurrent: true }), PLUGIN_UPDATE_INSTRUCTIONS: '',
@@ -186,6 +193,7 @@ beforeEach(async () => {
     host.tenantPoints = [];
     host.savedBooks = {};
     host.heldBooks = [];
+    host.context = { chatMetadata: {} };
     host.getBackend = vi.fn(async () => ({}));
     globalThis.fetch = vi.fn(async (url, { body }) => {
         const request = JSON.parse(body);
@@ -1409,6 +1417,13 @@ describe("deleting one entry, as Entity-Lore's Disallow again does (deleteEntryW
         expect(deleteLorebookEntry).toHaveBeenCalledWith(BOOK, '0');
         expect(stored[BOOK]).toEqual({});
         expect(pruneBookVectors).not.toHaveBeenCalled();
+    });
+
+    it("takes the deleted entry's pin out of the open chat and leaves the other pins", async () => {
+        await selectBooks();
+        host.context.chatMetadata.vectfox_lorebase_pins = [{ bookName: BOOK, uid: 0 }, { bookName: BOOK, uid: 1 }, { bookName: 'Desert Atlas', uid: 0 }];
+        await storage.deleteEntryWithVectors(BOOK, '0', QDRANT);
+        expect(host.context.chatMetadata.vectfox_lorebase_pins).toEqual([{ bookName: BOOK, uid: 1 }, { bookName: 'Desert Atlas', uid: 0 }]);
     });
 
     it('deletes nothing while LoreBase writes', async () => {

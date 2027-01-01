@@ -43,3 +43,35 @@ export async function setPinnedHere(bookName, uid, isPinned) {
     const pins = isPinned ? [...others, { bookName, uid: Number(uid) }] : others;
     await saveChatMetadataField(PINS_KEY, pins.length ? pins : undefined);
 }
+
+/**
+ * Take an entry's pin out of the open chat, as its entry is deleted, so a new entry at its uid starts unpinned.
+ * Saves only when the entry was pinned.
+ * @param {string} bookName
+ * @param {number|string} uid
+ * @returns {Promise<void>}
+ */
+export async function unpinHere(bookName, uid) {
+    const key = scanKey(bookName, Number(uid));
+    const pins = pinnedHere();
+    const kept = pins.filter(pin => scanKey(pin.bookName, pin.uid) !== key);
+    if (kept.length === pins.length) return;
+    await saveChatMetadataField(PINS_KEY, kept.length ? kept : undefined);
+}
+
+/**
+ * Take out of the open chat the pins of a book's entries it no longer holds, so an entry made later at one of their
+ * uids starts unpinned. Saves only when a pin goes.
+ * @param {string} bookName
+ * @param {Iterable<string|number>} heldUids - The uids the book holds now
+ * @returns {Promise<string[]>} The uids whose pin went
+ */
+export async function forgetPinsNotIn(bookName, heldUids) {
+    const held = new Set([...heldUids].map(String));
+    const pins = pinnedHere();
+    const gone = pins.filter(pin => pin.bookName === bookName && !held.has(String(pin.uid)));
+    if (!gone.length) return [];
+    const kept = pins.filter(pin => !gone.includes(pin));
+    await saveChatMetadataField(PINS_KEY, kept.length ? kept : undefined);
+    return [...new Set(gone.map(pin => String(pin.uid)))];
+}

@@ -557,6 +557,19 @@ describe('the keys of the entries a book no longer holds', () => {
             message: "Deleting the keys of a lorebook's deleted entries needs Similharity 3.4.20 or later, and 3.4.19 is installed, so nothing was deleted. Update Similharity.",
         }));
     });
+
+    it('deletes the keys and description of a uid a held snapshot lost, even after a new entry took its uid', async () => {
+        stored = { [BOOK]: { 0: ['lighthouse'], 2: ['old pier'] } };
+        storedDescriptions = { [BOOK]: { 0: 'old lighthouse', 2: 'old pier description' } };
+        host.books[BOOK] = { entries: { 0: entry(0, 'Lighthouse'), 2: entry(2, 'New Pier') } };
+        await keysModule.readBookKeys([BOOK]);
+        expect(await keysModule.pruneBookKeys(BOOK, { heldUids: new Set(['0']) })).toEqual(['2']);
+        expect(routeCalls.at(-1)).toEqual({ url: DELETE_ROUTE, request: { books: [BOOK], uids: ['2'] } });
+        expect(stored[BOOK]).toEqual({ 0: ['lighthouse'] });
+        expect(storedDescriptions[BOOK]).toEqual({ 0: 'old lighthouse' });
+        expect(keysModule.keyStateOf(BOOK, '2')).toEqual({ status: 'missing' });
+        expect(keysModule.storedDescriptionsOf(BOOK)).toEqual({ 0: 'old lighthouse' });
+    });
 });
 
 describe('what keys need', () => {

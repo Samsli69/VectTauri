@@ -56,7 +56,7 @@ import { isLoreBaseActive, loreBaseInactiveReason } from './lorebase-switch.js';
 import { endReplyReport, initializeLoreBaseTester, keepReplyScan, recordReplyReport } from './lorebase-tester.js';
 import { followVectorSizeMismatches } from './lorebase-vector-size.js';
 import { settleVectorStorageConflict } from './lorebase-vector-storage.js';
-import { booksWithUnreadVectors, followEditedBooks, readBookVectors, searchReplyPool } from './lorebase-vectors.js';
+import { booksWithUnreadVectors, followEditedBooks, followRemovedEntries, readBookVectors, searchReplyPool } from './lorebase-vectors.js';
 import { isEntryReady } from './lorebase-readiness.js';
 import { capLoreTokens } from '../../shared/scene-budget-core.js';
 import { toast } from '../../shared/toast.js';
@@ -109,6 +109,7 @@ export function initializeLoreBase() {
     initializeLoreBaseDelivery();
     initializeLoreBaseTester();
     followEditedBooks();
+    followRemovedEntries();
     followVectorSizeMismatches();
     eventSource.on(event_types.GENERATION_AFTER_COMMANDS, async (type, options, isDryRun) => {
         // A dry run reaches no interceptor, so it must not stand in for the generation that does.

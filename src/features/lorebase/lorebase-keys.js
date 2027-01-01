@@ -488,21 +488,30 @@ async function deleteEntryKeys(bookName, uids) {
  * this session wrote and deleted them. A book SillyTavern cannot load deletes nothing. Never throws: what fails is
  * logged, and the book's next save tries again.
  * @param {string} bookName
- * @returns {Promise<void>}
+ * @param {{heldUids?: Iterable<string|number>|null}} [options] - heldUids: the uids the book holds, when the caller
+ *   already read it, so a new entry made at a deleted uid before this runs is still purged
+ * @returns {Promise<string[]>} The uids whose keys were deleted (or whose delete failed and is tried again)
  */
-export async function pruneBookKeys(bookName) {
+export async function pruneBookKeys(bookName, { heldUids = null } = {}) {
+    let gone = [];
     try {
-        const book = await loadWorldInfo(bookName);
-        if (!book?.entries) return;
-        const held = new Set(Object.values(book.entries).map(entry => String(entry.uid)));
+        let held;
+        if (heldUids) {
+            held = new Set([...heldUids].map(String));
+        } else {
+            const book = await loadWorldInfo(bookName);
+            if (!book?.entries) return [];
+            held = new Set(Object.values(book.entries).map(entry => String(entry.uid)));
+        }
         if (!storedKeys.has(bookName)) await readBookKeys([bookName]);
-        const gone = [...storedKeys.get(bookName).keys()].filter(uid => !held.has(uid));
-        if (!gone.length) return;
+        gone = [...storedKeys.get(bookName).keys()].filter(uid => !held.has(uid));
+        if (!gone.length) return [];
         const deleted = await deleteEntryKeys(bookName, gone);
         log.lifecycle(`LoreBase: deleted the keys of ${deleted} entries lorebook "${bookName}" no longer holds`);
     } catch (error) {
         log.warn(`LoreBase: the keys of the entries lorebook "${bookName}" no longer holds could not be deleted:`, error);
     }
+    return gone;
 }
 
 /**

@@ -10,7 +10,7 @@
  * listeners, so the selection screen's row and the books card say so (§7.1, §7.3). An
  * edit SillyTavern saves writes the changed parts of the entries that had vectors again in the background and deletes
  * their gone parts, after the keys of the entries the book no longer holds are deleted (pruneBookKeys in
- * lorebase-keys.js); a book with no LoreBase record has every entry it holds decided, so its imported keys and vectors
+ * lorebase-keys.js); the uids, pins, keys, descriptions and vectors of an entry a save removed go at once (followRemovedEntries), so an entry made later at its uid starts clean (C6); a book with no LoreBase record has every entry it holds decided, so its imported keys and vectors
  * are kept current too; the points of an entry no longer selected go when the selection screen closes. For the Database
  * Browser's rows (§3.2 and §3.3 of InternalProject/Vectfox/plans/executed/vectfox-multi-collection-per-chat.md), a book tenant's
  * points are read whole, vectors included, in whichever collection holds them, and its View chunks reads them there
@@ -24,6 +24,7 @@ import { eventSource, event_types } from '../../sillytavern/events.js';
 import { log } from '../../sillytavern/log.js';
 import { extension_settings } from '../../sillytavern/settings.js';
 import { getCurrentUserHandle } from '../../sillytavern/user.js';
+import { loadWorldInfo } from '../../sillytavern/world-info.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { notifyInvalidModel } from '../../shared/model-config-notifier.js';
 import { ON_STEP_FAILURE, STEP_KINDS } from '../../shared/timed-run.js';
@@ -32,10 +33,12 @@ import {
     MULTITENANCY_COLLECTION, deleteVectorItems, getQueryVectors, insertVectorItems, listChunks, purgeVectorIndex,
     searchCollectionsTogether,
 } from '../vector-backend/index.js';
-import { getLoreBook, loadDecidableEntries, loadDecidedEntries } from './lorebase-books.js';
+import { getLoreBook, loadDecidableEntries, loadDecidedEntries, loreSelectionsOf, setLoreBookSelection } from './lorebase-books.js';
 import { POOL_SEATS } from './lorebase-jev-core.js';
 import { pruneBookKeys } from './lorebase-keys.js';
 import { writingFailuresMessage } from './lorebase-keys-core.js';
+import { forgetPinsNotIn } from './lorebase-pins.js';
+import { selectedUidsOf } from './lorebase-selections-core.js';
 import { entryTitle } from './lorebase-splitter.js';
 import { isLoreBaseBackend, isLoreBaseSwitchedOn } from './lorebase-switch.js';
 import { vectorSizeMismatchDetail } from './lorebase-vector-size-core.js';
@@ -603,12 +606,13 @@ export function forgetVectorWriteFailures() {
  * it. Only while LoreBase is on, on Qdrant, with VectFox on; turning it on finds what changed while it was off. Never
  * throws.
  * @param {string} bookName
+ * @param {{isPurged?: boolean}} [options] - isPurged: the entries the book lost were already purged at save time
  * @returns {Promise<void>}
  */
-async function refreshEditedBook(bookName) {
+async function refreshEditedBook(bookName, { isPurged = false } = {}) {
     const settings = extension_settings.vecttauri;
     if (!isVectFoxEnabled(settings) || !isLoreBaseSwitchedOn(settings) || !isLoreBaseBackend(settings)) return;
-    await pruneBookKeys(bookName);
+    if (!isPurged) await pruneBookKeys(bookName);
     try {
         const decidedEntries = getLoreBook(bookName) ? await loadDecidedEntries(bookName) : await loadDecidableEntries(bookName);
         const stored = (await bookVectors([bookName], settings)).get(bookName);
@@ -623,8 +627,8 @@ async function refreshEditedBook(bookName) {
 
 /**
  * Run a lorebook file's import of a book with its saves starting no refresh, so the refresh never runs between the
- * import's writes of the book, its selections, keys and vectors; then bring the book up to date once (refreshEditedBook),
- * which deletes the keys and vectors of the entries the import removed, as after an edit in World Info.
+ * import's writes of the book, its selections, keys and vectors; then drop what LoreBase holds of the entries the import
+ * removed (purgeRemovedEntries), and bring the book up to date once (refreshEditedBook), as after an edit in World Info.
  * @template T
  * @param {string} bookName
  * @param {() => Promise<T>} task
@@ -638,7 +642,8 @@ export async function withBookEditsHeld(bookName, task) {
         heldBooks.delete(bookName);
         clearTimeout(editTimers.get(bookName));
         editTimers.delete(bookName);
-        void refreshEditedBook(bookName);
+        await purgeRemovedEntries(bookName);
+        void refreshEditedBook(bookName, { isPurged: true });
     }
 }
 
@@ -654,5 +659,55 @@ export function followEditedBooks() {
             editTimers.delete(bookName);
             void refreshEditedBook(bookName);
         }, EDIT_SETTLE_MS));
+    });
+}
+
+/**
+ * Drop what LoreBase still holds of the entries a book no longer has: their uids from every selection of the book, their
+ * pins in the open chat, their keys and descriptions, and on Qdrant their vectors, so an entry made later at one of
+ * their uids starts clean (C6). Never throws.
+ * @param {string} bookName
+ */
+async function purgeRemovedEntries(bookName) {
+    const settings = extension_settings.vecttauri;
+    try {
+        const book = await loadWorldInfo(bookName);
+        if (!book?.entries) return;
+        const held = new Set(Object.values(book.entries).map(entry => String(entry.uid)));
+        const gone = new Set();
+        for (const selection of loreSelectionsOf(bookName)) {
+            const selected = selectedUidsOf(selection);
+            const live = selected.filter(uid => held.has(uid));
+            if (live.length === selected.length) continue;
+            for (const uid of selected) if (!held.has(uid)) gone.add(uid);
+            setLoreBookSelection(bookName, selection.id, live);
+        }
+        for (const uid of await forgetPinsNotIn(bookName, held)) gone.add(uid);
+        // With VectFox off, only the chat's and settings' own remnants are dropped; turning it on never re-reads an
+        // event it missed, so keys and vectors of a deletion made then are left to the next edit or write.
+        if (isVectFoxEnabled(settings)) {
+            for (const uid of (await pruneBookKeys(bookName, { heldUids: held })) ?? []) gone.add(uid);
+            // A deleted entry's points go now; an edited entry's old parts stay for the refresh to replace.
+            if (gone.size && settings && isLoreBaseBackend(settings)) {
+                const stored = (await bookVectors([bookName], settings)).get(bookName);
+                const hashes = [...(stored?.entries() ?? [])].filter(([, point]) => gone.has(String(point.uid))).map(([hash]) => hash);
+                await deleteStoredPoints(bookName, hashes, settings);
+            }
+        }
+    } catch (error) {
+        log.warn(`LoreBase: the entries lorebook "${bookName}" no longer holds could not all be purged:`, error);
+    }
+}
+
+/**
+ * Follow SillyTavern's saves to drop what LoreBase holds of the entries a book no longer has at once, rather than after
+ * the edit refresh's settle time, so an entry created at a deleted one's uid before the refresh finds none of its
+ * selection, pin, keys, description or vectors. Run before followEditedBooks at start-up. Called once at start-up.
+ */
+export function followRemovedEntries() {
+    if (!event_types.WORLDINFO_UPDATED) return;
+    eventSource.on(event_types.WORLDINFO_UPDATED, bookName => {
+        if (!bookName || heldBooks.has(bookName)) return;
+        void purgeRemovedEntries(bookName);
     });
 }

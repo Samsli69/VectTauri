@@ -143,6 +143,7 @@ vi.mock('../src/features/lorebase/lorebase-jev.js', () => ({
 }));
 vi.mock('../src/features/lorebase/lorebase-vectors.js', () => ({
     followEditedBooks: vi.fn(),
+    followRemovedEntries: vi.fn(),
     // Every book unread this session, but those read in it.
     booksWithUnreadVectors: vi.fn(bookNames => bookNames.filter(bookName => !host.vectorsReadBooks.has(bookName))),
     readBookVectors: vi.fn(async (bookNames, settings, { signal }) => {
@@ -399,6 +400,14 @@ describe('entries pinned in the chat', () => {
         const swiped = await prepareLoreForReply('swipe', fast);
         expect(swiped.isReused).toBe(true);
         expect(swiped.sentPicks.map(pick => pick.title)).toEqual(['Tidewardens', 'Lighthouse of Vell']);
+    });
+
+    it('drops the pin of an entry its book no longer holds, so a new entry at its uid starts unpinned', async () => {
+        const { forgetPinsNotIn, pinnedHere } = await import('../src/features/lorebase/lorebase-pins.js');
+        host.context.chatMetadata.vectfox_lorebase_pins = [{ bookName: 'Harbor Atlas', uid: 1 }, { bookName: 'Keeper Notes', uid: 1 }];
+        expect(await forgetPinsNotIn('Harbor Atlas', new Set(['0']))).toEqual(['1']);
+        expect(pinnedHere()).toEqual([{ bookName: 'Keeper Notes', uid: 1 }]);
+        expect(await forgetPinsNotIn('Keeper Notes', new Set(['1']))).toEqual([]);
     });
 });
 

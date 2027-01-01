@@ -47,6 +47,7 @@ import {
     writeImportedKeys, writeKeys,
 } from './lorebase-keys.js';
 import { isEntryReady } from './lorebase-readiness.js';
+import { unpinHere } from './lorebase-pins.js';
 import { decidedEntries } from './lorebase-reply-core.js';
 import { postLoreBaseRoute } from './lorebase-routes.js';
 import { addedSelectionNames, selectedUidsOf, unionOfSelections } from './lorebase-selections-core.js';
@@ -189,8 +190,9 @@ export async function saveEntryWithVectors(bookName, uid, fields, settings) {
 /**
  * Delete one entry from its lorebook through SillyTavern, then what LoreBase holds of it, whether LoreBase is on or not:
  * its uid from every selection of the book, its keys (pruneBookKeys), and, on Qdrant, its vectors (pruneBookVectors), so
- * an entry SillyTavern later makes at its uid starts with none of them. Keys and vectors that fail to go are logged, and
- * the book's next save tries again. Refused while LoreBase writes, as that writing would race this one.
+ * an entry SillyTavern later makes at its uid starts with none of them; and its pin in the open chat. Keys and vectors
+ * that fail to go are logged, and the book's next save tries again. Refused while LoreBase writes, as that writing would
+ * race this one.
  * @param {string} bookName
  * @param {string} uid - The entry's uid
  * @param {object} settings - VectFox settings
@@ -204,6 +206,7 @@ export async function deleteEntryWithVectors(bookName, uid, settings) {
         const selected = selectedUidsOf(selection);
         if (selected.includes(String(uid))) setLoreBookSelection(bookName, selection.id, selected.filter(each => each !== String(uid)));
     }
+    await unpinHere(bookName, uid);
     await pruneBookKeys(bookName);
     if (isLoreBaseBackend(settings)) await pruneBookVectors(bookName, settings);
     log.lifecycle(`LoreBase: deleted entry ${uid} of lorebook "${bookName}", with its keys and vectors`);
