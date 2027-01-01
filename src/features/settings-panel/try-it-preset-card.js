@@ -13,7 +13,8 @@
  * cannot be on (no chat, no collection in use, enabling failed or the chat changed), as
  * the AutoSync page's checkbox keeps them off beside auto-sync off. Undo restores the
  * switches from before the preset, and the chat's auto-sync if the preset turned it on;
- * it stays available until the page is reloaded.
+ * a changed auto-sync window re-stamps the chat collection's marker, as the AutoSync
+ * page's window slider does. Undo stays available until the page is reloaded.
  *
  * Auto-sync is per collection, not a setting: the card reads the open chat's status
  * with getChatAutoSyncStatus, turns auto-sync on for the collection in use when it is
@@ -30,7 +31,7 @@ import { extension_settings, saveSettingsDebounced } from '../../sillytavern/set
 import { toast } from '../../shared/toast.js';
 import { setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import {
-    clearAutoSyncMarker, describeLlmSetupProblem, getChatAutoSyncStatus, resolveStoryLinkLlmConfig, stampAutoSyncMarker,
+    clearAutoSyncMarker, collectionInUse, describeLlmSetupProblem, getChatAutoSyncStatus, resolveStoryLinkLlmConfig, stampAutoSyncMarker,
 } from '../eventbase/index.js';
 import { setCollectionAutoSync } from '../collections/index.js';
 import { embeddingSetupProblem } from '../embedding/index.js';
@@ -58,6 +59,7 @@ const AUTO_SYNC_SWITCHES = Object.freeze([
 
 const elementOf = id => document.getElementById(id);
 const formatValue = value => (value === undefined ? 'not set' : typeof value === 'boolean' ? (value ? 'on' : 'off') : String(value));
+const windowTurnsOf = settings => settings?.eventbase_autosync_window_turns ?? 1;
 
 /**
  * LoreBase's embedding problem as the memory sees it, or '' when VectFox's embedding
@@ -97,6 +99,27 @@ function storyArcLinkProblemOf(settings) {
 function autoSyncReadiness(chat) {
     if (!chat?.chatId || !chat.status || chat.status.state === 'no-chat' || !chat.status.registryKey) return 'none';
     return chat.status.isAutoSyncOn ? 'on' : 'can-enable';
+}
+
+/**
+ * Re-stamp the chat collection's auto-sync marker when the auto-sync window changed, as the
+ * AutoSync page's window slider does (settings-panel.js): with a new window size, auto-sync
+ * starts from the current tip instead of mixing messages read at the old size.
+ *
+ * @param {object} settings - VectFox settings as they are now
+ * @param {number} previousTurns - The window turns before the change, as the slider remembers it
+ * @returns {Promise<string>} Warning to add to the card's status, '' when nothing failed
+ */
+async function restampForWindowChange(settings, previousTurns) {
+    if (windowTurnsOf(settings) === previousTurns) return '';
+    try {
+        const { collection } = collectionInUse(extension_settings.vecttauri);
+        if (collection) await stampAutoSyncMarker(collection.registryKey, extension_settings.vecttauri);
+        return '';
+    } catch (error) {
+        log.warn(`${LOG} the auto-sync marker could not be re-stamped after the window changed:`, error);
+        return ` The auto-sync marker was not re-stamped: ${error?.message || String(error)}`;
+    }
 }
 
 /**
@@ -237,7 +260,8 @@ function previewLines(settings, chat, plan = presetPlan(settings, chat)) {
  * chat's collection when it is off, with the start marker at the chat's length, and the
  * switches are saved; Summarizer Injection, Ghosting and the one-turn window are left at their
  * saved value when auto-sync is not on (no collection in use, enabling failed, or the chat
- * changed meanwhile). Nothing is written when the preview is cancelled.
+ * changed meanwhile). A changed window re-stamps the chat collection's marker when auto-sync
+ * was already on. Nothing is written when the preview is cancelled.
  *
  * @param {object} settings - VectFox settings
  * @param {() => Promise<void>|void} [refresh] - Redraw the panel's controls from the settings
@@ -262,6 +286,7 @@ async function applyPreset(settings, refresh) {
     }
     if (!await confirmPopup(previewLines(settings, chat, plan), { okButton: 'Apply the preset' })) return;
 
+    const windowBefore = windowTurnsOf(settings);
     const snapshot = tryItPresetSnapshot(settings);
 
     let autoSync = null;
@@ -295,6 +320,9 @@ async function applyPreset(settings, refresh) {
     Object.assign(settings, switches);
     Object.assign(extension_settings.vecttauri, settings);
     saveSettingsDebounced();
+    // When the preset turned auto-sync on above, its floor stamp at the chat's length already
+    // marks the new start; an auto-sync that was already on needs the marker re-stamped here.
+    if (plan.readiness === 'on' && isAutoSyncOn) warning += await restampForWindowChange(settings, windowBefore);
 
     lastPreset = { snapshot, autoSync };
     await refresh?.();
@@ -306,8 +334,8 @@ async function applyPreset(settings, refresh) {
 
 /**
  * Restore the switches from before the preset and turn the chat's auto-sync back off
- * if the preset turned it on. The dialog lists what moves back; cancelling changes
- * nothing.
+ * if the preset turned it on, re-stamping the collection's marker when the window changed
+ * while auto-sync stays on. The dialog lists what moves back; cancelling changes nothing.
  *
  * @param {object} settings - VectFox settings
  * @param {() => Promise<void>|void} [refresh] - Redraw the panel's controls from the settings
@@ -329,6 +357,7 @@ async function undoPreset(settings, refresh) {
     if (lastPreset.autoSync) lines.push({ icon: 'fa-toggle-off', text: 'Auto-sync this chat', name: 'off' });
     if (!await confirmPopup(lines, { okButton: 'Undo the preset' })) return;
 
+    const windowBefore = windowTurnsOf(settings);
     restoreTryItPreset(settings, lastPreset.snapshot);
     Object.assign(extension_settings.vecttauri, settings);
     saveSettingsDebounced();
@@ -344,6 +373,7 @@ async function undoPreset(settings, refresh) {
             warning = ` Auto-sync was not restored: ${error?.message || String(error)}`;
         }
     }
+    if (!lastPreset.autoSync) warning += await restampForWindowChange(settings, windowBefore);
 
     lastPreset = null;
     await refresh?.();
