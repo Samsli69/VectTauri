@@ -1079,7 +1079,8 @@ async function handleLorebaseDecisions(body, { signal = null } = {}) {
         return ok(await askDecisionsInWebView(body ?? {}, { signal }));
     } catch (error) {
         if (error instanceof RangeError) return fail(400, error.message);
-        return fail(error?.status || 502, formatError(error));
+        // A failure answers 500, never 502 or 504: a proxy in front of the page replaces those with a page of its own.
+        return fail(error?.status === 501 ? 501 : 500, formatError(error));
     }
 }
 

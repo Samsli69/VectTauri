@@ -1107,6 +1107,26 @@ describe('builtin shim alpha routes', () => {
         }
     });
 
+    it('answers 500, not 502, when a LoreBase decisions call fails, so a proxy passes its text on', async () => {
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = vi.fn(async (url) => (String(url).includes('jev.example.com')
+            ? { ok: false, status: 503, statusText: 'Service Unavailable', text: async () => 'upstream down' }
+            : { ok: false, status: 404, json: async () => ({}) }));
+        try {
+            const failed = await post(`${H}/lorebase/decisions`, {
+                source: 'custom',
+                apiUrl: 'https://jev.example.com/api',
+                model: 'jev',
+                state: 'Scene text',
+                questions: { e1: { type: 'noul', instructions: 'Need lighthouse?' } },
+            });
+            expect(failed.status).toBe(500);
+            expect((await failed.json()).error).toMatch(/upstream down|503/i);
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
     it('serves sources and Vectra initialization locally', async () => {
         const sources = await builtinFetch(`${H}/sources`, { method: 'GET' });
         expect(sources.ok).toBe(true);

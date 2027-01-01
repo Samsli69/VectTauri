@@ -1045,7 +1045,7 @@ Aucun plugin Node Similharity, Node.js, Termux ou serveur supplémentaire n’es
 - Qdrant utilise le REST direct ;
 - toutes les autres requêtes passent par le `fetch` d’origine de l’hôte.
 
-Le shim intégré implémente le contrat HTTP `/api/plugins/similharity/*` de **Similharity 4.0.0** (`BUILTIN_PLUGIN_VERSION`) et reprend les comportements des versions **4.0.2 à 4.0.5** (annulation des requêtes, pannes Qdrant, décisions Jev) ; les tests de parité couvrent les écarts 1 à 10 et les routes de chunks, listes et statistiques :
+Le shim intégré implémente le contrat HTTP `/api/plugins/similharity/*` de **Similharity 4.0.0** (`BUILTIN_PLUGIN_VERSION`) et reprend les comportements des versions **4.0.2 à 4.0.6** (annulation des requêtes, pannes Qdrant, décisions Jev) ; les tests de parité couvrent les écarts 1 à 10 et les routes de chunks, listes et statistiques :
 
 - **ordre des écritures par collection** (`builtin-write-order.js`) : les insertions s’enregistrent dès leur arrivée ; suppressions, modifications et purges marquent les insertions en cours comme dépassées, pour qu’une tentative lente ou doublée (*hedge*) ne fasse pas réapparaître un élément supprimé ;
 - **sécurité des requêtes** (`builtin-safety.js`) : en-têtes vérifiés avant envoi, messages d’erreur serveur explicites, clés masquées dans tout texte d’erreur ;
