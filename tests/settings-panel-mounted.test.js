@@ -8,7 +8,8 @@
  * note over its limit instead of cutting it; and a slow auto-sync or StoryArc status refresh answered after another chat
  * opened leaves the chat now open's view alone; and unchecking auto-sync while another chat opens turns it off in the
  * chat it was clicked in without touching the chat now open or Summarizer Injection; and Auto-link new events redraws
- * the StoryArc links line when the page is shown; and Rebuild from whole chat asks first with its call count.
+ * the StoryArc links line when the page is shown; and Rebuild from whole chat asks first with its call count; and Clear
+ * note with no chat open says so instead of claiming a cleared note.
  */
 /* global document, HTMLElement -- this file runs under the jsdom environment */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -105,7 +106,7 @@ vi.mock('../src/features/eventbase/index.js', async (importOriginal) => {
 const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../src/features/eventbase/eventbase-fork.js');
 const { choicePopup, confirmPopup } = await import('../src/sillytavern/popup.js');
 const { mountSettingsPanel, refreshAutoSyncCheckbox } = await import('../src/features/settings-panel/settings-panel.js');
-const { runStoryStateInjection, rebuildStoryState } = await import('../src/features/vecttauri/index.js');
+const { runStoryStateInjection, rebuildStoryState, clearStoryState } = await import('../src/features/vecttauri/index.js');
 const meta = await import('../src/features/collections/collection-metadata.js');
 const { readEventBaseProgress, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const settle = () => new Promise(resolve => { setTimeout(resolve, 20); });
@@ -438,6 +439,26 @@ describe('Rebuild from whole chat', () => {
         expect(confirmPopup).toHaveBeenCalledTimes(1);
         expect(rebuildStoryState).not.toHaveBeenCalled();
         expect(globalThis.toastr.success).not.toHaveBeenCalled();
+    });
+});
+
+describe('Clear note', () => {
+    it('says to open a chat instead of claiming a cleared note when none is open', async () => {
+        h.chat = null;
+        $('#VectFox_story_state_clear').trigger('click');
+        await settle();
+        expect(clearStoryState).not.toHaveBeenCalled();
+        expect(runStoryStateInjection).not.toHaveBeenCalled();
+        expect(globalThis.toastr.success).not.toHaveBeenCalled();
+        expect(globalThis.toastr.info).toHaveBeenCalledWith('Open a chat to clear its note.', 'VectTauri Story State');
+    });
+
+    it('clears the open chat\'s note and confirms it', async () => {
+        $('#VectFox_story_state_clear').trigger('click');
+        await vi.waitFor(() => expect(globalThis.toastr.success).toHaveBeenCalledWith('Story State note cleared.', 'VectTauri Story State'));
+        expect(clearStoryState).toHaveBeenCalledWith(h.uuid['Chat A']);
+        expect(h.notes[h.uuid['Chat A']]).toBe('');
+        expect(runStoryStateInjection).toHaveBeenCalled();
     });
 });
 

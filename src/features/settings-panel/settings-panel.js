@@ -2014,6 +2014,10 @@ function bindSettingsEvents(settings, callbacks) {
     });
     $('#VectFox_story_state_clear').on('click', async () => {
         const { story, uuid } = await storyStateOfThisChat();
+        if (!uuid) {
+            toast.info('Open a chat to clear its note.', 'VectTauri Story State');
+            return;
+        }
         story.clearStoryState(uuid);
         await afterStoryStateChange(story);
         toast.success('Story State note cleared.', 'VectTauri Story State');
