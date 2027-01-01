@@ -118,6 +118,17 @@ describe('isCollectionIdOfHandle', () => {
         expect(isCollectionIdOfHandle('vf_eventbase_qdrant_wrenna_harbor_aaaaaaaa', 'wren')).toBe(false);
     });
 
+    it('gives an ID that starts with two known handles to the longer one', () => {
+        const samAshina = 'vf_eventbase_qdrant_sam_ashina_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+        const sam = 'vf_eventbase_qdrant_sam_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+        expect(isCollectionIdOfHandle(samAshina, 'sam', ['sam', 'sam_ashina'])).toBe(false);
+        expect(isCollectionIdOfHandle(samAshina, 'sam_ashina', ['sam', 'sam_ashina'])).toBe(true);
+        expect(isCollectionIdOfHandle(sam, 'sam', ['sam', 'sam_ashina'])).toBe(true);
+        expect(isCollectionIdOfHandle(sam, 'sam_ashina', ['sam', 'sam_ashina'])).toBe(false);
+        // With no longer known handle the ID alone cannot tell: the start decides, as before.
+        expect(isCollectionIdOfHandle(samAshina, 'sam')).toBe(true);
+    });
+
     it('reads no handle, so no owner, in an ID with no VectFox prefix, and none for no handle', () => {
         expect(isCollectionIdOfHandle('vecttauri_main', 'wren')).toBe(false);
         expect(isCollectionIdOfHandle('vf_eventbase_qdrant_wren_harbor_aaaaaaaa', '')).toBe(false);

@@ -36,6 +36,7 @@ import {
 import { checkPluginAvailable, isPluginDetected, resetPluginAvailableCache } from '../../shared/similharity-plugin.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
+import { personaNamesOf } from '../../shared/persona-names-core.js';
 
 // getCollectionFilterReason's reason for LoreBase's vectors, which registerCollection skips too.
 const LOREBASE_VECTORS_REASON = 'lorebase-vectors';
@@ -115,6 +116,20 @@ export { sanitizeHandleId };
 
 function _sanitizeHandleId(name) { return sanitizeHandleId(name); }
 
+/**
+ * Every persona handle of the open account. Used to tell a handle from a longer one that starts with it
+ * ('sam' vs 'sam_ashina') when an ID alone cannot.
+ * @returns {string[]}
+ */
+function _knownPersonaHandles() {
+    try {
+        return [...new Set(personaNamesOf(getContext?.()).map(name => sanitizeHandleId(name)))];
+    } catch (error) {
+        log.warn('VectFox: could not read the account\'s persona names:', error?.message);
+        return [];
+    }
+}
+
 export function registerCollection(collectionId) {
     if (!collectionId) {
         log.warn('VectFox: Attempted to register null/undefined collectionId, skipping');
@@ -145,17 +160,19 @@ export function registerCollection(collectionId) {
         const meta = getCollectionMeta(collectionId);
         const { collectionId: bareId } = parseRegistryKey(collectionId);
         const handle = _sanitizeHandleId(getContext()?.name1);
+        const knownHandles = _knownPersonaHandles();
         let creatorHandle = meta?.creatorHandle;
         // Repair a stamp an older substring check may have put on another persona's collection: a creatorHandle is
         // only stamped under the handle the ID names as its maker (a persona renamed since keeps the old handle in
-        // its collections' IDs). A stamp the ID does not name is cleared so the ID decides again.
+        // its collections' IDs). A stamp the ID does not name is cleared so the ID decides again. A longer known
+        // handle starting with this one wins the ID, so 'sam' never keeps a collection 'sam_ashina' names.
         if (creatorHandle && Object.values(COLLECTION_PREFIXES).some(prefix => bareId.startsWith(prefix))
-            && !isCollectionIdOfHandle(bareId, String(creatorHandle))) {
+            && !isCollectionIdOfHandle(bareId, String(creatorHandle), knownHandles)) {
             setCollectionMeta(collectionId, { creatorHandle: undefined });
             log.verbose(`VectFox: cleared creatorHandle="${creatorHandle}" on ${collectionId}: its ID names another handle`);
             creatorHandle = undefined;
         }
-        if (!creatorHandle && isCollectionIdOfHandle(bareId, handle)) {
+        if (!creatorHandle && isCollectionIdOfHandle(bareId, handle, knownHandles)) {
             setCollectionMeta(collectionId, { creatorHandle: handle });
             log.verbose(`VectFox: Stamped creatorHandle="${handle}" on ${collectionId}`);
         }
@@ -201,6 +218,7 @@ export function getCollectionListing(settings) {
     const ownHandle = isSuperadmin
         ? null
         : sanitizeHandleId(getContext()?.name1 || '').toLowerCase();
+    const knownHandles = isSuperadmin ? [] : _knownPersonaHandles();
 
     // Snapshot active context once per listing call.
     const chatId = getCurrentChatId();
@@ -224,7 +242,7 @@ export function getCollectionListing(settings) {
         } else {
             // No stamp yet — fall back to the handle the ID names as its maker (handles registered before the
             // creatorHandle stamp logic existed).
-            isOwn = isCollectionIdOfHandle(collectionId, ownHandle);
+            isOwn = isCollectionIdOfHandle(collectionId, ownHandle, knownHandles);
         }
 
         // Active here, by the locks saved under the registry key.

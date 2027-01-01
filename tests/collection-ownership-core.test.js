@@ -113,4 +113,47 @@ describe('creatorHandle stamping and the isOwn fallback', () => {
         expect(getCollectionMeta(FOREIGN_KEY).creatorHandle).toBe('orrin');
         expect(getCollectionListing({}).find(entry => entry.registryKey === FOREIGN_KEY).isOwn).toBe(true);
     });
+
+    it('gives a collection whose ID starts with a longer persona handle to that longer persona, not the shorter one', () => {
+        const SAM_ASHINA_KEY = `qdrant:vf_eventbase_qdrant_sam_ashina_tamsin_${CHAT_UUID}`;
+        const SAM_KEY = `qdrant:vf_eventbase_qdrant_sam_tamsin_${CHAT_UUID}`;
+        const personas = { a: 'Sam', b: 'Sam Ashina' };
+        const asPersona = name => getContext.mockReturnValue({ name1: name, powerUserSettings: { personas } });
+
+        // Sam visits first: the ID could name Sam Ashina, so it stamps nothing and owns nothing.
+        asPersona('Sam');
+        registerCollection(SAM_ASHINA_KEY);
+        expect(getCollectionMeta(SAM_ASHINA_KEY).creatorHandle).toBeUndefined();
+        expect(getCollectionListing({}).find(entry => entry.registryKey === SAM_ASHINA_KEY).isOwn).toBe(false);
+
+        // Sam's own collection (same prefix, then its character) stays Sam's.
+        registerCollection(SAM_KEY);
+        expect(getCollectionMeta(SAM_KEY).creatorHandle).toBe('sam');
+        expect(getCollectionListing({}).find(entry => entry.registryKey === SAM_KEY).isOwn).toBe(true);
+
+        // Sam Ashina's visit stamps her collection; Sam still does not own it.
+        asPersona('Sam Ashina');
+        registerCollection(SAM_ASHINA_KEY);
+        expect(getCollectionMeta(SAM_ASHINA_KEY).creatorHandle).toBe('sam_ashina');
+        expect(getCollectionListing({}).find(entry => entry.registryKey === SAM_ASHINA_KEY).isOwn).toBe(true);
+        asPersona('Sam');
+        const listing = getCollectionListing({});
+        expect(listing.find(entry => entry.registryKey === SAM_ASHINA_KEY).isOwn).toBe(false);
+        expect(listing.find(entry => entry.registryKey === SAM_KEY).isOwn).toBe(true);
+    });
+
+    it('repairs a creatorHandle a shorter persona handle was stamped with over a longer known one', () => {
+        const SAM_ASHINA_KEY = `qdrant:vf_eventbase_qdrant_sam_ashina_tamsin_${CHAT_UUID}`;
+        const personas = { a: 'Sam', b: 'Sam Ashina' };
+        getContext.mockReturnValue({ name1: 'Sam', powerUserSettings: { personas } });
+        extension_settings.vecttauri.vecttauri_collection_registry = [SAM_ASHINA_KEY];
+        setCollectionMeta(SAM_ASHINA_KEY, { creatorHandle: 'sam' });
+
+        registerCollection(SAM_ASHINA_KEY);
+
+        expect(getCollectionMeta(SAM_ASHINA_KEY).creatorHandle).toBeUndefined();
+        getContext.mockReturnValue({ name1: 'Sam Ashina', powerUserSettings: { personas } });
+        registerCollection(SAM_ASHINA_KEY);
+        expect(getCollectionMeta(SAM_ASHINA_KEY).creatorHandle).toBe('sam_ashina');
+    });
 });

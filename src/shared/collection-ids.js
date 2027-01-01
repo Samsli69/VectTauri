@@ -186,14 +186,27 @@ export function remapCollectionIdToHandle(collectionId, targetHandle) {
  * underscores itself (sanitizeHandleId), so the test is on the start, never on one segment. False for an ID with no
  * VectFox prefix.
  *
+ * A handle can also be the start of a longer one ('sam' vs 'sam_ashina'), an ID alone cannot tell which of the two
+ * it names. When the other known handles are given, the longest one matching the ID wins: 'sam' is not its maker if
+ * 'sam_ashina' matches too, and 'sam_ashina' is. Without any known longer handle the start decides, as before.
+ *
  * @param {string} collectionId - A bare collection ID
  * @param {string} handle - A persona handle, as sanitizeHandleId gives it
+ * @param {Iterable<string>} [knownHandles] - Every persona handle known on this account, this one included or not
  * @returns {boolean}
  */
-export function isCollectionIdOfHandle(collectionId, handle) {
+export function isCollectionIdOfHandle(collectionId, handle, knownHandles = []) {
     if (typeof collectionId !== 'string' || !handle) return false;
     const split = splitAtHandle(collectionId.toLowerCase());
-    return Boolean(split) && split.rest.startsWith(`${String(handle).toLowerCase()}_`);
+    if (!split) return false;
+    const own = String(handle).toLowerCase();
+    if (!split.rest.startsWith(`${own}_`)) return false;
+    for (const other of knownHandles ?? []) {
+        if (!other) continue;
+        const longer = String(other).toLowerCase();
+        if (longer.length > own.length && split.rest.startsWith(`${longer}_`)) return false;
+    }
+    return true;
 }
 
 /**

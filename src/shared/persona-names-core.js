@@ -5,6 +5,16 @@
  */
 import { bareTitle } from './entry-title-core.js';
 
+/**
+ * This account's persona names from a SillyTavern context: the one in use first, then the saved personas, each once.
+ * @param {{name1?: string, powerUserSettings?: {personas?: Record<string, string>}}} [context]
+ * @returns {string[]}
+ */
+export function personaNamesOf(context) {
+    const names = [context?.name1, ...Object.values(context?.powerUserSettings?.personas ?? {})];
+    return [...new Set(names.filter(name => typeof name === 'string' && name.trim()))];
+}
+
 // A title holding one of these beside the persona's name is about something of theirs, or about them and another.
 const JOINING_WORDS = new Set(['s', 'and', 'et', 'y', 'und', 'with', 'avec']);
 const OF_WORDS = new Set(['d', 'de', 'du', 'des', 'del', 'of', 'von', 'from']);
