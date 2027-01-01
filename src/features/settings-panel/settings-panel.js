@@ -23,7 +23,7 @@ import {
 import { clearCollectionMetadataCache, clearEmbeddingCache, resetBackendHealth } from '../vector-backend/index.js';
 import { reinitializeQdrantBackend } from './qdrant-connection-core.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
-import { isNewChatForAutoSync } from '../eventbase/new-chat-auto-sync-core.js';
+import { isNewChatForAutoSync } from '../eventbase/index.js';
 import {
     autoLinkFirstPass, describeStoryLinkPass, hideStoryArcPage, linkEstimateText, linkParallelCallsOf, linkPassChoices, openContentVectorizer, readStoryLinkCoverage, runStoryLinkPass,
     showNoCollectionInUse, showStoryArcPage, storyArcPageMarkup, storyLinkPill, storyLinkStatusMarkup, wireStoryArcPage,
