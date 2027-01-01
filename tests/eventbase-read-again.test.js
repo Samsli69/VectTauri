@@ -133,6 +133,19 @@ describe('describeReadingAgain', () => {
         expect(readOpenRouterModelPrice).not.toHaveBeenCalled();
     });
 
+    it('prices the link steps at as many events at once as the saved Events at once says', async () => {
+        host.storedEvents = Array.from({ length: 300 }, (_, i) => eventOf(`held-${i}`, 4));
+
+        const six = await describeMessages4To7({ ...SETTINGS, story_arc_link_parallel_calls: 6 });
+        expect(six.willLink).toBe(true);
+        expect(six.links.estimate).toEqual(estimateStoryLinkPass(300, null, 6));
+        expect(six.links.estimate.minutes).toBe(2);
+
+        const three = await describeMessages4To7();
+        expect(three.links.estimate).toEqual(estimateStoryLinkPass(300, null, 3));
+        expect(three.links.estimate.minutes).toBe(3);
+    });
+
     it('shows no token count, and so no price, when SillyTavern\'s tokenizer cannot count', async () => {
         host.tokenizerError = new Error('The tokenizer is not loaded');
 

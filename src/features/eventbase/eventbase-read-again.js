@@ -35,7 +35,7 @@ import { buildExtractionPrompt } from './eventbase-schema.js';
 import { readStoredEvents } from './eventbase-store.js';
 import { gridStartOf, stretchWindowsOf, windowStepOf } from './eventbase-window-grid-core.js';
 import { isStoryArcActive } from './story-arc-core.js';
-import { LINK_PARALLEL_CALLS_DEFAULT, estimateStoryLinkPass, shouldLinkNewEvents } from './story-arc-links-core.js';
+import { estimateStoryLinkPass, linkParallelCallsOf, shouldLinkNewEvents } from './story-arc-links-core.js';
 import { linkEventsReadAgain, readLinkModelPrice } from './story-arc-links.js';
 import { readStoryLanguage } from './story-language.js';
 
@@ -143,7 +143,7 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
                 provider: settings.story_arc_link_provider || 'openrouter', model: settings.story_arc_link_model,
                 profileId: settings.story_arc_link_connection_profile_id, feature: 'StoryArc links', page: 'StoryArc',
             }),
-            estimate: estimateStoryLinkPass(heldEvents.length + eventsLinkingIn.length, await readLinkModelPrice(settings), LINK_PARALLEL_CALLS_DEFAULT),
+            estimate: estimateStoryLinkPass(heldEvents.length + eventsLinkingIn.length, await readLinkModelPrice(settings), linkParallelCallsOf(settings?.story_arc_link_parallel_calls)),
         }
         : null;
 

@@ -884,6 +884,7 @@ function bindSettingsEvents(settings, callbacks) {
 
     bindNumberSetting(settings, { id: 'VectFox_story_arc_block_scale', key: 'story_arc_block_scale', initial: settings.story_arc_block_scale });
     bindNumberSetting(settings, { id: 'VectFox_story_arc_max_tokens', key: 'story_arc_max_tokens', initial: resolveStoryArcMaxTokens(settings), isInteger: true });
+    bindNumberSetting(settings, { id: 'VectFox_story_arc_link_parallel_calls', key: 'story_arc_link_parallel_calls', initial: linkParallelCallsOf(settings.story_arc_link_parallel_calls), isInteger: true });
 
     wireStoryArcPage(settings);
 

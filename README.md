@@ -865,7 +865,7 @@ Inutile d’activer Agent Mode en plus : StoryArc fait le même travail, en mieu
 | **Enable StoryArc mode** | Active le mode : un petit appel LLM par message, sur le modèle de liens. |
 | **Auto-link new events** | Actif par défaut : les nouveaux événements sont reliés au fil de la lecture, et une collection sans lien lance sa première passe automatiquement (coût estimé affiché, bouton Stop). Désactivé : la collection attend **Regenerate links**, qui montre le coût avant de commencer. |
 | **Regenerate links / Relink all** | Décide les liens des événements qui n’en ont pas (ou de tous). La couverture indique combien sont décidés. Utile pour relier à nouveau, ou rattraper quand **Auto-link new events** est désactivé. |
-| **Events at once** | Événements décidés en parallèle (1–8, 3 à l’ouverture de la page). |
+| **Events at once** | Événements décidés en parallèle (1–8, 3 par défaut, enregistré) par **Regenerate links**, les passes automatiques de liens et **Read again**. |
 | **Block size** | Quelle part de l’histoire une question sur le passé lit (0,4–1,0). |
 | **Max tokens** | Sortie maximale de chaque appel du modèle de liens, raisonnement compris (1 000–32 000). |
 | **Link provider / Link model** | Le modèle qui écrit les liens, oriente les messages, choisit les fils et découpe les blocs. Prenez un modèle qui raisonne : un modèle trop faible relie trop lâchement. |

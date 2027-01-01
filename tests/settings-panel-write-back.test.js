@@ -68,6 +68,7 @@ vi.mock('../src/features/collections/index.js', () => ({
     setEventBaseWindowsForExport: vi.fn(),
 }));
 vi.mock('../src/features/eventbase/index.js', () => ({
+    LINK_PARALLEL_CALLS_DEFAULT: 3,
     clearCachesForDeletedOrImportedCollection: vi.fn(),
     followCollectionInUse: vi.fn(),
     refreshWorldInfoEntryDepthCache: vi.fn(),
@@ -283,6 +284,7 @@ describe('settings panel write-back', () => {
 
         expect(panel.settings.query).toBe(4);
         expect(panel.settings.depth).toBe(2);
+        expect(panel.settings.story_arc_link_parallel_calls).toBe(3);
     });
 
     it('lets a migration read a saved key before the defaults go in', async () => {
@@ -388,6 +390,11 @@ describe('connection defaults at start-up', () => {
     it('starts LoreBase call timeout at 30 seconds on a new install, and keeps a saved timeout', async () => {
         expect((await loadPage({})).extension_settings.vecttauri.lorebase_timeout_ms).toBe(30000);
         expect((await loadPage({ lorebase_timeout_ms: 90000 })).extension_settings.vecttauri.lorebase_timeout_ms).toBe(90000);
+    });
+
+    it('starts Events at once at 3 on a new install, and keeps a saved value', async () => {
+        expect((await loadPage({})).extension_settings.vecttauri.story_arc_link_parallel_calls).toBe(3);
+        expect((await loadPage({ story_arc_link_parallel_calls: 6 })).extension_settings.vecttauri.story_arc_link_parallel_calls).toBe(6);
     });
 });
 

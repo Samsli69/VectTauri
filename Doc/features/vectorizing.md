@@ -51,7 +51,7 @@ Vectorizing a long chat one window at a time means a lot of waiting: send window
 
 So use 1 on a strict free tier or a single local GPU. Go to 8 on a paid cloud provider, and a 2,000-message chat is in within minutes instead of an hour.
 
-**Regenerate links**, on the **StoryArc** page, has the same kind of slider, **Events at once**: how many events its link model decides at the same time, from 1 to 8.
+**Regenerate links**, on the **StoryArc** page, has the same kind of slider, **Events at once**: how many events its link model decides at the same time, from 1 to 8. The automatic link steps and **Read again** use the same saved value.
 
 ## Keeping up as you play
 

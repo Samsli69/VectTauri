@@ -35,7 +35,7 @@ import {
 import {
     clearCachesForDeletedOrImportedCollection, followCollectionInUse, noteChatCreated, noteMessagesDeleted, noteUserMessageSent, resetNewChatStart, noticeBranchWithoutCollection,
     planSceneBudget, refreshWorldInfoEntryDepthCache, runAutoSync, runEventBaseReplyStep, setEventBaseListeners,
-    setMemoryCutWarning, suggestEntityMerges, windowsReadForExport, withSceneBudget,
+    LINK_PARALLEL_CALLS_DEFAULT, setMemoryCutWarning, suggestEntityMerges, windowsReadForExport, withSceneBudget,
 } from './features/eventbase/index.js';
 import { configureSpending, setLlmCallFinishedListener, setOwnRequestMarker } from './features/llm-provider/index.js';
 import { KEY_SLOTS, noticeQdrantFailure, rememberBuiltinKey, setInsertedCollectionRegistrar, setPurgedCollectionListener } from './features/vector-backend/index.js';
@@ -496,6 +496,7 @@ const defaultSettings = {
     story_arc_block_scale: 0.5,                        // Block size slider, 0.4 to 1.0: a block has 2.5 × this × √events seats, and keeps 4/3 × this × √events lines
     story_arc_suggest_merges: true,                    // Suggest merges during chat, on the Entity tab: after a run adds events, a popup offers names that look like one person
     story_arc_max_tokens: STORY_ARC_MAX_TOKENS_DEFAULT, // Max tokens slider, 1,000 to 32,000: the output cap of each call on the link model, thinking included
+    story_arc_link_parallel_calls: LINK_PARALLEL_CALLS_DEFAULT, // Events at once slider, 1 to 8: how many events a link pass, an automatic link step or a read again decides at once
     agent_provider: '',                    // '' → Same as EventBase model: chat_provider and chat_vllm_url, or its profile
     agent_connection_profile_id: '',       // read only while agent_provider is 'connection_profile'
     agent_model: '',                       // '' → chat_model, whichever provider runs the planner

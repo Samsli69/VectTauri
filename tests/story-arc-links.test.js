@@ -1011,6 +1011,46 @@ describe('linkNewStoryEvents with Auto-link new events', () => {
         expect(updateChunkMetadataMock).toHaveBeenCalledTimes(60);
         expect(writtenLinks()[1]).toEqual([]);
     });
+
+    it('runs the automatic full pass with as many events at once as the saved Events at once says', async () => {
+        const events = Array.from({ length: 60 }, (_, i) => stored(i + 1, (i + 1) * 10));
+        listStoryEventsMock.mockResolvedValue(events);
+        fetchPortableChunksMock.mockResolvedValue(events.map(event => chunk(event._hash, event.source_window_start)));
+        const counters = { active: 0, max: 0 };
+        callLlmForJsonMock.mockImplementation(async ({ userMessage }) => {
+            counters.active++;
+            counters.max = Math.max(counters.max, counters.active);
+            await new Promise(resolve => setTimeout(resolve, 5));
+            counters.active--;
+            const headings = [...userMessage.matchAll(/EVENT N(\d+):/g)].map(match => match[1]);
+            return headings.length ? { results: headings.map(heading => ({ event: `N${heading}`, links: [] })) } : { links: [] };
+        });
+
+        await runAuto(['id60'], { story_arc_link_parallel_calls: 6 });
+
+        expect(counters.max).toBe(6);
+        expect(updateChunkMetadataMock).toHaveBeenCalledTimes(60);
+    });
+
+    it('links a small automatic backlog one at a time when Events at once is 1', async () => {
+        const events = Array.from({ length: 11 }, (_, i) => stored(i + 1, (i + 1) * 10));
+        listStoryEventsMock.mockResolvedValue(events);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        const counters = { active: 0, max: 0 };
+        callLlmForJsonMock.mockImplementation(async ({ userMessage }) => {
+            counters.active++;
+            counters.max = Math.max(counters.max, counters.active);
+            await new Promise(resolve => setTimeout(resolve, 5));
+            counters.active--;
+            const headings = [...userMessage.matchAll(/EVENT N(\d+):/g)].map(match => match[1]);
+            return headings.length ? { results: headings.map(heading => ({ event: `N${heading}`, links: [] })) } : { links: [] };
+        });
+
+        await runAuto(['id11'], { story_arc_link_parallel_calls: 1 });
+
+        expect(counters.max).toBe(1);
+        expect(updateChunkMetadataMock).toHaveBeenCalledTimes(11);
+    });
 });
 
 describe('linkNewStoryEvents after a failed or stopped automatic step', () => {
@@ -1219,6 +1259,28 @@ describe('autoLinkFirstPass', () => {
         listStoryEventsMock.mockResolvedValue([stored(1, 10, { story_links: [] })]);
         expect((await autoLinkFirstPass(autoSettings)).started).toBe(false);
         expect(updateChunkMetadataMock).not.toHaveBeenCalled();
+    });
+
+    it('starts the first pass with the saved Events at once when the caller names none', async () => {
+        useCollection('vf_eventbase_auto_parallel');
+        const events = Array.from({ length: 16 }, (_, i) => stored(i + 1, (i + 1) * 10));
+        listStoryEventsMock.mockResolvedValue(events);
+        fetchPortableChunksMock.mockResolvedValue(events.map(event => chunk(event._hash, event.source_window_start)));
+        const counters = { active: 0, max: 0 };
+        callLlmForJsonMock.mockImplementation(async ({ userMessage }) => {
+            counters.active++;
+            counters.max = Math.max(counters.max, counters.active);
+            await new Promise(resolve => setTimeout(resolve, 5));
+            counters.active--;
+            const headings = [...userMessage.matchAll(/EVENT N(\d+):/g)].map(match => match[1]);
+            return headings.length ? { results: headings.map(heading => ({ event: `N${heading}`, links: [] })) } : { links: [] };
+        });
+
+        const result = await autoLinkFirstPass({ ...autoSettings, story_arc_link_parallel_calls: 6 });
+
+        expect(result.started).toBe(true);
+        expect(counters.max).toBe(4);
+        expect(updateChunkMetadataMock).toHaveBeenCalledTimes(16);
     });
 });
 

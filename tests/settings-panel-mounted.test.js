@@ -9,7 +9,8 @@
  * opened leaves the chat now open's view alone; and unchecking auto-sync while another chat opens turns it off in the
  * chat it was clicked in without touching the chat now open or Summarizer Injection; and Auto-link new events redraws
  * the StoryArc links line when the page is shown; and Rebuild from whole chat asks first with its call count; and Clear
- * note with no chat open says so instead of claiming a cleared note.
+ * note with no chat open says so instead of claiming a cleared note; and Events at once shows the saved value, is
+ * clamped to 1–8 and saves a change.
  */
 /* global document, HTMLElement -- this file runs under the jsdom environment */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -597,5 +598,24 @@ describe('Waiting for your first message in a new chat', () => {
         expect(status()).not.toContain('Waiting for your first message in a new chat.');
         expect(status()).toContain('This chat is a branch of');
         expect(status()).toContain('Harbor Keeper');
+    });
+});
+
+describe('the Events at once box', () => {
+    it('shows the saved value, clamps to 1 to 8 and saves a change; an emptied box keeps the last one', () => {
+        const box = $('#VectFox_story_arc_link_parallel_calls');
+        expect(box.val()).toBe('3');
+
+        box.val('6').trigger('input').trigger('change');
+        expect(h.store.vecttauri.story_arc_link_parallel_calls).toBe(6);
+
+        box.val('99').trigger('input');
+        expect(h.store.vecttauri.story_arc_link_parallel_calls).toBe(8);
+        box.val('0').trigger('input');
+        expect(h.store.vecttauri.story_arc_link_parallel_calls).toBe(1);
+
+        box.val('').trigger('input').trigger('change');
+        expect(h.store.vecttauri.story_arc_link_parallel_calls).toBe(1);
+        expect(box.val()).toBe('1');
     });
 });

@@ -49,7 +49,6 @@ import { isStoryArcActive } from './story-arc-core.js';
 import {
     LINK_BATCH_SIZE,
     LINK_NEAREST_COUNT,
-    LINK_PARALLEL_CALLS_DEFAULT,
     LINK_PARALLEL_CALLS_MAX,
     STORY_LINK_PROMPT,
     buildStoryLinkBatchMessage,
@@ -61,6 +60,7 @@ import {
     estimateStoryLinkPass,
     inTimelineOrder,
     isDecided,
+    linkParallelCallsOf,
     measureStoryLinkCoverage,
     mergeLinkCandidates,
     nearestByVector,
@@ -86,7 +86,11 @@ const MAX_CONSECUTIVE_FAILURES = 10;
 const NEW_EVENT_LINK_LIMIT = 50;
 /** Older events left undecided (their calls failed) that a run's link step decides too, earliest first: a few calls at most. */
 const UNDECIDED_CATCH_UP_LIMIT = 5;
-const NEW_EVENT_PARALLEL_CALLS = 3;
+
+/** How many events a link pass, an automatic link step or a read again decides at once: Events at once, 3 by default. */
+function parallelCallsOf(settings) {
+    return linkParallelCallsOf(settings?.story_arc_link_parallel_calls);
+}
 /** Links put back from a file or deleted at once: database writes with no LLM call, as many as a pass's most. */
 const LINK_WRITES_AT_ONCE = LINK_PARALLEL_CALLS_MAX;
 /** Hits a new event's candidates come from. Older events far outnumber newer ones, so few hits are lost as later events. */
@@ -555,7 +559,7 @@ export async function readChatStoryEvents(settings) {
  * @returns {Promise<{problem: string, noneInUse?: object}|{collectionId: string, collectionName: string, coverage: object, allEstimate: object, undecidedEstimate: object, model: string}>}
  *   noneInUse: the chat has collections and none in use (collectionInUse), so the pass would send nothing
  */
-export async function describeStoryLinkPass(settings, parallelCalls = LINK_PARALLEL_CALLS_DEFAULT) {
+export async function describeStoryLinkPass(settings, parallelCalls = parallelCallsOf(settings)) {
     const { problem, noneInUse, collectionId, name, events } = await readChatStoryEvents(settings);
     if (problem) return noneInUse ? { problem, noneInUse } : { problem };
     const llmConnection = resolveStoryLinkLlmConfig(settings);
@@ -604,7 +608,7 @@ export function runStoryLinkPass(params) {
 }
 
 /** runStoryLinkPass' work, in the collection's link turn. */
-async function _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided, parallelCalls = LINK_PARALLEL_CALLS_DEFAULT }) {
+async function _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided, parallelCalls = parallelCallsOf(settings) }) {
     const llmConnection = resolveStoryLinkLlmConfig(settings);
     if (!llmConnection.ok) throw new Error(llmConnection.problem ?? `StoryArc link model is not ready: ${llmConnection.reason}`);
 
@@ -758,6 +762,7 @@ async function _linkNewStoryEvents(params) {
         const { collectionId, newEventIds: incomingIds, settings } = params ?? {};
         if (!isStoryArcActive(settings) || !Array.isArray(incomingIds) || !incomingIds.length) return;
         const autoLink = settings.story_arc_auto_link !== false;
+        const parallelCalls = parallelCallsOf(settings);
         if (autoLink) {
             // A full pass that failed or was stopped waits before the next read pays for it again.
             const waitMs = _autoLinkRetryWaitMs(collectionId);
@@ -795,7 +800,7 @@ async function _linkNewStoryEvents(params) {
         if (autoLink && undecided.length > NEW_EVENT_LINK_LIMIT) {
             // A first pass on a collection with no links, or a large backlog left by failed calls, runs in the open:
             // its cost is shown and the progress panel's Stop ends it. A new chat no longer waits for the button.
-            await _autoLinkPass({ collectionId, settings, llmConnection, undecidedCount: undecided.length });
+            await _autoLinkPass({ collectionId, settings, llmConnection, undecidedCount: undecided.length, parallelCalls });
             return;
         }
         if (!autoLink && !shouldLinkNewEvents(olderEvents)) {
@@ -818,7 +823,7 @@ async function _linkNewStoryEvents(params) {
         const vectorsByEventId = await _readNewEventVectors(collectionId, newEvents, settings, run.signal);
         const { finishedCount, failedCount, stopReason } = await _linkEvents({
             events: eventsToLink,
-            parallelCalls: NEW_EVENT_PARALLEL_CALLS,
+            parallelCalls,
             run,
             findCandidates: async (event) => {
                 const earlierEvents = earlierEventsOf(event, ordered);
@@ -873,17 +878,17 @@ async function _linkNewStoryEvents(params) {
  * A collection's full link pass from the background link step: its cost is shown in a toast and the progress panel's
  * Stop ends it. Runs inside the collection's link turn.
  *
- * @param {{collectionId: string, settings: object, llmConnection: object, undecidedCount: number}} params
+ * @param {{collectionId: string, settings: object, llmConnection: object, undecidedCount: number, parallelCalls?: number}} params
  * @returns {Promise<void>}
  */
-async function _autoLinkPass({ collectionId, settings, llmConnection, undecidedCount }) {
+async function _autoLinkPass({ collectionId, settings, llmConnection, undecidedCount, parallelCalls = parallelCallsOf(settings) }) {
     if (progressTracker.hasActiveRun?.()) {
         // Another run holds the panel and its Stop: automatic linking leaves them alone and tries at the next read.
         log.verbose(`[VectFox-StoryArc] ${collectionId}: automatic linking waits while another run holds the progress panel`);
         return;
     }
     const price = await readLinkModelPrice(settings);
-    const estimate = estimateStoryLinkPass(undecidedCount, price, NEW_EVENT_PARALLEL_CALLS);
+    const estimate = estimateStoryLinkPass(undecidedCount, price, parallelCalls);
     const cost = estimate.costUsd === null ? 'price unknown' : `about $${estimate.costUsd.toFixed(2)}`;
     toast.info(
         `StoryArc is linking ${counted(undecidedCount, 'event')} automatically on ${llmConnection.model || 'the link model'} (${cost}). Stop in the progress panel to cancel.`,
@@ -891,7 +896,7 @@ async function _autoLinkPass({ collectionId, settings, llmConnection, undecidedC
         { timeOut: 12000 },
     );
     try {
-        const result = await _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: false, parallelCalls: NEW_EVENT_PARALLEL_CALLS });
+        const result = await _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: false, parallelCalls });
         _recordAutoLinkOutcome(collectionId, result);
         return result;
     } catch (err) {
@@ -907,10 +912,11 @@ async function _autoLinkPass({ collectionId, settings, llmConnection, undecidedC
  * shows its cost and a Stop button, and a failed pass leaves the button for the player.
  *
  * @param {object} settings
- * @param {{parallelCalls?: number}} [options] - parallelCalls: events decided at once, from the page's Events at once
+ * @param {{parallelCalls?: number}} [options] - parallelCalls: events decided at once, from the page's Events at once;
+ *   the saved Events at once setting by default
  * @returns {Promise<{started: boolean, decidedCount?: number, failedCount?: number, isStopped?: boolean}>}
  */
-export async function autoLinkFirstPass(settings, { parallelCalls = LINK_PARALLEL_CALLS_DEFAULT } = {}) {
+export async function autoLinkFirstPass(settings, { parallelCalls = parallelCallsOf(settings) } = {}) {
     if (!isStoryArcActive(settings) || settings.story_arc_auto_link === false || is_send_press) return { started: false };
     const { problem, collectionId, events } = await readChatStoryEvents(settings);
     if (problem || !collectionId) return { started: false };
@@ -985,7 +991,7 @@ async function _linkEventsReadAgain({ collectionId, newEventIds, eventIdsWithMov
             progressTracker.show(stepTitles[key], toLink.length, 'Events', { unitLabel: 'Events' });
             const tally = await _linkEvents({
                 events: toLink,
-                parallelCalls: NEW_EVENT_PARALLEL_CALLS,
+                parallelCalls: parallelCallsOf(settings),
                 findCandidates: event => _candidatesFromStoredVectors(event, events),
                 collectionId,
                 llmConnection,
