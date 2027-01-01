@@ -1032,6 +1032,26 @@ describe('Sync chat', () => {
         expect(runEventBaseOnOpenChat.mock.calls[0][2]).toMatchObject({ startFromMessage: 18, gridStart: 17, windowSizeOverride: 2 });
     });
 
+    it('counts the auto-sync floor at the chat\'s end as read, so Sync says it is up to date as the AutoSync page does', async () => {
+        // 17 messages, 6 read, then Keep up from here at message 17 (the chat's length): the rest were skipped on purpose.
+        host.context = { ...host.context, chatId: 'chat-uuid', chat: chatOf(17) };
+        host.readHashes = new Set(numbersFrom(1, 6));
+        host.hasReadWindows = true;
+        host.keptWindowSize = 2;
+        host.autoSyncStart = 17;
+        host.progress = { autoSyncFromHere: true, autoSyncStartMarker: 17 };
+        host.syncStatus = {
+            state: 'partial', registryKey: 'qdrant:vf_eventbase_chat-uuid', chatMessageCount: 17, commitBoundary: 15,
+            readMessageCount: 17, vectorizationTip: 6, unfinishedWindowCount: 0,
+        };
+        expect(await syncOpenChat()).toBe('up-to-date');
+        const [lines] = noticePopup.mock.calls[0];
+        expect(lines[0]).toEqual({ icon: 'fa-circle-check', text: 'This chat is up to date.' });
+        expect(lines[1]).toEqual({ parts: [{ text: 'EventBase has read ' }, { name: '17' }, { text: ' of its ' }, { name: '17' }, { text: ' messages.' }] });
+        expect(confirmPopup).not.toHaveBeenCalled();
+        expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+    });
+
     it('binds Sync to the chat and collection the status read, and starts no run when the chat changes while confirmed', async () => {
         host.context = { ...host.context, chatId: 'chat-A', chat: chatOf(12) };
         host.readHashes = new Set(numbersFrom(1, 8));
@@ -1312,6 +1332,17 @@ describe("the auto-sync switch's question", () => {
     it('asks nothing when each new message has the words of one read before, as auto-sync reads none of them', async () => {
         chatRead({ messageCount: 41, read: numbersFrom(1, 41), tip: 11 });
         expect(await catchUpBeforeAutoSync(host.syncStatus)).toEqual({ floor: 11 });
+        expect(choicePopup).not.toHaveBeenCalled();
+        expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+    });
+
+    it('counts the auto-sync floor at the chat\'s end as read when asking before auto-sync starts', async () => {
+        host.keptWindowSize = 10;
+        // 17 messages, 6 read, then Keep up from here at message 17 (the chat's length).
+        chatRead({ messageCount: 17, read: numbersFrom(1, 6), tip: 6 });
+        host.autoSyncStart = 17;
+        host.progress = { autoSyncFromHere: true, autoSyncStartMarker: 17 };
+        expect(await catchUpBeforeAutoSync(host.syncStatus)).toEqual({ floor: 17 });
         expect(choicePopup).not.toHaveBeenCalled();
         expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
     });

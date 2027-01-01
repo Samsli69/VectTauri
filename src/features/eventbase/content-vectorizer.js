@@ -998,7 +998,6 @@ export async function syncOpenChat() {
     const progress = status.registryKey ? readEventBaseProgress(status.registryKey) : {};
     const floor = progress?.autoSyncFromHere === true
         && typeof progress.autoSyncStartMarker === 'number' && progress.autoSyncStartMarker > 0
-        && progress.autoSyncStartMarker < messages.length
         ? progress.autoSyncStartMarker : 0;
     const target = {
         chatId, chatUUID,
@@ -1050,7 +1049,7 @@ async function unreadOfOpenChat({ status, messages, settings, autoSyncStart = au
     // Keep up from here skipped the messages before its marker on purpose: they count as read.
     const progress = readEventBaseProgress(registryKey);
     const floor = progress?.autoSyncFromHere === true && typeof progress.autoSyncStartMarker === 'number'
-        && progress.autoSyncStartMarker > 0 && progress.autoSyncStartMarker < messageCount ? progress.autoSyncStartMarker : 0;
+        && progress.autoSyncStartMarker > 0 ? progress.autoSyncStartMarker : 0;
     const unreadPositions = floor > 0 ? allUnreadPositions.filter(position => position >= floor) : allUnreadPositions;
     return {
         ...splitUnreadMessages(unreadPositions, { messageCount, commitBoundary, tip, autoSyncStart }),
