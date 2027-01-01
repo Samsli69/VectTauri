@@ -32,6 +32,7 @@ import { rewriteMessages } from './lorebase-bench-rewrite-core.js';
 import { postLoreBaseRoute } from './lorebase-routes.js';
 import { keyWritingProblem } from './lorebase-setup.js';
 import { entryTitle } from './lorebase-splitter.js';
+import { refuseWhileWriting, setKeyWritingCheck } from './lorebase-writing.js';
 import { toast } from '../../shared/toast.js';
 
 // Similharity takes at most this many entries in one write or delete (MOST_ENTRIES_PER_WRITE in its lorebase-keys.js).
@@ -264,6 +265,9 @@ export function isWritingKeys() {
     return keyCalls.size > 0;
 }
 
+// The shared guard reads keys still being asked for from here (lorebase-writing.js).
+setKeyWritingCheck(isWritingKeys);
+
 function showKeyFailures(bookName, failures) {
     if (!failures.length) return;
     const message = writingFailuresMessage({ what: 'keys', bookName, failures, remedy: "Generate keys on VectFox's WorldInfo page writes them again, and only them; Generate all writes their vectors too." });
@@ -372,6 +376,7 @@ export async function rewriteKeys(entry, current, scenes, settings, { signal = n
  * @throws {Error} When Similharity cannot read the stored description or store them
  */
 export async function saveEditedKeys(bookName, entry, keys, description) {
+    refuseWhileWriting();
     const uid = String(entry.uid);
     const kept = typeof description === 'string' ? description : await descriptionToKeep(bookName, uid);
     await postKeysRoute('write', { book: bookName, entries: [keysRecord(uid, keys, entry, kept)] });

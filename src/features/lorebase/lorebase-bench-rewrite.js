@@ -5,6 +5,7 @@
  */
 import { loadWorldInfo } from '../../sillytavern/world-info.js';
 import { readBookKeyRecords, rewriteKeys, saveEditedKeys } from './lorebase-keys.js';
+import { refuseWhileWriting } from './lorebase-writing.js';
 
 /**
  * Ask for an often-missed entry's new keys and description. One call to LoreBase's model, asked again when its answer
@@ -31,9 +32,10 @@ export async function proposeRewrite({ book, uid, scenes }, settings, { signal =
  * @param {object} entry - From proposeRewrite
  * @param {{keys: string[], description: string}} proposed
  * @returns {Promise<void>}
- * @throws {Error} When the proposal holds no key, or Similharity cannot store it
+ * @throws {Error} While LoreBase writes, when the proposal holds no key, or Similharity cannot store it
  */
 export async function keepRewrite(book, entry, proposed) {
+    refuseWhileWriting();
     if (!proposed.keys.length) throw new Error("The model wrote no key for this entry, so there is nothing to save.");
     await saveEditedKeys(book, entry, proposed.keys, proposed.description);
 }

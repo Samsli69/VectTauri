@@ -43,7 +43,7 @@ import {
 } from './lorebase-files-core.js';
 import { keysWithName } from './lorebase-keys-core.js';
 import {
-    deleteAllKeys, deleteBookKeys, hasStoredKeys, isWritingKeys, keyStateOf, pruneBookKeys, readBookKeyRecords, readBookKeys, saveEditedKeys,
+    deleteAllKeys, deleteBookKeys, hasStoredKeys, keyStateOf, pruneBookKeys, readBookKeyRecords, readBookKeys, saveEditedKeys,
     writeImportedKeys, writeKeys,
 } from './lorebase-keys.js';
 import { isEntryReady } from './lorebase-readiness.js';
@@ -57,6 +57,7 @@ import {
     writingStepLine, writtenSummary,
 } from './lorebase-storage-core.js';
 import { isLoreBaseBackend } from './lorebase-switch.js';
+import { isLoreBaseWriting, setPanelWriting, WRITING_REFUSAL } from './lorebase-writing.js';
 import {
     bookVectors, currentEmbeddingModelKey, deleteAccountVectorCollection, deleteTenantPoints, entriesWithPoints, forgetBookVectors, forgetVectorWriteFailures, hasStoredCurrentVectors,
     importBookPoints, loreBaseVectorsCollection, pruneBookVectors, readBookVectors, readTenantPoints, showVectorFailures, vectorStateOf,
@@ -66,8 +67,6 @@ import {
 const uidOf = entry => String(entry.uid);
 const runListeners = new Set();
 const progressListeners = new Set();
-// Whether the progress panel shows a run or an import that writes: one at a time, as the panel shows one.
-let isPanelWriting = false;
 
 /**
  * What a writing run did: the entries whose keys it wrote, those whose vectors it wrote, the entries that failed and
@@ -133,7 +132,7 @@ function tellProgressListeners(progress) {
 function refuseWhileWriting() {
     if (!isLoreBaseWriting()) return;
     progressTracker.reopen();
-    throw new Error('LoreBase is already writing keys or vectors; the progress panel shows them. Wait for it, or press Stop there.');
+    throw new Error(WRITING_REFUSAL);
 }
 
 /**
@@ -141,9 +140,7 @@ function refuseWhileWriting() {
  * what the guard refuses on. A caller that can leave its writing to a later time asks here, which raises no panel.
  * @returns {boolean}
  */
-export function isLoreBaseWriting() {
-    return isPanelWriting || isWritingKeys();
-}
+export { isLoreBaseWriting };
 
 /**
  * Save one entry's title and text into its lorebook through SillyTavern, from LoreBase's entry editor, then write its
@@ -392,7 +389,7 @@ async function runOnPanel(settings, { books, count, unreadBooks = 0 }, { kinds, 
     const run = startTimedRun({ name: 'LoreBase writing', timeLimitMs: null });
     // What the run's vector batches find wrong with the embedding setup, kept from book to book (writeBookVectors).
     const vectorSetup = { problem: null, sizeMismatch: null };
-    isPanelWriting = true;
+    setPanelWriting(true);
     try {
         let done = 0;
         const advance = failure => {
@@ -479,7 +476,7 @@ async function runOnPanel(settings, { books, count, unreadBooks = 0 }, { kinds, 
         progressTracker.complete(!outcome.failed && !outcome.stopped, writtenSummary(outcome));
         tellRunListeners({ count, outcome: { ...outcome }, vectorSizeMismatch: vectorSetup.sizeMismatch });
     } finally {
-        isPanelWriting = false;
+        setPanelWriting(false);
         tellProgressListeners(null);
     }
     return outcome;
@@ -708,7 +705,7 @@ export async function planImport(row, fileData, settings) {
  * @throws {Error} When Similharity cannot store them
  */
 async function storeFilePointsOnPanel(plan, settings) {
-    isPanelWriting = true;
+    setPanelWriting(true);
     try {
         progressTracker.show(writingPanelTitle([VECTORS]), plan.writes.length, 'Parts', { unitLabel: 'Parts' });
         progressTracker.updateCurrentItem(plan.row.book);
@@ -722,7 +719,7 @@ async function storeFilePointsOnPanel(plan, settings) {
         progressTracker.complete(true, `Wrote the vectors of ${counted(plan.writes.length, 'part')}`);
         return { written: plan.writes.length, failed: 0, isEmbedded: false };
     } finally {
-        isPanelWriting = false;
+        setPanelWriting(false);
     }
 }
 
@@ -740,11 +737,11 @@ export async function writeImport(plan, settings) {
     refuseWhileWriting();
     const { row } = plan;
     if (row.kind === KEYS) {
-        isPanelWriting = true;
+        setPanelWriting(true);
         try {
             return { written: await writeImportedKeys(row.book, plan.writes), failed: 0, isEmbedded: false };
         } finally {
-            isPanelWriting = false;
+            setPanelWriting(false);
         }
     }
     if (!plan.needsEmbedding) return storeFilePointsOnPanel(plan, settings);

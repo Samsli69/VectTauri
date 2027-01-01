@@ -37,4 +37,16 @@ describe('Propose keys', () => {
         expect(saveEditedKeys).toHaveBeenCalledWith('Harbor Atlas', LIGHTHOUSE, ['lighthouse'], 'New.');
         await expect(keepRewrite('Harbor Atlas', LIGHTHOUSE, { keys: [], description: '' })).rejects.toThrow('nothing to save');
     });
+
+    it('refuses to save while LoreBase writes, storing nothing', async () => {
+        const { setPanelWriting } = await import('../src/features/lorebase/lorebase-writing.js');
+        setPanelWriting(true);
+        try {
+            await expect(keepRewrite('Harbor Atlas', LIGHTHOUSE, { keys: ['lighthouse'], description: 'New.' }))
+                .rejects.toThrow('LoreBase is already writing keys or vectors; the progress panel shows them. Wait for it, or press Stop there.');
+            expect(saveEditedKeys).not.toHaveBeenCalled();
+        } finally {
+            setPanelWriting(false);
+        }
+    });
 });

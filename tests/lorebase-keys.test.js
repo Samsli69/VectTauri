@@ -374,6 +374,35 @@ describe("editing one entry's keys", () => {
         await expect(keysModule.saveEditedKeys(BOOK, entry(0, 'Lighthouse'), ['new keys'])).rejects.toThrow("Similharity could not write LoreBase's keys (HTTP 500)");
         expect(keysModule.keyStateOf(BOOK, '0')).toEqual({ status: 'ready', keys: ['old keys'] });
     });
+
+    it('refuses to save edited keys while keys are being asked for, and stores them once the writing ends', async () => {
+        stored[BOOK] = { 0: ['old keys'] };
+        await keysModule.readBookKeys([BOOK]);
+        const answers = [];
+        host.ask = vi.fn(() => new Promise(resolve => answers.push(resolve)));
+        const writing = keysModule.writeKeys(BOOK, [entry(1, 'Tidewardens')], QDRANT);
+        await vi.waitFor(() => expect(host.ask).toHaveBeenCalledTimes(1));
+        await expect(keysModule.saveEditedKeys(BOOK, entry(0, 'Lighthouse'), ['new keys']))
+            .rejects.toThrow('LoreBase is already writing keys or vectors; the progress panel shows them. Wait for it, or press Stop there.');
+        expect(stored[BOOK]).toEqual({ 0: ['old keys'] });
+
+        answers[0](answerWith(['tidewardens']));
+        await writing;
+        await keysModule.saveEditedKeys(BOOK, entry(0, 'Lighthouse'), ['new keys']);
+        expect(stored[BOOK]).toEqual({ 0: ['new keys'], 1: ['tidewardens'] });
+    });
+
+    it('refuses to save edited keys while a run or an import writes on the progress panel', async () => {
+        const { setPanelWriting } = await import('../src/features/lorebase/lorebase-writing.js');
+        setPanelWriting(true);
+        try {
+            await expect(keysModule.saveEditedKeys(BOOK, entry(0, 'Lighthouse'), ['new keys']))
+                .rejects.toThrow('LoreBase is already writing keys or vectors; the progress panel shows them. Wait for it, or press Stop there.');
+            expect(routeCalls).toEqual([]);
+        } finally {
+            setPanelWriting(false);
+        }
+    });
 });
 
 describe('titles, a keys file, and one book', () => {
