@@ -238,62 +238,57 @@ async function _runStoryLinkButton(settings) {
 }
 
 /**
- * Offer to fork a branch or checkpoint chat's EventBase from its parent, for the
- * auto-sync enable flow when the chat has no collection of its own yet.
+ * Offer to copy the events another chat's collection holds of this chat's messages, for the auto-sync enable flow while
+ * the chat has no collection of its own in use: a branch's from its parent chat, or a collection's of another chat
+ * locked here (findEventBaseForkSource).
  *
  * @param {object} settings
- * @returns {Promise<'forked'|'vectorize'|'cancel'>}
- *   'forked' — this chat now has its own collection; continue enabling.
- *   'vectorize' — no parent to fork from, or the user chose to start over.
- *   'cancel' — the user closed the popup, stopped the fork, it failed, or another chat than `chatId` was opened.
+ * @param {string} chatId - The chat auto-sync is being turned on in; another one opened since cancels the offer
+ * @returns {Promise<'copied'|'other'|'cancel'>}
+ *   'copied' — this chat now has a collection of its own in use; continue enabling.
+ *   'other' — nothing to copy, or the user chose to go on without it.
+ *   'cancel' — the user closed the popup, stopped the copy, it failed, or another chat than `chatId` was opened.
  */
 async function _offerEventBaseFork(settings, chatId) {
-    const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../eventbase/index.js');
+    const { copyEventsQuestionOf, findEventBaseForkSource, forkEventBaseFromSource } = await import('../eventbase/index.js');
 
     let found;
     try {
         found = await findEventBaseForkSource(settings);
     } catch (err) {
-        log.error('[AutoSync][fork] looking for a parent EventBase failed:', err);
-        toast.error(err?.message || String(err), 'Could not check for a parent chat');
+        if (getCurrentChatId() !== chatId) return 'cancel';
+        log.error('[AutoSync][fork] looking for events to copy failed:', err);
+        toast.error(err?.message || String(err), 'Could not look for events to copy');
         return 'cancel';
     }
     if (getCurrentChatId() !== chatId) return 'cancel';
-    // Collections holding this branch's history, none in use in its parent chat: never read (D18), and said in red.
+    // A collection holding this branch's history, not in use in its parent chat: never copied (D18), and said in red.
     if (found.problem) {
         log.warn(`[AutoSync][fork] ${found.problem}`);
         toast.error(found.problem, 'EventBase', { timeOut: 15000, extendedTimeOut: 10000 });
         return 'cancel';
     }
     const { source } = found;
-    if (!source) return 'vectorize';
+    if (!source) return 'other';
 
-    const remainingCount = Math.max(0, source.chatMessageCount - source.sharedPrefixLength);
     const { choicePopup } = await import('../../sillytavern/popup.js');
-    const choice = await choicePopup([
-        { icon: 'fa-code-branch', text: 'This chat is a branch or checkpoint.' },
-        { text: 'Messages it shares with its parent:', name: String(source.sharedPrefixLength) },
-        { text: "The parent's EventBase:", name: source.collectionId },
-        { text: "Fork from parent copies the events for those messages into this chat's own EventBase, with no LLM calls and no embedding." },
-        ...(remainingCount > 0 ? [{ text: 'Messages after them, still to read:', name: String(remainingCount) }] : []),
-        { text: "If the parent's EventBase is locked to this chat, it is unlocked, as its later events belong to the parent's story." },
-        { text: "Vectorize from scratch reads this chat's whole history again." },
-    ], { choices: [{ text: 'Fork from parent', value: 'fork' }, { text: 'Vectorize from scratch', value: 'vectorize' }] });
-
-    if (choice === 'vectorize') return 'vectorize';
-    if (choice !== 'fork' || getCurrentChatId() !== chatId) return 'cancel';
+    const { lines, choices } = copyEventsQuestionOf(source);
+    const choice = await choicePopup(lines, { choices });
+    if (getCurrentChatId() !== chatId) return 'cancel';
+    if (choice === 'other') return 'other';
+    if (choice !== 'copy') return 'cancel';
 
     try {
         const result = await forkEventBaseFromSource(settings, source);
-        log.lifecycle(`[AutoSync][fork] copied ${result.eventCount} events from the parent chat`);
-        return 'forked';
+        log.lifecycle(`[AutoSync][fork] copied ${result.eventCount} events from ${source.collectionId}`);
+        return 'copied';
     } catch (err) {
         if (err?.name === 'AbortError') {
             log.lifecycle('[AutoSync][fork] stopped by the user');
             return 'cancel';
         }
-        log.error('[AutoSync][fork] fork failed:', err);
-        toast.error(err?.message || String(err), 'EventBase fork failed');
+        log.error('[AutoSync][fork] the copy failed:', err);
+        toast.error(err?.message || String(err), 'Copying events failed');
         return 'cancel';
     }
 }
@@ -305,7 +300,7 @@ export async function refreshAutoSyncCheckbox(settings) {
     const $status = $('#VectFox_autosync_status');
     const $collection = $('#VectFox_autosync_collection');
 
-    const { branchParentChatId, chatOwnCollections, getChatAutoSyncStatus, getDeletedTailRefusal, newChatStartStatus } = await import('../eventbase/index.js');
+    const { branchParentChatId, chatOwnCollections, getChatAutoSyncStatus, getDeletedTailRefusal, newChatStartStatus, otherChatsCollectionsText } = await import('../eventbase/index.js');
 
     // While VectFox is disabled this refresh only reads cached state: no backend call,
     // no diagnostics. It still runs so the checkbox matches the current chat — the
@@ -329,13 +324,15 @@ export async function refreshAutoSyncCheckbox(settings) {
     ));
 
     // No chat, a chat with no EventBase collection yet, or one with none of its collections locked to it: nothing
-    // auto-sync could run on. A branch or a checkpoint with none says it is one, as it never uses its parent's.
+    // auto-sync could run on. A branch or a checkpoint with none says it is one, as it never uses its parent's, and
+    // another chat's collection locked here is said to be read only.
     if (status.state === 'no-chat' || status.state === 'no-collection' || status.state === 'none-locked') {
         $checkbox.prop('checked', false);
         const branchOf = status.state === 'no-collection' ? branchParentChatId() : null;
         // The waiting line is only for a chat Auto-sync new chats can actually start: a new, non-branch chat with no
         // collection and at most NEW_CHAT_MAX_MESSAGES story messages (isNewChatForAutoSync). An older chat is simply
         // not vectorized yet; any explicit start status (a start attempt, or why it did not start) still shows.
+        const otherChatsText = status.state === 'no-chat' ? null : otherChatsCollectionsText();
         const startStatusFallback = status.state === 'no-collection' && isNewChatForAutoSync({
             settings,
             isUserSend: true,
@@ -343,7 +340,7 @@ export async function refreshAutoSyncCheckbox(settings) {
             messageCount: storyMessages().length,
             isBranch: branchOf !== null,
         }) ? 'Waiting for your first message in a new chat.' : null;
-        $status.html(autoSyncStatusMarkup({ state: status.state, isVectFoxOn, noneInUseText: status.noneInUseText, branchOf, deletedTailRefusal,
+        $status.html(autoSyncStatusMarkup({ state: status.state, isVectFoxOn, noneInUseText: status.noneInUseText, branchOf, otherChatsText, deletedTailRefusal,
             startStatus: startStatus ?? startStatusFallback }));
         return;
     }
@@ -468,40 +465,30 @@ function bindSettingsEvents(settings, callbacks) {
             }
 
             if (enabling) {
-                if (status.state === 'none-locked') {
-                    // The chat has collections, none locked to it: ask which one auto-sync writes.
-                    const isChosen = await askWhichChatCollection(settings);
+                if (status.state === 'none-locked' || status.state === 'no-collection') {
+                    // None of the chat's own collections in use: a branch can take its parent's events, and a chat
+                    // those of another chat's collection locked here, instead of reading the same messages again.
+                    const copyAnswer = await _offerEventBaseFork(settings, chatId);
+                    if (await isChatLeft(copyAnswer === 'copied' ? `The events were copied into ${chatId}, with auto-sync still off` : undefined)) return;
+                    // With nothing copied, a chat that has collections is asked which one auto-sync writes.
+                    const isGoingOn = copyAnswer === 'copied'
+                        || (copyAnswer === 'other' && (status.state === 'no-collection' || Boolean(await askWhichChatCollection(settings))));
                     if (await isChatLeft()) return;
-                    if (!isChosen) {
+                    if (!isGoingOn) {
                         $checkbox.prop('checked', false);
                         _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
                         await refreshAutoSyncCheckbox(settings);
                         return;
                     }
                     status = await getChatAutoSyncStatus(settings);
-                }
-                if (status.state === 'no-collection') {
-                    // A branch or checkpoint can take its parent's events instead of
-                    // re-extracting the shared history.
-                    const forkChoice = await _offerEventBaseFork(settings, chatId);
-                    if (await isChatLeft(forkChoice === 'forked' ? `The parent's events were copied into ${chatId}, with auto-sync still off` : undefined)) return;
-                    if (forkChoice === 'cancel') {
+                    log.verbose(`[AutoSync][checkbox] events ${copyAnswer === 'copied' ? 'copied' : 'not copied'} → status.state=${status.state}, collection=${status.registryKey || status.collectionId || '(none)'}`);
+                    if (copyAnswer === 'copied' && !status.registryKey) {
+                        log.error('[AutoSync][checkbox] the events were copied but collectionInUse finds no collection of this chat in use');
+                        toast.error('The copied events are not recognized as this chat\'s collection. Check the console log.', 'Auto-sync not enabled');
                         $checkbox.prop('checked', false);
                         _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
                         await refreshAutoSyncCheckbox(settings);
                         return;
-                    }
-                    if (forkChoice === 'forked') {
-                        status = await getChatAutoSyncStatus(settings);
-                        log.verbose(`[AutoSync][checkbox] forked → status.state=${status.state}, collection=${status.registryKey || status.collectionId || '(none)'}`);
-                        if (status.state === 'no-collection') {
-                            log.error('[AutoSync][checkbox] fork finished but collectionInUse still finds no collection of this chat');
-                            toast.error('The forked EventBase is not recognized as this chat\'s collection. Check the console log.', 'Auto-sync not enabled');
-                            $checkbox.prop('checked', false);
-                            _disableSummarizerInjectionBecauseAutoSyncIsOff('needs auto-sync');
-                            await refreshAutoSyncCheckbox(settings);
-                            return;
-                        }
                     }
                 }
                 if (await isChatLeft()) return; // opened while the status was read again

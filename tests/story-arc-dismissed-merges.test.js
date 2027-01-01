@@ -40,6 +40,6 @@ describe('refused merge suggestions', () => {
     it('are carried to a chat fork with the merges and hidden names', () => {
         const fork = readFileSync('src/features/eventbase/eventbase-fork.js', 'utf8');
         expect(fork).toMatch(/const \{ storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges \} = getCollectionMeta\(source\.registryKey\);/);
-        expect(fork).toMatch(/setCollectionMeta\(targetRegistryKey, \{ scope: 'chat', storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges \}\);/);
+        expect(fork).toMatch(/setCollectionMeta\(target\.registryKey, \{[\s\S]*?storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges[\s\S]*?\}\);/);
     });
 });

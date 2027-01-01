@@ -1,5 +1,5 @@
 // features/eventbase — EventBase, the event memory: extraction from chat windows, the event store, retrieval
-// and injection, AgentMode retrieval, forking an EventBase onto a branch, and the summarizer injection. The settings
+// and injection, AgentMode retrieval, copying another chat's events that a chat shares, and the summarizer injection. The settings
 // panel runs the Test connection of the EventBase model, Agent Mode's planner and StoryArc's link model here.
 //
 // src/index.js runs the reply step (runEventBaseReplyStep) from the manifest's generation interceptor and auto-sync
@@ -26,8 +26,8 @@ export { READ_OUTCOME } from './content-vectorizer-core.js';
 export { setEventBaseListeners } from './eventbase-announcements.js';
 export {
     NOT_IN_USE_REASON, askWhichChatCollection, branchParentChatId, chatOwnCollections, collectionInUse, followCollectionInUse,
-    lockCollectionToOpenChat, noticeBranchWithoutCollection, openChatCollectionInUse, showNoCollectionInUse,
-    useChatCollection,
+    isOtherChatsCollection, lockCollectionToOpenChat, noticeBranchWithoutCollection, openChatCollectionInUse,
+    otherChatsCollectionsText, showNoCollectionInUse, useChatCollection,
 } from './eventbase-chat-collections.js';
 export { describeCompaction } from './eventbase-compaction-core.js';
 export { compactCollection, planCollectionCompaction } from './eventbase-compaction.js';
@@ -36,6 +36,7 @@ export { isNewChatForAutoSync } from './new-chat-auto-sync-core.js';
 export { deleteEventPoints, readEventsById, writeEditedFields, writeEventFields, writeEventText } from './eventbase-event-edits.js';
 export { testEventBaseConnection } from './eventbase-extractor.js';
 export { readEventFeed } from './eventbase-feed.js';
+export { copyEventsQuestionOf } from './eventbase-fork-core.js';
 export { findEventBaseForkSource, forkEventBaseFromSource } from './eventbase-fork.js';
 export { clearInterceptorPrompts, runEventBaseReplyStep, searchEventBaseAsReply } from './eventbase-reply.js';
 export { openEventSource } from './eventbase-source.js';

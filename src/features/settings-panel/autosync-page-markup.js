@@ -110,16 +110,20 @@ function countsLine({ chatMessageCount, vectorizedCount, isLatestTurnSettling })
  * What auto-sync is doing for the open chat, as a line with its tone: success, warning,
  * or a plain line while it is off.
  */
-function stateLine({ state, isVectFoxOn, isOnForChat, unfinishedWindowCount, noneInUseText, branchOf }) {
+function stateLine({ state, isVectFoxOn, isOnForChat, unfinishedWindowCount, noneInUseText, branchOf, otherChatsText }) {
     if (state === 'no-chat') return { status: 'warning', text: 'No chat open.' };
     if (state === 'no-collection' && branchOf) {
         return { status: 'warning', parts: [
             { text: 'This chat is a branch of ' },
             { name: `"${branchOf}"` },
-            { text: ", a new story to VectFox. It isn't vectorized yet, so auto-sync doesn't run here. Turning auto-sync on starts it." },
+            { text: `, a new story to VectFox. It isn't vectorized yet, so auto-sync doesn't run here. ${otherChatsText ? `${otherChatsText} ` : ''}Turning auto-sync on starts it.` },
         ] };
     }
+    if (state === 'no-collection' && otherChatsText) {
+        return { status: 'warning', text: `Not vectorized yet. ${otherChatsText} Turning auto-sync on checks which of its events match this chat, and offers to copy them.` };
+    }
     if (state === 'no-collection') return { status: 'warning', text: 'Not vectorized yet. Turning auto-sync on starts it.' };
+    if (state === 'none-locked' && otherChatsText) return { status: 'warning', text: `${noneInUseText} ${otherChatsText} Choose one above, or turn auto-sync on to be asked.` };
     if (state === 'none-locked') return { status: 'warning', text: `${noneInUseText} Choose one above.` };
     if (!isVectFoxOn) return { icon: 'fa-circle', text: 'Paused while VectFox is off.' };
     if (!isOnForChat) return { icon: 'fa-circle', text: 'Off for this chat.' };
@@ -167,14 +171,16 @@ export function autoSyncCollectionMarkup(collections, inUseKey = null) {
  * @param {number|null} [status.vectorizedCount] - Messages vectorization covers
  * @param {boolean} [status.isLatestTurnSettling] - Up to date but for the newest turn, held back until it settles
  * @param {number} [status.unfinishedWindowCount] - Windows that failed and hold no events
- * @param {string} [status.noneInUseText] - With collections and none in use: why EventBase reads and writes nothing here
+ * @param {string} [status.noneInUseText] - With collections and none in use: why, and what EventBase leaves undone here
  * @param {string|null} [status.branchOf] - With no collection: the chat this one was branched from, as a branch or a
  *   checkpoint is a new story to VectFox (branchParentChatId)
+ * @param {string|null} [status.otherChatsText] - With none of its own in use: what the collections of other chats
+ *   locked here do (otherChatsCollectionsText)
  * @param {{reason: string, tip: number, chatLength: number}|null} [deletedTailRefusal] - Why the last end-of-chat
  *   purge was refused, from getDeletedTailRefusal, while it still applies
  * @returns {string}
  */
-export function autoSyncStatusMarkup({ state, isVectFoxOn, isOnForChat = false, chatMessageCount = null, vectorizedCount = null, isLatestTurnSettling = false, unfinishedWindowCount = 0, noneInUseText = '', branchOf = null, startStatus = null, deletedTailRefusal = null }) {
+export function autoSyncStatusMarkup({ state, isVectFoxOn, isOnForChat = false, chatMessageCount = null, vectorizedCount = null, isLatestTurnSettling = false, unfinishedWindowCount = 0, noneInUseText = '', branchOf = null, otherChatsText = null, startStatus = null, deletedTailRefusal = null }) {
     const keptEventCount = Number.isInteger(deletedTailRefusal?.eventCount) && deletedTailRefusal.eventCount > 0 ? deletedTailRefusal.eventCount : null;
     const refusalLine = deletedTailRefusal
         ? { status: 'warning', text: `Memories of messages deleted at the end of this chat were kept${keptEventCount === null ? '' : ` (${counted(keptEventCount, 'event')})`}: the automatic purge was refused because the kept story moved or a summary replaced messages. Review or delete those events in the Database Browser so they are not recalled.` }
@@ -190,6 +196,6 @@ export function autoSyncStatusMarkup({ state, isVectFoxOn, isOnForChat = false, 
             refusalLine,
         ].filter(Boolean) });
     }
-    const line = stateLine({ state, isVectFoxOn, isOnForChat, unfinishedWindowCount, noneInUseText, branchOf });
+    const line = stateLine({ state, isVectFoxOn, isOnForChat, unfinishedWindowCount, noneInUseText, branchOf, otherChatsText });
     return resultList({ lines: [line, countsLine({ chatMessageCount, vectorizedCount, isLatestTurnSettling }), refusalLine].filter(Boolean) });
 }

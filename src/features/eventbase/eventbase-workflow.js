@@ -31,7 +31,7 @@ import { matchRecoveryWindows } from './recovery-windows.js';
 import { FIRST_TURN_START, chatWindowsOf, lastChatWindowOf, windowsInStretch } from './eventbase-window-grid-core.js';
 import { insertEvents, countUnreadMessages, isWindowAlreadyExtracted, markWindowExtracted, markWindowUnfinished, getUnfinishedWindowFingerprints, forgetUnfinishedWindowsNotInChat, followUnfinishedWindows, windowFingerprintsOf, clearExtractionCaches, isLastWindowExtracted, getVectorizationTip, setVectorizationTip, ensureVectorizationTip, shouldUseTipFallback, createWindowReplacement, readEventBaseProgress, writeEventBaseProgress, getAutoSyncMarker, moveAutoSyncMarkerBack, autoSyncReadStart, autoSyncTurnWindowsStart, loadEventWindows, hasReadWindows, removeEventsOfDeletedMessages, FAR_BEHIND_WINDOW_COUNT } from './eventbase-store.js';
 import { retrieveEventsForTurn } from './agentic-retrieval.js';
-import { collectionInUse, noCollectionInUseText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
+import { collectionInUse, noCollectionInUseText, noneInUseHereText, resolveEventBaseRunTarget, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
 import { formatRetrievedMemories, MEMORY_FRAMING } from './eventbase-memory-block.js';
 import { readEntityMerges } from './story-arc-entities.js';
 import { accountPersonaNames } from '../../sillytavern/personas.js';
@@ -2184,8 +2184,7 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
     const match = inUse.collection;
     if (!match) {
         if (!inUse.collections.length) return { state: 'no-collection' };
-        const noneInUseText = noCollectionInUseText(inUse, 'EventBase reads and writes nothing here', { isWhereToChooseSaid: false });
-        return { state: 'none-locked', collections: inUse.collections, noneInUseText };
+        return { state: 'none-locked', collections: inUse.collections, noneInUseText: noneInUseHereText(inUse) };
     }
 
     const initialMessages = storyMessages();

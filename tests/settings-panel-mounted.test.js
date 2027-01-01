@@ -172,7 +172,7 @@ describe('another chat opened during the auto-sync catch-up', () => {
 });
 
 describe('another chat opened during a fork', () => {
-    const FOUND = { source: { chatMessageCount: 80, sharedPrefixLength: 40, collectionId: 'parent' }, problem: null };
+    const FOUND = { source: { chatId: 'Chat A', collectionId: 'parent', registryKey: 'qdrant:parent', name: 'Parent', isParentChats: true, isLockedHere: false, hasOwnCollections: false, eventCount: 80, matchedEventCount: 40, olderUnreadCount: 0, newerUnreadCount: 0 }, problem: null };
     const openChatB = () => { h.chat = 'Chat B'; };
     const turnOn = () => $('#VectFox_autosync_enabled').prop('checked', true).trigger('input');
     const expectChatsUntouched = () => {
@@ -205,7 +205,7 @@ describe('another chat opened during a fork', () => {
     });
 
     it('copies nothing when it was opened while the choice was shown', async () => {
-        choicePopup.mockImplementationOnce(async () => { openChatB(); return 'fork'; });
+        choicePopup.mockImplementationOnce(async () => { openChatB(); return 'copy'; });
         turnOn();
         await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining('Another chat was opened'), expect.anything()));
         expect(forkEventBaseFromSource).not.toHaveBeenCalled();
@@ -213,10 +213,10 @@ describe('another chat opened during a fork', () => {
     });
 
     it('turns auto-sync on in neither chat when it was opened during the copy, and says the copy is there', async () => {
-        choicePopup.mockResolvedValueOnce('fork');
+        choicePopup.mockResolvedValueOnce('copy');
         forkEventBaseFromSource.mockImplementationOnce(async () => { openChatB(); return { eventCount: 3 }; });
         turnOn();
-        await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining("The parent's events were copied into Chat A"), expect.anything()));
+        await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining('The events were copied into Chat A'), expect.anything()));
         expectChatsUntouched();
     });
 });

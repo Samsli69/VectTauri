@@ -242,6 +242,17 @@ export function showNoCollectionInUse(inUse, consequence) {
 }
 
 /**
+ * Whether a collection is another chat's EventBase collection: its ID holds the UUID of a chat other than this one. A
+ * chat locks one in to be read beside its own, and never writes it. An archive, made from a chat file, is no chat's.
+ * @param {string} collectionId - The bare ID
+ * @param {string|null} [chatUUID] - The open chat's by default
+ * @returns {boolean}
+ */
+export function isOtherChatsCollection(collectionId, chatUUID = getChatUUID()) {
+    return collectionId.startsWith(COLLECTION_PREFIXES.VECTFOX_EVENTBASE) && parseCollectionId(collectionId).chatUUID !== chatUUID;
+}
+
+/**
  * The collections locked to the chat to be read beside its own: other chats' EventBase collections and chat files'
  * archive collections, on any backend, each with whether it is paused. Never one of the chat's own: that one is
  * collectionInUse's.
@@ -257,13 +268,44 @@ export function sharedCollectionsLockedHere({ chatUUID = getChatUUID(), chatId =
     for (const registryKey of getCollectionRegistry()) {
         const { collectionId } = parseRegistryKey(registryKey);
         if (!collectionId || seenIds.has(collectionId) || !isLockedHere(registryKey, chatId)) continue;
-        const isOtherChats = collectionId.startsWith(COLLECTION_PREFIXES.VECTFOX_EVENTBASE) && parseCollectionId(collectionId).chatUUID !== chatUUID;
         const isArchive = collectionId.startsWith(COLLECTION_PREFIXES.VECTFOX_ARCHIVE_EVENT);
-        if (!isOtherChats && !isArchive) continue;
+        if (!isArchive && !isOtherChatsCollection(collectionId, chatUUID)) continue;
         seenIds.add(collectionId);
         (isArchive ? archives : otherChats).push({ registryKey, collectionId, isPaused: isPaused(registryKey) });
     }
     return { otherChats, archives };
+}
+
+/**
+ * What the collections of other chats locked to the open chat do in it: replies read them, unless paused, and auto-sync
+ * never writes them. For the AutoSync page and the question, where a chat with none of its own in use would otherwise
+ * read as if nothing were locked to it.
+ * @returns {string|null} Null with none locked
+ */
+export function otherChatsCollectionsText() {
+    const { otherChats } = sharedCollectionsLockedHere();
+    if (!otherChats.length) return null;
+    const isOne = otherChats.length === 1;
+    const names = listNames(otherChats.map(({ registryKey }) => ({ name: collectionNameOf(registryKey) })));
+    const them = isOne ? 'it' : 'them';
+    const pausedCount = otherChats.filter(collection => collection.isPaused).length;
+    let read = `Replies read ${them}`;
+    if (pausedCount === otherChats.length) read = `Replies skip ${them} while paused`;
+    else if (pausedCount) read = 'Replies read the ones not paused';
+    return `${names} ${isOne ? 'is locked here, but it was made from another chat' : 'are locked here, but they were made from other chats'}. `
+        + `${read}, and auto-sync can't write to ${them}.`;
+}
+
+/**
+ * Why a chat with collections of its own has none in use (noCollectionInUseText), for the AutoSync page and the
+ * question, and what that leaves undone: EventBase writes nothing here, and reads nothing either unless a reply reads
+ * another chat's collection locked here (otherChatsCollectionsText says so).
+ * @param {ReturnType<typeof collectionInUse>} inUse
+ * @returns {string|null}
+ */
+export function noneInUseHereText(inUse) {
+    const isAnyReadHere = sharedCollectionsLockedHere().otherChats.some(collection => !collection.isPaused);
+    return noCollectionInUseText(inUse, `EventBase ${isAnyReadHere ? 'writes' : 'reads and writes'} nothing here`, { isWhereToChooseSaid: false });
 }
 
 /**
@@ -394,9 +436,11 @@ export async function askWhichChatCollection(settings, { canMakeNew = false } = 
             ...(canMakeNew ? [selectOption({ value: NEW_COLLECTION, text: 'New collection' })] : []),
         ],
     });
+    const otherChatsText = otherChatsCollectionsText();
     const isChosen = await formPopup([
         { text: 'Which collection should this chat use?' },
-        { text: noCollectionInUseText(inUse, 'EventBase reads and writes nothing here', { isWhereToChooseSaid: false }) },
+        { text: noneInUseHereText(inUse) },
+        ...(otherChatsText ? [{ text: otherChatsText }] : []),
         { text: 'The one you choose is locked to this chat, and EventBase reads and writes it here.' },
     ], form, { okButton: 'Use', focusSelector: `#${QUESTION_LIST_ID}` });
     if (!isChosen || getCurrentChatId() !== chatId) return null;
@@ -407,25 +451,27 @@ export async function askWhichChatCollection(settings, { canMakeNew = false } = 
 }
 
 /**
- * New collection's collection (§2.5 of InternalProject/Vectfox/plans/executed/vectfox-multi-collection-per-chat.md): the chat's
- * first ID with the time it was made in base 36 after it, never made twice (newTimeId); named as the chat's first
- * collection is, with the lowest number from 2 the names of its collections do not use (numberedName), as "Harbor Night
- * 2"; read at the window size given; scoped to chats and listed at once. Its run locks it to the chat as it starts,
- * unlocking the chat's others there (runEventBaseIngestion, through useChatCollection); auto-sync starts off for it.
+ * The ID and the name a further collection of the open chat takes (§2.5 of
+ * InternalProject/Vectfox/plans/executed/vectfox-multi-collection-per-chat.md), making nothing yet: the chat's first ID with the
+ * time now in base 36 after it, never made twice (newTimeId); named as the chat's first collection is, with the lowest
+ * number from 2 the names of its collections do not use (numberedName), as "Harbor Night 2".
  * @param {object} settings - VectFox settings
- * @param {{windowSize: number, isFirst?: boolean}} reading - The Vectorize dialog's window size, which the collection
- *   keeps; isFirst: the chat has no collection yet, so this one takes the chat's first ID (Auto-sync new chats)
+ * @param {{isFirst?: boolean}} [reading] - isFirst: the chat has no collection yet, so this one takes the chat's first
+ *   ID (Auto-sync new chats)
  * @returns {{registryKey: string, collectionId: string, name: string}}
  * @throws {Error} With no chat open, or one whose UUID its file name stands in for (getChatUUID's fallback), which a
  *   later collection's suffix cannot be told from
  */
-export function startNewChatCollection(settings, { windowSize, isFirst = false }) {
+export function nextChatCollection(settings, { isFirst = false } = {}) {
     const chatUUID = getChatUUID();
     const firstId = chatUUID ? buildEventBaseCollectionId(chatUUID, settings?.vector_backend) : null;
     if (!firstId) throw new Error('No chat is open.');
     // The chat's first takes its first ID, as its first run would (resolveEventBaseRunTarget), so a chat whose file
     // name stands in for its UUID can have one too: only a later one's suffix needs a UUID of its own.
-    if (isFirst) return listNewChatCollection(buildRegistryKey(firstId, settings), windowSize, collectionNameOf);
+    if (isFirst) {
+        const firstRegistryKey = buildRegistryKey(firstId, settings);
+        return { registryKey: firstRegistryKey, collectionId: parseRegistryKey(firstRegistryKey).collectionId, name: collectionNameOf(firstRegistryKey) };
+    }
     const laterPrefix = `${firstId}_`;
     const takenSuffixes = getCollectionRegistry()
         .map(key => parseRegistryKey(key).collectionId ?? '')
@@ -435,23 +481,27 @@ export function startNewChatCollection(settings, { windowSize, isFirst = false }
     if (parseCollectionId(collectionId).chatUUID !== chatUUID) {
         throw new Error('This chat has no UUID of its own, so a second collection of it could not be told from its first.');
     }
-    // The name its ID gives with no record yet, the chat's first collection's automatic name, numbered.
-    const otherNames = chatOwnCollections(settings).map(collection => collection.name);
-    return listNewChatCollection(buildRegistryKey(collectionId, settings), windowSize, key => numberedName(collectionNameOf(key), otherNames));
+    const registryKey = buildRegistryKey(collectionId, settings);
+    // The name its ID gives with no record yet: the chat's first collection's automatic name, numbered.
+    const name = numberedName(collectionNameOf(registryKey), chatOwnCollections(settings).map(collection => collection.name));
+    return { registryKey, collectionId, name };
 }
 
 /**
- * Name, scope, window size and list a collection of the open chat that startNewChatCollection makes.
- * @param {string} registryKey
- * @param {number} windowSize
- * @param {(registryKey: string) => string} nameOf - Its name
+ * New collection's collection: the open chat's next (nextChatCollection), read at the window size given, scoped to
+ * chats and listed at once. Its run locks it to the chat as it starts, unlocking the chat's others there
+ * (runEventBaseIngestion, through useChatCollection); auto-sync starts off for it.
+ * @param {object} settings - VectFox settings
+ * @param {{windowSize: number, isFirst?: boolean}} reading - The Vectorize dialog's window size, which the collection
+ *   keeps; isFirst: the chat has no collection yet, so this one takes the chat's first ID (Auto-sync new chats)
  * @returns {{registryKey: string, collectionId: string, name: string}}
+ * @throws {Error} When the chat can have no further collection (nextChatCollection)
  */
-function listNewChatCollection(registryKey, windowSize, nameOf) {
-    const name = nameOf(registryKey);
+export function startNewChatCollection(settings, { windowSize, isFirst = false }) {
+    const { registryKey, collectionId, name } = nextChatCollection(settings, { isFirst });
     setCollectionMeta(registryKey, { displayName: name, scope: 'chat' });
     setCollectionWindowSize(registryKey, windowSize);
     registerCollection(registryKey);
     log.lifecycle(`[EventBase] New collection ${registryKey}, "${name}", window size ${windowSize}`);
-    return { registryKey, collectionId: parseRegistryKey(registryKey).collectionId, name };
+    return { registryKey, collectionId, name };
 }
