@@ -247,6 +247,11 @@ describe('a profile call that cannot run', () => {
         host.failure = failed('signal timed out', 'TimeoutError');
         await expect(call(PROFILES.custom)).rejects.toMatchObject({ name: 'TimeoutError' });
     });
+
+    it('turns the host\'s AbortError for a deadline into a TimeoutError', async () => {
+        host.failure = failed('The operation was aborted', 'AbortError');
+        await expect(call(PROFILES.custom)).rejects.toMatchObject({ name: 'TimeoutError' });
+    });
 });
 
 describe('the circuit breaker on a profile', () => {
@@ -353,5 +358,11 @@ describe('the report of a call on a profile', () => {
             { outcome: 'failed', usage: null },
             { outcome: 'timed-out', usage: null },
         ]);
+    });
+
+    it('says a host AbortError with the caller\'s signal live was a timeout, not a failure or a cancel', async () => {
+        host.failure = failed('The operation was aborted', 'AbortError');
+        await expect(call(PROFILES.custom)).rejects.toMatchObject({ name: 'TimeoutError' });
+        expect(reports.map(({ outcome }) => outcome)).toEqual(['timed-out']);
     });
 });

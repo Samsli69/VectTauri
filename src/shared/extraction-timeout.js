@@ -14,9 +14,11 @@ export function extractionTimeoutMs(settings, { provider, model }, history) {
     return Math.max(floor, Math.min(cap, Math.ceil(1.5 * Math.max(0, ...durations))));
 }
 
-// Caller cancellation is checked first by the workflow and the part splitter.
-// Some hosts return an AbortError or a timeout message for a request deadline.
-export function isExtractionTimeout(error) {
+// Caller cancellation is checked first by the workflow and the part splitter. Some hosts, TauriTavern among them,
+// report a request deadline as AbortError (never TimeoutError); an aborted caller signal is a cancellation, never a
+// timeout, so the signal a caller passes tells the two apart even when the error name alone cannot.
+export function isExtractionTimeout(error, callerSignal = null) {
+    if (callerSignal?.aborted) return false;
     return error?.name === 'TimeoutError' || error?.name === 'AbortError'
         || /aborted|timeout|timed out/i.test(error?.message || '');
 }

@@ -125,10 +125,17 @@ describe('what a failed profile call means', () => {
             .toMatchObject({ kind: 'model_config', message: 'EventBase: profile "Harbor chat" could not be used: Connection Manager is not available' });
     });
 
-    it('2: a timeout or an abort rethrows its cause', () => {
+    it('2: a timeout rethrows its cause, and the host\'s AbortError for a deadline becomes a TimeoutError', () => {
         const timeout = causeOf('signal timed out', 'TimeoutError');
         expect(classifyConnectionProfileFailure(failed(timeout), context)).toEqual({ kind: 'rethrow', cause: timeout });
-        expect(classifyConnectionProfileFailure(failed(causeOf('aborted', 'AbortError')), context).kind).toBe('rethrow');
+
+        const hostAbort = causeOf('The operation was aborted', 'AbortError');
+        const wrapped = classifyConnectionProfileFailure(failed(hostAbort), context);
+        expect(wrapped.kind).toBe('rethrow');
+        expect(wrapped.cause).toMatchObject({ name: 'TimeoutError', message: 'The operation was aborted' });
+        expect(wrapped.cause.cause).toBe(hostAbort);
+        // A bare AbortError from the host is a timeout too, not a broken profile.
+        expect(classifyConnectionProfileFailure(hostAbort, context)).toMatchObject({ kind: 'rethrow', cause: { name: 'TimeoutError', cause: hostAbort } });
     });
 
     it('3: "Response not OK" points at the server console, or says no key was sent when the profile stores none', () => {

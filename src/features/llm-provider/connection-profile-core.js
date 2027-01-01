@@ -167,10 +167,20 @@ export function isProviderServerFailure(detail) {
 // which is what the ID of a profile with no stored key is for (sillytavern/connection-profiles.js).
 const HOST_REFUSED_KEY_ID = /^secret id not found\b/i;
 
+// TauriTavern reports a request deadline as AbortError, never TimeoutError. A caller's own Stop or run end is thrown
+// before classification (llm-provider-call throws signal.reason while the caller's signal is aborted), so an
+// AbortError reaching this function is the request's time limit: it is rethrown as TimeoutError so every caller's
+// timeout handling and usage report recognize it.
+function timeoutErrorOf(error) {
+    if (error?.name !== 'AbortError') return error;
+    return Object.assign(new Error(String(error?.message || 'The request timed out.')), { name: 'TimeoutError', cause: error });
+}
+
 /**
  * What a failed profile request means (plan §4), first match wins:
  *   1. Not SillyTavern's 'API request failed' (Connection Manager off, profile gone, unknown API): model_config.
- *   2. A timeout or abort: rethrow its cause, as the manual path does.
+ *   2. A timeout or AbortError: rethrow its cause as a TimeoutError, as the manual path does; a caller's own abort
+ *      was thrown before this classification.
  *   3. 'Response not OK', all a Text Completion failure or a missing key leaves: model_config, the key message when
  *      the profile stores no key, else a pointer to the SillyTavern server console.
  *   4. Text naming a key problem, authorization included: model_config with the key message, or with what to save when
@@ -190,12 +200,15 @@ const HOST_REFUSED_KEY_ID = /^secret id not found\b/i;
  *   |{kind: 'upstream_error', isServerFailure: boolean, message: string, detail: string}|{kind: 'rethrow', cause: Error}}
  */
 export function classifyConnectionProfileFailure(error, { feature, profileName, model, storesKey }) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        return { kind: 'rethrow', cause: timeoutErrorOf(error) };
+    }
     const cause = error?.cause;
     if (error?.message !== 'API request failed' || !cause) {
         const detail = redactKeyMaterial(textOf(error?.message) || String(error));
         return { kind: 'model_config', message: `${feature}: profile "${profileName}" could not be used: ${detail}`, detail };
     }
-    if (cause.name === 'TimeoutError' || cause.name === 'AbortError') return { kind: 'rethrow', cause };
+    if (cause.name === 'TimeoutError' || cause.name === 'AbortError') return { kind: 'rethrow', cause: timeoutErrorOf(cause) };
 
     // SillyTavern's error carries the provider's reply, which can quote the key it refused.
     const detail = redactKeyMaterial(textOf(cause.message) || String(cause)).replace(/\s+/g, ' ').slice(0, 300);

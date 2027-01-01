@@ -839,7 +839,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     // #2 bug: every window times out → "0 vectors, no error". Detect
                     // it (same test as agentic-retrieval.js), log it, and mark the
                     // window timedOut so the end of the run reports it.
-                    if (isExtractionTimeout(err)) {
+                    if (isExtractionTimeout(err, abortSignal)) {
                         log.warn(`[EventBase] Window ${wIdx}: extraction TIMED OUT (unfinished). Raise "Extraction timeout" (Advanced view) on the ChatHistory page, or check your model/endpoint is responding.`);
                         return { skipped: false, events: [], timedOut: true };
                     }

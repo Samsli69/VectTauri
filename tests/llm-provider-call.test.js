@@ -365,6 +365,12 @@ describe('postChatCompletion — the report of a finished call', () => {
         ]);
     });
 
+    it('reports the host\'s AbortError for a deadline as timed out, with the caller\'s signal live', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => { throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }); }));
+        await expect(postChatCompletion(baseArgs({ model: 'test/host-abort-model' }))).rejects.toMatchObject({ name: 'AbortError' });
+        expect(reports.map(({ outcome }) => outcome)).toEqual(['timed-out']);
+    });
+
     it('sends nothing and reports nothing for a feature it does not know', async () => {
         const fetchMock = vi.fn(async () => okResponse());
         vi.stubGlobal('fetch', fetchMock);

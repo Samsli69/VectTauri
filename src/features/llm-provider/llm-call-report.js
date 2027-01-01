@@ -110,14 +110,18 @@ export function isLlmCallFeature(feature) {
 }
 
 /**
- * How a call that threw ended: its caller cancelled it, its time limit passed, or it failed.
+ * How a call that threw ended: its caller cancelled it, its time limit passed, or it failed. A caller's aborted
+ * signal means it cancelled the call; an AbortError or TimeoutError with the caller's signal live is the request's
+ * own deadline, since TauriTavern reports a timeout as AbortError and never TimeoutError.
  * @param {unknown} error
  * @param {AbortSignal|null} [callerSignal] - The signal the caller handed the call, as ownRequestSignal took it
  * @returns {string} One of LLM_CALL_OUTCOMES
  */
 export function outcomeOfFailedCall(error, callerSignal = null) {
     if (callerSignal?.aborted) return LLM_CALL_OUTCOMES.cancelled;
-    return error?.name === 'TimeoutError' ? LLM_CALL_OUTCOMES.timedOut : LLM_CALL_OUTCOMES.failed;
+    return error?.name === 'TimeoutError' || error?.name === 'AbortError'
+        ? LLM_CALL_OUTCOMES.timedOut
+        : LLM_CALL_OUTCOMES.failed;
 }
 
 // The aggregate snapshot stays anonymous. Model details and timings live in a separate session-only view.

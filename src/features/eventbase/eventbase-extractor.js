@@ -472,7 +472,7 @@ export async function extractEvents({ messages, windowStart, windowEnd, settings
             combined.push(...events);
         } catch (error) {
             signal?.throwIfAborted();
-            if (start >= end || error instanceof EventBaseFatalError || !isExtractionTimeout(error) || !reserveSplit?.()) throw error;
+            if (start >= end || error instanceof EventBaseFatalError || !isExtractionTimeout(error, signal) || !reserveSplit?.()) throw error;
             // Keep completed parts. Neither half can split again or be committed alone.
             const middle = Math.floor((start + end) / 2);
             log.warn(`[EventBase] Window ${windowIndex} timed out. Retrying in two parts at message ${windowStart + middle + 2}.`);
