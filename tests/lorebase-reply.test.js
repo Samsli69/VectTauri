@@ -552,6 +552,19 @@ describe('Second look, on High Accuracy', () => {
         await prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
         expect(postChatCompletion).toHaveBeenCalledTimes(1);
     });
+
+    it("sends no second-look entry as big as SillyTavern's World Info budget, marking it oversized instead", async () => {
+        naming();
+        const big = { ...TIDEWARDENS, content: Array(100).fill('word').join(' ') };
+        host.books['Harbor Atlas'] = { entries: { 0: LIGHTHOUSE, 1: big } };
+        host.worldInfoBudgetTokens = 100;
+        postChatCompletion.mockResolvedValueOnce(pickOf(1)).mockResolvedValueOnce(pickOf(1));
+        const lore = await prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+        expect(lore.sentPicks.map(pick => pick.title)).toEqual(['Lighthouse of Vell']);
+        expect(lore.picks.map(pick => [pick.title, pick.via ?? 'pick'])).toEqual([['Lighthouse of Vell', 'pick'], ['Tidewardens', 'second']]);
+        expect(lore.oversizedPicks).toEqual([{ bookName: 'Harbor Atlas', uid: 1, title: 'Tidewardens' }]);
+    });
 });
 
 describe('Carry over', () => {

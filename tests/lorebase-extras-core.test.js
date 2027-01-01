@@ -334,4 +334,33 @@ describe('Second look, on High Accuracy', () => {
         expect(withSecondLook(empty, second, books, size - 1).sentPicks).toEqual([]);
         expect(withSecondLook(empty, second, books, size).sentPicks.map(item => [item.title, item.via])).toEqual([['Bells', 'second']]);
     });
+
+    it("sends nothing of the second look's pick it passed over as big as SillyTavern's World Info budget, and lists it as oversized", () => {
+        const oversized = [{ bookName: 'Harbor Atlas', uid: 2, title: 'Bells' }];
+        const second = { contentCount: 2, picks: [pick(2, 'Bells')], sentPicks: [], oversizedPicks: oversized, failure: null, pickSeconds: 1 };
+        const merged = withSecondLook(lore, second, books, 10 * size);
+        expect(merged.sentPicks.map(item => item.title)).toEqual(['Orrin']);
+        expect(merged.picks.map(item => [item.title, item.via ?? 'pick'])).toEqual([['Orrin', 'pick'], ['Bells', 'second']]);
+        expect(merged.oversizedPicks).toEqual(oversized);
+        const empty = { contentCount: 4, picks: [], sentPicks: [], failure: null };
+        const alone = withSecondLook(empty, second, books, 10 * size);
+        expect(alone.sentPicks).toEqual([]);
+        expect(alone.oversizedPicks).toEqual(oversized);
+    });
+
+    it("sends nothing of a second-look pick its own budget left out, though the combined budget has room", () => {
+        const empty = { contentCount: 4, picks: [], sentPicks: [], failure: null };
+        const second = {
+            contentCount: 2, picks: [pick(2, 'Bells'), pick(0, 'Lighthouse')], sentPicks: [sent(2, 'Bells')], oversizedPicks: [], failure: null, pickSeconds: 1,
+        };
+        const merged = withSecondLook(empty, second, books, 10 * size);
+        expect(merged.sentPicks.map(item => [item.title, item.via])).toEqual([['Bells', 'second']]);
+        expect(merged.picks.map(item => [item.title, item.via])).toEqual([['Bells', 'second'], ['Lighthouse', 'second']]);
+    });
+
+    it("still sends a second-look pick its entry sends past SillyTavern's budget with Ignore budget", () => {
+        const second = { contentCount: 2, picks: [pick(2, 'Bells')], sentPicks: [sent(2, 'Bells')], oversizedPicks: [], failure: null, pickSeconds: 1 };
+        const empty = { contentCount: 4, picks: [], sentPicks: [], failure: null };
+        expect(withSecondLook(empty, second, books, size).sentPicks.map(item => [item.title, item.via])).toEqual([['Bells', 'second']]);
+    });
 });

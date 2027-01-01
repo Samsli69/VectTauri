@@ -299,7 +299,9 @@ export function secondLookBooks(books, lore, messages) {
 /**
  * The first pick's lore with the second look's picks after its own, marked `via: 'second'`, each whole within what the
  * lore budget leaves: the first pick always, and the second look's only while the budget has room, even when the first
- * pick sent nothing. The first pick as it was when the second look failed.
+ * pick sent nothing. The second look's own budget is respected: only its sentPicks go in, never a pick it passed over as
+ * big as SillyTavern's whole World Info budget (oversizedPicks, unless SillyTavern's Ignore budget is on), and those join
+ * the lore's oversizedPicks. The first pick as it was when the second look failed.
  * The second look's call counts too: its seconds add to the pick's, and its prompt and cached tokens add to the pick's
  * counts, each side kept where the other reported none.
  * @param {import('./lorebase-reply-core.js').ReplyLore} lore - The first pick's
@@ -313,12 +315,24 @@ export function withSecondLook(lore, second, books, loreBudget) {
     const looked = second.picks.map(pick => ({ ...pick, via: 'second' }));
     const known = new Set(lore.picks.map(pick => scanKey(pick.bookName, pick.uid)));
     const added = looked.filter(pick => !known.has(scanKey(pick.bookName, pick.uid)));
-    const kept = withinLoreBudget([...lore.sentPicks, ...added], item => wholeEntryTokens(pickedEntryOf(books, item)), loreBudget, { keepFirst: lore.sentPicks.length > 0 });
+    const oversized = second.oversizedPicks ?? [];
+    const oversizedKeys = new Set(oversized.map(pick => scanKey(pick.bookName, pick.uid)));
+    const sentKeys = second.sentPicks ? new Set(second.sentPicks.map(pick => scanKey(pick.bookName, pick.uid))) : null;
+    const sendable = added.filter(pick => {
+        const key = scanKey(pick.bookName, pick.uid);
+        return sentKeys ? sentKeys.has(key) : !oversizedKeys.has(key);
+    });
+    const kept = withinLoreBudget([...lore.sentPicks, ...sendable], item => sentTokensOf(item, books), loreBudget, { keepFirst: lore.sentPicks.length > 0 });
+    const knownOversized = new Set((lore.oversizedPicks ?? []).map(pick => scanKey(pick.bookName, pick.uid)));
+    const addedOversized = oversized
+        .filter(pick => !known.has(scanKey(pick.bookName, pick.uid)) && !knownOversized.has(scanKey(pick.bookName, pick.uid)))
+        .map(({ bookName, uid, title }) => ({ bookName, uid, title }));
     const pickTokens = combinedPickTokens(lore.pickTokens, second.pickTokens);
     return {
         ...lore,
         picks: [...lore.picks, ...added],
         sentPicks: kept.map(item => (item.via ? { ...sentPickOf(item, books), via: item.via } : item)),
+        oversizedPicks: [...(lore.oversizedPicks ?? []), ...addedOversized],
         ...(pickTokens ? { pickTokens } : {}),
         pickSeconds: (lore.pickSeconds ?? 0) + (second.pickSeconds ?? 0),
     };
