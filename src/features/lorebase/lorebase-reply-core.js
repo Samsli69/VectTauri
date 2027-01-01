@@ -298,8 +298,9 @@ const secondsSince = startedAt => (performance.now() - startedAt) / 1000;
  * @property {number|null} pickSeconds - How long the pick took to answer, or to fail; null when it was not asked, as
  *   when Fast and Cheap [Jev]'s search failed or found nothing
  * @property {{prompt: number|null, cached: number|null}|null} [pickTokens] - On High Accuracy, the pick's prompt
- *   tokens and those the provider read from its cache, each null where it did not report them (§7.5 of
- *   lorebook-multi-vector.md); null when the call reported no counts or none came back; absent on Fast and Cheap [Jev]
+ *   tokens and those the provider read from its cache, each null where it did not report them, the second look's call
+ *   added when it ran (§7.5 of lorebook-multi-vector.md); null when the call reported no counts or none came back;
+ *   absent on Fast and Cheap [Jev]
  * @property {{seats: number, poolCount: number|null, seconds: number|null}} [search] - On Fast and Cheap [Jev], the
  *   search before Jev: the most entries Jev is asked about, how many the search kept, null when the entries were no
  *   more than the seats and nothing was searched, and how long it took (§5 of lorebook-multi-vector.md); absent on

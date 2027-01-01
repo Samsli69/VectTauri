@@ -174,6 +174,17 @@ describe('Second look, on High Accuracy', () => {
         expect(withSecondLook(lore, { picks: [], sentPicks: [], failure: { detail: 'no answer' } }, books, 2 * size)).toBe(lore);
     });
 
+    it("adds the second look's prompt and cached tokens to the first pick's, either side kept where the other reported none", () => {
+        const first = { ...lore, pickTokens: { prompt: 1000, cached: 800 } };
+        const second = { contentCount: 2, picks: [], sentPicks: [], failure: null, pickSeconds: 1, pickTokens: { prompt: 400, cached: 100 } };
+        expect(withSecondLook(first, second, books, 2 * size).pickTokens).toEqual({ prompt: 1400, cached: 900 });
+        expect(withSecondLook({ ...first, pickTokens: { prompt: 1000, cached: null } }, { ...second, pickTokens: { prompt: 400, cached: null } }, books, 2 * size).pickTokens)
+            .toEqual({ prompt: 1400, cached: null });
+        expect(withSecondLook({ ...first, pickTokens: { prompt: 1000, cached: 500 } }, { ...second, pickTokens: null }, books, 2 * size).pickTokens)
+            .toEqual({ prompt: 1000, cached: 500 });
+        expect(withSecondLook({ ...lore, pickTokens: null }, second, books, 2 * size).pickTokens).toEqual({ prompt: 400, cached: 100 });
+    });
+
     it("leaves the second look's pick out when the first pick sent nothing and it alone passes the lore budget", () => {
         const empty = { contentCount: 4, picks: [], sentPicks: [], failure: null };
         const second = { contentCount: 2, picks: [pick(2, 'Bells')], sentPicks: [sent(2, 'Bells')], failure: null, pickSeconds: 1 };

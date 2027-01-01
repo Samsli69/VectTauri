@@ -474,6 +474,16 @@ describe('Second look, on High Accuracy', () => {
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();
     });
 
+    it("counts the second look's prompt and cached tokens beside the first pick's", async () => {
+        naming();
+        postChatCompletion
+            .mockResolvedValueOnce({ ...pickOf(1), usage: { prompt_tokens: 15070, cached_tokens: 10141 } })
+            .mockResolvedValueOnce({ ...pickOf(1), usage: { prompt_tokens: 1200, cached_tokens: 500 } });
+        const lore = await prepareLoreForReply('normal', { ...settings, lorebase_second_look: true });
+        expect(postChatCompletion).toHaveBeenCalledTimes(2);
+        expect(lore.pickTokens).toEqual({ prompt: 16270, cached: 10641 });
+    });
+
     it("sends the first pick when the second call would outlast the pick's own limit", async () => {
         vi.useFakeTimers();
         try {

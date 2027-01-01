@@ -193,6 +193,8 @@ export function secondLookBooks(books, lore, messages) {
  * The first pick's lore with the second look's picks after its own, marked `via: 'second'`, each whole within what the
  * lore budget leaves: the first pick always, and the second look's only while the budget has room, even when the first
  * pick sent nothing. The first pick as it was when the second look failed.
+ * The second look's call counts too: its seconds add to the pick's, and its prompt and cached tokens add to the pick's
+ * counts, each side kept where the other reported none.
  * @param {import('./lorebase-reply-core.js').ReplyLore} lore - The first pick's
  * @param {import('./lorebase-reply-core.js').ReplyLore} second - The second look's, over secondLookBooks
  * @param {Array<{bookName: string, entries: object[]}>} books - The books taking part, whole
@@ -205,10 +207,32 @@ export function withSecondLook(lore, second, books, loreBudget) {
     const known = new Set(lore.picks.map(pick => scanKey(pick.bookName, pick.uid)));
     const added = looked.filter(pick => !known.has(scanKey(pick.bookName, pick.uid)));
     const kept = withinLoreBudget([...lore.sentPicks, ...added], item => wholeEntryTokens(pickedEntryOf(books, item)), loreBudget, { keepFirst: lore.sentPicks.length > 0 });
+    const pickTokens = combinedPickTokens(lore.pickTokens, second.pickTokens);
     return {
         ...lore,
         picks: [...lore.picks, ...added],
         sentPicks: kept.map(item => (item.via ? { ...sentPickOf(item, books), via: item.via } : item)),
+        ...(pickTokens ? { pickTokens } : {}),
         pickSeconds: (lore.pickSeconds ?? 0) + (second.pickSeconds ?? 0),
+    };
+}
+
+/** A pick's token count for one side (prompt or cached): both reported, or the one that was; null when neither was. */
+function addedTokenCount(first, second) {
+    const left = Number.isFinite(first) ? first : null;
+    const right = Number.isFinite(second) ? second : null;
+    if (left === null && right === null) return null;
+    return (left ?? 0) + (right ?? 0);
+}
+
+/** The first pick's prompt and cached tokens plus the second look's, or the first's or second's alone when only one reported them. */
+function combinedPickTokens(first, second) {
+    const firstTokens = first ?? null;
+    const secondTokens = second ?? null;
+    if (!firstTokens) return secondTokens;
+    if (!secondTokens) return firstTokens;
+    return {
+        prompt: addedTokenCount(firstTokens.prompt, secondTokens.prompt),
+        cached: addedTokenCount(firstTokens.cached, secondTokens.cached),
     };
 }
