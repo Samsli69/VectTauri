@@ -6,8 +6,10 @@
  * the mode and its settings, LinkGraph, with the story web, and Entity, with the merged
  * names and the names it hides. The tabs are GUI-DNA's Sub-tabs gene, which the
  * panel's gene behaviours switch; the page hears each switch. The page reads the
- * chat's events each time it shows, and again when asked. The web is drawn when the
- * LinkGraph tab shows, and stops while that tab or the page is hidden.
+ * chat's events each time it shows, again when asked, and again when stored events or
+ * links change while it is open (vectfox:story-links-updated, vectfox:eventbase-synced).
+ * The web is drawn when the LinkGraph tab shows, and stops while that tab or the page is
+ * hidden.
  * ============================================================================
  */
 
@@ -32,6 +34,7 @@ const WEB_TAB = 'linkgraph';
 
 const page = {
     isOpen: false,
+    root: null,
     settings: null,
     collectionKey: '',
     collectionName: '',
@@ -304,7 +307,7 @@ function runWebAction(action) {
     if (action === 'clear') return clearFound();
     if (action === 'back') return page.web?.goBack();
     if (action === 'pause') return toggleFloating();
-    return readAndPaintPage();
+    return queuePagePaint();
 }
 
 // ---------------------------------------------------------------------------- Page
@@ -344,6 +347,27 @@ async function readAndPaintPage() {
     await drawWebOnItsTab();
 }
 
+/** One read and paint at a time: a change during one runs once more after it, never beside it. */
+let paintQueue = Promise.resolve();
+let isPaintQueued = false;
+
+/**
+ * Read the chat's events and paint the page after any read and paint already queued, so a change that arrives during
+ * one queues one more after it and the page always ends on the latest events. Does nothing while the page is hidden.
+ * @returns {Promise<void>}
+ */
+function queuePagePaint() {
+    if (!isPaintQueued) {
+        isPaintQueued = true;
+        paintQueue = paintQueue.catch(() => {}).then(async () => {
+            isPaintQueued = false;
+            if (!page.isOpen) return;
+            await readAndPaintPage();
+        }).catch(error => log.error('[VectFox-StoryArc] The page could not be read and painted:', error));
+    }
+    return paintQueue;
+}
+
 /**
  * Bind the page's handlers once, at startup, on the page's own elements. Delegated, so
  * rows painted later behave the same.
@@ -357,6 +381,15 @@ export function wireStoryArcPage(settings) {
         log.error('[VectFox-StoryArc] The page markup is missing, so its handlers cannot be bound');
         return;
     }
+    page.root = root;
+    // Stored events and links changed elsewhere (a link pass, a read again, an import, an ingestion run): the open page
+    // reads them again and redraws its web. A hidden page, or one whose markup was replaced, is left alone.
+    const refreshIfOpen = () => {
+        if (!page.isOpen || page.root !== elementOf(STORY_ARC_PAGE_ID)) return;
+        queuePagePaint();
+    };
+    document.addEventListener('vectfox:story-links-updated', refreshIfOpen);
+    document.addEventListener('vectfox:eventbase-synced', refreshIfOpen);
     root.addEventListener('vfx-subtab-change', event => onTabShown(event.detail.tab));
     root.addEventListener('click', (event) => {
         const target = event.target instanceof Element ? event.target : null;
@@ -397,7 +430,7 @@ export function showStoryArcPage() {
     if (page.isOpen) return Promise.resolve();
     page.isOpen = true;
     page.isWebFloating ??= !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    return readAndPaintPage();
+    return queuePagePaint();
 }
 
 /** Stop the page's web while it is hidden: another page shows, or the panel closes. */
