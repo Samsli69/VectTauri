@@ -684,7 +684,7 @@ Les 6 tests ignorés sont ceux de `gui-dna-sync` (projet voisin `mvu-helper` abs
 
 Le moteur reste sain : suite verte, couverture stable, aucun nouveau **Critique** (pas de vol de clé démontré, pas de XSS, pas de perte de données sur le parcours courant). Les défauts nouveaux se concentrent sur les **fonctionnalités livrées depuis le 23/12** et sur les **coutures entre domaines** : sérialisation des écritures de liens StoryArc, embeddings des citations, import de collections entre deux dispositions de stockage, propriété des collections, et activations du préréglage Essai.
 
-**6 bugs nouveaux Majeurs**, **37 Mineurs** (dont 1 à confirmer sur Qdrant réel), **6 findings Info** et des observations. La vérification indépendante a fait son travail : 3 « Majeurs » initiaux ont été ramenés à **Mineur** (EB-01 : règle de relance documentée et bornée ; ingestion F1 : impact limité au statut, aux compteurs et au backfill proposé ; TRY-1 : toasts collants sans appel payant), et KW-QIDX-1 a été reclassé **déjà connu** (§2.1). Trois findings vérifiés portent des faits aggravants nouveaux (COL-2 `preferredModel`, COL-3 étendu aux listes et migrations, EB-02 `autoLinkFirstPass` pendant une relecture).
+**6 bugs nouveaux Majeurs**, **37 Mineurs** (dont 1 à confirmer sur Qdrant réel), **6 findings Info** et des observations. La vérification indépendante a fait son travail : 3 « Majeurs » initiaux ont été ramenés à **Mineur** (EB-01 : règle de relance documentée et bornée ; ingestion F1 : impact limité au statut, aux compteurs et au backfill proposé ; TRY-1 : toasts collants sans appel payant), et KW-QIDX-1 a été reclassé **déjà connu** (§2.1). Trois findings vérifiés portent des faits aggravants nouveaux (COL-2 `preferredModel`, COL-3 étendu aux listes et migrations, EB-02 `autoLinkFirstPass` pendant une relecture). **Tous les bugs Majeurs et Mineurs ci-dessous ont été corrigés après l'audit : voir le suivi des correctifs en §10.10 (commits, tests et limites).**
 
 | Sévérité | Nombre | IDs |
 |---|---:|---|
@@ -860,4 +860,58 @@ Le moteur reste sain : suite verte, couverture stable, aucun nouveau **Critique*
 - §2.5 (sécurité) : aucun vol de clé ni XSS nouveau ; KEY-01 est une fuite de matière de clé dans des messages d'erreur/logs (défense en profondeur), pas une exfiltration.
 - §6.1 / §9.9 (mesures) : inchangées ; l'audit n'a pas produit de mesure de qualité en partie réelle.
 - Le relevé README du 29/12 (7 041 tests, 89,24 % lignes / 82,74 % branches) reste la référence ; la mesure du 01/01 donne 89,22 % / 82,72 % (écart d'arrondi/évolution, non significatif).
-- Aucun fichier de code, test, configuration ou documentation autre que cette section n'a été modifié par cet audit.
+- L'audit lui-même n'a modifié ni code ni tests ; les correctifs des 43 bugs, leurs tests et les mises à jour documentaires sont décrits en §10.10.
+
+### 10.10 Suivi des correctifs — 1er janvier 2027
+
+Les **43 bugs** de §10.3–§10.4 (6 Majeurs et 37 Mineurs) ont été corrigés après l'audit, chacun par un commit dédié poussé sur `main`, accompagné de tests de régression ajoutés à des fichiers de test existants (aucun nouveau fichier de test : le compte reste 410). Aucun point Info/observation de §10.2/§10.6 et aucun point connu ouvert de §10.5 n'a été modifié dans cette vague. Trois petits commits de suite s'ajoutent pour garder les contrôles verts : `78fb5a85` (refactor `EB-I1`), `4043d12c` (extraction `VB-2`) et `fa96e70a` (import par le baril EventBase pour `UI-ASYNC-3`).
+
+**Validation finale de `main`** : `npm test` vert — **409 fichiers passés + 1 ignoré (410), 7 203 tests passés + 6 ignorés (7 209)** (ESLint, knip ×2, jscpd, depcruise, named-exports, contrôles hôte sautés faute de `ST_ROOT`, Vitest) ; `npm run test:coverage` vert — **lignes 89,45 %, branches 83,00 %, fonctions 92,80 %** hors `src/vendor/`, **48 planchers OK**, 10 modules UI/mountless non gated. Les branches `auditfix/*` et les worktrees temporaires ont été supprimés après fusion.
+
+| Bug | Commit | Précision / limite connue |
+|---|---|---|
+| EB-01 | `45670fc1` | Backoff en mémoire par collection après échec ou Stop (60 s → 30 min), levé par passe manuelle, succès ou écriture ; non persistant au rechargement. |
+| EB-02 | `f43d036c` | `linkEventsReadAgain` et import/delete/move passent par `_inLinkTurn` ; plus de chevauchement passe/relecture/import. |
+| EB-03 | `35c0d077` | `sanitizeEventLine` + balises d'enveloppe sur nom, texte, audience et `askedAs` des citations. |
+| EB-04 | `5f26febf` | Page StoryArc : écoute de `story-links-updated`/`eventbase-synced`, relecture et redessin sérialisés. |
+| EB-05 | `de1b6ef5` | Passe auto différée hors génération ; handles de run dans `progress-tracker` pour Entity-Lore, passes et écritures StoryArc ; les appelants legacy sans handle gardent l'ancien comportement. |
+| EB-I1 | `f80eeb37` + `78fb5a85` | Floor `autoSyncFromHere` dans statut, compteurs et `Sync chat` ; `Doc/technical/auto-sync.md` alignée ; refactor anti-duplication. |
+| EB-I2 | `5d9e5167` | Purge des fenêtres échouées périmées au début d'un run auto-sync (avant le quick-exit). |
+| EB-I4 | `a4c65be5` | `chatId` inscrit au rendu du menu ; choix refusé et page redessinée si le chat a changé. |
+| EB-I5 | `1211c4ba` | Plan Read again/Sync chat lié au chat, à la collection et à la cible ; refus avant le run ; 3 lignes dans `eventbase-chat-sync.js` (périmètre EB-05). |
+| EB-I6 | `67f89152` | Fork d'un parent aux fenêtres lues mais sans événement (origine `window-record`) ; l'origine `locked-collection` exige toujours un chunk copiable. |
+| EB-I7 | `a31c85a1` | Suppression legacy journalisée avec un numéro et `event_id`, `emptied` après le dernier point (couvre Start over) ; le plugin Node externe n'écrit pas de record `emptied` (transport intégré seulement). |
+| VB-1 | `bef04b2c` | `getQueryVectors` passe par le backend actif et `embedQueries` (batch Standard), `canEmbedQueryTexts` conditionne la comparaison sémantique ; plus d'init Qdrant forcée sur Standard. |
+| VB-2 | `667f5af6` + `4043d12c` | `queryMultipleCollections` route par collection/backend, partage un embedding et propage l'`AbortSignal` ; le DB Browser annule la recherche précédente ; refactor anti-duplication. |
+| VB-3 | `3bddc5e0` | Le backend résolu est passé à `hybridSearch`, qui résout aussi les IDs hérités. |
+| VB-4 | `2599bb28` | `/chunks/purge` échoue (500) si la purge native échoue et ne supprime ni métadonnées ni registre. |
+| VB-5 | `238dd953` | Electron Hub legacy ajouté aux fournisseurs/identité/poinçon ; cache, modèle et garde cross-modèle couverts. |
+| VB-6 | `9843a590` | `AbortError` non réessayable seulement si `signal.aborted` ; scan des statuts resserré aux contextes HTTP ; tests associés mis à jour. |
+| VB-7 | `385d3ce2` | Détection de `sparse_vectors.text_sparse` manquant dans `ensureCollection` et erreur claire ; **non validé sur un Qdrant réel**. |
+| COL-1 | `6888e249` | Snapshot, comptage, purge et rollback couvrent les deux dispositions Qdrant ; un hash présent dans les deux n'est restauré qu'une fois ; Qdrant réel à confirmer. |
+| COL-2 | `29b6faff` | Index découverts lus/snapshotés/purgés et `preferredModel` fixé au modèle écrit ; un ancien index nommable seulement par profil (llama.cpp/KoboldCPP/Custom) est restauré dans l'index courant ; validation plugin réelle à faire. |
+| COL-3 | `596ec794` | `isCollectionIdOfHandle` remplace la sous-chaîne pour le stamp et `isOwn`, avec réparation des stamps incohérents ; **limite résiduelle** : un handle préfixe d'un autre (ex. `sam` vs `sam_ashina`) reste indécidable sur l'ID seul pour une collection héritée non tamponnée. |
+| COL-5 | `31d6a518` | Le DB Browser passe les clés de registre ; le routage par collection envoie Qdrant à Qdrant en BM25/Standard. |
+| COL-6 | `40990ffb` | Filtre d'ownership partagé (`src/shared/collection-visibility.js`) utilisé par Size Inspector et la liste Collections. |
+| COL-7 | `e1e234bf` | `_archiveevent_` reconnu par `detectContentType` ; type `archive_event` conservé après export/import, anciens fichiers `unknown` réparés. |
+| L7 | `92b90e5c` | Les entrées personnelles du propre livre d'Entity-Lore (hors entrées du record) excluent désormais le nom ; persona et personnages couverts. |
+| LB1 | `e5d9f91e` | Sélecteur partagé `lastUserMessageIndex` (`is_user && !is_system`) pour Tester, Carry over et la scène. |
+| LB2 | `2b9705d3` | `endReplyReport` clôt le rapport du tour sur Stop pendant la récupération ; rapport mesurable. |
+| LB3 | `8be39c99` | Livre sans record LoreBase : `loadDecidableEntries` garde clés/vecteurs à jour et purge les entrants supprimés. |
+| LB4 | `28aae6b2` | Option `keepFirst` dans `withinLoreBudget` ; carry et second look respectent le budget même pick vide ; doc alignée. |
+| LB6 | `1429eafe` | Empreinte titre+texte avant l'appel, rechargement du livre avant écriture ; un uid supprimé n'est pas écrit, un texte changé échoue explicitement ; un livre absent des mocks ignore la vérification. |
+| LB7 | `c24a43a5` | Garde partagé `lorebase-writing.js` pour `saveEditedKeys` et `keepRewrite` ; le crayon de l'écran n'est pas modifié, le refus est garanti à l'écriture. |
+| LIV-1 | `f138629a` | `chatPersonaNames(merges)`, lecteur partagé avec fusions, `standingOf`, scan World Info et livraison LoreBase via `collectionInUse` + `readEntityMerges` ; les couches shared/features restent propres. |
+| TRY-1 | `a1f6f4a5` | Aperçu des blocages réels (Jev, embedding, modèle LoreBase, modèle de liens StoryArc) ; LoreBase/StoryArc/Entity-Lore ne sont plus activés sans leur modèle ; `describeLlmSetupProblem({isOn:false})` et ré-exports nécessaires. |
+| TRY-2 | `cac9094b` | Auto-sync tentée avant l'écriture des switches ; Summarizer, Ghosting et fenêtre restent off si l'auto-sync ne peut pas être allumée ; un Summarizer déjà ON n'est pas éteint. |
+| TRY-3 | `e1904848` | Re-stamp du marqueur d'auto-sync quand la fenêtre change (undo et apply avec auto-sync déjà ON) ; pas de double stamp. |
+| DOC-1 | `d58d8e1d` | README, `Doc/features/entity-lore.md` et §9.5 alignés sur le défaut ON ; test `docs-truth` ajouté. |
+| UI-ASYNC-1 | `be7b7d64` | Numéro de séquence + `chatId` capturés au début des refresh auto-sync et StoryArc ; réponses d'un autre chat ou périmées ignorées. |
+| UI-ASYNC-3 | `8c6e3092` + `fa96e70a` | Le texte « Waiting for your first message in a new chat. » n'est affiché que si `isNewChatForAutoSync` juge le chat éligible ; import via le baril EventBase. |
+| UI-BKP-1 | `3c10dcbd` | `deleteAllBackups()` supprime la base IndexedDB avec la purge, confirmation et README mis à jour ; `Doc/getting-started/faq.md` non modifiée. |
+| UI-EMB-1 | `50d48d30` | Profil vide/inutilisable : message explicite au lieu de « the server's model on the SillyTavern profile "" ». |
+| TC-PLAN-1 | `29e9add4` | `closedTagPattern` (« ouvreur le plus proche du fermeur ») pour `stripGameSystemBlocks` et les builtins MVU ; tests sur les 5 tags du planner et 8 entrées des builtins. |
+| KEY-01 | `5501072e` | `redactKeyMaterial` appliqué aux corps 200 (`error`, `message`, `refusal`), au classificateur et aux messages/toasts/logs, branches manuelle et profil. |
+| AGT-01 | `405cb3e3` | `context.signal` respecté (refus immédiat, course `withinSignal`, propagation au preview et au listing) ; `Doc/features/agent-tools.md` non mise à jour pour `cancelled`. |
+
+**Restent ouverts après cette vague** : les points connus de §10.5 (A4, C6, KW-QIDX-1, UI-ASYNC-2, H2, `writeSecret`, `AbortError` hôte, noms longs, repli Qdrant `http.fetch`, double coût Standard, sentinel multitenant, stats 10 000, refus de purge non persisté, renommage de branche pendant la copie, `protect: 5`/`rrfScoreScale`, `score_threshold`) et les findings Info/observations de §10.2/§10.6 (COL-4, COL-8 à COL-10, DIAG-PROBE-1, DIAG-RED-1, L8 et observations par domaine). Les limites résiduelles propres aux correctifs sont celles notées dans le tableau ci-dessus (COL-3 préfixe de handle, VB-7 Qdrant réel, COL-1/COL-2 validation plugin/Qdrant réelle, LB6 livre absent, TRY-2 Summarizer préexistant, EB-05 appelants legacy sans handle, EB-01 backoff non persistant).
