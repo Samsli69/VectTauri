@@ -29,7 +29,7 @@ vi.mock('../src/features/llm-provider/index.js', async () => {
 });
 vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../src/shared/toast.js', () => ({ toast: { info: vi.fn(), warning: vi.fn(), success: vi.fn(), error: vi.fn() } }));
-vi.mock('../src/shared/model-config-notifier.js', () => ({ isInvalidModelConfigError: error => error?.code === 'invalid_model_config', notifyInvalidModel: vi.fn() }));
+vi.mock('../src/shared/model-config-notifier.js', async importOriginal => ({ ...(await importOriginal()), notifyInvalidModel: vi.fn() }));
 vi.mock('../src/features/entity-lore/index.js', () => ({ entityLoreBookNameOf: () => host.entityLoreBook }));
 vi.mock('../src/features/eventbase/index.js', async () => ({
     holdsName: (await import('../src/features/eventbase/story-arc-entity-core.js')).holdsName,
@@ -255,12 +255,39 @@ describe('an answer that cannot be used', () => {
         expect((await rowOf()).state).toBe('due');
     });
 
-    it('stops at a model the provider refuses, and says so', async () => {
+    it.each([['code', { code: 'invalid_model_config' }], ['kind', { kind: 'model_config' }]])('stops at a model the provider refuses (%s), and says so', async (_, marker) => {
         host.books.Harbor = Object.fromEntries(Array.from({ length: 5 }, (_, uid) => [uid, { uid, comment: `Place ${uid}`, key: ['Aldric'], content: ALIVE }]));
-        host.ask = vi.fn(async () => { throw Object.assign(new Error('no such model'), { code: 'invalid_model_config' }); });
+        host.ask = vi.fn(async () => { throw Object.assign(new Error('no such model'), marker); });
         await runAfterEventBase();
         expect(notifyInvalidModel).toHaveBeenCalledTimes(1);
         expect(host.ask.mock.calls.length).toBeLessThan(5);
+    });
+
+    // Bug LIV-R1: a call that spent Living lore's fixed token budget threw a model_config error with
+    // isTokenLimitSpent, which raised the configuration popup and ended the run; the entry is a failed entry instead,
+    // the others are still checked, and no popup points at a token setting Living lore does not have.
+    it('counts an entry whose model spent its whole token limit as failed and goes on, without the configuration popup', async () => {
+        host.books.Harbor = {
+            1: { uid: 1, comment: 'King Aldric', key: ['Aldric'], content: ALIVE },
+            2: { uid: 2, comment: 'Queen Aldric', key: ['Aldric'], content: ALIVE },
+        };
+        let calls = 0;
+        host.ask = vi.fn(async () => {
+            calls += 1;
+            if (calls === 1) {
+                throw Object.assign(
+                    new Error('Living lorebook: model "harbor-model" used its entire 11000-token limit without answering (finish_reason "length") — spending all of them before the answer began. Raise the Living lorebook token limit, or pick a model that does not think before replying.'),
+                    { kind: 'model_config', isTokenLimitSpent: true },
+                );
+            }
+            return DEATH;
+        });
+        await runAfterEventBase();
+        expect(host.ask).toHaveBeenCalledTimes(2);
+        expect(notifyInvalidModel).not.toHaveBeenCalled();
+        expect(await rowOf(1)).toMatchObject({ state: 'due', isUpdated: false });
+        expect(await rowOf(2)).toMatchObject({ state: 'followed', isUpdated: true });
+        expect(livingLoreStatus().text).toBe('Last check: 2 entries. 1 updated, 1 failed, see the console.');
     });
 });
 

@@ -389,6 +389,13 @@ async function checkEntry(job, row, { ask, jev, placeNames, collectionId }) {
         edited = await editedText({ ask, jev }, row, { shown, isDecisiveRead: read.some(isDecisive) });
     } catch (error) {
         if (job.run.signal.aborted) return RESULT.dropped;
+        // A model that spent its whole token budget without answering fails every call the same way. Living lore has no
+        // token limit setting of its own to raise, so the configuration popup would point at nothing: count the entry
+        // failed and go on with the others, as Entity-Lore does (LIV-R1).
+        if (error?.isTokenLimitSpent) {
+            log.warn(`${LOG} ${row.title}: the model spent its whole token budget without answering, so the entry stays due:`, error);
+            return RESULT.failed;
+        }
         log.warn(`${LOG} ${row.title}: the request failed, so the entry stays due:`, error);
         if (isInvalidModelConfigError(error)) {
             if (!job.isModelRefused) notifyInvalidModel(error.message);
