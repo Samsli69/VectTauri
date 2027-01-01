@@ -8,7 +8,7 @@
  * note over its limit instead of cutting it; and a slow auto-sync or StoryArc status refresh answered after another chat
  * opened leaves the chat now open's view alone; and unchecking auto-sync while another chat opens turns it off in the
  * chat it was clicked in without touching the chat now open or Summarizer Injection; and Auto-link new events redraws
- * the StoryArc links line when the page is shown.
+ * the StoryArc links line when the page is shown; and Rebuild from whole chat asks first with its call count.
  */
 /* global document, HTMLElement -- this file runs under the jsdom environment */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,7 +59,7 @@ vi.mock('../src/features/settings-panel/lorebase-model-card.js', () => stub(['bi
 vi.mock('../src/features/settings-panel/lorebase-tester-card.js', () => stub(['bindLoreBaseTester', 'refreshLoreBaseTester']));
 vi.mock('../src/features/settings-panel/lorebase-bench-card.js', () => stub(['bindLoreBaseBench']));
 vi.mock('../src/features/settings-panel/worldinfo-page-markup.js', () => ({ worldInfoPageMarkup: () => '<input id="VectFox_lorebase_timeout_ms" type="number" min="5000" max="300000">' }));
-vi.mock('../src/features/settings-panel/chathistory-page-markup.js', () => ({ chatHistoryPageMarkup: () => '<input type=checkbox id=VectFox_autosync_enabled><textarea id=VectFox_story_state_text></textarea><button id=VectFox_story_state_update></button><button id=VectFox_story_state_save></button>' }));
+vi.mock('../src/features/settings-panel/chathistory-page-markup.js', () => ({ chatHistoryPageMarkup: () => '<input type=checkbox id=VectFox_autosync_enabled><textarea id=VectFox_story_state_text></textarea><button id=VectFox_story_state_update></button><button id=VectFox_story_state_save></button><button id=VectFox_story_state_rebuild></button><button id=VectFox_story_state_clear></button>' }));
 vi.mock('../src/features/settings-panel/core-page-markup.js', () => ({ corePageMarkup: ({ minMs = 3000, maxMs = 120000 } = {}) => `<input id=VectFox_retrieval_timeout_ms type=number min=${minMs} max=${maxMs}><input type=checkbox id=VectFox_qdrant_multitenancy>` }));
 vi.mock('../src/features/settings-panel/api-key-markup.js', () => ({ clearKeyButton: () => '', keyInput: () => '' }));
 vi.mock('../src/shared/api-keys.js', () => new Proxy({}, { has: () => true, get: (_, k) => k === 'then' ? undefined : () => undefined }));
@@ -71,14 +71,20 @@ h.keyA = `qdrant:vf_eventbase_qdrant_sam_ana_${h.uuid['Chat A']}`;
 h.keyB = `qdrant:vf_eventbase_qdrant_sam_bob_${h.uuid['Chat B']}`;
 // The note's own limit and cut are the real ones: Save must not lose text to them.
 vi.mock('../src/features/vecttauri/index.js', async () => {
-    const { resolveStoryStateConfig, truncateAtLine } = await vi.importActual('../src/features/vecttauri/story-state.js');
+    const { resolveStoryStateConfig, truncateAtLine, estimateRebuildCalls } = await vi.importActual('../src/features/vecttauri/story-state.js');
     return {
     resolveStoryStateConfig,
+    estimateRebuildCalls,
     setStoryStateText: (uuid, text, maxChars) => (h.notes[uuid] = truncateAtLine(text, maxChars)),
     getStoryStateText: uuid => h.notes[uuid] ?? '', getStoryStateRecord: () => ({}), runStoryStateInjection: vi.fn(),
     updateStoryState: ({ uuid }) => new Promise(resolve => {
         h.finishUpdate = () => { h.notes[uuid] = `new note of ${uuid}`; resolve({ status: 'updated', message: 'Updated.' }); };
     }),
+    rebuildStoryState: vi.fn(async ({ uuid }) => {
+        h.notes[uuid] = `rebuilt note of ${uuid}`;
+        return { status: 'updated', message: 'Rebuilt.' };
+    }),
+    clearStoryState: vi.fn(uuid => { if (uuid) h.notes[uuid] = ''; }),
     };
 });
 
@@ -99,7 +105,7 @@ vi.mock('../src/features/eventbase/index.js', async (importOriginal) => {
 const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../src/features/eventbase/eventbase-fork.js');
 const { choicePopup, confirmPopup } = await import('../src/sillytavern/popup.js');
 const { mountSettingsPanel, refreshAutoSyncCheckbox } = await import('../src/features/settings-panel/settings-panel.js');
-const { runStoryStateInjection } = await import('../src/features/vecttauri/index.js');
+const { runStoryStateInjection, rebuildStoryState } = await import('../src/features/vecttauri/index.js');
 const meta = await import('../src/features/collections/collection-metadata.js');
 const { readEventBaseProgress, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
 const settle = () => new Promise(resolve => { setTimeout(resolve, 20); });
@@ -403,6 +409,35 @@ describe('Save on the note box', () => {
         await save('');
         expect(stored()).toBe('');
         expect(globalThis.toastr.success).toHaveBeenCalled();
+    });
+});
+
+describe('Rebuild from whole chat', () => {
+    const clickRebuild = async () => {
+        $('#VectFox_story_state_rebuild').trigger('click');
+        await settle();
+    };
+
+    it('asks first, with the number of model calls the whole chat takes', async () => {
+        confirmPopup.mockResolvedValueOnce(true);
+        await clickRebuild();
+        await vi.waitFor(() => expect(rebuildStoryState).toHaveBeenCalled());
+
+        expect(confirmPopup).toHaveBeenCalledTimes(1);
+        const [lines, options] = confirmPopup.mock.calls[0];
+        expect(lines.find(line => line.text === 'Model calls, about:')?.name).toBe('3'); // 80 messages, 30 per call
+        expect(lines.map(line => line.text).join(' ')).toContain('Rebuild the Story State note from the whole chat?');
+        expect(options).toEqual({ okButton: 'Rebuild the note', isCostly: true });
+        expect(rebuildStoryState).toHaveBeenCalledWith(expect.objectContaining({ uuid: h.uuid['Chat A'] }));
+    });
+
+    it('rebuilds nothing when the question is cancelled', async () => {
+        confirmPopup.mockResolvedValueOnce(false);
+        await clickRebuild();
+        await settle();
+        expect(confirmPopup).toHaveBeenCalledTimes(1);
+        expect(rebuildStoryState).not.toHaveBeenCalled();
+        expect(globalThis.toastr.success).not.toHaveBeenCalled();
     });
 });
 

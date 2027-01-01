@@ -3,6 +3,7 @@ export { fetchCoreFacts } from './eventbase-core-facts.js';
 export {
     clearStoryState,
     currentStoryStateText,
+    estimateRebuildCalls,
     getStoryStateRecord,
     getStoryStateText,
     onExtractionRun,

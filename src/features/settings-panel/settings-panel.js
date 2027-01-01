@@ -1958,6 +1958,21 @@ function bindSettingsEvents(settings, callbacks) {
         const { story, uuid } = await storyStateOfThisChat();
         // The list Auto-sync hands Story State (storyMessages), so the note's covered-message cursor counts in one list.
         const messages = storyMessages();
+        if (mode === 'rebuild') {
+            // A rebuild reads the whole chat one chunk at a time, at the model's price: say how many calls it makes and
+            // ask first. A locked or empty chat would make none, so it skips the question and says why itself.
+            const calls = story.estimateRebuildCalls(messages);
+            if (calls > 0 && !story.resolveStoryStateConfig(settings).locked) {
+                const { confirmPopup } = await import('../../sillytavern/popup.js');
+                const isConfirmed = await confirmPopup([
+                    { text: 'Rebuild the Story State note from the whole chat?' },
+                    { text: 'Model calls, about:', name: String(calls) },
+                    { text: 'Each call reads the next part of the chat with the note so far, so a long story makes several billed calls. If a call fails, the existing note is kept.' },
+                    { text: 'Rebuild the note starts now. Cancel keeps the current note.' },
+                ], { okButton: 'Rebuild the note', isCostly: true });
+                if (!isConfirmed) return;
+            }
+        }
         const textAtClick = $('#VectFox_story_state_text').val();
         const result = mode === 'rebuild'
             ? await story.rebuildStoryState({ uuid, messages, settings })
