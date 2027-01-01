@@ -168,6 +168,14 @@ describe('createEventBaseAdapter', () => {
             .rejects.toMatchObject({ name: 'RecallLabError', message: expect.stringMatching(/Copy 2 could not be read in full \(500 of 700 events\)/) });
     });
 
+    it('stops when the listing ignores the offset and answers its first page again', async () => {
+        const listCollectionChunks = vi.fn(async () => ({ items: page(0, 500), total: 700 }));
+        const adapter = createEventBaseAdapter({ listCollectionChunks, readChat: () => chat });
+        await expect(adapter.readCollectionEvents({ collectionId: 'c', name: 'Copy 2' }, {}, {}))
+            .rejects.toMatchObject({ name: 'RecallLabError', message: expect.stringMatching(/Copy 2 could not be read in full \(the listing repeated event 0 .*ignores the offset\)/) });
+        expect(listCollectionChunks).toHaveBeenCalledTimes(2);
+    });
+
     it('stops on a listing with no total or an item without metadata', async () => {
         const noTotal = createEventBaseAdapter({ listCollectionChunks: async () => ({ items: page(0, 3) }), readChat: () => chat });
         await expect(noTotal.readCollectionEvents({ collectionId: 'c', name: 'C' }, {}, {})).rejects.toMatchObject({ name: 'RecallLabError' });

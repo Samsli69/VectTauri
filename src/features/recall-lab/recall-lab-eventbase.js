@@ -177,8 +177,9 @@ export function createEventBaseAdapter({
 
         /**
          * Every event of a collection, page by page, each with its vector hash as `_hash`. A listing that ends before
-         * its total, gives no total, or holds an item without metadata stops the run: labels or misses read from part
-         * of a collection would be wrong.
+         * its total, gives no total, repeats an event already read (a route that ignores the offset), or holds an item
+         * without metadata stops the run: labels or misses read from part of a collection — or counted twice — would
+         * be wrong.
          *
          * @param {{collectionId: string, name?: string}} collection
          * @param {object} settings
@@ -188,6 +189,7 @@ export function createEventBaseAdapter({
         async readCollectionEvents(collection, settings, { signal = null } = {}) {
             const name = collection.name || collection.collectionId;
             const events = [];
+            const seenHashes = new Set();
             let total = null;
             do {
                 signal?.throwIfAborted();
@@ -200,6 +202,14 @@ export function createEventBaseAdapter({
                 total = page.total;
                 const items = Array.isArray(page.items) ? page.items : [];
                 for (const item of items) {
+                    // A listing that ignores the offset answers its first page again; counting those events twice
+                    // would make a partial read look complete and label the missed events as misses.
+                    if (item?.hash != null) {
+                        if (seenHashes.has(item.hash)) {
+                            throw new RecallLabError(`Collection ${name} could not be read in full (the listing repeated event ${item.hash} in the page at ${events.length} of ${total} events; it ignores the offset).`);
+                        }
+                        seenHashes.add(item.hash);
+                    }
                     // A hashes-only listing (Standard's native fallback) gives an empty metadata object.
                     const metadata = item?.metadata;
                     const isBare = !metadata || typeof metadata !== 'object' || (metadata.event_id == null && metadata.summary == null);
