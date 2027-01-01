@@ -169,6 +169,47 @@ describe('embeddingsFromCacheOr', () => {
     });
 });
 
+describe('batch item isolation: only a real 400 about an over-long input splits the batch', () => {
+    it('isolates the too-long text of a 400 and keeps the other texts cached', async () => {
+        const embed = vi.fn(async texts => {
+            if (texts.length > 1) throw Object.assign(new Error('400 Bad Request: maximum context length exceeded'), { status: 400 });
+            if (texts[0] === 'bad') throw Object.assign(new Error('400 Bad Request: input is too long'), { status: 400 });
+            return [[0.1, 0.9]];
+        });
+
+        await expect(embeddingsFromCacheOr(['good', 'bad'], IDENTITY, embed)).rejects.toThrow('input is too long');
+        expect(embed.mock.calls.map(call => call[0])).toEqual([['good', 'bad'], ['good'], ['bad']]);
+
+        embed.mockClear();
+        await expect(embeddingsFromCacheOr(['good'], IDENTITY, embed)).resolves.toEqual([[0.1, 0.9]]);
+        expect(embed).not.toHaveBeenCalled();
+    });
+
+    it('isolates a provider 400 that the built-in transport wraps in its own 502', async () => {
+        const wrapped = new Error('Query embedding via \'openrouter\' failed: 502 Bad Gateway - {"error":"batch-embeddings: OpenRouter embedding: 400 Bad Request (the server says the input is too long)"}');
+        const embed = vi.fn(async texts => {
+            if (texts.length > 1 || texts[0] === 'bad') throw wrapped;
+            return [[0.5, 0.5]];
+        });
+
+        await expect(embeddingsFromCacheOr(['good', 'bad'], IDENTITY, embed)).rejects.toBe(wrapped);
+        expect(embed.mock.calls.map(call => call[0])).toEqual([['good', 'bad'], ['good'], ['bad']]);
+    });
+
+    it.each([
+        ['a 429 quota error that names tokens and input', Object.assign(new Error('429 Too Many Requests: tokens per minute limit reached for input'), { status: 429 })],
+        ['a 5xx that names context, length and input', Object.assign(new Error('500 Internal Server Error: context deadline exceeded while reading input of that length'), { status: 500 })],
+        ['a 502 that names a token limit with no 400', new Error('502 Bad Gateway: token limit exceeded for input')],
+        ['a 400 about the setup, not the input', Object.assign(new Error('OpenRouter embedding: the API key is not set.'), { status: 400 })],
+    ])('does not split the batch on %s', async (_label, failure) => {
+        const embed = vi.fn(async () => { throw failure; });
+
+        await expect(embeddingsFromCacheOr(['one', 'two'], IDENTITY, embed)).rejects.toBe(failure);
+        expect(embed).toHaveBeenCalledTimes(1);
+        expect(embed.mock.calls[0][0]).toEqual(['one', 'two']);
+    });
+});
+
 describe('cache counters', () => {
     it('counts each text once as a hit, shared in-flight join, miss or bypass', async () => {
         const embed = vi.fn(async texts => texts.map(text => [text.length]));

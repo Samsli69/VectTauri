@@ -1229,6 +1229,36 @@ describe('builtin shim alpha routes', () => {
         }
     });
 
+    it('keeps an over-long input 400 readable in the summary, without echoing the provider body', async () => {
+        resetHostSecretProbe();
+        const settings = extension_settings.vecttauri;
+        settings.embedding_custom_url = 'https://embed.example/v1';
+        settings.embedding_custom_model = 'm';
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = vi.fn(async (url) => {
+            if (String(url).includes('/api/secrets/find')) {
+                return { ok: true, status: 200, json: async () => ({ value: 'sk-real-secret' }), text: async () => '' };
+            }
+            return {
+                ok: false,
+                status: 400,
+                statusText: 'Bad Request',
+                text: async () => '{"error":{"message":"This model\'s maximum context length is 8192 tokens. However, you requested 9000 tokens."}}',
+            };
+        });
+        try {
+            const res = await post(`${H}/batch-embeddings`, { texts: ['hi'], source: 'custom' });
+            expect(res.status).toBe(502);
+            const data = await res.json();
+            expect(data.error).toMatch(/400 Bad Request \(the server says the input is too long\)/i);
+            expect(data.error).not.toContain('9000');
+        } finally {
+            globalThis.fetch = realFetch;
+            delete settings.embedding_custom_url;
+            delete settings.embedding_custom_model;
+        }
+    });
+
     it('includes timings in handleQuery and lets delete overtake slow insert on Vectra', async () => {
         const realFetch = globalThis.fetch;
         let releaseNativeInsert;

@@ -192,10 +192,28 @@ function settleFlight(flightEntry, kind, value) {
     flightEntry.subscribers.clear();
 }
 
+// A batch fails as a whole on a per-item input error when one text is over the provider's token limit: retrying each
+// text alone lets the others through and fails only the bad one. Only a real HTTP 400 about the input qualifies — a
+// 5xx, a timeout or a quota error that happens to say "token", "context", "length" or "input" does not, and neither
+// does a 400 about the setup (a missing key, model or URL). The built-in transport wraps a provider 400 in its own 502
+// ("... embedding: 400 Bad Request (the server says the input is too long)"), so a 400 stated in the message counts.
+const INPUT_TOO_LONG = /context[ _-]?length|too many tokens|too long|maximum (?:context|input|prompt) (?:length|tokens)|token limit|input.{0,24}(?:length|size|tokens)|invalid input|bad input|exceeds? (?:the )?(?:context|token|maximum|length)|reduce (?:the )?(?:input|length|text|tokens)|payload too large/i;
+
+// The 400 a failure states with its HTTP context ("HTTP 400", "400 Bad Request", "status 400", "failed: 400 -"); a
+// bare number in prose is not read (same reading as src/shared/non-retryable-error.js).
+const BAD_REQUEST_STATED = [
+    /\bHTTP(?:\/\d(?:\.\d)?)?\s+["']?400\b/i,
+    /\b(?:status(?:\s+code)?|statusCode|code)\b["']?\s*[:=]?\s*["']?400\b/i,
+    /\bfailed with\s+(?:status\s+|HTTP\s+)?["']?400\b/i,
+    /\b400\s+Bad Request\b/i,
+    /:\s*400\s+-\s/,
+];
+
 function isBatchItemError(error) {
     if (!error) return false;
-    if (error.status === 400) return true;
-    return /\b400\b|too long|token|context|length|input/i.test(String(error.message || ''));
+    const message = String(error.message || '');
+    const statesBadRequest = Number(error.status) === 400 || BAD_REQUEST_STATED.some(pattern => pattern.test(message));
+    return statesBadRequest && INPUT_TOO_LONG.test(message);
 }
 
 /**

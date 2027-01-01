@@ -35,6 +35,12 @@ const HINTS = [
         isEarned: ({ reply }) => MODEL_INVALID.test(reply),
     },
     {
+        // A 400 about the input's size (a batch item over the provider's token limit) keeps that reading once the raw
+        // reply is dropped: without it the summary would be a bare "400 Bad Request".
+        text: 'says the input is too long',
+        isEarned: ({ reply }) => /context[ _-]?length|too many tokens|too long|maximum (?:context|input|prompt) (?:length|tokens)|token limit|input.{0,24}(?:length|size|tokens)/i.test(reply),
+    },
+    {
         text: 'is busy or hit a rate limit',
         isEarned: ({ status, statusText, reply }) => status === 429 || /^too many requests$/i.test(statusText) || SERVER_BUSY.test(reply),
     },
