@@ -927,7 +927,7 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
         try {
             // The resolved backend travels with the call: a legacy ID without a backend tag (a plain name behind a
             // "qdrant:" registry key) would otherwise fall back to the active backend inside hybridSearch.
-            const result = await hybridSearch(bareCollectionId, searchText, topK, settings, { queryVector, signal, backend, threshold });
+            const result = await hybridSearch(bareCollectionId, searchText, topK, settings, { queryVector, signal, backend, threshold, backendName: actualBackendName });
             const queryLatency = Date.now() - queryStart;
             recordQuery(actualBackendName, queryLatency);
             if (log.enabled('verbose')) {
@@ -974,7 +974,7 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
         text: meta.text || ''
     }));
 
-    let finalResults = await scoreResults(resultsForBoost, searchText, topK, settings, bareCollectionId);
+    let finalResults = await scoreResults(resultsForBoost, searchText, topK, settings, bareCollectionId, actualBackendName);
 
     if (log.enabled('verbose')) {
         const idfMode = settings.bm25_use_corpus_idf ? 'corpus-IDF' : 'local-IDF';
@@ -1010,7 +1010,7 @@ function scoredCollectionResult(results, { scoresSynthetic = false } = {}) {
     };
 }
 
-async function scoreResults(resultsForBoost, searchText, topK, settings, collectionId = null) {
+async function scoreResults(resultsForBoost, searchText, topK, settings, collectionId = null, backendName = null) {
     // Short-circuit: nothing to re-rank means no need to extract keywords or run BM25.
     if (!resultsForBoost || resultsForBoost.length === 0) {
         return [];
@@ -1037,7 +1037,7 @@ async function scoreResults(resultsForBoost, searchText, topK, settings, collect
     if (settings?.bm25_use_corpus_idf === true && collectionId) {
         try {
             const mod = await import('./corpus-stats.js');
-            corpusStats = await mod.getCorpusStats(collectionId, settings);
+            corpusStats = await mod.getCorpusStats(collectionId, settings, { backend: backendName });
             // Null is the normal no-plugin path, so it logs at verbose, not as a warning on every search.
             if (!corpusStats) {
                 log.verbose(`[VectFox] Corpus-IDF disabled for ${collectionId}: getCorpusStats returned null (plugin unavailable or /chunks/list failed). Falling back to local-IDF BM25.`);
@@ -1163,7 +1163,7 @@ export async function queryMultipleCollections(collectionIds, searchText, topK, 
                     // A hybrid search asks the backend for every candidate, so the threshold applies here, to each
                     // result's 0-1 score (cosine on the native path).
                     processedResults[collectionId] = keepScoresAtOrAbove(
-                        await hybridSearch(collectionId, searchText, topK, settings, { queryVector, signal, backend }),
+                        await hybridSearch(collectionId, searchText, topK, settings, { queryVector, signal, backend, backendName: group.backendName }),
                         threshold,
                     );
                     recordQuery(group.backendName, Date.now() - queryStart);
@@ -1216,7 +1216,7 @@ export async function queryMultipleCollections(collectionIds, searchText, topK, 
                 text: meta.text || ''
             }));
 
-            let finalResults = await scoreResults(resultsForBoost, searchText, topK, settings, entry?.bareId ?? resultKey);
+            let finalResults = await scoreResults(resultsForBoost, searchText, topK, settings, entry?.bareId ?? resultKey, group.backendName);
 
             // Convert back to expected format
             processedResults[collectionId] = scoredCollectionResult(finalResults, {

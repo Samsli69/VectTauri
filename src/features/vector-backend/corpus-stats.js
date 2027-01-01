@@ -41,6 +41,7 @@ import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { qdrantTarget, stripRegistryPrefix } from './qdrant-target.js';
 import { readEveryPage } from '../../shared/paged-listing.js';
+import { resolveBackendForCollection } from '../../shared/collection-ids.js';
 
 const _cache = new Map(); // cacheKey -> { totalDocs, documentFrequencies, avgDocLength, builtAt, tokenizerMode }
 const _inflight = new Map(); // cacheKey -> Promise (dedupe concurrent fetches)
@@ -87,15 +88,18 @@ export function noteCorpusStatsWrites(collectionId, count) {
  * on the caller's settings copy and the effective mode of the global cutter
  * that tokenize() actually uses (a selected-but-unloaded jieba cuts as intl).
  * Switching back hits the first mode's entry again instead of rebuilding.
+ * The backend comes before the modes (VEC-04): the same collection name on
+ * Standard and on Qdrant has two different corpora, and serving one backend's
+ * stats to the other made IDF empty or wrong in a multi-backend search.
  * Generations stay per-collection, so clearing a collection invalidates
- * every mode's build at once (see clearCorpusStatsCache).
+ * every backend's and mode's build at once (see clearCorpusStatsCache).
  */
-function _corpusCacheKey(collectionId, settings) {
+function _corpusCacheKey(collectionId, settings, backend) {
     const settingsMode = settings?.cjk_tokenizer_mode || null;
     const effectiveMode = getEffectiveCjkTokenizerMode();
     const modePart = [settingsMode, effectiveMode].filter(Boolean).join('+') || 'intl';
     return {
-        key: `${collectionId}\u0000${modePart}`,
+        key: `${collectionId}\u0000${backend}\u0000${modePart}`,
         tokenizerMode: effectiveMode || settingsMode || 'intl',
     };
 }
@@ -153,7 +157,7 @@ function _yieldToEventLoop() {
 }
 
 /**
- * Resolve the plugin's `backend` field from the user's vector_backend setting.
+ * Resolve the plugin's `backend` field from a backend setting or label.
  * Matches what vector-api.js sends for chunks/list.
  */
 function _pluginBackendName(settings) {
@@ -162,25 +166,42 @@ function _pluginBackendName(settings) {
 }
 
 /**
+ * The backend a collection's corpus is read from: the one its registry key or ID names (resolveBackendForCollection),
+ * else the hint its caller resolved for it (a legacy ID behind a registry key), else the active backend. Never the
+ * active backend when the collection says otherwise (VEC-04).
+ *
+ * @param {string} collectionId - Registry key or bare collection ID, as the caller holds it
+ * @param {object} settings - VectFox settings
+ * @param {string|null} [backendHint] - Backend the caller resolved for this collection, when the ID alone does not say
+ * @returns {string} Plugin backend label: 'vectra' or 'qdrant'
+ */
+function _corpusBackend(collectionId, settings, backendHint = null) {
+    const fromCollection = resolveBackendForCollection(collectionId).backend;
+    return _pluginBackendName({ vector_backend: backendHint || fromCollection || settings?.vector_backend });
+}
+
+/**
  * Fetch full-corpus stats for a collection. Cached for the session.
  * Returns null on failure so callers can fall back to local-IDF behavior.
  *
- * @param {string} collectionId
+ * @param {string} collectionId - Collection ID or registry key
  * @param {object} settings - VectFox settings (uses .source, .model, .vector_backend)
+ * @param {{backend?: string|null}} [options] - backend: the backend its caller resolved for the collection
  * @returns {Promise<{totalDocs: number, documentFrequencies: Map<string, number>, avgDocLength: number} | null>}
  */
-export async function getCorpusStats(collectionId, settings) {
+export async function getCorpusStats(collectionId, settings, options = {}) {
     const normalizedId = _normalizeCollectionId(collectionId);
     if (!normalizedId) return null;
 
-    const { key: cacheKey, tokenizerMode } = _corpusCacheKey(normalizedId, settings);
+    const backend = _corpusBackend(collectionId, settings, options?.backend ?? null);
+    const { key: cacheKey, tokenizerMode } = _corpusCacheKey(normalizedId, settings, backend);
     const cached = _cache.get(cacheKey);
     if (cached) {
-        _maybeStartBackgroundRebuild(normalizedId, settings, cacheKey, tokenizerMode, cached);
+        _maybeStartBackgroundRebuild(normalizedId, settings, cacheKey, tokenizerMode, cached, backend);
         return cached;
     }
 
-    return _startBuild(normalizedId, settings, cacheKey, tokenizerMode);
+    return _startBuild(normalizedId, settings, cacheKey, tokenizerMode, backend);
 }
 
 /**
@@ -188,22 +209,22 @@ export async function getCorpusStats(collectionId, settings) {
  * have accumulated since it was built, refresh it in the background instead
  * of making this query wait for the rebuild.
  */
-function _maybeStartBackgroundRebuild(collectionId, settings, cacheKey, tokenizerMode, cached) {
+function _maybeStartBackgroundRebuild(collectionId, settings, cacheKey, tokenizerMode, cached, backend) {
     if (_inflight.has(cacheKey)) return;
     const dirty = _dirtyWrites.get(cacheKey) || 0;
     if (dirty >= REBUILD_AFTER_WRITES ||
         (dirty > 0 && Date.now() - (cached.builtAt || 0) > REBUILD_AFTER_MS)) {
-        _startBuild(collectionId, settings, cacheKey, tokenizerMode);
+        _startBuild(collectionId, settings, cacheKey, tokenizerMode, backend);
     }
 }
 
-function _startBuild(collectionId, settings, cacheKey, tokenizerMode) {
+function _startBuild(collectionId, settings, cacheKey, tokenizerMode, backend) {
     const inflight = _inflight.get(cacheKey);
     if (inflight) return inflight;
 
     const generation = _getGeneration(collectionId);
     const dirtyAtStart = _dirtyWrites.get(cacheKey) || 0;
-    const promise = _buildStats(collectionId, settings, generation, tokenizerMode)
+    const promise = _buildStats(collectionId, settings, generation, tokenizerMode, backend)
         .then(stats => {
             if (stats && _isSameGeneration(collectionId, generation)) {
                 _cache.set(cacheKey, stats);
@@ -226,7 +247,7 @@ function _startBuild(collectionId, settings, cacheKey, tokenizerMode) {
     return promise;
 }
 
-async function _buildStats(collectionId, settings, generation, tokenizerMode) {
+async function _buildStats(collectionId, settings, generation, tokenizerMode, backend) {
     // Plugin gate — /chunks/list is a plugin-only endpoint. On standard-backend
     // setups without the plugin (setup 1 of "The e2e tests in 3 setups", Doc/technical/dev_helper.md), calling it
     // produces a 404 that lights up the DevTools network panel red even though
@@ -268,7 +289,7 @@ async function _buildStats(collectionId, settings, generation, tokenizerMode) {
     const tStart = _now();
 
     // Stage 1 — HTTP fetch
-    const target = _pluginBackendName(settings) === 'qdrant' ? qdrantTarget(collectionId, settings) : { collectionId, filters: {} };
+    const target = backend === 'qdrant' ? qdrantTarget(collectionId, settings) : { collectionId, filters: {} };
     let fetchMs = 0;
     let parseMs = 0;
     // Read every page: the listing answers `hasMore` (or a total) until the last one,
@@ -279,7 +300,7 @@ async function _buildStats(collectionId, settings, generation, tokenizerMode) {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({
-                backend: _pluginBackendName(settings),
+                backend,
                 collectionId: target.collectionId,
                 filters: target.filters,
                 source: settings?.embedding_provider || 'transformers',

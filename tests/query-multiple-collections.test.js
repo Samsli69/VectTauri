@@ -141,7 +141,8 @@ describe('queryMultipleCollections', () => {
         expect(getBackend).not.toHaveBeenCalled();
         // The Qdrant group keeps its own native hybrid search, never Standard's non-hybrid route.
         expect(hybridSearch).toHaveBeenCalledExactlyOnceWith(QDRANT_ID, 'river', 5, settings, {
-            queryVector: VECTOR, signal: controller.signal, backend: qdrantBackend,
+            // backendName lets the corpus-IDF read the collection on its own backend (VEC-04).
+            queryVector: VECTOR, signal: controller.signal, backend: qdrantBackend, backendName: 'qdrant',
         });
         // The Standard group takes the standard path, with the same vector and signal.
         expect(standardBackend.queryMultipleCollections).toHaveBeenCalledExactlyOnceWith(

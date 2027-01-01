@@ -13,6 +13,7 @@ import { tokenize } from '../src/features/keyword-search/bm25-scorer.js';
 vi.mock('../src/sillytavern/requests.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json', 'X-CSRF-Token': 'test' }),
 }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(() => ({})), getCurrentChatId: vi.fn(), chat_metadata: {} }));
 
 vi.mock('../src/sillytavern/log.js', () => ({
     log: {
@@ -180,6 +181,47 @@ describe('getCorpusStats', () => {
         clearCorpusStatsCache('standard:col-forms');
         const afterClear = await getCorpusStats('col-forms', SETTINGS);
         expect(afterClear).not.toBe(rebuilt);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('reads a collection from the backend its registry key or ID names, not the active one (VEC-04)', async () => {
+        fetchMock.mockResolvedValue(responseWith(makeCorpus(5)));
+        const activeStandard = { ...SETTINGS, vector_backend: 'standard' };
+
+        await getCorpusStats('qdrant:col-on-qdrant', activeStandard);
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ backend: 'qdrant', collectionId: 'col-on-qdrant' });
+
+        clearCorpusStatsCache();
+        await getCorpusStats('vf_eventbase_qdrant_heron_col', activeStandard);
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ backend: 'qdrant', collectionId: 'vf_eventbase_qdrant_heron_col' });
+
+        // An inherited registry key whose ID names no backend reads on the backend its caller resolved.
+        clearCorpusStatsCache();
+        fetchMock.mockClear();
+        await getCorpusStats('legacy-col', activeStandard, { backend: 'qdrant' });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ backend: 'qdrant', collectionId: 'legacy-col' });
+    });
+
+    it('keeps the stats of two homonym collections on different backends apart (VEC-04)', async () => {
+        fetchMock
+            .mockResolvedValueOnce(responseWith(makeCorpus(12)))
+            .mockResolvedValueOnce(responseWith(makeCorpus(4)));
+        const activeStandard = { ...SETTINGS, vector_backend: 'standard' };
+
+        const standard = await getCorpusStats('standard:same-name', activeStandard);
+        const qdrant = await getCorpusStats('qdrant:same-name', activeStandard);
+
+        expect(standard.totalDocs).toBe(12);
+        expect(qdrant.totalDocs).toBe(4);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).backend)).toEqual(['vectra', 'qdrant']);
+        // Each backend keeps its own entry, and clearing the nom clears both.
+        expect(await getCorpusStats('standard:same-name', activeStandard)).toBe(standard);
+        expect(await getCorpusStats('qdrant:same-name', activeStandard)).toBe(qdrant);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        clearCorpusStatsCache('standard:same-name');
+        fetchMock.mockResolvedValue(responseWith(makeCorpus(2)));
+        await getCorpusStats('qdrant:same-name', activeStandard);
         expect(fetchMock).toHaveBeenCalledTimes(3);
     });
 

@@ -37,7 +37,8 @@ export const DEFAULT_RRF_K = 60;
  * @param {object} options - Hybrid search options; `signal` cancels every request of the search, and once it fires
  *   no fallback runs; `backend` is the backend the caller already resolved for the collection (queryCollection,
  *   queryMultipleCollections), so an inherited ID without a backend tag does not fall back to the active backend;
- *   `threshold` is the similarity floor the backend's vector query applies (EventBase's own similarity threshold)
+ *   `threshold` is the similarity floor the backend's vector query applies (EventBase's own similarity threshold);
+ *   `backendName` is that backend's name, for the corpus-IDF read of a collection whose ID names none
  * @returns {Promise<{hashes: number[], metadata: object[], scoresSynthetic?: true}>} scoresSynthetic rides along when
  *   the vector results' scores were rank-derived (Standard's built-in transport, see standard.js)
  */
@@ -52,6 +53,8 @@ export async function hybridSearch(collectionId, searchText, topK, settings, opt
     const collectionBackend = resolveBackendForCollection(collectionId).backend;
     const backend = options.backend
         || (collectionBackend ? await getBackendForCollection(collectionBackend, settings) : await getBackend(settings));
+    // The corpus-IDF build reads the collection on its own backend (VEC-04), never the active one.
+    const resolvedBackendName = collectionBackend || options.backendName || null;
 
     const {
         fusionMethod = settings.hybrid_fusion_method || 'rrf',
@@ -95,7 +98,7 @@ export async function hybridSearch(collectionId, searchText, topK, settings, opt
         searchText,
         topK,
         settings,
-        { fusionMethod, vectorWeight, textWeight, rrfK, queryVector, signal, threshold }
+        { fusionMethod, vectorWeight, textWeight, rrfK, queryVector, signal, threshold, backendName: resolvedBackendName }
     );
 }
 
@@ -119,6 +122,7 @@ async function clientSideHybridSearch(backend, collectionId, searchText, topK, s
         queryVector,
         signal,
         threshold,
+        backendName,
     } = options;
 
     // Fetch more results for fusion (need candidates from both methods)
@@ -178,7 +182,7 @@ async function clientSideHybridSearch(backend, collectionId, searchText, topK, s
     if (settings?.bm25_use_corpus_idf === true) {
         try {
             const mod = await import('./corpus-stats.js');
-            corpusStats = await mod.getCorpusStats(collectionId, settings);
+            corpusStats = await mod.getCorpusStats(collectionId, settings, { backend: backendName });
             // Null is the normal no-plugin path (corpus-stats returns null
             // silently when the plugin is absent — a supported, non-error
             // configuration), so it logs at verbose, not as a warning on every search.

@@ -28,6 +28,7 @@ vi.mock('../src/features/keyword-search/index.js', () => ({
 vi.mock('../src/sillytavern/requests.js', () => ({
     getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
 }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getContext: vi.fn(() => ({})), getCurrentChatId: vi.fn(), chat_metadata: {} }));
 
 const log = vi.hoisted(() => ({ lifecycle: vi.fn(), verbose: vi.fn(), warn: vi.fn(), trace: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() }));
 
