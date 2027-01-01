@@ -79,7 +79,7 @@ import { initializeMemoryReceipt } from './features/recap/index.js';
 import { initializeReplyLore } from './features/reply-lore/index.js';
 import { registerSlashCommands } from './features/slash-commands/index.js';
 import {
-    CATCH_UP_EVERY_EVENTS, ENTITY_LORE_SETTING, WRITE_AT_EVENTS, isEntityLoreOn, onEntityLoreChange, onEntityNameSplit, onEntityNamesMerged,
+    CATCH_UP_EVERY_EVENTS, ENTITY_LORE_MAX_TOKENS, ENTITY_LORE_SETTING, WRITE_AT_EVENTS, isEntityLoreOn, onEntityLoreChange, onEntityNameSplit, onEntityNamesMerged,
     onEventBaseRunEnded,
 } from './features/entity-lore/index.js';
 import {
@@ -306,6 +306,7 @@ const defaultSettings = {
     [ENTITY_LORE_SETTING.writePersona]: true,                               // Write an entry for your persona: on by default
     [ENTITY_LORE_SETTING.writeAtEvents]: WRITE_AT_EVENTS.default,           // Write at: a named character's entry is written at this many events, 3 to 50
     [ENTITY_LORE_SETTING.catchUpEveryEvents]: CATCH_UP_EVERY_EVENTS.default, // Catch up every: caught up after this many more events, 10 to 100
+    [ENTITY_LORE_SETTING.maxTokens]: ENTITY_LORE_MAX_TOKENS.default,        // Max tokens, in the Advanced view: the most each call may write, thinking included, 2,000 to 32,000
 
     // The living lorebook: its switch on the WorldInfo page's Living lorebook tab, off until the user turns it on
     [LIVING_LORE_SETTING.enabled]: false,

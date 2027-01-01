@@ -6,8 +6,8 @@
  * LoreBase's switch, its books for the open chat, each with its state, with the
  * door to its selection screen and Add a lorebook, and LoreBase's model with its
  * setup notice, its Accuracy and the embedding model that writes its vectors.
- * Entity-Lore holds its card: its switch, its two counts, its book, Run now and
- * the open chat's characters. Living lorebook holds its card: its switches, how
+ * Entity-Lore holds its card: its switch, its two counts, its Max tokens, its
+ * book, Run now and the open chat's characters. Living lorebook holds its card: its switches, how
  * often it checks, Check now and the chat's entries. LoreBase tester holds the
  * tester.
  * Every control keeps the id settings-panel.js, lorebase-books-card.js,
@@ -205,6 +205,7 @@ export const ENTITY_LORE_ELEMENT_ID = Object.freeze({
     writePersona: 'VectFox_entity_lore_write_persona',
     writeAt: 'VectFox_entity_lore_write_at_events',
     catchUpEvery: 'VectFox_entity_lore_catch_up_every_events',
+    maxTokens: 'VectFox_entity_lore_max_tokens',
     book: 'VectFox_entity_lore_book',
     runNow: 'VectFox_entity_lore_run_now',
     status: 'VectFox_entity_lore_status',
@@ -215,8 +216,9 @@ export const ENTITY_LORE_ELEMENT_ID = Object.freeze({
 
 // Entity-Lore's card (§3 of entity-lore.md): Use Entity-Lore, off by default, and the notice entity-lore-card.js fills
 // with what keeps it from running; Write an entry for your persona, on by default; Write at (10 events by default, 3 to 50, WRITE_AT_EVENTS in entity-lore-core.js) and
-// Catch up every (30 by default, 10 to 100, CATCH_UP_EVERY_EVENTS); the line naming the chat's book; Run now and the
-// last run's line; then the open chat's characters, searched by name, a page at a time, which entity-lore-ui.js draws.
+// Catch up every (30 by default, 10 to 100, CATCH_UP_EVERY_EVENTS); Max tokens, in the Advanced view alone (14,000 by
+// default, 2,000 to 32,000, ENTITY_LORE_MAX_TOKENS); the line naming the chat's book; Run now and the last run's line;
+// then the open chat's characters, searched by name, a page at a time, which entity-lore-ui.js draws.
 function entityLoreCard() {
     const id = ENTITY_LORE_ELEMENT_ID;
     return `<section id="${id.card}" class="vfx-card">
@@ -235,6 +237,12 @@ function entityLoreCard() {
                 sliderNumber({ id: id.catchUpEvery, min: 10, max: 100, step: 1, title: 'Events' }),
                 hint({ text: 'After this many more events, their entry catches up on the events since its last write.' }),
             ])}
+            ${field([
+                fieldLabel({ text: 'Max tokens', forId: id.maxTokens, hasHelp: true }),
+                input({ id: id.maxTokens, type: 'number', min: 2000, max: 32000, step: 500 }),
+                hint({ text: 'Raise it when a thinking model runs out of tokens before its answer.' }),
+                detail({ text: 'Default 14,000 tokens, from 2,000 to 32,000. The name check, every entry and the notes on a long story each get this many tokens, thinking included. A call that runs out writes nothing, and its character stays due for the next run. A model bills only the tokens it writes, so a higher limit costs nothing by itself. A call may take 180 seconds, and longer above 14,000 tokens, up to 411 seconds at 32,000. A server may reject a limit above what its model can write.' }),
+            ], { isAdvanced: true })}
             <p id="${id.book}" class="vfx-hint" hidden></p>
             ${field([
                 controlRow([buttonWithId({ id: id.runNow, text: 'Run now', icon: 'fa-play' })]),

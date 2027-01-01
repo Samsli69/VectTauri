@@ -64,7 +64,9 @@ import { readErrorBody, redactKeyMaterial, redactUrl } from '../../shared/server
  *                    or the model returned reasoning with an empty answer
  *                    (see _budgetSpentWithoutAnswerDetail), or TauriTavern's text
  *                    says the key was refused — all fail on every call until the
- *                    user changes a setting, so all must be fatal
+ *                    user changes a setting, so all must be fatal. The second carries
+ *                    `isTokenLimitSpent`, for a caller whose calls differ in size,
+ *                    where a smaller one can still be answered
  *  - 'connection'    isConnectionError matched (endpoint unreachable)
  *  - 'http'          any other non-2xx
  *  - 'upstream_error' 2xx whose body is really an upstream failure ST downgraded
@@ -80,12 +82,14 @@ export class LlmCallError extends Error {
     /**
      * @param {string} message
      * @param {{kind: string, status?: number|null, provider?: string|null, rejectionCauses?: string|null,
-     *        retryAfterMs?: number|null}} meta -
+     *        retryAfterMs?: number|null, isTokenLimitSpent?: boolean}} meta -
      *        rejectionCauses: for a request the provider rejected, what commonly causes that and where its full
      *        error is (describeUpstreamRejectionCauses), for a caller that names them once it is done; null otherwise.
-     *        retryAfterMs: for `circuit_open`, how long the breaker still holds calls back; null otherwise
+     *        retryAfterMs: for `circuit_open`, how long the breaker still holds calls back; null otherwise.
+     *        isTokenLimitSpent: a 'model_config' failure of this one answer, whose model spent its token limit before
+     *        the answer ended, so a call with less to think about can still be answered
      */
-    constructor(message, { kind, status = null, provider = null, rejectionCauses = null, retryAfterMs = null } = {}) {
+    constructor(message, { kind, status = null, provider = null, rejectionCauses = null, retryAfterMs = null, isTokenLimitSpent = false } = {}) {
         super(message);
         this.name = 'LlmCallError';
         this.kind = kind;
@@ -93,6 +97,7 @@ export class LlmCallError extends Error {
         this.provider = provider;
         this.rejectionCauses = rejectionCauses;
         this.retryAfterMs = retryAfterMs;
+        this.isTokenLimitSpent = isTokenLimitSpent;
     }
 }
 
@@ -815,7 +820,7 @@ function _throwForReplyWithoutText({
                 ? 'Reasoning was requested off, but the provider reported reasoning tokens. ' : '')
             + `VectFox cannot use chain-of-thought `
             + `as output — it is the model's scratch work, not an answer it stands behind.`,
-            { kind: 'model_config', status, provider },
+            { kind: 'model_config', status, provider, isTokenLimitSpent: true },
         );
     }
 

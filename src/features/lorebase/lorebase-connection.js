@@ -9,7 +9,9 @@ import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { log } from '../../sillytavern/log.js';
 import {
     LLM_CALL_FEATURES,
+    LlmCallError,
     describeConnectionProblem,
+    llmConnectionLabel,
     modelCallQueueOf,
     parseJsonArrayFromLlm,
     postChatCompletion,
@@ -120,26 +122,31 @@ export function askOnLoreBase(connection, { asStep = null, signal = null, isUrge
 }
 
 /**
- * A call on LoreBase's connection, in its turn there (modelCallQueueOf), whose answer is text: Entity-Lore's entries and
- * notes, which take longer to write than a pick, so the caller sets how long a call may take.
+ * A call on LoreBase's connection, in its turn there (modelCallQueueOf), whose answer is text and only of use whole:
+ * Entity-Lore's name check, entries and notes, which take longer to write than a pick, so the caller sets how long a
+ * call may take.
  * @param {object} connection - From resolveLoreBaseLlmConfig, `ok`
  * @param {{timeoutMs: number, contextLabel: string, signal?: AbortSignal|null}} call - How long a call may take, whose
  *   calls they are, and the signal of the run they belong to, which ends a call's wait for its turn, refuses one once
  *   the run has ended, and cancels one in flight when the run ends
  * @returns {(messages: Array<{role: string, content: string}>, request: {maxTokens: number, reasoningEffort: string|null})
  *   => Promise<string>} Sends one call and returns its answer without the reasoning a thinking model writes before it;
- *   throws when the call fails, and a StoppedWaitingError (src/shared/call-queue.js) when the run ended first
+ *   throws when the call fails, when the model spent maxTokens before its answer ended (LlmCallError's
+ *   isTokenLimitSpent), and a StoppedWaitingError (src/shared/call-queue.js) when the run ended first
  */
 export function askTextOnLoreBase(connection, { timeoutMs, contextLabel, signal = null }) {
     return (messages, { maxTokens, reasoningEffort }) => modelCallQueueOf(connection)
-        .run(() => callOnLoreBase(connection, messages, { maxTokens, reasoningEffort, timeoutMs, contextLabel, signal }), { signal });
+        .run(() => callOnLoreBase(connection, messages, { maxTokens, reasoningEffort, timeoutMs, contextLabel, signal, shouldRefuseTokenLimitCut: true }), { signal });
 }
 
 /**
  * One call on LoreBase's connection: its answer, the reasoning a thinking model writes before it removed. A `signal`
- * cancels it beside its own time limit (postChatCompletion).
+ * cancels it beside its own time limit (postChatCompletion). An answer the provider cut is read as far as it arrived,
+ * unless the token limit cut it and `shouldRefuseTokenLimitCut`.
  */
-async function callOnLoreBase(connection, messages, { maxTokens, reasoningEffort, timeoutMs, contextLabel, onUsage = null, signal = null }) {
+async function callOnLoreBase(connection, messages, {
+    maxTokens, reasoningEffort, timeoutMs, contextLabel, onUsage = null, signal = null, shouldRefuseTokenLimitCut = false,
+}) {
     let completion;
     try {
         completion = await postChatCompletion({
@@ -165,7 +172,12 @@ async function callOnLoreBase(connection, messages, { maxTokens, reasoningEffort
         // A toast that only has the error names this call's own limit, not the default.
         throw markCallTimeout(error, timeoutMs);
     }
-    const { content, cutReason, usage } = completion;
+    const { content, finishReason, cutReason, usage } = completion;
+    if (shouldRefuseTokenLimitCut && finishReason === 'length') {
+        throw new LlmCallError(`${contextLabel}: ${llmConnectionLabel(connection)} was cut at the ${maxTokens}-token limit before its answer ended`, {
+            kind: 'model_config', provider: connection.provider, isTokenLimitSpent: true,
+        });
+    }
     if (cutReason) log.warn(`${contextLabel}: the provider cut an answer short (${cutReason}); reading what arrived`);
     onUsage?.(usage);
     // A thinking model can write its reasoning before the answer, and what it reasoned is not the answer.

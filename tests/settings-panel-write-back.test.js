@@ -154,9 +154,10 @@ vi.mock('../src/features/lorebase/index.js', () => ({
     prepareLoreBesideRetrieval: vi.fn(async () => {}),
 }));
 vi.mock('../src/features/entity-lore/index.js', () => ({
-    ENTITY_LORE_SETTING: { enabled: 'entity_lore_enabled', writeAtEvents: 'entity_lore_write_at_events', catchUpEveryEvents: 'entity_lore_catch_up_every_events' },
+    ENTITY_LORE_SETTING: { enabled: 'entity_lore_enabled', writeAtEvents: 'entity_lore_write_at_events', catchUpEveryEvents: 'entity_lore_catch_up_every_events', maxTokens: 'entity_lore_max_tokens' },
     CATCH_UP_EVERY_EVENTS: { default: 30 },
     WRITE_AT_EVENTS: { default: 10 },
+    ENTITY_LORE_MAX_TOKENS: { default: 14000, min: 2000, max: 32000 },
     onEntityLoreChange: vi.fn(),
     onEntityNameSplit: vi.fn(),
     onEntityNamesMerged: vi.fn(),
@@ -390,6 +391,12 @@ describe('connection defaults at start-up', () => {
     it('starts LoreBase call timeout at 30 seconds on a new install, and keeps a saved timeout', async () => {
         expect((await loadPage({})).extension_settings.vecttauri.lorebase_timeout_ms).toBe(30000);
         expect((await loadPage({ lorebase_timeout_ms: 90000 })).extension_settings.vecttauri.lorebase_timeout_ms).toBe(90000);
+    });
+
+    it("starts Entity-Lore's Max tokens at 14,000 on a new install and on one that uses Entity-Lore already, and keeps an install's saved tokens", async () => {
+        expect((await loadPage({})).extension_settings.vecttauri.entity_lore_max_tokens).toBe(14000);
+        expect((await loadPage({ entity_lore_enabled: true, entity_lore_write_at_events: 5 })).extension_settings.vecttauri.entity_lore_max_tokens).toBe(14000);
+        expect((await loadPage({ entity_lore_max_tokens: 24000 })).extension_settings.vecttauri.entity_lore_max_tokens).toBe(24000);
     });
 
     it('starts Events at once at 3 on a new install, and keeps a saved value', async () => {

@@ -227,9 +227,12 @@ describe('WorldInfo page tabs (§2.2 of entity-lore.md)', () => {
         expect(range(ENTITY_LORE_ELEMENT_ID.writeAt)).toEqual({ min: WRITE_AT_EVENTS.min, max: WRITE_AT_EVENTS.max, slider: 'Events' });
         expect(range(ENTITY_LORE_ELEMENT_ID.catchUpEvery)).toEqual({ min: CATCH_UP_EVERY_EVENTS.min, max: CATCH_UP_EVERY_EVENTS.max, slider: 'Events' });
         expect(card.querySelector(`label[for="${ENTITY_LORE_ELEMENT_ID.catchUpEvery}"]`).textContent).toBe('Catch up every');
+        expect(card.querySelector(`label[for="${ENTITY_LORE_ELEMENT_ID.maxTokens}"]`).textContent).toBe('Max tokens');
+        expect(document.getElementById(ENTITY_LORE_ELEMENT_ID.maxTokens)).toMatchObject({ min: '2000', max: '32000', type: 'number' });
         expect([...card.querySelectorAll('.vfx-hint')].map(each => each.textContent).filter(Boolean)).toEqual([
             'A named character gets an entry once this many events name them.',
             'After this many more events, their entry catches up on the events since its last write.',
+            'Raise it when a thinking model runs out of tokens before its answer.',
             'Writes every entry due now. Asks first, naming how many.',
         ]);
         expect(document.getElementById(ENTITY_LORE_ELEMENT_ID.runNow).textContent).toBe('Run now');
