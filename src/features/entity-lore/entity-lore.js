@@ -1025,6 +1025,20 @@ function isRunAbandoned(job) {
 }
 
 /**
+ * Whether a pick is the persona's character and the user turned Write an entry for your persona off while the run was
+ * under way: the option is read again before the call and before the save, as the run read it when it started.
+ * @param {object} job
+ * @param {object} pick
+ * @returns {boolean}
+ */
+function isPersonaWriteTurnedOff(job, pick) {
+    if (extension_settings.vecttauri?.[ENTITY_LORE_SETTING.writePersona] === true) return false;
+    if (!isPersonaRow(pick, job.record, job.chat.exclusions)) return false;
+    log.verbose(`${LOG} ${pick.name}: Write an entry for your persona was turned off, so its entry is left as it is`);
+    return true;
+}
+
+/**
  * Write one entry, new, caught up or rewritten: its text from LoreBase's model, then its save. A catch-up with no event
  * since the entry's last write asks nothing and waits. What fails is logged and counted. A call the run's end kept from
  * starting is thrown (StoppedWaitingError), as it is no failure: the entry is left unwritten and still due.
@@ -1033,6 +1047,7 @@ function isRunAbandoned(job) {
  *   not be saved, which ends the run
  */
 async function writeOneEntry(job, pick) {
+    if (isPersonaWriteTurnedOff(job, pick)) return false;
     const otherNames = [...pick.otherNames, ...namesMatchedTo(job.record, pick.name)];
     const isUpdate = pick.state === ENTITY_STATE.catchUpDue || pick.state === ENTITY_STATE.rewriteDue;
     const isCatchUp = pick.state === ENTITY_STATE.catchUpDue;
@@ -1070,6 +1085,7 @@ async function writeOneEntry(job, pick) {
     }
     // The run ended as the call answered: nothing is saved, and the entry stays due.
     if (isRunAbandoned(job)) return true;
+    if (isPersonaWriteTurnedOff(job, pick)) return false;
     return job.bookSaves.run(() => (isUpdate ? saveUpdatedEntry(job, pick, otherNames, written) : saveNewEntry(job, pick, otherNames, written)), { signal: job.run.signal })
         .catch((error) => {
             // A save the run's end kept from starting sent nothing: the entry stays due, as one not reached.
@@ -1161,6 +1177,7 @@ async function bookEntryOf(job, uid) {
  */
 async function saveNewEntry(job, pick, otherNames, { content, lastReadEventSortKey }) {
     if (isRunAbandoned(job)) return true;
+    if (isPersonaWriteTurnedOff(job, pick)) return false;
     const bookName = await chatBook(job);
     if (!bookName || isRunAbandoned(job)) return true;
     const uid = await createLorebookEntry(bookName, { comment: pick.name, keys: entryKeysOf({ name: pick.name, otherNames }), content });
@@ -1220,6 +1237,7 @@ async function chatBook(job) {
  */
 async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventSortKey, readEntry }) {
     if (isRunAbandoned(job)) return true;
+    if (isPersonaWriteTurnedOff(job, pick)) return false;
     const entry = await bookEntryOf(job, pick.uid);
     const written = recordOfName(job.record, pick.name);
     const isCatchUp = pick.state === ENTITY_STATE.catchUpDue;

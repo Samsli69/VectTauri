@@ -419,6 +419,51 @@ describe('a run (§4.2 to §4.6)', () => {
         expect(record().entries.Wren).toMatchObject({ state: 'written', uid: '0' });
     });
 
+    // Bug OBS-4: the run kept the Write persona option it read when it started, so unchecking it while an entry's
+    // call was in flight still wrote the persona's entry. The option is read again before the call and before the save.
+    it("does not write the persona's entry, nor save its catch-up, once the option is turned off while the run is under way", async () => {
+        host.settings.entity_lore_write_persona = true;
+        host.events = eventsNaming('Wren', 12);
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        const model = answering();
+        host.ask = vi.fn(async (messages) => {
+            if (entryNameOf(messages) === 'Wren') await held;
+            return model(messages);
+        });
+        const running = writeEntityLoreEntryNow('Wren');
+        await vi.waitFor(() => expect(entryNameOf(host.ask.mock.calls.at(-1)[0])).toBe('Wren'));
+        host.settings.entity_lore_write_persona = false;
+        release();
+        expect(await running).toEqual({ problem: null, outcome: { text: '0 entries written', isClean: true, written: 0, caughtUp: 0, rewritten: 0, failed: 0, bookProblem: null } });
+        expect(createLorebookEntry).not.toHaveBeenCalled();
+        expect(record()?.entries?.Wren).toBeUndefined();
+
+        // A catch-up or rewrite of an entry written when the option was on is left as it is too.
+        host.worldNames.push(BOOK);
+        host.chatBooks.push(BOOK);
+        const entry = { uid: 0, comment: 'Wren', key: ['Wren'], content: 'Wren sails.' };
+        host.books[BOOK] = { entries: { 0: { ...entry } } };
+        const written = { state: 'written', uid: '0', writtenAtEvents: 10, lastReadEventSortKey: 0, contentHash: entryContentHash('Wren sails.') };
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: { Wren: written } } };
+        host.settings.entity_lore_write_persona = true;
+        host.events = eventsNaming('Wren', 40);
+        let releaseRewrite;
+        const rewriteHeld = new Promise((resolve) => { releaseRewrite = resolve; });
+        host.ask = vi.fn(async (messages) => {
+            if (entryNameOf(messages) === 'Wren') await rewriteHeld;
+            return model(messages);
+        });
+        const rewriting = writeEntityLoreEntryNow('Wren');
+        await vi.waitFor(() => expect(entryNameOf(host.ask.mock.calls.at(-1)[0])).toBe('Wren'));
+        host.settings.entity_lore_write_persona = false;
+        releaseRewrite();
+        expect(await rewriting).toEqual({ problem: null, outcome: { text: '0 entries written', isClean: true, written: 0, caughtUp: 0, rewritten: 0, failed: 0, bookProblem: null } });
+        expect(saveEntryWithVectors).not.toHaveBeenCalled();
+        expect(host.books[BOOK].entries[0]).toEqual(entry);
+        expect(record().entries.Wren).toEqual(written);
+    });
+
     // Bug L7: personal entries in Entity-Lore's own book were never read as exclusions, so a run wrote a duplicate of
     // the persona's entry (writePersona is on by default) or a character's.
     it("reads personal entries of its own book as exclusions, so it never writes a duplicate of the persona or a character", async () => {
