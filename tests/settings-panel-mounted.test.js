@@ -67,7 +67,7 @@ vi.mock('../src/features/settings-panel/api-key-markup.js', () => ({ clearKeyBut
 vi.mock('../src/shared/api-keys.js', () => new Proxy({}, { has: () => true, get: (_, k) => k === 'then' ? undefined : () => undefined }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: async () => true, similharityStanding: () => ({}), getPluginProbe: () => ({}) }));
 
-vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionRegistry: () => [h.keyA, h.keyB], collectionNameOf: k => k, getCollectionListing: () => h.listed.map(registryKey => ({ registryKey, isOwn: true })), registerCollection() {} }));
+vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionRegistry: () => h.registry ?? [h.keyA, h.keyB], collectionNameOf: k => k, getCollectionListing: () => h.listed.map(registryKey => ({ registryKey, isOwn: true })), registerCollection() {} }));
 vi.mock('../src/features/eventbase/content-vectorizer.js', async (o) => {
     const actual = await o();
     return { ...actual, catchUpBeforeAutoSync: (...args) => h.catchUpBeforeAutoSync ? h.catchUpBeforeAutoSync(...args) : actual.catchUpBeforeAutoSync(...args) };
@@ -125,6 +125,7 @@ beforeEach(async () => {
     h.autoSyncStatusGate = null;
     h.storyCoverageGate = null;
     h.listed = [h.keyA, h.keyB];
+    h.registry = null;
     h.listeners = {};
     h.notes = { [h.uuid['Chat A']]: 'note A', [h.uuid['Chat B']]: 'note B' };
     h.store.vecttauri = { enabled: true, vector_backend: 'qdrant', collections: {} };
@@ -562,6 +563,7 @@ describe('the Auto-link new events switch', () => {
 
 describe('Waiting for your first message in a new chat', () => {
     let previousLength;
+    let previousChatCUuid;
     const status = () => $('#VectFox_autosync_status').html();
     const refreshWithNoCollection = async (chat, length) => {
         h.chat = chat;
@@ -570,20 +572,35 @@ describe('Waiting for your first message in a new chat', () => {
         h.autoSyncStatusGate = () => Promise.resolve({ state: 'no-collection', collections: [] });
         await refreshAutoSyncCheckbox(h.store.vecttauri);
     };
-    beforeEach(() => { previousLength = h.lengths['Chat C']; });
+    beforeEach(() => {
+        previousLength = h.lengths['Chat C'];
+        previousChatCUuid = h.uuid['Chat C'];
+    });
     afterEach(() => {
         if (previousLength === undefined) delete h.lengths['Chat C'];
         else h.lengths['Chat C'] = previousLength;
+        if (previousChatCUuid === undefined) delete h.uuid['Chat C'];
+        else h.uuid['Chat C'] = previousChatCUuid;
     });
 
-    it('waits for the first message of a new chat that Auto-sync new chats can start', async () => {
-        await refreshWithNoCollection('Chat C', 4);
+    // Bug UI-ASYNC-WAIT: the line promised the next send would start a collection in a chat of 4 messages (the send
+    // makes 5, over NEW_CHAT_MAX_MESSAGES) and in one whose own collection lives on another backend.
+    it('waits for the next message of a new chat that Auto-sync new chats can start', async () => {
+        await refreshWithNoCollection('Chat C', 3);
         expect(status()).toContain('Waiting for your first message in a new chat.');
         expect(status()).not.toContain('Not vectorized yet.');
     });
 
-    it.each([5, 80])('does not wait in an older chat of %i messages, which Auto-sync new chats leaves alone', async (length) => {
+    it.each([4, 5, 80])('does not wait in a chat of %i messages, whose next message Auto-sync new chats leaves alone', async (length) => {
         await refreshWithNoCollection('Chat C', length);
+        expect(status()).not.toContain('Waiting for your first message in a new chat.');
+        expect(status()).toContain('Not vectorized yet. Turning auto-sync on starts it.');
+    });
+
+    it('does not wait when the chat already has an EventBase collection on another backend', async () => {
+        h.uuid['Chat C'] = '33333333-3333-4333-8333-333333333333';
+        h.registry = [h.keyA, h.keyB, `standard:vf_eventbase_standard_sam_ana_${h.uuid['Chat C']}`];
+        await refreshWithNoCollection('Chat C', 2);
         expect(status()).not.toContain('Waiting for your first message in a new chat.');
         expect(status()).toContain('Not vectorized yet. Turning auto-sync on starts it.');
     });

@@ -23,6 +23,8 @@ import {
 import { clearCollectionMetadataCache, clearEmbeddingCache, resetBackendHealth } from '../vector-backend/index.js';
 import { reinitializeQdrantBackend } from './qdrant-connection-core.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
+import { COLLECTION_PREFIXES, getChatUUID, parseCollectionId, parseRegistryKey } from '../../shared/collection-ids.js';
+import { getCollectionRegistry } from '../collections/index.js';
 import { collectionInUse, isNewChatForAutoSync } from '../eventbase/index.js';
 import {
     autoLinkFirstPass, describeStoryLinkPass, hideStoryArcPage, linkEstimateText, linkParallelCallsOf, linkPassChoices, openContentVectorizer, readStoryLinkCoverage, runStoryLinkPass,
@@ -293,6 +295,25 @@ async function _offerEventBaseFork(settings, chatId) {
     }
 }
 
+/**
+ * Every EventBase collection registered for the open chat, on every backend and of every account: the count the send
+ * path's ownCollectionCount reads for Auto-sync new chats (findEventBaseCollectionsForChat in eventbase-store.js), so
+ * the waiting line on the AutoSync page matches what the next message will do. A collection on another backend, or of
+ * another persona, keeps the chat from counting as new; an archive never counts, only a collection whose ID holds the
+ * EventBase prefix.
+ *
+ * @returns {number}
+ */
+function openChatEventBaseCollectionCount() {
+    const chatUUID = getChatUUID();
+    if (!chatUUID) return 0;
+    return getCollectionRegistry().filter((registryKey) => {
+        const { collectionId } = parseRegistryKey(registryKey);
+        return String(collectionId).startsWith(COLLECTION_PREFIXES.VECTFOX_EVENTBASE)
+            && parseCollectionId(collectionId).chatUUID === chatUUID;
+    }).length;
+}
+
 export async function refreshAutoSyncCheckbox(settings) {
     const refreshSeq = ++autoSyncRefreshSeq;
     const chatId = getCurrentChatId() ?? '';
@@ -329,15 +350,18 @@ export async function refreshAutoSyncCheckbox(settings) {
     if (status.state === 'no-chat' || status.state === 'no-collection' || status.state === 'none-locked') {
         $checkbox.prop('checked', false);
         const branchOf = status.state === 'no-collection' ? branchParentChatId() : null;
-        // The waiting line is only for a chat Auto-sync new chats can actually start: a new, non-branch chat with no
-        // collection and at most NEW_CHAT_MAX_MESSAGES story messages (isNewChatForAutoSync). An older chat is simply
-        // not vectorized yet; any explicit start status (a start attempt, or why it did not start) still shows.
+        // The waiting line is only for a chat Auto-sync new chats can actually start at its next message: a new,
+        // non-branch chat with no collection on any backend whose next message leaves at most NEW_CHAT_MAX_MESSAGES
+        // story messages (the count the send path reads: the current length plus the message being sent, judged by
+        // isNewChatForAutoSync). A chat holding 4 messages sends its next one at 5 and is no longer new; one whose
+        // collection lives on another backend is not new either. An older chat is simply not vectorized yet; any
+        // explicit start status (a start attempt, or why it did not start) still shows.
         const otherChatsText = status.state === 'no-chat' ? null : otherChatsCollectionsText();
         const startStatusFallback = status.state === 'no-collection' && isNewChatForAutoSync({
             settings,
             isUserSend: true,
-            ownCollectionCount: 0,
-            messageCount: storyMessages().length,
+            ownCollectionCount: openChatEventBaseCollectionCount(),
+            messageCount: storyMessages().length + 1,
             isBranch: branchOf !== null,
         }) ? 'Waiting for your first message in a new chat.' : null;
         $status.html(autoSyncStatusMarkup({ state: status.state, isVectFoxOn, noneInUseText: status.noneInUseText, branchOf, otherChatsText, deletedTailRefusal,
