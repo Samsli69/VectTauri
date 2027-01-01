@@ -9,6 +9,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { pickMessages, tableOfContents } from '../src/features/lorebase/lorebase-pick-core.js';
+import { estimatedTokens } from '../src/features/lorebase/lorebase-splitter.js';
 import {
     CALL_TIMEOUT_MS, LORE_BUDGET_DEFAULT, LORE_BUDGET_MAX, LORE_BUDGET_MIN, LOREBASE_TIMEOUT_MAX_MS, LOREBASE_TIMEOUT_MIN_MS,
     accuracyPresetOf, activeBookNames, callFailureDetail, decidedEntries, inputFilterRefusalMessage, isReplyGeneration, leftOutLoreMessage,
@@ -222,6 +223,14 @@ describe("a reply's pick and what it sends (D18)", () => {
         const ask = vi.fn(async () => [pickItem(1)]);
         const lore = await loreForReply({ scene, books: [{ bookName: 'Harbor Atlas', entries: [wrapped] }], ask, ...roomy });
         expect(lore.sentPicks).toEqual([{ bookName: 'Harbor Atlas', uid: 7, title: 'Vell Lamp', hasFrame: true }]);
+    });
+
+    it("counts a framed entry's <tag> wrapper in its whole tokens, as the block sends the entry with it", () => {
+        const wrapped = { uid: 7, comment: 'Vell Lamp', content: '<VellLamp>\nThe lamp burns whale oil.\n</VellLamp>' };
+        const bare = { ...wrapped, content: 'The lamp burns whale oil.' };
+        expect(wholeEntryTokens(bare)).toBe(estimatedTokens('The lamp burns whale oil.'));
+        expect(wholeEntryTokens(wrapped)).toBe(wholeEntryTokens(bare) + estimatedTokens('<VellLamp>') + estimatedTokens('</VellLamp>'));
+        expect(wholeEntryTokens({ uid: 8, comment: 'Empty', content: '<Empty>\n</Empty>' })).toBeGreaterThan(0);
     });
 
     it("shows each entry's keys after its title in the pick's table, which ends its system prompt", async () => {

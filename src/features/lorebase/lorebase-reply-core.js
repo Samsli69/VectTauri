@@ -10,7 +10,7 @@ import { isQuietToLoud } from '../../shared/last-generation-core.js';
 import { ACTIVATE_DECORATOR, DONT_ACTIVATE_DECORATOR, activationDecoratorOf } from './lorebase-decorators-core.js';
 import { PICK_LIMIT_DEFAULT, PICK_LIMIT_MAX, pickMessages, readPicks, tableOfContents } from './lorebase-pick-core.js';
 import { selectedUidsOf } from './lorebase-selections-core.js';
-import { entryPassages } from './lorebase-splitter.js';
+import { entryPassages, estimatedTokens } from './lorebase-splitter.js';
 
 // Replies (D8): normal sends, swipes, regenerates and continues, and a quiet generation only when it is quiet-to-loud.
 // Never impersonate: the pick's prompt (the reply answers the user's last message) was never tested on it.
@@ -227,11 +227,15 @@ export function pickedEntryOf(books, pick) {
 
 /**
  * An entry's tokens as it goes whole, the splitter's count of its parts: what the lore budget is filled by.
+ * A <tag> wrapper around the whole entry is its frame, kept apart by the splitter and sent as it stands, so its
+ * opening and closing tags count too.
  * @param {{content?: string}} entry
  * @returns {number}
  */
 export function wholeEntryTokens(entry) {
-    return entryPassages(entry).passages.reduce((total, passage) => total + passage.tokens, 0);
+    const { frame, passages } = entryPassages(entry);
+    const frameTokens = frame ? estimatedTokens(frame.open) + estimatedTokens(frame.close) : 0;
+    return frameTokens + passages.reduce((total, passage) => total + passage.tokens, 0);
 }
 
 /**
