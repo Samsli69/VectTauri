@@ -878,7 +878,7 @@ describe('hybridSearch', () => {
             15,
             settings,
             null,
-            { signal: null }
+            { signal: null, threshold: 0 }
         );
     });
 
@@ -898,7 +898,7 @@ describe('hybridSearch', () => {
             100,
             settings,
             null,
-            { signal: null }
+            { signal: null, threshold: 0 }
         );
     });
 
@@ -934,7 +934,7 @@ describe('hybridSearch', () => {
             expect.any(Number),
             settings,
             queryVector,
-            { signal: null }
+            { signal: null, threshold: 0 }
         );
     });
 });
