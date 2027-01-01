@@ -641,6 +641,17 @@ describe('applyBM25Scoring', () => {
         // With alpha=0, beta=1, ranking should be purely by BM25
         expect(vectorOnly[0].score).not.toBe(bm25Only[0].score);
     });
+
+    it('falls back to tokenize(query) when the pre-tokenized query is empty', () => {
+        const results = [
+            { hash: 1, text: 'wizard content', score: 0.9 },
+            { hash: 2, text: 'fox content', score: 0.8 },
+        ];
+
+        const scored = applyBM25Scoring(results, 'fox', { queryTokens: [] });
+
+        expect(scored[0].hash).toBe(2);
+    });
 });
 
 // =============================================================================
@@ -799,5 +810,15 @@ describe('CJK segmentation', () => {
             warn.mockRestore();
             setCjkTokenizerMode('intl');
         }
+    });
+
+    it('cuts a span with the mode it is handed, so the query path can use the index mode', () => {
+        const text = '勇敢な戦士がドラゴンと戦った';
+
+        const tiny = extractCJKTokens(text, 'tiny_segmenter');
+        const intl = extractCJKTokens(text, 'intl');
+
+        expect(tiny).toContain('戦っ');
+        expect(intl).not.toContain('戦っ');
     });
 });

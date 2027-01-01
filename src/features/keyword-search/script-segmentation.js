@@ -3,7 +3,7 @@
  * SCRIPT SEGMENTATION — shared tokenization primitives
  * ============================================================================
  * Single source of truth for script detection, locale mapping, segmenter
- * resolution, and Latin word matching. Imported by both the ingest path
+ * resolution, and Latin word splitting. Imported by both the ingest path
  * (bm25-scorer.js -> encodeSparseVector) and the query path
  * (query-keyword-extractor.js), so the two CANNOT drift apart — which is how
  * the accent-stripping bug previously slipped into one path but not the other.
@@ -29,20 +29,12 @@ export const CJK_CHAR_RE = new RegExp('[' + _SEGMENTED_RANGES + ']');
 export const KANA_RE = /[぀-ゟ゠-ヿ]/;
 
 /**
- * Latin/alphabetic word matcher (accent-preserving). For .match()-based
- * extraction. \p{L} keeps accented letters (é, ñ, ç, ü, ...) and any other
- * Unicode script's letters. Global + Unicode flags.
- */
-// \p{M} keeps combining marks (Indic matras/virama, Arabic harakat, etc.)
-// so Indic/Arabic words tokenize as whole units instead of broken fragments.
-export const LATIN_TOKEN_RE = /[\p{L}\p{M}][\p{L}\p{M}\d'_-]{2,}/gu;
-
-/**
  * Non-word character class (accent-preserving) for strip-and-split
  * tokenization. Keeps Unicode letters, numbers and underscore; replaces
- * everything else with a space. Drop-in Unicode-aware replacement for the
- * old ASCII-only /[^\w\s]/g — identical output for ASCII text, but no longer
- * strips accents.
+ * everything else with a space. The one Latin cut both the index (tokenize)
+ * and the query (extractQueryKeywords) use, so their Latin tokens match. \p{M}
+ * keeps combining marks (Indic matras/virama, Arabic harakat, etc.) so
+ * Indic/Arabic words stay whole instead of falling apart.
  */
 export const NON_WORD_RE = /[^\p{L}\p{M}\p{N}_\s]/gu;
 

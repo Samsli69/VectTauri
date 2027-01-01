@@ -30,6 +30,10 @@ vi.mock('../src/features/keyword-search/bm25-scorer.js', () => ({
     // stemToken: identity function in tests (real one stems English Latin tokens).
     // hybrid-search.js calls it on every query token after extraction.
     stemToken: vi.fn((token) => token),
+    // query-keyword-extractor.js cuts CJK spans through these, and hybrid-search.js falls back to tokenize(query).
+    getCjkTokenizerMode: vi.fn(() => 'intl'),
+    extractCJKTokens: vi.fn((text) => [String(text).toLowerCase()]),
+    tokenize: vi.fn((text) => [String(text).toLowerCase()]),
     createBM25Scorer: vi.fn((documents) => {
         // Simple mock BM25 scorer that scores based on query term overlap
         const docs = documents.map(d => {
@@ -936,6 +940,26 @@ describe('hybridSearch', () => {
             queryVector,
             { signal: null, threshold: 0 }
         );
+    });
+
+    it('falls back to tokenize(query) when the extractor returns no tokens (A2)', async () => {
+        mockBackend.queryCollection.mockResolvedValue({
+            hashes: [1, 2],
+            metadata: [
+                { text: 'alpha content', score: 0.1 },
+                { text: '这个 beta content', score: 0.05 },
+            ],
+        });
+
+        // Under the jieba mode's stop-word locales (zh-Hans), 这个 is a stop word: the extractor yields nothing and
+        // the BM25 leg must still search with tokenize(query), which matches the document that carries it.
+        const results = await hybridSearch('test-collection', '这个', 2, {
+            cjk_tokenizer_mode: 'jieba',
+            hybrid_native_prefer: false,
+            hybrid_fusion_method: 'rrf',
+        });
+
+        expect(results.hashes[0]).toBe(2);
     });
 });
 

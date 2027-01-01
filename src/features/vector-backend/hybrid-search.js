@@ -19,6 +19,7 @@ import {
     extractQueryKeywords,
     RETRIEVAL_KEYWORD_LEVELS,
     isCJKToken,
+    tokenize,
 } from '../keyword-search/index.js';
 import { log } from '../../sillytavern/log.js';
 import { keywordTexts } from './stored-chunk.js';
@@ -476,7 +477,11 @@ function performBM25Search(results, query, options = {}) {
     const level = settings?.hybrid_keyword_level || 'balance';
     const maxKeywords = RETRIEVAL_KEYWORD_LEVELS[level]?.maxKeywords ?? 50;
     const rawKeywords = extractQueryKeywords(query, maxKeywords, settings?.cjk_tokenizer_mode);
-    const queryTokens = rawKeywords.map(token => isCJKToken(token) ? token : stemToken(token));
+    let queryTokens = rawKeywords.map(token => isCJKToken(token) ? token : stemToken(token));
+    if (queryTokens.length === 0) {
+        // An empty extractor still searches: cut the query as the index does, as applyBM25Scoring does for A1.
+        queryTokens = tokenize(query);
+    }
     log.verbose(`[HybridSearch] BM25 query tokens (${queryTokens.length})`);
     if (log.enabled('trace')) log.trace(`[HybridSearch] BM25 query tokens: [${queryTokens.join(', ')}]`);
     const scoredResults = results.map((result, idx) => {

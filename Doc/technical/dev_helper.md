@@ -351,15 +351,16 @@ Insert and query share 1 set of building blocks, so the 2 can never cut the same
 
 | Part | What |
 | --- | --- |
-| The shared building blocks | `src/features/keyword-search/script-segmentation.js`: `CJK_SPAN_RE`, `CJK_CHAR_RE`, `KANA_RE`, `LATIN_TOKEN_RE`, `NON_WORD_RE`, `localeForSpan()`, `getSegmenter()` |
+| The shared building blocks | `src/features/keyword-search/script-segmentation.js`: `CJK_SPAN_RE`, `CJK_CHAR_RE`, `KANA_RE`, `NON_WORD_RE`, `localeForSpan()`, `getSegmenter()` |
 | Insert | `src/features/keyword-search/bm25-scorer.js`: `tokenize()`, which `encodeSparseVector()` in `src/features/vector-backend/sparse-vector-encoder.js` calls |
 | Query | `src/features/keyword-search/query-keyword-extractor.js`: `extractQueryKeywords()` and `isCJKToken()` |
 | Stop words | Picked per mode through `src/features/keyword-search/language-modes.js` (`LANGUAGE_MODES`) and `isStopWord()` in `stop-words.js`. Each CJK tokenizer mode names its `stopLocales`, like `korean` with `['en','ko']`, and only those lists are read. English is always on |
 
-- **Scripts with spaces**, Latin, Cyrillic, Greek, Arabic and so on, are split by Unicode-aware patterns: `LATIN_TOKEN_RE` (`\p{L}...`) for query keywords, `NON_WORD_RE` (`[^\p{L}\p{M}\p{N}_\s]`) for BM25. Accents stay, so `café`, `niño` and `résumé` stay whole.
+- **Scripts with spaces**, Latin, Cyrillic, Greek, Arabic and so on, are split by `NON_WORD_RE` (`[^\p{L}\p{M}\p{N}_\s]`) on both paths: `tokenize()` at insert, and `extractQueryKeywords()` at query, which keeps the same pieces of 2+ characters (2-letter acronyms and numbers included). Accents stay, so `café`, `niño` and `résumé` stay whole.
+- **Query tokens match the index tokens**: `extractQueryKeywords()` cuts CJK spans with the same `extractCJKTokens()` as `tokenize()` (the mode's Jieba / TinySegmenter / Intl segmenter, run-merged proper names, solo CJK words), so a query word is a token the index really holds. If the extractor yields nothing (for instance a word the mode treats as a stop word), A2's BM25 leg falls back to `tokenize(query)`, as A1's does.
 - **Scripts without spaces**, CJK Han, Kana, Hangul, Thai, Lao, Myanmar and Khmer, are matched by `CJK_SPAN_RE`, sent to the right `Intl.Segmenter` locale by `localeForSpan()`, and split into pairs of characters when that API isn't there.
 - **Adding a language** is 1 Unicode range in `CJK_SPAN_RE` and `CJK_CHAR_RE`, and 1 `[/range/, 'locale']` line in `SCRIPT_LOCALE_MAP`. Nothing else changes.
-- **Combining marks** (`\p{M}`) stay in `LATIN_TOKEN_RE` and `NON_WORD_RE`, so Indic words, with their matras and virama, and Arabic ones, with their harakat, stay whole instead of falling apart.
+- **Combining marks** (`\p{M}`) stay in `NON_WORD_RE`, so Indic words, with their matras and virama, and Arabic ones, with their harakat, stay whole instead of falling apart.
 
 **Stop words follow the CJK tokenizer dropdown,** not 1 list of everything. `language-modes.js` holds 1 record per mode with its `stopLocales`, and `tokenize()` at insert and `extractQueryKeywords()` at query both filter with `isStopWord(token, stopLocalesForMode(mode))`. A Korean collection reads `['en','ko']` only, never the Chinese list. Traditional and Simplified are told apart only by the `jieba_tw` and `jieba` modes.
 

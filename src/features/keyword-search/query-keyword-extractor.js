@@ -1,10 +1,14 @@
 // Source of truth for query-time keyword extraction (runs client-side; the
-// similharity server only receives the pre-computed sparse vector). Shares its
-// script/locale/Latin primitives with the ingest path via script-segmentation.js.
+// similharity server only receives the pre-computed sparse vector). Cuts its
+// tokens exactly as the index does: CJK spans through extractCJKTokens (the
+// collection's tokenizer mode, run-merged proper names, single-character
+// words) and Latin text through the same NON_WORD_RE split and 2-character
+// minimum as tokenize(), so every query token exists in the indexed tokens.
 
 import { isStopWord } from './stop-words.js';
-import { CJK_SPAN_RE, CJK_CHAR_RE, LATIN_TOKEN_RE, getSegmenter } from './script-segmentation.js';
+import { CJK_SPAN_RE, CJK_CHAR_RE, NON_WORD_RE } from './script-segmentation.js';
 import { stopLocalesForMode } from './language-modes.js';
+import { extractCJKTokens, getCjkTokenizerMode } from './bm25-scorer.js';
 import { log } from '../../sillytavern/log.js';
 
 export const RETRIEVAL_KEYWORD_LEVELS = {
@@ -14,7 +18,9 @@ export const RETRIEVAL_KEYWORD_LEVELS = {
 };
 
 /**
- * Extract search keywords from a mixed Latin/CJK query string.
+ * Extract search keywords from a mixed Latin/CJK query string, cut as the index cuts its text (BM25 query tokens
+ * live in the same token space as the indexed document tokens: same CJK mode and segmenter, same Latin split and
+ * minimum length, same stop words).
  *
  * CJK tokens take priority. If CJK fills the primary budget (maxKeywords),
  * +10 overflow slots are given to Latin tokens. Frequency-ranked within
@@ -22,11 +28,13 @@ export const RETRIEVAL_KEYWORD_LEVELS = {
  *
  * @param {string} searchText
  * @param {number} [maxKeywords=50]
+ * @param {string|null} [mode=null] - The CJK tokenizer mode to cut with; the module's current mode when absent
  * @returns {string[]}
  */
 export function extractQueryKeywords(searchText, maxKeywords = 50, mode = null) {
-    const locales = stopLocalesForMode(mode);
-    const text = searchText.toLowerCase();
+    const activeMode = mode ?? getCjkTokenizerMode();
+    const locales = stopLocalesForMode(activeMode);
+    const text = String(searchText ?? '').toLowerCase();
 
     function tallyTokens(sourceText) {
         const cjkFreq = new Map();
@@ -34,40 +42,22 @@ export function extractQueryKeywords(searchText, maxKeywords = 50, mode = null) 
 
         const spans = sourceText.match(CJK_SPAN_RE) || [];
         for (const span of spans) {
-            let usedSegmenter = false;
-
-            if (typeof Intl !== 'undefined' && Intl.Segmenter) {
-                try {
-                    const seg = getSegmenter(span);
-                    if (!seg) throw new Error('no segmenter');
-                    const segs = Array.from(seg.segment(span));
-                    const multiChar = segs.filter(s => s.isWordLike && s.segment.length >= 2);
-                    if (multiChar.length > 0) {
-                        for (const { segment } of multiChar) {
-                            if (!isStopWord(segment, locales)) {
-                                cjkFreq.set(segment, (cjkFreq.get(segment) || 0) + 1);
-                            }
-                        }
-                        usedSegmenter = true;
-                    }
-                } catch (_) { /* fallthrough */ }
-            }
-
-            if (!usedSegmenter) {
-                for (let i = 0; i + 1 < span.length; i++) {
-                    const bigram = span.slice(i, i + 2);
-                    if (!isStopWord(bigram, locales)) {
-                        cjkFreq.set(bigram, (cjkFreq.get(bigram) || 0) + 1);
-                    }
+            // The index's own cut: jieba / jieba_tw / tiny_segmenter / Intl run-merging (proper names kept whole),
+            // solo CJK words kept, overlapping-bigram fallback when no segmenter exists.
+            for (const token of extractCJKTokens(span, activeMode)) {
+                if (!isStopWord(token, locales)) {
+                    cjkFreq.set(token, (cjkFreq.get(token) || 0) + 1);
                 }
             }
         }
 
-        const latinMatches = sourceText.match(LATIN_TOKEN_RE) || [];
-        // The index cuts words at apostrophes and hyphens (tokenize), so "l'auberge" is looked for as "auberge".
-        for (const tok of latinMatches.flatMap(match => match.split(/['-]/)).filter(piece => piece.length > 2)) {
-            if (!isStopWord(tok, locales)) {
-                latinFreq.set(tok, (latinFreq.get(tok) || 0) + 1);
+        // Cut Latin exactly as tokenize() does: strip the segmented spans, lowercase, split on every non-word
+        // character (apostrophes and hyphens included), keep pieces of 2+ characters (2-letter acronyms such as "MJ",
+        // numbers, underscore words), then drop this mode's stop words.
+        const latinText = sourceText.replace(CJK_SPAN_RE, ' ').toLowerCase();
+        for (const token of latinText.replace(NON_WORD_RE, ' ').trim().split(/\s+/)) {
+            if (token.length >= 2 && !isStopWord(token, locales)) {
+                latinFreq.set(token, (latinFreq.get(token) || 0) + 1);
             }
         }
 

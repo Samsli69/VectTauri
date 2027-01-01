@@ -268,6 +268,22 @@ describe('a Vectra collection', () => {
         expect(a2.scoresSynthetic).toBe(true);
         expect(a2.metadata.map(hit => hit.hash)).toEqual([111, 222]);
     });
+
+    it('cuts a CJK query name as the index does, so A1 and A2 both rank the event that carries it first', async () => {
+        plainQueryResponder = () => jsonResponse({
+            success: true,
+            results: [
+                { hash: 1, text: 'The harbor at dawn.', score: 0.2, metadata: { eventbase: true, event_id: 'event-1' } },
+                { hash: 2, text: '艾莉絲走進酒館，燈火通明。', score: 0.19, metadata: { eventbase: true, event_id: 'event-2' } },
+            ],
+        });
+
+        const a1 = await queryCollection(VECTRA_KEY, '艾莉絲', 2, settingsWith({ vector_backend: 'standard', keyword_scoring_method: 'bm25' }));
+        expect(a1.hashes[0]).toBe(2);
+
+        const a2 = await queryCollection(VECTRA_KEY, '艾莉絲', 2, settingsWith({ vector_backend: 'standard', keyword_scoring_method: 'hybrid' }));
+        expect(a2.hashes[0]).toBe(2);
+    });
 });
 
 describe('a failing backend or embedding', () => {

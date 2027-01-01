@@ -23,7 +23,7 @@ import {
     isStopWord,
 } from '../src/features/keyword-search/stop-words.js';
 
-import { LATIN_TOKEN_RE, NON_WORD_RE, localeForSpan, getSegmenter, CJK_CHAR_RE } from '../src/features/keyword-search/script-segmentation.js';
+import { NON_WORD_RE, localeForSpan, getSegmenter, CJK_CHAR_RE } from '../src/features/keyword-search/script-segmentation.js';
 
 // ── §6.1–6.3: stopLocalesForMode returns correct locale arrays ────────────────
 
@@ -144,24 +144,20 @@ describe('English stop-word baseline in tokenize()', () => {
 
 // ── W2 (§9.4): Indic/combining-mark tokenizer fix ────────────────────────────
 
-describe('W2 — Indic combining-mark fix (LATIN_TOKEN_RE / NON_WORD_RE)', () => {
+describe('W2 — Indic combining-mark fix (NON_WORD_RE)', () => {
     it('NON_WORD_RE preserves combining marks (does not strip matras)', () => {
         // "हराया" has matra ा (U+093E, \p{M}) — should survive after strip
         const stripped = 'हराया'.replace(NON_WORD_RE, ' ');
         expect(stripped).toBe('हराया');
     });
 
-    it('LATIN_TOKEN_RE matches whole Indic words including matras', () => {
-        const tokens = 'हराया युद्ध'.match(LATIN_TOKEN_RE) || [];
-        // Both words must be captured intact (each >= 3 chars including combining marks)
-        expect(tokens).toContain('हराया');
-        expect(tokens).toContain('युद्ध');
-    });
+    it('keeps whole Indic words with their matras on the shared query and index cut', async () => {
+        const { tokenize } = await import('../src/features/keyword-search/bm25-scorer.js');
+        const { extractQueryKeywords } = await import('../src/features/keyword-search/query-keyword-extractor.js');
+        const text = 'हराया युद्ध';
 
-    it('LATIN_TOKEN_RE still matches normal ASCII words unchanged', () => {
-        const tokens = 'hello world foo'.match(LATIN_TOKEN_RE) || [];
-        expect(tokens).toContain('hello');
-        expect(tokens).toContain('world');
+        expect(extractQueryKeywords(text, 50, 'intl')).toEqual(expect.arrayContaining(['हराया', 'युद्ध']));
+        expect(extractQueryKeywords(text, 50, 'intl').sort()).toEqual(tokenize(text).sort());
     });
 
     it('NON_WORD_RE still strips punctuation from ASCII text', () => {
@@ -355,6 +351,65 @@ describe('Ingest/query stop-word parity', () => {
             const queryTokens = extractQueryKeywords(text, 50, 'intl').map(stemToken);
             expect(queryTokens.sort(), text).toEqual(words.sort());
             expect(tokenize(text), text).toEqual(expect.arrayContaining(queryTokens));
+        }
+    });
+});
+
+// ── KW-QIDX-1: query tokens live in the index's token space ──────────────────
+describe('Ingest/query token parity (query cut as the index cuts it)', () => {
+    const queryTokensOf = async (text, mode) => {
+        const { extractQueryKeywords, isCJKToken } = await import('../src/features/keyword-search/query-keyword-extractor.js');
+        const { stemToken } = await import('../src/features/keyword-search/bm25-scorer.js');
+        return extractQueryKeywords(text, 50, mode).map(token => (isCJKToken(token) ? token : stemToken(token)));
+    };
+
+    it('keeps a CJK proper name whole in the default intl mode, as the index does', async () => {
+        const { tokenize, setCjkTokenizerMode } = await import('../src/features/keyword-search/bm25-scorer.js');
+        setCjkTokenizerMode('intl');
+
+        expect(await queryTokensOf('艾莉絲', 'intl')).toContain('艾莉絲');
+        expect((await queryTokensOf('艾莉絲走進酒館', 'intl')).sort()).toEqual(tokenize('艾莉絲走進酒館').sort());
+        expect(await queryTokensOf('艾莉絲', 'intl')).toEqual(['艾莉絲']);
+    });
+
+    it('keeps a single-character CJK word, as the index does', async () => {
+        const { tokenize, setCjkTokenizerMode } = await import('../src/features/keyword-search/bm25-scorer.js');
+        setCjkTokenizerMode('intl');
+
+        expect(await queryTokensOf('劍', 'intl')).toEqual(['劍']);
+        expect((await queryTokensOf('酒館 劍', 'intl')).sort()).toEqual(tokenize('酒館 劍').sort());
+    });
+
+    it('keeps 2-letter Latin acronyms and numbers, as the index does', async () => {
+        const { tokenize, setCjkTokenizerMode } = await import('../src/features/keyword-search/bm25-scorer.js');
+        setCjkTokenizerMode('intl');
+
+        expect(await queryTokensOf('MJ', 'intl')).toEqual(['mj']);
+        expect((await queryTokensOf('MJ leads 42 raids', 'intl')).sort()).toEqual(tokenize('MJ leads 42 raids').sort());
+    });
+
+    it('cuts Japanese kana with TinySegmenter in tiny_segmenter mode, as the index does', async () => {
+        const { tokenize, setCjkTokenizerMode } = await import('../src/features/keyword-search/bm25-scorer.js');
+        setCjkTokenizerMode('tiny_segmenter');
+        try {
+            const text = '勇敢な戦士がドラゴンと戦った';
+            const tokens = await queryTokensOf(text, 'tiny_segmenter');
+            expect(tokens).toContain('戦っ');
+            expect(tokens.sort()).toEqual(tokenize(text).sort());
+        } finally {
+            setCjkTokenizerMode('intl');
+        }
+    });
+
+    it('cuts with the index fallback when jieba is selected but its cutter is not loaded', async () => {
+        const { tokenize, setCjkTokenizerMode } = await import('../src/features/keyword-search/bm25-scorer.js');
+        setCjkTokenizerMode('jieba');
+        try {
+            const tokens = await queryTokensOf('艾莉絲走進酒館', 'jieba');
+            expect(tokens).toContain('艾莉絲');
+            expect(tokens.sort()).toEqual(tokenize('艾莉絲走進酒館').sort());
+        } finally {
+            setCjkTokenizerMode('intl');
         }
     });
 });

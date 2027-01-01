@@ -985,14 +985,16 @@ function _segmentWithCutter(span, cut, label) {
  * language, edit ./script-segmentation.js (CJK_SPAN_RE + SCRIPT_LOCALE_MAP).
  *
  * @param {string} text
+ * @param {string} [mode] - Tokenizer mode to cut with; defaults to the module's current mode, which is what
+ *   tokenize() uses. The query path passes the search's configured mode so it cuts as the index does.
  * @returns {string[]}
  */
-function extractCJKTokens(text) {
+function extractCJKTokens(text, mode = cjkTokenizerMode) {
     const spans = text.match(CJK_SPAN_RE);
     if (!spans) return [];
 
     const tokens = [];
-    const _tokenizer = tokenizerForMode(cjkTokenizerMode);
+    const _tokenizer = tokenizerForMode(mode);
     for (const span of spans) {
         // jieba mode: Chinese-only spans use Jieba if preloaded.
         // Japanese kana spans intentionally stay on Intl/tiny paths.
