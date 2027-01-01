@@ -116,7 +116,7 @@ import { readEveryPage } from "../../shared/paged-listing.js";
 import { getContext } from "../../sillytavern/chat.js";
 import { log } from "../../sillytavern/log.js";
 import { openChunkVisualizer } from "./chunk-visualizer.js";
-import { mergeSearchPieceResults } from "./search-results-core.js";
+import { formatKeywordFilter, mergeSearchPieceResults, parseKeywordFilter } from "./search-results-core.js";
 import { searchPieces } from "../embedding/index.js";
 import { bindSizeInspector } from "./size-inspector.js";
 import { editCollectionSettings, renameCollection, switchCollectionModel } from "./collection-dialogs.js";
@@ -1846,9 +1846,9 @@ async function scanKeywords(button) {
   }
 }
 
-/** The keywords in the filter, lower case. */
+/** The keywords in the filter, lower case: exact keywords, a quoted one holding a comma kept whole. */
 function activeKeywords() {
-  return browserState.keywordFilter.toLowerCase().split(",").map((k) => k.trim()).filter(Boolean);
+  return parseKeywordFilter(browserState.keywordFilter);
 }
 
 /** Paints the scanned keywords as buttons; before a scan there are none to paint. */
@@ -1863,10 +1863,11 @@ function renderKeywordTags() {
  */
 function toggleKeywordFilter(keyword) {
   const keywords = activeKeywords();
-  const index = keywords.indexOf(keyword.toLowerCase());
+  const normalized = keyword.toLowerCase();
+  const index = keywords.indexOf(normalized);
   if (index >= 0) keywords.splice(index, 1);
-  else keywords.push(keyword.toLowerCase());
-  browserState.keywordFilter = keywords.join(", ");
+  else keywords.push(normalized);
+  browserState.keywordFilter = formatKeywordFilter(keywords);
   $("#vectfox_keyword_filter").val(browserState.keywordFilter);
   renderKeywordTags();
 }

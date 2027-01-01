@@ -30,7 +30,11 @@ vi.mock('../src/features/lorebase/index.js', () => ({
     loreBaseStorageRows: async () => [],
 }));
 vi.mock('../src/features/eventbase/index.js', () => ({ STORY_LINKS_FILE_TYPE: 'vectfox-story-links' }));
-vi.mock('../src/features/vector-backend/index.js', () => ({ clearCollectionMetadataCache: vi.fn(), queryMultipleCollections: vi.fn(async () => ({})) }));
+vi.mock('../src/features/vector-backend/index.js', () => ({
+    clearCollectionMetadataCache: vi.fn(),
+    queryMultipleCollections: vi.fn(async () => ({})),
+    qdrantTarget: (collectionId) => ({ collectionId, filters: {} }),
+}));
 vi.mock('../src/features/embedding/index.js', () => ({ searchPieces: text => [text], getModelFromSettings: () => 'baai/bge-m3' }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: async () => true }));
 vi.mock('../src/sillytavern/popup.js', () => ({
@@ -149,4 +153,45 @@ it('stops a search in flight when the browser closes', async () => {
     await vi.waitFor(() => expect(signal).toBeInstanceOf(AbortSignal));
     host.close?.();
     await vi.waitFor(() => expect(signal.aborted).toBe(true));
+});
+
+it('filters on a scanned keyword that holds a comma, and paints its tag pressed', async () => {
+    const chunks = [
+        { hash: 1, metadata: { keywords: ['red, blue'] } },
+        { hash: 2, metadata: { keywords: ['red'] } },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: chunks, total: chunks.length, hasMore: false }))));
+    try {
+        void openDatabaseBrowser();
+        await vi.waitFor(() => expect(document.body.innerHTML).toContain(COLLECTION_ID));
+
+        document.querySelector('[data-browser-action="scan-keywords"]').click();
+        await vi.waitFor(() => expect(document.querySelector('#vectfox_keyword_tags').textContent).toContain('red, blue (1)'));
+        const commaTag = () => [...document.querySelectorAll('#vectfox_keyword_tags [data-keyword]')].find(button => button.dataset.keyword === 'red, blue');
+        commaTag().click();
+        await vi.waitFor(() => expect(document.querySelector('#vectfox_keyword_filter').value).toBe('"red, blue"'));
+        expect(commaTag().getAttribute('aria-pressed')).toBe('true');
+
+        queryMultipleCollections.mockResolvedValue({
+            [`qdrant:${COLLECTION_ID}`]: {
+                hashes: [1, 2],
+                metadata: [
+                    { text: 'The comma chunk.', score: 0.9, keywords: ['red, blue'] },
+                    { text: 'The red-only chunk.', score: 0.8, keywords: ['red'] },
+                ],
+            },
+        });
+        document.querySelector('#vectfox_semantic_search').value = 'the gate';
+        document.querySelector('#vectfox_search_btn').click();
+        await vi.waitFor(() => expect(document.querySelector('#vectfox_search_results').innerHTML).toContain('The comma chunk.'));
+
+        expect(document.querySelector('#vectfox_search_results').innerHTML).not.toContain('The red-only chunk.');
+        expect(document.querySelector('#vectfox_search_results').innerHTML).toContain('2 before the keyword filter');
+
+        commaTag().click();
+        await vi.waitFor(() => expect(document.querySelector('#vectfox_keyword_filter').value).toBe(''));
+        expect(commaTag().getAttribute('aria-pressed')).toBe('false');
+    } finally {
+        vi.unstubAllGlobals();
+    }
 });

@@ -4,7 +4,7 @@
  * first, cut to topK, as one search returns them; a collection shows an error only when every piece failed there.
  */
 import { describe, expect, it } from 'vitest';
-import { mergeSearchPieceResults } from '../src/features/database-browser/search-results-core.js';
+import { formatKeywordFilter, mergeSearchPieceResults, parseKeywordFilter } from '../src/features/database-browser/search-results-core.js';
 
 const hits = (...pairs) => ({ hashes: pairs.map(([hash]) => hash), metadata: pairs.map(([hash, score]) => ({ text: `chunk ${hash}`, score })) });
 
@@ -30,5 +30,26 @@ describe('mergeSearchPieceResults', () => {
         ], 5);
         expect(merged.harbor).toEqual(hits([1, 0.8]));
         expect(merged.tides.error).toBe('timeout');
+    });
+});
+
+describe('the keyword filter box', () => {
+    it('splits on commas and trims, as typed', () => {
+        expect(parseKeywordFilter(' Harbor, storm ')).toEqual(['harbor', 'storm']);
+        expect(parseKeywordFilter('')).toEqual([]);
+        expect(parseKeywordFilter('harbor,, storm,')).toEqual(['harbor', 'storm']);
+    });
+
+    it('reads a quoted keyword holding a comma or a quote as one exact keyword', () => {
+        expect(parseKeywordFilter('"red, blue", harbor')).toEqual(['red, blue', 'harbor']);
+        expect(parseKeywordFilter('"say ""hi""", harbor')).toEqual(['say "hi"', 'harbor']);
+        expect(parseKeywordFilter('"red, blue')).toEqual(['red, blue']);
+    });
+
+    it('writes keywords holding a comma or quote so they read back unchanged', () => {
+        const keywords = ['harbor', 'red, blue', 'say "hi"', ' padded '];
+        const text = formatKeywordFilter(keywords);
+        expect(text).toBe('harbor, "red, blue", "say ""hi""", " padded "');
+        expect(parseKeywordFilter(text)).toEqual(keywords);
     });
 });

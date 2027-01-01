@@ -399,7 +399,7 @@ function keywordCard() {
                     input({ id: 'vectfox_keyword_filter', placeholder: 'Separated by commas' }),
                     iconButton({ icon: 'fa-xmark', title: 'Clear the keywords', data: { 'browser-action': 'clear-keywords' } }),
                 ]),
-                hint({ text: 'Scan lists the keywords your collections hold. Click one to add or drop it.' }),
+                hint({ text: 'Scan lists the keywords your collections hold. Click one to add or drop it. Put a keyword that holds a comma in double quotes.' }),
             ])}
             <div id="vectfox_keyword_tags" class="vfx-control-row"></div>
         </div>
