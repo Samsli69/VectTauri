@@ -21,12 +21,13 @@ vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => ()
 
 const { getQueryVector, getQueryVectors } = await import('../src/features/vector-backend/vector-api.js');
 const { clearEmbeddingCache, embeddingCacheStats } = await import('../src/features/vector-backend/embedding-cache.js');
-const { getBackendForCollection } = await import('../src/features/vector-backend/backend-registry.js');
+const { getBackend, getBackendForCollection } = await import('../src/features/vector-backend/backend-registry.js');
 
 const SETTINGS = { embedding_provider: 'openrouter', embedding_openrouter_model: 'embed-model-a' };
 
 beforeEach(() => {
     clearEmbeddingCache();
+    getBackend.mockReset();
     getBackendForCollection.mockReset();
 });
 
@@ -83,10 +84,12 @@ describe('getQueryVectors', () => {
     // LoreBase embeds its search texts here once a reply, then searches each with its vector (searchCollectionsTogether).
     it('embeds the unique texts once across calls', async () => {
         const backend = { embedQueries: vi.fn(async texts => texts.map(text => [text.length])) };
-        getBackendForCollection.mockResolvedValue(backend);
+        getBackend.mockResolvedValue(backend);
 
         const vectors = await getQueryVectors(['alpha', 'beta', 'alpha'], SETTINGS);
         expect(vectors).toEqual([[5], [4], [5]]);
+        expect(getBackend).toHaveBeenCalledWith(SETTINGS);
+        expect(getBackendForCollection).not.toHaveBeenCalled();
         expect(backend.embedQueries).toHaveBeenCalledTimes(1);
         expect(backend.embedQueries.mock.calls[0][0]).toEqual(['alpha', 'beta']);
 
@@ -106,7 +109,7 @@ describe('getQueryVectors', () => {
                 });
             }),
         };
-        getBackendForCollection.mockResolvedValue(backend);
+        getBackend.mockResolvedValue(backend);
         const lore = new AbortController();
         const search = new AbortController();
 
@@ -119,5 +122,28 @@ describe('getQueryVectors', () => {
         expect(sentSignals[0].aborted).toBe(false);
         finish();
         await expect(searchVectors).resolves.toEqual([[6]]);
+    });
+
+    it('routes by the active backend, never initializing Qdrant for a Standard call', async () => {
+        const backend = { embedQueries: vi.fn(async texts => texts.map(text => [text.length])) };
+        getBackend.mockResolvedValue(backend);
+        const settings = { ...SETTINGS, vector_backend: 'standard' };
+
+        await expect(getQueryVectors(['alpha'], settings)).resolves.toEqual([[5]]);
+
+        expect(getBackend).toHaveBeenCalledWith(settings);
+        expect(getBackendForCollection).not.toHaveBeenCalled();
+        expect(backend.embedQueries).toHaveBeenCalledWith(['alpha'], settings, { signal: expect.any(AbortSignal) });
+    });
+
+    it.each([
+        ['the active backend returns no vectors for the provider', { embedQueries: vi.fn(async () => null) }],
+        ['the active backend offers no batch embedding', {}],
+    ])('fails clearly, without retrying, when %s', async (_, backend) => {
+        getBackend.mockResolvedValue(backend);
+
+        await expect(getQueryVectors(['alpha'], { ...SETTINGS, vector_backend: 'standard' }))
+            .rejects.toMatchObject({ code: 'embedding_queries_unavailable' });
+        if (backend.embedQueries) expect(backend.embedQueries).toHaveBeenCalledTimes(1);
     });
 });

@@ -12,7 +12,7 @@ import {
 } from '../../shared/constants.js';
 import { resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
 import { ON_STEP_FAILURE, STEP_KINDS, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
-import { embeddingProviderLabel, embeddingSetupProblem } from '../embedding/index.js';
+import { canEmbedQueryTexts, embeddingProviderLabel, embeddingSetupProblem } from '../embedding/index.js';
 import { cleanText } from '../text-cleaning/index.js';
 import { getQueryVectors } from '../vector-backend/index.js';
 import { collectionInUse } from './eventbase-chat-collections.js';
@@ -86,7 +86,9 @@ async function findQuotes(reading, collectionId, settings, signal) {
     };
     const whole = exactQuotes(reading, { isWhole: true });
     const least = Number(settings.eventbase_quote_similarity) || 0;
-    const close = whole.length || least <= 0 || embeddingSetupProblem(settings) ? null : closeExpressions(reading);
+    // A comparison by meaning needs the vectors themselves: a host-embedded source on Standard, or a source the
+    // TauriTavern transport cannot embed, would send a request that returns no vector to compare.
+    const close = whole.length || least <= 0 || embeddingSetupProblem(settings) || !canEmbedQueryTexts(settings) ? null : closeExpressions(reading);
     if (!close) return { quotes: secretsOf(whole.length ? whole : exactQuotes(reading)), compared: null };
     const vectors = await vectorsOf([close.text, close.shared, ...close.candidates.map(({ text }) => text)], settings, signal);
     const closest = closestExpression(close.candidates, vectors, least);

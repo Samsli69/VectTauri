@@ -21,7 +21,7 @@ vi.mock('../src/features/vector-backend/backend-registry.js', () => ({
 }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => () => {} }) }));
 
-const { getBackendForCollection, recordError, recordQuery } = await import('../src/features/vector-backend/backend-registry.js');
+const { getBackend, getBackendForCollection, recordError, recordQuery } = await import('../src/features/vector-backend/backend-registry.js');
 const { clearEmbeddingCache } = await import('../src/features/vector-backend/embedding-cache.js');
 const { QUERY_EMBEDDING_RETRY_PAUSE_MS, getQueryVectors, searchCollectionsTogether } = await import('../src/features/vector-backend/vector-api.js');
 
@@ -48,11 +48,12 @@ afterEach(() => vi.useRealTimers());
 describe('getQueryVectors', () => {
     it('embeds the texts in one request on the Qdrant backend, on the signal it is handed', async () => {
         const backend = fakeBackend();
-        getBackendForCollection.mockResolvedValue(backend);
+        getBackend.mockResolvedValue(backend);
         const controller = new AbortController();
 
         expect(await getQueryVectors(TEXTS, SETTINGS, { signal: controller.signal })).toEqual([[0, 1], [1, 1]]);
-        expect(getBackendForCollection).toHaveBeenCalledWith('qdrant', SETTINGS);
+        expect(getBackend).toHaveBeenCalledWith(SETTINGS);
+        expect(getBackendForCollection).not.toHaveBeenCalled();
         expect(backend.embedQueries.mock.calls).toEqual([[TEXTS, SETTINGS, { signal: controller.signal }]]);
     });
 
@@ -60,7 +61,7 @@ describe('getQueryVectors', () => {
         const backend = fakeBackend({
             embedQueries: vi.fn().mockRejectedValueOnce(new Error('503')).mockResolvedValueOnce([[0, 1], [1, 1]]),
         });
-        getBackendForCollection.mockResolvedValue(backend);
+        getBackend.mockResolvedValue(backend);
         const embedding = getQueryVectors(TEXTS, SETTINGS);
         await vi.advanceTimersByTimeAsync(QUERY_EMBEDDING_RETRY_PAUSE_MS);
         await expect(embedding).resolves.toHaveLength(2);
@@ -68,7 +69,7 @@ describe('getQueryVectors', () => {
 
         const invalidModel = Object.assign(new Error('model not found'), { code: 'invalid_model_config' });
         const wrongSetup = fakeBackend({ embedQueries: vi.fn().mockRejectedValue(invalidModel) });
-        getBackendForCollection.mockResolvedValue(wrongSetup);
+        getBackend.mockResolvedValue(wrongSetup);
         await expect(getQueryVectors(TEXTS, SETTINGS)).rejects.toBe(invalidModel);
         expect(wrongSetup.embedQueries).toHaveBeenCalledTimes(1);
     });
@@ -77,7 +78,7 @@ describe('getQueryVectors', () => {
         const controller = new AbortController();
         const ended = new Error('the run has ended');
         const backend = fakeBackend({ embedQueries: vi.fn().mockRejectedValue(new Error('503')) });
-        getBackendForCollection.mockResolvedValue(backend);
+        getBackend.mockResolvedValue(backend);
         const embedding = getQueryVectors(TEXTS, SETTINGS, { signal: controller.signal });
         const settled = embedding.then(() => 'resolved', error => error);
         await vi.advanceTimersByTimeAsync(QUERY_EMBEDDING_RETRY_PAUSE_MS / 2);

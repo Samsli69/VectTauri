@@ -79,6 +79,19 @@ export class VectorBackend {
     }
 
     /**
+     * Embed several query texts, when the backend can hand their vectors back: Qdrant's batch route, Standard's
+     * client-side sources. The default returns null: the backend embeds queries server-side and returns no vector.
+     * See src/features/vector-backend/vector-api.js getQueryVectors.
+     * @param {string[]} searchTexts
+     * @param {object} settings
+     * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the request
+     * @returns {Promise<number[][]|null>}
+     */
+    async embedQueries(searchTexts, settings, request = {}) {
+        return null;
+    }
+
+    /**
      * Query collection for similar vectors
      * @param {string} collectionId
      * @param {string} searchText

@@ -37,6 +37,7 @@ import {
     throwIfEmbeddingConfigError,
     warnIfEmbeddingSlow,
     fetchQueryEmbedding,
+    fetchQueryEmbeddings,
 } from '../embedding/index.js';
 import { CallQueue } from '../../shared/call-queue.js';
 import { INTERNAL_COLLECTION_IDS } from '../../shared/collection-ids.js';
@@ -560,6 +561,22 @@ export class StandardBackend extends VectorBackend {
         if (!this.pluginAvailable) return null;
         if (!CLIENT_SIDE_SOURCES.includes(settings.embedding_provider)) return null;
         return fetchQueryEmbedding(searchText, settings, await getProviderSpecificParams(settings, true), { signal });
+    }
+
+    /**
+     * Embed several query texts in one request (fetchQueryEmbeddings), for a caller that needs the vectors themselves:
+     * Quote similar wording's comparison by meaning. As embedQuery, only the client-side sources are embedded for
+     * VectFox, and null is returned for a host-embedded source or without the transport, so a caller skips the
+     * comparison instead of sending a request the host answers without vectors.
+     * @param {string[]} searchTexts
+     * @param {object} settings - VectFox settings
+     * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the request
+     * @returns {Promise<number[][]|null>} One vector for each text, in their order
+     */
+    async embedQueries(searchTexts, settings, { signal = null } = {}) {
+        if (!this.pluginAvailable) return null;
+        if (!CLIENT_SIDE_SOURCES.includes(settings.embedding_provider)) return null;
+        return fetchQueryEmbeddings(searchTexts, settings, await getProviderSpecificParams(settings, true), { signal });
     }
 
     /**

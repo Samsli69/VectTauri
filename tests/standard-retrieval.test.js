@@ -28,13 +28,14 @@ vi.mock('../src/features/embedding/index.js', () => ({
     throwIfEmbeddingConfigError: () => {},
     warnIfEmbeddingSlow: () => {},
     fetchQueryEmbedding: vi.fn(async () => [0.25, 0.75]),
+    fetchQueryEmbeddings: vi.fn(async texts => texts.map(() => [0.25, 0.75])),
 }));
 vi.mock('../src/shared/similharity-plugin.js', () => ({
     checkPluginAvailable: vi.fn(async () => true),
 }));
 
 import { StandardBackend } from '../src/features/vector-backend/standard.js';
-import { fetchQueryEmbedding } from '../src/features/embedding/index.js';
+import { fetchQueryEmbedding, fetchQueryEmbeddings } from '../src/features/embedding/index.js';
 
 const SETTINGS = {
     embedding_provider: 'transformers',
@@ -81,6 +82,42 @@ describe('StandardBackend.embedQuery', () => {
 
         expect(vector).toBeNull();
         expect(fetchQueryEmbedding).not.toHaveBeenCalled();
+    });
+});
+
+describe('StandardBackend.embedQueries', () => {
+    let backend;
+
+    beforeEach(() => {
+        backend = new StandardBackend();
+        backend.pluginAvailable = true;
+        fetchQueryEmbeddings.mockClear();
+    });
+
+    it('returns null for a source the host embeds itself', async () => {
+        const vectors = await backend.embedQueries(['the duel', 'the key'], { ...SETTINGS, embedding_provider: 'transformers' });
+
+        expect(vectors).toBeNull();
+        expect(fetchQueryEmbeddings).not.toHaveBeenCalled();
+    });
+
+    it.each(['custom', 'electronhub'])('embeds the query texts in one request for the client-side source %s', async (source) => {
+        const settings = { ...SETTINGS, embedding_provider: source };
+        const controller = new AbortController();
+
+        const vectors = await backend.embedQueries(['the duel', 'the key'], settings, { signal: controller.signal });
+
+        expect(vectors).toEqual([[0.25, 0.75], [0.25, 0.75]]);
+        expect(fetchQueryEmbeddings).toHaveBeenCalledExactlyOnceWith(['the duel', 'the key'], settings, {}, { signal: controller.signal });
+    });
+
+    it('returns null without the transport, even for a client-side source', async () => {
+        backend.pluginAvailable = false;
+
+        const vectors = await backend.embedQueries(['the duel'], { ...SETTINGS, embedding_provider: 'custom' });
+
+        expect(vectors).toBeNull();
+        expect(fetchQueryEmbeddings).not.toHaveBeenCalled();
     });
 });
 

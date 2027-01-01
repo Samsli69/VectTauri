@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ chat: [], prompts: {}, characters: ['Mara'], audiences: [], uuid: 'u1', setupProblem: '', maxContext: 8192, getQueryVectors: vi.fn() }));
+const host = vi.hoisted(() => ({ chat: [], prompts: {}, characters: ['Mara'], audiences: [], uuid: 'u1', setupProblem: '', canEmbed: true, maxContext: 8192, getQueryVectors: vi.fn() }));
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({ chat: host.chat, name1: 'Lina', maxContext: host.maxContext }), substituteParams: text => text.replace('{{char}}', 'Mara') }));
 vi.mock('../src/sillytavern/prompt-injection.js', () => ({
     extension_prompts: host.prompts,
@@ -16,7 +16,7 @@ vi.mock('../src/features/text-cleaning/index.js', () => ({ cleanText: text => te
 vi.mock('../src/features/eventbase/eventbase-subject-index.js', () => ({ knownCharacterNames: () => host.characters, secretAudiencesAt: (id, index, current) => (id === 'c' && index === 0 && current ? host.audiences : []) }));
 
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: () => host.uuid }));
-vi.mock('../src/features/embedding/index.js', () => ({ embeddingProviderLabel: () => 'test', embeddingSetupProblem: () => host.setupProblem }));
+vi.mock('../src/features/embedding/index.js', () => ({ embeddingProviderLabel: () => 'test', embeddingSetupProblem: () => host.setupProblem, canEmbedQueryTexts: () => host.canEmbed }));
 vi.mock('../src/features/vector-backend/index.js', () => ({ getQueryVectors: host.getQueryVectors }));
 vi.mock('../src/features/eventbase/scene-budget.js', () => ({ planSceneBudget: () => null }));
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({ collectionInUse: () => ({ collection: { collectionId: 'c' } }) }));
@@ -36,7 +36,7 @@ const say = (name, mes, more = {}) => ({ name, mes, is_user: name === 'Lina', se
 const vectorOf = text => (/argent/i.test(text) ? [1, 0.1] : [0.6, 0.8]);
 
 beforeEach(() => {
-    Object.assign(host, { uuid: 'u1', setupProblem: '', audiences: [], characters: ['Mara'] });
+    Object.assign(host, { uuid: 'u1', setupProblem: '', canEmbed: true, audiences: [], characters: ['Mara'] });
     host.getQueryVectors.mockReset().mockImplementation(async texts => texts.map(vectorOf));
     for (const tag of Object.keys(host.prompts)) delete host.prompts[tag];
     host.chat = [say('Mara', KEY), ...Array.from({ length: 40 }, (_, i) => say(i % 2 ? 'Mara' : 'Lina', `Le vent tourne sur le quai, ${i}.`)), say('Lina', 'Où est la clé en argent ?')];
@@ -125,6 +125,16 @@ describe('injectExactQuotes, by meaning', () => {
         host.setupProblem = 'No embedding provider selected';
         await injectExactQuotes(lately(), CLOSE, IN_USE, 8192);
         expect(host.getQueryVectors).not.toHaveBeenCalled();
+    });
+
+    it('sends no request when the provider cannot embed query texts itself (transformers, a host-embedded source on Standard)', async () => {
+        host.canEmbed = false;
+
+        await injectExactQuotes(lately(), CLOSE, IN_USE, 8192);
+        await previewExactQuotes('Où est la clé argentée ?', CLOSE, '');
+
+        expect(host.getQueryVectors).not.toHaveBeenCalled();
+        expect(quoted()).toBe('');
     });
 
     it('quotes nothing when LoreBase already says it in other words, by meaning or by the very words', async () => {

@@ -14,11 +14,11 @@ import { KEY_SLOTS, resolveBuiltinKey } from './builtin-credentials.js';
 import { assertSendableHeaders, sanitizeEmbeddingError, serverFailureText } from './builtin-safety.js';
 import { embeddingsFromCacheOr } from './embedding-cache.js';
 import { recordEmbeddingProviderCall } from './embedding-usage.js';
-import { CLIENT_SIDE_SOURCES } from '../../shared/embedding-sources.js';
+import { CLIENT_SIDE_SOURCES, WEBVIEW_EMBEDDING_SOURCES } from '../../shared/embedding-sources.js';
 
 export { CLIENT_SIDE_SOURCES };
 const OPENAI_STYLE_SOURCES = new Set(['llamacpp', 'koboldcpp', 'vllm']);
-const WEBVIEW_SOURCES = new Set([...CLIENT_SIDE_SOURCES, ...OPENAI_STYLE_SOURCES, 'ollama', 'openrouter']);
+const WEBVIEW_SOURCES = new Set(WEBVIEW_EMBEDDING_SOURCES);
 const OPENAI_BATCH_LIMIT = 32;
 const OPENROUTER_EMBEDDINGS_URL = 'https://openrouter.ai/api/v1/embeddings';
 /** Electron Hub's fixed API root (their docs: https://api.electronhub.ai/v1). */

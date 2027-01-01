@@ -22,7 +22,7 @@ vi.mock('../src/sillytavern/connection-settings.js', () => ({
 vi.mock('../src/features/vector-backend/sparse-vector-encoder.js', () => ({ encodeSparseVector: () => ({ indices: [1], values: [1] }) }));
 
 const {
-    embeddingModelName, embeddingSetupProblem, getModelFromSettings, resolveEmbeddingProfile, resolveProviderApiUrl,
+    canEmbedQueryTexts, embeddingModelName, embeddingSetupProblem, getModelFromSettings, resolveEmbeddingProfile, resolveProviderApiUrl,
 } = await import('../src/features/embedding/index.js');
 const { QdrantBackend } = await import('../src/features/vector-backend/qdrant.js');
 const { checkApiUrls, checkEmbeddingProvider } = await import('../src/features/diagnostics/infrastructure-checks.js');
@@ -161,5 +161,31 @@ describe("the embedding model, as LoreBase's model card names it (§7.2 of loreb
             await expect(checkEmbeddingProvider(settings)).resolves.toMatchObject({ status: 'fail', message: problem });
         }
         expect(embeddingSetupProblem({ embedding_provider: 'openrouter' })).toBe('OpenRouter selected but no model configured');
+    });
+});
+
+describe('canEmbedQueryTexts', () => {
+    it('answers yes only where the active backend embeds the query texts and returns their vectors', () => {
+        expect(canEmbedQueryTexts({ embedding_provider: 'transformers', vector_backend: 'standard' })).toBe(false);
+        expect(canEmbedQueryTexts({ embedding_provider: 'ollama', vector_backend: 'standard', ...MANUAL })).toBe(false);
+        expect(canEmbedQueryTexts({ embedding_provider: 'openrouter', vector_backend: 'standard', embedding_openrouter_model: 'baai/bge-m3' })).toBe(false);
+        expect(canEmbedQueryTexts({ embedding_provider: 'custom', vector_backend: 'standard' })).toBe(true);
+        expect(canEmbedQueryTexts({ embedding_provider: 'electronhub', vector_backend: 'standard' })).toBe(true);
+        expect(canEmbedQueryTexts({ embedding_provider: 'transformers', vector_backend: 'qdrant' })).toBe(true);
+        expect(canEmbedQueryTexts({ embedding_provider: 'ollama', vector_backend: 'qdrant', ...MANUAL })).toBe(true);
+        expect(canEmbedQueryTexts({ embedding_provider: 'transformers' })).toBe(false);
+        expect(canEmbedQueryTexts({})).toBe(false);
+    });
+
+    it('in TauriTavern, follows the sources the built-in transport embeds in the WebView', () => {
+        globalThis.window = { __TAURI_RUNNING__: true };
+        try {
+            expect(canEmbedQueryTexts({ embedding_provider: 'transformers', vector_backend: 'qdrant' })).toBe(false);
+            expect(canEmbedQueryTexts({ embedding_provider: 'ollama', vector_backend: 'qdrant', ...MANUAL })).toBe(true);
+            expect(canEmbedQueryTexts({ embedding_provider: 'openrouter', vector_backend: 'standard', embedding_openrouter_model: 'baai/bge-m3' })).toBe(false);
+            expect(canEmbedQueryTexts({ embedding_provider: 'custom', vector_backend: 'standard' })).toBe(true);
+        } finally {
+            delete globalThis.window;
+        }
     });
 });

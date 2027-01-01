@@ -10,6 +10,7 @@ export {
 export { throwIfEmbeddingConfigError } from './embedding-request-failure.js';
 export { embeddingProfileKind, refuseSillyTavernEmbeddingRoute } from './embedding-profile-core.js';
 export {
+    canEmbedQueryTexts,
     embeddingModelName,
     embeddingProfileRequestFields,
     embeddingSetupProblem,

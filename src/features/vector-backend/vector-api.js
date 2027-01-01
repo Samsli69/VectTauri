@@ -796,20 +796,35 @@ async function embedWithOneRetry(embed, signal = null) {
 }
 
 /**
- * Several query texts embedded in one request on the Qdrant backend, for searchCollectionsTogether, tried again once
- * as getQueryVector is (embedWithOneRetry).
+ * Several query texts embedded on the active backend, tried again once as getQueryVector is (embedWithOneRetry): in one
+ * request where the backend hands their vectors back (Qdrant's batch route, Standard's client-side sources). Used by
+ * searchCollectionsTogether, LoreBase's pick, Quote similar wording and the semantic report.
  * @param {string[]} searchTexts - Each within the embedding provider's piece size
  * @param {object} settings - VectFox settings
  * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the request, and the retry with it
  * @returns {Promise<number[][]>} One vector for each text, in their order
- * @throws {Error} When the embedding fails twice; a wrong embedding setup at once, with `code: 'invalid_model_config'`
+ * @throws {Error} When the embedding fails twice, when the active backend embeds the query texts server-side and
+ *   returns no vector (`code: 'embedding_queries_unavailable'`), or a wrong embedding setup at once, with
+ *   `code: 'invalid_model_config'`
  */
 export async function getQueryVectors(searchTexts, settings, { signal = null } = {}) {
-    const backend = await getBackendForCollection('qdrant', settings);
+    const backend = await getBackend(settings);
     const identity = embeddingIdentity(settings);
     // The cache hands its own flight's signal, which it cancels only once no caller waits: a caller's own cancel must
     // not stop a request another caller shares.
-    const embedTexts = (texts, requestSignal = signal) => embedWithOneRetry(() => backend.embedQueries(texts, settings, { signal: requestSignal }), requestSignal);
+    const embedTexts = async (texts, requestSignal = signal) => {
+        const vectors = await embedWithOneRetry(
+            () => (typeof backend.embedQueries === 'function' ? backend.embedQueries(texts, settings, { signal: requestSignal }) : null),
+            requestSignal,
+        );
+        if (!Array.isArray(vectors) || vectors.length !== texts.length) {
+            throw Object.assign(
+                new Error(`The active vector backend returned no vector for ${texts.length} query text(s) via '${settings?.embedding_provider || 'transformers'}': these texts can only be compared when the backend embeds them itself`),
+                { code: 'embedding_queries_unavailable' },
+            );
+        }
+        return vectors;
+    };
     return identity ? embeddingsFromCacheOr(searchTexts, identity, embedTexts, { signal }) : embedTexts(searchTexts);
 }
 

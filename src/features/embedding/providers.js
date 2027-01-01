@@ -21,6 +21,7 @@ import {
 } from '../../sillytavern/connection-profiles.js';
 import { checkPluginAvailable, PLUGIN_UPDATE_INSTRUCTIONS, similharityStanding } from '../../shared/similharity-plugin.js';
 import { embeddingProfileKind, embeddingProfileProblem } from './embedding-profile-core.js';
+import { CLIENT_SIDE_SOURCES, WEBVIEW_EMBEDDING_SOURCES } from '../../shared/embedding-sources.js';
 
 /**
  * All supported embedding providers
@@ -206,6 +207,24 @@ export function embeddingSetupProblem(settings) {
     if (onProfile?.problem) return onProfile.problem;
     if (config.requiresModel && !getModelFromSettings(settings)) return `${config.name} selected but no model configured`;
     return '';
+}
+
+/**
+ * Whether VectFox can embed query texts itself and get their vectors back, as a comparison by meaning needs them
+ * (Quote similar wording, exact-quotes.js). On Standard only the client-side sources are embedded for VectFox; the host
+ * embeds every other source inside its own query request and hands back no vector. On Qdrant the plugin's batch route
+ * embeds the texts server-side, and in TauriTavern the built-in transport embeds the WebView-supported sources only.
+ * `embeddingSetupProblem` still says whether the provider is configured at all.
+ *
+ * @param {object} settings - VectFox settings
+ * @returns {boolean}
+ */
+export function canEmbedQueryTexts(settings) {
+    const provider = String(settings?.embedding_provider || '');
+    if (!provider) return false;
+    if (String(settings?.vector_backend || 'standard') !== 'qdrant' && !CLIENT_SIDE_SOURCES.includes(provider)) return false;
+    if (globalThis.window?.__TAURI_RUNNING__ === true) return WEBVIEW_EMBEDDING_SOURCES.includes(provider);
+    return true;
 }
 
 /**
