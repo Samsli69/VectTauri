@@ -60,4 +60,30 @@ describe('the Qdrant check', () => {
         const result = await checkQdrantBackend({ vector_backend: 'qdrant', qdrant_use_cloud: false, qdrant_host: '127.0.0.1', qdrant_port: 6333 });
         expect(result).toMatchObject({ name: 'Qdrant (Local)', status: 'pass', message: 'Connected to 127.0.0.1:6333' });
     });
+
+    it('redacts key material in the Qdrant health message it reports', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url) => {
+            if (url === '/api/plugins/similharity/backend/health/qdrant') {
+                return { ok: true, status: 200, json: async () => ({ healthy: false, message: '401 Unauthorized: key sk-live-abcdef1234567890 was refused' }) };
+            }
+            return { ok: true, status: 200, json: async () => ({}) };
+        }));
+        const result = await checkQdrantBackend({ vector_backend: 'qdrant', qdrant_use_cloud: false, qdrant_host: '127.0.0.1', qdrant_port: 6333 });
+        expect(result).toMatchObject({ status: 'fail', message: 'Qdrant error: 401 Unauthorized: key [key removed] was refused - Invalid API key' });
+        expect(result.message).not.toContain('sk-live-abcdef1234567890');
+    });
+
+    it('redacts key material in a Qdrant init or health error message', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('contacting Qdrant with Bearer sk-live-abcdef1234567890 failed'); }));
+        const init = await checkQdrantBackend({ vector_backend: 'qdrant', qdrant_use_cloud: false, qdrant_host: '127.0.0.1', qdrant_port: 6333 });
+        expect(init.message).toBe('Qdrant init error: contacting Qdrant with [key removed] failed');
+
+        vi.stubGlobal('fetch', vi.fn(async (url) => {
+            if (url === '/api/plugins/similharity/backend/health/qdrant') throw new Error('health failed with Bearer sk-live-abcdef1234567890');
+            return { ok: true, status: 200, json: async () => ({}) };
+        }));
+        const health = await checkQdrantBackend({ vector_backend: 'qdrant', qdrant_use_cloud: false, qdrant_host: '127.0.0.1', qdrant_port: 6333 });
+        expect(health.message).toBe('Qdrant unavailable: health failed with [key removed]');
+        expect(health.message).not.toContain('sk-live-abcdef1234567890');
+    });
 });

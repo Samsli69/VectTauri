@@ -29,7 +29,7 @@ import {
     resolveEmbeddingProfile,
     resolveProviderApiUrl
 } from '../embedding/index.js';
-import { readErrorBody, redactUrl } from '../../shared/server-error-text.js';
+import { readErrorBody, redactKeyMaterial, redactUrl } from '../../shared/server-error-text.js';
 
 /**
  * The collection the endpoint probes list, query and write to. SillyTavern's Standard storage creates it on first
@@ -71,7 +71,7 @@ export async function checkVectorsExtension() {
         return {
             name: 'ST Vectra (Standard)',
             status: 'fail',
-            message: `Cannot reach ST vector API: ${error.message}`,
+            message: `Cannot reach ST vector API: ${redactKeyMaterial(error.message)}`,
             category: 'infrastructure'
         };
     }
@@ -112,7 +112,7 @@ export async function checkBackendEndpoints() {
                 results.push({ name: endpoint.name, ok: true, status: response.status });
             }
         } catch (error) {
-            results.push({ name: endpoint.name, ok: false, error: error.message });
+            results.push({ name: endpoint.name, ok: false, error: redactKeyMaterial(error.message) });
         }
     }
 
@@ -217,7 +217,7 @@ export async function checkPluginEndpoints() {
             const response = await fetch(ep.url, opts);
             results.push({ name: ep.name, ok: response.status !== 404, status: response.status });
         } catch (error) {
-            results.push({ name: ep.name, ok: false, error: error.message });
+            results.push({ name: ep.name, ok: false, error: redactKeyMaterial(error.message) });
         }
     }
 
@@ -278,7 +278,7 @@ export async function removeProbeCollection(preExistingIds = null) {
         return result('warning', `Could not remove ${what}: HTTP ${response.status}`);
     } catch (error) {
         log.warn(`VectFox diagnostics: removing the probe collection ${PROBE_COLLECTION_ID} failed:`, error);
-        return result('warning', `Could not remove ${what}: ${error.message}`);
+        return result('warning', `Could not remove ${what}: ${redactKeyMaterial(error.message)}`);
     }
 }
 
@@ -361,7 +361,7 @@ export async function checkQdrantBackend(settings) {
         return {
             name: backendName,
             status: 'fail',
-            message: `Qdrant init error: ${error.message}`,
+            message: `Qdrant init error: ${redactKeyMaterial(error.message)}`,
             category: 'infrastructure'
         };
     }
@@ -393,7 +393,7 @@ export async function checkQdrantBackend(settings) {
                 category: 'infrastructure'
             };
         } else {
-            const error = healthData.message || 'Connection failed';
+            const error = redactKeyMaterial(healthData.message || 'Connection failed');
             // Provide more helpful error messages
             let suggestion = '';
             if (error.includes('ECONNREFUSED')) {
@@ -416,7 +416,7 @@ export async function checkQdrantBackend(settings) {
         return {
             name: backendName,
             status: 'fail',
-            message: `Qdrant unavailable: ${error.message}`,
+            message: `Qdrant unavailable: ${redactKeyMaterial(error.message)}`,
             category: 'infrastructure'
         };
     }
@@ -543,7 +543,7 @@ export function checkApiUrls(settings) {
         return {
             name: 'API URL',
             status: 'fail',
-            message: error.message
+            message: redactKeyMaterial(error.message)
         };
     }
 

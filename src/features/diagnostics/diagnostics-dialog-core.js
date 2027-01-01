@@ -74,7 +74,9 @@ export function dialogResults(runnerResults, { includesProduction, consoleLogs }
     const categories = {};
     for (const { id } of CHECK_CATEGORIES) {
         if (id === 'console' || (id === 'production' && !includesProduction)) continue;
-        const checks = runnerResults.categories?.[id] ?? [];
+        // A check's message may quote a failed request (Qdrant's health message, say): the dialog shows it and the report
+        // copies it, so key-shaped values are redacted before they are kept with the results.
+        const checks = (runnerResults.categories?.[id] ?? []).map(check => ({ ...check, message: redactKeyMaterial(check.message) }));
         if (checks.length) categories[id] = checks;
     }
     if (consoleErrors.length) categories.console = consoleChecks(consoleErrors);
@@ -127,7 +129,7 @@ export function diagnosticsReportText({ results, filter, settingLines, generated
         const categoryCounts = statusCounts(checks);
         const stats = isFiltered ? `(${shown.length} of ${checks.length})` : `(✓${categoryCounts.pass} ⚠${categoryCounts.warning} ✗${categoryCounts.fail})`;
         report += section(`${title.toUpperCase()}  ${stats}`);
-        report += shown.map(check => `  ${STATUS_SYMBOLS[check.status] || '?'} ${String(check.name).padEnd(28)} ${check.message}`).join('\n') + '\n\n';
+        report += shown.map(check => `  ${STATUS_SYMBOLS[check.status] || '?'} ${String(check.name).padEnd(28)} ${redactKeyMaterial(check.message)}`).join('\n') + '\n\n';
     }
 
     if (results.consoleErrors?.length && (!isFiltered || filter === 'fail')) {

@@ -49,6 +49,15 @@ describe('redactKeyMaterial', () => {
             .toBe('Request cannot be constructed from a URL that includes credentials: https://[key removed]@vllm.example.test/v1');
     });
 
+    it('is idempotent, so a message redacted at more than one layer keeps its marker once', () => {
+        for (const text of ['request failed with Bearer sk-live-abcdef1234567890', 'key sk-or-v1-abc123456 refused', 'https://ops:made-up-pass@vllm.example.test/v1', MASKED_ECHO]) {
+            const once = redactKeyMaterial(text);
+            expect(redactKeyMaterial(once), text).toBe(once);
+            expect(once).not.toMatch(/sk-live|sk-or-v1|made-up-pass|Ab1C/);
+        }
+        expect(redactKeyMaterial('request failed with Bearer sk-live-abcdef1234567890')).toBe('request failed with [key removed]');
+    });
+
     it('reads a long reply with no key in it in linear time', () => {
         const started = performance.now();
         redactKeyMaterial(`${'A'.repeat(50_000)} "${'b'.repeat(50_000)} ${'//c'.repeat(20_000)}`);

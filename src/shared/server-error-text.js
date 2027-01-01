@@ -6,17 +6,19 @@
  * VectTauri shows goes through redactUrl.
  */
 
-// Key shapes and what replaces each: the value Node's fetch quotes when it refuses a header, vendor prefixes (OpenAI,
-// OpenRouter, Anthropic, xAI, Groq, NVIDIA, Hugging Face, Google), a masked key (up to 64 characters each side of a
-// run of stars or bullets), a Bearer token, and the user and password written into a URL. Every shape runs in time
-// linear in the text, so a long reply cannot stall it. Similharity's server-failure-text.js keeps the same shapes.
+// Key shapes and what replaces each: the value Node's fetch quotes when it refuses a header, a Bearer token (before the
+// vendor shapes, so its key is replaced with it and no bare `Bearer [key removed]` or doubled marker is left), vendor
+// prefixes (OpenAI, OpenRouter, Anthropic, xAI, Groq, NVIDIA, Hugging Face, Google), a masked key (up to 64 characters
+// each side of a run of stars or bullets), and the user and password written into a URL. The negative lookahead on Bearer
+// keeps redaction idempotent when a text is redacted at more than one layer. Every shape runs in time linear in the text,
+// so a long reply cannot stall it. Similharity's server-failure-text.js keeps the same shapes.
 const KEY_SHAPES = [
     [/"[^"]*(?=" is an invalid header)/g, '"[key removed]'],
+    [/\bBearer\s+(?!\[key removed\])\S+/gi, '[key removed]'],
     [/\b(?:sk|pk|rk)-[A-Za-z0-9_\-*•.]{6,}/g, '[key removed]'],
     [/\b(?:xai|gsk|nvapi|hf)[-_][A-Za-z0-9_\-*•]{10,}/g, '[key removed]'],
     [/\bAIza[0-9A-Za-z_\-*]{20,}/g, '[key removed]'],
     [/[A-Za-z0-9_-]{0,64}(?:\*{3,}|•{2,})[A-Za-z0-9_-]{0,64}/g, '[key removed]'],
-    [/\bBearer\s+\S+/gi, '[key removed]'],
     [/(\/\/)[^\s/?#@]+@/g, '$1[key removed]@'],
 ];
 

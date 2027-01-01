@@ -6,7 +6,8 @@
  * tests switch; it lists the results by category, filters them, and catches what the console said meanwhile. Copy
  * report prints the EventBase similarity threshold as stored, under its page's name, so a threshold of 0 reads 0.
  * Backend health probes while it shows and stops when it hides. Query Tester shows what EventBase's retrieval would
- * inject, or why it has nothing. Every check name, message and error is text, never markup.
+ * inject, or why it has nothing. Every check name, message and error is text, never markup, and key material a check
+ * message quotes is redacted in the results and the copied report.
  */
 /* global document -- this file runs under the jsdom environment */
 
@@ -227,6 +228,21 @@ describe('the Diagnostics dialog', () => {
         } finally {
             console.error = ours;
         }
+    });
+
+    it('redacts key material a check message quotes, in the results and in the copied report', async () => {
+        host.runner.categories.infrastructure[0].message = 'Qdrant error: refused Bearer sk-live-abcdef1234567890';
+        void openDiagnostics('checks');
+        click('run');
+        await vi.waitFor(() => expect(part('results').textContent).toContain('Results'));
+        expect(part('results').textContent).toContain('Qdrant error: refused [key removed]');
+        expect(part('results').textContent).not.toContain('sk-live-abcdef1234567890');
+
+        click('copy');
+        await vi.waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalled());
+        const report = navigator.clipboard.writeText.mock.calls[0][0];
+        expect(report).toContain('Qdrant error: refused [key removed]');
+        expect(report).not.toContain('sk-live-abcdef1234567890');
     });
 
     it('filters the results by status', async () => {
@@ -551,6 +567,21 @@ describe('the report and the results', () => {
         expect(report).toContain('Provider refused the key [key removed] (401)');
         expect(report).toContain('retrying the request in 5 s');
         expect(report).toContain('CONSOLE ERRORS CAUGHT');
+    });
+
+    it('redacts key material in check messages before storing results and again in the report', () => {
+        const raw = structuredClone(RUNNER_RESULTS);
+        raw.categories.infrastructure[0].message = 'Qdrant error: key sk-live-abcdef1234567890 refused';
+        const results = dialogResults(raw, { includesProduction: false, consoleLogs: [] });
+        expect(results.categories.infrastructure[0].message).toBe('Qdrant error: key [key removed] refused');
+
+        // A report given results built elsewhere still redacts their check messages on its own.
+        const handedIn = structuredClone(results);
+        handedIn.categories.infrastructure[0].message = 'Qdrant error: key sk-live-abcdef1234567890 refused';
+        handedIn.checks[0].message = 'Qdrant error: key sk-live-abcdef1234567890 refused';
+        const report = diagnosticsReportText({ results: handedIn, filter: 'all', settingLines: [['Query depth', '2']], generatedAt: 'now' });
+        expect(report).toContain('Qdrant error: key [key removed] refused');
+        expect(report).not.toContain('sk-live-abcdef1234567890');
     });
 });
 
