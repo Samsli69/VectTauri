@@ -5,15 +5,16 @@
  * cards stubbed: turning auto-sync on, then opening another chat while the catch-up runs, puts the collection in use in
  * the chat it was turned on in, and during a fork touches neither chat; the timeout and token boxes show the value saved once left; and a Story State update
  * keeps what the user typed in the note box meanwhile, in that chat or in another one opened since; and Save refuses a
- * note over its limit instead of cutting it.
+ * note over its limit instead of cutting it; and a slow auto-sync or StoryArc status refresh answered after another chat
+ * opened leaves the chat now open's view alone.
  */
-/* global document -- this file runs under the jsdom environment */
+/* global document, HTMLElement -- this file runs under the jsdom environment */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
 globalThis.$ = $;
 globalThis.jQuery = $;
-const h = vi.hoisted(() => ({ chat: 'Chat A', lengths: { 'Chat A': 80, 'Chat B': 6 }, uuid: { 'Chat A': '11111111-1111-4111-8111-111111111111', 'Chat B': '22222222-2222-4222-8222-222222222222' }, release: null, store: { vecttauri: {} }, listeners: {}, notes: {}, finishUpdate: null }));
+const h = vi.hoisted(() => ({ chat: 'Chat A', lengths: { 'Chat A': 80, 'Chat B': 6 }, uuid: { 'Chat A': '11111111-1111-4111-8111-111111111111', 'Chat B': '22222222-2222-4222-8222-222222222222' }, release: null, store: { vecttauri: {} }, listeners: {}, notes: {}, finishUpdate: null, autoSyncStatusGate: null, storyCoverageGate: null }));
 const stub = names => Object.fromEntries(names.map(n => [n, () => undefined]));
 vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../../../../openai.js', () => ({ oai_settings: {} }));
@@ -82,10 +83,19 @@ vi.mock('../src/features/eventbase/eventbase-fork.js', () => ({
     findEventBaseForkSource: vi.fn(async () => ({ source: { chatMessageCount: 80, sharedPrefixLength: 40, collectionId: 'parent' }, problem: null })),
     forkEventBaseFromSource: vi.fn(async () => ({ eventCount: 3 })),
 }));
+// The real EventBase answer unless a test holds one open, to answer it after another chat opened.
+vi.mock('../src/features/eventbase/index.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        getChatAutoSyncStatus: (...args) => h.autoSyncStatusGate ? h.autoSyncStatusGate(actual.getChatAutoSyncStatus, args) : actual.getChatAutoSyncStatus(...args),
+        readStoryLinkCoverage: (...args) => h.storyCoverageGate ? h.storyCoverageGate(actual.readStoryLinkCoverage, args) : actual.readStoryLinkCoverage(...args),
+    };
+});
 
 const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../src/features/eventbase/eventbase-fork.js');
 const { choicePopup, confirmPopup } = await import('../src/sillytavern/popup.js');
-const { mountSettingsPanel } = await import('../src/features/settings-panel/settings-panel.js');
+const { mountSettingsPanel, refreshAutoSyncCheckbox } = await import('../src/features/settings-panel/settings-panel.js');
 const { runStoryStateInjection } = await import('../src/features/vecttauri/index.js');
 const meta = await import('../src/features/collections/collection-metadata.js');
 const { readEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
@@ -96,6 +106,8 @@ beforeEach(async () => {
     h.chat = 'Chat A';
     h.release = null;
     h.finishUpdate = null;
+    h.autoSyncStatusGate = null;
+    h.storyCoverageGate = null;
     h.listed = [h.keyA, h.keyB];
     h.listeners = {};
     h.notes = { [h.uuid['Chat A']]: 'note A', [h.uuid['Chat B']]: 'note B' };
@@ -329,5 +341,59 @@ describe('Save on the note box', () => {
         await save('');
         expect(stored()).toBe('');
         expect(globalThis.toastr.success).toHaveBeenCalled();
+    });
+});
+
+describe('a status refresh answered after another chat opened', () => {
+    it('ignores the older auto-sync answer, keeping the switch and status of the chat now open', async () => {
+        meta.setCollectionLock(h.keyB, 'Chat B');
+        meta.setCollectionAutoSync(h.keyB, true);
+        let calls = 0;
+        let releaseOlder;
+        h.autoSyncStatusGate = () => {
+            if (calls++ === 0) return new Promise(resolve => { releaseOlder = resolve; });
+            return Promise.resolve({
+                state: 'fully-vectorized', registryKey: h.keyB, collectionId: 'vf_eventbase_chat_b', collectionName: 'Bob',
+                collections: [], isAutoSyncOn: true, chatMessageCount: 6, commitBoundary: 4, unfinishedWindowCount: 0, readMessageCount: 6,
+            });
+        };
+        const older = refreshAutoSyncCheckbox(h.store.vecttauri);
+        await vi.waitFor(() => expect(releaseOlder).toBeTruthy());
+        h.chat = 'Chat B';
+        await refreshAutoSyncCheckbox(h.store.vecttauri);
+        const shown = $('#VectFox_autosync_status').html();
+        expect($('#VectFox_autosync_enabled').prop('checked')).toBe(true);
+        expect(shown).toContain('Up to date.');
+        releaseOlder({ state: 'no-chat' });
+        await older;
+        expect($('#VectFox_autosync_enabled').prop('checked')).toBe(true);
+        expect($('#VectFox_autosync_status').html()).toBe(shown);
+    });
+
+    it('ignores the older StoryArc links answer, keeping the line and pill of the chat now open', async () => {
+        const rects = HTMLElement.prototype.getClientRects;
+        HTMLElement.prototype.getClientRects = () => [{}];
+        try {
+            let calls = 0;
+            let releaseOlder;
+            h.storyCoverageGate = () => {
+                if (calls++ === 0) return new Promise(resolve => { releaseOlder = resolve; });
+                return Promise.resolve({ problem: null, totalCount: 3, decidedCount: 3, linkedCount: 3, collectionName: 'Harbor' });
+            };
+            h.chat = 'Chat A';
+            document.dispatchEvent(new CustomEvent('vectfox:story-links-updated'));
+            await vi.waitFor(() => expect(releaseOlder).toBeTruthy());
+            h.chat = 'Chat B';
+            document.dispatchEvent(new CustomEvent('vectfox:story-links-updated'));
+            await vi.waitFor(() => expect($('#VectFox_story_arc_link_status').html()).toContain('Harbor'));
+            const shown = $('#VectFox_story_arc_link_status').html();
+            const pill = $('#VectFox_story_arc_link_pill').text();
+            releaseOlder({ problem: 'Could not read this chat\'s links. See the console.' });
+            await settle();
+            expect($('#VectFox_story_arc_link_status').html()).toBe(shown);
+            expect($('#VectFox_story_arc_link_pill').text()).toBe(pill);
+        } finally {
+            HTMLElement.prototype.getClientRects = rects;
+        }
     });
 });

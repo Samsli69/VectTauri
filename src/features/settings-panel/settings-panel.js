@@ -165,12 +165,19 @@ function panelTabsWithHooks() {
 /** The pill's status classes, one at a time (storyLinkPill). */
 const LINK_PILL_STATUS_CLASSES = 'is-accent is-success is-warning is-danger';
 
+// The latest refresh asked for each live status. A slower answer from before a chat change (or before a later refresh)
+// must not paint, so each refresh checks its number and the chat it started on before drawing.
+let autoSyncRefreshSeq = 0;
+let storyLinkStatusSeq = 0;
+
 /**
  * Show how far the collection in use is linked, in the StoryArc tab: the links line and the pill, green with every
  * event decided, yellow with some, red with none (storyLinkStatusMarkup); the pill hidden on a problem. On the page's
  * open (autoStart), a collection with no links starts its first pass automatically when Auto-link new events is on.
  */
 async function refreshStoryLinkStatus(settings, { autoStart = false } = {}) {
+    const refreshSeq = ++storyLinkStatusSeq;
+    const chatId = getCurrentChatId() ?? '';
     const $status = $('#VectFox_story_arc_link_status');
     const $pill = $('#VectFox_story_arc_link_pill');
     const autoLink = settings.story_arc_auto_link !== false;
@@ -181,6 +188,9 @@ async function refreshStoryLinkStatus(settings, { autoStart = false } = {}) {
         log.warn('VectFox StoryArc: could not read link status:', err);
         coverage = { problem: 'Could not read this chat\'s links. See the console.' };
     }
+    // Another chat opened, or a later refresh started, while this one was reading: its answer is stale, so it neither
+    // paints another chat's coverage nor starts a link pass for the chat now open.
+    if (refreshSeq !== storyLinkStatusSeq || (getCurrentChatId() ?? '') !== chatId) return;
     $status.html(storyLinkStatusMarkup(coverage, { autoLink }));
     if (coverage.problem) {
         $pill.hide();
@@ -288,6 +298,7 @@ async function _offerEventBaseFork(settings, chatId) {
 }
 
 export async function refreshAutoSyncCheckbox(settings) {
+    const refreshSeq = ++autoSyncRefreshSeq;
     const chatId = getCurrentChatId() ?? '';
     const $checkbox = $('#VectFox_autosync_enabled');
     const $status = $('#VectFox_autosync_status');
@@ -301,6 +312,9 @@ export async function refreshAutoSyncCheckbox(settings) {
     // VectFox is turned back on.
     const isVectFoxOn = isVectFoxEnabled(settings);
     const status = await getChatAutoSyncStatus(settings, { shouldProbeBackend: isVectFoxOn });
+    // Another chat opened, or a later refresh started, while this one was reading: its answer is stale, so it must
+    // not paint "No chat open." on the chat now open nor uncheck its switch.
+    if (refreshSeq !== autoSyncRefreshSeq || (getCurrentChatId() ?? '') !== chatId) return;
     const startStatus = isVectFoxOn ? newChatStartStatus(status.registryKey ?? null) : null;
     // Why the last end-of-chat purge was refused, while it still applies to the collection in use in this chat.
     const deletedTailRefusal = status.registryKey ? getDeletedTailRefusal(status.registryKey) : null;
