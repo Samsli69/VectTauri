@@ -106,6 +106,19 @@ function _isTokenizerMismatch(errorBody) {
     return typeof errorBody === 'string' && errorBody.includes('Tokenizer mode mismatch');
 }
 
+/** Whether a failed Qdrant reply says the collection has no text_sparse vector (a pre-sparse collection). */
+function _isMissingSparseSchema(errorBody) {
+    return typeof errorBody === 'string' && (
+        /Not existing vector name error:\s*text_sparse/i.test(errorBody)
+        || /was made before VectFox stored sparse \(BM25\) vectors/i.test(errorBody)
+    );
+}
+
+/** The message for an insert Qdrant refused because the collection predates sparse (BM25) vectors. */
+function _missingSparseSchemaMessage(collection) {
+    return `Keyword search: the Qdrant collection ${collection} was made before VectFox stored sparse (BM25) vectors, so it has no "text_sparse" vector. Nothing was stored. Delete this collection and vectorize it again.`;
+}
+
 /**
  * The wire shape of an encoded sparse vector (Lot B T7 fix round): the
  * encoder's `tokenizerMode` is an internal stamp for the sentinel, never
@@ -609,6 +622,11 @@ export class QdrantBackend extends VectorBackend {
                 }
                 if (_isTokenizerMismatch(errorBody)) {
                     const err = new Error(await _tokenizerMismatchMessage(errorBody));
+                    err.code = 'invalid_model_config';
+                    throw err;
+                }
+                if (_isMissingSparseSchema(errorBody)) {
+                    const err = new Error(_missingSparseSchemaMessage(actualCollectionId));
                     err.code = 'invalid_model_config';
                     throw err;
                 }

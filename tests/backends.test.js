@@ -1042,6 +1042,20 @@ describe('QdrantBackend', () => {
             expect(registrar).not.toHaveBeenCalled();
         });
 
+        it('stops on a pre-sparse collection with a clear configuration error instead of an opaque upsert refusal (VB-7)', async () => {
+            fetchMock.mockResolvedValueOnce(mockFetchError(400, JSON.stringify({
+                error: 'Qdrant PUT /collections/vf_chat_abc123/points failed: 400 Wrong input: Not existing vector name error: text_sparse',
+            })));
+
+            const insert = backend.insertVectorItems('vf_chat_abc123', sampleItems, defaultSettings);
+
+            await expect(insert).rejects.toMatchObject({
+                code: 'invalid_model_config',
+                message: 'Keyword search: the Qdrant collection vf_chat_abc123 was made before VectFox stored sparse (BM25) vectors, so it has no "text_sparse" vector. Nothing was stored. Delete this collection and vectorize it again.',
+            });
+            expect(registrar).not.toHaveBeenCalled();
+        });
+
         it('keeps the keywords, importance and event fields an item carries only in its metadata, and appends the keywords once', async () => {
             fetchMock.mockResolvedValueOnce(mockFetchResponse({}));
             const storedAgain = {

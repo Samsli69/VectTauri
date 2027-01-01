@@ -225,6 +225,37 @@ describe('builtin Qdrant REST transport', () => {
         expect(listData.items[0]).toMatchObject({ hash: 7, text: 'memory', index: 3, vector: [1, 0] });
     });
 
+    it('refuses a sparse insert into an existing collection made before sparse vectors, with a clear message and no upsert (VB-7)', async () => {
+        const calls = mockQdrant(call => {
+            if (call.path === '/collections' && call.method === 'GET') {
+                return json({ result: { collections: [{ name: 'old-collection' }] } });
+            }
+            if (call.path === '/collections/old-collection' && call.method === 'GET') {
+                // A schema from before sparse vectors: dense vector only, no sparse_vectors map.
+                return json({ result: { config: { params: { vectors: { size: 2 } } } } });
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const inserted = await post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'old-collection', source: 'custom', model: 'm',
+            nativeSparse: true, cjkTokenizerMode: 'intl',
+            items: [{
+                hash: 7, text: 'memory', index: 0, vector: [1, 0],
+                sparseVector: { indices: [42], values: [1] }, metadata: {},
+            }],
+        });
+
+        expect(inserted.ok).toBe(false);
+        expect(inserted.status).toBe(400);
+        const data = await inserted.json();
+        expect(data.error).toMatch(/made before VectFox stored sparse \(BM25\) vectors/);
+        expect(data.error).toMatch(/no "text_sparse" vector/);
+        expect(data.error).toMatch(/Delete this collection and vectorize it again/);
+        expect(calls.filter(call => call.path === '/collections/old-collection/points' && call.method === 'PUT')).toHaveLength(0);
+    });
+
     // Fix round 1 (Lot B T7 review Critical): the sentinel must carry the mode
     // that actually cut the tokens (the encoder's effective mode on the item),
     // never the request body's settings label, and tokenizerMode stays internal.

@@ -480,6 +480,23 @@ function denseDimension(info) {
     return vectors?.size ?? vectors?.['']?.size ?? 0;
 }
 
+/** Whether an existing collection's schema names the text_sparse vector this module upserts into. */
+function hasSparseTextVector(info) {
+    const sparseVectors = info?.result?.config?.params?.sparse_vectors;
+    return Boolean(sparseVectors && typeof sparseVectors === 'object' && Object.hasOwn(sparseVectors, 'text_sparse'));
+}
+
+/**
+ * The refusal for an existing collection made before VectFox stored sparse (BM25) vectors: Qdrant refuses a named
+ * text_sparse vector it does not know, so the insert stops before any write with what to do instead.
+ */
+function missingSparseTextVectorError(collection) {
+    return new QdrantRequestError(
+        `Keyword search: the Qdrant collection "${collection}" was made before VectFox stored sparse (BM25) vectors, so it has no "text_sparse" vector. Nothing was stored. Delete this collection and vectorize it again.`,
+        400,
+    );
+}
+
 async function ensureCollection(collectionId, vectorSize, nativeSparse, options = {}) {
     const resolved = parseCollectionName(collectionId);
     const collections = await request('GET', '/collections', undefined, options);
@@ -489,6 +506,11 @@ async function ensureCollection(collectionId, vectorSize, nativeSparse, options 
         const storedDimension = denseDimension(info);
         if (storedDimension && storedDimension !== vectorSize) {
             throw new QdrantRequestError(`Vector dimension error: expected dim: ${storedDimension}, got ${vectorSize}`, 400);
+        }
+        // A collection from before sparse vectors has the dense vector only: an upsert naming text_sparse would be
+        // refused by Qdrant with an opaque "Not existing vector name error", and no write would ever succeed.
+        if (nativeSparse && !hasSparseTextVector(info)) {
+            throw missingSparseTextVectorError(resolved);
         }
         return info;
     }
