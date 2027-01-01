@@ -49,6 +49,9 @@ vi.mock('../src/features/eventbase/eventbase-store.js', async () => {
     const pins = await import('../src/features/collections/eventbase-pins.js');
     const eventPointHash = id => 7_000_000 + [...String(id)].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) % 1000003, 3);
     return {
+        clearAutoLinkRetry: vi.fn(),
+        getAutoLinkRetry: vi.fn(() => null),
+        setAutoLinkRetry: vi.fn(),
         keepWindowsOfRemovedEvents,
         readStoredEvents: vi.fn(async () => []),
         eventPointHash,
