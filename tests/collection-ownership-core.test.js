@@ -156,4 +156,17 @@ describe('creatorHandle stamping and the isOwn fallback', () => {
         registerCollection(SAM_ASHINA_KEY);
         expect(getCollectionMeta(SAM_ASHINA_KEY).creatorHandle).toBe('sam_ashina');
     });
+
+    it('keeps the creatorHandle an import stamped, even when the ID could not follow (COL2-02)', () => {
+        const SAM_ASHINA_KEY = `qdrant:vf_eventbase_qdrant_sam_ashina_tamsin_${CHAT_UUID}`;
+        const personas = { a: 'Sam', b: 'Sam Ashina' };
+        getContext.mockReturnValue({ name1: 'Sam', powerUserSettings: { personas } });
+        extension_settings.vecttauri.vecttauri_collection_registry = [SAM_ASHINA_KEY];
+        setCollectionMeta(SAM_ASHINA_KEY, { creatorHandle: 'sam', importedAt: '2027-01-01T00:00:00.000Z', importedFrom: '2026-12-31T00:00:00.000Z' });
+
+        registerCollection(SAM_ASHINA_KEY);
+
+        expect(getCollectionMeta(SAM_ASHINA_KEY).creatorHandle).toBe('sam');
+        expect(getCollectionListing({}).find(entry => entry.registryKey === SAM_ASHINA_KEY).isOwn).toBe(true);
+    });
 });

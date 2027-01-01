@@ -166,7 +166,11 @@ export function registerCollection(collectionId) {
         // only stamped under the handle the ID names as its maker (a persona renamed since keeps the old handle in
         // its collections' IDs). A stamp the ID does not name is cleared so the ID decides again. A longer known
         // handle starting with this one wins the ID, so 'sam' never keeps a collection 'sam_ashina' names.
-        if (creatorHandle && Object.values(COLLECTION_PREFIXES).some(prefix => bareId.startsWith(prefix))
+        // An import stamp is authoritative: importCollection writes the importing persona's handle with the ID it
+        // remapped, and a later discovery (or another persona's visit) must not take it away when the ID could not
+        // follow (a legacy ID with no handle segment, say).
+        const imported = Boolean(meta?.importedAt || meta?.importedFrom);
+        if (creatorHandle && !imported && Object.values(COLLECTION_PREFIXES).some(prefix => bareId.startsWith(prefix))
             && !isCollectionIdOfHandle(bareId, String(creatorHandle), knownHandles)) {
             setCollectionMeta(collectionId, { creatorHandle: undefined });
             log.verbose(`VectFox: cleared creatorHandle="${creatorHandle}" on ${collectionId}: its ID names another handle`);

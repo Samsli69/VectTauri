@@ -131,6 +131,20 @@ describe('remapCollectionIdToHandle', () => {
         const out = remapCollectionIdToHandle('vf_eventbase_qdrant_wanderer_my_long_char_name_999', 'heron');
         expect(out).toBe('vf_eventbase_qdrant_heron_my_long_char_name_999');
     });
+
+    it('replaces a known longer handle whole when importing under its shorter persona (COL2-02)', () => {
+        const known = ['sam', 'sam_ashina'];
+        const underSamAshina = 'vf_eventbase_qdrant_sam_ashina_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+        expect(remapCollectionIdToHandle(underSamAshina, 'sam', known))
+            .toBe('vf_eventbase_qdrant_sam_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa');
+        // 'sam' ID moved under the longer persona takes the whole shorter handle, not just its first letters.
+        expect(remapCollectionIdToHandle('vf_eventbase_qdrant_sam_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'Sam Ashina', known))
+            .toBe(underSamAshina);
+        // The longer handle already matching is a no-op, and another unknown handle still moves.
+        expect(remapCollectionIdToHandle(underSamAshina, 'Sam Ashina', known)).toBe(underSamAshina);
+        expect(remapCollectionIdToHandle('vf_eventbase_qdrant_orrin_tamsin_aaaaaaaa', 'sam', known))
+            .toBe('vf_eventbase_qdrant_sam_tamsin_aaaaaaaa');
+    });
 });
 
 describe('isCollectionIdOfHandle', () => {

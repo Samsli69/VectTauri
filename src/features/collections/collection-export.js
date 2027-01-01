@@ -45,6 +45,8 @@ import {
     typedNameOfFile,
 } from './collection-import-core.js';
 import { retiredContentKindOf } from './retired-content-collections-core.js';
+import { accountHandlesOf } from './collection-ownership-core.js';
+import { accountPersonaNames } from '../../sillytavern/personas.js';
 import { COLLECTION_PREFIXES, buildRegistryKey, normalizeBackendForId, remapCollectionIdToBackend, remapCollectionIdToHandle, sanitizeHandleId } from '../../shared/collection-ids.js';
 import { getModelField, getModelFromSettings } from '../embedding/index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
@@ -984,8 +986,23 @@ function importTargetOf(exportData, settings, givenId) {
     const sourceId = givenId || exportData.collection?.id;
     if (!sourceId) throw new Error('No collection ID specified');
     const backendMoved = remapCollectionIdToBackend(sourceId, normalizeBackendForId(settings.vector_backend));
-    const collectionId = remapCollectionIdToHandle(backendMoved, sanitizeHandleId(getContext()?.name1));
+    const collectionId = remapCollectionIdToHandle(backendMoved, sanitizeHandleId(getContext()?.name1), knownPersonaHandles());
     return { sourceId, collectionId, registryKey: buildRegistryKey(collectionId, settings) };
+}
+
+/**
+ * Every persona handle of the open account, so an import moving a collection under the importing persona also
+ * recognises a longer known handle as its source ('sam_ashina' imported under 'sam').
+ *
+ * @returns {string[]}
+ */
+function knownPersonaHandles() {
+    try {
+        return [...accountHandlesOf(accountPersonaNames())];
+    } catch (error) {
+        log.warn('VectFox Import: could not read the account\'s persona names:', error?.message);
+        return [];
+    }
 }
 
 /**

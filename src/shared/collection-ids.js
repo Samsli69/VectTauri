@@ -167,8 +167,9 @@ export function remapCollectionIdToBackend(collectionId, targetBackend) {
  * the DB-browser persona filter hides it as foreign (see collection-loader.js
  * `registerCollection` and database-browser.js `_filterCollectionsByCurrentPersona`).
  *
- * Another persona's handle is taken as a single underscore-delimited segment, as the ID
- * alone does not say where one that holds underscores ends.
+ * Another persona's handle is the longest known handle that opens the ID when the
+ * account's handles are given ('sam_ashina' over 'sam'), else one underscore-delimited
+ * segment, as the ID alone does not say where a handle that holds underscores ends.
  * The authoritative ownership signal is the `creatorHandle` metadata stamp, which the
  * import path sets explicitly; this remap only keeps the ID human-consistent.
  *
@@ -177,17 +178,27 @@ export function remapCollectionIdToBackend(collectionId, targetBackend) {
  *
  * @param {string} collectionId
  * @param {string} targetHandle - persona handle (raw or sanitized; sanitized internally)
+ * @param {Iterable<string>} [knownHandles] - Every persona handle known on this account, this one included or not
  * @returns {string} remapped ID (or original on no-op / unknown format)
  */
-export function remapCollectionIdToHandle(collectionId, targetHandle) {
+export function remapCollectionIdToHandle(collectionId, targetHandle, knownHandles = []) {
     const sanitizedTarget = sanitizeHandleId(targetHandle);
-    if (isCollectionIdOfHandle(collectionId, sanitizedTarget)) return collectionId; // no-op, underscores in the handle included
+    if (isCollectionIdOfHandle(collectionId, sanitizedTarget, knownHandles)) return collectionId; // no-op, underscores in the handle included
     const split = splitAtHandle(collectionId);
     if (!split) return collectionId; // unknown format — leave unchanged
 
-    const sepIdx = split.rest.indexOf('_');
-    if (sepIdx <= 0) return collectionId; // no handle segment (legacy / malformed)
-    const oldHandle = split.rest.slice(0, sepIdx);
+    const rest = split.rest.toLowerCase();
+    let oldHandle = '';
+    for (const candidate of knownHandles ?? []) {
+        if (!candidate) continue;
+        const sanitized = sanitizeHandleId(candidate);
+        if (sanitized.length > oldHandle.length && rest.startsWith(`${sanitized}_`)) oldHandle = sanitized;
+    }
+    if (!oldHandle) {
+        const sepIdx = rest.indexOf('_');
+        if (sepIdx <= 0) return collectionId; // no handle segment (legacy / malformed)
+        oldHandle = rest.slice(0, sepIdx);
+    }
     return split.head + sanitizedTarget + split.rest.slice(oldHandle.length);
 }
 

@@ -64,12 +64,12 @@ vi.mock('../src/features/vector-backend/index.js', async () => ({
     copiedPointId: (await import('../src/features/vector-backend/qdrant-target.js')).copiedPointId,
 }));
 
-import { extension_settings } from '../../../../extensions.js';
+import { extension_settings, getContext } from '../../../../extensions.js';
 import { log } from '../src/sillytavern/log.js';
 import { progressTracker } from '../src/shared/progress-tracker.js';
 import { getBackend, getSavedHashes, purgeVectorIndex } from '../src/features/vector-backend/index.js';
 import { exportCollection, importCollection, readImportTarget } from '../src/features/collections/collection-export.js';
-import { discoverExistingCollections, loadAllCollections } from '../src/features/collections/collection-loader.js';
+import { discoverExistingCollections, getCollectionListing, loadAllCollections } from '../src/features/collections/collection-loader.js';
 import { getCollectionMeta, setCollectionMeta } from '../src/features/collections/collection-metadata.js';
 import { buildRegistryKey } from '../src/shared/collection-ids.js';
 import { resetPluginAvailableCache } from '../src/shared/similharity-plugin.js';
@@ -392,6 +392,26 @@ describe('an import in overwrite mode keeps the original collection restorable',
             storyEntityMerges: { Rose: ['Rosie'] },
             storyEntityHiddenNames: ['Guard'],
         });
+    });
+
+    it('imports a collection made under a known longer persona handle under the shorter one, owned and visible (COL2-02)', async () => {
+        const sourceId = 'vf_eventbase_qdrant_sam_ashina_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+        const expectedId = 'vf_eventbase_qdrant_sam_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+        const file = {
+            ...fileWith(1),
+            collection: { id: sourceId, name: 'Tamsin at sea', contentType: 'chat' },
+        };
+        getContext.mockReturnValue({ name1: 'Sam', name2: 'Tamsin', chat: [], powerUserSettings: { personas: { a: 'Sam', b: 'Sam Ashina' } } });
+        try {
+            const result = await importCollection(file, SETTINGS);
+
+            expect(result.collectionId).toBe(expectedId);
+            const key = buildRegistryKey(expectedId, SETTINGS);
+            expect(getCollectionMeta(key).creatorHandle).toBe('sam');
+            expect(getCollectionListing(SETTINGS).find(entry => entry.registryKey === key)).toMatchObject({ isOwn: true });
+        } finally {
+            getContext.mockReturnValue({ name1: 'Heron', name2: 'Tamsin', chat: [] });
+        }
     });
 });
 
