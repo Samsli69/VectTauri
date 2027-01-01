@@ -422,7 +422,7 @@ async function _checkFarBehindTip(registryKey, settings, knownTip) {
     }
     setVectorizationTip(registryKey, collectionTip);
     log.warn(`[EventBase VectorizationTip] saved tip ${knownTip} was behind ${collectionId}, which reaches ${collectionTip}: raised it. An older SillyTavern tab, or a backup put back, saved over newer settings`);
-    globalThis.toastr?.warning(
+    toast.warning(
         `VectFox's saved position in "${collectionNameOf(registryKey)}" went back to message ${knownTip}, while its events reach message ${collectionTip}. VectFox corrected it. `
         + 'Old settings were saved over the new ones, most likely by a SillyTavern tab left open on this or another device, so other settings may have gone back too. Close or reload your other tabs.',
         'VectFox: saved settings went back',
@@ -1817,13 +1817,11 @@ export async function ensureEventBaseIndexes(settings) {
     }
 
     // Show a non-blocking start toast only when there is actually work to do.
-    if (typeof toastr !== 'undefined') {
-        toast.info(
-            `VectFox: upgrading EventBase index (one-time, ~${Math.ceil(qdrantCollections.length * 5)}s)…`,
-            'VectFox',
-            { timeOut: 8000 },
-        );
-    }
+    toast.info(
+        `VectFox: upgrading EventBase index (one-time, ~${Math.ceil(qdrantCollections.length * 5)}s)…`,
+        'VectFox',
+        { timeOut: 8000 },
+    );
 
     const errors = [];
     for (const collectionId of qdrantCollections) {
@@ -1847,22 +1845,18 @@ export async function ensureEventBaseIndexes(settings) {
             extension_settings.vecttauri.eventbase_indexes_v1_backfilled = true;
             saveSettingsDebounced();
         }
-        if (typeof toastr !== 'undefined') {
-            toast.success(
-                `VectFox: EventBase index upgrade complete (${qdrantCollections.length} collection(s)).`,
-                'VectFox',
-                { timeOut: 5000 },
-            );
-        }
+        toast.success(
+            `VectFox: EventBase index upgrade complete (${qdrantCollections.length} collection(s)).`,
+            'VectFox',
+            { timeOut: 5000 },
+        );
     } else {
         log.warn('[VectFox] EventBase index backfill errors:', errors);
-        if (typeof toastr !== 'undefined') {
-            toast.warning(
-                `VectFox: EventBase index upgrade failed for ${errors.length} collection(s) — see console. Searches may run slower.`,
-                'VectFox',
-                { timeOut: 10000 },
-            );
-        }
+        toast.warning(
+            `VectFox: EventBase index upgrade failed for ${errors.length} collection(s) — see console. Searches may run slower.`,
+            'VectFox',
+            { timeOut: 10000 },
+        );
     }
 }
 

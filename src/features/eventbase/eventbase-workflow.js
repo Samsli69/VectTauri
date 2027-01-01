@@ -225,7 +225,7 @@ function tellOfEmptiedCollection(registryKey, record) {
     const windowCount = record.extractedWindows?.length ?? 0;
     log.warn(`[EventBase] ${registryKey} holds no event, but its record holds ${windowCount} window(s)${record.isTrimmed ? ' and left others to its events' : ''}: the record starts over`);
     if (!record.isTrimmed && windowCount < FAR_BEHIND_WINDOW_COUNT) return;
-    globalThis.toastr?.warning(
+    toast.warning(
         `"${collectionNameOf(registryKey)}" holds no events any more, though EventBase had read this chat into it: they were deleted, or the database lost them. `
         + 'VectFox now counts the chat as unread, so Ghosting leaves its old messages in every prompt, and each reply costs more. '
         + 'Resume in Vectorize Content reads the chat again, with calls to your EventBase model.',

@@ -1131,7 +1131,7 @@ function failedWindowCountOf({ registryKey, windows, windowSize, messages }) {
 /** Say that a collection's events, which say what EventBase has read, could not be read, so nothing was. */
 function sayEventWindowsUnread(error) {
     log.warn(`[EventBase] Stopped before reading, the listing having met: ${error.problem}`, error);
-    toastr.warning(error.message, 'VectFox', { timeOut: 10000 });
+    toast.warning(error.message, 'VectFox', { timeOut: 10000 });
 }
 
 /**

@@ -7,8 +7,12 @@
  * is not already escaping.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { toast } from '../src/shared/toast.js';
+import { codeOnly, jsFilesUnder, relativePath } from './code-scan.mjs';
 
 let fake;
 beforeEach(() => {
@@ -56,5 +60,28 @@ describe('toast wrapper', () => {
     it('does nothing (and does not throw) when toastr is absent', () => {
         vi.unstubAllGlobals();
         expect(() => toast.error('boom', 'T')).not.toThrow();
+    });
+});
+
+describe('direct toastr calls', () => {
+    const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+
+    it('never appear in src/: every toast goes through the shared wrapper', () => {
+        const offenders = [];
+        for (const file of jsFilesUnder(SRC)) {
+            const relative = relativePath(SRC, file);
+            if (relative === 'shared/toast.js') continue;
+            codeOnly(readFileSync(file, 'utf8')).split('\n').forEach((line, index) => {
+                if (/\btoastr\b/.test(line)) offenders.push(`${relative}:${index + 1}`);
+            });
+        }
+        expect(offenders).toEqual([]);
+    });
+
+    it('ignores comments and strings, which may name toastr, and keeps the code that uses it', () => {
+        const source = "// toastr.warning('commented out')\nconst text = 'toastr.warning in a string';\n/* globalThis.toastr */\nshowLeftOutLoreToast('done');\n";
+        expect(codeOnly(source)).not.toMatch(/\btoastr\b/);
+        expect(codeOnly("toastr.warning('raw')\n")).toMatch(/\btoastr\b/);
+        expect(codeOnly("globalThis.toastr?.warning('raw')\n")).toMatch(/\btoastr\b/);
     });
 });
