@@ -14,6 +14,7 @@ import { assertSendableHeaders, formatError, serverFailureText } from './builtin
 import { createCollectionWriteOrder, itemsStillToWrite, TENANT_FIELDS } from './builtin-write-order.js';
 import { canEmbedInWebView, embedSingleInWebView, embedTextsInWebView } from './builtin-embedding.js';
 import { KEY_SLOTS, canKeepBuiltinKeys, hasBuiltinKey, resolveQdrantApiKey } from './builtin-credentials.js';
+import { waitUnlessAborted } from '../../shared/abortable-wait.js';
 
 const PLUGIN_PREFIX = '/api/plugins/similharity';
 const MULTITENANCY_COLLECTION = 'vecttauri_main';
@@ -295,7 +296,10 @@ async function request(method, endpoint, body = undefined, { signal = null, retr
                 const error = new QdrantRequestError(message, response.status);
                 if ((response.status === 429 || response.status >= 500) && attempt < retries) {
                     lastError = error;
-                    await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 10_000)));
+                    // A caller who stops during the backoff hears it at once, instead of waiting out the delay and
+                    // running again; the wait resolves on abort and throwIfAborted throws the signal's reason.
+                    await waitUnlessAborted(Math.min(1000 * 2 ** attempt, 10_000), signal);
+                    signal?.throwIfAborted();
                     continue;
                 }
                 throw error;
@@ -314,7 +318,8 @@ async function request(method, endpoint, body = undefined, { signal = null, retr
             if (timeout.aborted) throw noAnswerError(method, endpoint, error, true);
             if (attempt < retries) {
                 lastError = error;
-                await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 10_000)));
+                await waitUnlessAborted(Math.min(1000 * 2 ** attempt, 10_000), signal);
+                signal?.throwIfAborted();
                 continue;
             }
             throw noAnswerError(method, endpoint, error, false);

@@ -25,6 +25,7 @@ vi.mock('../src/features/vector-backend/tokenizer-lock.js', () => ({
 }));
 
 import { builtinFetch, isBuiltinRoute } from '../src/features/vector-backend/builtin-similharity.js';
+import { handleBuiltinQdrant } from '../src/features/vector-backend/builtin-qdrant.js';
 import { ensureTokenizerModeLoaded } from '../src/features/vector-backend/tokenizer-lock.js';
 import { resetBuiltinStoreProbe } from '../src/features/vector-backend/builtin-store.js';
 
@@ -528,6 +529,60 @@ describe('builtin Qdrant REST transport', () => {
 
         await expect(insert).rejects.toMatchObject({ name: 'AbortError' });
         expect(embeddingSignals[0]?.aborted).toBe(true);
+    });
+
+    it('ends a 429/5xx Qdrant retry wait as soon as its signal aborts, instead of waiting out the backoff (VB-O2)', async () => {
+        const controller = new AbortController();
+        let searchCalls = 0;
+        mockQdrant(call => {
+            if (call.path === '/collections/c/points/search') {
+                searchCalls++;
+                if (searchCalls === 1) setTimeout(() => controller.abort(), 10);
+                return json({ status: { error: 'busy' } }, 503);
+            }
+            return null;
+        });
+        await initializeLocal();
+
+        const started = Date.now();
+        const result = await handleBuiltinQdrant(`${H}/chunks/query`, {
+            method: 'POST',
+            signal: controller.signal,
+            body: JSON.stringify({ backend: 'qdrant', collectionId: 'c', queryVector: [1, 0], topK: 1 }),
+        });
+
+        expect(result.status).toBe(500);
+        expect(result.body.error).toMatch(/abort/i);
+        expect(searchCalls).toBe(1);
+        expect(Date.now() - started).toBeLessThan(500);
+    });
+
+    it('ends a network-failure Qdrant retry wait as soon as its signal aborts, instead of waiting out the backoff (VB-O2)', async () => {
+        const controller = new AbortController();
+        let searchCalls = 0;
+        mockQdrant();
+        const qdrantFetch = globalThis.fetch;
+        globalThis.fetch = vi.fn(async (url, init = {}) => {
+            if (String(url).includes('/collections/c/points/search')) {
+                searchCalls++;
+                if (searchCalls === 1) setTimeout(() => controller.abort(), 10);
+                throw new TypeError('Failed to fetch');
+            }
+            return qdrantFetch(url, init);
+        });
+        await initializeLocal();
+
+        const started = Date.now();
+        const result = await handleBuiltinQdrant(`${H}/chunks/query`, {
+            method: 'POST',
+            signal: controller.signal,
+            body: JSON.stringify({ backend: 'qdrant', collectionId: 'c', queryVector: [1, 0], topK: 1 }),
+        });
+
+        expect(result.status).toBe(500);
+        expect(result.body.error).toMatch(/abort/i);
+        expect(searchCalls).toBe(1);
+        expect(Date.now() - started).toBeLessThan(500);
     });
 
     it('bounds deletes and purges to the logical tenant in vecttauri_main', async () => {
