@@ -13,8 +13,9 @@
  */
 
 import { extension_settings } from "../../sillytavern/settings.js";
-import { loadAllCollections } from "../collections/index.js";
+import { getCollectionListing, loadAllCollections } from "../collections/index.js";
 import { buildRegistryKey } from "../../shared/collection-ids.js";
+import { filterCollectionsByOwnership } from "../../shared/collection-visibility.js";
 import { listChunks } from "../vector-backend/index.js";
 import { log } from '../../sillytavern/log.js';
 import { utf8ByteLength } from "../../shared/byte-size.js";
@@ -76,7 +77,13 @@ async function runScan() {
         if (!settings) {
             throw new Error("VectFox settings not initialized");
         }
-        const collections = await loadAllCollections(settings, false);
+        // The same persona/ownership filter as the Database Browser's collection list: a collection of another
+        // persona is neither read nor shown here (its ID and entry previews stay hidden like on the page).
+        const collections = filterCollectionsByOwnership(
+            await loadAllCollections(settings, false),
+            getCollectionListing(settings),
+            { superadmin: settings.superadmin === true },
+        );
         if (!collections.length) {
             paintStatus("Found no collections.");
             return;

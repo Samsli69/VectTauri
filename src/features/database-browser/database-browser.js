@@ -58,6 +58,7 @@ import { confirmPopup, openPanelPopup } from "../../sillytavern/popup.js";
 import { imageFileProblem, pickFiles } from "../../shared/pick-files.js";
 import { bindGeneBehaviours, scrollPageToTop, setCollapsed } from "../../shared/gui-dna/gene-behaviours.js";
 import { COLLECTION_PREFIXES, vectorBackendName } from "../../shared/collection-ids.js";
+import { filterCollectionsByOwnership } from "../../shared/collection-visibility.js";
 import {
   STORY_LINKS_FILE_TYPE,
   buildCollectionLinksFile,
@@ -557,19 +558,6 @@ async function importCollectionFile(file) {
 }
 
 /**
- * Collection prefixes whose collections carry a persona-owned `creatorHandle`.
- * All VECTFOX content types follow the unified `vf_<type>_<backend>_<handle>_...`
- * naming protocol and are persona-scoped.
- */
-const _PERSONA_SCOPED_PREFIXES = [
-  COLLECTION_PREFIXES.VECTFOX_EVENTBASE,
-  COLLECTION_PREFIXES.VECTFOX_ARCHIVE_EVENT,
-  COLLECTION_PREFIXES.VECTFOX_LOREBOOK,
-  COLLECTION_PREFIXES.VECTFOX_CHARACTER,
-  COLLECTION_PREFIXES.VECTFOX_DOCUMENT,
-];
-
-/**
  * Hides the VectFox collections the current persona does not own. Every VectFox
  * prefix is persona-scoped: events, archived events and lorebooks, and the
  * character and document ones for a collection start-up could not delete. A
@@ -578,13 +566,10 @@ const _PERSONA_SCOPED_PREFIXES = [
  * Ownership comes from getCollectionListing: the `creatorHandle` stamped onto
  * collection metadata at registerCollection time (exact equality, collision-proof
  * regardless of underscores in handle or charName), or for an unstamped entry the
- * handle inside its ID. loadAllCollections() calls registerCollection() for every
+ * handle its ID names. loadAllCollections() calls registerCollection() for every
  * registry entry on each open, so the stamp is applied before this filter runs —
- * even for pre-stamp or imported entries.
- *
- * UI-only filter — not access control. The server still stores everything;
- * a determined user could load another persona's collection by knowing its ID.
- * Real isolation lives at the plugin / Qdrant layer.
+ * even for pre-stamp or imported entries. The Size Inspector applies the same
+ * filter (shared/collection-visibility.js).
  *
  * @param {object[]} collections
  * @returns {object[]}
@@ -600,30 +585,7 @@ function _filterCollectionsByCurrentPersona(collections) {
     return collections;
   }
 
-  // Single source of truth for ownership: getCollectionListing already encodes
-  // the superadmin bypass + creatorHandle check + ID-substring fallback.
-  // Build a quick lookup by both registry key and bare collection id.
-  const ownLookup = new Map();
-  for (const entry of getCollectionListing(browserState.settings)) {
-    ownLookup.set(entry.registryKey, entry.isOwn);
-    ownLookup.set(entry.collectionId, entry.isOwn);
-  }
-
-  return collections.filter((c) => {
-    const idLower = String(c.id || "").toLowerCase();
-
-    // Persona-scoped: any VectFox content-type prefix.
-    const isPersonaScoped = _PERSONA_SCOPED_PREFIXES.some((prefix) =>
-      idLower.startsWith(prefix.toLowerCase())
-    );
-
-    // Not a VectFox collection — always visible.
-    if (!isPersonaScoped) return true;
-
-    // Persona-scoped — keep only if the listing says we own it.
-    const key = c.registryKey || `${c.backend}:${c.id}`;
-    return ownLookup.get(key) === true || ownLookup.get(c.id) === true;
-  });
+  return filterCollectionsByOwnership(collections, getCollectionListing(browserState.settings));
 }
 
 /**

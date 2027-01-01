@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
-const host = vi.hoisted(() => ({ collections: [], listChunks: null }));
+const host = vi.hoisted(() => ({ collections: [], listChunks: null, listing: [] }));
 
 vi.mock('../src/sillytavern/settings.js', () => ({
     extension_settings: { vecttauri: { vector_backend: 'qdrant', embedding_provider: 'ollama', embedding_ollama_model: 'model-set-now' } },
@@ -20,6 +20,7 @@ vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({}), getCurren
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => () => {} }) }));
 vi.mock('../src/features/collections/index.js', () => ({
     loadAllCollections: async () => host.collections,
+    getCollectionListing: () => host.listing,
 }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
     listChunks: (...args) => host.listChunks(...args),
@@ -27,6 +28,7 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
 
 const { bindSizeInspector } = await import('../src/features/database-browser/size-inspector.js');
 const { databaseBrowserMarkup } = await import('../src/features/database-browser/database-browser-markup.js');
+const { extension_settings } = await import('../src/sillytavern/settings.js');
 
 async function scan() {
     $('#vectfox_size_scan_btn').trigger('click');
@@ -38,6 +40,8 @@ describe('the Size page', () => {
         vi.stubGlobal('$', $);
         document.body.innerHTML = databaseBrowserMarkup();
         bindSizeInspector(document.body.firstElementChild);
+        delete extension_settings.vecttauri.superadmin;
+        host.listing = [];
         host.listChunks = vi.fn(async () => ({ items: [{ hash: 1, metadata: { text: 'an entry' } }], total: 1 }));
     });
 
@@ -68,5 +72,48 @@ describe('the Size page', () => {
         expect($('#vectfox_size_summary_list').text()).toContain('1 of its 70000 entries read');
         $('[data-size-action="show"]').trigger('click');
         expect($('#vectfox_size_detail_title').text()).toBe('vf_chat_a: the largest of the first 1 of its 70000 entries');
+    });
+
+    it('lists and reads only the collections the current persona owns, hiding another account\'s ID and entries', async () => {
+        const OWN_ID = 'vf_eventbase_qdrant_wren_keeper_harbor_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+        const OTHER_ID = 'vf_eventbase_qdrant_orrin_harbor_bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+        host.collections = [
+            { id: OWN_ID, registryKey: `qdrant:${OWN_ID}`, backend: 'qdrant', source: 'ollama', model: '' },
+            { id: OTHER_ID, registryKey: `qdrant:${OTHER_ID}`, backend: 'qdrant', source: 'ollama', model: '' },
+        ];
+        host.listing = [
+            { registryKey: `qdrant:${OWN_ID}`, collectionId: OWN_ID, backend: 'qdrant', isOwn: true },
+            { registryKey: `qdrant:${OTHER_ID}`, collectionId: OTHER_ID, backend: 'qdrant', isOwn: false },
+        ];
+
+        await scan();
+
+        expect(host.listChunks).toHaveBeenCalledTimes(1);
+        expect(host.listChunks.mock.calls[0][0]).toBe(OWN_ID);
+        expect($('#vectfox_size_summary_list').text()).toContain(OWN_ID);
+        expect($('#vectfox_size_summary_list').text()).not.toContain(OTHER_ID);
+    });
+
+    it('reads nothing when the only collections found belong to another persona', async () => {
+        const OTHER_ID = 'vf_eventbase_qdrant_orrin_harbor_bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+        host.collections = [{ id: OTHER_ID, registryKey: `qdrant:${OTHER_ID}`, backend: 'qdrant', source: 'ollama', model: '' }];
+        host.listing = [{ registryKey: `qdrant:${OTHER_ID}`, collectionId: OTHER_ID, backend: 'qdrant', isOwn: false }];
+
+        $('#vectfox_size_scan_btn').trigger('click');
+        await vi.waitFor(() => expect($('#vectfox_size_status').text()).toContain('Found no collections.'));
+
+        expect(host.listChunks).not.toHaveBeenCalled();
+    });
+
+    it('shows every collection when superadmin is on, as the Database Browser does', async () => {
+        const OTHER_ID = 'vf_eventbase_qdrant_orrin_harbor_bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+        extension_settings.vecttauri.superadmin = true;
+        host.collections = [{ id: OTHER_ID, registryKey: `qdrant:${OTHER_ID}`, backend: 'qdrant', source: 'ollama', model: '' }];
+        host.listing = [{ registryKey: `qdrant:${OTHER_ID}`, collectionId: OTHER_ID, backend: 'qdrant', isOwn: false }];
+
+        await scan();
+
+        expect(host.listChunks).toHaveBeenCalledTimes(1);
+        expect($('#vectfox_size_summary_list').text()).toContain(OTHER_ID);
     });
 });
