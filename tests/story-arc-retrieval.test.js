@@ -1168,6 +1168,8 @@ describe('retrieveEventsForTurn with StoryArc mode', () => {
         for (const reason of ['missing_model', 'missing_vllm_url', 'unknown_provider_mystery', 'a_reason_added_later']) {
             expect(describeLlmSetupProblem('StoryArc', reason)).toMatch(/^StoryArc is on, but .+ Until then each turn uses the normal memory search only\.$/);
         }
+        expect(describeLlmSetupProblem('StoryArc', 'missing_model', '', { isOn: false }))
+            .toBe('StoryArc: it has no link model. Set Link model on the StoryArc page. Until then each turn uses the normal memory search only.');
     });
 
     describe('StoryArc in the turn\'s timed run', () => {

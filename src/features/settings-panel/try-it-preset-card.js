@@ -6,9 +6,11 @@
  * open chat when that chat already has a collection. Before anything changes, a dialog
  * lists every switch that will move and what still keeps the memory from running
  * (Qdrant, a model, no collection); it also says that the backend, profiles, keys and
- * models are not touched. Undo restores the switches from before the preset, and the
- * chat's auto-sync if the preset turned it on; it stays available until the page is
- * reloaded.
+ * models are not touched. A switch whose model cannot run is left at its saved value and
+ * the preview names the model to fix, so the preset never turns on LoreBase, StoryArc or
+ * Entity-Lore without the model that makes them work. Undo restores the switches from
+ * before the preset, and the chat's auto-sync if the preset turned it on; it stays
+ * available until the page is reloaded.
  *
  * Auto-sync is per collection, not a setting: the card reads the open chat's status
  * with getChatAutoSyncStatus, turns auto-sync on for the collection in use when it is
@@ -24,12 +26,16 @@ import { confirmPopup } from '../../sillytavern/popup.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { toast } from '../../shared/toast.js';
 import { setShown } from '../../shared/gui-dna/gene-behaviours.js';
-import { clearAutoSyncMarker, getChatAutoSyncStatus, stampAutoSyncMarker } from '../eventbase/index.js';
+import {
+    clearAutoSyncMarker, describeLlmSetupProblem, getChatAutoSyncStatus, resolveStoryLinkLlmConfig, stampAutoSyncMarker,
+} from '../eventbase/index.js';
 import { setCollectionAutoSync } from '../collections/index.js';
+import { embeddingSetupProblem } from '../embedding/index.js';
 import { entityLoreBlocker } from '../entity-lore/index.js';
+import { replyModelProblem } from '../lorebase/index.js';
 import {
     TRY_IT_PRESET, TRY_IT_PRESET_ELEMENT_ID, TRY_IT_PRESET_LABELS,
-    restoreTryItPreset, tryItPresetChanges, tryItPresetSnapshot,
+    restoreTryItPreset, tryItPresetChanges, tryItPresetSnapshot, tryItPresetSwitches,
 } from './try-it-preset-core.js';
 
 const LOG = '[VectFox-TryIt]';
@@ -39,6 +45,67 @@ let lastPreset = null;
 
 const elementOf = id => document.getElementById(id);
 const formatValue = value => (value === undefined ? 'not set' : typeof value === 'boolean' ? (value ? 'on' : 'off') : String(value));
+
+/**
+ * LoreBase's embedding problem as the memory sees it, or '' when VectFox's embedding
+ * model can run: the same sentence lorebase-setup.js's vectorWritingProblem gives.
+ *
+ * @param {object} settings - VectFox settings
+ * @returns {string}
+ */
+function embeddingProblemOf(settings) {
+    const problem = embeddingSetupProblem(settings);
+    if (!problem) return '';
+    const sentence = /[.!?]$/.test(problem) ? problem : `${problem}.`;
+    const where = sentence.includes('Core page') ? '' : ' Set it on the Core page.';
+    return `VectFox's embedding model writes LoreBase's vectors, and it cannot run yet: ${sentence}${where}`;
+}
+
+/**
+ * StoryArc's link model problem when it cannot run, or '' when it can: the sentence StoryArc's
+ * own setup warning gives, naming it without saying it is on since the preset keeps it off.
+ *
+ * @param {object} settings - VectFox settings
+ * @returns {string}
+ */
+function storyArcLinkProblemOf(settings) {
+    const connection = resolveStoryLinkLlmConfig(settings);
+    if (connection.ok) return '';
+    return describeLlmSetupProblem('StoryArc', connection.reason, connection.problem, { isOn: false });
+}
+
+/**
+ * What the preset would do to the switches, and what keeps its features from running. LoreBase
+ * stays off without the model that picks each reply's entries (replyModelProblem), VectFox's
+ * embedding model or LoreBase's own model; StoryArc mode stays off without its link model; and
+ * Entity-Lore stays off without both features. A held switch keeps its saved value.
+ *
+ * @param {object} settings - VectFox settings as they are
+ * @returns {{preview: object, entityBlocker: object|null, embedding: string, replyModel: string,
+ *   storyArc: string, switches: object, held: {key: string, why: string}[]}}
+ */
+function presetPlan(settings) {
+    const preview = { ...settings, ...TRY_IT_PRESET };
+    const entityBlocker = preview.enabled !== false && preview.vector_backend === 'qdrant' ? entityLoreBlocker(preview) : null;
+    const embedding = embeddingProblemOf(settings);
+    const replyModel = replyModelProblem(settings);
+    const loreBaseProblem = replyModel || embedding || (entityBlocker?.need === 'lorebase_model' ? entityBlocker.fix : '');
+    const storyArc = storyArcLinkProblemOf(settings);
+    const held = [];
+    if (loreBaseProblem) {
+        held.push({ key: 'lorebase_enabled', why: loreBaseProblem });
+        held.push({ key: 'entity_lore_enabled', why: "Entity-Lore's entries go through LoreBase." });
+    }
+    if (storyArc) {
+        held.push({ key: 'story_arc_mode_enabled', why: storyArc });
+        if (!loreBaseProblem) held.push({ key: 'entity_lore_enabled', why: 'Entity-Lore counts characters in StoryArc events.' });
+    }
+    return {
+        preview, entityBlocker, embedding, replyModel, storyArc,
+        switches: tryItPresetSwitches(held.map(entry => entry.key)),
+        held,
+    };
+}
 
 /** Show a line under the card's buttons; the card's only place for an outcome. */
 function setStatus(text) {
@@ -72,30 +139,40 @@ async function readChatState(settings) {
 
 /**
  * What the confirmation shows: each switch that moves, what still keeps the memory
- * from running, the chat's auto-sync, and what the preset never changes.
+ * from running, the switches left off until their model can run, the chat's auto-sync,
+ * and what the preset never changes.
  *
  * @param {object} settings - VectFox settings as they are
  * @param {{chatId: string|null, status: object|null}} chat - From readChatState
+ * @param {ReturnType<typeof presetPlan>} [plan] - From presetPlan, for the settings as they are
  * @returns {object[]} Lines for confirmPopup (sillytavern/popup-core.js)
  */
-function previewLines(settings, chat) {
-    const changes = tryItPresetChanges(settings);
+function previewLines(settings, chat, plan = presetPlan(settings)) {
+    const changes = tryItPresetChanges(settings, plan.switches);
     const lines = changes.map(({ key, from, to }) => ({
         icon: 'fa-toggle-on',
         text: TRY_IT_PRESET_LABELS[key],
         name: `${formatValue(from)} → ${formatValue(to)}`,
     }));
-    if (!changes.length) lines.push({ text: 'The memory switches are already on.' });
+    if (!changes.length) {
+        lines.push({ text: tryItPresetChanges(settings).length ? 'No memory switch can be turned on yet.' : 'The memory switches are already on.' });
+    }
 
-    const preview = { ...settings, ...TRY_IT_PRESET };
+    const preview = plan.preview;
     if (preview.enabled === false) {
         lines.push({ icon: 'fa-triangle-exclamation', text: 'VectFox is turned off. Turn it on on the Action page; the switches are saved, but nothing runs until then.' });
     }
     if (preview.vector_backend !== 'qdrant') {
         lines.push({ icon: 'fa-triangle-exclamation', text: 'Qdrant is not the vector backend. StoryArc, LoreBase and Entity-Lore will stay inactive until it is.' });
-    } else if (preview.enabled !== false) {
-        const blocker = entityLoreBlocker(preview);
-        if (blocker) lines.push({ icon: 'fa-triangle-exclamation', text: blocker.fix });
+    } else if (preview.enabled !== false && plan.entityBlocker) {
+        lines.push({ icon: 'fa-triangle-exclamation', text: plan.entityBlocker.fix });
+    }
+    if (plan.replyModel) lines.push({ icon: 'fa-triangle-exclamation', text: plan.replyModel });
+    if (plan.embedding) lines.push({ icon: 'fa-triangle-exclamation', text: plan.embedding });
+    if (plan.storyArc) lines.push({ icon: 'fa-triangle-exclamation', text: plan.storyArc });
+    for (const { key } of plan.held) {
+        if (settings?.[key] === true) continue;
+        lines.push({ icon: 'fa-triangle-exclamation', text: `${TRY_IT_PRESET_LABELS[key]} is left off.` });
     }
 
     if (!chat.chatId) {
@@ -135,18 +212,26 @@ function previewLines(settings, chat) {
  * @returns {Promise<void>}
  */
 async function applyPreset(settings, refresh) {
-    const changes = tryItPresetChanges(settings);
+    const plan = presetPlan(settings);
+    const changes = tryItPresetChanges(settings, plan.switches);
     const chat = await readChatState(settings);
     const needsAutoSync = Boolean(chat.chatId && chat.status?.registryKey && !chat.status.isAutoSyncOn);
     if (!changes.length && !needsAutoSync) {
-        setStatus('The memory switches are already on. Nothing changed.');
-        toast.info('The memory switches are already on.', 'Try-it preset');
+        const blocked = tryItPresetChanges(settings).length > 0;
+        if (blocked) {
+            const why = plan.held.find(({ key }) => settings?.[key] !== true)?.why ?? '';
+            setStatus(`No memory switch can be turned on yet.${why ? ` ${why}` : ''}`);
+            toast.info('No memory switch can be turned on yet.', 'Try-it preset');
+        } else {
+            setStatus('The memory switches are already on. Nothing changed.');
+            toast.info('The memory switches are already on.', 'Try-it preset');
+        }
         return;
     }
-    if (!await confirmPopup(previewLines(settings, chat), { okButton: 'Apply the preset' })) return;
+    if (!await confirmPopup(previewLines(settings, chat, plan), { okButton: 'Apply the preset' })) return;
 
     const snapshot = tryItPresetSnapshot(settings);
-    Object.assign(settings, TRY_IT_PRESET);
+    Object.assign(settings, plan.switches);
     Object.assign(extension_settings.vecttauri, settings);
     saveSettingsDebounced();
 
@@ -168,7 +253,8 @@ async function applyPreset(settings, refresh) {
 
     lastPreset = { snapshot, autoSync };
     await refresh?.();
-    setStatus(`The preset is applied.${warning} Undo is available until the page is reloaded.`);
+    const leftOff = plan.held.filter(({ key }) => settings?.[key] !== true).map(({ key }) => TRY_IT_PRESET_LABELS[key]);
+    setStatus(`The preset is applied.${warning}${leftOff.length ? ` Left off: ${leftOff.join(', ')}.` : ''} Undo is available until the page is reloaded.`);
     paintUndo();
     toast.success('The Try-it preset is applied.', 'Try-it preset');
 }

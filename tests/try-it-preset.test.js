@@ -15,7 +15,9 @@
  *     turns the auto-sync back off,
  *   - a chat whose switches are already on still gets its auto-sync turned on, and nothing
  *     is offered when there is nothing left to do,
- *   - Qdrant and the remaining Entity-Lore blocker are named in the preview.
+ *   - Qdrant and the remaining Entity-Lore blocker are named in the preview,
+ *   - a missing Jev profile, embedding model or StoryArc link model is named and leaves the
+ *     switches that need it off, without turning on a feature that would stay idle.
  *
  * Names are made up and match no story.
  */
@@ -24,6 +26,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
     settings: {}, chatId: 'Harbor Tales - 2026-01-01', status: null, blocker: null, isYes: true,
+    replyModel: '', embeddingProblem: '', linkConfig: { ok: true }, storyArcProblem: '',
 }));
 
 vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => host.chatId }));
@@ -35,9 +38,13 @@ vi.mock('../src/features/eventbase/index.js', () => ({
     getChatAutoSyncStatus: vi.fn(async () => host.status),
     stampAutoSyncMarker: vi.fn(async () => 0),
     clearAutoSyncMarker: vi.fn(),
+    resolveStoryLinkLlmConfig: vi.fn(() => host.linkConfig),
+    describeLlmSetupProblem: vi.fn(() => host.storyArcProblem || 'StoryArc link model is not ready.'),
 }));
 vi.mock('../src/features/collections/index.js', () => ({ setCollectionAutoSync: vi.fn() }));
+vi.mock('../src/features/embedding/index.js', () => ({ embeddingSetupProblem: vi.fn(() => host.embeddingProblem) }));
 vi.mock('../src/features/entity-lore/index.js', () => ({ entityLoreBlocker: vi.fn(() => host.blocker) }));
+vi.mock('../src/features/lorebase/index.js', () => ({ replyModelProblem: vi.fn(() => host.replyModel) }));
 
 const FORBIDDEN_KEYS = [
     'vector_backend', 'embedding_provider', 'embedding_openrouter_api_key', 'lorebase_connection_profile_id',
@@ -71,6 +78,8 @@ let eventbase;
 let collections;
 let toast;
 let markup;
+let embedding;
+let lorebase;
 
 const flush = () => new Promise(resolve => { setTimeout(resolve, 0); });
 const element = id => document.getElementById(id);
@@ -92,6 +101,10 @@ beforeEach(async () => {
     };
     host.blocker = null;
     host.isYes = true;
+    host.replyModel = '';
+    host.embeddingProblem = '';
+    host.linkConfig = { ok: true };
+    host.storyArcProblem = '';
     settingsModule = await import('../src/sillytavern/settings.js');
     settingsModule.extension_settings.vecttauri = host.settings;
     core = await import('../src/features/settings-panel/try-it-preset-core.js');
@@ -101,6 +114,8 @@ beforeEach(async () => {
     eventbase = await import('../src/features/eventbase/index.js');
     collections = await import('../src/features/collections/index.js');
     toast = await import('../src/shared/toast.js');
+    embedding = await import('../src/features/embedding/index.js');
+    lorebase = await import('../src/features/lorebase/index.js');
     document.body.innerHTML = markup.tryItPresetMarkup();
 });
 
@@ -247,5 +262,74 @@ describe('the Try-it preset', () => {
         await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
         lines = linesOfLastPopup();
         expect(lines.some(line => line.text === host.blocker.fix)).toBe(true);
+    });
+
+    it('names a missing Jev profile and embedding model, and leaves LoreBase and Entity-Lore off', async () => {
+        host.replyModel = 'Fast and Cheap [Jev] has no profile for Jev. Choose one in the Jev group of the LoreBase model card on the WorldInfo page.';
+        host.embeddingProblem = 'OpenRouter selected but no model configured';
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        const lines = linesOfLastPopup();
+        expect(lorebase.replyModelProblem).toHaveBeenCalledWith(host.settings);
+        expect(embedding.embeddingSetupProblem).toHaveBeenCalledWith(host.settings);
+        expect(lines.some(line => line.text === host.replyModel)).toBe(true);
+        expect(lines.some(line => line.text === "VectFox's embedding model writes LoreBase's vectors, and it cannot run yet: OpenRouter selected but no model configured. Set it on the Core page.")).toBe(true);
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Use LoreBase is left off.' }));
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Use Entity-Lore is left off.' }));
+        expect(host.settings.lorebase_enabled).toBe(false);
+        expect(host.settings.entity_lore_enabled).toBe(false);
+        expect(host.settings.story_arc_mode_enabled).toBe(true);
+        expect(host.settings.should_search_eventbase_on_reply).toBe(true);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Use LoreBase, Use Entity-Lore/);
+    });
+
+    it("names StoryArc's missing link model, and leaves StoryArc mode and Entity-Lore off", async () => {
+        const problem = "StoryArc: it has no link model. Set Link model on the StoryArc page. Until then each turn uses the normal memory search only.";
+        host.linkConfig = { ok: false, reason: 'missing_model' };
+        host.storyArcProblem = problem;
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        const lines = linesOfLastPopup();
+        expect(eventbase.resolveStoryLinkLlmConfig).toHaveBeenCalledWith(host.settings);
+        expect(eventbase.describeLlmSetupProblem).toHaveBeenCalledWith('StoryArc', 'missing_model', undefined, { isOn: false });
+        expect(lines.some(line => line.text === problem)).toBe(true);
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'StoryArc mode is left off.' }));
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Use Entity-Lore is left off.' }));
+        expect(host.settings.story_arc_mode_enabled).toBe(false);
+        expect(host.settings.entity_lore_enabled).toBe(false);
+        expect(host.settings.lorebase_enabled).toBe(true);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: StoryArc mode, Use Entity-Lore/);
+    });
+
+    it('keeps LoreBase on when its model cannot run, without turning Entity-Lore on', async () => {
+        host.settings = { ...baseSettings(), lorebase_enabled: true };
+        settingsModule.extension_settings.vecttauri = host.settings;
+        host.replyModel = 'Fast and Cheap [Jev] has no profile for Jev. Choose one in the Jev group of the LoreBase model card on the WorldInfo page.';
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        const lines = linesOfLastPopup();
+        expect(lines.some(line => line.text === host.replyModel)).toBe(true);
+        expect(lines.some(line => line.text === 'Use LoreBase is left off.')).toBe(false);
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Use Entity-Lore is left off.' }));
+        expect(host.settings.lorebase_enabled).toBe(true);
+        expect(host.settings.entity_lore_enabled).toBe(false);
+    });
+
+    it('offers nothing when only the blocked switches would change, and names why', async () => {
+        host.settings = { ...baseSettings(), ...core.TRY_IT_PRESET, lorebase_enabled: false, entity_lore_enabled: false };
+        settingsModule.extension_settings.vecttauri = host.settings;
+        host.status = { state: 'fully-vectorized', registryKey: 'qdrant:vf_eventbase_harbor', isAutoSyncOn: true };
+        host.replyModel = 'Fast and Cheap [Jev] has no profile for Jev. Choose one in the Jev group of the LoreBase model card on the WorldInfo page.';
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(popup.confirmPopup).not.toHaveBeenCalled();
+        expect(host.settings.lorebase_enabled).toBe(false);
+        expect(host.settings.entity_lore_enabled).toBe(false);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toContain('No memory switch can be turned on yet.');
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toContain(host.replyModel);
     });
 });

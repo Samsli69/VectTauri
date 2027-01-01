@@ -18,7 +18,7 @@
 // event IDs through the same route (writeEventFields, readEventsById, deleteEventPoints).
 //
 // Re-exports only. Code outside this folder imports the feature here, never its files (.dependency-cruiser.cjs).
-export { testAgentModeConnection, testStoryArcConnection } from './agentic-retrieval.js';
+export { describeLlmSetupProblem, resolveStoryLinkLlmConfig, testAgentModeConnection, testStoryArcConnection } from './agentic-retrieval.js';
 export { extractionCoverage } from './extraction-coverage.js';
 export { recoverFailedWindows, backfillCurrentChatWithProgress, openContentVectorizer, syncOpenChat, vectorizeOpenChatStretch } from './content-vectorizer.js';
 export { READ_OUTCOME } from './content-vectorizer-core.js';

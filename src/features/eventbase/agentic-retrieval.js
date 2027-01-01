@@ -75,10 +75,12 @@ const SETUP_PLACES = {
  * @param {'Agent Mode'|'StoryArc'} feature
  * @param {string} reason - From resolveLlmConnection
  * @param {string} [problem] - From resolveLlmConnection, for a profile that cannot be used
+ * @param {{isOn?: boolean}} [options] - isOn false names the feature without saying it is on, for a
+ *   caller that keeps it off, as the Try-it preset's preview does when the model cannot run
  * @returns {string}
  */
-export function describeLlmSetupProblem(feature, reason, problem = '') {
-    return describeConnectionProblem({ feature, ...SETUP_PLACES[feature], consequence: NORMAL_SEARCH_ONLY }, reason, problem);
+export function describeLlmSetupProblem(feature, reason, problem = '', { isOn = true } = {}) {
+    return describeConnectionProblem({ feature, ...SETUP_PLACES[feature], consequence: NORMAL_SEARCH_ONLY, isOn }, reason, problem);
 }
 
 // ============================================================================

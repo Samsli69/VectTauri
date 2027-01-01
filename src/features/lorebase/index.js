@@ -64,7 +64,7 @@ export { carryRepliesOf } from './lorebase-extras-core.js';
 export { loreBasePicksCarriedBy } from './lorebase-delivery.js';
 export { editLoreBookEntry } from './lorebase-entry-editor.js';
 export { askTextOnLoreBase, resolveLoreBaseLlmConfig, testLoreBaseConnection } from './lorebase-connection.js';
-export { loreBaseSetupProblem, writingProblem } from './lorebase-setup.js';
+export { loreBaseSetupProblem, replyModelProblem, writingProblem } from './lorebase-setup.js';
 export { INPUT_FILTER_REFUSAL } from './lorebase-jev-core.js';
 export { JEV_PROFILE_SETTING, askJevInTurn, resolveJevConnection, testJevConnection } from './lorebase-jev.js';
 export { KEY_CALLS_AT_ONCE_DEFAULT, editedKeys, keyCallsAtOnceOf } from './lorebase-keys-core.js';

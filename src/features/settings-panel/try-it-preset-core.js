@@ -57,14 +57,27 @@ export const TRY_IT_PRESET_ELEMENT_ID = Object.freeze({
 });
 
 /**
- * The whitelisted switches whose saved value differs from the preset's, in the order
- * the preset names them. A value absent from the settings counts as different.
+ * The switches to write for the preset, without the keys in `held`: a held switch keeps its
+ * saved value, so applying never turns on a feature whose model cannot run.
+ *
+ * @param {readonly string[]} [held=[]] - Keys of TRY_IT_PRESET to leave at their saved value
+ * @returns {object} The switches to write, in the preset's order
+ */
+export function tryItPresetSwitches(held = []) {
+    const isHeld = new Set(held);
+    return Object.fromEntries(Object.entries(TRY_IT_PRESET).filter(([key]) => !isHeld.has(key)));
+}
+
+/**
+ * The switches whose saved value differs from the preset's, in the order the preset
+ * names them. A value absent from the settings counts as different.
  *
  * @param {object} settings - VectFox settings
+ * @param {object} [switches=TRY_IT_PRESET] - The switches the preset would set
  * @returns {{key: string, from: *, to: *}[]}
  */
-export function tryItPresetChanges(settings) {
-    return Object.entries(TRY_IT_PRESET)
+export function tryItPresetChanges(settings, switches = TRY_IT_PRESET) {
+    return Object.entries(switches)
         .filter(([key, to]) => settings?.[key] !== to)
         .map(([key, to]) => ({ key, from: settings?.[key], to }));
 }
@@ -98,4 +111,3 @@ export function restoreTryItPreset(settings, snapshot) {
         else delete settings[key];
     }
 }
-
