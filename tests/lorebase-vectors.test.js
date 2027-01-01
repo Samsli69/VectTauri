@@ -557,6 +557,49 @@ describe('an edit SillyTavern saves', () => {
         expect(host.calls.filter(call => call.action === 'prune keys')).toHaveLength(1);
     });
 
+    it("keeps a book with no LoreBase record current too, so its imported vectors are rewritten where edited and a removed entry's go", async () => {
+        vi.useFakeTimers();
+        Object.assign(host.settings.vecttauri, SETTINGS);
+        delete host.settings.vecttauri.lorebase_books;
+        host.books[BOOK] = { entries: { 3: lighthouse, 4: buoy } };
+        vectors.followEditedBooks();
+        const points = vectors.entriesWithPoints(BOOK, [lighthouse, buoy]).flatMap(({ points: entryPoints }) => entryPoints.map(point => ({ point, vector: [0.5, 0.5] })));
+        await vectors.importBookPoints(BOOK, points, host.settings.vecttauri);
+        host.calls = [];
+        const edited = { ...lighthouse, content: '[History]\nThe lighthouse was raised in the year of the long storm.\n[Keeper]\nKeeper Wren trims the wick.' };
+        await saveEdit([edited]);
+        const bookId = core.loreBaseBookCollectionId(BOOK, 'heron');
+        expect(host.calls[0]).toEqual({ action: 'prune keys', bookName: BOOK });
+        expect(inserted().map(call => call.hashes)).toEqual([[core.entryPoints(edited, bookId)[1].hash]]);
+        expect(deleted().flatMap(call => call.hashes).sort()).toEqual([
+            core.entryPoints(lighthouse, bookId)[1].hash,
+            core.entryPoints(buoy, bookId)[0].hash,
+        ].sort());
+    });
+
+    it("brings a held book with no LoreBase record up to date once, so an import's removed entries lose their vectors", async () => {
+        vi.useFakeTimers();
+        Object.assign(host.settings.vecttauri, SETTINGS);
+        delete host.settings.vecttauri.lorebase_books;
+        host.books[BOOK] = { entries: { 3: lighthouse, 4: buoy } };
+        vectors.followEditedBooks();
+        const points = vectors.entriesWithPoints(BOOK, [lighthouse, buoy]).flatMap(({ points: entryPoints }) => entryPoints.map(point => ({ point, vector: [0.5, 0.5] })));
+        await vectors.importBookPoints(BOOK, points, host.settings.vecttauri);
+        host.calls = [];
+        const answer = await vectors.withBookEditsHeld(BOOK, async () => {
+            host.books[BOOK] = { entries: { 3: lighthouse } };
+            host.handlers.worldinfo_updated(BOOK);
+            expect(host.calls).toEqual([]);
+            return 'written';
+        });
+        expect(answer).toBe('written');
+        await vi.advanceTimersByTimeAsync(0);
+        const bookId = core.loreBaseBookCollectionId(BOOK, 'heron');
+        expect(host.calls[0]).toEqual({ action: 'prune keys', bookName: BOOK });
+        expect(inserted()).toEqual([]);
+        expect(deleted().flatMap(call => call.hashes)).toEqual([core.entryPoints(buoy, bookId)[0].hash]);
+    });
+
     it('writes once for a burst of saves', async () => {
         vi.useFakeTimers();
         Object.assign(host.settings.vecttauri, SETTINGS);

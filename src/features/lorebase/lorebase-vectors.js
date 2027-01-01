@@ -10,7 +10,8 @@
  * listeners, so the selection screen's row and the books card say so (§7.1, §7.3). An
  * edit SillyTavern saves writes the changed parts of the entries that had vectors again in the background and deletes
  * their gone parts, after the keys of the entries the book no longer holds are deleted (pruneBookKeys in
- * lorebase-keys.js); the points of an entry no longer selected go when the selection screen closes. For the Database
+ * lorebase-keys.js); a book with no LoreBase record has every entry it holds decided, so its imported keys and vectors
+ * are kept current too; the points of an entry no longer selected go when the selection screen closes. For the Database
  * Browser's rows (§3.2 and §3.3 of InternalProject/Vectfox/plans/executed/vectfox-multi-collection-per-chat.md), a book tenant's
  * points are read whole, vectors included, in whichever collection holds them, and its View chunks reads them there
  * (tenantChunkSource), a vectors file's points are stored with
@@ -31,7 +32,7 @@ import {
     MULTITENANCY_COLLECTION, deleteVectorItems, getQueryVectors, insertVectorItems, listChunks, purgeVectorIndex,
     searchCollectionsTogether,
 } from '../vector-backend/index.js';
-import { getLoreBook, loadDecidedEntries } from './lorebase-books.js';
+import { getLoreBook, loadDecidableEntries, loadDecidedEntries } from './lorebase-books.js';
 import { POOL_SEATS } from './lorebase-jev-core.js';
 import { pruneBookKeys } from './lorebase-keys.js';
 import { writingFailuresMessage } from './lorebase-keys-core.js';
@@ -597,17 +598,19 @@ export function forgetVectorWriteFailures() {
 /**
  * After SillyTavern saves an edited book: delete the keys of the entries it no longer holds (pruneBookKeys), then write
  * the changed parts of its entries that had vectors, and delete what no entry it decides holds, in the background
- * (§4.3). Only while LoreBase is on, on Qdrant, with VectFox on; turning it on finds what changed while it was off.
- * Never throws.
+ * (§4.3). A book with no LoreBase record has no selection to decide entries, so every entry it holds is one LoreBase
+ * decides: the keys and vectors imported onto it are kept current too, and those of an entry it no longer holds go with
+ * it. Only while LoreBase is on, on Qdrant, with VectFox on; turning it on finds what changed while it was off. Never
+ * throws.
  * @param {string} bookName
  * @returns {Promise<void>}
  */
 async function refreshEditedBook(bookName) {
     const settings = extension_settings.vecttauri;
-    if (!isVectFoxEnabled(settings) || !isLoreBaseSwitchedOn(settings) || !isLoreBaseBackend(settings) || !getLoreBook(bookName)) return;
+    if (!isVectFoxEnabled(settings) || !isLoreBaseSwitchedOn(settings) || !isLoreBaseBackend(settings)) return;
     await pruneBookKeys(bookName);
     try {
-        const decidedEntries = await loadDecidedEntries(bookName);
+        const decidedEntries = getLoreBook(bookName) ? await loadDecidedEntries(bookName) : await loadDecidableEntries(bookName);
         const stored = (await bookVectors([bookName], settings)).get(bookName);
         if (!stored.size) return;
         const uids = new Set(uidsWithStoredVectors(entriesWithPoints(bookName, decidedEntries), stored));
