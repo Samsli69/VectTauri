@@ -74,7 +74,7 @@ In Vectorize Content, set **Start from message** and **End at message**, turn on
 
 Before anything runs, a question shows what it's about to do: the messages it reads, the windows, which are 1 EventBase call each, the events those windows hold now, and both models. It opens on **Cancel**. It shows a price only where VectTauri can read the model's price, which is a model on OpenRouter picked by hand. On a connection profile it shows no price, since you can run any model there.
 
-Each window's events are replaced by what the new read finds, and a window that now finds nothing loses its old events. A window whose read fails keeps its events. With StoryArc on, its links follow on the same progress panel: the new events get linked, and every event whose links pointed into that stretch is decided again. Stop, or an error, keeps what's done, and the StoryArc page's **Regenerate links** picks up any event left.
+Each window's events are replaced by what the new read finds, and a window that now finds nothing loses its old events. A window whose read fails keeps its events. With StoryArc on, its links follow on the same progress panel: the new events get linked, and every event whose links pointed into that stretch is decided again. A collection that has had no link pass yet links them when **Auto-link new events** is on (the default), as a normal read does; with it off, they wait for **Regenerate links** on the StoryArc page, which shows the cost first. Stop, or an error, keeps what's done, and the StoryArc page's **Regenerate links** picks up any event left.
 
 `/vf-vectorize` does the same from a Quick Reply or a script. [Slash commands](slash-commands.md#vf-vectorize) shows how.
 

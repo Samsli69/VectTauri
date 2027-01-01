@@ -57,14 +57,16 @@ export function extractionInputTokensOf({ windowCount, promptTokens, stretchText
 
 /**
  * Why StoryArc links nothing after the stretch, or '' when it links: StoryArc off, a collection no link pass has
- * linked, or no link model.
+ * linked while Auto-link new events is off, or no link model. With Auto-link new events on (the default), new events
+ * get linked without a prior pass, as a normal read links them, so a collection with no link pass does not wait for
+ * the StoryArc tab.
  *
- * @param {{isStoryArcOn: boolean, hasLinkPass: boolean, isLinkModelReady: boolean}} state
+ * @param {{isStoryArcOn: boolean, isAutoLinkOn?: boolean, hasLinkPass: boolean, isLinkModelReady: boolean}} state
  * @returns {string}
  */
-export function linkWaitReasonOf({ isStoryArcOn, hasLinkPass, isLinkModelReady }) {
+export function linkWaitReasonOf({ isStoryArcOn, isAutoLinkOn = false, hasLinkPass, isLinkModelReady }) {
     if (!isStoryArcOn) return 'StoryArc is off, so no StoryArc links are decided.';
-    if (!hasLinkPass) return 'This collection has had no StoryArc link pass, so its links wait for the StoryArc tab.';
+    if (!isAutoLinkOn && !hasLinkPass) return 'This collection has had no StoryArc link pass, so its links wait for the StoryArc tab.';
     if (!isLinkModelReady) return 'The StoryArc link model is not set, so the links wait for the StoryArc tab.';
     return '';
 }

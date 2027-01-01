@@ -132,6 +132,7 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
 
     const waitReason = linkWaitReasonOf({
         isStoryArcOn: isStoryArcActive(settings),
+        isAutoLinkOn: settings.story_arc_auto_link !== false,
         hasLinkPass: shouldLinkNewEvents(eventsShowingLinkPass),
         isLinkModelReady: resolveStoryLinkLlmConfig(settings).ok,
     });

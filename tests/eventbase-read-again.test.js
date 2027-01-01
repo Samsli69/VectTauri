@@ -141,10 +141,19 @@ describe('describeReadingAgain', () => {
         expect(plan.extraction).toMatchObject({ inputTokens: null, costUsd: null });
     });
 
-    it('links nothing, saying why, in a collection no link pass has linked', async () => {
+    it('links the new events of a collection no link pass has linked while Auto-link new events is on, as a normal read does', async () => {
         host.storedEvents = host.storedEvents.map(({ story_links: _links, ...event }) => event);
 
         const plan = await describeMessages4To7();
+
+        expect(plan).toMatchObject({ willLink: true, waitReason: '', stepTitles: { windows: 'Reading again, step 1 of 3: windows' } });
+        expect(plan.links).not.toBeNull();
+    });
+
+    it('links nothing, saying why, in a collection no link pass has linked while Auto-link new events is off', async () => {
+        host.storedEvents = host.storedEvents.map(({ story_links: _links, ...event }) => event);
+
+        const plan = await describeMessages4To7({ ...SETTINGS, story_arc_auto_link: false });
 
         expect(plan).toMatchObject({ willLink: false, links: null, stepTitles: { windows: 'Reading again: windows' } });
         expect(plan.waitReason).toContain('no StoryArc link pass');
@@ -213,8 +222,9 @@ describe('finishReadingAgain', () => {
 
     it('links nothing when StoryArc does not link here, or the run was stopped, and the verdict says which', async () => {
         host.storedEvents = host.storedEvents.map(({ story_links: _links, ...event }) => event);
-        const waitingPlan = await describeMessages4To7();
-        const waiting = await finishReadingAgain({ result, plan: waitingPlan, settings: SETTINGS, signal: new AbortController().signal });
+        const waitingSettings = { ...SETTINGS, story_arc_auto_link: false };
+        const waitingPlan = await describeMessages4To7(waitingSettings);
+        const waiting = await finishReadingAgain({ result, plan: waitingPlan, settings: waitingSettings, signal: new AbortController().signal });
         expect(waiting.message).toContain('no StoryArc link pass');
 
         host.storedEvents = [eventOf('held-a', 2)];

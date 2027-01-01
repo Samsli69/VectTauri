@@ -74,9 +74,15 @@ describe('linkWaitReasonOf', () => {
         expect(linkWaitReasonOf({ isStoryArcOn: true, hasLinkPass: true, isLinkModelReady: true })).toBe('');
     });
 
-    it('says why it links nothing: StoryArc off, no link pass, or no link model', () => {
+    it('links a collection with no link pass while Auto-link new events is on, as a read links new events without one', () => {
+        expect(linkWaitReasonOf({ isStoryArcOn: true, isAutoLinkOn: true, hasLinkPass: false, isLinkModelReady: true })).toBe('');
+    });
+
+    it('says why it links nothing: StoryArc off, no link pass with auto-link off, or no link model', () => {
         expect(linkWaitReasonOf({ isStoryArcOn: false, hasLinkPass: true, isLinkModelReady: true })).toContain('StoryArc is off');
+        expect(linkWaitReasonOf({ isStoryArcOn: true, isAutoLinkOn: false, hasLinkPass: false, isLinkModelReady: true })).toContain('no StoryArc link pass');
         expect(linkWaitReasonOf({ isStoryArcOn: true, hasLinkPass: false, isLinkModelReady: true })).toContain('no StoryArc link pass');
+        expect(linkWaitReasonOf({ isStoryArcOn: true, isAutoLinkOn: true, hasLinkPass: false, isLinkModelReady: false })).toContain('link model is not set');
         expect(linkWaitReasonOf({ isStoryArcOn: true, hasLinkPass: true, isLinkModelReady: false })).toContain('link model is not set');
     });
 });
