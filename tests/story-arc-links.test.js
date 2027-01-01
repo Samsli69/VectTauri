@@ -16,7 +16,7 @@
  *   - a link write waits while a text edit of the collection's events holds it, as that edit writes the whole point.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const fetchPortableChunksMock = vi.fn();
 vi.mock('../src/features/collections/index.js', () => ({
@@ -991,6 +991,181 @@ describe('linkNewStoryEvents with Auto-link new events', () => {
         expect(globalThis.toastr.info.mock.calls[0][0]).toContain('automatically');
         expect(updateChunkMetadataMock).toHaveBeenCalledTimes(60);
         expect(writtenLinks()[1]).toEqual([]);
+    });
+});
+
+describe('linkNewStoryEvents after a failed or stopped automatic step', () => {
+    const autoSettings = { ...settings, story_arc_auto_link: true };
+    let now;
+    let nowSpy;
+
+    beforeEach(() => {
+        now = 1_700_000_000_000;
+        nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    });
+    afterEach(() => {
+        nowSpy.mockRestore();
+    });
+
+    const runOn = (collectionId, newEventIds, extra = {}) => linkNewStoryEvents({
+        collectionId, newEventIds, settings: { ...autoSettings, ...extra },
+    });
+    /** Answers a batch request with one empty decision per event, and a single request with no links. */
+    const answerEmptyLinks = async ({ userMessage }) => {
+        const headings = [...userMessage.matchAll(/EVENT N(\d+):/g)].map(match => match[1]);
+        return headings.length
+            ? { results: headings.map(heading => ({ event: `N${heading}`, links: [] })) }
+            : { links: [] };
+    };
+    const chunksOf = events => events.map(event => chunk(event._hash, event.source_window_start));
+    const invalidModel = () => Object.assign(new Error('No such model'), { code: 'invalid_model_config' });
+
+    // Bug EB-01: a full pass that failed on every call used to be paid for again on the next read, after every message.
+    it('waits after a full pass stopped on an invalid model, then tries again and clears the wait on success', async () => {
+        const collectionId = 'vf_eventbase_auto_retry_full';
+        const events = Array.from({ length: 60 }, (_, i) => stored(i + 1, (i + 1) * 10));
+        listStoryEventsMock.mockResolvedValue(events);
+        fetchPortableChunksMock.mockResolvedValue(chunksOf(events));
+        callLlmForJsonMock.mockRejectedValue(invalidModel());
+
+        await runOn(collectionId, ['id60']);
+
+        expect(progressMock.show.mock.calls.some(([title]) => title === 'Linking story events')).toBe(true);
+        expect(globalThis.toastr.info).toHaveBeenCalledTimes(1);
+        const callsAfterFailure = callLlmForJsonMock.mock.calls.length;
+        expect(callsAfterFailure).toBeGreaterThan(0);
+
+        // A new read that stores an event does not start the failed pass again right away.
+        events.push(stored(61, 610));
+        await runOn(collectionId, ['id61']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(callsAfterFailure);
+        expect(globalThis.toastr.info).toHaveBeenCalledTimes(1);
+
+        // After the wait, automatic linking tries again, and a clean pass clears the wait for the next read.
+        now += 60 * 1000 + 1;
+        callLlmForJsonMock.mockReset().mockImplementation(answerEmptyLinks);
+        await runOn(collectionId, ['id61']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(2);
+        expect(updateChunkMetadataMock).toHaveBeenCalled();
+
+        events.push(stored(62, 620));
+        await runOn(collectionId, ['id62']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(3);
+    });
+
+    // EB-01: stopping the open automatic pass must not be undone by the next read's link step.
+    it('remembers the player\'s Stop of the automatic pass, then resumes after the wait', async () => {
+        connection.queue = fullWindowQueue();
+        const collectionId = 'vf_eventbase_auto_retry_stop';
+        const events = Array.from({ length: 60 }, (_, i) => stored(i + 1, (i + 1) * 10));
+        listStoryEventsMock.mockResolvedValue(events);
+        fetchPortableChunksMock.mockResolvedValue(chunksOf(events));
+        let stopped = false;
+        callLlmForJsonMock.mockImplementation(async ({ userMessage }) => {
+            if (!stopped) {
+                stopped = true;
+                progressMock.setCancelHandler.mock.lastCall[0]();
+            }
+            return answerEmptyLinks({ userMessage });
+        });
+
+        await runOn(collectionId, ['id60']);
+        expect(progressMock.complete).toHaveBeenCalledWith(false, expect.stringContaining('Stopped by you'));
+        const callsAfterStop = callLlmForJsonMock.mock.calls.length;
+        expect(callsAfterStop).toBeGreaterThan(0);
+
+        events.push(stored(61, 610));
+        await runOn(collectionId, ['id61']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(callsAfterStop);
+
+        now += 60 * 1000 + 1;
+        connection.queue = new CallQueue();
+        callLlmForJsonMock.mockReset().mockImplementation(answerEmptyLinks);
+        await runOn(collectionId, ['id61']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(2);
+        expect(updateChunkMetadataMock).toHaveBeenCalled();
+    });
+
+    // EB-01: the background retry of a small backlog failed entirely on every call; the next read waits as well.
+    it('waits after a small backlog that failed entirely, then retries it after the wait', async () => {
+        const collectionId = 'vf_eventbase_auto_retry_small';
+        const events = [stored(1, 10, { story_links: [] }), stored(2, 20, { story_links: [] }), stored(3, 30)];
+        listStoryEventsMock.mockResolvedValue(events);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        callLlmForJsonMock.mockRejectedValue(new Error('connection refused'));
+
+        await runOn(collectionId, ['id3']);
+        expect(progressMock.show).not.toHaveBeenCalled();
+        // Two attempts for the one-event batch, then two for its single-event retry.
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(4);
+        expect(updateChunkMetadataMock).not.toHaveBeenCalled();
+
+        await runOn(collectionId, ['id3']);
+        expect(listStoryEventsMock).toHaveBeenCalledTimes(1);
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(4);
+
+        now += 60 * 1000 + 1;
+        callLlmForJsonMock.mockReset().mockResolvedValue({ links: [] });
+        await runOn(collectionId, ['id3']);
+        expect(listStoryEventsMock).toHaveBeenCalledTimes(2);
+        expect(writtenLinks()).toEqual({ 3: [] });
+    });
+
+    // EB-01: each failure in a row waits twice as long as the one before.
+    it('doubles the wait after each automatic failure in a row', async () => {
+        const collectionId = 'vf_eventbase_auto_retry_backoff';
+        const events = Array.from({ length: 60 }, (_, i) => stored(i + 1, (i + 1) * 10));
+        listStoryEventsMock.mockResolvedValue(events);
+        fetchPortableChunksMock.mockResolvedValue(chunksOf(events));
+        callLlmForJsonMock.mockRejectedValue(invalidModel());
+
+        await runOn(collectionId, ['id60']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+
+        // Still within the first 60 s wait.
+        now += 30 * 1000;
+        events.push(stored(61, 610));
+        await runOn(collectionId, ['id61']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+
+        // The second try fails too, so the next wait is 120 s.
+        now += 30 * 1000 + 1;
+        await runOn(collectionId, ['id61']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(2);
+        now += 60 * 1000;
+        await runOn(collectionId, ['id61']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(2);
+        now += 60 * 1000 + 1;
+        await runOn(collectionId, ['id61']);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(3);
+    });
+
+    // The StoryArc tab's Regenerate links is the player's own retry, so it runs despite the wait and clears it.
+    it('lets a manual pass run despite the wait and clears it', async () => {
+        const collectionId = 'vf_eventbase_auto_retry_manual';
+        const events = [stored(1, 10, { story_links: [] }), stored(2, 20, { story_links: [] }), stored(3, 30)];
+        listStoryEventsMock.mockResolvedValue(events);
+        queryCollectionMock.mockResolvedValue({ hashes: [1] });
+        callLlmForJsonMock.mockRejectedValue(new Error('connection refused'));
+
+        await runOn(collectionId, ['id3']);
+        expect(callLlmForJsonMock).toHaveBeenCalledTimes(4);
+
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10, { story_links: [] }), chunk(2, 20, { story_links: [] }), chunk(3, 30)]);
+        callLlmForJsonMock.mockReset().mockResolvedValue({ links: [] });
+        await runStoryLinkPass({ collectionId, settings: autoSettings, shouldRelinkDecided: false });
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+        expect(writtenLinks()).toEqual({ 3: [] });
+
+        // A clean automatic read works again immediately.
+        listStoryEventsMock.mockResolvedValue([
+            stored(1, 10, { story_links: [] }), stored(2, 20, { story_links: [] }), stored(3, 30, { story_links: [] }), stored(4, 40),
+        ]);
+        updateChunkMetadataMock.mockClear();
+        await runOn(collectionId, ['id4']);
+        expect(writtenLinks()).toEqual({ 4: [] });
     });
 });
 
