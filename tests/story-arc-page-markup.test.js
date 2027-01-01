@@ -232,7 +232,7 @@ describe('the links line and pill: how far the collection in use is linked', () 
     });
 
     it('is yellow with some decided, for Regenerate links to catch up', () => {
-        const line = storyLinkStatusMarkup(coverage(8));
+        const line = storyLinkStatusMarkup(coverage(8), { autoLink: false });
         expect(line).toContain('vfx-result-line is-warning');
         expect(line).toContain('8 of 12 events decided, 6 with links. StoryArc searches without links until 90% of events are decided.'
             + ' Regenerate links catches up the events not decided.');
@@ -251,24 +251,25 @@ describe('the links line and pill: how far the collection in use is linked', () 
         expect(storyLinkStatusMarkup(coverage(1, 1, 0))).toContain('1 of 1 event decided, 0 with links.');
     });
 
-    it('is red with none decided, as a new collection is until Regenerate links links it', () => {
-        const line = storyLinkStatusMarkup(coverage(0));
+    it('is red with none decided, as a new collection is until Regenerate links links it, when Auto-link new events is off', () => {
+        const line = storyLinkStatusMarkup(coverage(0), { autoLink: false });
         expect(line).toContain('vfx-result-line is-danger');
         expect(line).toContain('0 of 12 events decided, 0 with links. StoryArc searches without links until Regenerate links links them, after showing the cost.');
         expect(storyLinkPill(coverage(0))).toEqual({ status: 'danger', text: '0 of 12 events decided' });
     });
 
-    it('says the first pass runs automatically when Auto-link new events is on', () => {
-        const line = storyLinkStatusMarkup(coverage(0), { autoLink: true });
+    it('says the first pass runs automatically by default, as Auto-link new events is on by default', () => {
+        const line = storyLinkStatusMarkup(coverage(0));
         expect(line).toContain('vfx-result-line is-danger');
         expect(line).toContain('0 of 12 events decided, 0 with links. StoryArc searches without links until the first link pass runs automatically, showing its cost.');
         expect(line).not.toContain('Regenerate links');
     });
 
-    it('says the next read catches up a partly linked collection when Auto-link new events is on', () => {
-        const line = storyLinkStatusMarkup(coverage(8), { autoLink: true });
+    it('says the next read catches up a partly linked collection by default, and Regenerate links when Auto-link new events is off', () => {
+        const line = storyLinkStatusMarkup(coverage(8));
         expect(line).toContain('The next read catches up the events not decided.');
         expect(line).not.toContain('Regenerate links catches up');
+        expect(storyLinkStatusMarkup(coverage(8), { autoLink: false })).toContain('Regenerate links catches up the events not decided.');
     });
 
     it('names the collection as text', () => {

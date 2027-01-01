@@ -123,10 +123,11 @@ function linkUseText({ linkedCount, isMostlyDecided, hasUsableLinks }) {
  * Regenerate links does. Or, with no collection to read, why (readStoryLinkCoverage's problem), uncoloured.
  * @param {{problem?: string, collectionName?: string, totalCount?: number, decidedCount?: number, linkedCount?: number,
  *   isMostlyDecided?: boolean, hasUsableLinks?: boolean}} coverage - readStoryLinkCoverage's answer
- * @param {{autoLink?: boolean}} [options] - autoLink: the StoryArc page's Auto-link new events switch (on by default)
+ * @param {{autoLink?: boolean}} [options] - autoLink: the StoryArc page's Auto-link new events switch, on by default
+ *   as the setting is; pass false when the user turned it off
  * @returns {string}
  */
-export function storyLinkStatusMarkup(coverage, { autoLink = false } = {}) {
+export function storyLinkStatusMarkup(coverage, { autoLink = true } = {}) {
     if (coverage.problem) return resultList({ lines: [{ name: coverage.problem }] });
     const state = storyLinkState(coverage);
     const counts = `"${coverage.collectionName}": ${describeStoryLinkCoverage(coverage)}.`;
