@@ -23,6 +23,7 @@ import {
 import { clearCollectionMetadataCache, clearEmbeddingCache, resetBackendHealth } from '../vector-backend/index.js';
 import { reinitializeQdrantBackend } from './qdrant-connection-core.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
+import { isNewChatForAutoSync } from '../eventbase/new-chat-auto-sync-core.js';
 import {
     autoLinkFirstPass, describeStoryLinkPass, hideStoryArcPage, linkEstimateText, linkParallelCallsOf, linkPassChoices, openContentVectorizer, readStoryLinkCoverage, runStoryLinkPass,
     showNoCollectionInUse, showStoryArcPage, storyArcPageMarkup, storyLinkPill, storyLinkStatusMarkup, wireStoryArcPage,
@@ -332,8 +333,18 @@ export async function refreshAutoSyncCheckbox(settings) {
     if (status.state === 'no-chat' || status.state === 'no-collection' || status.state === 'none-locked') {
         $checkbox.prop('checked', false);
         const branchOf = status.state === 'no-collection' ? branchParentChatId() : null;
+        // The waiting line is only for a chat Auto-sync new chats can actually start: a new, non-branch chat with no
+        // collection and at most NEW_CHAT_MAX_MESSAGES story messages (isNewChatForAutoSync). An older chat is simply
+        // not vectorized yet; any explicit start status (a start attempt, or why it did not start) still shows.
+        const startStatusFallback = status.state === 'no-collection' && isNewChatForAutoSync({
+            settings,
+            isUserSend: true,
+            ownCollectionCount: 0,
+            messageCount: storyMessages().length,
+            isBranch: branchOf !== null,
+        }) ? 'Waiting for your first message in a new chat.' : null;
         $status.html(autoSyncStatusMarkup({ state: status.state, isVectFoxOn, noneInUseText: status.noneInUseText, branchOf, deletedTailRefusal,
-            startStatus: settings.eventbase_auto_sync_new_chats ? startStatus ?? 'Waiting for your first message in a new chat.' : null }));
+            startStatus: startStatus ?? startStatusFallback }));
         return;
     }
 

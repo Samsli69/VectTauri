@@ -14,7 +14,7 @@ import $ from 'jquery';
 
 globalThis.$ = $;
 globalThis.jQuery = $;
-const h = vi.hoisted(() => ({ chat: 'Chat A', lengths: { 'Chat A': 80, 'Chat B': 6 }, uuid: { 'Chat A': '11111111-1111-4111-8111-111111111111', 'Chat B': '22222222-2222-4222-8222-222222222222' }, release: null, store: { vecttauri: {} }, listeners: {}, notes: {}, finishUpdate: null, autoSyncStatusGate: null, storyCoverageGate: null }));
+const h = vi.hoisted(() => ({ chat: 'Chat A', mainChat: null, lengths: { 'Chat A': 80, 'Chat B': 6 }, uuid: { 'Chat A': '11111111-1111-4111-8111-111111111111', 'Chat B': '22222222-2222-4222-8222-222222222222' }, release: null, store: { vecttauri: {} }, listeners: {}, notes: {}, finishUpdate: null, autoSyncStatusGate: null, storyCoverageGate: null }));
 const stub = names => Object.fromEntries(names.map(n => [n, () => undefined]));
 vi.mock('../../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../../../../openai.js', () => ({ oai_settings: {} }));
@@ -30,7 +30,7 @@ vi.mock('../../../../popup.js', () => ({ Popup: class {}, POPUP_TYPE: {}, POPUP_
 vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {} }));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: h.store, saveSettingsDebounced: vi.fn(), saveSettings: vi.fn() }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: (_, k) => k === 'then' ? undefined : () => {} }) }));
-vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => h.chat, getContext: () => ({ chatMetadata: { integrity: h.uuid[h.chat] }, chat: [] }), chat_metadata: { get integrity() { return h.uuid[h.chat]; } }, substituteParams: s => s }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => h.chat, getContext: () => ({ chatMetadata: { integrity: h.uuid[h.chat], ...(h.mainChat ? { main_chat: h.mainChat } : {}) }, chat: [] }), chat_metadata: { get integrity() { return h.uuid[h.chat]; } }, substituteParams: s => s }));
 vi.mock('../src/sillytavern/events.js', () => ({ eventSource: { on: (name, handler) => { (h.listeners[name] ??= []).push(handler); }, makeLast: vi.fn() }, event_types: { CHAT_CHANGED: 'chat_changed' } }));
 vi.mock('../src/sillytavern/requests.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../src/sillytavern/popup.js', () => ({ choicePopup: vi.fn(async () => 'catch-up'), noticePopup: vi.fn(), confirmPopup: vi.fn(), openPanelPopup: vi.fn() }));
@@ -104,6 +104,7 @@ const settle = () => new Promise(resolve => { setTimeout(resolve, 20); });
 beforeEach(async () => {
     globalThis.toastr = { info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() };
     h.chat = 'Chat A';
+    h.mainChat = null;
     h.release = null;
     h.finishUpdate = null;
     h.autoSyncStatusGate = null;
@@ -395,5 +396,52 @@ describe('a status refresh answered after another chat opened', () => {
         } finally {
             HTMLElement.prototype.getClientRects = rects;
         }
+    });
+});
+
+describe('Waiting for your first message in a new chat', () => {
+    let previousLength;
+    const status = () => $('#VectFox_autosync_status').html();
+    const refreshWithNoCollection = async (chat, length) => {
+        h.chat = chat;
+        h.lengths[chat] = length;
+        h.store.vecttauri.eventbase_auto_sync_new_chats = true;
+        h.autoSyncStatusGate = () => Promise.resolve({ state: 'no-collection', collections: [] });
+        await refreshAutoSyncCheckbox(h.store.vecttauri);
+    };
+    beforeEach(() => { previousLength = h.lengths['Chat C']; });
+    afterEach(() => {
+        if (previousLength === undefined) delete h.lengths['Chat C'];
+        else h.lengths['Chat C'] = previousLength;
+    });
+
+    it('waits for the first message of a new chat that Auto-sync new chats can start', async () => {
+        await refreshWithNoCollection('Chat C', 4);
+        expect(status()).toContain('Waiting for your first message in a new chat.');
+        expect(status()).not.toContain('Not vectorized yet.');
+    });
+
+    it.each([5, 80])('does not wait in an older chat of %i messages, which Auto-sync new chats leaves alone', async (length) => {
+        await refreshWithNoCollection('Chat C', length);
+        expect(status()).not.toContain('Waiting for your first message in a new chat.');
+        expect(status()).toContain('Not vectorized yet. Turning auto-sync on starts it.');
+    });
+
+    it('does not wait when Auto-sync new chats is off', async () => {
+        h.chat = 'Chat C';
+        h.lengths['Chat C'] = 2;
+        h.store.vecttauri.eventbase_auto_sync_new_chats = false;
+        h.autoSyncStatusGate = () => Promise.resolve({ state: 'no-collection', collections: [] });
+        await refreshAutoSyncCheckbox(h.store.vecttauri);
+        expect(status()).not.toContain('Waiting for your first message in a new chat.');
+        expect(status()).toContain('Not vectorized yet. Turning auto-sync on starts it.');
+    });
+
+    it('does not wait in a branch, which Auto-sync new chats never treats as new', async () => {
+        h.mainChat = 'Harbor Keeper';
+        await refreshWithNoCollection('Chat C', 2);
+        expect(status()).not.toContain('Waiting for your first message in a new chat.');
+        expect(status()).toContain('This chat is a branch of');
+        expect(status()).toContain('Harbor Keeper');
     });
 });
