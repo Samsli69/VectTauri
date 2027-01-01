@@ -13,6 +13,8 @@
 
 import { getContext, getCurrentChatId, chat_metadata } from '../sillytavern/chat.js';
 import { log } from '../sillytavern/log.js';
+import { utf8ByteLength } from './byte-size.js';
+import { cyrb53 } from './point-ids.js';
 
 // ============================================================================
 // CONSTANTS
@@ -66,6 +68,15 @@ export const COLLECTION_SCOPES = {
  * Exported so other helpers (parsers, remappers) share one truth.
  */
 export const KNOWN_BACKEND_LABELS = Object.freeze(['standard', 'qdrant', 'vectra']);
+
+/**
+ * The most UTF-8 bytes one persona/character segment of a collection ID may take. A folder is named after the whole
+ * ID, and filesystems cap a folder name at 255 bytes: with this cap, a full ID keeps well under that even with a long
+ * chat file name standing in for its UUID.
+ */
+const ID_SEGMENT_MAX_BYTES = 30;
+/** Base36 characters reserved for the hash of what a bounded segment cut, so long names stay apart. */
+const ID_SEGMENT_HASH_CHARS = 8;
 
 /**
  * Normalize backend names used in IDs.
@@ -349,18 +360,48 @@ export function getChatUUID() {
  *                name segments historically don't, to preserve positional info).
  *   - `fallback` value substituted when the input is empty AND when sanitizing
  *                reduces it to empty (e.g. all-punctuation). '' = no fallback.
+ *   - `maxBytes` cap the UTF-8 bytes too: a CJK name of 30 characters takes 90 bytes.
+ *   - `unique`   when capped, keep a prefix and append a hash of the whole cleaned
+ *                segment, so two long names sharing a start still give different IDs.
  *
  * @param {string} name
- * @param {{ maxLen?: number, trim?: boolean, fallback?: string }} [opts]
+ * @param {{ maxLen?: number, trim?: boolean, fallback?: string, maxBytes?: number, unique?: boolean }} [opts]
  * @returns {string}
  */
-export function sanitizeIdSegment(name, { maxLen = 30, trim = false, fallback = '' } = {}) {
+export function sanitizeIdSegment(name, { maxLen = 30, trim = false, fallback = '', maxBytes = Infinity, unique = false } = {}) {
     let s = String(name || fallback)
         .normalize('NFC')
         .toLowerCase()
         .replace(/[^\p{L}\p{N}]+/gu, '_');
     if (trim) s = s.replace(/^_|_$/g, '');
-    return s.substring(0, maxLen) || fallback;
+    if (!s) return fallback;
+    if (s.length <= maxLen && utf8ByteLength(s) <= maxBytes) return s;
+    if (!unique) return s.substring(0, maxLen) || fallback;
+    return boundedUniqueSegment(s, { maxLen, maxBytes, fallback });
+}
+
+/**
+ * A capped segment with a hash of the full cleaned text: a prefix that fits within `maxLen` characters and
+ * `maxBytes` UTF-8 bytes, then '_' and `ID_SEGMENT_HASH_CHARS` base36 digits. The hash keeps two long names sharing
+ * the prefix apart, and every caller cleaning the same name gets the same segment, so ownership matching still holds.
+ * @param {string} segment - The full cleaned segment
+ * @param {{maxLen: number, maxBytes: number, fallback: string}} options
+ * @returns {string}
+ */
+function boundedUniqueSegment(segment, { maxLen, maxBytes, fallback }) {
+    const budgetChars = Math.max(0, maxLen - ID_SEGMENT_HASH_CHARS - 1);
+    const budgetBytes = Math.max(0, maxBytes - ID_SEGMENT_HASH_CHARS - 1);
+    let prefix = '';
+    let bytes = 0;
+    for (const char of segment) {
+        const charBytes = utf8ByteLength(char);
+        if (prefix.length + char.length > budgetChars || bytes + charBytes > budgetBytes) break;
+        prefix += char;
+        bytes += charBytes;
+    }
+    prefix = prefix.replace(/_+$/g, '');
+    const hash = cyrb53(segment).toString(36).padStart(ID_SEGMENT_HASH_CHARS, '0').slice(-ID_SEGMENT_HASH_CHARS);
+    return `${prefix || fallback || 'x'}_${hash}`;
 }
 
 /**
@@ -389,7 +430,7 @@ export function sanitizeNameSegment(name, maxLength) {
  * @returns {string} sanitized handleId
  */
 export function sanitizeHandleId(name) {
-    return sanitizeIdSegment(name, { maxLen: 30, trim: true, fallback: 'user' });
+    return sanitizeIdSegment(name, { maxLen: 30, trim: true, fallback: 'user', maxBytes: ID_SEGMENT_MAX_BYTES, unique: true });
 }
 
 /**
@@ -408,7 +449,7 @@ export function buildEventBaseCollectionId(chatUUID, backend) {
     const context = getContext();
     const sanitizedHandle = sanitizeHandleId(context?.name1);
 
-    const sanitizedChar = sanitizeIdSegment(context?.name2, { maxLen: 30, trim: true, fallback: 'chat' });
+    const sanitizedChar = sanitizeIdSegment(context?.name2, { maxLen: 30, trim: true, fallback: 'chat', maxBytes: ID_SEGMENT_MAX_BYTES, unique: true });
 
     const normalizedBackend = normalizeBackendForId(backend);
     if (normalizedBackend) {
@@ -437,7 +478,7 @@ export function buildArchiveEventCollectionId({ filenameCharName, archiveUUID, b
     const context = getContext();
     const sanitizedHandle = sanitizeHandleId(context?.name1);
 
-    const sanitizedChar = sanitizeIdSegment(filenameCharName, { maxLen: 30, trim: true, fallback: 'archive' });
+    const sanitizedChar = sanitizeIdSegment(filenameCharName, { maxLen: 30, trim: true, fallback: 'archive', maxBytes: ID_SEGMENT_MAX_BYTES, unique: true });
 
     const normalizedBackend = normalizeBackendForId(backend);
     if (normalizedBackend) {

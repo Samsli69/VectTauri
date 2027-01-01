@@ -19,7 +19,9 @@ vi.mock('../src/sillytavern/log.js', () => ({
     log: new Proxy({}, { get: () => () => {} }),
 }));
 
-import { isCollectionIdOfHandle, remapCollectionIdToHandle, sanitizeHandleId, sanitizeNameSegment, sanitizeIdSegment } from '../src/shared/collection-ids.js';
+import { buildEventBaseCollectionId, isCollectionIdOfHandle, parseCollectionId, remapCollectionIdToHandle, sanitizeHandleId, sanitizeNameSegment, sanitizeIdSegment } from '../src/shared/collection-ids.js';
+import { getContext } from '../../../../extensions.js';
+import { utf8ByteLength } from '../src/shared/byte-size.js';
 
 describe('sanitizeIdSegment (primitive)', () => {
     it('does not edge-trim or apply fallback by default', () => {
@@ -30,8 +32,8 @@ describe('sanitizeIdSegment (primitive)', () => {
         expect(sanitizeIdSegment('!hello!', { maxLen: 50, trim: true })).toBe('hello');
         expect(sanitizeIdSegment('!!!', { maxLen: 50, trim: true, fallback: 'x' })).toBe('x');
     });
-    it('sanitizeHandleId === sanitizeIdSegment(name, {maxLen:30, trim, fallback:user})', () => {
-        for (const n of ['Wanderer Kai', '  Heron!  ', '', '旅人', 'a'.repeat(40)]) {
+    it('sanitizeHandleId === sanitizeIdSegment(name, {maxLen:30, trim, fallback:user}) for handles that fit', () => {
+        for (const n of ['Wanderer Kai', '  Heron!  ', '', '旅人']) {
             expect(sanitizeHandleId(n)).toBe(sanitizeIdSegment(n, { maxLen: 30, trim: true, fallback: 'user' }));
         }
     });
@@ -58,9 +60,35 @@ describe('sanitizeHandleId', () => {
         expect(sanitizeHandleId(null)).toBe('user');
         expect(sanitizeHandleId(undefined)).toBe('user');
     });
-    it('preserves non-latin scripts (NFC) and caps at 30 chars', () => {
+    it('preserves non-latin scripts (NFC), bounds long handles in bytes and keeps names sharing a prefix apart', () => {
         expect(sanitizeHandleId('旅人')).toBe('旅人');
-        expect(sanitizeHandleId('a'.repeat(40))).toBe('a'.repeat(30));
+        expect(sanitizeHandleId('a'.repeat(40))).not.toBe('a'.repeat(30));
+        expect(sanitizeHandleId('a'.repeat(40)).length).toBeLessThanOrEqual(30);
+        expect(sanitizeHandleId('a'.repeat(39) + 'b')).not.toBe(sanitizeHandleId('a'.repeat(40)));
+        const longJapanese = sanitizeHandleId('旅'.repeat(40));
+        expect(utf8ByteLength(longJapanese)).toBeLessThanOrEqual(30);
+        expect(sanitizeHandleId('旅'.repeat(39) + '風')).not.toBe(longJapanese);
+    });
+});
+
+describe('long persona and character names', () => {
+    const LONG_CHAT_ID = 'harbor-night-2026-12-22-at-18h30m12s-copy-of-a-long-chat-file-name';
+
+    it('keeps a long persona and character ID under 255 bytes, unique, parseable and still the handle\'s', () => {
+        getContext.mockReturnValue({ name1: '旅'.repeat(40), name2: '風'.repeat(40) });
+        try {
+            const id = buildEventBaseCollectionId(LONG_CHAT_ID, 'standard');
+            expect(utf8ByteLength(id)).toBeLessThanOrEqual(255);
+            expect(parseCollectionId(id).chatUUID).toBe(LONG_CHAT_ID);
+            expect(isCollectionIdOfHandle(id, sanitizeHandleId('旅'.repeat(40)))).toBe(true);
+
+            getContext.mockReturnValue({ name1: '旅'.repeat(40), name2: '風'.repeat(39) + '雨' });
+            const other = buildEventBaseCollectionId(LONG_CHAT_ID, 'standard');
+            expect(other).not.toBe(id);
+            expect(utf8ByteLength(other)).toBeLessThanOrEqual(255);
+        } finally {
+            getContext.mockReturnValue({ name1: 'user' });
+        }
     });
 });
 
