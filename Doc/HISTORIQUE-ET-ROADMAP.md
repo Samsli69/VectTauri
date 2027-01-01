@@ -1019,7 +1019,7 @@ Après le portage 4.1.27 et les deux vagues d'audit du 1er janvier, les commits 
 
 **Commits amont non portés dans cette passe** :
 
-- `e75a7e90` (Jev qui n'envoie que les parties utiles d'une entrée) : trop volumineux et dépendant du scan/formatage amont ; à reprendre dans un portage dédié.
+- `e75a7e90` (Jev qui n'envoie que les parties utiles d'une entrée) : finalement porté ensuite dans un lot dédié, voir §13.
 - Cluster EventBase (`c4ee911e`, `5329884a`, `efe1e0b7`, `368a4814`, `a475dcad`, `726690b4`, `0677e48d`) : finalement porté ensuite dans un lot dédié, voir §12.
 - `91d29bf4` (sync GUI-DNA depuis mvu-helper) : `mvu-helper` n'existe pas dans ce dépôt.
 - `5b8f1bcc` (timeout de Pick à 30 s) : déjà couvert par le réglage du fork `lorebase_timeout_ms` (5 à 300 s).
@@ -1028,7 +1028,7 @@ Après le portage 4.1.27 et les deux vagues d'audit du 1er janvier, les commits 
 
 ## 12. Portage du cluster EventBase VectFox 4.1.35 → 4.1.49 (1er janvier 2027, fusionné sur `main`)
 
-Après le portage initial (§11) et son complément LoreBase, le cluster EventBase (fenêtres greeting/tour, Sync chat et auto-sync honnêtes sur le coût, copie des événements d'une collection verrouillée d'un autre chat) a été porté sur la branche temporaire `port/vectfox-eventbase-4.1.50` (depuis `main` `2589c70f`), puis ses **7 commits** ont été cherry-pickés sur `main` (`ed55b0f9`), branche et worktree supprimés ensuite. Nos correctifs fork (A4 `emptiedByUser`, EB-I1, EB-I6, renommage de branche pendant la copie, refus de purge persisté, backoff auto-link, `gridStart` de relecture, pins Core Facts) sont conservés, avec les adaptations notées ci-dessous. `e75a7e90` (Jev par parties) n'est pas porté dans cette passe (trop gros, conflits probables sur LoreBase/settings/index ; portage dédié à prévoir).
+Après le portage initial (§11) et son complément LoreBase, le cluster EventBase (fenêtres greeting/tour, Sync chat et auto-sync honnêtes sur le coût, copie des événements d'une collection verrouillée d'un autre chat) a été porté sur la branche temporaire `port/vectfox-eventbase-4.1.50` (depuis `main` `2589c70f`), puis ses **7 commits** ont été cherry-pickés sur `main` (`ed55b0f9`), branche et worktree supprimés ensuite. Nos correctifs fork (A4 `emptiedByUser`, EB-I1, EB-I6, renommage de branche pendant la copie, refus de purge persisté, backoff auto-link, `gridStart` de relecture, pins Core Facts) sont conservés, avec les adaptations notées ci-dessous. Le portage dédié de `e75a7e90` (Jev par parties) a suivi, voir §13.
 
 | Portage | Amont | Sujet et adaptation VectTauri |
 |---|---|---|
@@ -1042,4 +1042,17 @@ Après le portage initial (§11) et son complément LoreBase, le cluster EventBa
 
 **Validation finale de `main`** (après fusion du cluster) : `npm test` vert — **409 fichiers passés + 1 ignoré (410), 7 556 tests passés + 6 ignorés (7 562)** (ESLint, knip ×2, jscpd, depcruise, named-exports, contrôles hôte sautés faute de `ST_ROOT`, Vitest) ; `npm run test:coverage` vert — **lignes 90,05 %, branches 83,46 %, fonctions 93,10 %** hors `src/vendor/`, **48 planchers OK**, 10 modules UI/mountless rapportés. `main` local = `origin/main` = `ed55b0f9` (puis commit de documentation).
 
-**Écarts et limites** : le fichier de test d'intégration amont `tests/autosync-switch-catch-up.test.js` n'a pas été ajouté pour garder le pin de **410 fichiers de tests** (ses cas sont couverts dans les fichiers existants : `content-vectorizer`, `eventbase-autosync-marker`, `eventbase-fork-source`, `eventbase-fork-core`) ; plusieurs tests fork de fork/copie ont été réécrits pour la nouvelle API (`matchCollectionToChat`, `startNewChatCollection`, matching par positions) ; la branche a été cherry-pickée (pas de merge) car `main` avait avancé de deux commits de documentation. `e75a7e90` (Jev par parties), `91d29bf4` (sync GUI-DNA, `mvu-helper` absent) et `5b8f1bcc` (timeout Pick 30 s, déjà couvert par `lorebase_timeout_ms`) restent non portés.
+**Écarts et limites** : le fichier de test d'intégration amont `tests/autosync-switch-catch-up.test.js` n'a pas été ajouté pour garder le pin de **410 fichiers de tests** (ses cas sont couverts dans les fichiers existants : `content-vectorizer`, `eventbase-autosync-marker`, `eventbase-fork-source`, `eventbase-fork-core`) ; plusieurs tests fork de fork/copie ont été réécrits pour la nouvelle API (`matchCollectionToChat`, `startNewChatCollection`, matching par positions) ; la branche a été cherry-pickée (pas de merge) car `main` avait avancé de deux commits de documentation. `91d29bf4` (sync GUI-DNA, `mvu-helper` absent) et `5b8f1bcc` (timeout Pick 30 s, déjà couvert par `lorebase_timeout_ms`) restent non portés ; `e75a7e90` a suivi en §13.
+
+
+---
+
+## 13. Portage de LoreBase Accurate and Fast [Jev] par parties (VectFox 4.1.45, `e75a7e90`)
+
+Le dernier commit amont non porté du lot 4.1.28 → 4.1.50 est arrivé : `e75a7e90` ajoute le choix **Accurate and Fast [Jev]**, où Jev note d’abord les entrées puis lit les parties des meilleures (jusqu’à deux fois le Lore budget) et ne garde que celles notées 0,3 ou plus. Le portage a été fait sur la branche temporaire `port/vectfox-jev-parts-4.1.45` depuis `main` (`464b8e62`) ; il ajoute `lorebase-jev-parts-core.js`, `sent-parts-label.js` et leurs deux fichiers de test, et adapte le choix, le testeur, la livraison World Info, le dialogue des clés et les réglages.
+
+**Adaptations VectTauri** : le fork garde son réglage unique `lorebase_timeout_ms` (Advanced) au lieu du « Pick timeout » amont (`lorebase_pick_timeout_seconds`) : chaque appel Jev, y compris la seconde notation des parties, prend ce timeout comme limite ; les options fork Jev (descriptions lues, clés de scène, second look, réutilisation de pick, Carry over, pins) sont conservées ; la description d’une entrée suit aussi Jev sur la seconde notation quand « Jev reads descriptions » est activé. Les conseils de lenteur pointent vers Retrieval timeout (Advanced) sur la Core page, comme le reste du fork.
+
+**Validation finale** (branche `port/vectfox-jev-parts-4.1.45`) : `npm test` vert — **411 fichiers passés + 1 ignoré (412), 7 641 tests passés + 6 ignorés (7 647)** (ESLint, knip ×2, jscpd, depcruise, named-exports, contrôles hôte sautés faute de `ST_ROOT`, Vitest) ; `npm run test:coverage` vert — **lignes 90,09 %, branches 83,53 %, fonctions 93,17 %** hors `src/vendor/`, **48 planchers OK**, 10 modules UI/mountless rapportés.
+
+**Écarts et limites** : le pin de fichiers de tests passe de 410 à 412 (les deux fichiers de test amont de `e75a7e90` sont ajoutés) ; les tests existants qui mockaient le barrel `lorebase/index.js` sans `isJevAccuracy` ont été mis à jour ; le timeout amont de Pick reste volontairement couvert par `lorebase_timeout_ms` ; `91d29bf4` et `5b8f1bcc` restent non portés.

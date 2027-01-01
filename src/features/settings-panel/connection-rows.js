@@ -8,7 +8,7 @@
  * Disabled, which clears the profile, the rows a profile supplies hidden while one is chosen, the
  * profile Agent Mode takes from the EventBase model, and each card's
  * Test connection; and what LoreBase's Accuracy leaves each model to do, with Jev's
- * profile group shown on Fast and Cheap [Jev] only. The Profile dropdowns repaint when a profile is made, saved or
+ * profile group shown on its Jev choices only. The Profile dropdowns repaint when a profile is made, saved or
  * deleted in SillyTavern, and embedding's readout once the Similharity probe settles.
  * ============================================================================
  */
@@ -24,9 +24,7 @@ import { setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import { embeddingProfileKind, resolveEmbeddingProfile } from '../embedding/index.js';
 import { testAgentModeConnection, testEventBaseConnection, testStoryArcConnection } from '../eventbase/index.js';
 import { describeChatConnectionProfile, resetLlmCallCircuitBreakers, resolveInheritedConnection } from '../llm-provider/index.js';
-import {
-    FAST_AND_CHEAP, JEV_PROFILE_SETTING, loreBaseAccuracyOf, resolveJevConnection, testJevConnection, testLoreBaseConnection,
-} from '../lorebase/index.js';
+import { JEV_PROFILE_SETTING, isJevAccuracy, resolveJevConnection, testJevConnection, testLoreBaseConnection } from '../lorebase/index.js';
 import { getBackend, isBackendAvailable } from '../vector-backend/index.js';
 import { wireJevKeyBox } from './jev-key-box.js';
 import { CHAT_CONSUMER_CONNECTIONS, chatProfileReadoutLines, embeddingProfileReadoutLines, ownProviderOf, profileSelectOptions } from './connection-rows-core.js';
@@ -177,8 +175,9 @@ function refreshEmbedding(choice, settings, isManagerAvailable) {
 
 /**
  * Show what LoreBase's Accuracy leaves each model to do: on High Accuracy its own model's Keys and picks, with the Pick
- * limit; on Fast and Cheap [Jev] (plan D16) its own model's Keys and Jev's reply options. Jev's profile shows on both, as
- * the living lorebook asks Jev on either: Disabled, which clears it, then the OpenRouter and Custom profiles, with what
+ * Show what LoreBase's Accuracy leaves each model to do: on High Accuracy its own model's Keys and picks, with the Pick
+ * limit; on a Jev choice (plan D16) its own model's Keys and Jev's reply options. Jev's profile shows on both, as the
+ * living lorebook asks Jev on either: Disabled, which clears it, then the OpenRouter and Custom profiles, with what
  * keeps the chosen one from running, or, where replies need one, that none is chosen.
  * @param {object} settings
  * @param {boolean} isManagerAvailable
@@ -186,19 +185,19 @@ function refreshEmbedding(choice, settings, isManagerAvailable) {
  */
 function refreshAccuracyRows(settings, isManagerAvailable, accuracy) {
     const ids = connectionProfileRowIds(JEV_PREFIX);
-    const isFastAndCheap = loreBaseAccuracyOf(accuracy) === FAST_AND_CHEAP;
-    setShown(byId('VectFox_lorebase_role_picks'), !isFastAndCheap);
-    setShown(byId('VectFox_lorebase_role_keys'), isFastAndCheap);
-    setShown(byId('VectFox_lorebase_pick_limit_group'), !isFastAndCheap);
+    const isJevPicking = isJevAccuracy(accuracy);
+    setShown(byId('VectFox_lorebase_role_picks'), !isJevPicking);
+    setShown(byId('VectFox_lorebase_role_keys'), isJevPicking);
+    setShown(byId('VectFox_lorebase_pick_limit_group'), !isJevPicking);
     setShown(byId(JEV_GROUP_ID), true);
     setShown(byId(ids.rows), true);
-    setShown(byId(JEV_REPLY_OPTIONS_ID), isFastAndCheap);
+    setShown(byId(JEV_REPLY_OPTIONS_ID), isJevPicking);
     const profiles = profilesFor(isManagerAvailable, choice => isJevProfileSource(choice.embeddingProvider));
     paintProfileSelect(byId(ids.select), {
         profiles, selectedId: textOf(settings[JEV_PROFILE_SETTING]), isManagerAvailable, pickableEmptyText: DISABLED_PROFILE_TEXT,
     });
     const connection = resolveJevConnection(settings);
-    const isNoneNeeded = !isFastAndCheap && !textOf(settings[JEV_PROFILE_SETTING]);
+    const isNoneNeeded = !isJevPicking && !textOf(settings[JEV_PROFILE_SETTING]);
     paintReadout(byId(ids.readout), connection.ok || isNoneNeeded ? [] : [{ status: 'warning', name: connection.problem }]);
 }
 

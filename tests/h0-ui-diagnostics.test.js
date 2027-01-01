@@ -153,7 +153,7 @@ vi.mock('../src/features/eventbase/index.js', async () => {
     };
 });
 vi.mock('../src/features/lorebase/index.js', async () => {
-    const { FAST_AND_CHEAP, loreBaseAccuracyOf } = await vi.importActual('../src/features/lorebase/lorebase-reply-core.js');
+    const { FAST_AND_CHEAP, isJevAccuracy, loreBaseAccuracyOf } = await vi.importActual('../src/features/lorebase/lorebase-reply-core.js');
     return {
         KEYS: 'keys',
         VECTORS: 'vectors',
@@ -185,6 +185,7 @@ vi.mock('../src/features/lorebase/index.js', async () => {
         tenantChunkSource: vi.fn(),
         writeImport: vi.fn(),
         FAST_AND_CHEAP,
+        isJevAccuracy,
         loreBaseAccuracyOf,
         testLoreBaseConnection: vi.fn(async () => ({ content: 'OK', cutReason: null })),
         testJevConnection: vi.fn(async () => ({ content: 'OK', cutReason: null })),

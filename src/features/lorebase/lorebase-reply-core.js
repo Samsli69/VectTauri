@@ -1,11 +1,12 @@
 /**
  * LoreBase on a reply, the pure rules (plan §5.6, §5.8, D8 and D18 of InternalProject/Vectfox/plans/
  * executed/lorebook-semantic-overhaul-passage-index.md): which generations it serves, the books taking part and the
- * entries it decides in them, the pick on a call the caller supplies, timed for the tester (§5.10), the Pick timeout its
- * model call gets on either choice, its picks sent whole within the lore budget, but for one as big as SillyTavern's whole
- * World Info budget, which no scan has room for, the Pick limit and Lore budget each Accuracy choice starts from, what a
- * failed pick says, for a reply that goes on without its lore (D14) or for Try a pick, and when a reply says it leaves out
- * selected entries that have no keys (D17). Pure: no SillyTavern, no network.
+ * entries it decides in them, the Accuracy choices and which of them Jev picks on, the pick on a call the caller supplies,
+ * timed for the tester (§5.10), the Pick timeout each of its model calls gets on every choice, its picks sent whole within
+ * the lore budget, but for one as big as SillyTavern's whole World Info budget, which no scan has room for, the Pick limit
+ * and Lore budget each Accuracy choice starts from, what a failed pick says, for a reply that goes on without its lore
+ * (D14) or for Try a pick, and when a reply says it leaves out selected entries that have no keys (D17). Pure: no
+ * SillyTavern, no network.
  */
 import { counted } from '../../shared/counted.js';
 import { isQuietToLoud } from '../../shared/last-generation-core.js';
@@ -25,13 +26,17 @@ const PICK_MAX_TOKENS = 1500 + THINKING_TOKEN_ALLOWANCE;
 const REASONING_EFFORT = 'low';
 /**
  * The lorebase_accuracy values (plan §2 of InternalProject/Vectfox/plans/executed/lorebook-multi-vector.md): Fast and Cheap
- * [Jev], the default, Jev in place of Luna's pick (D16); and High Accuracy, Luna's pick (D18).
+ * [Jev], the default, Jev in place of Luna's pick (D16); Accurate and Fast [Jev], Jev again, which then also rates the
+ * parts of the best entries (InternalProject/Vectfox/plans/lorebase-accurate-and-fast.md); and High Accuracy, Luna's pick
+ * (D18).
  */
 export const FAST_AND_CHEAP = 'fast';
+export const ACCURATE_AND_FAST = 'accurate';
 
 /** Why a pick has nothing to read: no book taking part has a ready selected entry. */
 export const NO_READY_SELECTION = 'No lorebook locked to this chat or its character has selected entries with their keys and vectors.';
 const HIGH_ACCURACY = 'high';
+const JEV_ACCURACIES = new Set([FAST_AND_CHEAP, ACCURATE_AND_FAST]);
 
 /** The Lore budget on the WorldInfo page, the most tokens a reply's picks send (Q4 of lorebook-multi-vector.md): 4,000 by default, and its bounds. */
 export const LORE_BUDGET_DEFAULT = 4000;
@@ -42,18 +47,21 @@ const HIGH_ACCURACY_LORE_BUDGET = 6000;
 
 /**
  * The Pick limit and Lore budget each Accuracy choice starts from, set when the user picks it in the dropdown, which
- * they may move after (D18): High Accuracy's those T43 measured, Fast and Cheap [Jev]'s the defaults, which it was
- * measured at. Fast and Cheap [Jev] reads no Pick limit; its own is put back so High Accuracy's never stays behind it.
+ * they may move after (D18): High Accuracy's those T43 measured, the Jev choices' the defaults, which both were measured
+ * at. The Jev choices read no Pick limit; its default is put back so High Accuracy's never stays behind them.
  */
+const JEV_PRESET = Object.freeze({ pickLimit: PICK_LIMIT_DEFAULT, loreBudget: LORE_BUDGET_DEFAULT });
 const ACCURACY_PRESETS = Object.freeze({
-    [FAST_AND_CHEAP]: Object.freeze({ pickLimit: PICK_LIMIT_DEFAULT, loreBudget: LORE_BUDGET_DEFAULT }),
+    [FAST_AND_CHEAP]: JEV_PRESET,
+    [ACCURATE_AND_FAST]: JEV_PRESET,
     [HIGH_ACCURACY]: Object.freeze({ pickLimit: PICK_LIMIT_MAX, loreBudget: HIGH_ACCURACY_LORE_BUDGET }),
 });
 
 /**
- * The LoreBase timeout on the WorldInfo page: how long one Jev or LoreBase call may take before the reply goes on
- * without its lore, 30 seconds by default and from 5 to 300 seconds (resolveLoreBaseTimeoutMs). The trials' slowest
- * pick took 4.8 seconds, so the default stays what they measured; a slow local model can take longer.
+ * The LoreBase timeout on the WorldInfo page: how long each Jev or LoreBase call may take before the reply goes on
+ * without its lore, Jev's rating of the entries and of their parts included, 30 seconds by default and from 5 to 300
+ * seconds (resolveLoreBaseTimeoutMs). The trials' slowest pick took 4.8 seconds, so the default stays what they
+ * measured; a slow local model can take longer.
  */
 export const CALL_TIMEOUT_MS = 30000;
 export const LOREBASE_TIMEOUT_MIN_MS = 5000;
@@ -143,14 +151,24 @@ export function decidedEntries(book, selection) {
 }
 
 /**
- * The choice a lorebase_accuracy value runs: Fast and Cheap [Jev] on `fast`, High Accuracy on any other. So a profile
+ * Whether Jev picks on a lorebase_accuracy value: on Fast and Cheap [Jev] and Accurate and Fast [Jev]. On any other
+ * LoreBase's own model picks.
+ * @param {unknown} value - The lorebase_accuracy setting
+ * @returns {boolean}
+ */
+export function isJevAccuracy(value) {
+    return JEV_ACCURACIES.has(value);
+}
+
+/**
+ * The choice a lorebase_accuracy value runs: each Jev choice on its own value, High Accuracy on any other. So a profile
  * still holding a value the dropdown no longer offers runs High Accuracy, and the dropdown shows it, until it is set
  * (plan §2 of lorebook-multi-vector.md).
  * @param {unknown} value - The lorebase_accuracy setting
- * @returns {'fast'|'high'}
+ * @returns {'fast'|'accurate'|'high'}
  */
 export function loreBaseAccuracyOf(value) {
-    return value === FAST_AND_CHEAP ? FAST_AND_CHEAP : HIGH_ACCURACY;
+    return isJevAccuracy(value) ? value : HIGH_ACCURACY;
 }
 
 /**
@@ -188,15 +206,15 @@ export function resolveLoreBaseTimeoutMs(settings) {
 }
 
 /**
- * The picks that go in within the lore budget (T37's budgeted_entries), on both choices: in the order given, most
- * needed first, the first always (keepFirst), and each next one when it keeps the lore within the budget. On High
- * Accuracy one that would pass the budget is skipped and the next tried; Fast and Cheap [Jev]'s fill stops there
- * (shouldStopAtFirstMisfit), as the smaller entries Jev rates lower that would still fit are mostly off the scene's
- * topic (T54, T55 in InternalProject/Vectfox/plans/lorebase-vector-test.md). A pick of no tokens, one that sends nothing
- * (pickSizes), always stays, and neither fills the budget nor ends the fill.
+ * The picks that go in within the lore budget (T37's budgeted_entries), on every choice, entries whole or, on Accurate
+ * and Fast [Jev], their parts one by one: in the order given, most needed first, the first always (keepFirst), and each
+ * next one when it keeps the lore within the budget. On High Accuracy one that would pass the budget is skipped and the
+ * next tried; a Jev choice's fill stops there (shouldStopAtFirstMisfit), as the smaller entries Jev rates lower that
+ * would still fit are mostly off the scene's topic (T54, T55 in InternalProject/Vectfox/plans/executed/lorebase-vector-test.md).
+ * A pick of no tokens, one that sends nothing (pickSizes), always stays, and neither fills the budget nor ends the fill.
  * @template {object} Pick
  * @param {Pick[]} picks - Most needed first
- * @param {(pick: Pick) => number} tokensOf - A pick's tokens, as it goes whole
+ * @param {(pick: Pick) => number} tokensOf - A pick's tokens, as it goes in
  * @param {number} budget - The lore budget, in those tokens
  * @param {{shouldStopAtFirstMisfit?: boolean, keepFirst?: boolean}} [options] - shouldStopAtFirstMisfit: stop at the
  *   first pick that would pass the budget, rather than skip it and try the next; keepFirst (true): the first pick goes
@@ -242,9 +260,10 @@ export function wholeEntryTokens(entry) {
 }
 
 /**
- * How big a reply's picks are for its two budgets, on both choices. SillyTavern's World Info budget never has room for an
- * entry as big as all of it, so such a pick is oversized: it sends nothing, and takes none of the lore budget from the
- * picks that go in. One with SillyTavern's Ignore budget on goes in past that budget, whatever its size.
+ * How big a reply's picks are for its two budgets, on the choices that send them whole. SillyTavern's World Info budget
+ * never has room for an entry as big as all of it, so such a pick is oversized: it sends nothing, and takes none of the
+ * lore budget from the picks that go in. One with SillyTavern's Ignore budget on goes in past that budget, whatever its
+ * size.
  * @param {Array<{bookName: string, entries: object[]}>} books - The books taking part
  * @param {number} worldInfoBudget - SillyTavern's World Info budget, in tokens
  * @returns {{isOversized: (pick: {bookName: string, uid: number}) => boolean,
@@ -313,28 +332,34 @@ const secondsSince = startedAt => (performance.now() - startedAt) / 1000;
  * @property {number} [preparedBytes] - UTF-8 bytes of the prepared blocks when sharing the memory budget
  * @property {number} contentCount - Entries in the table of contents the pick read
  * @property {object[]} picks - Most needed first: on High Accuracy Luna's, from readPicks, those the lore budget left
- *   out among them; on Fast and Cheap [Jev] Jev's, from jevPicks, all within the budget; on both the oversized ones too
+ *   out among them; on Fast and Cheap [Jev] Jev's, from jevPicks, and on Accurate and Fast [Jev] those its parts make, from
+ *   jevPartsFill, all within the budget; on every choice the oversized ones too
  * @property {number} unreadItemCount - Items of the pick's answer that named no entry of the table
- * @property {number|null} pickSeconds - How long the pick took to answer, or to fail; null when it was not asked, as
- *   when Fast and Cheap [Jev]'s search failed or found nothing
+ * @property {number|null} pickSeconds - How long the pick took to answer, or to fail, both of Jev's calls on Accurate and
+ *   Fast [Jev]; null when it was not asked, as when a Jev choice's search failed or found nothing
  * @property {{prompt: number|null, cached: number|null}|null} [pickTokens] - On High Accuracy, the pick's prompt
  *   tokens and those the provider read from its cache, each null where it did not report them, the second look's call
  *   added when it ran (§7.5 of lorebook-multi-vector.md); null when the call reported no counts or none came back;
- *   absent on Fast and Cheap [Jev]
- * @property {{seats: number, poolCount: number|null, seconds: number|null}} [search] - On Fast and Cheap [Jev], the
+ *   absent on a Jev choice
+ * @property {{seats: number, poolCount: number|null, seconds: number|null}} [search] - On a Jev choice, the
  *   search before Jev: the most entries Jev is asked about, how many the search kept, null when the entries were no
  *   more than the seats and nothing was searched, and how long it took (§5 of lorebook-multi-vector.md); absent on
  *   High Accuracy
- * @property {Array<{bookName: string, uid: number, title: string, hasFrame: boolean, jevChance?: number}>} sentPicks -
- *   The picks that go in, each whole, most needed first, within the lore budget (sentPickOf); on Fast and Cheap [Jev]
- *   each with Jev's chance of yes, for the reply lore list
+ * @property {Array<{bookName: string, uid: number, title: string, hasFrame: boolean, jevChance?: number,
+ *   sentParts?: import('./lorebase-jev-parts-core.js').SentParts}>} sentPicks - The picks that go in, most needed first,
+ *   within the lore budget (sentPickOf), each whole but for one with sentParts, which goes in part, on Accurate and Fast
+ *   [Jev] alone; on a Jev choice each with Jev's chance of yes, for the reply lore list
  * @property {Array<{bookName: string, uid: number, title: string}>} oversizedPicks - The picks that send nothing, each as
- *   big as SillyTavern's whole World Info budget (pickSizes)
+ *   big as SillyTavern's whole World Info budget (pickSizes), or on Accurate and Fast [Jev] with no chosen part under it
  * @property {{detail: string, error?: unknown}|null} failure - The failed pick, which sends no lore, or null; `error`
  *   is what the call threw, and an answer that could not be read has none
  * @property {Array<{bookName: string, uid: number, title: string, yes: number, searchRank?: number}>} [jevRatings] - On
- *   Fast and Cheap [Jev], every entry Jev rated, with its chance of yes, best first, for the console; empty when Jev was
- *   not asked, absent when the pick failed and on High Accuracy
+ *   a Jev choice, every entry Jev rated, with its chance of yes, best first, for the console; empty when Jev was not
+ *   asked, absent when the pick failed and on High Accuracy
+ * @property {{seconds: number, entries: Array<{bookName: string, uid: number, title: string, chances: number[]}>}}
+ *   [partsRating] - On Accurate and Fast [Jev], Jev's second call: how long it took, and each entry whose parts it read,
+ *   best rated first, with the chance of each part, in the parts' order; absent when it was not asked, when the pick
+ *   failed and on the other choices
  */
 
 /**
