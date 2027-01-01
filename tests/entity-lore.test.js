@@ -718,7 +718,38 @@ describe('a run (§4.2 to §4.6)', () => {
         await writeEntityLoreEntryNow('Tamsin');
         expect(saveEntryWithVectors).toHaveBeenCalledWith(BOOK, '3', { comment: 'Tamsin the Salt Trader', content: entryAbout('Tamsin'), keys: ['Tamsin'] }, host.settings);
         expect(host.books[BOOK].entries[3].comment).toBe('Tamsin the Salt Trader');
-        expect(record().entries.Tamsin).toMatchObject({ state: 'written', writtenAtEvents: 40 });
+        expect(record().entries.Tamsin).toMatchObject({ state: 'written', writtenAtEvents: 40, writtenTitle: 'Tamsin the Salt Trader' });
+        const after = (await readEntityLoreCharacters()).states.find(state => state.name === 'Tamsin');
+        expect(after).toMatchObject({ state: 'written', uid: '3' });
+        expect(after).not.toHaveProperty('titleRenamed');
+    });
+
+    // Bug EL-R1: after Catch up anyway accepted a renamed title, the row stayed Edited by you, "its text is unchanged",
+    // for ever. The record remembers the title written, so the row reads written again, and a later rename reads anew.
+    it('returns a title-renamed entry to written after Catch up anyway accepts it, and flags a later rename again', async () => {
+        host.events = eventsNaming('Tamsin', 40);
+        host.worldNames.push(BOOK);
+        host.chatBooks.push(BOOK);
+        const entry = { uid: 3, comment: 'Tamsin the Salt Trader', key: ['Tamsin'], content: 'Tamsin trades salt.' };
+        host.books[BOOK] = { entries: { 3: { ...entry } } };
+        const written = { state: 'written', uid: '3', writtenAtEvents: 10, lastReadEventSortKey: 0, contentHash: entryContentHash('Tamsin trades salt.') };
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: { Tamsin: written } } };
+
+        expect((await readEntityLoreCharacters()).states.find(state => state.name === 'Tamsin'))
+            .toMatchObject({ state: 'edited_by_user', titleRenamed: true, uid: '3' });
+
+        const { problem, outcome } = await catchUpEntityLoreEntryNow('Tamsin');
+        expect(problem).toBeNull();
+        expect(outcome).toMatchObject({ caughtUp: 1, failed: 0 });
+        expect(host.books[BOOK].entries[3]).toMatchObject({ comment: 'Tamsin the Salt Trader', content: entryAbout('Tamsin') });
+        expect(record().entries.Tamsin).toMatchObject({ state: 'written', writtenAtEvents: 40, writtenTitle: 'Tamsin the Salt Trader' });
+        const after = (await readEntityLoreCharacters()).states.find(state => state.name === 'Tamsin');
+        expect(after).toMatchObject({ state: 'written', uid: '3' });
+        expect(after).not.toHaveProperty('titleRenamed');
+
+        host.books[BOOK].entries[3].comment = 'Tamsin the Trader';
+        expect((await readEntityLoreCharacters()).states.find(state => state.name === 'Tamsin'))
+            .toMatchObject({ state: 'edited_by_user', titleRenamed: true });
     });
 
     it('starts over when its book is gone: a new book, and the entry written again', async () => {

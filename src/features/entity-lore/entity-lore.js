@@ -393,7 +393,7 @@ async function disallowAgainIn(collectionKey, name) {
         if (!disallowed) return { problem: `${name} was never allowed again, so there is nothing to disallow.` };
         const heldEntry = disallowed.entryUid === null ? null : book?.bookEntries.find(entry => String(entry.uid) === String(disallowed.entryUid)) ?? null;
         const written = recordOfName(record, name);
-        const isEntryHeld = Boolean(heldEntry) && isCharacterEntryOf(recordKeyOf(record, name) ?? name, heldEntry, written?.contentHash);
+        const isEntryHeld = Boolean(heldEntry) && isCharacterEntryOf(recordKeyOf(record, name) ?? name, heldEntry, written?.contentHash, written?.writtenTitle);
         if (heldEntry && !isEntryHeld) log.verbose(`${LOG} ${name}: the entry at #${heldEntry.uid} is no longer theirs, so it is left as it is`);
         if (isEntryHeld) await deleteEntryWithVectors(record.bookName, disallowed.entryUid, extension_settings.vecttauri);
         saveChatRecord(collectionKey, disallowed.record);
@@ -1065,7 +1065,8 @@ async function writeOneEntry(job, pick) {
         if (isUpdate && !standingEntry) return false;
         // The uid must still hold the character's own entry (a renamed title with its text unchanged included), and the
         // one the row was picked from: a note that took its place, or an edit made since, is never overwritten.
-        if (isUpdate && !isCharacterEntryOf(pick.name, standingEntry, recordOfName(job.record, pick.name)?.contentHash)) {
+        const recorded = recordOfName(job.record, pick.name);
+        if (isUpdate && !isCharacterEntryOf(pick.name, standingEntry, recorded?.contentHash, recorded?.writtenTitle)) {
             log.verbose(`${LOG} ${pick.name}: the entry at #${pick.uid} is no longer theirs, so its ${isCatchUp ? 'catch-up' : 'rewrite'} is left alone`);
             return false;
         }
@@ -1195,7 +1196,7 @@ async function saveNewEntry(job, pick, otherNames, { content, lastReadEventSortK
     if (!bookName || isRunAbandoned(job)) return true;
     const uid = await createLorebookEntry(bookName, { comment: pick.name, keys: entryKeysOf({ name: pick.name, otherNames }), content });
     selectWrittenEntry(job, uid);
-    job.record = withWrittenEntry(job.record, pick.name, { uid, writtenAtEvents: pick.eventCount, lastReadEventSortKey, content });
+    job.record = withWrittenEntry(job.record, pick.name, { uid, writtenAtEvents: pick.eventCount, lastReadEventSortKey, content, title: pick.name });
     saveRecord(job);
     job.outcome.written += 1;
     return false;
@@ -1254,7 +1255,7 @@ async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventS
     const entry = await bookEntryOf(job, pick.uid);
     const written = recordOfName(job.record, pick.name);
     const isCatchUp = pick.state === ENTITY_STATE.catchUpDue;
-    if (!entry || !isCharacterEntryOf(pick.name, entry, written?.contentHash)) return false;
+    if (!entry || !isCharacterEntryOf(pick.name, entry, written?.contentHash, written?.writtenTitle)) return false;
     const entryHash = entryContentHash(entry.content);
     const expectedHash = pick.entryHash ?? (pick.isEditAccepted ? readEntry?.contentHash : written?.contentHash);
     const hasChanged = expectedHash === undefined || entryHash !== expectedHash
@@ -1273,7 +1274,7 @@ async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventS
     const keys = entryKeysOf({ name: pick.name, otherNames }, entry.key ?? []);
     const { failure } = await saveEntryWithVectors(job.record.bookName, pick.uid, { comment: entry.comment, content, keys }, job.settings);
     if (failure) log.warn(`${LOG} ${pick.name}: its vectors could not be written; LoreBase writes them with the book's next keys and vectors:`, failure.detail);
-    job.record = withWrittenEntry(job.record, pick.name, { uid: pick.uid, writtenAtEvents: pick.eventCount, lastReadEventSortKey, content });
+    job.record = withWrittenEntry(job.record, pick.name, { uid: pick.uid, writtenAtEvents: pick.eventCount, lastReadEventSortKey, content, title: entry.comment });
     saveRecord(job);
     job.updatedUids.push(String(pick.uid));
     if (isCatchUp) job.outcome.caughtUp += 1;

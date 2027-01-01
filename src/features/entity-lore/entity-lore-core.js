@@ -316,34 +316,43 @@ export function recordKeyOf(record, name) {
 
 /**
  * Whether a book entry is still the one Entity-Lore wrote for a kept name: its title (comment) is the name it was
- * written under, or the entry handed in carries none to compare (a uid alone). An entry whose uid the book gave to
- * another one, as when the character's entry was deleted and a personal note made in its place, is not its own. With
- * the text hash the record holds, an entry whose title was renamed by the user and whose text is still the one written
- * is its own (isTitleRenamedOf); an entry with another title and another text is another entry's.
+ * written under, the title the record remembers it was written with (writtenTitle, for one the user renamed before
+ * accepting its rewrite or catch-up), or the entry handed in carries none to compare (a uid alone). An entry whose uid
+ * the book gave to another one, as when the character's entry was deleted and a personal note made in its place, is
+ * not its own. With the text hash the record holds, an entry whose title was renamed by the user and whose text is
+ * still the one written is its own (isTitleRenamedOf); an entry with another title and another text is another
+ * entry's.
  *
  * @param {string} keptName - The name the record holds the entry under
  * @param {{comment?: string, content?: string}|null|undefined} entry - The book entry at the recorded uid
  * @param {string} [contentHash] - The text hash the record holds, when the caller has it: an entry whose title changed
  *   stays the character's while its text matches that hash
+ * @param {string|null} [writtenTitle] - The title the record remembers the entry was written with, when it has one
  * @returns {boolean}
  */
-export function isCharacterEntryOf(keptName, entry, contentHash = null) {
+export function isCharacterEntryOf(keptName, entry, contentHash = null, writtenTitle = null) {
     if (typeof entry?.comment !== 'string' || isSameName(entry.comment, keptName)) return true;
+    if (typeof writtenTitle === 'string' && writtenTitle.trim() && isSameName(entry.comment, writtenTitle)) return true;
     return typeof contentHash === 'string' && typeof entry.content === 'string'
         && entryContentHash(entry.content) === contentHash;
 }
 
 /**
  * Whether the book entry at a kept name's uid has its title renamed by the user, its text still the one the record
- * holds: what makes it Edited by you rather than Deleted by you, while another entry that took the uid has neither.
+ * holds: what makes it Edited by you rather than Deleted by you, while another entry that took the uid has neither. A
+ * title the record remembers the entry was written with is no rename: after Catch up anyway or Rewrite anyway the
+ * entry reads as written again. A record that remembers no title keeps the earlier reading (a renamed title is a
+ * rename).
  *
  * @param {string} keptName - The name the record holds the entry under
  * @param {{comment?: string, content?: string}|null|undefined} entry - The book entry at the recorded uid
  * @param {string} contentHash - The text hash the record holds
+ * @param {string|null} [writtenTitle] - The title the record remembers the entry was written with, when it has one
  * @returns {boolean}
  */
-function isTitleRenamedOf(keptName, entry, contentHash) {
+function isTitleRenamedOf(keptName, entry, contentHash, writtenTitle = null) {
     if (typeof entry?.comment !== 'string' || isSameName(entry.comment, keptName)) return false;
+    if (typeof writtenTitle === 'string' && writtenTitle.trim() && isSameName(entry.comment, writtenTitle)) return false;
     return isCharacterEntryOf(keptName, entry, contentHash);
 }
 
@@ -354,13 +363,15 @@ function isTitleRenamedOf(keptName, entry, contentHash) {
  *
  * @param {object} record
  * @param {string} name
- * @param {{uid: string|number, writtenAtEvents: number, lastReadEventSortKey: number, content: string}} entry -
- *   lastReadEventSortKey as timelineValueOf in EventBase's story-arc-links-core.js gives it
+ * @param {{uid: string|number, writtenAtEvents: number, lastReadEventSortKey: number, content: string, title?: string}} entry -
+ *   lastReadEventSortKey as timelineValueOf in EventBase's story-arc-links-core.js gives it; title: the title the
+ *   entry is written with, remembered when it differs from the kept name (a title the user renamed and accepted)
  * @returns {object} a new record
  */
-export function withWrittenEntry(record, name, { uid, writtenAtEvents, lastReadEventSortKey, content }) {
+export function withWrittenEntry(record, name, { uid, writtenAtEvents, lastReadEventSortKey, content, title = null }) {
     return withEntry(record, name, {
         state: RECORD_STATE.written, uid: String(uid), writtenAtEvents, lastReadEventSortKey, contentHash: entryContentHash(content),
+        ...(typeof title === 'string' && title.trim() && !isSameName(title, name) ? { writtenTitle: title } : {}),
         ...(isNamedByUserEntry(recordOfName(record, name)) ? { isNamedByUser: true } : {}),
     });
 }
@@ -445,7 +456,8 @@ export function withMissingEntriesDeleted(record, bookEntries) {
     }));
     const entries = Object.fromEntries(Object.entries(record.entries).map(([name, entry]) => {
         if (entry.state !== RECORD_STATE.written) return [name, entry];
-        const isHeldByCharacter = held.has(String(entry.uid)) && isCharacterEntryOf(name, held.get(String(entry.uid)), entry.contentHash);
+        const isHeldByCharacter = held.has(String(entry.uid))
+            && isCharacterEntryOf(name, held.get(String(entry.uid)), entry.contentHash, entry.writtenTitle);
         return [name, isHeldByCharacter ? entry : { ...entry, state: RECORD_STATE.deleted }];
     }));
     return { ...record, entries };
@@ -793,7 +805,7 @@ export function entityLoreStates(rows, { record, writeAt, catchUpEvery, chat = {
         if (!chat.writePersona && isPersonaRow(row, record, chat)) {
             const bookEntry = entryByUid.get(String(entry?.uid));
             const isHeld = entry?.state === RECORD_STATE.written && hashByUid.has(String(entry.uid))
-                && isCharacterEntryOf(recordName, bookEntry, entry.contentHash);
+                && isCharacterEntryOf(recordName, bookEntry, entry.contentHash, entry.writtenTitle);
             return { ...row, ...(isHeld ? { uid: entry.uid } : {}), state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona };
         }
         if (entry?.state === RECORD_STATE.deleted) return { ...row, state: ENTITY_STATE.deletedByUser };
@@ -802,9 +814,9 @@ export function entityLoreStates(rows, { record, writeAt, catchUpEvery, chat = {
             if (!hashByUid.has(String(entry.uid))) return { ...row, ...written, state: ENTITY_STATE.deletedByUser };
             const held = { ...written, entryHash: hashByUid.get(String(entry.uid)) };
             const bookEntry = entryByUid.get(String(entry.uid));
-            if (!isCharacterEntryOf(recordName, bookEntry, entry.contentHash)) return { ...row, ...held, state: ENTITY_STATE.deletedByUser };
+            if (!isCharacterEntryOf(recordName, bookEntry, entry.contentHash, entry.writtenTitle)) return { ...row, ...held, state: ENTITY_STATE.deletedByUser };
             if (isLocked) return { ...row, ...held, state: ENTITY_STATE.locked };
-            const titleRenamed = isTitleRenamedOf(recordName, bookEntry, entry.contentHash);
+            const titleRenamed = isTitleRenamedOf(recordName, bookEntry, entry.contentHash, entry.writtenTitle);
             if (titleRenamed || held.entryHash !== entry.contentHash) return { ...row, ...held, ...(titleRenamed ? { titleRenamed: true } : {}), state: ENTITY_STATE.editedByUser };
             if (entry.namesChangedBy) return { ...row, ...held, state: ENTITY_STATE.rewriteDue, namesChangedBy: entry.namesChangedBy };
             const isCatchUpDue = row.eventCount >= entry.writtenAtEvents + catchUpEvery;

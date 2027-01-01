@@ -133,6 +133,19 @@ describe('the record', () => {
         expect(recordOfName(after, 'Corin')).toBeNull();
     });
 
+    // Bug EL-R1: the record remembers the title an entry was written with when it is not the kept name, so an accepted
+    // rename reads as written; a record without that memory keeps the earlier reading (a rename is Edited by you).
+    it('remembers the title an entry was written with when it differs from the kept name, and keeps it on reading back', () => {
+        const renamed = withWrittenEntry(emptyRecord(), 'Tess', { uid: 3, writtenAtEvents: 12, content: 'Tess text', title: 'Tess the Smith' });
+        expect(renamed.entries.Tess).toEqual({
+            state: 'written', uid: '3', writtenAtEvents: 12, lastReadEventSortKey: undefined, contentHash: entryContentHash('Tess text'),
+            writtenTitle: 'Tess the Smith',
+        });
+        expect(readEntityLoreRecord(renamed).entries.Tess.writtenTitle).toBe('Tess the Smith');
+        const same = withWrittenEntry(emptyRecord(), 'Tess', { uid: 3, writtenAtEvents: 12, content: 'Tess text', title: 'tess' });
+        expect(same.entries.Tess).not.toHaveProperty('writtenTitle');
+    });
+
     it("records the name check's answer: not a named character, or another name of an entry", () => {
         let record = withNameCheckAnswer(emptyRecord(), 'the bus driver', { state: RECORD_STATE.notNamed, sameAs: 'ignored' });
         record = withNameCheckAnswer(record, 'Corrie', { state: RECORD_STATE.sameAs, sameAs: 'Corin' });
@@ -327,6 +340,20 @@ describe('entityLoreStates', () => {
         expect(stateOf([{ uid: 3, comment: 'Tess', content: 'Tess text' }])).toMatchObject({ state: ENTITY_STATE.written });
         expect(stateOf([{ uid: 3, comment: 'Tess', content: 'Tess text' }])).not.toHaveProperty('titleRenamed');
         expect(stateOf([{ uid: 3, comment: 'Tess the Smith', content: 'Tess text, edited too' }])).toMatchObject({ state: ENTITY_STATE.deletedByUser });
+    });
+
+    it("reads an entry whose renamed title the record remembers as written, until the title is renamed again", () => {
+        const record = withWrittenEntry(emptyRecord(), 'Tess', { uid: 3, writtenAtEvents: 12, content: 'Tess text', title: 'Tess the Smith' });
+        const stateOf = bookEntries => entityLoreStates([row('Tess', 13)], { record, ...options, bookEntries })[0];
+        const accepted = stateOf([{ uid: 3, comment: 'Tess the Smith', content: 'Tess text' }]);
+        expect(accepted).toMatchObject({ name: 'Tess', state: ENTITY_STATE.written, uid: '3' });
+        expect(accepted).not.toHaveProperty('titleRenamed');
+        const renamedAgain = stateOf([{ uid: 3, comment: 'Tess the Trader', content: 'Tess text' }]);
+        expect(renamedAgain).toMatchObject({ state: ENTITY_STATE.editedByUser, titleRenamed: true });
+        const edited = stateOf([{ uid: 3, comment: 'Tess the Smith', content: 'Tess text, by hand.' }]);
+        expect(edited).toMatchObject({ state: ENTITY_STATE.editedByUser });
+        expect(edited).not.toHaveProperty('titleRenamed');
+        expect(stateOf([{ uid: 3, comment: 'Harbor notes', content: 'A note of my own.' }])).toMatchObject({ state: ENTITY_STATE.deletedByUser });
     });
 
     it("puts the record first, found in any case, over the exclusions and Write at", () => {
