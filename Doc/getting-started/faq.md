@@ -69,6 +69,10 @@ Messages deleted at the **end** of the chat have their EventBase events removed 
 
 Saving a local backup (**Back up now**, or **Automatic local backup** after a sync, at most once an hour) keeps one unencrypted EventBase export per account and collection in this app's local IndexedDB, never in Qdrant. They stay on this device: **Purge everything** deletes them, and so does clearing TauriTavern's WebView data. Use **Local backups → Download JSON** to keep a copy outside TauriTavern, and export any Qdrant collection or lorebook you want to keep before a reinstall.
 
+### Can I use a local server that needs no API key?
+
+TauriTavern needs a key saved on a connection profile for VectTauri to send on it. TauriTavern refuses a profile that stores none: VectTauri sends an ID that matches no secret on purpose, so TauriTavern never uses the active key of that API for this profile's URL, and TauriTavern answers that refusal with a message saying what to save. If your server needs no key, save any word as that profile's key in TauriTavern (for example `none`), then pick the profile in VectTauri. VectTauri never sees the key. A profile on Ollama Text Completion is the exception and works without a saved key.
+
 ### What do "Production tests" do?
 
 **Production tests**, in **Diagnostics → Checks**, run live embedding calls, writes and searches in temporary `vf_test_*` collections on your real backend. They can cost money at your embedding provider, and a temporary collection can stay in Qdrant if its cleanup fails; the end-of-run sweep tries to remove collections the run created, and never touches ones that already existed. Turn the option on only for a targeted diagnosis.

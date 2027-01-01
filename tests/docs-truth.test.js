@@ -366,6 +366,13 @@ describe('User-facing safety and onboarding facts', () => {
         expect(faq).toMatch(/Download JSON/);
     });
 
+    it('FAQ explains the keyless connection profile limit under TauriTavern and what to save instead', () => {
+        expect(faq).toMatch(/### Can I use a local server that needs no API key\?/);
+        expect(faq).toMatch(/TauriTavern refuses a profile that stores none/);
+        expect(faq).toMatch(/save any word as that profile's key in TauriTavern \(for example `none`\)/);
+        expect(faq).toMatch(/Ollama Text Completion is the exception/);
+    });
+
     it('agent-tools.md documents cancelled refusals and the trace search_memory replaces', () => {
         expect((agentToolsDoc.match(/\| `cancelled` \|/g) ?? []).length).toBe(2);
         expect(agentToolsDoc).toMatch(/replaces what \*\*Last retrieval\*\* shows/);

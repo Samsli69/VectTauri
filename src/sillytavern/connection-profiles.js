@@ -17,6 +17,9 @@ const CONNECTION_MANAGER = 'connection-manager';
 
 // What a profile with no stored key sends as its secret_id: an ID no secret has, so SillyTavern finds none and sends no
 // key. With no ID at all SillyTavern would read the list's active key and send it to this profile's URL (plan §2).
+// TauriTavern refuses such an ID instead of sending no key; the request fails, and connection-profile-core.js reports
+// that refusal with what to save (a real key, or any word such as "none" when the server needs none). Omitting the ID
+// would send the active key of the API to this profile's server, so the sentinel stays.
 const NO_KEY_SECRET_ID = 'vectfox-no-key';
 
 /** The kind of request a profile sends: SillyTavern's Chat Completion or Text Completion API. */
