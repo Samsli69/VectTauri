@@ -23,6 +23,34 @@ let cachedCatalogue = null;
 /** @type {Promise<any>|null} The read in flight, shared by every caller while it runs. */
 let inflightCatalogue = null;
 
+/** The reason a caller's abort ends its own wait with, as the browser's fetch would reject. */
+function abortReasonOf(signal) {
+    return signal?.reason ?? Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+}
+
+/**
+ * Waits for the shared read while the caller's signal is live: its data when it settles, or its own abort reason. A
+ * caller that aborts stops waiting; the read itself goes on for the other callers and keeps its answer for the cache.
+ * @param {Promise<any>} request
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<any>}
+ */
+function waitForCatalogue(request, signal) {
+    if (!signal) return request;
+    return new Promise((resolve, reject) => {
+        if (signal.aborted) {
+            reject(abortReasonOf(signal));
+            return;
+        }
+        const onAbort = () => reject(abortReasonOf(signal));
+        signal.addEventListener('abort', onAbort, { once: true });
+        request.then(
+            value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+            error => { signal.removeEventListener('abort', onAbort); reject(error); },
+        );
+    });
+}
+
 /**
  * Forget the cached model list and the read in flight. For tests, so each case sees only its own fetch.
  * @internal
@@ -56,24 +84,28 @@ export async function readOpenRouterModelPrice(modelId) {
 /**
  * OpenRouter's public model list. A successful read is reused for OPENROUTER_CATALOGUE_TTL_MS, and concurrent callers
  * share the one read in flight (single-flight); a failed read is not cached, so the next caller retries. A caller's
- * signal cancels the read it starts; a caller that joins a read in flight is answered by that read.
+ * signal ends only its own wait: an aborted caller rejects before the cache is read, and a read another caller started
+ * goes on for everyone else and still fills the cache. The shared request carries no caller's signal.
  * @param {AbortSignal} [signal] - Cancels the request
  * @returns {Promise<any[]>} The list's `data`
  */
 export async function readOpenRouterCatalogue(signal) {
+    if (signal?.aborted) throw abortReasonOf(signal);
     if (cachedCatalogue && Date.now() < cachedCatalogue.expiresAt) return cachedCatalogue.data;
-    if (inflightCatalogue) return inflightCatalogue;
-    const request = (async () => {
-        const response = await fetch('https://openrouter.ai/api/v1/models', { method: 'GET', ...(signal ? { signal } : {}) });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const { data } = await response.json();
-        cachedCatalogue = { data, expiresAt: Date.now() + OPENROUTER_CATALOGUE_TTL_MS };
-        return data;
-    })();
-    inflightCatalogue = request;
-    try {
-        return await request;
-    } finally {
-        if (inflightCatalogue === request) inflightCatalogue = null;
+    if (!inflightCatalogue) {
+        const request = (async () => {
+            const response = await fetch('https://openrouter.ai/api/v1/models', { method: 'GET' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const { data } = await response.json();
+            cachedCatalogue = { data, expiresAt: Date.now() + OPENROUTER_CATALOGUE_TTL_MS };
+            return data;
+        })();
+        inflightCatalogue = request;
+        // Cleared once the shared read itself settles, whether or not any caller is still waiting for it.
+        request.then(
+            () => { if (inflightCatalogue === request) inflightCatalogue = null; },
+            () => { if (inflightCatalogue === request) inflightCatalogue = null; },
+        );
     }
+    return waitForCatalogue(inflightCatalogue, signal);
 }

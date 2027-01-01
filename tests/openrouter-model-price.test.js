@@ -100,6 +100,43 @@ describe('reading a model price from OpenRouter', () => {
 
         expect(fetchMock).toHaveBeenCalledTimes(2);
     });
+
+    it('answers an already aborted signal before the cache, without fetching', async () => {
+        const fetchMock = vi.fn(async () => ok(CATALOGUE));
+        vi.stubGlobal('fetch', fetchMock);
+        const reason = Object.assign(new Error('stopped by the caller'), { name: 'AbortError' });
+        const controller = new AbortController();
+        controller.abort(reason);
+
+        await expect(readOpenRouterCatalogue(controller.signal)).rejects.toBe(reason);
+        await readOpenRouterCatalogue();
+        await expect(readOpenRouterCatalogue(controller.signal)).rejects.toBe(reason);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a caller that aborts stops waiting alone: the shared read finishes for the other callers and fills the cache', async () => {
+        let release;
+        const fetchMock = vi.fn(() => new Promise((resolve) => { release = () => resolve(ok(CATALOGUE)); }));
+        vi.stubGlobal('fetch', fetchMock);
+        const reason = Object.assign(new Error('stopped by the caller'), { name: 'AbortError' });
+        const starterController = new AbortController();
+        const joinerController = new AbortController();
+
+        const started = readOpenRouterCatalogue(starterController.signal);
+        const joined = readOpenRouterCatalogue(joinerController.signal);
+        const waiting = readOpenRouterModelPrice(LUNA);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        starterController.abort(reason);
+        await expect(started).rejects.toBe(reason);
+        // The starter's abort did not cancel the shared request the other caller joined.
+        joinerController.abort(reason);
+        await expect(joined).rejects.toBe(reason);
+        release();
+        await expect(waiting).resolves.toEqual(LUNA_PRICE);
+        await expect(readOpenRouterCatalogue()).resolves.toEqual(CATALOGUE);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('a failed catalogue read', () => {
