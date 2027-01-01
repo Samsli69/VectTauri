@@ -251,6 +251,23 @@ describe('a Vectra collection', () => {
         expect(queries).toHaveLength(1);
         expect(queries[0].body.threshold).toBe(0.4);
     });
+
+    it('keeps the transport\'s rank-derived scores and scoresSynthetic flag on A1 and A2 results', async () => {
+        plainQueryResponder = () => jsonResponse({
+            success: true,
+            scoresSynthetic: true,
+            results: [chunk(111, 0.95), chunk(222, 0.5)],
+        });
+
+        const a1 = await queryCollection(VECTRA_KEY, QUERY, 3, settingsWith({ vector_backend: 'standard', keyword_scoring_method: 'bm25' }));
+        expect(a1.scoresSynthetic).toBe(true);
+        expect(a1.metadata.map(hit => hit.vectorScore)).toEqual([0.95, 0.5]);
+
+        fetchLog = [];
+        const a2 = await queryCollection(VECTRA_KEY, QUERY, 3, settingsWith({ vector_backend: 'standard', keyword_scoring_method: 'hybrid' }));
+        expect(a2.scoresSynthetic).toBe(true);
+        expect(a2.metadata.map(hit => hit.hash)).toEqual([111, 222]);
+    });
 });
 
 describe('a failing backend or embedding', () => {

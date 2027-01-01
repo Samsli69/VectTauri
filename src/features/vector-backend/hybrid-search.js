@@ -37,7 +37,8 @@ export const DEFAULT_RRF_K = 60;
  *   no fallback runs; `backend` is the backend the caller already resolved for the collection (queryCollection,
  *   queryMultipleCollections), so an inherited ID without a backend tag does not fall back to the active backend;
  *   `threshold` is the similarity floor the backend's vector query applies (EventBase's own similarity threshold)
- * @returns {Promise<{hashes: number[], metadata: object[]}>}
+ * @returns {Promise<{hashes: number[], metadata: object[], scoresSynthetic?: true}>} scoresSynthetic rides along when
+ *   the vector results' scores were rank-derived (Standard's built-in transport, see standard.js)
  */
 export async function hybridSearch(collectionId, searchText, topK, settings, options = {}) {
     // Resolve the backend the collection was *created with*, not the user's currently
@@ -249,7 +250,8 @@ async function clientSideHybridSearch(backend, collectionId, searchText, topK, s
             textRank: r.ranks?.text,
             fusionMethod: fusionMethod,
             hybridSearch: true
-        }))
+        })),
+        ...(vectorResults.scoresSynthetic === true ? { scoresSynthetic: true } : {}),
     };
 }
 

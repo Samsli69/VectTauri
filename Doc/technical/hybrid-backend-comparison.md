@@ -195,35 +195,34 @@ While `eventbase_native_rerank` is on (off by default, see above), `_runOneLiveQ
 
 ## Standard, with and without Similharity
 
-On Standard, how good A1 and A2 are depends on 1 thing: whether the Similharity plugin is installed.
-
-With the plugin, the vector search sends back real similarity scores, so both A1 and A2 blend a real meaning score with BM25. Without it, TauriTavern's own vector route keeps the scores to itself and sends back only the order. So every vector score is 0, and A1 and A2 each make do in their own way.
+On Standard, how good A1 and A2 are depends on 1 thing: what the vector search can say about a match. The Similharity transport is built into TauriTavern, and a real Similharity plugin can stand in its place: when it (or the host it asks) returns real similarity scores, both A1 and A2 blend a real meaning score with BM25. TauriTavern's own `/api/vector/query` strips the cosine from its answer and sends back only the order; the built-in transport then derives rank scores from that order and flags them `scoresSynthetic`. Without any transport, every vector score is 0, and A1 and A2 each make do in their own way.
 
 <details>
-<summary>The 2 cases</summary>
+<summary>The 3 cases</summary>
 
 | Path | When | What `vectorScore` looks like |
 | --- | --- | --- |
-| With the plugin | `StandardBackend.pluginAvailable` is true, the common case | Real cosine values from `/api/plugins/similharity/chunks/query`, usable by A2's fusion |
-| Without it | A fresh TauriTavern with no plugin, or `pluginAvailable` forced false, as TEST 009 does | TauriTavern's `/api/vector/query` works out the cosine but strips it from its answer, so VectTauri gets hashes and text, and every `vectorScore` is 0. That's a limit of TauriTavern itself |
+| Real cosines | The external plugin answers, or the built-in transport scores vectors the fork stores (Custom, Electron Hub), or the native query gives `scores[]` or `hit.score` | Real cosine values from `/api/plugins/similharity/chunks/query`, usable by A2's fusion and by a threshold |
+| Rank-derived | The built-in transport queries the host's native index, TauriTavern's default, and the native answer carries no score | The transport keeps the host's order and derives `1 - (i / N) × 0.5` for each rank, then sets `scoresSynthetic: true` on its answer. `StandardBackend.queryCollection` passes those values on as `vectorScore` and carries the flag on its result (`vector-api.js` keeps it through `queryCollection` and `queryMultipleCollections`). They order results; they are not cosine similarities, so a threshold or a cosine-weighted rerank reads a rank, not a distance |
+| No score at all | A plain SillyTavern with no plugin (`pluginAvailable` false, as TEST 009 does) | TauriTavern's `/api/vector/query` works out the cosine but strips it from its answer, so VectTauri gets hashes and text, and every `vectorScore` is 0. That's a limit of TauriTavern itself |
 
 `StandardBackend.queryCollection` picks the route by `pluginAvailable`. Which of A1 or A2 runs doesn't change.
 
-**With the plugin**, A1 and A2 get the exact same inputs, the same real `vectorScore` and the same BM25 over the same candidates. The only difference is the fusion: A1 adds them 0.5 and 0.5, A2 blends them 0.55 and 0.45 with BM25 squashed, its bonus and penalties, and a nudge from the RRF rank, which handles a strong signal next to a weak one better.
+**With real cosines**, A1 and A2 get the exact same inputs, the same real `vectorScore` and the same BM25 over the same candidates. The only difference is the fusion: A1 adds them 0.5 and 0.5, A2 blends them 0.55 and 0.45 with BM25 squashed, its bonus and penalties, and a nudge from the RRF rank, which handles a strong signal next to a weak one better.
 
-**Without it**, they part ways:
+**Without real cosines** (rank-derived scores, or 0), they part ways:
 
-- A1's `0.5 × vectorScore + 0.5 × BM25` turns into `0.5 × BM25`. It's BM25 alone by accident, not by design. TauriTavern's similarity still decides which candidates come back, and A1 orders them by their words. Its sort keeps the order it got where the words tie, and it drops nothing but what's past `topK`.
-- A2 can't use a score of 0, so TauriTavern's order comes in through the RRF rank instead, `1 / (k + rank)`. A words-only result is `words × 0.60`, nudged by its rank, and a result with no word match scores `0.25 ×` its RRF rank.
+- A1's `0.5 × vectorScore + 0.5 × BM25` turns into `0.5 × BM25` when the score is 0. It's BM25 alone by accident, not by design. The host's similarity still decides which candidates come back, and A1 orders them by their words. Its sort keeps the order it got where the words tie, and it drops nothing but what's past `topK`. With rank-derived scores, the vector term is that rank score instead, so the host's order also breaks ties and weighs on the blend.
+- A2 can't use a score of 0, so the host's order comes in through the RRF rank instead, `1 / (k + rank)`. A words-only result is `words × 0.60`, nudged by its rank, and a result with no word match scores `0.25 ×` its RRF rank. With rank-derived scores, the vector leg carries the host's order as a 0.5 to 1 score instead.
 
 | | A1 | A2 |
 | --- | --- | --- |
-| Uses TauriTavern's order | Only where the words tie | Yes, as the RRF rank: a nudge on a word match, and the whole score without one |
-| Uses BM25 | Yes, as the only signal | Yes, as `words × 0.60` |
-| A result with no word match | Scores 0, below every word match, in TauriTavern's order | Scores `0.25 ×` its RRF rank, so TauriTavern's top results can beat a weak word match |
+| Uses the host's order | Where the words tie; with rank-derived scores, across the blend too | Yes: as the RRF rank when scores are 0, as the vector leg when they are rank-derived |
+| Uses BM25 | Yes, as the only signal when scores are 0 | Yes, as `words × 0.60` |
+| A result with no word match | Scores 0, below every word match, in the host's order | Scores `0.25 ×` its RRF rank, so the host's top results can beat a weak word match |
 | Predictable | Very | Less, as rank fusion is noisy without real scores |
 
-So on a search with no shared words, both keep TauriTavern's order: A1 because every score is 0, A2 through the RRF rank. On a search with word matches, both rank by BM25 first. A1 lets TauriTavern's order break exact ties only, while A2 lets it nudge every result. The ×0.60 hits every words-only result alike, so it changes their scores, not their order among themselves. That matters for the Database Browser's search, whose threshold reads those scores (`queryMultipleCollections`), so A2 may hide a result A1 would show. A reply's events aren't affected: `eventbase_score_threshold` reads similarity only, never a fused score.
+So on a search with no shared words, both keep the host's order: A1 because every score is 0 or rank-derived, A2 through the RRF rank or the rank-derived vector leg. On a search with word matches, both rank by BM25 first when scores are 0; with rank-derived scores the host's order also weighs in on A1's blend. A1 lets the host's order break exact ties only, while A2 lets it nudge every result. The ×0.60 hits every words-only result alike, so it changes their scores, not their order among themselves. That matters for the Database Browser's search, whose threshold reads those scores (`queryMultipleCollections`), so A2 may hide a result A1 would show. A reply's events aren't affected: `eventbase_score_threshold` reads similarity only, never a fused score.
 
 </details>
 
@@ -232,8 +231,8 @@ So on a search with no shared words, both keep TauriTavern's order: A1 because e
 
 | Setup | Best path | Why |
 | --- | --- | --- |
-| Standard with the plugin, the common case | A2 | Same inputs as A1, and its blend with the bonus and penalties handles 2 uneven signals better than a flat 0.5 and 0.5 |
-| Standard without the plugin | A2, by a little | It lets TauriTavern's order nudge every result, where A1 uses it only for ties. Installing the plugin matters way more than A1 against A2 here |
+| Standard with the plugin or the built-in transport and real cosines, the common case | A2 | Same inputs as A1, and its blend with the bonus and penalties handles 2 uneven signals better than a flat 0.5 and 0.5 |
+| Standard without real cosines (rank-derived scores, or 0) | A2, by a little | It lets the host's order nudge every result, where A1 uses it only for ties. Real similarity scores matter way more than A1 against A2 here |
 | Qdrant | A3 | The path there, with A2 only when Qdrant's request fails. It has the word rarity of the whole collection and a keyword search of its own |
 
 A1 still has 1 use on Standard: it's simpler to read when you debug a threshold or want BM25 on its own.
@@ -304,7 +303,7 @@ These reach every path. On A3 with EventBase's ranking on the server, the minimu
 | `deduplication_depth`, Skip visible events | 0, off | Drops events whose window is in the last N messages, already in the prompt |
 | `eventbase_retrieval_top_k` | 10 | How many events go in, plus up to 5 from Agent Mode. A StoryArc block keeps its own count |
 | `eventbase_retrieval_min_importance` | 1 | Drops events below this importance |
-| `eventbase_score_threshold`, Similarity threshold | 0 | The similarity an event needs. Standard applies it inside its query, and on Qdrant VectTauri drops the hits below it. The new-event link pass searches with 0 |
+| `eventbase_score_threshold`, Similarity threshold | 0 | The similarity an event needs. Standard sends it inside its query; on Qdrant VectTauri drops the hits below it. A Standard answer scored by rank (`scoresSynthetic`) is not compared to it. The new-event link pass searches with 0 |
 | `eventbase_rerank_w_cosine`, `_w_importance`, `_w_persist`, `_w_recency` | 0.55, 0.20, 0.15, 0.10 | The 4 ranking weights. A3 with native ranking applies them in Qdrant, the others in `eventbase-retrieval.js` |
 | `eventbase_native_rerank` | `false` | A3 only: ranks inside Qdrant's query, which needs Qdrant 1.13. Off by default since December 12, 2026: it doesn't rank like the JavaScript path at the same weights |
 | Compare re-rank, the `rerank` log domain, and Compare per event, `eventbase_compare_rerank_verbose` | off | A3 only: logs the JavaScript ranking beside the server's, the second with a line per event. Both are on the Action page |

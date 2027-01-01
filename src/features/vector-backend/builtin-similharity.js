@@ -630,7 +630,9 @@ function cosine(a, b) {
 /**
  * POST /chunks/query
  * Body: { backend, collectionId, topK, threshold, source, model, queryVector?, searchText? }
- * Returns { success, results: [{hash, score, text, metadata}], timings: {embedMs, queryMs} }.
+ * Returns { success, scoresSynthetic, results: [{hash, score, text, metadata}], timings: {embedMs, queryMs} }.
+ * scoresSynthetic is true when the host's native query returned no score for at least one hit: that hit's score is then
+ * rank-derived (1 - i/N × 0.5) to keep the host's order, not a cosine similarity. Standard passes the flag on.
  */
 async function handleQuery(body, { signal = null } = {}) {
     const { topK = 10, threshold = 0, queryVector, searchText } = body ?? {};

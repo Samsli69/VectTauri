@@ -277,3 +277,52 @@ describe('StandardBackend registry keys reach the transport as bare collection I
         ]);
     });
 });
+
+describe('StandardBackend rank-derived scores (scoresSynthetic)', () => {
+    let backend;
+    let payloadFor;
+
+    beforeEach(() => {
+        backend = new StandardBackend();
+        backend.pluginAvailable = true;
+        payloadFor = () => ({ success: true, count: 0, results: [] });
+        globalThis.fetch = vi.fn(async (url, init) => {
+            const body = init?.body ? JSON.parse(init.body) : {};
+            return jsonResponse(payloadFor(body));
+        });
+    });
+
+    it('keeps the transport order and scores, and flags the result as synthetic', async () => {
+        const results = [
+            { hash: 2, text: 'two', score: 0.95, metadata: {} },
+            { hash: 1, text: 'one', score: 0.5, metadata: {} },
+        ];
+        payloadFor = () => ({ success: true, count: 2, scoresSynthetic: true, results });
+
+        const answer = await backend.queryCollection('standard:vf_test', 'q', 5, SETTINGS);
+
+        expect(answer.scoresSynthetic).toBe(true);
+        expect(answer.hashes).toEqual([2, 1]);
+        expect(answer.metadata.map(meta => meta.score)).toEqual([0.95, 0.5]);
+    });
+
+    it('leaves the result shape unchanged when the scores are real cosines', async () => {
+        payloadFor = () => ({ success: true, count: 1, scoresSynthetic: false, results: [{ hash: 1, text: 'one', score: 0.8, metadata: {} }] });
+
+        const answer = await backend.queryCollection('standard:vf_test', 'q', 5, SETTINGS);
+
+        expect(answer).toEqual({ hashes: [1], metadata: [expect.objectContaining({ hash: 1, score: 0.8 })] });
+        expect(Object.prototype.hasOwnProperty.call(answer, 'scoresSynthetic')).toBe(false);
+    });
+
+    it('flags each collection of a per-collection plugin query that got rank-derived scores', async () => {
+        payloadFor = body => (body.collectionId === 'c1'
+            ? { success: true, count: 1, scoresSynthetic: true, results: [{ hash: 11, text: 'a', score: 0.9, metadata: {} }] }
+            : { success: true, count: 1, scoresSynthetic: false, results: [{ hash: 22, text: 'b', score: 0.7, metadata: {} }] });
+
+        const answers = await backend.queryMultipleCollections(['c1', 'c2'], 'q', 5, 0, SETTINGS);
+
+        expect(answers.c1.scoresSynthetic).toBe(true);
+        expect(Object.prototype.hasOwnProperty.call(answers.c2, 'scoresSynthetic')).toBe(false);
+    });
+});

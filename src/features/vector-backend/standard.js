@@ -591,7 +591,10 @@ export class StandardBackend extends VectorBackend {
      * @param {{signal?: AbortSignal|null, threshold?: number}} [request] - signal: cancels the request; threshold:
      *   the similarity floor the caller applies inside the query (EventBase's own, never a setting the migration
      *   removed)
-     * @returns {Promise<{hashes: number[], metadata: object[]}>}
+     * @returns {Promise<{hashes: number[], metadata: object[], scoresSynthetic?: true}>} scoresSynthetic marks
+     *   rank-derived scores the transport derived from the host's order because it answered no similarity: they keep
+     *   that order and are not cosines (Doc/technical/hybrid-backend-comparison.md, "Standard, with and without
+     *   Similharity")
      */
     async queryCollection(collectionId, searchText, topK, settings, queryVector = null, { signal = null, threshold = 0 } = {}) {
         const model = getModelFromSettings(settings);
@@ -650,10 +653,14 @@ export class StandardBackend extends VectorBackend {
             }
 
             const data = await response.json();
-            log.verbose(`[VectFox] plugin query result: count=${data.count}, results.length=${data.results?.length}, embed=${data.timings?.embedMs ?? 'n/a'}ms, query=${data.timings?.queryMs ?? 'n/a'}ms, error=${data.error || 'none'}`);
+            const scoresSynthetic = data.scoresSynthetic === true;
+            log.verbose(`[VectFox] plugin query result: count=${data.count}, results.length=${data.results?.length}, embed=${data.timings?.embedMs ?? 'n/a'}ms, query=${data.timings?.queryMs ?? 'n/a'}ms, error=${data.error || 'none'}${scoresSynthetic ? ', scoresSynthetic=true (rank-derived scores, order kept)' : ''}`);
             warnIfEmbeddingSlow(data.timings?.embedMs, settings, 'query');
 
-            // Plugin returns { success, results: [{ hash, score, text, metadata }] }
+            // Plugin returns { success, results: [{ hash, score, text, metadata }], scoresSynthetic? }. When the host
+            // gave no similarity, the built-in transport derived rank scores (1 - i/N × 0.5) from its order and flagged
+            // them: they stay the vectorScore so that order is kept, and the flag rides the result for any caller that
+            // must not read them as a cosine.
             const results = data.results || [];
             return {
                 hashes: results.map(r => r.hash),
@@ -663,6 +670,7 @@ export class StandardBackend extends VectorBackend {
                     text: r.text ?? r.metadata?.text,
                     score: r.score || 0,
                 })),
+                ...(scoresSynthetic ? { scoresSynthetic: true } : {}),
             };
         }
 

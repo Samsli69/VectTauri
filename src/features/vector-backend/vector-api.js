@@ -984,16 +984,18 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
     }
 
     // Convert back to expected format
-    return scoredCollectionResult(finalResults);
+    return scoredCollectionResult(finalResults, { scoresSynthetic: rawResults.scoresSynthetic === true });
 }
 
 /**
  * A scored collection in the query API's shape, hashes and metadata kept in step (queryCollection and
  * queryMultipleCollections).
  * @param {object[]} results - From scoreResults
+ * @param {{scoresSynthetic?: boolean}} [flags] - scoresSynthetic: the vector results' scores were rank-derived
+ *   (Standard's built-in transport), so the caller must not read them as cosines; kept on the result when true
  * @returns {{hashes: number[], metadata: object[]}}
  */
-function scoredCollectionResult(results) {
+function scoredCollectionResult(results, { scoresSynthetic = false } = {}) {
     return {
         hashes: results.map(r => r.hash),
         metadata: results.map(r => ({
@@ -1003,7 +1005,8 @@ function scoredCollectionResult(results) {
             bm25Score: r.bm25Score,
             normalizedBM25: r.normalizedBM25,
             vectorScore: r.vectorScore,
-        }))
+        })),
+        ...(scoresSynthetic ? { scoresSynthetic: true } : {}),
     };
 }
 
@@ -1216,7 +1219,9 @@ export async function queryMultipleCollections(collectionIds, searchText, topK, 
             let finalResults = await scoreResults(resultsForBoost, searchText, topK, settings, entry?.bareId ?? resultKey);
 
             // Convert back to expected format
-            processedResults[collectionId] = scoredCollectionResult(finalResults);
+            processedResults[collectionId] = scoredCollectionResult(finalResults, {
+                scoresSynthetic: collectionResults.scoresSynthetic === true,
+            });
         }
     }
 
