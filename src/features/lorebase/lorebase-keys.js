@@ -196,16 +196,52 @@ async function askForKeys(entry, ask, messages = keysMessages(entry), signal = n
     throw new Error(lastProblem);
 }
 
-async function writeOne({ bookName, entry, ask, failures, onEntryDone, signal = null }) {
+/**
+ * What a key record is made from: the entry's title and text, as the model was asked from and the write names it.
+ * @param {{comment?: string, content?: string}} entry
+ * @returns {string}
+ */
+function entryFingerprint(entry) {
+    return JSON.stringify([String(entry?.comment ?? ''), String(entry?.content ?? '')]);
+}
+
+/**
+ * The entry the book holds now at `uid`, as SillyTavern loads it: the entry itself; null when the book there has no
+ * such entry any more; undefined when SillyTavern gave no book to check.
+ * @param {string} bookName
+ * @param {string} uid
+ * @returns {Promise<object|null|undefined>}
+ */
+async function entryNowOf(bookName, uid) {
+    const book = await loadWorldInfo(bookName);
+    if (!book) return undefined;
+    return Object.values(book.entries ?? {}).find(entry => String(entry.uid) === uid) ?? null;
+}
+
+async function writeOne({ bookName, entry, ask, failures, skipTally, onEntryDone, signal = null }) {
     const uid = String(entry.uid);
+    const fingerprint = entryFingerprint(entry);
     let failure = null;
+    let isSkipped = false;
     try {
         const { keys, description } = await askForKeys(entry, ask);
-        // The model found nothing in the entry to key: kept as an empty list, so it is not asked again.
-        if (!keys.length) log.verbose(`LoreBase: the model found nothing to key in "${entryTitle(entry)}" of lorebook "${bookName}"`);
-        await postKeysRoute('write', { book: bookName, entries: [keysRecord(uid, keys, entry, description)] }, { signal });
-        keepStored(bookName, uid, keys, description);
-        mapOf(writeStates, bookName).delete(uid);
+        // The model may have taken a call's whole time limit: write nothing for an entry the book no longer holds, and
+        // nothing made from a title or text it has changed since.
+        const now = await entryNowOf(bookName, uid);
+        if (now === null) {
+            log.verbose(`LoreBase: entry ${uid} of lorebook "${bookName}" was deleted while its keys were written, so nothing was written`);
+            mapOf(writeStates, bookName).delete(uid);
+            isSkipped = true;
+        } else {
+            if (now !== undefined && entryFingerprint(now) !== fingerprint) {
+                throw new Error('The entry changed while its keys were being written, so they were not stored; Generate keys writes them again from its new text.');
+            }
+            // The model found nothing in the entry to key: kept as an empty list, so it is not asked again.
+            if (!keys.length) log.verbose(`LoreBase: the model found nothing to key in "${entryTitle(entry)}" of lorebook "${bookName}"`);
+            await postKeysRoute('write', { book: bookName, entries: [keysRecord(uid, keys, entry, description)] }, { signal });
+            keepStored(bookName, uid, keys, description);
+            mapOf(writeStates, bookName).delete(uid);
+        }
     } catch (error) {
         // Left to writeKeys, which counts the entry stopped: a write its run's end cancelled counts stopped too.
         if (error instanceof StoppedWaitingError || signal?.aborted) throw error instanceof StoppedWaitingError ? error : new StoppedWaitingError(signal);
@@ -217,6 +253,7 @@ async function writeOne({ bookName, entry, ask, failures, onEntryDone, signal = 
     }
     tellListeners(bookName);
     onEntryDone?.(failure, entry);
+    if (isSkipped) skipTally.skipped += 1;
 }
 
 /**
@@ -275,18 +312,19 @@ export async function writeKeys(bookName, entries, settings, { isRegenerating = 
     const ask = askOnLoreBase(resolveLoreBaseLlmConfig(settings), { signal, timeoutMs: KEYS_CALL_TIMEOUT_MS });
     const failures = [];
     const stopTally = { stopped: 0 };
+    const skipTally = { skipped: 0 };
     const leaveOnStop = (entry, error) => {
         if (!(error instanceof StoppedWaitingError)) throw error;
         mapOf(writeStates, bookName).delete(String(entry.uid));
         stopTally.stopped += 1;
         tellListeners(bookName);
     };
-    await Promise.all(wanted.map(entry => keyCalls.run(() => writeOne({ bookName, entry, ask, failures, onEntryDone, signal }), { signal })
+    await Promise.all(wanted.map(entry => keyCalls.run(() => writeOne({ bookName, entry, ask, failures, skipTally, onEntryDone, signal }), { signal })
         .catch(error => leaveOnStop(entry, error))));
     showKeyFailures(bookName, failures);
-    const written = wanted.length - failures.length - stopTally.stopped;
+    const written = wanted.length - failures.length - stopTally.stopped - skipTally.skipped;
     log.lifecycle(`LoreBase: wrote the keys of ${written} of ${wanted.length} entries in lorebook "${bookName}"`
-        + (stopTally.stopped ? `, ${stopTally.stopped} stopped` : ''));
+        + (stopTally.stopped ? `, ${stopTally.stopped} stopped` : '') + (skipTally.skipped ? `, ${skipTally.skipped} skipped` : ''));
     return { written, failed: failures.length, stopped: stopTally.stopped };
 }
 

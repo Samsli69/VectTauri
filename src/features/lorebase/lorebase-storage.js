@@ -434,7 +434,9 @@ async function runOnPanel(settings, { books, count, unreadBooks = 0 }, { kinds, 
                         keysDone += 1;
                         showStep({ bookName, kind: KEYS, done: keysDone, total: keyEntries.length });
                         advanceSteps(1);
-                        if (failure || !needsVectors.has(uidOf(entry))) advance(failure);
+                        // An entry whose keys were written waits for its vectors; one that failed, or was skipped as gone
+                        // while its keys were written, is done now.
+                        if (failure || keyStateOf(bookName, uidOf(entry)).status !== 'ready' || !needsVectors.has(uidOf(entry))) advance(failure);
                     },
                 });
                 outcome.keysWritten += result.written;

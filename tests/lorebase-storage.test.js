@@ -229,6 +229,8 @@ beforeEach(async () => {
     storage = await import('../src/features/lorebase/lorebase-storage.js');
     keysModule = await import('../src/features/lorebase/lorebase-keys.js');
     kinds = await import('../src/features/lorebase/lorebase-storage-core.js');
+    // Each test's own books, or none for the books it does not set up; a previous test's read never stands for them.
+    (await import('../src/sillytavern/world-info.js')).loadWorldInfo.mockReset();
     // A mocked module outlives resetModules, its calls with it.
     const { keyRunLockPlace, lockKeyedBooks } = await import('../src/features/lorebase/lorebase-chat-books.js');
     keyRunLockPlace.mockClear();
@@ -400,7 +402,8 @@ describe('writing on the progress panel', () => {
         const { readBookVectors } = await import('../src/features/lorebase/lorebase-vectors.js');
         expect(await storage.writeMissing(QDRANT, kinds.BOTH_KINDS)).toEqual(outcomeOf({ keysWritten: 2, unreadBooks: 1 }));
         expect(stored).toEqual({ [BOOK]: { 0: ['old keys'], 1: ['keys from Tidewardens'] }, 'Desert Atlas': { 5: ['keys from Dunes'] } });
-        expect(loadWorldInfo.mock.calls.map(([bookName]) => bookName)).toEqual([BOOK, 'Desert Atlas', 'Lost Atlas']);
+        // Each book first read for what it lacks, then read again before its keys are written.
+        expect(loadWorldInfo.mock.calls.map(([bookName]) => bookName)).toEqual([BOOK, 'Desert Atlas', 'Lost Atlas', BOOK, 'Desert Atlas']);
         expect(readBookVectors).toHaveBeenCalledWith([BOOK, 'Desert Atlas'], QDRANT);
     });
 
@@ -643,6 +646,8 @@ describe('writing on the progress panel', () => {
         const entries = [entry(0, 'Lighthouse'), entry(1, 'Tidewardens')];
         stored[BOOK] = { 0: ['lighthouse'] };
         await keysModule.readBookKeys([BOOK]);
+        const { loadWorldInfo } = await import('../src/sillytavern/world-info.js');
+        loadWorldInfo.mockImplementation(async () => ({ entries: { 0: entries[0], 1: entries[1] } }));
         const answers = [];
         host.ask = vi.fn(() => new Promise(resolve => answers.push(resolve)));
         const running = storage.writeMissing(QDRANT, kinds.BOTH_KINDS, {

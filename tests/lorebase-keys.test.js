@@ -257,6 +257,39 @@ describe('writing keys', () => {
         await keysModule.writeKeys(BOOK, [entry(0, 'Lighthouse')], QDRANT);
         expect(seen).toEqual([`${BOOK}: writing`, `${BOOK}: ready`]);
     });
+
+    it('writes nothing for an entry deleted while the model was asked, leaving it keyless and counting it neither written nor failed', async () => {
+        host.books[BOOK] = { entries: { 0: entry(0, 'Lighthouse') } };
+        host.ask = vi.fn(async () => {
+            delete host.books[BOOK].entries[0];
+            return answerWith(['lighthouse'], 'The lighthouse; use at night.');
+        });
+        const result = await keysModule.writeKeys(BOOK, [entry(0, 'Lighthouse')], QDRANT);
+
+        expect(result).toEqual({ written: 0, failed: 0, stopped: 0 });
+        expect(routeCalls.some(call => call.url.endsWith('/write'))).toBe(false);
+        expect(stored[BOOK]?.['0']).toBeUndefined();
+        expect(keysModule.keyStateOf(BOOK, '0')).toEqual({ status: 'missing' });
+        expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing for an entry edited while the model was asked, marks it failed and names why', async () => {
+        host.books[BOOK] = { entries: { 0: entry(0, 'Lighthouse'), 1: entry(1, 'Tidewardens') } };
+        host.ask = vi.fn(async messages => {
+            if (messages[1].content.includes('Lighthouse')) host.books[BOOK].entries[0] = { ...entry(0, 'Lighthouse'), content: 'The lighthouse burned down.' };
+            else host.books[BOOK].entries[1] = { ...entry(1, 'Tidewardens'), comment: 'Harbor Wardens' };
+            return answerWith(['keys from the old text'], 'The old text; use when it is named.');
+        });
+        const result = await keysModule.writeKeys(BOOK, [entry(0, 'Lighthouse'), entry(1, 'Tidewardens')], QDRANT);
+
+        expect(result).toEqual({ written: 0, failed: 2, stopped: 0 });
+        expect(routeCalls.some(call => call.url.endsWith('/write'))).toBe(false);
+        expect(stored[BOOK]).toBeUndefined();
+        expect(keysModule.keyStateOf(BOOK, '0')).toMatchObject({ status: 'failed', detail: expect.stringContaining('The entry changed while its keys were being written') });
+        expect(keysModule.keyStateOf(BOOK, '1')).toMatchObject({ status: 'failed', detail: expect.stringContaining('The entry changed while its keys were being written') });
+        expect(globalThis.toastr.warning).toHaveBeenCalledTimes(1);
+        expect(globalThis.toastr.warning.mock.calls[0][0]).toContain('could not write the keys of');
+    });
 });
 
 describe("editing one entry's keys", () => {
@@ -467,6 +500,7 @@ describe('the keys of the entries a book no longer holds', () => {
         stored = { [BOOK]: { 0: ['lighthouse'] } };
         host.books[BOOK] = { entries: {} };
         await keysModule.pruneBookKeys(BOOK);
+        host.books[BOOK] = { entries: { 0: entry(0, 'Tidewardens') } };
         expect(await keysModule.writeKeys(BOOK, [entry(0, 'Tidewardens')], QDRANT)).toEqual({ written: 1, failed: 0, stopped: 0 });
         expect(stored[BOOK]).toEqual({ 0: ['keys from Tidewardens'] });
     });
