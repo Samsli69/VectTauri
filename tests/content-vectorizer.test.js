@@ -707,6 +707,19 @@ describe('reading a stretch again', () => {
         expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
     });
 
+    it('starts no run and says on its page why when the chat changes while Read again is confirmed', async () => {
+        host.ownCollections = [IN_USE];
+        host.readAgainPlan = { ...host.readAgainPlan, chatId: 'chat.jsonl', chatUUID: 'chat-uuid' };
+        confirmPopup.mockImplementationOnce(async () => {
+            host.context.chatId = 'another-chat';
+            return true;
+        });
+        startReadingAgain();
+        await vi.waitFor(() => expect(runState()).toBe('The chat changed, so nothing was read again. Open the chat again to read the stretch again.'));
+        expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+        expect(finishReadingAgain).not.toHaveBeenCalled();
+    });
+
     it('says on its page why, asking nothing and reading nothing, when the stretch has nothing to read', async () => {
         host.ownCollections = [IN_USE];
         host.readAgainPlan = { problem: 'No whole window of 4 messages lies between those messages, so there is nothing to read again.' };
@@ -864,6 +877,28 @@ describe('Sync chat', () => {
         expect(runEventBaseOnOpenChat.mock.calls[0][2]).toMatchObject({ startFromMessage: 18, gridStart: 17, windowSizeOverride: 2 });
     });
 
+    it('binds Sync to the chat and collection the status read, and starts no run when the chat changes while confirmed', async () => {
+        host.context = { ...host.context, chatId: 'chat-A', chat: Array.from({ length: 12 }, (_, i) => ({ mes: `message ${i}` })) };
+        host.keptWindowSize = 2;
+        host.syncStatus = {
+            state: 'partial', registryKey: 'qdrant:vf_eventbase_chat-uuid', collectionId: 'vf_eventbase_chat-uuid',
+            chatMessageCount: 12, vectorizationTip: 8, unfinishedWindowCount: 0,
+        };
+        confirmPopup.mockImplementationOnce(async () => {
+            host.context.chatId = 'chat-B';
+            return true;
+        });
+        expect(await syncOpenChat()).toBe('failed');
+        expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+        expect(toastr.info).toHaveBeenCalledWith(expect.stringContaining('The chat changed'), 'VectFox');
+
+        host.context.chatId = 'chat-A';
+        expect(await syncOpenChat()).toBe('read');
+        expect(runEventBaseOnOpenChat.mock.calls[0][2]).toMatchObject({
+            target: { chatId: 'chat-A', chatUUID: 'chat-uuid', collectionId: 'vf_eventbase_chat-uuid', registryKey: 'qdrant:vf_eventbase_chat-uuid' },
+        });
+    });
+
     it('says in a dialog that the chat is up to date, and asks nothing, when EventBase has read every message', async () => {
         host.syncStatus = { state: 'fully-vectorized', chatMessageCount: 40, vectorizationTip: 40, unfinishedWindowCount: 0 };
         expect(await syncOpenChat()).toBe('up-to-date');
@@ -992,6 +1027,14 @@ describe('/vf-vectorize\'s stretch, named by message IDs', () => {
         expect(await vectorizeOpenChatStretch({ startMessageId: 5, endMessageId: 9, isReadingAgain: true })).toBe('read');
         expect(runEventBaseOnOpenChat.mock.calls[0][2]).toMatchObject({ startFromMessage: 6, endAtMessage: 10, isReadingAgain: true });
         expect(finishReadingAgain).toHaveBeenCalledTimes(1);
+    });
+
+    it('binds Read again to the chat and collection of its plan', async () => {
+        host.readAgainPlan = { ...host.readAgainPlan, chatId: 'chat.jsonl', chatUUID: 'chat-uuid' };
+        expect(await vectorizeOpenChatStretch({ startMessageId: 5, endMessageId: 9, isReadingAgain: true })).toBe('read');
+        expect(runEventBaseOnOpenChat.mock.calls[0][2]).toMatchObject({
+            target: { chatId: 'chat.jsonl', chatUUID: 'chat-uuid', collectionId: 'vf_eventbase_chat-uuid' },
+        });
     });
 
     it('says in a toast why it read nothing again, as no page is open to say it', async () => {

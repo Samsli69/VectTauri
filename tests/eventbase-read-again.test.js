@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
     chat: [],
+    chatId: 'chat-1',
+    chatUUID: 'chat-uuid',
     inUse: null,
     storedEvents: [],
     storedEventsError: null,
@@ -17,7 +19,8 @@ const host = vi.hoisted(() => ({
     profile: { problem: '', name: 'Writer', model: 'glm-5' },
 }));
 
-vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({ chat: host.chat }) }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({ chat: host.chat }), getCurrentChatId: () => host.chatId }));
+vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: () => host.chatUUID }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: vi.fn(), lifecycle: vi.fn(), verbose: vi.fn() } }));
 // One token a character, so each count is the text's length.
 vi.mock('../src/sillytavern/tokenizers.js', () => ({
@@ -77,6 +80,8 @@ beforeEach(() => {
     vi.clearAllMocks();
     host.chat = Array.from({ length: 12 }, (_, i) => ({ name: i % 2 ? 'User' : 'Bot', mes: `message ${i}` }));
     host.chat.splice(5, 0, { name: 'User', mes: '   ' });
+    host.chatId = 'chat-1';
+    host.chatUUID = 'chat-uuid';
     host.inUse = { collectionId: 'vf_eventbase_chat', registryKey: 'qdrant:vf_eventbase_chat', name: 'Harbor Keeper' };
     host.storedEvents = [
         eventOf('before', 0),
@@ -164,6 +169,26 @@ describe('describeReadingAgain', () => {
 
         host.storedEventsError = new Error('Qdrant is unreachable');
         expect((await describeMessages4To7()).problem).toContain('Could not read the collection\'s events');
+    });
+
+    it('carries the chat and collection it was described for, and says why when the chat or its collection changes meanwhile', async () => {
+        expect(await describeMessages4To7()).toMatchObject({ chatId: 'chat-1', chatUUID: 'chat-uuid', collectionId: 'vf_eventbase_chat' });
+
+        // Another chat opens while the stretch's tokens are counted.
+        const { getTokenCountAsync } = await import('../src/sillytavern/tokenizers.js');
+        getTokenCountAsync.mockImplementationOnce(async () => {
+            host.chatId = 'another-chat';
+            return 100;
+        });
+        expect((await describeMessages4To7()).problem).toContain('changed while the stretch was described');
+
+        // Another collection is put in use while the model's price is read.
+        host.chatId = 'chat-1';
+        readOpenRouterModelPrice.mockImplementationOnce(async () => {
+            host.inUse = { collectionId: 'vf_eventbase_other', registryKey: 'qdrant:vf_eventbase_other', name: 'Other' };
+            return { input: 0.000001, output: 0.000004 };
+        });
+        expect((await describeMessages4To7()).problem).toContain('changed while the stretch was described');
     });
 });
 

@@ -581,7 +581,8 @@ export async function runAutoSyncBeforeReply(settings, timeLimitMs) {
  * @param {AbortSignal|null} abortSignal - Stops the run
  * @param {{startFromMessage?: number, endAtMessage?: number|null, isReadingAgain?: boolean, gridStart?: number,
  *   shouldCompleteProgress?: boolean, progressTitle?: string, parallelWindows?: number, progressPlan?: object|null,
- *   skipTipFallback?: boolean, collectionIdOverride?: string|null, windowSizeOverride?: number, recovery?: object|null}} [run] -
+ *   skipTipFallback?: boolean, collectionIdOverride?: string|null, windowSizeOverride?: number, recovery?: object|null,
+ *   target?: {chatId?: string|null, chatUUID?: string|null, collectionId?: string|null, registryKey?: string|null}|null}} [run] -
  *   collectionIdOverride: New collection's collection, else the chat's run target; windowSizeOverride: the collection's
  *   window size; the rest as runEventBaseIngestion takes them
  * @returns {Promise<object|null>} runEventBaseIngestion's result, or null when the run could not start, having said why
@@ -600,6 +601,7 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
     collectionIdOverride = null,
     windowSizeOverride = undefined,
     recovery = null,
+    target = null,
 } = {}) {
     const chatId = getCurrentChatId();
     if (!chatId) {
@@ -642,6 +644,7 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
         skipTipFallback,
         collectionIdOverride,
         windowSizeOverride,
+        ...(target ? { target } : {}),
     };
     let result;
     if (recovery) {

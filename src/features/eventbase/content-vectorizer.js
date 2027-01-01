@@ -16,7 +16,7 @@
  */
 
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
-import { getContext } from '../../sillytavern/chat.js';
+import { getContext, getCurrentChatId } from '../../sillytavern/chat.js';
 import { choicePopup, closePanelPopup, confirmPopup, noticePopup, openPanelPopup } from '../../sillytavern/popup.js';
 import { log } from '../../sillytavern/log.js';
 import { validateLLMConfig } from '../llm-provider/index.js';
@@ -588,7 +588,30 @@ async function readStretchAgain(run, naming = {}) {
     }
     const isConfirmed = await confirmPopup(readAgainConfirmLines(plan, naming), { okButton: 'Read again', isDestructive: true });
     if (!isConfirmed) return READ_OUTCOME.cancelled;
-    return readOutcomeOf(await runEventBaseBackfill({ ...run, resetCaches: false, windowSize, readAgainPlan: plan }));
+    // The chat open now may not be the one the plan described: reading it again would use the plan's grid and range on
+    // another chat, and link this plan's collection with its events. Refuse before any paid call.
+    if (!isPlanForOpenChat(plan)) {
+        sayWhyNothingRan('The chat changed, so nothing was read again. Open the chat again to read the stretch again.');
+        return READ_OUTCOME.failed;
+    }
+    return readOutcomeOf(await runEventBaseBackfill({
+        ...run, resetCaches: false, windowSize, readAgainPlan: plan,
+        target: { chatId: plan.chatId, chatUUID: plan.chatUUID, collectionId: plan.collectionId },
+    }));
+}
+
+/**
+ * Whether a Read again plan still belongs to the open chat: the plan carries the chat it was described for, and the
+ * chat open now is still that one. A plan without chat identity (not produced by describeReadingAgain) is left alone.
+ */
+function isPlanForOpenChat(plan) {
+    return (plan?.chatId === undefined || plan.chatId === getCurrentChatId())
+        && (plan?.chatUUID === undefined || plan.chatUUID === getChatUUID());
+}
+
+/** Whether the chat a prompt or status read was for is still the one open. */
+function isChatStillOpen(chatId, chatUUID) {
+    return getCurrentChatId() === chatId && getChatUUID() === chatUUID;
 }
 
 /**
@@ -647,7 +670,7 @@ async function hasPriorExtractionState(registryKey) {
  * @returns {Promise<{shouldClose: boolean, message: string, hasReadNothing: boolean}|null>} How the run ended
  *   (eventBaseRunEnding); null when it did not start or failed, having said why
  */
-async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = null, parallelWindows, resetCaches, windowSize, collectionIdOverride = null, readAgainPlan = null, recovery = null, gridStart = 0 }) {
+async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = null, parallelWindows, resetCaches, windowSize, collectionIdOverride = null, readAgainPlan = null, recovery = null, gridStart = 0, target = null }) {
     if (activeRun) return null;
     log.lifecycle(`[EventBase] runEventBaseBackfill: starting... (resetCaches=${resetCaches})`);
     const signal = startRun();
@@ -678,7 +701,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
 
             result = await runEventBaseIngestion({ messages, startFromMessage, endAtMessage, chatUUID, settings, abortSignal: signal, parallelWindows, collectionIdOverride: archiveCollectionId, skipTipFallback: resetCaches, windowSizeOverride: windowSize });
         } else {
-            result = await runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart });
+            result = await runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart, target });
         }
         // No result: the run could not start, and said why.
         if (!result) return null;
@@ -752,7 +775,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
  *   windowSize?: number, collectionIdOverride?: string|null, readAgainPlan: object|null, recovery: object|null}} run
  * @returns {Promise<object|null>} The run's result, or null when it did not run, having said why
  */
-async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart = 0 }) {
+async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart = 0, target = null }) {
     const settings = extension_settings.vecttauri || {};
     const messageCount = storyMessages().length;
     if (!messageCount) {
@@ -773,6 +796,7 @@ async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWin
         ...((readAgainPlan?.gridStart ?? gridStart) ? { gridStart: readAgainPlan?.gridStart ?? gridStart } : {}),
         shouldCompleteProgress: !readAgainPlan,
         ...(recovery ? { recovery } : {}),
+        ...(target ? { target } : {}),
         progressTitle: recovery ? 'EventBase recovery' : readAgainPlan?.stepTitles.windows,
         parallelWindows,
         // The progress panel's message count: one per message with words, as the windows read them.
@@ -877,8 +901,14 @@ async function outcomeOfReadWithoutDialog(ending) {
  */
 export async function syncOpenChat() {
     const settings = extension_settings.vecttauri;
+    const chatId = getCurrentChatId();
+    const chatUUID = getChatUUID();
     const ready = await openChatStatusToRead(settings);
     if (!ready.status) return ready.outcome;
+    if (!isChatStillOpen(chatId, chatUUID)) {
+        sayWhyNothingRan('The chat changed, so nothing was synced. Open the chat again to sync it.');
+        return READ_OUTCOME.failed;
+    }
     const { status } = ready;
     // A tip past the chat's end was read on a longer chat (messages deleted, or a summary replacing some), so it counts
     // nothing here: Sync asks to read what the window record does not hold.
@@ -904,6 +934,12 @@ export async function syncOpenChat() {
         readName: 'Sync',
     });
     if (!(await confirmPopup(question.lines, { okButton: question.okButton }))) return READ_OUTCOME.cancelled;
+    // The chat may have been switched while the question was open: Sync reads the open chat into its collection in
+    // use, so a run now would sync another chat with this chat's counts and window size. Refuse before any paid call.
+    if (!isChatStillOpen(chatId, chatUUID)) {
+        sayWhyNothingRan('The chat changed, so nothing was synced. Open the chat again to sync it.');
+        return READ_OUTCOME.failed;
+    }
     const windowSize = windowSizeKeptBy(status.registryKey ?? registryKeyOfRun({ type: 'current' }, settings));
     // After Keep up from here, the backlog before the auto-sync marker was skipped on purpose: Sync chat reads from the
     // marker on, on a grid that starts there, so it does not pay for the skipped messages. A chat shorter than the
@@ -916,6 +952,11 @@ export async function syncOpenChat() {
     return outcomeOfReadWithoutDialog(await runEventBaseBackfill({
         source: null, startFromMessage: floor > 0 ? floor + 1 : 1, ...(floor > 0 ? { gridStart: floor } : {}),
         parallelWindows: DEFAULT_PARALLEL_WINDOWS, resetCaches: false, windowSize,
+        target: {
+            chatId, chatUUID,
+            ...(status.collectionId !== undefined ? { collectionId: status.collectionId } : {}),
+            ...(status.registryKey !== undefined ? { registryKey: status.registryKey } : {}),
+        },
     }));
 }
 

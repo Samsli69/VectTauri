@@ -253,12 +253,15 @@ function messagesNamed(start, end) {
  *   on it, cancelled when the run ends, a failed one ending the run with no resend pass, and each batch's insert a step
  *   that finishes past the run's end
  * @param {{ strategy?: string, batchSize?: number, totalChunks?: number }|null} [params.progressPlan]
+ * @param {{chatId?: string|null, chatUUID?: string|null, collectionId?: string|null, registryKey?: string|null}|null} [params.target] -
+ *   The chat and collection the caller snapshotted (Read again's plan, Sync chat's status): the run refuses before
+ *   reading if another chat opened or another collection is in use by the time it starts
  * @returns {Promise<{ eventsExtracted: number, windowsProcessed: number, windowsSkipped: number, windowsTimedOut?: number, windowsFailed?: number, firstFailureDetail?: string|null, rejectionCauses?: string|null, insertedEventIds?: string[], eventIdsWithMovedLinks?: string[] }>}
  *          rejectionCauses: a rejection's causes when a window the provider rejected still failed after its re-sends;
  *          insertedEventIds: event_id of each event the run stored; eventIdsWithMovedLinks: event_id of each event that
  *          held a StoryArc link to an event the run replaced
  */
-export async function runEventBaseIngestion({ messages, chatUUID, settings, abortSignal: userStop = null, run = null, progressPlan = null, collectionIdOverride = null, parallelWindows = 3, isAutoSync = false, suppressAutoSyncPopup = false, skipTipFallback = false, windowSizeOverride = undefined, windowOverlapOverride = undefined, startFromMessage = 1, endAtMessage = null, isReadingAgain = false, gridStart = 0, recovery = null, shouldCompleteProgress = true, progressTitle = 'EventBase Extraction' }) {
+export async function runEventBaseIngestion({ messages, chatUUID, settings, abortSignal: userStop = null, run = null, progressPlan = null, collectionIdOverride = null, parallelWindows = 3, isAutoSync = false, suppressAutoSyncPopup = false, skipTipFallback = false, windowSizeOverride = undefined, windowOverlapOverride = undefined, startFromMessage = 1, endAtMessage = null, isReadingAgain = false, gridStart = 0, recovery = null, shouldCompleteProgress = true, progressTitle = 'EventBase Extraction', target = null }) {
     // What stops the run: the end of auto-sync before a reply's run, or else the user's Stop. A run no caller
     // gave a signal to (auto-sync after a reply) owns one, which the progress panel's Stop fires (registered
     // where the panel is shown below; progressTracker.complete clears the handler at every end of the run).
@@ -301,6 +304,12 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     const _startChatId = getCurrentChatId();
     if (recovery && (registryKey !== recovery.registryKey || recovery.chatUUID !== uuid || recovery.chatId !== _startChatId)) {
         throw new Error('Recovery target changed. Refresh coverage.');
+    }
+    if (target && ((target.chatUUID != null && target.chatUUID !== uuid)
+        || (target.chatId != null && target.chatId !== _startChatId)
+        || (target.collectionId != null && target.collectionId !== collectionId)
+        || (target.registryKey != null && target.registryKey !== registryKey))) {
+        throw new Error('The chat or its collection changed, so nothing was read. Open it again and retry.');
     }
     if (!recovery && _startChatId && !collectionId.startsWith(COLLECTION_PREFIXES.VECTFOX_ARCHIVE_EVENT)) {
         useChatCollection(registryKey, { chatId: _startChatId });

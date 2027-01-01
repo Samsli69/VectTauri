@@ -300,3 +300,23 @@ describe('Keep up from here: the auto-sync status and its counters', () => {
         expect(await getChatAutoSyncStatus(SETTINGS)).toMatchObject({ state: 'partial', unfinishedWindowCount: 1 });
     });
 });
+
+describe('a run bound to the chat and collection it was given', () => {
+    it('refuses before reading anything when another chat or collection is open', async () => {
+        const chatUUID = newChatUUID();
+        const collectionId = collectionIdOf(chatUUID);
+        const registryKey = collectionKeyOf(chatUUID);
+        const run = target => runEventBaseIngestion({
+            messages: story(0, 5), chatUUID, settings: SETTINGS, isAutoSync: false, collectionIdOverride: collectionId, target,
+        });
+        extractEvents.mockClear();
+        await expect(run({ chatId: 'marker-chat', chatUUID: 'another-uuid', collectionId })).rejects.toThrow('The chat or its collection changed');
+        await expect(run({ chatId: 'another-chat', chatUUID, collectionId })).rejects.toThrow('The chat or its collection changed');
+        await expect(run({ chatId: 'marker-chat', chatUUID, collectionId: 'vf_eventbase_other' })).rejects.toThrow('The chat or its collection changed');
+        expect(extractEvents).not.toHaveBeenCalled();
+        expect(state.points).toEqual([]);
+
+        await run({ chatId: 'marker-chat', chatUUID, collectionId, registryKey });
+        expect(extractEvents).toHaveBeenCalled();
+    });
+});

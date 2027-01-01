@@ -15,7 +15,9 @@
 
 import { log } from '../../sillytavern/log.js';
 import { getTokenCountAsync } from '../../sillytavern/tokenizers.js';
+import { getCurrentChatId } from '../../sillytavern/chat.js';
 import { storyMessages } from '../../shared/chat-messages.js';
+import { getChatUUID } from '../../shared/collection-ids.js';
 import { CONNECTION_PROFILE_PROVIDER } from '../../shared/constants.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { describeChatConnectionProfile, readOpenRouterModelPrice } from '../llm-provider/index.js';
@@ -81,11 +83,18 @@ async function _tokensOf(text) {
  * @returns {Promise<{problem: string}|object>} the plan, which finishReadingAgain takes, or why there is nothing to read
  */
 export async function describeReadingAgain({ settings, startFromMessage, endAtMessage, windowSize }) {
-    const inUse = collectionInUse(settings);
+    // The chat and collection this plan belongs to: a run started after a switch would read the new chat on this plan's
+    // grid and range, and link this plan's collection with the new chat's events.
+    const chatId = getCurrentChatId();
+    const chatUUID = getChatUUID();
+    const inUse = collectionInUse(settings, { chatUUID, chatId });
     const { collection } = inUse;
     if (!collection) {
         return { problem: noCollectionInUseText(inUse, 'there is nothing to read again') ?? 'This chat has no EventBase collection yet, so there is nothing to read again.' };
     }
+    const isTargetCurrent = () => getCurrentChatId() === chatId && getChatUUID() === chatUUID
+        && collectionInUse(settings, { chatUUID, chatId }).collection?.collectionId === collection.collectionId;
+    const targetChanged = () => ({ problem: 'The chat or its collection changed while the stretch was described, so nothing was read again. Open the chat again to read it again.' });
     const messages = storyMessages();
     const step = windowStepOf(windowSize, settings.eventbase_window_overlap);
     let storedEvents;
@@ -95,6 +104,7 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
         log.warn(`[EventBase] Could not read ${collection.collectionId} to show what a stretch read again replaces:`, err);
         return { problem: 'Could not read the collection\'s events, so nothing was read again. See the console.' };
     }
+    if (!isTargetCurrent()) return targetChanged();
     const gridStart = gridStartOf(storedEvents, { windowSize, overlap: settings.eventbase_window_overlap, startFromMessage });
     const windows = stretchWindowsOf({ messageCount: messages.length, windowSize, overlap: settings.eventbase_window_overlap, startFromMessage, endAtMessage, gridStart });
     if (!windows.length) {
@@ -118,6 +128,7 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
         : extractionInputTokensOf({ windowCount: windows.length, promptTokens, stretchTextTokens, windowSize, step });
     const eventBaseProvider = (settings.chat_provider || 'openrouter').toLowerCase();
     const extractionPrice = eventBaseProvider === 'openrouter' ? await readOpenRouterModelPrice(settings.chat_model) : null;
+    if (!isTargetCurrent()) return targetChanged();
 
     const waitReason = linkWaitReasonOf({
         isStoryArcOn: isStoryArcActive(settings),
@@ -137,6 +148,8 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
 
     return {
         problem: '',
+        chatId,
+        chatUUID,
         collectionId: collection.collectionId,
         collectionName: collection.name,
         gridStart,
