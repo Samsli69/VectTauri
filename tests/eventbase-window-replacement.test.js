@@ -181,22 +181,22 @@ describe('a window extracted again', () => {
 
     it('replaces the events of a window whose reply was rewritten, and no others', async () => {
         const chatUUID = newChatUUID();
-        const chat = buildChat(6);
-        state.eventCountFor = start => (start === 2 ? 2 : 1);
+        const chat = buildChat(5);
+        state.eventCountFor = start => (start === 1 ? 2 : 1);
         await run(chat, chatUUID);
-        const firstEventsOfWindow2 = eventIdsOfWindow(2);
-        const otherEvents = [...eventIdsOfWindow(0), ...eventIdsOfWindow(4)];
+        const firstEventsOfWindow1 = eventIdsOfWindow(1);
+        const otherEvents = [...eventIdsOfWindow(0), ...eventIdsOfWindow(3)];
 
         state.eventCountFor = () => 1;
         const result = await run(withNextTurn(rewritten(chat, 2)), chatUUID);
 
         expect(result.eventsExtracted).toBe(2);
-        expect(callsByWindow()).toEqual({ 0: 1, 2: 1, 4: 1, 6: 1 });
-        expect(eventIdsOfWindow(2)).toHaveLength(1);
-        expect(firstEventsOfWindow2).not.toContain(eventIdsOfWindow(2)[0]);
-        expect([...eventIdsOfWindow(0), ...eventIdsOfWindow(4)]).toEqual(otherEvents);
+        expect(callsByWindow()).toEqual({ 0: 1, 1: 1, 3: 1, 5: 1 });
+        expect(eventIdsOfWindow(1)).toHaveLength(1);
+        expect(firstEventsOfWindow1).not.toContain(eventIdsOfWindow(1)[0]);
+        expect([...eventIdsOfWindow(0), ...eventIdsOfWindow(3)]).toEqual(otherEvents);
         // EventBase's listener heard the replaced events' IDs, and each run's end with what it stored.
-        expect(heard.removals).toEqual([[collectionIdOf(chatUUID), firstEventsOfWindow2]]);
+        expect(heard.removals).toEqual([[collectionIdOf(chatUUID), firstEventsOfWindow1]]);
         expect(heard.runs).toEqual([
             { collectionId: collectionIdOf(chatUUID), eventsAdded: 4, windowsProcessed: 3 },
             { collectionId: collectionIdOf(chatUUID), eventsAdded: result.insertedEventIds.length, windowsProcessed: result.windowsProcessed },
@@ -206,56 +206,56 @@ describe('a window extracted again', () => {
 
     it('leaves one version of each window when the chat is read again from the start', async () => {
         const chatUUID = newChatUUID();
-        const chat = buildChat(6);
+        const chat = buildChat(5);
         await run(chat, chatUUID);
 
         clearExtractionCaches(collectionKeyOf(chatUUID));
         await run(chat, chatUUID, { skipTipFallback: true });
 
         expect(state.points).toHaveLength(3);
-        expect(callsByWindow()).toEqual({ 0: 1, 2: 1, 4: 1 });
+        expect(callsByWindow()).toEqual({ 0: 1, 1: 1, 3: 1 });
     });
 
     it('replaces the windows a run from a later message reads again, and keeps the ones before it, even where a reply repeated word for word matches', async () => {
         const chatUUID = newChatUUID();
         // Every user reply is the same words, so it hashes the same wherever it sits.
-        const chat = buildChat(8).map(message => (message.is_user ? { ...message, mes: 'Go on.' } : message));
+        const chat = buildChat(7).map(message => (message.is_user ? { ...message, mes: 'Go on.' } : message));
         await run(chat, chatUUID);
-        const firstEventsOfWindow0 = eventIdsOfWindow(0);
+        const firstEventsBefore = [...eventIdsOfWindow(0), ...eventIdsOfWindow(1)];
 
         clearExtractionCaches(collectionKeyOf(chatUUID));
-        await run(chat, chatUUID, { skipTipFallback: true, startFromMessage: 3 });
+        await run(chat, chatUUID, { skipTipFallback: true, startFromMessage: 4 });
 
-        expect(callsByWindow()).toEqual({ 0: 1, 2: 1, 4: 1, 6: 1 });
-        expect(eventIdsOfWindow(0)).toEqual(firstEventsOfWindow0);
+        expect(callsByWindow()).toEqual({ 0: 1, 1: 1, 3: 1, 5: 1 });
+        expect([...eventIdsOfWindow(0), ...eventIdsOfWindow(1)]).toEqual(firstEventsBefore);
     });
 
     it('keeps a window\'s earlier events when its new reading finds none', async () => {
         const chatUUID = newChatUUID();
-        const chat = buildChat(6);
+        const chat = buildChat(5);
         await run(chat, chatUUID);
-        const firstEventsOfWindow2 = eventIdsOfWindow(2);
+        const firstEventsOfWindow1 = eventIdsOfWindow(1);
 
-        // Window 4 is read again too, so the run reads the collection and removes window 4's earlier event.
-        state.eventCountFor = start => (start === 2 ? 0 : 1);
+        // Window 3 is read again too, so the run reads the collection and removes window 3's earlier event.
+        state.eventCountFor = start => (start === 1 ? 0 : 1);
         await run(withNextTurn(rewritten(chat, 2, 4)), chatUUID);
 
-        expect(eventIdsOfWindow(2)).toEqual(firstEventsOfWindow2);
-        expect(callsByWindow()).toEqual({ 0: 1, 2: 1, 4: 1, 6: 1 });
+        expect(eventIdsOfWindow(1)).toEqual(firstEventsOfWindow1);
+        expect(callsByWindow()).toEqual({ 0: 1, 1: 1, 3: 1, 5: 1 });
         expect(deleteVectorItems).toHaveBeenCalledTimes(1);
     });
 
     it('moves a StoryArc link off the replaced event to the event that replaced it', async () => {
         const chatUUID = newChatUUID();
-        const chat = buildChat(6);
+        const chat = buildChat(5);
         await run(chat, chatUUID);
-        const [replacedId] = eventIdsOfWindow(2);
-        const linker = state.points.find(point => point.metadata.source_window_start === 4);
+        const [replacedId] = eventIdsOfWindow(1);
+        const linker = state.points.find(point => point.metadata.source_window_start === 3);
         linker.metadata.story_links = [{ event_id: replacedId, type: 'continues', thread: '' }];
 
         await run(withNextTurn(rewritten(chat, 2)), chatUUID);
 
-        const [replacementId] = eventIdsOfWindow(2);
+        const [replacementId] = eventIdsOfWindow(1);
         expect(replacementId).not.toBe(replacedId);
         expect(linker.metadata.story_links).toEqual([{ event_id: replacementId, type: 'continues', thread: '' }]);
     });
@@ -264,13 +264,13 @@ describe('a window extracted again', () => {
         const chatUUID = newChatUUID();
         const chat = buildChat(6);
         await run(chat, chatUUID);
-        const [replacedId] = eventIdsOfWindow(2);
-        const updater = state.points.find(point => point.metadata.source_window_start === 4);
+        const [replacedId] = eventIdsOfWindow(1);
+        const updater = state.points.find(point => point.metadata.source_window_start === 3);
         updater.metadata.updates = replacedId;
 
         await run(withNextTurn(rewritten(chat, 2)), chatUUID);
 
-        const [replacementId] = eventIdsOfWindow(2);
+        const [replacementId] = eventIdsOfWindow(1);
         expect(replacementId).not.toBe(replacedId);
         expect(updater.metadata.updates).toBe(replacementId);
     });
@@ -279,8 +279,8 @@ describe('a window extracted again', () => {
         const chatUUID = newChatUUID();
         const chat = buildChat(6);
         await run(chat, chatUUID);
-        const [replacedId] = eventIdsOfWindow(2);
-        const updater = state.points.find(point => point.metadata.source_window_start === 4);
+        const [replacedId] = eventIdsOfWindow(1);
+        const updater = state.points.find(point => point.metadata.source_window_start === 3);
         updater.metadata.updates = replacedId;
         const collectionId = collectionIdOf(chatUUID);
         indexCollectionEvents(collectionId, state.points.map(point => ({ ...point.metadata, text: point.text })));
@@ -288,7 +288,7 @@ describe('a window extracted again', () => {
 
         await run(withNextTurn(rewritten(chat, 2)), chatUUID);
 
-        const [replacementId] = eventIdsOfWindow(2);
+        const [replacementId] = eventIdsOfWindow(1);
         const lookup = updateLookupFor(collectionId);
         expect(lookup.updaterIdsOf(replacedId)).toEqual([]);
         expect(lookup.updaterIdsOf(replacementId)).toEqual([updater.metadata.event_id]);
@@ -299,13 +299,13 @@ describe('a window extracted again', () => {
         const chatUUID = newChatUUID();
         const chat = buildChat(6);
         await run(chat, chatUUID);
-        const pinnedPoint = state.points.find(point => point.metadata.source_window_start === 2);
+        const pinnedPoint = state.points.find(point => point.metadata.source_window_start === 1);
         const keptPoint = state.points.find(point => point.metadata.source_window_start === 0);
         setEventsPinned(collectionKeyOf(chatUUID), [pinnedPoint.hash, keptPoint.hash], true);
 
         await run(withNextTurn(rewritten(chat, 2)), chatUUID);
 
-        const replacement = state.points.find(point => point.metadata.source_window_start === 2);
+        const replacement = state.points.find(point => point.metadata.source_window_start === 1);
         expect(replacement.hash).not.toBe(pinnedPoint.hash);
         expect(getPinnedHashes(collectionKeyOf(chatUUID)).sort()).toEqual([keptPoint.hash, replacement.hash].sort());
     });
@@ -324,23 +324,23 @@ describe('a window extracted again', () => {
             { event_type: 'combat', characters: ['Ana'], summary: 'Ana fights.' },
             { event_type: 'dialogue', characters: ['Bo'], summary: 'Bo talks.' },
         ];
-        state.eventCountFor = start => (start === 2 ? 3 : 1);
-        state.eventMetaFor = (start, order) => (start === 2 ? oldMeta[order] : {});
+        state.eventCountFor = start => (start === 1 ? 3 : 1);
+        state.eventMetaFor = (start, order) => (start === 1 ? oldMeta[order] : {});
         await run(chat, chatUUID);
-        const oldIds = eventIdsOfWindow(2);
+        const oldIds = eventIdsOfWindow(1);
         expect(oldIds).toHaveLength(3);
         const [oldFight, oldTalk, oldTravel] = oldIds;
-        const linker = state.points.find(point => point.metadata.source_window_start === 4 && point.metadata.window_event_order === 0);
-        const updater = state.points.find(point => point.metadata.source_window_start === 4 && point.metadata.window_event_order === 0);
+        const linker = state.points.find(point => point.metadata.source_window_start === 3 && point.metadata.window_event_order === 0);
+        const updater = state.points.find(point => point.metadata.source_window_start === 3 && point.metadata.window_event_order === 0);
         // A link and an updates link name the middle event (the dialogue), not the window's first.
         linker.metadata.story_links = [{ event_id: oldTalk, type: 'continues', thread: '' }];
         updater.metadata.updates = oldTalk;
         setEventsPinned(collectionKeyOf(chatUUID), [state.points.find(point => point.metadata.event_id === oldTalk).hash], true);
 
-        state.eventMetaFor = (start, order) => (start === 2 ? newMeta[order] : {});
+        state.eventMetaFor = (start, order) => (start === 1 ? newMeta[order] : {});
         await run(withNextTurn(rewritten(chat, 2)), chatUUID);
 
-        const newIds = eventIdsOfWindow(2);
+        const newIds = eventIdsOfWindow(1);
         expect(newIds).toHaveLength(3);
         const [newTalkCid, newFight, newTalkBo] = newIds;
         expect(newFight).not.toBe(oldFight);
@@ -362,11 +362,11 @@ describe('a window extracted again', () => {
             { event_type: 'travel', characters: ['Cid'], summary: 'Cid leaves.' },
         ];
         const newMeta = [{ event_type: 'combat', characters: ['Ana'], summary: 'Ana fights again.' }];
-        state.eventCountFor = start => (start === 2 ? 3 : 1);
-        state.eventMetaFor = (start, order) => (start === 2 ? oldMeta[order] : {});
+        state.eventCountFor = start => (start === 1 ? 3 : 1);
+        state.eventMetaFor = (start, order) => (start === 1 ? oldMeta[order] : {});
         await run(chat, chatUUID);
-        const [oldFight, , oldTravel] = eventIdsOfWindow(2);
-        const linker = state.points.find(point => point.metadata.source_window_start === 4 && point.metadata.window_event_order === 0);
+        const [oldFight, , oldTravel] = eventIdsOfWindow(1);
+        const linker = state.points.find(point => point.metadata.source_window_start === 3 && point.metadata.window_event_order === 0);
         const updater = state.points.find(point => point.metadata.source_window_start === 0 && point.metadata.window_event_order === 0);
         linker.metadata.story_links = [{ event_id: oldTravel, type: 'continues', thread: '' }];
         updater.metadata.updates = oldTravel;
@@ -378,7 +378,7 @@ describe('a window extracted again', () => {
         state.eventMetaFor = (_, order) => newMeta[order] ?? {};
         await run(withNextTurn(rewritten(chat, 2)), chatUUID);
 
-        const replacement = state.points.find(point => point.metadata.source_window_start === 2 && point.metadata.window_event_order === 0);
+        const replacement = state.points.find(point => point.metadata.source_window_start === 1 && point.metadata.window_event_order === 0);
         expect(replacement.metadata.event_id).toBeTruthy();
         expect(replacement.metadata.event_id).not.toBe(oldFight);
         expect(linker.metadata.story_links).toEqual([]);
@@ -389,55 +389,55 @@ describe('a window extracted again', () => {
 
     it('reads nothing more when the run extracts only the window after the newest, as an ordinary turn does', async () => {
         const chatUUID = newChatUUID();
-        const chat = buildChat(4);
+        const chat = buildChat(3);
         await run(chat, chatUUID);
         state.listChunks.mockClear();
 
-        await run(buildChat(6), chatUUID);
+        await run(buildChat(5), chatUUID);
 
-        expect(callsByWindow()).toEqual({ 0: 1, 2: 1, 4: 1 });
+        expect(callsByWindow()).toEqual({ 0: 1, 1: 1, 3: 1 });
         expect(state.listChunks).not.toHaveBeenCalled();
     });
 
     it('replaces windows an older settings file made it forget, across batches', async () => {
         const chatUUID = newChatUUID();
-        const chat = buildChat(6);
+        const chat = buildChat(5);
         await run(chat, chatUUID);
         // A tab left open saves the settings file it loaded, whose record and tip end at window 0.
         clearExtractionCaches(collectionKeyOf(chatUUID));
-        markWindowExtracted(chat.slice(0, 2).map(hashSourceMessage), collectionKeyOf(chatUUID));
-        setVectorizationTip(collectionKeyOf(chatUUID), 2);
+        markWindowExtracted(chat.slice(0, 1).map(hashSourceMessage), collectionKeyOf(chatUUID));
+        setVectorizationTip(collectionKeyOf(chatUUID), 1);
 
-        // One window per batch: window 2 sits at that tip, and only window 4 shows the run reads windows again.
+        // One window per batch: window 1 sits at that tip, and only window 3 shows the run reads windows again.
         await run(withNextTurn(chat), chatUUID, { parallelWindows: 1 });
 
-        expect(callsByWindow()).toEqual({ 0: 1, 2: 1, 4: 1, 6: 1 });
+        expect(callsByWindow()).toEqual({ 0: 1, 1: 1, 3: 1, 5: 1 });
     });
 
     it('keeps both versions, and says so, when the earlier events cannot be removed', async () => {
         const chatUUID = newChatUUID();
-        const chat = buildChat(6);
+        const chat = buildChat(5);
         await run(chat, chatUUID);
         vi.mocked(deleteVectorItems).mockRejectedValueOnce(new Error('Qdrant refused the delete'));
 
         const result = await run(withNextTurn(rewritten(chat, 2)), chatUUID);
 
         expect(result.eventsExtracted).toBe(2);
-        expect(callsByWindow()).toEqual({ 0: 1, 2: 2, 4: 1, 6: 1 });
+        expect(callsByWindow()).toEqual({ 0: 1, 1: 2, 3: 1, 5: 1 });
         expect(log.warn.mock.calls.some(([message]) => String(message).includes('keep both versions'))).toBe(true);
         expect(heard.removals).toEqual([]);
     });
 
     it('keeps both versions, and says so, when the collection cannot be read', async () => {
         const chatUUID = newChatUUID();
-        const chat = buildChat(6);
+        const chat = buildChat(5);
         await run(chat, chatUUID);
         state.listChunks = vi.fn(async () => { throw new Error('Qdrant is unreachable'); });
 
         const result = await run(withNextTurn(rewritten(chat, 2)), chatUUID);
 
         expect(result.eventsExtracted).toBe(2);
-        expect(callsByWindow()).toEqual({ 0: 1, 2: 2, 4: 1, 6: 1 });
+        expect(callsByWindow()).toEqual({ 0: 1, 1: 2, 3: 1, 5: 1 });
         expect(log.warn.mock.calls.some(([message]) => String(message).includes('keep both versions'))).toBe(true);
     });
 });

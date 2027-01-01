@@ -31,6 +31,7 @@ import { findReplacedEvents, linksMovedToReplacements, mayHoldEarlierEvents, rep
 import { eventWindowsOf, everyWindowRead, isListingWithPayload, windowFingerprint, windowFingerprintsOf, windowsOnlyOnTheRecord } from './eventbase-window-record-core.js';
 import { deletedTailCandidates, findEventsOfDeletedMessages } from './eventbase-deleted-messages-core.js';
 import { distinguishRepeats, isMessageKnown, sourceMessageHashes } from './eventbase-message-hash.js';
+import { FIRST_TURN_START, GREETING_WINDOW_SIZE, lastChatWindowOf } from './eventbase-window-grid-core.js';
 import { log } from '../../sillytavern/log.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { announceEventsRemoved } from './eventbase-announcements.js';
@@ -63,7 +64,7 @@ import { toast } from '../../shared/toast.js';
 //   autoLinkRetry        — the automatic StoryArc link step's retry wait after a failed or stopped attempt: how many
 //                          attempts in a row failed and when the next may run (getAutoLinkRetry). Kept in the record
 //                          so a reloaded page waits out the same delay instead of paying for the failure again
-//   autoSyncStartMarker  — the first message auto-sync reads; its windows start there
+//   autoSyncStartMarker  — where auto-sync was turned on: it reads the turns from there (autoSyncReadStart)
 //   windowSize           — the window size Vectorize read it with, which Catch up reads with too: set at
 //                          the chat's first read, by New collection and by Start over
 // Every function below that takes a registryKey reads that collection's pointer through
@@ -958,10 +959,11 @@ export async function removeEventsOfDeletedMessages(registryKey, messages, setti
 // The window record below skips a window only once every message in it was
 // read, in windows of any size (isWindowAlreadyExtracted), so a window of
 // auto-sync's size that holds messages read before at another size would read
-// them again. The marker is the first message auto-sync reads: its windows
-// start at the marker and every step after it (autoSyncFirstWindowStart), and
-// it reads none that starts before it, so whatever window size stamped the
-// marker, auto-sync reads no message twice and skips none after it. Stamped on
+// them again. The marker is where auto-sync was turned on: its turn windows
+// start there, at the user's message of the turn the marker falls in
+// (autoSyncReadStart), and every step after it, and it reads none that starts
+// before them. So whatever window size stamped the marker, auto-sync skips no
+// message after it, and reads again at most the one before it. Stamped on
 // auto-sync enable and re-stamped whenever the auto-sync window size setting
 // changes (Phase 2 — see §9.8 of the linked plan). An auto-sync run moves it
 // back to the chat's unread end when the chat got shorter than it
@@ -1013,16 +1015,28 @@ export function capAutoSyncMarker(registryKey, messages, { windowSize, step, has
 }
 
 /**
- * Where auto-sync's windows start counting: the start marker's place among windows of the step, so one window starts
- * exactly at the marker whatever window size stamped it, or the chat's first message while none is stamped.
+ * The first message auto-sync reads: its start marker, moved back one when the marker falls on a reply, so the turn is
+ * read whole. After the greeting a turn starts at every odd message, counted from 0. The greeting, 0, while no marker
+ * is stamped, and when auto-sync was turned on with only the greeting there, so the opening scene is always read.
+ * @param {string} registryKey - The collection's registry key ("backend:id")
+ * @returns {number}
+ */
+export function autoSyncReadStart(registryKey) {
+    const marker = getAutoSyncMarker(registryKey);
+    if (typeof marker !== 'number' || marker <= FIRST_TURN_START) return 0;
+    return marker % 2 === 0 ? marker - 1 : marker;
+}
+
+/**
+ * Where auto-sync's turn windows start counting: the place of the first turn it reads (autoSyncReadStart) among
+ * windows of the step, so one window starts exactly there whatever window size stamped the marker.
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @param {number} step - How far apart auto-sync's windows start
- * @returns {number} The message auto-sync's first window starts at, below step
+ * @returns {number} The message the first turn window starts at, from 1 to step
  */
-export function autoSyncFirstWindowStart(registryKey, step) {
-    const marker = getAutoSyncMarker(registryKey);
-    if (typeof marker !== 'number' || marker <= 0) return 0;
-    return marker % Math.max(1, step);
+export function autoSyncTurnWindowsStart(registryKey, step) {
+    const firstTurnRead = Math.max(FIRST_TURN_START, autoSyncReadStart(registryKey));
+    return FIRST_TURN_START + (firstTurnRead - FIRST_TURN_START) % Math.max(1, step);
 }
 
 /**
@@ -1043,8 +1057,7 @@ export function autoSyncFirstWindowStart(registryKey, step) {
  * up from here" choice, where the user explicitly declines backfilling the gap.
  *
  * The chat's length counts its messages as a run does, those with text in story order (storyMessages), the positions
- * its windows and stored events use. Auto-sync's windows start at the marker (autoSyncFirstWindowStart), so the window
- * holding the next message starts with it.
+ * its windows and stored events use. Auto-sync's turn windows start at the turn the marker falls in (autoSyncReadStart).
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @param {object} settings
@@ -1261,8 +1274,21 @@ export function followUnfinishedWindows(registryKey, messageHashes) {
 }
 
 /**
- * The windows of this size on a collection's unfinished record. A fingerprint holds one hash
- * per message, so a run at another window size does not see them: its windows are different.
+ * Whether a window on the unfinished record is one a run at this window size reads: a turn window of the size, or the
+ * greeting's, which every run reads. A fingerprint holds one hash per message.
+ *
+ * @param {string} fingerprint
+ * @param {number} windowSize
+ * @returns {boolean}
+ */
+function isWindowOfRun(fingerprint, windowSize) {
+    const messageCount = fingerprint.split(',').length;
+    return messageCount === windowSize || messageCount === GREETING_WINDOW_SIZE;
+}
+
+/**
+ * The windows a run at this window size reads (isWindowOfRun) on a collection's unfinished record. A run at another
+ * size does not see its turn windows, as its own are different.
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @param {number} windowSize
@@ -1271,13 +1297,13 @@ export function followUnfinishedWindows(registryKey, messageHashes) {
 export function getUnfinishedWindowFingerprints(registryKey, windowSize) {
     const unfinished = readEventBaseProgress(registryKey).unfinishedWindows;
     if (!Array.isArray(unfinished)) return new Set();
-    return new Set(unfinished.filter(fingerprint => fingerprint.split(',').length === windowSize).map(failedKey));
+    return new Set(unfinished.filter(fingerprint => isWindowOfRun(fingerprint, windowSize)).map(failedKey));
 }
 
 /**
- * Takes windows of this size off the record when the chat no longer has them, because a
- * message in the window was edited or deleted. An edited window has a new fingerprint and
- * goes through the run like any window not yet extracted.
+ * Takes the windows a run at this size reads (isWindowOfRun) off the record when the chat has no such window: a message
+ * in it was edited or deleted, or it was cut at other messages. Its messages are still unread, so the chat's own
+ * windows that hold them go through the run like any window not yet extracted.
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @param {number} windowSize
@@ -1285,7 +1311,7 @@ export function getUnfinishedWindowFingerprints(registryKey, windowSize) {
  */
 export function forgetUnfinishedWindowsNotInChat(registryKey, windowSize, chatFingerprints) {
     _keepUnfinishedWindows(registryKey, fingerprint =>
-        fingerprint.split(',').length !== windowSize || chatFingerprints.has(failedKey(fingerprint)));
+        !isWindowOfRun(fingerprint, windowSize) || chatFingerprints.has(failedKey(fingerprint)));
 }
 
 /**
@@ -1423,36 +1449,27 @@ export function clearCachesForDeletedOrImportedCollection(collectionId) {
 
 /**
  * Quick-exit check: returns true if the LAST complete window in the message list
- * is already extracted. Avoids building O(n) window objects. True does NOT mean every
- * earlier window succeeded, since a run carries on past a window that failed: check
- * getUnfinishedWindowFingerprints for those.
+ * (lastChatWindowOf) is already extracted. Avoids building O(n) window objects. True does
+ * NOT mean every earlier window succeeded, since a run carries on past a window that
+ * failed: check getUnfinishedWindowFingerprints for those.
  *
  * @param {object[]} messages  - Filtered message array (same as passed to runEventBaseIngestion)
  * @param {number}   windowSize
  * @param {number}   step       - windowSize - windowOverlap
  * @param {string}   registryKey - The collection's registry key ("backend:id")
  * @param {Function} hashFn     - (message) => that message's hashes (sourceMessageHashes), or its one hash
- * @param {number}   [firstWindowStart] - The message the first window starts at: auto-sync's from its start marker
- *   (autoSyncFirstWindowStart), 0 for every other run
+ * @param {number}   [turnWindowsStart] - The message the first turn window starts at: auto-sync's from its start
+ *   marker (autoSyncTurnWindowsStart), the one after the greeting for every other run
  * @param {number}   [floor] - The first message auto-sync reads after "Keep up from here" (autoSyncFromHere's marker):
  *   a window starting before it is one the user chose to skip, so no window is left to read once the last one does
- * @returns {boolean}
+ * @returns {boolean} False too for a chat with no message
  */
-export function isLastWindowExtracted(messages, windowSize, step, registryKey, hashFn, firstWindowStart = 0, floor = 0) {
-    const messagesInWindows = messages.length - firstWindowStart;
-    if (!registryKey) return false;
-    if (messagesInWindows < windowSize) return floor > 0;
-
-    const totalPossible = Math.floor((messagesInWindows - windowSize) / step) + 1;
-    if (totalPossible <= 0) return false;
-
-    const lastStart = firstWindowStart + (totalPossible - 1) * step;
+export function isLastWindowExtracted(messages, windowSize, step, registryKey, hashFn, turnWindowsStart = undefined, floor = 0) {
+    const lastWindow = lastChatWindowOf({ messageCount: messages.length, windowSize, step, turnWindowsStart });
+    if (!registryKey || !lastWindow) return false;
     // Windows before the floor are the backlog the user kept from reading; nothing after them is left to read.
-    if (floor > 0 && lastStart < floor) return true;
-    const lastMsgs = messages.slice(lastStart, lastStart + windowSize);
-    if (lastMsgs.length < windowSize) return false;
-
-    return isWindowAlreadyExtracted(lastMsgs.map(hashFn), registryKey);
+    if (floor > 0 && lastWindow.start < floor) return true;
+    return isWindowAlreadyExtracted(messages.slice(lastWindow.start, lastWindow.end + 1).map(hashFn), registryKey);
 }
 
 /**

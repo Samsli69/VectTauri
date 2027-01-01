@@ -72,8 +72,9 @@ const SETTINGS = {
     story_arc_link_model: 'openai/gpt-6-luna',
 };
 const eventOf = (eventId, windowStart, links) => ({
-    event_id: eventId, source_window_start: windowStart, source_window_end: windowStart + 1, story_links: links ?? [],
+    event_id: eventId, source_window_start: windowStart, source_window_end: windowStart === 0 ? 0 : windowStart + 1, story_links: links ?? [],
 });
+const describeMessages3To6 = (settings = SETTINGS) => describeReadingAgain({ settings, startFromMessage: 3, endAtMessage: 6, windowSize: 2 });
 const describeMessages4To7 = (settings = SETTINGS) => describeReadingAgain({ settings, startFromMessage: 4, endAtMessage: 7, windowSize: 2 });
 
 beforeEach(() => {
@@ -85,11 +86,11 @@ beforeEach(() => {
     host.inUse = { collectionId: 'vf_eventbase_chat', registryKey: 'qdrant:vf_eventbase_chat', name: 'Harbor Keeper' };
     host.storedEvents = [
         eventOf('before', 0),
-        eventOf('held-a', 2),
-        eventOf('held-b', 4),
-        eventOf('held-c', 4),
-        eventOf('after-in', 8, [{ event_id: 'held-b', type: 'continues', thread: '' }]),
-        eventOf('after-out', 10, [{ event_id: 'before', type: 'continues', thread: '' }]),
+        eventOf('held-a', 1),
+        eventOf('held-b', 3),
+        eventOf('held-c', 3),
+        eventOf('after-in', 7, [{ event_id: 'held-b', type: 'continues', thread: '' }]),
+        eventOf('after-out', 9, [{ event_id: 'before', type: 'continues', thread: '' }]),
     ];
     host.storedEventsError = null;
     host.tokenizerError = null;
@@ -99,11 +100,11 @@ beforeEach(() => {
 
 describe('describeReadingAgain', () => {
     it('snaps the stretch to whole windows on the chat as the run counts it, and counts what its windows hold and what links into them', async () => {
-        const plan = await describeMessages4To7();
+        const plan = await describeMessages3To6();
 
         expect(plan).toMatchObject({
             problem: '', collectionId: 'vf_eventbase_chat', collectionName: 'Harbor Keeper',
-            firstMessage: 3, lastMessage: 8, windowCount: 3, heldCount: 3, linkingInCount: 1, willLink: true, waitReason: '',
+            firstMessage: 2, lastMessage: 7, windowCount: 3, heldCount: 3, linkingInCount: 1, willLink: true, waitReason: '',
             stepTitles: { windows: 'Reading again, step 1 of 3: windows' },
         });
     });
@@ -116,10 +117,10 @@ describe('describeReadingAgain', () => {
     });
 
     it('counts the prompt tokens from the windows\' real text, and prices them on manual OpenRouter from the model\'s own price', async () => {
-        const plan = await describeMessages4To7();
+        const plan = await describeMessages3To6();
 
-        // Messages 2 to 7 of the chat with text, each as "Name: text", joined by a blank line; the blank message is left out.
-        const stretchText = ['Bot: message 2', 'User: message 3', 'Bot: message 4', 'User: message 5', 'Bot: message 6', 'User: message 7'].join('\n\n');
+        // Messages 1 to 6 of the chat with text, each as "Name: text", joined by a blank line; the blank message is left out.
+        const stretchText = ['User: message 1', 'Bot: message 2', 'User: message 3', 'Bot: message 4', 'User: message 5', 'Bot: message 6'].join('\n\n');
         const inputTokens = 3 * 100 + stretchText.length;
         expect(plan.extraction).toEqual({ model: 'deepseek/deepseek-v4 on OpenRouter', inputTokens, costUsd: inputTokens * 0.000001 });
         expect(readOpenRouterModelPrice).toHaveBeenCalledWith('deepseek/deepseek-v4');
@@ -127,7 +128,7 @@ describe('describeReadingAgain', () => {
     });
 
     it('names a connection profile\'s model and shows no price for it, as a user may run any model there', async () => {
-        const plan = await describeMessages4To7({ ...SETTINGS, chat_provider: 'connection_profile' });
+        const plan = await describeMessages3To6({ ...SETTINGS, chat_provider: 'connection_profile' });
 
         expect(plan.extraction).toMatchObject({ model: 'Writer (glm-5), a connection profile', costUsd: null });
         expect(readOpenRouterModelPrice).not.toHaveBeenCalled();
@@ -149,7 +150,7 @@ describe('describeReadingAgain', () => {
     it('shows no token count, and so no price, when SillyTavern\'s tokenizer cannot count', async () => {
         host.tokenizerError = new Error('The tokenizer is not loaded');
 
-        const plan = await describeMessages4To7();
+        const plan = await describeMessages3To6();
 
         expect(plan.extraction).toMatchObject({ inputTokens: null, costUsd: null });
     });
@@ -157,7 +158,7 @@ describe('describeReadingAgain', () => {
     it('links the new events of a collection no link pass has linked while Auto-link new events is on, as a normal read does', async () => {
         host.storedEvents = host.storedEvents.map(({ story_links: _links, ...event }) => event);
 
-        const plan = await describeMessages4To7();
+        const plan = await describeMessages3To6();
 
         expect(plan).toMatchObject({ willLink: true, waitReason: '', stepTitles: { windows: 'Reading again, step 1 of 3: windows' } });
         expect(plan.links).not.toBeNull();
@@ -173,24 +174,24 @@ describe('describeReadingAgain', () => {
     });
 
     it('links when the only undecided events are the ones its windows hold, as a read of the stretch that failed before linking leaves', async () => {
-        const isHeld = event => [2, 4].includes(event.source_window_start);
+        const isHeld = event => [1, 3].includes(event.source_window_start);
         host.storedEvents = host.storedEvents.map(({ story_links: links, ...event }) => (isHeld(event) ? event : { ...event, story_links: links }));
 
-        const plan = await describeMessages4To7();
+        const plan = await describeMessages3To6();
 
         expect(plan).toMatchObject({ willLink: true, waitReason: '' });
     });
 
     it('says why there is nothing to read: no collection in use, no whole window, or events it cannot read', async () => {
         host.inUse = null;
-        expect((await describeMessages4To7()).problem).toContain('no EventBase collection yet');
+        expect((await describeMessages3To6()).problem).toContain('no EventBase collection yet');
 
         host.inUse = { collectionId: 'vf_eventbase_chat', name: 'Harbor Keeper' };
         expect((await describeReadingAgain({ settings: SETTINGS, startFromMessage: 9, endAtMessage: 4, windowSize: 2 })).problem)
             .toBe('No whole window of 2 messages lies between those messages, so there is nothing to read again.');
 
         host.storedEventsError = new Error('Qdrant is unreachable');
-        expect((await describeMessages4To7()).problem).toContain('Could not read the collection\'s events');
+        expect((await describeMessages3To6()).problem).toContain('Could not read the collection\'s events');
     });
 
     it('carries the chat and collection it was described for, and says why when the chat or its collection changes meanwhile', async () => {
@@ -219,7 +220,7 @@ describe('finishReadingAgain', () => {
     const tally = (total, finishedCount, failedCount = 0) => ({ total, finishedCount, linkedCount: finishedCount, failedCount, droppedLinkCount: 0, stopReason: '' });
 
     it('links the new events and decides again the moved links, on the plan\'s step titles, then ends the panel with the verdict', async () => {
-        const plan = await describeMessages4To7();
+        const plan = await describeMessages3To6();
         linkEventsReadAgain.mockResolvedValue({ newEvents: tally(2, 2), movedLinks: tally(1, 1) });
         const { signal } = new AbortController();
 
@@ -240,15 +241,15 @@ describe('finishReadingAgain', () => {
         const waiting = await finishReadingAgain({ result, plan: waitingPlan, settings: waitingSettings, signal: new AbortController().signal });
         expect(waiting.message).toContain('no StoryArc link pass');
 
-        host.storedEvents = [eventOf('held-a', 2)];
-        const stopped = await finishReadingAgain({ result, plan: await describeMessages4To7(), settings: SETTINGS, signal: AbortSignal.abort() });
+        host.storedEvents = [eventOf('held-a', 1)];
+        const stopped = await finishReadingAgain({ result, plan: await describeMessages3To6(), settings: SETTINGS, signal: AbortSignal.abort() });
         expect(stopped.isSuccess).toBe(false);
         expect(stopped.message).toMatch(/^Stopped: /);
         expect(linkEventsReadAgain).not.toHaveBeenCalled();
     });
 
     it('ends the panel red, saying why, when the links could not be decided', async () => {
-        const plan = await describeMessages4To7();
+        const plan = await describeMessages3To6();
         linkEventsReadAgain.mockRejectedValue(new Error('Choose the StoryArc link model first.'));
 
         const verdict = await finishReadingAgain({ result, plan, settings: SETTINGS, signal: new AbortController().signal });

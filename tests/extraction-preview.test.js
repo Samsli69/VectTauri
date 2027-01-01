@@ -28,7 +28,7 @@ beforeEach(() => {
 
 it('prices every planned prompt including overlap and reserves reasoning within the output cap', async () => {
     const text = await trial();
-    expect(host.plan.mock.calls.map(([arg]) => arg.messages.map(m => m.mes))).toEqual([['0', '1', '2'], ['2', '3', '4']]);
+    expect(host.plan.mock.calls.map(([arg]) => arg.messages.map(m => m.mes))).toEqual([['0'], ['1', '2', '3']]);
     expect(host.plan.mock.calls[0][0].settings._extractionContext).toBe(1000000);
     expect(text).toContain('61,440');
     expect(text).toContain('4 calls · 6,000 input tokens · up to 32,768 output tokens');
@@ -42,7 +42,7 @@ it('does not borrow RP capacity or public prices for a custom profile', async ()
     expect(info).toMatchObject({ context: null, inputPrice: null, outputPrice: null, effort: 'none' });
     expect(info.warnings.join(' ')).toContain('Low');
     expect(await trial({ settings })).toContain('Cost unavailable');
-    expect(await trial({ settings: { ...settings, eventbase_context_tokens: 1000000 }, inputPrice: 1, outputPrice: 0 })).toContain('$0.003000');
+    expect(await trial({ settings: { ...settings, eventbase_context_tokens: 1000000 }, inputPrice: 1, outputPrice: 0 })).toContain('$0.006000');
     expect(host.catalogue).not.toHaveBeenCalled();
 });
 

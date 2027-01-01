@@ -131,8 +131,8 @@ describe('memory-aware extraction in a run', () => {
         const [first] = state.readMemoryNeighbors.mock.calls[0];
         expect(first).toMatchObject({ windowStart: 0, step: 2 });
         expect(first.collectionId).toMatch(/^vf_eventbase_memory_memory-uuid-/);
-        expect(first.messages.map(m => m.mes)).toEqual(['message 0', 'message 1']);
-        expect(state.readMemoryNeighbors.mock.calls[1][0].windowStart).toBe(2);
+        expect(first.messages.map(m => m.mes)).toEqual(['message 0']);
+        expect(state.readMemoryNeighbors.mock.calls[1][0].windowStart).toBe(1);
         expect(state.extractCalls[0].memory.neighbors).toEqual([N1]);
     });
 
@@ -215,6 +215,6 @@ describe('memory-aware extraction in a run', () => {
 
     it('the summary has no memory note when both counts are 0', async () => {
         await ingest({ eventbase_memory_aware_extraction: true });
-        expect(completeText()).toMatch(/^EventBase: extracted 2 event\(s\) from 2 window\(s\)$/);
+        expect(completeText()).toMatch(/^EventBase: extracted 2 event\(s\) from 2 window\(s\)(; 1 message waits for the next window)?$/);
     });
 });

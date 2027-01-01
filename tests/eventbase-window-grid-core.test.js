@@ -1,26 +1,41 @@
 /**
- * The windows EventBase reads a chat in (src/features/eventbase/eventbase-window-grid-core.js): full windows on the
- * chat's grid, a short tail left for later, a stretch snapped outward to the windows that hold its ends, and the grid a
- * window size and the settings' overlap make.
+ * The windows EventBase reads a chat in (src/features/eventbase/eventbase-window-grid-core.js): the greeting's own, then
+ * full windows on the chat's grid, a short tail left for later, a stretch snapped outward to the windows that hold its
+ * ends, and the grid a window size and the settings' overlap make.
  */
 
 import { describe, it, expect } from 'vitest';
-import { chatWindowsOf, gridStartOf, stretchWindowsOf, windowStepOf, windowsInStretch } from '../src/features/eventbase/eventbase-window-grid-core.js';
+import { chatWindowsOf, gridStartOf, lastChatWindowOf, stretchWindowsOf, windowStepOf, windowsInStretch } from '../src/features/eventbase/eventbase-window-grid-core.js';
 
 describe('chatWindowsOf', () => {
-    it('cuts a chat into full windows from its first message, leaving a tail shorter than a window', () => {
-        expect(chatWindowsOf({ messageCount: 7, windowSize: 2, step: 2 })).toEqual([
-            { start: 0, end: 1 }, { start: 2, end: 3 }, { start: 4, end: 5 },
+    it('reads the greeting alone, then full windows after it, leaving a tail shorter than a window', () => {
+        expect(chatWindowsOf({ messageCount: 8, windowSize: 2, step: 2 })).toEqual([
+            { start: 0, end: 0 }, { start: 1, end: 2 }, { start: 3, end: 4 }, { start: 5, end: 6 },
         ]);
     });
 
-    it('repeats the overlap, each window starting a step after the last', () => {
-        expect(chatWindowsOf({ messageCount: 6, windowSize: 3, step: 2 })).toEqual([{ start: 0, end: 2 }, { start: 2, end: 4 }]);
+    it('holds each message of the user with its reply, at every even size, while the two take turns after a greeting', () => {
+        // The greeting is message 0, so the user's messages are the odd ones and each reply is the one after.
+        for (const windowSize of [2, 4, 6]) {
+            const [, ...turnWindows] = chatWindowsOf({ messageCount: 25, windowSize, step: windowSize });
+            expect(turnWindows).toHaveLength(24 / windowSize);
+            expect(turnWindows.every(({ start, end }) => start % 2 === 1 && end % 2 === 0)).toBe(true);
+        }
     });
 
-    it('starts at a later first window and stops at a boundary before the chat\'s end', () => {
-        expect(chatWindowsOf({ messageCount: 12, windowSize: 2, step: 2, firstWindowStart: 3, boundary: 9 })).toEqual([
-            { start: 3, end: 4 }, { start: 5, end: 6 }, { start: 7, end: 8 },
+    it('reads the greeting without waiting for more, and nothing in a chat with no message or none it may read', () => {
+        expect(chatWindowsOf({ messageCount: 1, windowSize: 4, step: 4 })).toEqual([{ start: 0, end: 0 }]);
+        expect(chatWindowsOf({ messageCount: 0, windowSize: 4, step: 4 })).toEqual([]);
+        expect(chatWindowsOf({ messageCount: 2, windowSize: 2, step: 2, boundary: 0 })).toEqual([]);
+    });
+
+    it('repeats the overlap, each window starting a step after the last', () => {
+        expect(chatWindowsOf({ messageCount: 7, windowSize: 3, step: 2 })).toEqual([{ start: 0, end: 0 }, { start: 1, end: 3 }, { start: 3, end: 5 }]);
+    });
+
+    it('starts the windows after the greeting later, and stops at a boundary before the chat\'s end', () => {
+        expect(chatWindowsOf({ messageCount: 12, windowSize: 2, step: 2, turnWindowsStart: 3, boundary: 9 })).toEqual([
+            { start: 0, end: 0 }, { start: 3, end: 4 }, { start: 5, end: 6 }, { start: 7, end: 8 },
         ]);
     });
 });
@@ -29,17 +44,31 @@ describe('gridStartOf', () => {
     const read = (...starts) => starts.map(start => ({ source_window_start: start, source_window_end: start + 3 }));
     const at = (events, startFromMessage, overlap = 0) => gridStartOf(events, { windowSize: 4, overlap, startFromMessage });
 
-    it('goes by the nearest window read at this size, as auto-sync may start its own past the chat\'s first message', () => {
-        const events = read(0, 4, 11, 19);
-        expect(at(events, 16)).toBe(3);
-        expect(at(events, 6)).toBe(0);
-        expect(at(read(3, 9), 9, 1)).toBe(0);
-        expect(at(read(4), 9, 1)).toBe(1);
+    it('goes by the nearest turn window read at this size, on the turn grid after the greeting', () => {
+        const events = read(1, 5, 9, 13);
+        expect(at(events, 16)).toBe(1);
+        expect(at(read(3, 6, 9), 9, 1)).toBe(3);
+        expect(at(read(2, 5, 8), 9, 1)).toBe(2);
     });
 
-    it('starts at the chat\'s first message when no event shows a window of this size', () => {
-        expect(at([], 16)).toBe(0);
-        expect(at([{ source_window_start: 3, source_window_end: 4 }, {}], 16)).toBe(0);
+    it('starts turns after the greeting when no event shows a window of this size', () => {
+        expect(at([], 16)).toBe(1);
+        expect(at([{ source_window_start: 3, source_window_end: 4 }, {}], 16)).toBe(1);
+    });
+});
+
+describe('lastChatWindowOf', () => {
+    it('is the last window chatWindowsOf builds, for every length, size, overlap and start', () => {
+        for (let messageCount = 0; messageCount <= 14; messageCount += 1) {
+            for (const windowSize of [2, 3, 4]) {
+                for (let step = 1; step <= windowSize; step += 1) {
+                    for (const turnWindowsStart of [undefined, 1, 3]) {
+                        const grid = { messageCount, windowSize, step, turnWindowsStart };
+                        expect(lastChatWindowOf(grid), JSON.stringify(grid)).toEqual(chatWindowsOf(grid).at(-1) ?? null);
+                    }
+                }
+            }
+        }
     });
 });
 
@@ -47,9 +76,14 @@ describe('windowsInStretch', () => {
     const windows = chatWindowsOf({ messageCount: 12, windowSize: 2, step: 2 });
 
     it('snaps outward to the window that holds each end, counting messages from 1', () => {
-        expect(windowsInStretch(windows, { startFromMessage: 4, endAtMessage: 7 })).toEqual([
-            { start: 2, end: 3 }, { start: 4, end: 5 }, { start: 6, end: 7 },
+        expect(windowsInStretch(windows, { startFromMessage: 3, endAtMessage: 6 })).toEqual([
+            { start: 1, end: 2 }, { start: 3, end: 4 }, { start: 5, end: 6 },
         ]);
+    });
+
+    it('leaves the greeting out of a stretch that starts after it', () => {
+        expect(windowsInStretch(windows, { startFromMessage: 2, endAtMessage: 3 })).toEqual([{ start: 1, end: 2 }]);
+        expect(windowsInStretch(windows, { startFromMessage: 1, endAtMessage: 1 })).toEqual([{ start: 0, end: 0 }]);
     });
 
     it('reaches the chat\'s end with no end, and starts at its first window from message 1', () => {
@@ -57,8 +91,8 @@ describe('windowsInStretch', () => {
     });
 
     it('takes every window holding an end where windows overlap', () => {
-        const overlapping = chatWindowsOf({ messageCount: 8, windowSize: 3, step: 2 });
-        expect(windowsInStretch(overlapping, { startFromMessage: 3, endAtMessage: 3 })).toEqual([{ start: 0, end: 2 }, { start: 2, end: 4 }]);
+        const overlapping = chatWindowsOf({ messageCount: 9, windowSize: 3, step: 2 });
+        expect(windowsInStretch(overlapping, { startFromMessage: 4, endAtMessage: 4 })).toEqual([{ start: 1, end: 3 }, { start: 3, end: 5 }]);
     });
 
     it('holds no window when the end comes before the start', () => {
@@ -72,7 +106,7 @@ describe("a stretch's windows on the settings' grid", () => {
     });
 
     it("takes the whole windows that hold the stretch's ends, on that grid, and the chat's from its first message", () => {
-        expect(stretchWindowsOf({ messageCount: 12, windowSize: 4, overlap: 1, startFromMessage: 5, endAtMessage: 8 })).toEqual([{ start: 3, end: 6 }, { start: 6, end: 9 }]);
-        expect(stretchWindowsOf({ messageCount: 12, windowSize: 4 })).toEqual([{ start: 0, end: 3 }, { start: 4, end: 7 }, { start: 8, end: 11 }]);
+        expect(stretchWindowsOf({ messageCount: 13, windowSize: 4, overlap: 1, startFromMessage: 6, endAtMessage: 9 })).toEqual([{ start: 4, end: 7 }, { start: 7, end: 10 }]);
+        expect(stretchWindowsOf({ messageCount: 13, windowSize: 4 })).toEqual([{ start: 0, end: 0 }, { start: 1, end: 4 }, { start: 5, end: 8 }, { start: 9, end: 12 }]);
     });
 });

@@ -2,6 +2,8 @@
 
 Vectorizing is how a chat gets into EventBase. VectTauri reads the chat in windows of a few messages, the EventBase model writes the events of each window, and the embedding model turns them into vectors for the database.
 
+The greeting is read by itself. After it, each window is your message with its reply, so what you did and what came of it are read together.
+
 ## What's on this page
 
 - [The first time](#the-first-time)
@@ -31,7 +33,7 @@ A progress panel shows each window as it's read. Hide it, and **Show progress** 
 <details>
 <summary>The other settings on the page</summary>
 
-- **Window size**, in the **Advanced** view: how many messages make 1 window, 2 by default. Each window is 1 call on the EventBase model.
+- **Window size**, in the **Advanced** view: how many messages make 1 window, 2 by default, which is 1 turn: your message and its reply. An even number keeps turns whole. Each window is 1 call on the EventBase model.
 - **Window overlap**, in the **Advanced** view: how many messages 2 windows share, 0 by default, so an event at a window's edge isn't cut in half.
 - **Text cleaning**: the patterns that strip markup and noise from each message before EventBase reads it. **Edit patterns**, on the **Action** page, changes them.
 
@@ -62,7 +64,7 @@ Once a chat is vectorized, it has to keep up with the new messages. 2 ways:
 
 **Auto-sync new chats**, on the **AutoSync** page and off by default, skips both steps in a chat you start from scratch. At your first message in a chat with no collection, identified as new by the host or holding at most four messages at send time, it makes the chat's collection and turns auto-sync on, reading from the greeting. A toast says so. An older chat with no collection is left alone, since reading it all costs many model calls: vectorize it once as above. A branch or a checkpoint is left alone too: it asks before its first read, below.
 
-Auto-sync waits for the latest turn to settle before it reads it. So a swipe or a regenerate doesn't leave the old reply's events behind.
+Auto-sync waits for the latest turn to settle before it reads it, which is when you send your next message. So a swipe or a regenerate doesn't leave the old reply's events behind.
 
 **Toast on extraction** shows a toast each time auto-sync starts a window. **Progress window** shows the progress panel while it runs, which is off by default, so auto-sync stays quiet.
 

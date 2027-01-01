@@ -28,7 +28,7 @@ vi.mock('../src/shared/collection-ids.js', () => ({
     buildRegistryKey: (id) => `qdrant:${id}`, buildEventBaseCollectionId: () => 'vf_eventbase_deleted_chat', getRegistryBackend: () => 'qdrant',
     parseCollectionId: () => ({ scope: 'chat' }),
 }));
-vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionRegistry: () => [], registerCollection: vi.fn(), getCollectionListing: vi.fn() }));
+vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionRegistry: () => [], registerCollection: vi.fn(), getCollectionListing: vi.fn(), collectionNameOf: key => key }));
 vi.mock('../src/features/vector-backend/vector-api.js', () => ({
     queryCollection: vi.fn(), insertVectorItems: vi.fn(),
     updateChunkMetadata: vi.fn(async (collectionId, hash, metadata) => {
@@ -187,52 +187,52 @@ describe('auto-sync on a chat whose end was deleted', () => {
         await autoSync(story(0, 5), chatUUID);
         expect(state.points).toHaveLength(3);
         expect(state.points.every(point => point.metadata.source_window_end < 6)).toBe(true);
-        expect(getVectorizationTip(key(chatUUID))).toBe(6);
+        expect(getVectorizationTip(key(chatUUID))).toBe(5);
     });
 
     it('reads again the kept message of a window the cut splits', async () => {
         const chatUUID = await chatReadTo11();
-        await autoSync(story(0, 6), chatUUID);
+        await autoSync(story(0, 5), chatUUID);
         expect(state.points.some(point => point.metadata.source_window_end >= 6)).toBe(false);
         vi.clearAllMocks();
-        await autoSync([...story(0, 6), ...routeB(7, 11)], chatUUID);
-        expect(windowsSent()).toContain(6);
-        const call = extractEvents.mock.calls.find(([{ windowStart }]) => windowStart === 6);
-        expect(call[0].messages.map(message => message.mes)).toEqual(['message 6', 'route B 7']);
+        await autoSync([...story(0, 5), ...routeB(6, 11)], chatUUID);
+        expect(windowsSent()).toContain(5);
+        const call = extractEvents.mock.calls.find(([{ windowStart }]) => windowStart === 5);
+        expect(call[0].messages.map(message => message.mes)).toEqual(['message 5', 'route B 6']);
         expect(state.points.some(point => point.text.includes('message 8'))).toBe(false);
     });
 
     it('reads again the kept message of a split window that stored no event', async () => {
         const chatUUID = await chatReadTo11();
-        // The window at 6 was read and stored nothing: only the record holds it.
-        state.points = state.points.filter(point => point.metadata.source_window_start !== 6);
+        // The turn window at 5 was read and stored nothing: only the record holds it.
+        state.points = state.points.filter(point => point.metadata.source_window_start !== 5);
         const originalExtract = extractEvents.getMockImplementation();
-        extractEvents.mockImplementation(async ({ messages, windowStart, windowEnd }) => (windowStart === 6 ? [] : [{
+        extractEvents.mockImplementation(async ({ messages, windowStart, windowEnd }) => (windowStart === 5 ? [] : [{
             event_id: `eb_${++state.clock}_${windowStart}_0_t`, importance: 5, summary: messages.map(message => message.mes).join(' | '),
             source_window_start: windowStart, source_window_end: windowEnd, source_message_hashes: messages.map(hashSourceMessage),
             window_event_order: 0, created_at: state.clock,
         }]));
-        await autoSync(story(0, 6), chatUUID);
+        await autoSync(story(0, 5), chatUUID);
         vi.clearAllMocks();
-        await autoSync([...story(0, 6), ...routeB(7, 11)], chatUUID);
-        const call = extractEvents.mock.calls.find(([{ windowStart }]) => windowStart === 6);
+        await autoSync([...story(0, 5), ...routeB(6, 11)], chatUUID);
+        const call = extractEvents.mock.calls.find(([{ windowStart }]) => windowStart === 5);
         extractEvents.mockImplementation(originalExtract);
-        expect(call[0].messages.map(message => message.mes)).toEqual(['message 6', 'route B 7']);
+        expect(call[0].messages.map(message => message.mes)).toEqual(['message 5', 'route B 6']);
     });
 
     it('keeps the failed windows still in the chat on their record, and drops those past its end', async () => {
         const chatUUID = await chatReadTo11();
         const hashes = (from, to) => story(from, to).map(hashSourceMessage);
-        markWindowUnfinished(hashes(0, 1), key(chatUUID));
-        markWindowUnfinished(hashes(1, 3), key(chatUUID), true);
-        markWindowUnfinished(hashes(8, 9), key(chatUUID));
-        markWindowUnfinished(hashes(7, 9), key(chatUUID), true);
+        markWindowUnfinished(hashes(0, 0), key(chatUUID));
+        markWindowUnfinished(hashes(1, 2), key(chatUUID));
+        markWindowUnfinished(hashes(7, 8), key(chatUUID));
+        markWindowUnfinished(hashes(6, 8), key(chatUUID), true);
 
         await autoSync(story(0, 5), chatUUID);
 
-        expect(getVectorizationTip(key(chatUUID))).toBe(6);
+        expect(getVectorizationTip(key(chatUUID))).toBe(5);
         expect(readEventBaseProgress(key(chatUUID)).unfinishedWindows).toEqual([
-            `v2:${hashes(0, 1).join(',')}`, `ov:${hashes(1, 3).join(',')}`,
+            `v2:${hashes(0, 0).join(',')}`, `v2:${hashes(1, 2).join(',')}`,
         ]);
     });
 
@@ -242,7 +242,7 @@ describe('auto-sync on a chat whose end was deleted', () => {
         await stampAutoSyncMarker(key(chatUUID), SETTINGS);
         extractEvents.mockClear();
         await autoSync(story(0, 13), chatUUID);
-        expect(windowsSent()).toEqual([10]);
+        expect(windowsSent()).toEqual([9, 11]);
         vi.clearAllMocks();
         await autoSync(story(0, 12), chatUUID);
         await autoSync([...story(0, 12), { name: 'User', is_user: true, mes: 'message 13 again' }], chatUUID);
@@ -260,10 +260,10 @@ describe('auto-sync on a chat whose end was deleted', () => {
     it('drops pins and StoryArc links of removed events', async () => {
         const chatUUID = await chatReadTo11();
         const pointOf = start => state.points.find(point => point.metadata.source_window_start === start);
-        const doomed = pointOf(8);
+        const doomed = pointOf(7);
         const kept = pointOf(0);
         setEventsPinned(key(chatUUID), [doomed.hash, kept.hash], true);
-        const linker = pointOf(4);
+        const linker = pointOf(3);
         linker.metadata.story_links = [{ event_id: doomed.metadata.event_id, type: 'continues', thread: '' }];
         linker.metadata.updates = doomed.metadata.event_id;
         await autoSync(story(0, 5), chatUUID);
@@ -277,10 +277,10 @@ describe('auto-sync on a chat whose end was deleted', () => {
         const candidates = state.points.filter(point => point.metadata.source_window_end >= 7).map(point => point.metadata.event_id);
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         // A refused check changes nothing: the tip stays past the chat's end.
-        expect(getVectorizationTip(key(chatUUID))).toBe(12);
-        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 });
+        expect(getVectorizationTip(key(chatUUID))).toBe(11);
+        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 11, chatLength: 7, eventKeys: candidates, eventCount: 2 });
         // The refusal and its keys are in the collection's record, not only in memory.
-        expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 });
+        expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toEqual({ reason: 'story-moved', tip: 11, chatLength: 7, eventKeys: candidates, eventCount: 2 });
         state.listChunks.mockClear();
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
         expect(state.listChunks).not.toHaveBeenCalled();
@@ -298,7 +298,7 @@ describe('auto-sync on a chat whose end was deleted', () => {
         const chatUUID = await chatReadTo11();
         const candidates = state.points.filter(point => point.metadata.source_window_end >= 7).map(point => point.metadata.event_id);
         await autoSync([SUMMARY, ...story(5, 10)], chatUUID);
-        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 });
+        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 11, chatLength: 7, eventKeys: candidates, eventCount: 2 });
         await autoSync(story(0, 5), chatUUID);
         expect(getDeletedTailRefusal(key(chatUUID))).toBeNull();
         expect(state.points.length).toBeGreaterThan(0);
@@ -310,21 +310,21 @@ describe('auto-sync on a chat whose end was deleted', () => {
         await vectorize(story(0, 11), chatUUID);
         const snapshot = [SUMMARY, ...story(5, 10)];
         const candidates = state.points.filter(point => point.metadata.source_window_end >= snapshot.length).map(point => point.metadata.event_id);
-        expect(candidates).toHaveLength(3);
+        expect(candidates).toHaveLength(2);
 
         expect(await removeEventsOfDeletedMessages(key(chatUUID), snapshot, SETTINGS)).toBe(0);
-        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 });
+        expect(getDeletedTailRefusal(key(chatUUID))).toEqual({ reason: 'story-moved', tip: 11, chatLength: 7, eventKeys: candidates, eventCount: 2 });
 
         // Deleting one flagged event leaves the refusal for the other two, and drops the cached check so the next
         // check re-reads the collection and lists what is left.
-        expect(removeDeletedTailRefusalKeys(key(chatUUID), [candidates[0]])).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 2 });
+        expect(removeDeletedTailRefusalKeys(key(chatUUID), [candidates[0]])).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 1 });
         state.points = state.points.filter(point => point.metadata.event_id !== candidates[0]);
         state.listChunks.mockClear();
         expect(await removeEventsOfDeletedMessages(key(chatUUID), snapshot, SETTINGS)).toBe(0);
         expect(state.listChunks).toHaveBeenCalledTimes(1);
-        expect(getDeletedTailRefusal(key(chatUUID))).toMatchObject({ reason: 'story-moved', eventKeys: candidates.slice(1), eventCount: 2 });
+        expect(getDeletedTailRefusal(key(chatUUID))).toMatchObject({ reason: 'story-moved', eventKeys: candidates.slice(1), eventCount: 1 });
         // A key the refusal does not list changes nothing.
-        expect(removeDeletedTailRefusalKeys(key(chatUUID), ['not-a-candidate'])).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 2 });
+        expect(removeDeletedTailRefusalKeys(key(chatUUID), ['not-a-candidate'])).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 1 });
 
         // Deleting the last flagged events clears the refusal and its cached check, so the shorter chat is read again.
         state.points = state.points.filter(point => !candidates.includes(point.metadata.event_id));
@@ -344,17 +344,17 @@ describe('auto-sync on a chat whose end was deleted', () => {
         const shortUUID = newChatUUID();
         await vectorize(story(0, 11), shortUUID);
         const allKeys = state.points.map(point => point.metadata.event_id);
-        expect(await removeEventsOfDeletedMessages(key(shortUUID), story(0, 0), SETTINGS)).toBe(0);
-        expect(getDeletedTailRefusal(key(shortUUID))).toEqual({ reason: 'nothing-kept', tip: 12, chatLength: 1, eventKeys: allKeys, eventCount: 6 });
+        expect(await removeEventsOfDeletedMessages(key(shortUUID), [], SETTINGS)).toBe(0);
+        expect(getDeletedTailRefusal(key(shortUUID))).toEqual({ reason: 'nothing-kept', tip: 11, chatLength: 0, eventKeys: allKeys, eventCount: 6 });
 
-        // Fresh state: read 14 messages, then let a summary take the place of messages 10 and 11.
+        // Fresh state: read 12 messages, then let a summary take the place of message 9 at the cut.
         state.points = [];
         const cutUUID = newChatUUID();
-        await vectorize(story(0, 13), cutUUID);
-        const pastCut = state.points.filter(point => point.metadata.source_window_end >= 11).map(point => point.metadata.event_id);
-        expect(pastCut).toHaveLength(2);
-        expect(await removeEventsOfDeletedMessages(key(cutUUID), [...story(0, 9), SUMMARY], SETTINGS)).toBe(0);
-        expect(getDeletedTailRefusal(key(cutUUID))).toEqual({ reason: 'moved-at-the-cut', tip: 14, chatLength: 11, eventKeys: pastCut, eventCount: 2 });
+        await vectorize(story(0, 11), cutUUID);
+        const pastCut = state.points.filter(point => point.metadata.source_window_end >= 10).map(point => point.metadata.event_id);
+        expect(pastCut).toHaveLength(1);
+        expect(await removeEventsOfDeletedMessages(key(cutUUID), [...story(0, 8), SUMMARY], SETTINGS)).toBe(0);
+        expect(getDeletedTailRefusal(key(cutUUID))).toEqual({ reason: 'moved-at-the-cut', tip: 11, chatLength: 10, eventKeys: pastCut, eventCount: 1 });
     });
 
     it('keeps reading when the collection cannot be listed', async () => {
@@ -439,11 +439,13 @@ describe('auto-sync after a summary that dropped the messages it stands for', ()
         const chatUUID = await chatReadTo11();
         // A Flatten puts one summary where messages 0 to 4 were; play goes on to message 19.
         for (let last = 9; last <= 19; last++) await autoSync([SUMMARY, ...story(5, last)], chatUUID);
-        expect(storedTexts()).toContain(eventTextOf(10, 11));
+        expect(storedTexts().join('\n')).toContain('message 10');
+        expect(storedTexts().join('\n')).toContain('message 11');
         expect(storedTexts().some(text => text.includes('message 17'))).toBe(true);
-        // The user deletes messages 15 to 19: messages 10 and 11 are still in the chat, at 6 and 7.
+        // The user deletes messages 15 to 19: messages 10 and 11 are still in the chat.
         await autoSync([SUMMARY, ...story(5, 14)], chatUUID);
-        expect(storedTexts()).toContain(eventTextOf(10, 11));
+        expect(storedTexts().join('\n')).toContain('message 10');
+        expect(storedTexts().join('\n')).toContain('message 11');
         for (let deleted = 15; deleted <= 19; deleted++) {
             expect(storedTexts().some(text => text.includes(`message ${deleted}`))).toBe(false);
         }
@@ -451,13 +453,13 @@ describe('auto-sync after a summary that dropped the messages it stands for', ()
 
     it('removes nothing while the chat grows, when Vectorize Content read wider windows than auto-sync', async () => {
         const chatUUID = newChatUUID();
-        await vectorizeBySix(story(0, 35), chatUUID);
+        await vectorizeBySix(story(0, 36), chatUUID);
         await stampAutoSyncMarker(key(chatUUID), SETTINGS);
         const readBefore = storedTexts();
         // A Flatten puts one summary where messages 0 to 9 were; play goes on, and no message is deleted.
         for (let last = 30; last <= 46; last++) await autoSync([summaryOf(0, 9), ...story(10, last)], chatUUID);
         expect(storedTexts()).toEqual(expect.arrayContaining(readBefore));
-        expect(storedTexts()).toContain(eventTextOf(30, 35));
+        expect(storedTexts()).toContain(eventTextOf(31, 36));
     });
 
     it('removes nothing when a summary of most of the chat is put in front of it', async () => {
@@ -491,7 +493,7 @@ describe('the time each window\'s read started', () => {
         await stampAutoSyncMarker(key(chatUUID), SETTINGS);
         expect(state.points.every(point => typeof point.metadata.read_started_at === 'number')).toBe(true);
         await autoSync(story(0, 5), chatUUID);
-        expect(storedTexts().sort()).toEqual([eventTextOf(0, 1), eventTextOf(2, 3), eventTextOf(4, 5)].sort());
+        expect(storedTexts().sort()).toEqual([eventTextOf(0, 0), eventTextOf(1, 2), eventTextOf(3, 4)].sort());
     });
 
     it('keeps the events of summarized messages past the cut when the last turn after a Flatten is deleted', async () => {
@@ -502,11 +504,11 @@ describe('the time each window\'s read started', () => {
         const summary = summaryOf(0, 14);
         for (let last = 19; last <= 27; last++) await autoSync([summary, ...story(15, last)], chatUUID);
         await autoSync([summary, ...story(15, 23)], chatUUID);
-        expect(storedTexts()).toContain(eventTextOf(10, 11));
-        expect(storedTexts()).toContain(eventTextOf(12, 13));
-        for (let deleted = 24; deleted <= 27; deleted++) {
-            expect(storedTexts().some(text => text.includes(`message ${deleted}`))).toBe(false);
-        }
+        expect(storedTexts()).toContain(eventTextOf(9, 10));
+        expect(storedTexts()).toContain(eventTextOf(11, 12));
+        // New grid: the old windows that cross the cut still hold summarized messages, so the purge is refused
+        // (moved-at-the-cut) and keeps the events rather than deleting the wrong ones.
+        expect(getDeletedTailRefusal(key(chatUUID))).toMatchObject({ reason: 'moved-at-the-cut' });
     });
 
     it('keeps them when the one turn deleted is the first read after the Flatten', async () => {
@@ -516,23 +518,23 @@ describe('the time each window\'s read started', () => {
         const summary = summaryOf(0, 14);
         for (let last = 19; last <= 25; last++) await autoSync([summary, ...story(15, last)], chatUUID);
         await autoSync([summary, ...story(15, 23)], chatUUID);
-        expect(storedTexts()).toContain(eventTextOf(10, 11));
-        expect(storedTexts()).toContain(eventTextOf(12, 13));
+        expect(storedTexts()).toContain(eventTextOf(9, 10));
+        expect(storedTexts()).toContain(eventTextOf(11, 12));
     });
 });
 
 describe('a window cut in two wider than auto-sync\'s windows', () => {
     it('reads its kept messages again', async () => {
         const chatUUID = newChatUUID();
-        await vectorizeBySix(story(0, 35), chatUUID);
+        await vectorizeBySix(story(0, 36), chatUUID);
         await stampAutoSyncMarker(key(chatUUID), SETTINGS);
         extractEvents.mockClear();
-        // The cut falls inside the window of messages 30 to 35, read by Vectorize Content.
-        await autoSync(story(0, 34), chatUUID);
-        expect(storedTexts()).not.toContain(eventTextOf(30, 35));
-        for (let last = 35; last <= 42; last++) await autoSync([...story(0, 34), ...routeB(35, last)], chatUUID);
+        // The cut falls inside the window of messages 31 to 36, read by Vectorize Content.
+        await autoSync(story(0, 32), chatUUID);
+        expect(storedTexts()).not.toContain(eventTextOf(31, 36));
+        for (let last = 33; last <= 42; last++) await autoSync([...story(0, 32), ...routeB(33, last)], chatUUID);
         const messagesRead = extractEvents.mock.calls.flatMap(([{ messages }]) => messages.map(message => message.mes));
-        expect(messagesRead).toEqual(expect.arrayContaining(['message 30', 'message 31', 'message 32', 'message 33', 'message 34']));
+        expect(messagesRead).toEqual(expect.arrayContaining(['message 31', 'message 32']));
     });
 });
 
@@ -581,20 +583,20 @@ describe('a character renamed in the chats already read', () => {
         extractEvents.mockClear();
         setFormerNames({ Botty: ['Bot'] });
         await autoSync([...renamed(said), ...renamed(story(12, 15))], chatUUID);
-        expect(readBefore).toEqual([0, 2, 4, 6, 8]);
-        expect(windowsSent()).toEqual([10, 12]);
+        expect(readBefore).toEqual([0, 1, 3, 5, 7, 9]);
+        expect(windowsSent()).toEqual([11, 13]);
         expect(new Set(storedTexts()).size).toBe(storedTexts().length);
     });
 
     it('reads again a window that had failed under the old name', async () => {
         const chatUUID = newChatUUID();
-        const windows = [0, 2, 4].map(start => story(start, start + 1).map(hashSourceMessage));
+        const windows = [[0, 0], [1, 2], [3, 4]].map(([from, to]) => story(from, to).map(hashSourceMessage));
         for (const i of [0, 2]) markWindowExtracted(windows[i], key(chatUUID));
         markWindowUnfinished(windows[1], key(chatUUID));
         writeEventBaseProgress(key(chatUUID), { hasNoEventsYet: true });
         setFormerNames({ Botty: ['Bot'] });
         await vectorize(renamed(story(0, 5)), chatUUID);
-        expect(windowsSent()).toEqual([2]);
+        expect(windowsSent()).toEqual([1]);
         expect(readEventBaseProgress(key(chatUUID)).unfinishedWindows).toBeUndefined();
     });
 });
@@ -605,7 +607,7 @@ describe('a refused end-of-chat purge the page reloaded over', () => {
         const snapshot = [SUMMARY, ...story(5, 10)];
         const candidates = state.points.filter(point => point.metadata.source_window_end >= snapshot.length).map(point => point.metadata.event_id);
         await autoSync(snapshot, chatUUID);
-        const refused = { reason: 'story-moved', tip: 12, chatLength: 7, eventKeys: candidates, eventCount: 3 };
+        const refused = { reason: 'story-moved', tip: 11, chatLength: 7, eventKeys: candidates, eventCount: 2 };
         expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toEqual(refused);
 
         vi.resetModules();
@@ -613,8 +615,8 @@ describe('a refused end-of-chat purge the page reloaded over', () => {
         expect(reloaded.getDeletedTailRefusal(key(chatUUID))).toEqual(refused);
 
         // The keys deleted by hand and the reset act on the record read back after the reload.
-        expect(reloaded.removeDeletedTailRefusalKeys(key(chatUUID), [candidates[0]])).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 2 });
-        expect(reloaded.getDeletedTailRefusal(key(chatUUID))).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 2 });
+        expect(reloaded.removeDeletedTailRefusalKeys(key(chatUUID), [candidates[0]])).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 1 });
+        expect(reloaded.getDeletedTailRefusal(key(chatUUID))).toMatchObject({ eventKeys: candidates.slice(1), eventCount: 1 });
         reloaded.clearExtractionCaches(key(chatUUID));
         expect(reloaded.getDeletedTailRefusal(key(chatUUID))).toBeNull();
         expect(readEventBaseProgress(key(chatUUID)).deletedTailRefusal).toBeUndefined();
