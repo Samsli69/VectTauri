@@ -135,6 +135,56 @@ describe("a chat's pins as its metadata holds them", () => {
     });
 });
 
+describe('a carried entry sent in parts on Accurate and Fast [Jev]', () => {
+    const lighthouse = {
+        uid: 0, comment: 'Lighthouse',
+        content: '[Cliff]\nThe lighthouse stands on the north cliff.\n[Lamp]\nIts lamp burns through every storm.\n[Keeper]\nThe keeper trims the wick at dusk.',
+    };
+    const partBooks = [{ bookName: 'Harbor Atlas', entries: [lighthouse] }];
+    const parts = entryPassages(lighthouse).passages;
+    const sentParts = { indexes: [0], count: parts.length, tokens: parts[0].tokens };
+    const sentEntry = { bookName: 'Harbor Atlas', uid: 0, sentParts };
+    const recordWith = entry => withSendsRecorded([], 1, [entry], '', '2:abc');
+
+    it('keeps the parts a record holds, and reads a record from before parts whole', () => {
+        expect(recordWith(sentEntry)).toEqual([{ at: 1, entries: [sentEntry], fingerprint: '2:abc' }]);
+        expect(carriedFrom(recentSendsOf(recordWith(sentEntry)), 3, 1)).toEqual([sentEntry]);
+        expect(recordWith({ bookName: 'Harbor Atlas', uid: 0 })[0].entries).toEqual([{ bookName: 'Harbor Atlas', uid: 0 }]);
+        expect(carriedFrom(recentSendsOf(recordWith(sentEntry)), 3, 1)[0].sentParts).toEqual(sentParts);
+    });
+
+    it('drops parts a record cannot hold, so its entry goes whole', () => {
+        for (const bad of [
+            { ...sentParts, indexes: [parts.length] }, { ...sentParts, indexes: [] }, { ...sentParts, indexes: [0, 0] },
+            { ...sentParts, count: 0 }, { ...sentParts, tokens: -1 }, { ...sentParts, tokens: 'many' }, 'parts',
+        ]) {
+            expect(recordWith({ bookName: 'Harbor Atlas', uid: 0, sentParts: bad })[0].entries).toEqual([{ bookName: 'Harbor Atlas', uid: 0 }]);
+        }
+    });
+
+    it('carries the parts through recording and carriedFrom, and charges them within the Lore budget', () => {
+        const empty = { contentCount: 1, picks: [], sentPicks: [], failure: null };
+        const carried = carriedFrom(recentSendsOf(recordWith(sentEntry)), 3, 1);
+        expect(wholeEntryTokens(lighthouse)).toBeGreaterThan(sentParts.tokens);
+        const merged = withExtraPicks(empty, { carried }, partBooks, sentParts.tokens);
+        expect(merged.sentPicks).toEqual([{ bookName: 'Harbor Atlas', uid: 0, title: 'Lighthouse', hasFrame: false, via: 'carry', sentParts }]);
+        expect(merged.picks).toEqual([{ bookName: 'Harbor Atlas', uid: 0, title: 'Lighthouse', via: 'carry', sentParts }]);
+        expect(withExtraPicks(empty, { carried }, partBooks, sentParts.tokens - 1).sentPicks).toEqual([]);
+        expect(withExtraPicks(empty, { carried }, partBooks, wholeEntryTokens(lighthouse)).sentPicks[0].sentParts).toEqual(sentParts);
+    });
+
+    it('sends the entry whole when it no longer cuts into the number of parts the record holds', () => {
+        const cut = { ...lighthouse, content: '[Cliff]\nThe lighthouse stands on the north cliff.\n[Lamp]\nIts lamp burns through every storm.' };
+        const cutBooks = [{ bookName: 'Harbor Atlas', entries: [cut] }];
+        const carried = carriedFrom(recentSendsOf(recordWith(sentEntry)), 3, 1);
+        expect(entryPassages(cut).passages).toHaveLength(2);
+        const whole = wholeEntryTokens(cut);
+        const merged = withExtraPicks({ contentCount: 1, picks: [], sentPicks: [], failure: null }, { carried }, cutBooks, whole);
+        expect(merged.sentPicks).toEqual([{ bookName: 'Harbor Atlas', uid: 0, title: 'Lighthouse', hasFrame: false, via: 'carry' }]);
+        expect(withExtraPicks({ contentCount: 1, picks: [], sentPicks: [], failure: null }, { carried }, cutBooks, whole - 1).sentPicks).toEqual([]);
+    });
+});
+
 describe("what the last replies sent, as the chat's metadata keeps it", () => {
     const a = { bookName: 'Harbor Atlas', uid: 0 };
     const b = { bookName: 'Harbor Atlas', uid: 1 };

@@ -947,6 +947,58 @@ describe('Accurate and Fast [Jev] beside a pin', () => {
     });
 });
 
+describe('Carry over on Accurate and Fast [Jev]', () => {
+    const longPart = name => `[${name}]\n${Array(299).fill('tide').join(' ')}`;
+    const lighthouseLong = { ...LIGHTHOUSE, content: ['One', 'Two', 'Three'].map(longPart).join('\n') };
+    const tidewardensShort = { ...TIDEWARDENS, content: Array(30).fill('word').join(' ') };
+    const nextTurn = () => host.context.chat.push({ name: 'Keeper Orrin', mes: 'Aye.', is_user: false }, { name: 'Wren', mes: 'And the bells?', is_user: true });
+    let carry;
+    let partTokens;
+    beforeEach(() => {
+        host.books['Harbor Atlas'] = { entries: { 0: lighthouseLong, 1: tidewardensShort } };
+        partTokens = entryPassages(lighthouseLong).passages[0].tokens;
+        carry = {
+            ...settings, lorebase_accuracy: 'accurate', lorebase_reuse_pick_on_swipe: false, lorebase_carry_replies: 1,
+            lorebase_lore_budget_tokens: wholeEntryTokens(tidewardensShort) + partTokens,
+        };
+        host.jevAnswer = { yes: { e1: 0.9, e2: 0.1 } };
+        host.jevPartsAnswer = { yes: { p1_1: 0.9, p1_2: 0.1, p1_3: 0.1 } };
+    });
+
+    it('records the parts a reply sent, and carries them over as those parts, not the whole entry', async () => {
+        const first = await prepareLoreForReply('normal', carry);
+        expect(first.sentPicks.map(pick => [pick.title, pick.sentParts?.indexes])).toEqual([['Lighthouse of Vell', [0]]]);
+        expect(host.context.chatMetadata.vectfox_lorebase_recent).toEqual([{
+            at: 1, entries: [{ bookName: 'Harbor Atlas', uid: 0, sentParts: first.sentPicks[0].sentParts }], fingerprint: expect.any(String),
+        }]);
+        nextTurn();
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.9 } };
+        host.jevPartsAnswer = { yes: { p1_1: 0.9 } };
+        const second = await prepareLoreForReply('normal', carry);
+        expect(second.sentPicks.map(pick => [pick.title, pick.via ?? 'pick', pick.sentParts?.indexes])).toEqual([
+            ['Tidewardens', 'pick', undefined],
+            ['Lighthouse of Vell', 'carry', [0]],
+        ]);
+    });
+
+    it('sends a carried entry in parts to the World Info scan', async () => {
+        await prepareLoreForReply('normal', carry);
+        nextTurn();
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.9 } };
+        host.jevPartsAnswer = { yes: { p1_1: 0.9 } };
+        await prepareLoreBesideRetrieval('normal', carry, async () => {});
+        const loaded = {
+            globalLore: [lighthouseLong, tidewardensShort].map(entry => ({ ...entry, world: 'Harbor Atlas', key: ['x'] })),
+            characterLore: [], chatLore: [], personaLore: [],
+        };
+        await host.handlers.worldinfo_entries_loaded(loaded);
+        const delivered = loaded.globalLore.find(entry => entry.uid === 0);
+        expect(delivered.content).toContain('[One]');
+        expect(delivered.content).not.toContain('[Two]');
+        expect(delivered.content).not.toContain('[Three]');
+    });
+});
+
 describe('Try a pick (§5.10)', () => {
     it("picks for the open chat's next reply with no reply generation before it, and hands the tester a try's report", async () => {
         // The last generation was not a reply, which a try does not need.

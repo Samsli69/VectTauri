@@ -123,6 +123,7 @@ Then one more call to Jev reads the entries Jev rated 0.25 or more, cut into par
 - An entry whose code a cut would break (template code, a macro around text, a macro written over several lines) stays one part: it goes whole or not at all.
 - When the second call fails, none of LoreBase's picks go in, and the toast names that step, as with any failed pick.
 - An entry rewritten between the pick and SillyTavern's scan, so that it no longer cuts into the same number of parts, goes whole; the console and the LoreBase tester say so.
+- On **Carry over**, an entry sent in parts carries over as those parts, not whole, while the entry still cuts into the same number of parts; otherwise it goes whole.
 - The LoreBase tester, Last reply's lore and the console name the parts sent.
 - A `(?)` beside Accuracy explains the three choices, with their time and cost.
 
@@ -156,7 +157,7 @@ On **High Accuracy**, a crowded scene can name more entries than the **Pick limi
 
 A pick reads the last 6 messages, so an entry can go in on one reply and drop out on the next while the scene is still about it. **Carry over**, in the Advanced view of the model card, keeps an entry the pick sent going in on that many next replies, after the pick's own, while the **Lore budget** has room (even when the pick sent nothing). It's 0, off, by default, and goes up to 5 replies. The **LoreBase tester** marks such an entry **Carried over**.
 
-Only a reply's own pick counts: what a pin or Carry over added doesn't carry over again, so nothing stays forever. A swipe or a regenerate answers the same message again, so it carries over what the replies before it sent, not what the reply it replaces sent. **Try a pick** never counts. On **Fast and Cheap [Jev]**, a carried entry stops carrying as soon as Jev, asked about it again, gives it under a 10% chance: the scene has moved on. One Jev only doubts, under the 25% a pick needs, still carries. **High Accuracy** rates no entry, so there it always carries for its replies. TauriTavern's own Sticky doesn't do this for LoreBase: an entry with a Sticky or a Cooldown stays TauriTavern's (see [the pills on a row](#the-pills-on-a-row)).
+Only a reply's own pick counts: what a pin or Carry over added doesn't carry over again, so nothing stays forever. A swipe or a regenerate answers the same message again, so it carries over what the replies before it sent, not what the reply it replaces sent. **Try a pick** never counts. On **Accurate and Fast [Jev]**, a carried entry keeps the parts it was sent with, so a long entry stays small; if it no longer cuts into as many parts as it did, it goes whole. On a Jev choice (**Fast and Cheap** or **Accurate and Fast**), a carried entry stops carrying as soon as Jev, asked about it again, gives it under a 10% chance: the scene has moved on. One Jev only doubts, under the 25% a pick needs, still carries. **High Accuracy** rates no entry, so there it always carries for its replies. TauriTavern's own Sticky doesn't do this for LoreBase: an entry with a Sticky or a Cooldown stays TauriTavern's (see [the pills on a row](#the-pills-on-a-row)).
 
 ### SillyTavern's own budget
 

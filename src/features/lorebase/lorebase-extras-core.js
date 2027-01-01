@@ -1,17 +1,35 @@
 /**
  * The entries a reply sends beside its pick, the pure rules: those pinned in the open chat, which always go first, and
- * those carried over from the last replies, which go after the pick's own. Each goes whole, within the lore budget: a
- * chat's first pin and the pick's best go in even when each alone passes the budget, while a carried-over entry goes
- * only while the budget has room; one that would pass the budget is left out while those after it may still fit. A pin
+ * those carried over from the last replies, which go after the pick's own. Each goes within the lore budget, a whole
+ * entry or, on Accurate and Fast [Jev], the parts it sends: a chat's first pin and the pick's best go in even when each
+ * alone passes the budget, while a carried-over entry goes only while the budget has room; one that would pass the
+ * budget is left out while those after it may still fit. A pin
  * goes even when the pick failed; what is carried over needs a pick that ran. An entry goes once, as the first of them
  * that holds it. The pins and the carried entries join the picks too, marked by `via`, so the LoreBase tester shows
  * them. Pure: no SillyTavern, no network.
  */
 import { scanKey } from './lorebase-delivery-core.js';
 import { entriesNamedInScene } from './lorebase-jev-core.js';
+import { textOfSentParts } from './lorebase-jev-parts-core.js';
 import { tableOfContents } from './lorebase-pick-core.js';
 import { pickedEntryOf, sentPickOf, wholeEntryTokens, withinLoreBudget } from './lorebase-reply-core.js';
 import { entryPassages, entryTitle, estimatedTokens } from './lorebase-splitter.js';
+
+// The well-formed entries of a list, each book and uid once, in their order, each as build(item, uid) shapes it.
+function uniqueEntriesOf(raw, build) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const entries = [];
+    for (const item of raw) {
+        const uid = Number(item?.uid);
+        if (typeof item?.bookName !== 'string' || !item.bookName || !Number.isInteger(uid)) continue;
+        const key = scanKey(item.bookName, uid);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        entries.push(build(item, uid));
+    }
+    return entries;
+}
 
 /**
  * A chat's pins as its metadata holds them: each book and uid once, in their order; what is not one is skipped.
@@ -19,25 +37,52 @@ import { entryPassages, entryTitle, estimatedTokens } from './lorebase-splitter.
  * @returns {Array<{bookName: string, uid: number}>}
  */
 export function pinsOf(raw) {
-    if (!Array.isArray(raw)) return [];
-    const seen = new Set();
-    const pins = [];
-    for (const item of raw) {
-        const uid = Number(item?.uid);
-        if (typeof item?.bookName !== 'string' || !item.bookName || !Number.isInteger(uid)) continue;
-        const key = scanKey(item.bookName, uid);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        pins.push({ bookName: item.bookName, uid });
-    }
-    return pins;
+    return uniqueEntriesOf(raw, (item, uid) => ({ bookName: item.bookName, uid }));
+}
+
+/**
+ * The parts an entry was sent in, as a carry record keeps them, when that record is one: whole numbers from 0, each
+ * once, below the entry's part count, and the tokens of those parts. null otherwise, so a record from before parts, or
+ * one that cannot be read, sends the entry whole.
+ * @param {unknown} raw
+ * @returns {{indexes: number[], count: number, tokens: number}|null}
+ */
+function sentPartsOf(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const { indexes, count, tokens } = raw;
+    if (!Number.isInteger(count) || count < 1) return null;
+    if (!Number.isFinite(tokens) || tokens < 0) return null;
+    if (!Array.isArray(indexes) || !indexes.length) return null;
+    if (!indexes.every(index => Number.isInteger(index) && index >= 0 && index < count)) return null;
+    if (new Set(indexes).size !== indexes.length) return null;
+    return { indexes: [...indexes].sort((a, b) => a - b), count, tokens };
+}
+
+/**
+ * The entries of a list as a carry record holds them: each book and uid once, in their order, with the parts it was
+ * sent in when it was sent in parts; what is not one is skipped. A record written before parts keeps its entry whole.
+ * @param {unknown} raw
+ * @returns {Array<{bookName: string, uid: number, sentParts?: {indexes: number[], count: number, tokens: number}}>}
+ */
+function sentEntriesOf(raw) {
+    return uniqueEntriesOf(raw, (item, uid) => {
+        const sentParts = sentPartsOf(item?.sentParts);
+        return { bookName: item.bookName, uid, ...(sentParts ? { sentParts } : {}) };
+    });
 }
 
 // The entries of a list that take part in the reply, each as a pick marked by where it came from.
 function extraPicksOf(list, books, via) {
     return list
         .filter(({ bookName, uid }) => books.find(book => book.bookName === bookName)?.entries.some(entry => entry.uid === uid))
-        .map(({ bookName, uid }) => ({ bookName, uid, title: entryTitle(pickedEntryOf(books, { bookName, uid })), via }));
+        .map(({ bookName, uid, sentParts }) => {
+            const entry = pickedEntryOf(books, { bookName, uid });
+            const parts = sentPartsOf(sentParts);
+            return {
+                bookName, uid, title: entryTitle(entry), via,
+                ...(parts && textOfSentParts(entry, parts) ? { sentParts: parts } : {}),
+            };
+        });
 }
 
 // What a pick charges the Lore budget: a pick sent whole its entry, a pick sent in parts the parts it sends, with the
@@ -64,7 +109,8 @@ function stillCarried(carried, lore) {
 /**
  * A reply's lore with its pinned and carried-over entries.
  * @param {import('./lorebase-reply-core.js').ReplyLore} lore - The pick's lore
- * @param {{pinned?: Array<{bookName: string, uid: number}>, carried?: Array<{bookName: string, uid: number}>}} extras
+ * @param {{pinned?: Array<{bookName: string, uid: number}>, carried?: Array<{bookName: string, uid: number,
+ *   sentParts?: {indexes: number[], count: number, tokens: number}}>}} extras
  * @param {Array<{bookName: string, entries: object[]}>} books - The books taking part, as the pick read them
  * @param {number} loreBudget - In tokens
  * @returns {import('./lorebase-reply-core.js').ReplyLore} The same lore when there is nothing to add
@@ -86,7 +132,9 @@ export function withExtraPicks(lore, { pinned = [], carried = [] }, books, loreB
     // A pin or the pick's best goes even when it alone passes the budget; carried entries only while the budget has room.
     const keepFirst = Boolean(pins.length || lore.sentPicks.length);
     const kept = withinLoreBudget(candidates, item => sentTokensOf(item, books), loreBudget, { keepFirst });
-    const sentPicks = kept.map(item => (item.via ? { ...sentPickOf(item, books), via: item.via } : item));
+    const sentPicks = kept.map(item => (item.via
+        ? { ...sentPickOf(item, books), via: item.via, ...(item.sentParts ? { sentParts: item.sentParts } : {}) }
+        : item));
     return { ...lore, picks: once([...pins, ...lore.picks, ...carriedOver]), sentPicks };
 }
 
@@ -95,11 +143,13 @@ export const CARRY_REPLIES_MAX = 5;
 
 /**
  * What the last replies sent, as the chat's metadata keeps it: one record per user message a reply answered, by its
- * index in the chat, with the entries the pick sent, and in a group chat the member whose reply it was; what is not
+ * index in the chat, with the entries the pick sent (and the parts of one sent in parts), and in a group chat the member
+ * whose reply it was; what is not
  * one is skipped. A record keeps a fingerprint of the chat up to that message (chatFingerprintAt), so an edit or a
  * deletion before or at it is found when the records are read (verifiedSends).
  * @param {unknown} raw
- * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number}>, fingerprint?: string}>}
+ * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number,
+ *   sentParts?: {indexes: number[], count: number, tokens: number}}>, fingerprint?: string}>}
  */
 export function recentSendsOf(raw) {
     if (!Array.isArray(raw)) return [];
@@ -108,7 +158,7 @@ export function recentSendsOf(raw) {
         .map(record => ({
             at: record.at,
             ...(typeof record.member === 'string' && record.member ? { member: record.member } : {}),
-            entries: pinsOf(record.entries),
+            entries: sentEntriesOf(record.entries),
             ...(typeof record.fingerprint === 'string' && record.fingerprint ? { fingerprint: record.fingerprint } : {}),
         }));
 }
@@ -164,13 +214,15 @@ export function verifiedSends(records, chat) {
  * order. A record past `at` is of a reply since deleted, or left out by a branch, so it goes too.
  * @param {Array<{at: number, member?: string, entries: object[]}>} records - From recentSendsOf
  * @param {number} at - The index in the chat of the user message the reply answers
- * @param {Array<{bookName: string, uid: number}>} entries - What the pick sent
+ * @param {Array<{bookName: string, uid: number, sentParts?: {indexes: number[], count: number,
+ *   tokens: number}}>} entries - What the pick sent
  * @param {string} [member] - In a group chat, the member whose reply this is
  * @param {string} [fingerprint] - The chat's fingerprint up to this user message (chatFingerprintAt)
- * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number}>, fingerprint?: string}>}
+ * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number,
+ *   sentParts?: {indexes: number[], count: number, tokens: number}}>, fingerprint?: string}>}
  */
 export function withSendsRecorded(records, at, entries, member = '', fingerprint = '') {
-    const recorded = { at, ...(member ? { member } : {}), entries: pinsOf(entries), ...(fingerprint ? { fingerprint } : {}) };
+    const recorded = { at, ...(member ? { member } : {}), entries: sentEntriesOf(entries), ...(fingerprint ? { fingerprint } : {}) };
     const memberOf = record => (typeof record.member === 'string' ? record.member : '');
     const isReplyReplaced = record => record.at === at && (memberOf(record) === member || !memberOf(record));
     const kept = [];
@@ -195,7 +247,7 @@ export function withSendsRecorded(records, at, entries, member = '', fingerprint
  * @param {Array<{at: number, member?: string, entries: object[]}>} records - From recentSendsOf
  * @param {number} at
  * @param {number} replies - 0 carries nothing
- * @returns {Array<{bookName: string, uid: number}>}
+ * @returns {Array<{bookName: string, uid: number, sentParts?: {indexes: number[], count: number, tokens: number}}>}
  */
 export function carriedFrom(records, at, replies) {
     const before = records
@@ -204,7 +256,7 @@ export function carriedFrom(records, at, replies) {
         .sort((left, right) => right.record.at - left.record.at || right.order - left.order)
         .slice(0, Math.max(0, replies))
         .flatMap(({ record }) => record.entries);
-    return pinsOf(before);
+    return sentEntriesOf(before);
 }
 
 /**

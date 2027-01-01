@@ -418,7 +418,7 @@ async function askForReplyLore(settings, turn, run, isReply) {
         if (getCurrentChatId() !== turn.chatId) return lore;
         // Saved with the chat without holding up the reply: the record is in the chat's metadata as soon as it's made.
         if (answered !== null && !lore.failure && run.isCurrent()) {
-            recordSendsHere(answered, lore.sentPicks.map(({ bookName, uid }) => ({ bookName, uid })))
+            recordSendsHere(answered, lore.sentPicks.map(({ bookName, uid, sentParts }) => ({ bookName, uid, ...(sentParts ? { sentParts } : {}) })))
                 .catch(error => log.warn('LoreBase: could not save what this reply sent, for Carry over', error));
         }
         const carried = answered !== null ? carriedHere(answered, carryReplies) : [];
