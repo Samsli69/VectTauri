@@ -284,14 +284,34 @@ export function recordKeyOf(record, name) {
 /**
  * Whether a book entry is still the one Entity-Lore wrote for a kept name: its title (comment) is the name it was
  * written under, or the entry handed in carries none to compare (a uid alone). An entry whose uid the book gave to
- * another one, as when the character's entry was deleted and a personal note made in its place, is not its own.
+ * another one, as when the character's entry was deleted and a personal note made in its place, is not its own. With
+ * the text hash the record holds, an entry whose title was renamed by the user and whose text is still the one written
+ * is its own (isTitleRenamedOf); an entry with another title and another text is another entry's.
  *
  * @param {string} keptName - The name the record holds the entry under
- * @param {{comment?: string}|null|undefined} entry - The book entry at the recorded uid
+ * @param {{comment?: string, content?: string}|null|undefined} entry - The book entry at the recorded uid
+ * @param {string} [contentHash] - The text hash the record holds, when the caller has it: an entry whose title changed
+ *   stays the character's while its text matches that hash
  * @returns {boolean}
  */
-export function isCharacterEntryOf(keptName, entry) {
-    return typeof entry?.comment !== 'string' || isSameName(entry.comment, keptName);
+export function isCharacterEntryOf(keptName, entry, contentHash = null) {
+    if (typeof entry?.comment !== 'string' || isSameName(entry.comment, keptName)) return true;
+    return typeof contentHash === 'string' && typeof entry.content === 'string'
+        && entryContentHash(entry.content) === contentHash;
+}
+
+/**
+ * Whether the book entry at a kept name's uid has its title renamed by the user, its text still the one the record
+ * holds: what makes it Edited by you rather than Deleted by you, while another entry that took the uid has neither.
+ *
+ * @param {string} keptName - The name the record holds the entry under
+ * @param {{comment?: string, content?: string}|null|undefined} entry - The book entry at the recorded uid
+ * @param {string} contentHash - The text hash the record holds
+ * @returns {boolean}
+ */
+function isTitleRenamedOf(keptName, entry, contentHash) {
+    if (typeof entry?.comment !== 'string' || isSameName(entry.comment, keptName)) return false;
+    return isCharacterEntryOf(keptName, entry, contentHash);
 }
 
 /**
@@ -392,7 +412,7 @@ export function withMissingEntriesDeleted(record, bookEntries) {
     }));
     const entries = Object.fromEntries(Object.entries(record.entries).map(([name, entry]) => {
         if (entry.state !== RECORD_STATE.written) return [name, entry];
-        const isHeldByCharacter = held.has(String(entry.uid)) && isCharacterEntryOf(name, held.get(String(entry.uid)));
+        const isHeldByCharacter = held.has(String(entry.uid)) && isCharacterEntryOf(name, held.get(String(entry.uid)), entry.contentHash);
         return [name, isHeldByCharacter ? entry : { ...entry, state: RECORD_STATE.deleted }];
     }));
     return { ...record, entries };
@@ -690,11 +710,12 @@ function loreEntryNamer(loreEntries) {
  * - The persona gets no entry unless chat.writePersona is true: one written for them before the option was on is
  *   never due while it is off and stays as it is, the row keeping its `uid` while the book holds it, for the user to
  *   open or delete. With the option on, the persona follows the same rules as any other character.
- * - A written entry is deleted by the user once its uid is gone from the book, locked while the user locked its
- *   character (T3), edited by the user once its text no longer matches the hash of its last write (D4), due to be
- *   rewritten once its character's names changed, on StoryArc's Entity tab or by Allow again (D17, `namesChangedBy`),
- *   due to catch up once its count reaches the count it was written at plus Catch up every (§5.1, D23), and written
- *   otherwise.
+ * - A written entry is deleted by the user once its uid is gone from the book, or the book gave its uid to another
+ *   entry (another title and another text), locked while the user locked its character (T3), edited by the user once its
+ *   text no longer matches the hash of its last write (D4), or once its title was renamed while its text still matches
+ *   that hash (`titleRenamed`), due to be rewritten once its character's names changed, on StoryArc's Entity tab or by
+ *   Allow again (D17, `namesChangedBy`), due to catch up once its count reaches the count it was written at plus Catch
+ *   up every (§5.1, D23), and written otherwise.
  * - A locked character is never due, so no run writes, catches up or rewrites it; one deleted, not named, another name
  *   of an entry or excluded stays so.
  * - A name the name check linked to an entry of another book reads as in that book while the link holds (E2,
@@ -714,7 +735,8 @@ function loreEntryNamer(loreEntries) {
  * @param {object} [options.chat] - What exclusionOf reads
  * @param {Array<{uid: string|number, content: string}>} [options.bookEntries] - The entries Entity-Lore's book holds now
  * @returns {object[]} each row with its `state`, and as it applies `writeAt`, `uid`, `writtenAtEvents`,
- *   `lastReadEventSortKey`, `namesChangedBy`, `sameAs`, `exclusion`, `lorebookEntry`, `keptApartFrom` or `isNamedByUser`
+ *   `lastReadEventSortKey`, `namesChangedBy`, `titleRenamed`, `sameAs`, `exclusion`, `lorebookEntry`, `keptApartFrom` or
+ *   `isNamedByUser`
  */
 export function entityLoreStates(rows, { record, writeAt, catchUpEvery, chat = {}, bookEntries = [] }) {
     const entryByUid = new Map(bookEntries.map(entry => [String(entry.uid), entry]));
@@ -736,8 +758,9 @@ export function entityLoreStates(rows, { record, writeAt, catchUpEvery, chat = {
         if (linked) return { ...row, state: ENTITY_STATE.inLorebook, lorebookEntry: linked };
         const isLocked = isCharacterLocked(record, row);
         if (!chat.writePersona && isPersonaRow(row, record, chat)) {
+            const bookEntry = entryByUid.get(String(entry?.uid));
             const isHeld = entry?.state === RECORD_STATE.written && hashByUid.has(String(entry.uid))
-                && isCharacterEntryOf(recordName, entryByUid.get(String(entry.uid)));
+                && isCharacterEntryOf(recordName, bookEntry, entry.contentHash);
             return { ...row, ...(isHeld ? { uid: entry.uid } : {}), state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona };
         }
         if (entry?.state === RECORD_STATE.deleted) return { ...row, state: ENTITY_STATE.deletedByUser };
@@ -745,9 +768,11 @@ export function entityLoreStates(rows, { record, writeAt, catchUpEvery, chat = {
             const written = { uid: entry.uid, writtenAtEvents: entry.writtenAtEvents, lastReadEventSortKey: entry.lastReadEventSortKey };
             if (!hashByUid.has(String(entry.uid))) return { ...row, ...written, state: ENTITY_STATE.deletedByUser };
             const held = { ...written, entryHash: hashByUid.get(String(entry.uid)) };
-            if (!isCharacterEntryOf(recordName, entryByUid.get(String(entry.uid)))) return { ...row, ...held, state: ENTITY_STATE.deletedByUser };
+            const bookEntry = entryByUid.get(String(entry.uid));
+            if (!isCharacterEntryOf(recordName, bookEntry, entry.contentHash)) return { ...row, ...held, state: ENTITY_STATE.deletedByUser };
             if (isLocked) return { ...row, ...held, state: ENTITY_STATE.locked };
-            if (held.entryHash !== entry.contentHash) return { ...row, ...held, state: ENTITY_STATE.editedByUser };
+            const titleRenamed = isTitleRenamedOf(recordName, bookEntry, entry.contentHash);
+            if (titleRenamed || held.entryHash !== entry.contentHash) return { ...row, ...held, ...(titleRenamed ? { titleRenamed: true } : {}), state: ENTITY_STATE.editedByUser };
             if (entry.namesChangedBy) return { ...row, ...held, state: ENTITY_STATE.rewriteDue, namesChangedBy: entry.namesChangedBy };
             const isCatchUpDue = row.eventCount >= entry.writtenAtEvents + catchUpEvery;
             return { ...row, ...held, state: isCatchUpDue ? ENTITY_STATE.catchUpDue : ENTITY_STATE.written };

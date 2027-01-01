@@ -393,7 +393,8 @@ async function disallowAgainIn(collectionKey, name) {
         const disallowed = withNameDisallowedAgain(record, name);
         if (!disallowed) return { problem: `${name} was never allowed again, so there is nothing to disallow.` };
         const heldEntry = disallowed.entryUid === null ? null : book?.bookEntries.find(entry => String(entry.uid) === String(disallowed.entryUid)) ?? null;
-        const isEntryHeld = Boolean(heldEntry) && isCharacterEntryOf(recordKeyOf(record, name) ?? name, heldEntry);
+        const written = recordOfName(record, name);
+        const isEntryHeld = Boolean(heldEntry) && isCharacterEntryOf(recordKeyOf(record, name) ?? name, heldEntry, written?.contentHash);
         if (heldEntry && !isEntryHeld) log.verbose(`${LOG} ${name}: the entry at #${heldEntry.uid} is no longer theirs, so it is left as it is`);
         if (isEntryHeld) await deleteEntryWithVectors(record.bookName, disallowed.entryUid, extension_settings.vecttauri);
         saveChatRecord(collectionKey, disallowed.record);
@@ -1060,9 +1061,9 @@ async function writeOneEntry(job, pick) {
     try {
         const standingEntry = isUpdate ? await bookEntryOf(job, pick.uid) : null;
         if (isUpdate && !standingEntry) return false;
-        // The uid must still hold the character's own entry, and the one the row was picked from: a note that took
-        // its place, or an edit made since, is never overwritten.
-        if (isUpdate && !isCharacterEntryOf(pick.name, standingEntry)) {
+        // The uid must still hold the character's own entry (a renamed title with its text unchanged included), and the
+        // one the row was picked from: a note that took its place, or an edit made since, is never overwritten.
+        if (isUpdate && !isCharacterEntryOf(pick.name, standingEntry, recordOfName(job.record, pick.name)?.contentHash)) {
             log.verbose(`${LOG} ${pick.name}: the entry at #${pick.uid} is no longer theirs, so its ${isCatchUp ? 'catch-up' : 'rewrite'} is left alone`);
             return false;
         }
@@ -1241,7 +1242,7 @@ async function saveUpdatedEntry(job, pick, otherNames, { content, lastReadEventS
     const entry = await bookEntryOf(job, pick.uid);
     const written = recordOfName(job.record, pick.name);
     const isCatchUp = pick.state === ENTITY_STATE.catchUpDue;
-    if (!entry || !isCharacterEntryOf(pick.name, entry)) return false;
+    if (!entry || !isCharacterEntryOf(pick.name, entry, written?.contentHash)) return false;
     const entryHash = entryContentHash(entry.content);
     const expectedHash = pick.entryHash ?? (pick.isEditAccepted ? readEntry?.contentHash : written?.contentHash);
     const hasChanged = expectedHash === undefined || entryHash !== expectedHash

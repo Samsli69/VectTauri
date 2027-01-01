@@ -9,7 +9,8 @@
  * list, a page of rows, each with its event count, its state and the buttons
  * that state offers, the names Allow again kept it apart from, why an entry is
  * due again when its names changed, on StoryArc's Entity tab or by Allow
- * again, and the entry of another book a row's name is in, by its own title or
+ * again, why an entry whose title was renamed by hand is Edited by you rather
+ * than Deleted by you, and the entry of another book a row's name is in, by its own title or
  * key or by the name check's link, with whether LoreBase reads a link's key in
  * this chat. Where Entity-Lore would write the character, and once it is
  * locked, Lock is a toggle whose padlock shows which: open in the success
@@ -274,6 +275,7 @@ function characterRow(row) {
         row.exclusion === EXCLUSION.persona && row.uid !== undefined ? { text: PERSONA_ENTRY_HINT } : null,
         row.state === ENTITY_STATE.sameAs ? { text: "To count the two as one, merge their names on StoryArc's Entity tab." } : null,
         row.namesChangedBy ? { text: NAMES_CHANGED_HINTS[row.namesChangedBy] } : null,
+        row.titleRenamed ? { text: "You renamed this entry's title; its text is unchanged, so Entity-Lore leaves it as it is." } : null,
         row.isNamedByUser ? { text: 'You allowed this name again, so its entry is written with no name check.' } : null,
     ].filter(Boolean);
     return listRow({

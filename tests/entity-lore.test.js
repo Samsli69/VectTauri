@@ -694,6 +694,31 @@ describe('a run (§4.2 to §4.6)', () => {
         expect(record().entries.Tamsin.writtenAtEvents).toBe(10);
     });
 
+    // Bug OBS-3: an entry whose title alone was renamed at its uid was read as Deleted by you (another entry taking
+    // the uid), and Rewrite anyway could not touch it. Its text is still the one written, so it is Edited by you.
+    it("reads an entry whose title alone was renamed as edited by the user, not deleted, and Rewrite now keeps its title", async () => {
+        host.events = eventsNaming('Tamsin', 40);
+        host.worldNames.push(BOOK);
+        host.chatBooks.push(BOOK);
+        const entry = { uid: 3, comment: 'Tamsin the Salt Trader', key: ['Tamsin'], content: 'Tamsin trades salt.' };
+        host.books[BOOK] = { entries: { 3: { ...entry } } };
+        const written = { state: 'written', uid: '3', writtenAtEvents: 10, lastReadEventSortKey: 0, contentHash: entryContentHash('Tamsin trades salt.') };
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: { Tamsin: written } } };
+
+        const { states } = await readEntityLoreCharacters();
+        expect(states.find(state => state.name === 'Tamsin')).toMatchObject({ state: 'edited_by_user', titleRenamed: true, uid: '3' });
+
+        await runAfterEventBase();
+        expect(host.ask).not.toHaveBeenCalled();
+        expect(record().entries.Tamsin.state).toBe('written');
+        expect(host.books[BOOK].entries[3]).toEqual(entry);
+
+        await writeEntityLoreEntryNow('Tamsin');
+        expect(saveEntryWithVectors).toHaveBeenCalledWith(BOOK, '3', { comment: 'Tamsin the Salt Trader', content: entryAbout('Tamsin'), keys: ['Tamsin'] }, host.settings);
+        expect(host.books[BOOK].entries[3].comment).toBe('Tamsin the Salt Trader');
+        expect(record().entries.Tamsin).toMatchObject({ state: 'written', writtenAtEvents: 40 });
+    });
+
     it('starts over when its book is gone: a new book, and the entry written again', async () => {
         host.events = eventsNaming('Tamsin', 12);
         host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: 'Deleted Book', entries: {

@@ -172,11 +172,12 @@ describe('the record', () => {
         expect(record.entries.Mira.state).toBe('written');
     });
 
-    it('marks deleted a written entry whose uid the book gave to another entry, whose title is not its own', () => {
+    it('marks deleted a written entry whose uid the book gave to another entry, but keeps one whose title alone was renamed', () => {
         const record = withWrittenEntry(emptyRecord(), 'Mira', { uid: 4, writtenAtEvents: 12, content: 'Mira text' });
         const after = withMissingEntriesDeleted(record, [{ uid: 4, comment: 'Harbor notes', content: 'A note of my own.' }]);
         expect(after.entries.Mira).toMatchObject({ state: RECORD_STATE.deleted, uid: '4' });
         expect(withMissingEntriesDeleted(record, [{ uid: 4, comment: 'Mira', content: 'Mira text' }]).entries.Mira.state).toBe(RECORD_STATE.written);
+        expect(withMissingEntriesDeleted(record, [{ uid: 4, comment: 'Mira the Smith', content: 'Mira text' }]).entries.Mira.state).toBe(RECORD_STATE.written);
     });
 
     it('starts over when its book is missing: no book named, written entries due again, the other answers kept', () => {
@@ -295,6 +296,17 @@ describe('entityLoreStates', () => {
         expect(entriesForName([byHand], 'Tess', ENTRY_UPDATE.rewrite)).toEqual([expect.objectContaining({ state: ENTITY_STATE.rewriteDue, isEditAccepted: true })]);
     });
 
+    it("reads an entry whose title alone was renamed as edited by the user, not deleted, while a uid reused with another text stays deleted", () => {
+        const record = withWrittenEntry(emptyRecord(), 'Tess', { uid: 3, writtenAtEvents: 12, content: 'Tess text' });
+        const stateOf = bookEntries => entityLoreStates([row('Tess', 13)], { record, ...options, bookEntries })[0];
+        const renamed = stateOf([{ uid: 3, comment: 'Tess the Smith', content: 'Tess text' }]);
+        expect(renamed).toMatchObject({ name: 'Tess', state: ENTITY_STATE.editedByUser, uid: '3', titleRenamed: true });
+        expect(entriesForName([renamed], 'Tess', ENTRY_UPDATE.rewrite)).toEqual([expect.objectContaining({ state: ENTITY_STATE.rewriteDue, isEditAccepted: true })]);
+        expect(stateOf([{ uid: 3, comment: 'Tess', content: 'Tess text' }])).toMatchObject({ state: ENTITY_STATE.written });
+        expect(stateOf([{ uid: 3, comment: 'Tess', content: 'Tess text' }])).not.toHaveProperty('titleRenamed');
+        expect(stateOf([{ uid: 3, comment: 'Tess the Smith', content: 'Tess text, edited too' }])).toMatchObject({ state: ENTITY_STATE.deletedByUser });
+    });
+
     it("puts the record first, found in any case, over the exclusions and Write at", () => {
         let record = withNameCheckAnswer(emptyRecord(), 'the bus driver', { state: RECORD_STATE.notNamed });
         record = withNameCheckAnswer(record, 'Corrie', { state: RECORD_STATE.sameAs, sameAs: 'Corin' });
@@ -329,6 +341,15 @@ describe('entityLoreStates', () => {
         expect(stateOf([row('Wren', 40)], { chat, record, bookEntries: [{ uid: 1, content: 'Wren text' }] })).toEqual([
             ['Wren', ENTITY_STATE.written, 12],
         ]);
+    });
+
+    it("keeps the persona's renamed entry openable, while a note that took its uid is not theirs", () => {
+        const chat = { personaNames: ['Wren Ashdown'] };
+        const written = withWrittenEntry(emptyRecord(), 'Wren', { uid: 1, writtenAtEvents: 12, content: 'Wren text' });
+        const renamed = entityLoreStates([row('Wren', 90)], { record: written, ...options, chat, bookEntries: [{ uid: 1, comment: 'Wren Ashdown (mine)', content: 'Wren text' }] })[0];
+        expect(renamed).toMatchObject({ state: ENTITY_STATE.excluded, exclusion: EXCLUSION.persona, uid: '1' });
+        const taken = entityLoreStates([row('Wren', 90)], { record: written, ...options, chat, bookEntries: [{ uid: 1, comment: 'Harbor notes', content: 'A note of my own.' }] })[0];
+        expect(taken).not.toHaveProperty('uid');
     });
 
     it("takes a character for the persona by a name the name check matched to it, its entry still in the book or not", () => {

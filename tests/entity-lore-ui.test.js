@@ -81,6 +81,11 @@ describe("a character's row (§3's table)", () => {
         expect(subsOf(holder)).toEqual(["Entity-Lore no longer updates this entry, but LoreBase still uses it. You can delete it in TauriTavern's World Info."]);
     });
 
+    it('says when an entry is Edited by you because only its title was renamed', () => {
+        expect(subsOf(rowOf(ENTITY_STATE.editedByUser, { uid: '3', titleRenamed: true }))).toEqual(["You renamed this entry's title; its text is unchanged, so Entity-Lore leaves it as it is."]);
+        expect(subsOf(rowOf(ENTITY_STATE.editedByUser, { uid: '3' }))).toEqual([]);
+    });
+
     it("names each button's character and entry, and what it does", () => {
         const [open, catchUpAnyway, rewriteAnyway] = rowOf(ENTITY_STATE.editedByUser, { uid: '3' }).querySelectorAll('button');
         expect({ ...open.dataset }).toEqual({ i18nTitle: 'Open entry', entityLoreAction: ENTITY_LORE_ACTION.openEntry, name: 'Tamsin', uid: '3' });

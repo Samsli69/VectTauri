@@ -73,7 +73,7 @@ Under that is the list of characters, 1 row each. The row says where they stand,
 | Written at 12 events | Has an entry, up to date | Open entry, Catch up now, Rewrite now, Lock |
 | Catch-up due | 30 more events since its last write | Open entry, Catch up now, Rewrite now, Lock |
 | Rewrite due | Its names changed, so the next run rewrites it | Open entry, Rewrite now, Lock |
-| Edited by you | You changed the entry by hand | Open entry, Catch up anyway, Rewrite anyway, Lock |
+| Edited by you | You changed the entry by hand, its text or its title alone | Open entry, Catch up anyway, Rewrite anyway, Lock |
 | Deleted by you | You deleted the entry in TauriTavern | Allow again |
 | Not a named character | The name check called it a role | Allow again |
 | Same as Captain Reyes | Another name of a character who has an entry | Allow again |
@@ -89,7 +89,7 @@ A name you allowed on a **Not a named character** row also gets **Disallow again
 
 ## Your edits win
 
-If you edit an entry by hand, Entity-Lore never catches it up or rewrites it on its own again. Its row says **Edited by you**. **Catch up anyway** and **Rewrite anyway** are there for when you want it to, and each one asks first.
+If you edit an entry by hand, or only rename its title, Entity-Lore never catches it up or rewrites it on its own again. Its row says **Edited by you**. **Catch up anyway** and **Rewrite anyway** are there for when you want it to, and each one asks first. Renaming its title keeps the entry yours: it is not read as deleted because another entry took its uid.
 
 If you delete an entry in TauriTavern, it stays deleted. Its row says **Deleted by you**, and nothing writes it again until you press **Allow again**.
 
