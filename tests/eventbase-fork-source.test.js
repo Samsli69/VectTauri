@@ -50,6 +50,7 @@ vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
     setCollectionWindowSize: vi.fn(),
     loadEventWindows: vi.fn(async () => ({ isRead: true })),
     windowsReadOf: registryKey => host.windows[registryKey] ?? [],
+    writeEventBaseProgress: vi.fn(),
 }));
 // Other chats' collections locked to the branch, never its own (sharedCollectionsLockedHere).
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
@@ -70,7 +71,7 @@ const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../sr
 const { insertChunksWithVectors, removeCollectionLock } = await import('../src/features/collections/index.js');
 const { deleteVectorItems, getSavedHashes } = await import('../src/features/vector-backend/index.js');
 const { useChatCollection } = await import('../src/features/eventbase/eventbase-chat-collections.js');
-const { markWindowExtracted, setVectorizationTip } = await import('../src/features/eventbase/eventbase-store.js');
+const { markWindowExtracted, setVectorizationTip, writeEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
 
 const SETTINGS = { vector_backend: 'qdrant' };
 const BRANCH_FIRST = `vf_eventbase_qdrant_wren_keeper_${ids.branch}`;
@@ -185,6 +186,39 @@ describe('the chat a fork writes into', () => {
         expect(markWindowExtracted).not.toHaveBeenCalledWith(['105', '106'], expect.anything());
         expect(markWindowExtracted.mock.calls.every(([, registryKey]) => registryKey === `qdrant:${BRANCH_FIRST}`)).toBe(true);
         expect(setVectorizationTip).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, 4);
+    });
+
+    it('forks a parent whose shared windows all came back empty: creates the branch collection, marks the read windows and tip, and copies nothing', async () => {
+        // The parent read its four shared messages in two windows, both with no events.
+        host.windows[`qdrant:${PARENT_LATER}`] = ['101,102', '103,104'];
+        host.chunks = { [PARENT_LATER]: [] };
+        host.lockedToBranch = [`qdrant:${PARENT_LATER}`];
+        const { source } = await findEventBaseForkSource(SETTINGS);
+        expect(source).toMatchObject({ collectionId: PARENT_LATER, sharedPrefixLength: 4 });
+
+        const result = await forkEventBaseFromSource(SETTINGS, source);
+
+        expect(result).toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}`, eventCount: 0, tip: 4 });
+        expect(insertChunksWithVectors).not.toHaveBeenCalled();
+        expect(deleteVectorItems).not.toHaveBeenCalled();
+        expect(markWindowExtracted).toHaveBeenCalledWith(['101', '102'], `qdrant:${BRANCH_FIRST}`);
+        expect(markWindowExtracted).toHaveBeenCalledWith(['103', '104'], `qdrant:${BRANCH_FIRST}`);
+        expect(setVectorizationTip).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, 4);
+        expect(writeEventBaseProgress).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { hasNoEventsYet: true });
+        expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: 'Harbor Night - branch' });
+        expect(removeCollectionLock).toHaveBeenCalledWith(`qdrant:${PARENT_LATER}`, 'Harbor Night - branch');
+    });
+
+    it('refuses before writing when the split has neither events nor read windows', async () => {
+        host.windows[`qdrant:${PARENT_LATER}`] = [];
+        const source = {
+            origin: 'window-record', collectionId: PARENT_LATER, registryKey: `qdrant:${PARENT_LATER}`,
+            sharedPrefixLength: 2, chatMessageCount: 4, chunks: [], branch: { chatId: 'Harbor Night - branch', chatUUID: ids.branch },
+        };
+        await expect(forkEventBaseFromSource(SETTINGS, source)).rejects.toThrow('has no events and no read windows before message 2, so nothing was forked');
+        expect(insertChunksWithVectors).not.toHaveBeenCalled();
+        expect(markWindowExtracted).not.toHaveBeenCalled();
+        expect(useChatCollection).not.toHaveBeenCalled();
     });
 
     it('refuses to fork into a collection that already holds events, leaving them untouched', async () => {

@@ -31,7 +31,7 @@ import {
 import { deleteVectorItems, getSavedHashes } from '../vector-backend/index.js';
 import { getModelFromSettings } from '../embedding/index.js';
 import { branchParentChatId, sharedCollectionsLockedHere, useChatCollection } from './eventbase-chat-collections.js';
-import { loadEventWindows, markWindowExtracted, setVectorizationTip, getCollectionWindowSize, setCollectionWindowSize, windowsReadOf } from './eventbase-store.js';
+import { loadEventWindows, markWindowExtracted, setVectorizationTip, getCollectionWindowSize, setCollectionWindowSize, windowsReadOf, writeEventBaseProgress } from './eventbase-store.js';
 import { windowFingerprint } from './eventbase-window-record-core.js';
 import { sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import {
@@ -197,8 +197,17 @@ export async function forkEventBaseFromSource(settings, source) {
         const sourceChunks = source.chunks ?? await fetchPortableChunks(source.collectionId, settings);
         copiedChunks = selectChunksBeforeSplit(sourceChunks, source.sharedPrefixLength)
             .map(chunk => toBranchChunk(chunk, chatUUID));
-        if (copiedChunks.length === 0) {
-            throw new Error(`${source.collectionId} has no events before message ${source.sharedPrefixLength}`);
+        // The parent's windows that ended before the split stay read in the branch, those that gave no event included:
+        // the branch must not pay for reading them again, and the count of what is left to read starts after them. A
+        // window straddling the split, or after it, is the parent's own story and is read in the branch.
+        const parentWindows = windowsReadOf(source.registryKey);
+        const branchMessageHashes = distinguishRepeats(storyMessages()).map(sourceMessageHashes);
+        const { windows: readBeforeSplit, tip: windowsTip } = windowsReadBeforeSplit(parentWindows, branchMessageHashes, source.sharedPrefixLength);
+        // A parent whose windows before the split all gave no events has nothing to copy, but those windows are still read:
+        // the branch forks their read windows and tip, with an empty target collection. Only a split with neither events
+        // nor read windows has nothing to fork.
+        if (copiedChunks.length === 0 && readBeforeSplit.length === 0) {
+            throw new Error(`${source.collectionId} has no events and no read windows before message ${source.sharedPrefixLength}, so nothing was forked`);
         }
         const missingVectorCount = copiedChunks.filter(c => !Array.isArray(c.vector) || c.vector.length === 0).length;
         if (missingVectorCount > 0) {
@@ -226,11 +235,13 @@ export async function forkEventBaseFromSource(settings, source) {
         }
 
         progressTracker.updateChunks(copiedChunks.length);
-        progressTracker.updateProgress(2, `Copying ${copiedChunks.length} events...`);
-        isCopyInProgress = true;
-        await insertChunksWithVectors(targetCollectionId, copiedChunks, settings, (done, total) => {
-            progressTracker.updateEmbeddingProgress(done, total);
-        }, abortController.signal);
+        progressTracker.updateProgress(2, copiedChunks.length > 0 ? `Copying ${copiedChunks.length} events...` : 'Marking the parent\'s read windows...');
+        if (copiedChunks.length > 0) {
+            isCopyInProgress = true;
+            await insertChunksWithVectors(targetCollectionId, copiedChunks, settings, (done, total) => {
+                progressTracker.updateEmbeddingProgress(done, total);
+            }, abortController.signal);
+        }
         progressTracker.updateProgress(3, 'Activating for this chat...');
         registerCollection(targetRegistryKey);
         const { storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges } = getCollectionMeta(source.registryKey);
@@ -247,12 +258,6 @@ export async function forkEventBaseFromSource(settings, source) {
         }
 
         const { tip: eventTip, sourceHashLists } = summarizeCopiedWindows(copiedChunks);
-        // The parent's windows that ended before the split stay read in the branch, those that gave no event included:
-        // the branch must not pay for reading them again, and the count of what is left to read starts after them. A
-        // window straddling the split, or after it, is the parent's own story and is read in the branch.
-        const parentWindows = windowsReadOf(source.registryKey);
-        const branchMessageHashes = distinguishRepeats(storyMessages()).map(sourceMessageHashes);
-        const { windows: readBeforeSplit, tip: windowsTip } = windowsReadBeforeSplit(parentWindows, branchMessageHashes, source.sharedPrefixLength);
         const tip = Math.max(eventTip, windowsTip);
         const markedFingerprints = new Set();
         for (const sourceHashes of [...sourceHashLists, ...readBeforeSplit]) {
@@ -264,10 +269,13 @@ export async function forkEventBaseFromSource(settings, source) {
         setVectorizationTip(targetRegistryKey, tip);
         const sourceWindowSize = getCollectionWindowSize(source.registryKey);
         if (typeof sourceWindowSize === 'number') setCollectionWindowSize(targetRegistryKey, sourceWindowSize);
+        // An empty target whose windows are read is a record to keep: hasNoEventsYet stops the next run's empty-collection
+        // check from clearing the windows and tip the fork carried over, as it would a stale record.
+        if (copiedChunks.length === 0) writeEventBaseProgress(targetRegistryKey, { hasNoEventsYet: true });
 
         isCopyInProgress = false;
         log.lifecycle(`[EventBase][fork] copied ${copiedChunks.length} event(s) from ${source.collectionId} into ${targetCollectionId}; tip=${tip}, split=${source.sharedPrefixLength}`);
-        progressTracker.complete(true, `Forked ${copiedChunks.length} events from the parent chat`);
+        progressTracker.complete(true, copiedChunks.length > 0 ? `Forked ${copiedChunks.length} events from the parent chat` : 'Forked the parent\'s read windows, with no events to copy');
         return { collectionId: targetCollectionId, registryKey: targetRegistryKey, eventCount: copiedChunks.length, tip };
     } catch (error) {
         if (isCopyInProgress) {
