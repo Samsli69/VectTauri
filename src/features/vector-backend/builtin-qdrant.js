@@ -141,8 +141,15 @@ function resolveWithPayload(value) {
 function isExternalUrl(url) {
     if (!/^https?:\/\//i.test(url)) return false;
     const origin = globalThis.window?.location?.origin;
-    if (origin && url.startsWith(origin)) return false;
-    return true;
+    if (!origin) return true;
+    try {
+        // Compare parsed origins, not prefixes: "http://127.0.0.1:3080.attacker.tld" starts with the page origin
+        // "http://127.0.0.1:3080" but is another host, so a prefix match would send it the Qdrant api-key outside
+        // the guarded fallback.
+        return new URL(url).origin !== origin;
+    } catch {
+        return true;
+    }
 }
 
 /**

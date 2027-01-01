@@ -222,6 +222,62 @@ describe('builtin Qdrant REST transport', () => {
         }
     });
 
+    it('treats a host that only starts with the page origin as external, not as same-origin (VB-O3)', async () => {
+        const proxyCalls = [];
+        globalThis.fetch = vi.fn(async (url) => {
+            const requested = String(url);
+            if (!requested.startsWith('/proxy/')) throw new TypeError('Failed to fetch');
+            proxyCalls.push(requested);
+            const target = new URL(decodeURIComponent(requested.slice('/proxy/'.length)));
+            if (target.pathname === '/collections') return json({ result: { collections: [] } });
+            if (target.pathname === '/') return json({ version: '1.15.0' });
+            return json({ result: { payload_schema: {} } });
+        });
+        const hadWindow = globalThis.window;
+        globalThis.window = { ...(hadWindow ?? {}), location: { origin: 'http://127.0.0.1:3080' }, __TAURITAVERN__: { abiVersion: 2 } };
+        try {
+            const response = await post(`${H}/backend/init/qdrant`, {
+                // Starts with the page origin as a string, but its parsed origin is attacker.tld.
+                url: 'http://127.0.0.1:3080@attacker.tld', host: null, port: null, apiKey: 'qd-key',
+            });
+
+            expect(response.ok).toBe(true);
+            expect(proxyCalls[0]).toBe(`/proxy/${encodeURIComponent('http://127.0.0.1:3080@attacker.tld/collections')}`);
+        } finally {
+            if (hadWindow === undefined) delete globalThis.window; else globalThis.window = hadWindow;
+        }
+    });
+
+    it('keeps a same-origin Qdrant URL out of the host proxy (VB-O3)', async () => {
+        const proxyCalls = [];
+        let failHealth = false;
+        globalThis.fetch = vi.fn(async (url) => {
+            const requested = String(url);
+            if (requested.startsWith('/proxy/')) {
+                proxyCalls.push(requested);
+                return json({ result: {} });
+            }
+            if (failHealth) throw new TypeError('Failed to fetch');
+            const parsed = new URL(requested);
+            if (parsed.pathname === '/collections') return json({ result: { collections: [] } });
+            if (parsed.pathname === '/') return json({ version: '1.15.0' });
+            if (parsed.pathname.startsWith('/collections/')) return json({ result: { payload_schema: {} } });
+            return json({ result: true });
+        });
+        const hadWindow = globalThis.window;
+        globalThis.window = { ...(hadWindow ?? {}), location: { origin: 'http://127.0.0.1:3080' }, __TAURITAVERN__: { abiVersion: 2 } };
+        try {
+            const initialized = await post(`${H}/backend/init/qdrant`, { host: '127.0.0.1', port: 3080, url: null, apiKey: null });
+            expect(initialized.ok).toBe(true);
+            failHealth = true;
+            const health = await builtinFetch(`${H}/backend/health/qdrant`, { method: 'GET' });
+            expect((await health.json()).healthy).toBe(false);
+            expect(proxyCalls).toEqual([]);
+        } finally {
+            if (hadWindow === undefined) delete globalThis.window; else globalThis.window = hadWindow;
+        }
+    });
+
     it('refuses Cloud without a key and names the Qdrant key box on the Core page', async () => {
         const response = await post(`${H}/backend/init/qdrant`, {
             url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: null,
