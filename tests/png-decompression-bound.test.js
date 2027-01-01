@@ -17,7 +17,7 @@
  */
 
 import { deflateRawSync } from 'node:zlib';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({ logWarn: vi.fn(), logError: vi.fn() }));
 
@@ -155,6 +155,10 @@ beforeEach(() => {
     vi.unstubAllGlobals();
 });
 
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
 describe('PNG zTXt decompression bound', () => {
     it('still extracts a small payload through the real DecompressionStream', async () => {
         const payload = { type: 'collection', collection: { name: 'harbor' } };
@@ -234,5 +238,30 @@ describe('PNG zTXt decompression bound', () => {
         const exportData = { chunks: Array.from({ length: 65 }, () => ({ text: wide })) };
 
         await expect(embedDataInPNG(exportData, PNG_SIGNATURE)).rejects.toThrow(/128 MiB.*JSON/);
+    });
+});
+
+describe('PNG tEXt fallback when CompressionStream is unavailable', () => {
+    function pngWithNoText() {
+        return concat(PNG_SIGNATURE, chunk('IEND', new Uint8Array(0)));
+    }
+
+    it('writes and reads non-ASCII text back as UTF-8 instead of mojibake', async () => {
+        vi.stubGlobal('CompressionStream', undefined);
+        const payload = { type: 'collection', collection: { name: 'café — 東京 🐇' }, note: 'éàü' };
+
+        const png = await embedDataInPNG(payload, pngWithNoText());
+
+        expect(host.logWarn.mock.calls.flat().map(String).join(' ')).toMatch(/uncompressed tEXt/);
+        await expect(extractDataFromPNG(png)).resolves.toEqual(payload);
+    });
+
+    it('writes a tEXt payload larger than the argument limit without a RangeError', async () => {
+        vi.stubGlobal('CompressionStream', undefined);
+        const payload = { type: 'collection', chunks: [{ text: 'a'.repeat(200 * 1024) }] };
+
+        const png = await embedDataInPNG(payload, pngWithNoText());
+
+        await expect(extractDataFromPNG(png)).resolves.toEqual(payload);
     });
 });

@@ -386,6 +386,40 @@ function insertChunkBeforeIEND(originalPng, newChunk) {
 // EXPORT FUNCTIONS
 // ============================================================================
 
+// The tEXt fallback stores base64 of the payload's UTF-8 bytes. Both directions work in bounded chunks (and
+// decode to bytes before TextDecoder): spreading a whole payload into String.fromCharCode throws RangeError
+// past the engine's argument limit (~131k bytes), and atob's binary string decoded as UTF-8 text is mojibake
+// for every non-ASCII character.
+const BASE64_CHUNK_SIZE = 0x8000;
+
+/**
+ * Base64-encodes bytes without spreading them into one call.
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+function bytesToBase64(bytes) {
+    const parts = [];
+    for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_SIZE) {
+        const chunk = bytes.subarray(offset, offset + BASE64_CHUNK_SIZE);
+        let binary = '';
+        for (let i = 0; i < chunk.length; i++) binary += String.fromCharCode(chunk[i]);
+        parts.push(binary);
+    }
+    return btoa(parts.join(''));
+}
+
+/**
+ * Decodes base64 back into the UTF-8 text its bytes hold.
+ * @param {string} text
+ * @returns {string}
+ */
+function base64ToUtf8(text) {
+    const binary = atob(text);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+}
+
 /**
  * Creates a zTXt chunk with compressed data
  * @param {string} keyword - Chunk keyword
@@ -413,7 +447,7 @@ async function createZTXtChunk(keyword, text) {
     } else {
         // Fall back to tEXt with base64 encoding
         log.warn('VectFox PNG: Using uncompressed tEXt chunk (compression unavailable)');
-        const base64 = btoa(String.fromCharCode(...textBytes));
+        const base64 = bytesToBase64(textBytes);
         const base64Bytes = new TextEncoder().encode(base64);
 
         // tEXt format: keyword + null + text
@@ -458,14 +492,14 @@ async function readTextChunk(chunk, budget = { used: 0 }) {
     const keyword = new TextDecoder().decode(chunk.data.slice(0, nullIndex));
 
     if (chunk.type === 'tEXt') {
-        // tEXt: keyword + null + text
+        // tEXt: keyword + null + text. VectFox's fallback stores base64 of the UTF-8 bytes; a plain chunk another
+        // writer put in the file is not base64 and is read as the text it holds.
         const textData = chunk.data.slice(nullIndex + 1);
         const text = new TextDecoder().decode(textData);
 
         // Check if it's base64 encoded (our fallback format)
         try {
-            const decoded = atob(text);
-            return { keyword, text: decoded };
+            return { keyword, text: base64ToUtf8(text) };
         } catch {
             return { keyword, text };
         }
