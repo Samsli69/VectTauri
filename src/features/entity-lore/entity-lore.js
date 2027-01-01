@@ -676,7 +676,7 @@ async function readChatEntities(settings) {
         bookEntries = Object.values((await loadWorldInfo(record.bookName))?.entries ?? {});
         record = withMissingEntriesDeleted(record, bookEntries);
     }
-    const exclusions = await chatExclusions(record.bookName, settings);
+    const exclusions = await chatExclusions(record.bookName, settings, { record, ownBookEntries: bookEntries });
     const states = statesOf(settings, { registryKey, events, merges, rows, record, exclusions, bookEntries });
     return { registryKey, events, merges, rows, record, bookEntries, exclusions, states };
 }
@@ -702,14 +702,16 @@ function statesOf(settings, { registryKey, events, merges, rows, record, exclusi
 
 /**
  * What excludes a name in the open chat (§4.2): its characters, the persona, the entries of every book it loads but
- * Entity-Lore's own, by their titles and keys, and its characters' card descriptions. Those entries are also the titles
- * the name check is shown and the entries a link names (E1, E2). A book that cannot be read is logged and excludes
- * nothing.
+ * Entity-Lore's own, and its own book's entries the record does not hold (a personal entry the user wrote there, or
+ * one that took the uid of a character's deleted entry), by their titles and keys, and its characters' card
+ * descriptions. Those entries are also the titles the name check is shown and the entries a link names (E1, E2). A
+ * book that cannot be read is logged and excludes nothing.
  * @param {string} ownBookName - Entity-Lore's book, '' while it has none
  * @param {object} settings - VectFox settings
+ * @param {{record?: object, ownBookEntries?: object[]}} [own] - The record and its own book's entries as read
  * @returns {Promise<object>} What exclusionOf reads
  */
-async function chatExclusions(ownBookName, settings) {
+async function chatExclusions(ownBookName, settings, { record = { entries: {} }, ownBookEntries = [] } = {}) {
     const characters = chatCharacters();
     const loreEntries = [];
     for (const bookName of chatBookNames().filter(name => name !== ownBookName)) {
@@ -719,6 +721,15 @@ async function chatExclusions(ownBookName, settings) {
             for (const entry of Object.values(book?.entries ?? {})) loreEntries.push(loreEntryOf(bookName, entry, decidedUids));
         } catch (error) {
             log.warn(`${LOG} Lorebook "${bookName}" could not be read, so its names exclude no one this run:`, error);
+        }
+    }
+    // Entity-Lore's own entries are the record's; any other entry in its own book is the user's. It excludes names as an
+    // entry of any other book does, so a run never writes a duplicate of the persona's or a character's entry.
+    if (ownBookName && ownBookEntries.length) {
+        const recordUids = new Set(writtenEntryUids(record));
+        const decidedUids = decidedUidsHere(ownBookName, { entries: Object.fromEntries(ownBookEntries.map(entry => [String(entry.uid), entry])) });
+        for (const entry of ownBookEntries) {
+            if (!recordUids.has(String(entry.uid))) loreEntries.push(loreEntryOf(ownBookName, entry, decidedUids));
         }
     }
     return {

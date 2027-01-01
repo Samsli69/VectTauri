@@ -419,6 +419,48 @@ describe('a run (§4.2 to §4.6)', () => {
         expect(record().entries.Wren).toMatchObject({ state: 'written', uid: '0' });
     });
 
+    // Bug L7: personal entries in Entity-Lore's own book were never read as exclusions, so a run wrote a duplicate of
+    // the persona's entry (writePersona is on by default) or a character's.
+    it("reads personal entries of its own book as exclusions, so it never writes a duplicate of the persona or a character", async () => {
+        host.settings.entity_lore_write_persona = true;
+        host.worldNames.push(BOOK);
+        host.chatBooks.push(BOOK);
+        const personal = {
+            3: { uid: 3, comment: 'Wren Ashdown', key: ['Wren', 'Wren Ashdown'], content: 'Wren keeps her own notes.' },
+            4: { uid: 4, comment: 'Tamsin', key: ['Tamsin'], content: 'My own notes on Tamsin.' },
+        };
+        host.books[BOOK] = { entries: structuredClone(personal) };
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: {} } };
+        host.events = [...eventsNaming('Wren', 12), ...eventsNaming('Tamsin', 12)];
+
+        const { states } = await readEntityLoreCharacters();
+        const stateOf = name => states.find(state => state.name === name);
+        expect(stateOf('Wren')).toMatchObject({ state: 'excluded', exclusion: 'lorebook' });
+        expect(stateOf('Wren').lorebookEntry).toMatchObject({ bookName: BOOK, uid: '3', title: 'Wren Ashdown' });
+        expect(stateOf('Tamsin')).toMatchObject({ state: 'excluded', exclusion: 'lorebook' });
+        expect(stateOf('Tamsin').lorebookEntry).toMatchObject({ bookName: BOOK, uid: '4', title: 'Tamsin' });
+
+        await runAfterEventBase();
+        expect(host.ask).not.toHaveBeenCalled();
+        expect(createLorebookEntry).not.toHaveBeenCalled();
+        expect(saveEntryWithVectors).not.toHaveBeenCalled();
+        expect(host.books[BOOK].entries).toEqual(personal);
+    });
+
+    it('keeps reading its own recorded entries as its own, not as personal lorebook exclusions', async () => {
+        host.settings.entity_lore_write_persona = true;
+        host.worldNames.push(BOOK);
+        host.chatBooks.push(BOOK);
+        const entry = { uid: 0, comment: 'Wren', key: ['Wren'], content: 'Wren sails.' };
+        host.books[BOOK] = { entries: { 0: { ...entry } } };
+        const written = { state: 'written', uid: '0', writtenAtEvents: 12, contentHash: entryContentHash('Wren sails.') };
+        host.collectionMeta[REGISTRY_KEY] = { entityLore: { bookName: BOOK, entries: { Wren: written } } };
+        host.events = eventsNaming('Wren', 12);
+
+        const { states } = await readEntityLoreCharacters();
+        expect(states.find(state => state.name === 'Wren')).toMatchObject({ state: 'written', uid: '0' });
+    });
+
     it("leaves the persona's entry of an earlier run as it is, its keys too, even as the name check finds a nickname of theirs", async () => {
         host.worldNames.push(BOOK);
         host.chatBooks.push(BOOK);
