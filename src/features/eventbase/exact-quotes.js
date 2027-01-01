@@ -11,6 +11,7 @@ import {
     CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, EXACT_QUOTES_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG,
 } from '../../shared/constants.js';
 import { resolveRetrievalTimeoutMs } from '../../shared/retrieval-budget.js';
+import { eventWrapperTagNames } from '../../shared/eventbase-injection-core.js';
 import { ON_STEP_FAILURE, STEP_KINDS, settleWithinRun, startTimedRun } from '../../shared/timed-run.js';
 import { canEmbedQueryTexts, embeddingProviderLabel, embeddingSetupProblem } from '../embedding/index.js';
 import { cleanText } from '../text-cleaning/index.js';
@@ -113,7 +114,7 @@ export async function injectExactQuotes(prompt, settings, inUse, contextSize, { 
     const known = [slotText(EVENTBASE_PROMPT_TAG), ...OTHER_TAGS.map(slotText), loreText];
     const { quotes } = await findQuotes(readingOf(story, { before: line.place, ask: line.text, known, collectionId }), collectionId, settings, signal);
     if (!quotes.length || signal?.aborted || getChatUUID() !== uuid) return;
-    setExtensionPrompt(EXACT_QUOTES_PROMPT_TAG, exactQuotesBlock(quotes), settings.position, settings.depth, false);
+    setExtensionPrompt(EXACT_QUOTES_PROMPT_TAG, exactQuotesBlock(quotes, { tags: eventWrapperTagNames(settings) }), settings.position, settings.depth, false);
     log.lifecycle(`[Exact quotes] Quoted message(s) ${quotes.map(({ index }) => index).join(', ')} by ${quotes[0].askedAs ? 'meaning' : 'the very words'}: no memory in this prompt held them`);
 }
 
@@ -135,5 +136,5 @@ export async function previewExactQuotes(message, settings, memoryText) {
     const known = [memoryText, ...OTHER_TAGS.map(slotText)];
     const reading = readingOf(story, { before: story.messages.length, ask: message, known, collectionId });
     const { quotes, compared } = await findQuotes(reading, collectionId, settings, null);
-    return { text: exactQuotesBlock(quotes), compared };
+    return { text: exactQuotesBlock(quotes, { tags: eventWrapperTagNames(settings) }), compared };
 }

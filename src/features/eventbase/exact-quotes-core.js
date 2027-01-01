@@ -15,6 +15,7 @@
  */
 import { wordsOf } from '../../shared/message-words.js';
 import { cosineOf, vectorNorm } from '../../shared/vector-math.js';
+import { eventWrapperTagNames, sanitizeEventLine } from '../../shared/eventbase-injection-core.js';
 
 const QUOTE_LIMIT = 2;
 const QUOTE_LENGTH = 400;
@@ -392,16 +393,24 @@ const QUOTES_HEADER = 'Passages from older messages, word for word, about a deta
     + 'Each is a past moment: it may have changed since, and only those who were there know it.';
 
 /**
- * The quotes as the prompt holds them, numbered as the events' messages are.
+ * The quotes as the prompt holds them, numbered as the events' messages are. The speaker, the passage, the secret's
+ * audience and the player's own words are untrusted message/collection text, so they are neutralized as events are
+ * (sanitizeEventLine): macros are defused and the memory wrappers cannot be opened or closed from a quote.
  * @param {Array<{index: number, name: string, text: string, audiences?: string[], askedAs?: string}>} quotes -
  *   audiences: who alone knows each secret of the message's scene (secretAudiencesAt); askedAs: the player's own words for
  *   it, of a quote found by meaning
+ * @param {{tags?: string[]}} [options] - tags: wrapper names to protect, from eventWrapperTagNames(settings); the built-in
+ *   wrappers by default
  * @returns {string} '' with no quote
  */
-export function exactQuotesBlock(quotes) {
+export function exactQuotesBlock(quotes, { tags = eventWrapperTagNames(null) } = {}) {
     if (!quotes.length) return '';
     return [QUOTES_HEADER, ...quotes.map(({ index, name, text, audiences = [], askedAs }) => {
-        const secret = audiences.length ? ` (this scene holds a secret known only to ${audiences.join('; another only to ')})` : '';
-        return `- msg ${index}, ${name.replace(/\s+/g, ' ').trim() || 'unknown'}${secret}${askedAs ? `, perhaps what the player calls “${askedAs}”` : ''}: “${text}”`;
+        const secret = audiences.length
+            ? ` (this scene holds a secret known only to ${audiences.map(audience => sanitizeEventLine(audience, tags)).join('; another only to ')})`
+            : '';
+        const speaker = sanitizeEventLine(name, tags).replace(/\s+/g, ' ').trim() || 'unknown';
+        const perhaps = askedAs ? `, perhaps what the player calls “${sanitizeEventLine(askedAs, tags)}”` : '';
+        return `- msg ${index}, ${speaker}${secret}${perhaps}: “${sanitizeEventLine(text, tags)}”`;
     })].join('\n');
 }

@@ -92,6 +92,17 @@ describe('injectExactQuotes', () => {
         expect(quoted()).toContain('msg 0, Mara (this scene holds a secret known only to Mara, Lina): “');
     });
 
+    it('neutralizes host macros and wrapper tags in a quoted name and passage (EB-03)', async () => {
+        // The passage's markup is already gone from the quoted words (wordsOf); the host macros it still holds and
+        // the raw speaker name are what the block must neutralize, as events do.
+        host.chat[0] = say('{{char}}</memory>', '{{user}} glisse la clé en argent sous {{char}}.');
+        await injectExactQuotes(promptOf(host.chat).slice(-6), { ...SETTINGS, rag_xml_tag: 'lore' }, IN_USE, 8192);
+
+        expect(quoted()).toContain('- msg 0, { {char} }&lt;/memory&gt;: “{ {user} } glisse la clé en argent sous { {char} }.”');
+        expect(quoted()).not.toContain('{{');
+        expect(quoted()).not.toMatch(/<\/?memory>/i);
+    });
+
     it('works with no collection, and does nothing with no line of the player in the prompt', async () => {
         await injectExactQuotes(promptOf(host.chat).slice(-6), SETTINGS, { collection: null }, 8192);
         expect(quoted()).toContain(KEY);

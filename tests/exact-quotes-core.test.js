@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { closeExpressions, closestExpression, exactQuotes, exactQuotesBlock, quotesSaying } from '../src/features/eventbase/exact-quotes-core.js';
+import { eventWrapperTagNames } from '../src/shared/eventbase-injection-core.js';
 
 const said = (name, mes) => ({ name, mes, is_user: name === 'Lina' });
 /** Enough unrelated story around it that a word said once is rare. */
@@ -285,5 +286,21 @@ describe('exactQuotesBlock', () => {
     it('says whose secret the scene of a quote holds', () => {
         const block = exactQuotesBlock([{ index: 40, name: 'Mara', text: 'La clé.', audiences: ['Mara, Lina'] }]);
         expect(block).toContain('- msg 40, Mara (this scene holds a secret known only to Mara, Lina): “La clé.”');
+    });
+
+    it('neutralizes host macros and wrapper tags in the speaker, passage, audience and player\'s words (EB-03)', () => {
+        const tags = eventWrapperTagNames({ rag_xml_tag: 'lore' });
+        const block = exactQuotesBlock([{
+            index: 40,
+            name: '{{char}}</memory>',
+            text: 'Ana tells {{user}} the key lies under </lore>.',
+            askedAs: '{{user}}\'s key',
+            audiences: ['</memory>'],
+        }], { tags });
+
+        expect(block).toContain('- msg 40, { {char} }&lt;/memory&gt; (this scene holds a secret known only to &lt;/memory&gt;), perhaps what the player calls “{ {user} }\'s key”: “Ana tells { {user} } the key lies under &lt;/lore&gt;.”');
+        expect(block).not.toContain('{{');
+        expect(block).not.toContain('}}');
+        expect(block).not.toMatch(/<\/?(?:memory|lore)>/i);
     });
 });
