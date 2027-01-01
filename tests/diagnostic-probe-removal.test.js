@@ -1,7 +1,8 @@
 /**
  * Diagnostics deletes the probe collection its endpoint checks make (src/features/diagnostics/infrastructure-checks.js)
  * as soon as the last of them is done, through SillyTavern's own purge, so no run leaves it in Standard storage, with
- * or without the Similharity plugin.
+ * or without the Similharity plugin. A `VectFox_diag` that existed before the run, or whose pre-run listing could not
+ * be read, is kept: only the collection the probes made is purged, and the runner hands it the pre-run snapshot.
  */
 
 import { readFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ describe('removing the probe collection', () => {
     it('purges it through SillyTavern, which needs no plugin', async () => {
         const fetch = vi.fn(async () => ({ ok: true, status: 200 }));
         vi.stubGlobal('fetch', fetch);
-        const row = await removeProbeCollection();
+        const row = await removeProbeCollection(new Set());
         expect(fetch).toHaveBeenCalledTimes(1);
         const [url, init] = fetch.mock.calls[0];
         expect(url).toBe('/api/vector/purge');
@@ -43,16 +44,33 @@ describe('removing the probe collection', () => {
 
     it('warns with the status when SillyTavern refuses', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500 })));
-        const row = await removeProbeCollection();
+        const row = await removeProbeCollection(new Set());
         expect(row).toMatchObject({ status: 'warning', message: 'Could not remove VectFox_diag, the collection the endpoint checks make: HTTP 500' });
         expect(log.warn).toHaveBeenCalledTimes(1);
     });
 
     it('warns with the error when the request fails', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Failed to fetch'); }));
-        const row = await removeProbeCollection();
+        const row = await removeProbeCollection(new Set());
         expect(row).toMatchObject({ status: 'warning', message: 'Could not remove VectFox_diag, the collection the endpoint checks make: Failed to fetch' });
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('VectFox_diag'), expect.any(Error));
+    });
+
+    it('keeps a VectFox_diag that existed before the run', async () => {
+        const fetch = vi.fn(async () => ({ ok: true, status: 200 }));
+        vi.stubGlobal('fetch', fetch);
+        const row = await removeProbeCollection(new Set(['VectFox_diag']));
+        expect(fetch).not.toHaveBeenCalled();
+        expect(row).toMatchObject({ status: 'pass', message: 'Kept VectFox_diag: it existed before this run, so it was not made by the endpoint checks' });
+        expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    it('keeps it when the pre-run listing could not be read', async () => {
+        const fetch = vi.fn(async () => ({ ok: true, status: 200 }));
+        vi.stubGlobal('fetch', fetch);
+        const row = await removeProbeCollection(null);
+        expect(fetch).not.toHaveBeenCalled();
+        expect(row).toMatchObject({ status: 'pass', message: 'Kept VectFox_diag: the pre-run collection listing could not be read, so a collection that may have existed before is not removed' });
     });
 });
 
@@ -69,7 +87,13 @@ function checksThatNameTheProbeCollection() {
 describe('the runner', () => {
     it('removes the probe collection after every check that names it, once per run', async () => {
         vi.resetModules();
-        const recorded = name => vi.fn(async () => { host.order.push(name); return { name, status: 'pass', message: '' }; });
+        const preExisting = new Set(['VectFox_diag']);
+        let removedWith;
+        const recorded = name => vi.fn(async (...args) => {
+            host.order.push(name);
+            if (name === 'removeProbeCollection') removedWith = args;
+            return { name, status: 'pass', message: '' };
+        });
         const infrastructureNames = [
             'checkVectorsExtension', 'checkBackendEndpoints', 'checkServerPlugin', 'checkPluginEndpoints', 'removeProbeCollection',
             'checkQdrantBackend', 'checkEmbeddingProvider', 'checkTransformersMemoryLimits', 'checkApiKeys', 'checkApiUrls',
@@ -83,7 +107,7 @@ describe('the runner', () => {
             'testEmbeddingGeneration', 'testVectorStorage', 'testPluginEmbeddingGeneration', 'testReciprocalRankFusion', 'testWeightedCombination', 'sweepLeftoverTestCollections',
         ].map(name => [name, recorded(name)]).concat([
             ['isDiagnosticCollection', () => false],
-            ['snapshotDiagnosticCollections', vi.fn(async () => new Set())],
+            ['snapshotDiagnosticCollections', vi.fn(async () => preExisting)],
         ])));
         vi.doMock('../src/features/diagnostics/visualizer-tests.js', () => ({ runVisualizerTests: vi.fn(async () => []) }));
         vi.doMock('../src/features/collections/index.js', () => ({ cleanupTestCollections: vi.fn(() => 0) }));
@@ -102,5 +126,6 @@ describe('the runner', () => {
             expect(host.order.lastIndexOf(probe), probe).toBeLessThan(removal);
         }
         expect(results.categories.infrastructure.map(row => row.name)).toContain('removeProbeCollection');
+        expect(removedWith).toEqual([preExisting]);
     });
 });

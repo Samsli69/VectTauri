@@ -251,12 +251,21 @@ export async function checkPluginEndpoints() {
 
 /**
  * Delete the probe collection through SillyTavern's own purge, which removes its folder under every source
- * SillyTavern lists, the model folders inside included, and needs no plugin. Run after the last probe.
+ * SillyTavern lists, the model folders inside included, and needs no plugin. Run after the last probe, and only for
+ * a collection the endpoint checks made: a `VectFox_diag` already present before the run, or one whose pre-run
+ * listing could not be read, is the user's and is kept.
  *
+ * @param {Iterable<string>|null} [preExistingIds] - The diagnostic collections listed before the run, null when unreadable
  * @returns {Promise<{name: string, status: string, message: string, category: string}>}
  */
-export async function removeProbeCollection() {
+export async function removeProbeCollection(preExistingIds = null) {
     const result = (status, message) => ({ name: 'Probe Collection Removal', status, message, category: 'infrastructure' });
+    if (preExistingIds == null) {
+        return result('pass', `Kept ${PROBE_COLLECTION_ID}: the pre-run collection listing could not be read, so a collection that may have existed before is not removed`);
+    }
+    if (new Set(preExistingIds).has(PROBE_COLLECTION_ID)) {
+        return result('pass', `Kept ${PROBE_COLLECTION_ID}: it existed before this run, so it was not made by the endpoint checks`);
+    }
     const what = `${PROBE_COLLECTION_ID}, the collection the endpoint checks make`;
     try {
         const response = await fetch('/api/vector/purge', {

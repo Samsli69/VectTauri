@@ -94,8 +94,9 @@ export async function runDiagnostics(settings, includeProductionTests = false) {
     categories.infrastructure.push(await checkBackendEndpoints(settings));
     categories.infrastructure.push(await checkServerPlugin());
     categories.infrastructure.push(await checkPluginEndpoints());
-    // The probes above are the only checks that touch the probe collection.
-    categories.infrastructure.push(await removeProbeCollection());
+    // The probes above are the only checks that touch the probe collection. Only a VectFox_diag absent from the
+    // pre-run snapshot was made by them, so a pre-existing collection (or one whose listing could not be read) is kept.
+    categories.infrastructure.push(await removeProbeCollection(preExistingDiagnosticIds));
     categories.infrastructure.push(await checkQdrantBackend(settings));
     categories.infrastructure.push(await checkEmbeddingProvider(settings));
 
