@@ -5,7 +5,8 @@
  * saves, paints its pill and the other pages' notice, and redoes the startup work when it turns back on, and
  * setVectFoxEnabled, which /vf-enable calls, runs the same on and off, the switch drawn to match; each button
  * opens its tool; each debug switch saves its own domain or setting; Purge and Clean up corrupted delete nothing until
- * the user confirms, and a Purge whose delete fails resets nothing; Clean up locks runs lock-cleanup.js
+ * the user confirms, and a Purge whose vectors or local backups cannot be deleted resets nothing; Purge also deletes
+ * the local backups IndexedDB database; Clean up locks runs lock-cleanup.js
  * (lock-cleanup.test.js); the summarizer preview shows the block or why there is none.
  */
 /* global document -- this file runs under the jsdom environment */
@@ -25,6 +26,7 @@ const host = vi.hoisted(() => ({
     syncOpenChat: vi.fn(async () => ({ ran: true })),
     cleanupCorruptedCollections: vi.fn(),
     deleteVectorsFolder: vi.fn(),
+    deleteAllBackups: vi.fn(),
     openDatabaseBrowser: vi.fn(),
     openDiagnostics: vi.fn(),
     openRecallLab: vi.fn(async () => undefined),
@@ -55,6 +57,7 @@ vi.mock('../src/features/eventbase/index.js', () => ({
 }));
 vi.mock('../src/features/text-cleaning/index.js', () => ({ openTextCleaningDialog: host.openTextCleaningDialog }));
 vi.mock('../src/features/settings-panel/lock-cleanup.js', () => ({ cleanUpLocks: host.cleanUpLocks }));
+vi.mock('../src/features/settings-panel/local-backups.js', () => ({ deleteAllBackups: host.deleteAllBackups }));
 
 const { ACTION_PAGE_ELEMENT_ID: ID, DEBUG_SWITCHES, actionPageMarkup, masterSwitchPillsMarkup } = await import('../src/features/settings-panel/action-page-markup.js');
 const { panelPageMarkup } = await import('../src/features/settings-panel/panel-shell-markup.js');
@@ -264,9 +267,58 @@ describe('Action page', () => {
         wireActionPage(settings, actions);
         $(`#${ID.purge}`).trigger('click');
         await vi.waitFor(() => expect(toastr.error).toHaveBeenCalledWith(expect.stringContaining('404'), 'VectFox'));
+        expect(host.deleteAllBackups).not.toHaveBeenCalled();
         expect(host.extensionSettings.vecttauri.embedding_provider).toBe('openrouter');
         expect(host.saveSettingsDebounced).not.toHaveBeenCalled();
         expect(toastr.success).not.toHaveBeenCalled();
+    });
+
+    it('deletes the local backups too, after the vectors, and says so in the confirmation and the toast', async () => {
+        host.confirmPopup.mockResolvedValue(true);
+        host.deleteVectorsFolder.mockResolvedValue(undefined);
+        host.deleteAllBackups.mockResolvedValue(undefined);
+        wireActionPage(settings, actions);
+        $(`#${ID.purge}`).trigger('click');
+        await vi.waitFor(() => expect(toastr.success).toHaveBeenCalled());
+        const [lines] = host.confirmPopup.mock.calls[0];
+        expect(lines.some(line => /local EventBase backup/i.test(line.text ?? ''))).toBe(true);
+        expect(host.deleteAllBackups).toHaveBeenCalledTimes(1);
+        expect(host.deleteVectorsFolder.mock.invocationCallOrder[0]).toBeLessThan(host.deleteAllBackups.mock.invocationCallOrder[0]);
+        expect(toastr.success.mock.calls[0][0]).toMatch(/local backup/i);
+        expect(host.extensionSettings.vecttauri).toEqual({ enabled: true });
+    });
+
+    it('resets no setting when the local backups could not be deleted, and says the purge failed', async () => {
+        host.confirmPopup.mockResolvedValue(true);
+        host.deleteVectorsFolder.mockResolvedValue(undefined);
+        host.deleteAllBackups.mockRejectedValue(new Error('Local backups are open in another tab.'));
+        wireActionPage(settings, actions);
+        $(`#${ID.purge}`).trigger('click');
+        await vi.waitFor(() => expect(toastr.error).toHaveBeenCalledWith(expect.stringContaining('another tab'), 'VectFox'));
+        expect(host.extensionSettings.vecttauri.embedding_provider).toBe('openrouter');
+        expect(host.saveSettingsDebounced).not.toHaveBeenCalled();
+        expect(toastr.success).not.toHaveBeenCalled();
+    });
+
+    it('deletes the whole local-backup database, rejects when IndexedDB is unavailable, and reports a blocked delete', async () => {
+        const { deleteAllBackups } = await vi.importActual('../src/features/settings-panel/local-backups.js');
+        const request = {};
+        const deleteDatabase = vi.fn(() => request);
+        vi.stubGlobal('indexedDB', { deleteDatabase });
+        const done = deleteAllBackups();
+        expect(deleteDatabase).toHaveBeenCalledWith('vecttauri-backups');
+        request.onsuccess();
+        await expect(done).resolves.toBeUndefined();
+
+        const blocked = {};
+        deleteDatabase.mockReturnValueOnce(blocked);
+        const pending = deleteAllBackups();
+        blocked.onblocked();
+        await expect(pending).rejects.toThrow(/another tab/i);
+
+        vi.stubGlobal('indexedDB', undefined);
+        await expect(deleteAllBackups()).rejects.toThrow(/unavailable/i);
+        vi.unstubAllGlobals();
     });
 
     it('cleans up nothing when the user cancels, and the corrupted collections once they confirm', async () => {

@@ -25,6 +25,7 @@ import { openRecallLab } from '../recall-lab/index.js';
 import { openTextCleaningDialog } from '../text-cleaning/index.js';
 import { ACTION_PAGE_ELEMENT_ID as ID, DEBUG_SWITCHES } from './action-page-markup.js';
 import { cleanUpLocks } from './lock-cleanup.js';
+import { deleteAllBackups } from './local-backups.js';
 import { VECTFOX_OFF_NOTICE_HOOK, VECTFOX_TURN_ON_HOOK } from './panel-shell-markup.js';
 import { toast } from '../../shared/toast.js';
 
@@ -69,13 +70,14 @@ function paintMasterSwitch(isOn) {
 }
 
 /**
- * Delete every local vector and reset every VectFox setting but the master switch, once the user confirms. Nothing
- * is reset when the vectors could not be deleted.
+ * Delete every local vector and local backup and reset every VectFox setting but the master switch, once the user
+ * confirms. Nothing is reset when the vectors or the backups could not be deleted.
  */
 async function purgeEverything() {
     const isConfirmed = await confirmPopup([
-        { text: 'Delete every local vector and reset VectFox?' },
+        { text: 'Delete every local vector, every local backup and reset VectFox?' },
         { text: 'Lost: every collection in SillyTavern\'s vectors folder, SillyTavern\'s own Vector Storage included.' },
+        { text: 'Lost: every local EventBase backup kept on this device, in IndexedDB (Local backups).' },
         { text: 'Lost: every VectFox setting but the master switch. A reload brings back the defaults.' },
         { text: 'A Qdrant server keeps its data.' },
         { text: 'Purge everything deletes them. Cancel keeps them.' },
@@ -84,6 +86,7 @@ async function purgeEverything() {
 
     try {
         await deleteVectorsFolder();
+        await deleteAllBackups();
     } catch (error) {
         log.error('VectFox: Purge failed, so no setting was reset:', error);
         toast.error(`Purge failed: ${error.message}`, TOAST_TITLE);
@@ -93,7 +96,7 @@ async function purgeEverything() {
         if (key !== 'enabled') delete extension_settings.vecttauri[key];
     }
     saveSettingsDebounced();
-    toast.success('Every local vector is deleted and the settings are reset. Reload the page to start from the defaults.', 'Purge complete');
+    toast.success('Every local vector and local backup is deleted and the settings are reset. Reload the page to start from the defaults.', 'Purge complete');
 }
 
 /** Delete the collections VectFox cannot read and SillyTavern's own file_* collections, once the user confirms. */

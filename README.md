@@ -383,7 +383,7 @@ Le schéma JSON (v1, et v2 avec groupes et `matching`), les définitions des mé
 
 ### Stored data
 
-- **Purge everything** : supprime **tout le dossier de vecteurs local de SillyTavern** — y compris les collections du Vector Storage de TauriTavern, pas seulement celles de VectTauri — puis réinitialise tous les réglages VectTauri sauf l’interrupteur général ; **un serveur Qdrant conserve ses données**. Confirmation demandée ; rechargez ensuite la page.
+- **Purge everything** : supprime **tout le dossier de vecteurs local de SillyTavern** — y compris les collections du Vector Storage de TauriTavern, pas seulement celles de VectTauri — ainsi que **toutes les sauvegardes locales** conservées sur cet appareil dans IndexedDB, puis réinitialise tous les réglages VectTauri sauf l’interrupteur général ; **un serveur Qdrant conserve ses données**. Confirmation demandée ; rechargez ensuite la page.
 - **Clean up corrupted** : supprime les collections que VectTauri ne peut pas lire, ainsi que les collections `file_*` propres à TauriTavern (pièces jointes de la Data Bank), après confirmation.
 - **Clean up locks** : retire les verrous qui pointent vers des chats ou personnages disparus (collections et lorebooks).
 
@@ -500,7 +500,7 @@ Dans **Action → Diagnostics → Context → Review story**, sélectionne un pe
 
 ### Sauvegardes et dépenses
 
-**Back up now** enregistre une copie locale en clair de la collection EventBase active avec ses vecteurs disponibles. **Automatic local backup** actualise cette copie après une synchronisation, au maximum une fois par heure. Les exports vides ou signalés comme tronqués sont refusés. Une seule copie par compte et collection est conservée dans IndexedDB. Pour la garder hors de TauriTavern, utilise **Local backups → Download JSON**. Pour restaurer, ouvre **Action → Database Browser → Import a collection**, sélectionne le JSON et vérifie la destination avant toute confirmation de remplacement. Un changement de modèle peut nécessiter de recalculer les embeddings.
+**Back up now** enregistre une copie locale en clair de la collection EventBase active avec ses vecteurs disponibles. **Automatic local backup** actualise cette copie après une synchronisation, au maximum une fois par heure. Les exports vides ou signalés comme tronqués sont refusés. Une seule copie par compte et collection est conservée dans IndexedDB ; **Purge everything** supprime ces copies locales. Pour la garder hors de TauriTavern, utilise **Local backups → Download JSON**. Pour restaurer, ouvre **Action → Database Browser → Import a collection**, sélectionne le JSON et vérifie la destination avant toute confirmation de remplacement. Un changement de modèle peut nécessiter de recalculer les embeddings.
 
 **Model routing and spending** permet de choisir un profil secondaire compatible pour les extraits de deux messages au plus, dans la limite de **Short excerpt limit** (1 000 caractères par défaut). Le profil secondaire reçoit le texte de ces extraits. Vérifie sa fenêtre, ses paramètres de génération et son tarif avant de le sélectionner. Le modèle principal reste utilisé pour les extraits contenant un bloc de raisonnement ou certains indices de flashback, secret, révélation ou trahison en français ou en anglais. La détection repose sur des mots clés. L’estimation de coût utilise les tarifs du modèle principal.
 

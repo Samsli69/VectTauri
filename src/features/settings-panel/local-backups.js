@@ -1,10 +1,11 @@
 // One complete portable export per collection, updated at most once per hour.
 // Browser storage is local to this WebView. Downloading a copy is independent of it.
+const DB_NAME = 'vecttauri-backups';
 const STORE = 'snapshots';
 
 async function transaction(mode, action) {
     const db = await new Promise((resolve, reject) => {
-        const open = indexedDB.open('vecttauri-backups', 1);
+        const open = indexedDB.open(DB_NAME, 1);
         open.onupgradeneeded = () => open.result.createObjectStore(STORE, { keyPath: 'key' }).createIndex('account', 'account');
         open.onsuccess = () => resolve(open.result);
         open.onerror = () => reject(open.error);
@@ -27,6 +28,24 @@ export function listBackups(account) {
 
 export function deleteBackup(key) {
     return transaction('readwrite', store => store.delete(key));
+}
+
+/**
+ * Delete the whole local-backup database: every copy kept on this device. Resolves when none exists yet, and rejects
+ * while another tab still holds the database open.
+ * @returns {Promise<void>}
+ */
+export function deleteAllBackups() {
+    return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') {
+            reject(new Error('IndexedDB is unavailable.'));
+            return;
+        }
+        const request = indexedDB.deleteDatabase(DB_NAME);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error || new Error('Local backups could not be deleted.'));
+        request.onblocked = () => reject(new Error('Local backups are open in another tab. Close it and try again.'));
+    });
 }
 
 export async function saveBackup({ key, account, exportData, automatic, current }) {
