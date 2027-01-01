@@ -128,7 +128,7 @@ vi.mock('../src/sillytavern/vector-storage.js', () => ({
     turnOffVectorStorageWorldInfo: vi.fn(async () => { host.isWorldInfoSearchOn = false; return true; }),
 }));
 vi.mock('../src/features/lorebase/lorebase-tester.js', () => ({
-    initializeLoreBaseTester: vi.fn(), keepReplyScan: vi.fn(), recordReplyReport: vi.fn(),
+    initializeLoreBaseTester: vi.fn(), keepReplyScan: vi.fn(), recordReplyReport: vi.fn(), endReplyReport: vi.fn(),
 }));
 vi.mock('../src/features/lorebase/lorebase-vector-size.js', () => ({ followVectorSizeMismatches: vi.fn() }));
 vi.mock('../src/features/lorebase/lorebase-jev.js', () => ({
@@ -176,7 +176,7 @@ const { postChatCompletion } = await import('../src/features/llm-provider/index.
 const { stripReasoningBlocks } = await import('../src/features/text-cleaning/index.js');
 const { choicePopup } = await import('../src/sillytavern/popup.js');
 const { turnOffVectorStorageWorldInfo } = await import('../src/sillytavern/vector-storage.js');
-const { initializeLoreBaseTester, keepReplyScan, recordReplyReport } = await import('../src/features/lorebase/lorebase-tester.js');
+const { initializeLoreBaseTester, keepReplyScan, recordReplyReport, endReplyReport } = await import('../src/features/lorebase/lorebase-tester.js');
 const { askJev } = await import('../src/features/lorebase/lorebase-jev.js');
 const { INPUT_FILTER_REFUSAL } = await import('../src/features/lorebase/lorebase-jev-core.js');
 const { inputFilterRefusalMessage } = await import('../src/features/lorebase/lorebase-reply-core.js');
@@ -1371,5 +1371,22 @@ describe('the tester (§5.10)', () => {
         await prepareLoreBesideRetrieval('quiet', settings, noRetrieval, { chat: replyChat, maxContext: 8000 });
         expect(recordReplyReport).not.toHaveBeenCalled();
         expect(keepReplyScan).toHaveBeenCalledWith(null, { chat: replyChat, maxContext: 8000, type: 'quiet' });
+    });
+
+    it('closes the pick\'s report, and holds nothing, when the user stops during the retrieval after the pick was made', async () => {
+        postChatCompletion.mockResolvedValueOnce(pickOf(2));
+        let finishRetrieval;
+        const stop = new AbortController();
+        const interceptor = prepareLoreBesideRetrieval('normal', settings, () => new Promise(resolve => { finishRetrieval = resolve; }),
+            { chat: replyChat, maxContext: 8000 }, undefined, { signal: stop.signal });
+        await vi.waitFor(() => expect(recordReplyReport).toHaveBeenCalledTimes(1));
+        stop.abort();
+        finishRetrieval();
+        expect(await interceptor).toBe(0);
+
+        const [{ lore }] = recordReplyReport.mock.calls.at(-1);
+        expect(endReplyReport).toHaveBeenCalledWith(lore);
+        expect(keepReplyScan).toHaveBeenCalledWith(null, { chat: replyChat, maxContext: 8000, type: 'normal' });
+        expect(eventSource.emit).not.toHaveBeenCalledWith('worldinfo_force_activate', expect.anything());
     });
 });

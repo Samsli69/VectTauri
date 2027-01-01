@@ -167,6 +167,27 @@ describe("this session's reports", () => {
         expect([stranded.isUnderWay, next.isUnderWay]).toEqual([false, true]);
     });
 
+    it('closes a reply report when the user stopped the reply before its scan, so it can be measured and is tied to no message', async () => {
+        const lore = replyLore();
+        tester.recordReplyReport({ lore, books, type: 'normal', accuracy: 'default', seconds: 5.6 });
+        const report = tester.loreBaseReports()[0];
+        expect(report.isUnderWay).toBe(true);
+        changes.mockClear();
+        tester.endReplyReport(lore);
+        expect(report.isUnderWay).toBe(false);
+        expect(changes).toHaveBeenCalledTimes(1);
+        tester.endReplyReport(lore);
+        expect(changes).toHaveBeenCalledTimes(1);
+
+        // A reply that never came is tied to no message.
+        host.context.chat = [{ mes: 'Who keeps it tonight?', is_user: true }];
+        host.handlers.generation_ended(1);
+        expect(report).toMatchObject({ messageIndex: null, swipeId: null, promptWorldInfo: null });
+        await tester.measureLoreBaseReport(report);
+        expect(report.tokens).toEqual({ sent: 9, picked: 9, picks: [9], promptWorldInfo: null });
+        expect(report.keysState).toBe('unavailable');
+    });
+
     it('keeps the report without a scan, with a warning, when the card\'s fields cannot be read', () => {
         getCharacterCardFields.mockImplementationOnce(() => { throw new Error('no character'); });
         const report = reply();

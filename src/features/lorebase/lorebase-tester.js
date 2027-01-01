@@ -148,6 +148,20 @@ export function keepReplyScan(lore, { chat, maxContext, type }) {
 }
 
 /**
+ * A reply's turn ended without a reply, as the user stopped it while the pick or the retrieval ran: close the report
+ * its pick made, so it is not under way for good and can be measured, tied to no message. A reply whose scan was kept
+ * is left to its end (tieReportToReply).
+ * @param {object|null} lore - This reply's lore, as recordReplyReport had it
+ */
+export function endReplyReport(lore) {
+    const report = lore ? reportOfLore.get(lore) : null;
+    if (!report || !report.isUnderWay) return;
+    if (reportUnderWay === report) reportUnderWay = null;
+    report.isUnderWay = false;
+    reportsChanged();
+}
+
+/**
  * The reply's scan went: note which of its picks SillyTavern kept, as its World Info budget is the last cut. The picks
  * go in inside LoreBase's blocks, each carried by one entry, so a pick went in when an entry the scan activated holds
  * its text.

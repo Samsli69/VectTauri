@@ -53,7 +53,7 @@ import { sceneMessagesFromChat } from './lorebase-scene.js';
 import { selectedUidsOf } from './lorebase-selections-core.js';
 import { replyModel } from './lorebase-setup.js';
 import { isLoreBaseActive, loreBaseInactiveReason } from './lorebase-switch.js';
-import { initializeLoreBaseTester, keepReplyScan, recordReplyReport } from './lorebase-tester.js';
+import { endReplyReport, initializeLoreBaseTester, keepReplyScan, recordReplyReport } from './lorebase-tester.js';
 import { followVectorSizeMismatches } from './lorebase-vector-size.js';
 import { settleVectorStorageConflict } from './lorebase-vector-storage.js';
 import { booksWithUnreadVectors, followEditedBooks, readBookVectors, searchReplyPool } from './lorebase-vectors.js';
@@ -555,6 +555,7 @@ export async function prepareLoreForReply(type, settings, onPrepared, { signal =
         return pickForTurn(settings, turn, { type, isReply: true, run, onPrepared });
     }, { signal });
     if (signal?.aborted) {
+        endReplyReport(lore);
         log.verbose('LoreBase: the user stopped the reply, so its pick ended');
         return null;
     }
@@ -658,8 +659,12 @@ export async function prepareLoreBesideRetrieval(type, settings, retrieve, reply
     } finally {
         replyLore = await lore;
         if (!signal?.aborted) await beforeHold?.();
-        // A Stop during the retrieval, the pick already made: nothing is held for a later scan.
-        if (signal?.aborted) replyLore = null;
+        // A Stop during the retrieval, the pick already made: nothing is held for a later scan, and the pick's
+        // report is closed as the reply it was for never came.
+        if (signal?.aborted) {
+            endReplyReport(replyLore);
+            replyLore = null;
+        }
         holdLoreForNextScan(replyLore, chatId);
         keepReplyScan(replyLore, { ...replyScan, type });
     }
