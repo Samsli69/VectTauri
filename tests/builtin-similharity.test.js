@@ -326,6 +326,41 @@ describe('builtin shim chunks contract', () => {
         }
     });
 
+    it('a failed native purge answers an error and leaves the metadata and registry intact (VB-4)', async () => {
+        const realFetch = globalThis.fetch;
+        const COL = 'similharity_native_purge_failure';
+        globalThis.fetch = async (url) => {
+            if (String(url).includes('/api/vector/purge')) {
+                return { ok: false, status: 500, statusText: 'Internal Server Error', text: async () => 'host refused the purge', json: async () => ({}) };
+            }
+            return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        };
+        try {
+            await post(`${H}/chunks/insert`, {
+                collectionId: COL, source: 'transformers', model: 'm',
+                items: [{ hash: 'h1', text: 'kept', index: 0, vector: [1], metadata: {} }],
+            });
+
+            const purge = await post(`${H}/chunks/purge`, { collectionId: COL });
+            expect(purge.ok).toBe(false);
+            expect(purge.status).toBeGreaterThanOrEqual(500);
+            expect(await purge.json()).toMatchObject({
+                success: false,
+                error: expect.stringMatching(/native vector purge failed:.*host refused the purge/),
+            });
+
+            // The collection keeps its chunks, its stats and its registration, so it can be purged again.
+            const list = await (await post(`${H}/chunks/list`, { collectionId: COL })).json();
+            expect(list.items).toHaveLength(1);
+            const stats = await (await post(`${H}/chunks/stats`, { collectionId: COL })).json();
+            expect(stats.stats).toMatchObject({ chunkCount: 1, exists: true });
+            const collections = await (await builtinFetch(`${H}/collections`, { method: 'GET' })).json();
+            expect(collections.collections.map(collection => collection.collectionId ?? collection.id)).toContain(COL);
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
     it('collections lists registered collections with counts', async () => {
         const realFetch = globalThis.fetch;
         globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' });

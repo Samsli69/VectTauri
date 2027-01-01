@@ -822,7 +822,9 @@ async function handleDelete(body) {
 }
 
 /**
- * POST /chunks/purge — native purge + drop the whole metadata namespace.
+ * POST /chunks/purge — native purge + drop the whole metadata namespace. As on Qdrant, the metadata and the registry
+ * entry go only once the host has dropped its vectors: a failed native purge answers an error and leaves the
+ * collection intact, so the collection stays listed and can be purged again.
  */
 async function handlePurge(body) {
     const { source, model } = body ?? {};
@@ -831,11 +833,10 @@ async function handlePurge(body) {
     const writeKey = vectraWriteKey(collectionId);
     writeOrder.overtake(writeKey);
     return writeOrder.queueWrite(writeKey, async () => {
-        let nativeError = null;
         try {
             await nativeVector('purge', { collectionId, source: source || 'transformers', model });
         } catch (e) {
-            nativeError = e?.message || String(e);
+            return fail(e?.status || 500, `native vector purge failed: ${e?.message || e}`);
         }
         try {
             await storeDropNamespace(chunkNamespace(collectionId));
@@ -843,9 +844,6 @@ async function handlePurge(body) {
             invalidateCollectionCache(collectionId);
         } catch (e) {
             return fail(500, `local purge failed: ${e?.message || e}`);
-        }
-        if (nativeError) {
-            return ok({ success: true, warning: `native vector purge failed: ${nativeError}` });
         }
         return ok({ success: true });
     });
