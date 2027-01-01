@@ -20,6 +20,11 @@ vi.mock('../src/sillytavern/installed-extensions.js', () => ({ extensionNames: [
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} }, saveSettingsDebounced: vi.fn(), saveSettings: vi.fn() }));
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({}), getCurrentChatId: () => 'chat-1', chat_metadata: {} }));
 vi.mock('../src/sillytavern/secrets.js', () => ({ SECRET_KEYS: {}, secret_state: {} }));
+// collection-loader reads the account's persona names through the host context.
+vi.mock('../../../../extensions.js', () => ({
+    getContext: vi.fn(() => ({ name1: 'Wren' })),
+    extension_settings: { vecttauri: {} },
+}));
 vi.mock('../src/sillytavern/connection-settings.js', () => ({
     textgen_types: { OLLAMA: 'ollama', VLLM: 'vllm', LLAMACPP: 'llamacpp', KOBOLDCPP: 'koboldcpp' },
     textgenerationwebui_settings: { server_urls: {} },
