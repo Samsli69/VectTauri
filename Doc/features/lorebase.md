@@ -22,13 +22,13 @@ The settings about its keys don't count anymore, like **Trigger %**, **Inclusion
 
 Everything is on VectTauri's **WorldInfo** page. The **Main** tab has the **LoreBase books** card, for your books and their entries, and the **LoreBase model** card, for how it picks. The **LoreBase tester** tab shows what it did on each reply.
 
-> **VectTauri note:** **Fast and Cheap [Jev]** works in VectTauri on an OpenRouter or Custom profile. TauriTavern keeps a profile's key hidden from the WebView, so paste your key in the **Jev API key** box of the **Jev** group (TauriTavern only): VectTauri keeps it in TauriTavern's extension store and sends it only to Jev. **High Accuracy** also works end-to-end.
+> **VectTauri note:** **Fast and Cheap [Jev]** and **Accurate and Fast [Jev]** work in VectTauri on an OpenRouter or Custom profile. TauriTavern keeps a profile's key hidden from the WebView, so paste your key in the **Jev API key** box of the **Jev** group (TauriTavern only): VectTauri keeps it in TauriTavern's extension store and sends it only to Jev. **High Accuracy** also works end-to-end.
 
 ## Quick start
 
 This is the short way in. You choose the entries, turn LoreBase on, and it writes everything it needs by itself. The rest of this page is the how and the why, for when you want it.
 
-Before you start, VectTauri needs Qdrant as its vector backend, an embedding model that works, and a model on the **LoreBase model** card. On the default, Fast and Cheap [Jev], that card needs a Jev profile too. [Before you turn it on](#before-you-turn-it-on) has the whole list, and the notice at the top of the model card names anything missing.
+Before you start, VectTauri needs Qdrant as its vector backend, an embedding model that works, and a model on the **LoreBase model** card. On a Jev choice (**Fast and Cheap [Jev]**, the default, or **Accurate and Fast [Jev]**), that card needs a Jev profile too. [Before you turn it on](#before-you-turn-it-on) has the whole list, and the notice at the top of the model card names anything missing.
 
 ### 1. Press Choose entries
 
@@ -72,17 +72,17 @@ Basically, that's it. Send your next message, and LoreBase picks the entries for
 
 ## How it picks
 
-You choose how on the **LoreBase model** card, under **Accuracy**: **Fast and Cheap [Jev]**, the default, or **High Accuracy**.
+You choose how on the **LoreBase model** card, under **Accuracy**: **Fast and Cheap [Jev]**, the default, **Accurate and Fast [Jev]**, or **High Accuracy**.
 
 ![The LoreBase model card](../../image/lorebase.webp)
 
-Think of the librarian from before, working 2 different ways. On High Accuracy, the librarian reads down the list of titles, thinks about what you're working on, and hands you the books you need, the most needed first. On Fast and Cheap, a quick assistant goes down the same list asking "does this one help?" for every book, and hands you the likely ones, the best first. Either way, you get every book WHOLE, and they stop when your bag is full. That bag is the **Lore budget**.
+Think of the librarian from before, working 3 different ways. On High Accuracy, the librarian reads down the list of titles, thinks about what you're working on, and hands you the books you need, the most needed first. On Fast and Cheap, a quick assistant goes down the same list asking "does this one help?" for every book, and hands you the likely ones, the best first; you get each book WHOLE. On Accurate and Fast, the same quick assistant hands over the likely ones, then a second pass cuts the best of them into parts and keeps only the parts the reply needs, so long books no longer fill your bag. That bag is the **Lore budget**.
 
-Each choice comes with its own numbers, and the dropdown sets them for you. Choose High Accuracy, and the **Pick limit** goes to 12 entries and the Lore budget to 6,000 tokens. Choose Fast and Cheap, and the Lore budget goes back to 4,000 tokens. Jev has no limit but the Lore budget, so the card hides the Pick limit there.
+Each choice comes with its own numbers, and the dropdown sets them for you. Choose High Accuracy, and the **Pick limit** goes to 12 entries and the Lore budget to 6,000 tokens. Choose a Jev choice (Fast and Cheap or Accurate and Fast), and the Lore budget goes back to 4,000 tokens. Jev has no limit but the Lore budget, so the card hides the Pick limit there.
 
 You can still move both yourself after. Just know that choosing in the dropdown again puts them back.
 
-Both start the same way, before every send, swipe, regenerate and continue. Never on impersonate. LoreBase reads the scene, which is the last 6 messages, up to and including yours. Hidden messages are skipped, and each one goes through your **Text Cleaning** first, with the AI's thinking and any game-system blocks taken out.
+All three start the same way, before every send, swipe, regenerate and continue. Never on impersonate. LoreBase reads the scene, which is the last 6 messages, up to and including yours. Hidden messages are skipped, and each one goes through your **Text Cleaning** first, with the AI's thinking and any game-system blocks taken out.
 
 Then it gathers the entries you turned on that are ready, with their keys and vectors. The rest sit out, and a toast tells you how many, once per chat and again when that number changes.
 
@@ -114,6 +114,20 @@ Say Jev rated these 4 above 0.25, with the budget at 3,000 tokens:
 | Harbor Tides | 0.4 | 1,500 tokens | Doesn't fit, it would make 3,600 tokens, so the fill stops here |
 | Vell Market | 0.3 | 400 tokens | Stays out, though it would fit. 2,100 tokens in all |
 
+### Accurate and Fast [Jev]
+
+Accurate and Fast [Jev] starts like Fast and Cheap: the same search above 100 entries, the same 1 call to Jev asking about every entry, and the same 0.25 cut.
+
+Then one more call to Jev reads the entries Jev rated 0.25 or more, cut into parts, up to twice the Lore budget's worth, and rates each part. Parts rated 0.3 or more go in, best first, within the Lore budget, so a long entry sends only the parts the reply needs.
+
+- An entry whose code a cut would break (template code, a macro around text, a macro written over several lines) stays one part: it goes whole or not at all.
+- When the second call fails, none of LoreBase's picks go in, and the toast names that step, as with any failed pick.
+- An entry rewritten between the pick and SillyTavern's scan, so that it no longer cuts into the same number of parts, goes whole; the console and the LoreBase tester say so.
+- The LoreBase tester, Last reply's lore and the console name the parts sent.
+- A `(?)` beside Accuracy explains the three choices, with their time and cost.
+
+Fast and Cheap stays the default. Upstream measured Accurate and Fast on 3 lorebooks (313, 78 and 59 entries, 14 scenes each): 94–98 % of the needed lore went in, where Fast and Cheap sent 85–99.5 % (Jev 1.14), and 86–97 % against 80–84 % (Jev 1.16), for about half a second more. It has not been remeasured in VectTauri yet.
+
 ### High Accuracy
 
 On High Accuracy, the LoreBase model picks the entries itself, in 1 call per reply.
@@ -132,7 +146,7 @@ On High Accuracy, the LoreBase model picks the entries itself, in 1 call per rep
 
 It's slower than Jev because of how it picks. For every pick, it thinks first, then writes down what in the scene turns on it, and what in that entry matters here. That's what makes it pick well, and you can read every one of those reasons in the **LoreBase tester**. In my test, asking for shorter reasons saved about 1 second, and turning its thinking off saved about 2, but both picked worse.
 
-High Accuracy never searches, so it never uses the vectors. Every entry still needs them, though, so you can switch between the 2 any time and no entry drops out.
+High Accuracy never searches, so it never uses the vectors. Every entry still needs them, though, so you can switch between the choices any time and no entry drops out.
 
 ### Second look
 
@@ -176,7 +190,7 @@ The reply goes on without that lore, and a toast tells you which step failed or 
 
 ### Call timeout
 
-By default, Jev and the LoreBase model each get 30 seconds to answer. **Call timeout (ms)**, in the **Advanced** view of the **LoreBase model** card, moves that per-call limit: it takes a whole number of milliseconds from 5,000 to 300,000 (5 to 300 seconds), raises a lower positive value to 5 seconds and lowers a higher one to 300 seconds, and reads a missing, zero, negative or non-numeric value as 30,000. Raising it helps a slow local model; a hung one then holds each reply that long. It applies to both Accuracy choices, including Jev's rating and Second look.
+By default, Jev and the LoreBase model each get 30 seconds to answer. **Call timeout (ms)**, in the **Advanced** view of the **LoreBase model** card, moves that per-call limit: it takes a whole number of milliseconds from 5,000 to 300,000 (5 to 300 seconds), raises a lower positive value to 5 seconds and lowers a higher one to 300 seconds, and reads a missing, zero, negative or non-numeric value as 30,000. Raising it helps a slow local model; a hung one then holds each reply that long. It applies to all three Accuracy choices, including both Jev ratings and Second look.
 
 The whole pick gets your **Retrieval timeout**, on the Core page in the **Advanced** view, plus this Call timeout, so a stuck search or call never holds your reply longer than that. The keys written when entries are turned on keep their own 90 seconds, and the living lorebook's own model calls keep their 180 seconds; neither follows this setting.
 
@@ -190,7 +204,7 @@ On High Accuracy, a new pick of the same scene can come out a little different, 
 
 ### Which one to choose
 
-I tested both on the same book, with 313 entries turned on, on 14 scenes of one chat. Each one ran at the numbers the dropdown sets. [Historique consolidé §1.7](../HISTORIQUE-ET-ROADMAP.md) summarizes the benchmark numbers and how both compare with DeepLore and WorldsApart.
+I tested Fast and Cheap and High Accuracy on the same book, with 313 entries turned on, on 14 scenes of one chat. Each one ran at the numbers the dropdown sets. [Historique consolidé §1.7](../HISTORIQUE-ET-ROADMAP.md) summarizes the benchmark numbers and how they compare with DeepLore and WorldsApart.
 
 Fast and Cheap cost about $0.0005 a reply, and the whole step took about 1.8 seconds. The search was 1.3 seconds of that. High Accuracy cost about $0.0011 a reply, with about 3 in 4 of its prompt read from the cache, and the reply waited 4.3 to 5.1 seconds for its pick.
 
@@ -201,6 +215,8 @@ Both send about as many entries, and they catch about as much. Of the 94 entries
 High Accuracy also sent a few more tokens: about 4,300 lore tokens a reply, where Fast and Cheap sent about 3,800. Your chat model reads every one of those tokens, so Fast and Cheap came out the cheaper one in all, at any chat model price.
 
 So, Fast and Cheap is the quick, cheap one, and it costs about the same on a small book or a huge one. High Accuracy takes about 3 seconds more and costs a bit more, and a bit more of what it sends is what the reply needs.
+
+**Accurate and Fast [Jev]** sits between them: the same first Jev call as Fast and Cheap, plus a second Jev call that rates the parts of the best-rated entries (about half a second more) and sends only the parts the reply needs. Upstream measured 94–98 % of the needed lore sent on its three test books, where Fast and Cheap sent 85–99.5 %; it has not been remeasured in VectTauri yet.
 
 ## How many LLM calls it makes
 
@@ -216,19 +232,20 @@ Its vectors come from VectTauri's embedding model, the same one your chat memory
 
 **Nothing rewrites keys on its own.** Edit an entry in World Info, and VectTauri writes the vectors of the parts you changed again, by itself. Its keys and its description stay as they are. When you want new ones, that's the pencil on its row, or **Regenerate keys**, 1 call per entry for both. The one exception is [Entity-Lore](entity-lore.md), which writes its own entries again as your story goes on, and their keys and descriptions with them.
 
-**Every reply.** On Fast and Cheap [Jev], a reply is 1 call, to Jev. Above 100 ready entries, the search adds 1 request to your embedding model, which isn't an LLM call.
+**Every reply.** On Fast and Cheap [Jev], a reply is 1 call, to Jev; on Accurate and Fast [Jev], 2 calls to Jev (the rating, then the parts). Above 100 ready entries, the search adds 1 request to your embedding model, which isn't an LLM call.
 
 On High Accuracy, a reply is 1 call too, the pick.
 
 And every reply means EVERY one. Swipe 5 times, and that's 5 picks. In a group chat, each member who answers gets a pick of their own. **Try a pick**, on the **LoreBase tester** tab, costs the same as one reply's pick, and sends no reply.
 
-Say you turn on 200 entries in Harbor Atlas and play 100 replies. Getting them ready is 200 calls, once. On Fast and Cheap, the 100 replies are 100 calls to Jev. On High Accuracy, they're 100 picks.
+Say you turn on 200 entries in Harbor Atlas and play 100 replies. Getting them ready is 200 calls, once. On Fast and Cheap, the 100 replies are 100 calls to Jev. On Accurate and Fast, they're 200 calls to Jev. On High Accuracy, they're 100 picks.
 
 | What | LLM calls | How often |
 |---|---|---|
 | Keys and description of an entry you turn on | 1 | Once |
 | Its vectors | None, that's the embedding model | Once, and again for each part you edit |
 | A reply on Fast and Cheap [Jev] | 1, to Jev | Every reply |
+| A reply on Accurate and Fast [Jev] | 2, to Jev | Every reply |
 | A reply on High Accuracy | 1, the pick | Every reply |
 | Regenerate in the pencil, or Regenerate keys | 1 per entry | When you press it |
 | Import of a lorebook, keys or vectors file | None | When you press it |
@@ -242,7 +259,7 @@ A few things have to be set first:
 - VectTauri runs on Qdrant, the vector backend you pick on the **Core** page. LoreBase keeps every entry's keys and vectors there.
 - VectTauri's embedding model works (**Core** > **Embedding**, the same one your chat memory uses).
 - The **LoreBase model** card has a model. It writes the keys and descriptions, whichever way LoreBase picks. I tested LoreBase on GPT-6 Luna.
-- On Fast and Cheap [Jev], the card's **Jev** group has a profile for Jev too. (In VectTauri, paste your OpenRouter or Custom key in the group's **Jev API key** box.)
+- On a Jev choice (Fast and Cheap or Accurate and Fast [Jev]), the card's **Jev** group has a profile for Jev too. (In VectTauri, paste your OpenRouter or Custom key in the group's **Jev API key** box.)
 - TauriTavern's Vector Storage has **Enabled for World Info** off. That one sends whole entries on its own, whatever LoreBase picks, and LoreBase can't take them back. VectTauri asks about it when you turn LoreBase on.
 
 If something is missing, the notice at the top of the model card names it.
