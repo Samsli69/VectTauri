@@ -69,6 +69,18 @@ const runListeners = new Set();
 const progressListeners = new Set();
 
 /**
+ * Note on an error from a delete what was already deleted before it failed, so a caller can say what really went
+ * rather than only that nothing was. Keeps the error's own message and kind.
+ * @param {unknown} error
+ * @param {{parts: number, tenants: number, keys: number, failed: string}} deleted - `failed`: KEYS or VECTORS
+ * @returns {unknown} the same error, carrying `deleted`
+ */
+function notingDeleted(error, deleted) {
+    if (error && typeof error === 'object') error.deleted = deleted;
+    return error;
+}
+
+/**
  * What a writing run did: the entries whose keys it wrote, those whose vectors it wrote, the entries that failed and
  * that it stopped before, each counted once, the books it could not read, and the chat it locked books to with those
  * books, or null when it locked none.
@@ -566,13 +578,27 @@ export async function deleteStored(kinds, settings) {
     refuseWhileWriting();
     const offQdrant = qdrantProblem(settings);
     if (offQdrant) throw new Error(offQdrant);
+    const deleted = { parts: 0, tenants: 0, keys: 0, failed: VECTORS };
     if (kinds.includes(VECTORS)) {
         const { vectors } = await listLoreBaseStorage();
-        for (const { tenant, collection } of vectors) await deleteTenantPoints(tenant, collection, settings);
+        for (const { tenant, collection, pointCount } of vectors) {
+            try {
+                await deleteTenantPoints(tenant, collection, settings);
+            } catch (error) {
+                throw notingDeleted(error, deleted);
+            }
+            deleted.tenants += 1;
+            deleted.parts += Number.isFinite(pointCount) ? pointCount : 0;
+        }
         forgetVectorWriteFailures();
         log.lifecycle(`LoreBase: Delete all deleted the vectors of ${vectors.length} tenants`);
     }
-    return kinds.includes(KEYS) ? deleteAllKeys() : 0;
+    if (!kinds.includes(KEYS)) return 0;
+    try {
+        return await deleteAllKeys();
+    } catch (error) {
+        throw notingDeleted(error, { ...deleted, failed: KEYS });
+    }
 }
 
 /**
@@ -929,11 +955,25 @@ export async function loreBookHoldings(bookName, settings) {
  */
 export async function removeLoreBook(bookName, settings) {
     const { tenants } = await loreBookHoldings(bookName, settings);
-    for (const { tenant, collection } of tenants) await deleteTenantPoints(tenant, collection, settings);
-    const keysDeleted = await deleteBookKeys([bookName]);
+    const deleted = { parts: 0, tenants: 0, keys: 0, failed: VECTORS };
+    for (const { tenant, collection, pointCount } of tenants) {
+        try {
+            await deleteTenantPoints(tenant, collection, settings);
+        } catch (error) {
+            throw notingDeleted(error, deleted);
+        }
+        deleted.tenants += 1;
+        deleted.parts += pointCount;
+    }
+    let keysDeleted;
+    try {
+        keysDeleted = await deleteBookKeys([bookName]);
+    } catch (error) {
+        throw notingDeleted(error, { ...deleted, failed: KEYS });
+    }
     forgetBookVectors(bookName);
     deleteLoreBookRecord(bookName);
-    const partsDeleted = tenants.reduce((sum, tenant) => sum + tenant.pointCount, 0);
+    const partsDeleted = deleted.parts;
     log.lifecycle(`LoreBase: removed lorebook "${bookName}", with the keys of ${keysDeleted} entries and the vectors of ${partsDeleted} parts`);
     return { bookName, keysDeleted, partsDeleted };
 }

@@ -16,7 +16,7 @@ import { confirmPopup } from '../../sillytavern/popup.js';
 import { world_names } from '../../sillytavern/world-info.js';
 import { deleteLoreSelection, getLoreSelection } from './lorebase-books.js';
 import { chatBookLinks, unlinkLoreBookFromChat } from './lorebase-chat-books.js';
-import { removalConfirmLines } from './lorebase-files-core.js';
+import { describeRemovedLoreBook, removalConfirmLines } from './lorebase-files-core.js';
 import { deleteSelectionLines } from './lorebase-selection-markup.js';
 import { loreBookHoldings, removeLoreBook } from './lorebase-storage.js';
 import { isLoreBaseBackend } from './lorebase-switch.js';
@@ -42,7 +42,19 @@ export async function removeLoreBookAfterConfirm(bookName, settings, { shouldUnl
     const isConfirmed = await confirmPopup(lines, { okButton: shouldUnlink ? 'Unlink' : 'Remove', isDestructive: true });
     if (!isConfirmed) return null;
     const removed = await removeLoreBook(bookName, settings);
-    return shouldUnlink ? { ...removed, ...(await unlinkLoreBookFromChat(bookName)) } : removed;
+    if (!shouldUnlink) return removed;
+    try {
+        return { ...removed, ...(await unlinkLoreBookFromChat(bookName)) };
+    } catch (error) {
+        // The removal went; say what was unlinked and what still loads the book, then why the unlink stopped.
+        const unlinkedFrom = Array.isArray(error?.unlinkedFrom) ? error.unlinkedFrom : [];
+        const stillLoadedBy = Array.isArray(error?.stillLoadedBy) ? error.stillLoadedBy : chatBookLinks(bookName).stillLoadedBy;
+        const failure = new Error(`${describeRemovedLoreBook({ ...removed, unlinkedFrom, stillLoadedBy })} Unlink did not finish: ${error?.message || error}`, { cause: error });
+        failure.removed = removed;
+        failure.unlinkedFrom = unlinkedFrom;
+        failure.stillLoadedBy = stillLoadedBy;
+        throw failure;
+    }
 }
 
 /**

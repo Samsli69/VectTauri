@@ -667,6 +667,16 @@ describe('the Generate buttons and Delete all', () => {
         expect(turnLoreBaseOff).not.toHaveBeenCalled();
         expect(toggle().checked).toBe(true);
     });
+
+    it('says what was already deleted when a delete fails part way, instead of Not deleted', async () => {
+        host.deleted = Object.assign(new Error("Similharity could not delete LoreBase's keys (HTTP 500)"), {
+            deleted: { parts: 9, tenants: 2, keys: 0, failed: 'keys' },
+        });
+        remove().click();
+        await vi.waitFor(() => expect(status().textContent).toBe("Deleted the vectors of 9 parts, but not the keys: Similharity could not delete LoreBase's keys (HTTP 500)"));
+        expect(turnLoreBaseOff).not.toHaveBeenCalled();
+        expect(toggle().checked).toBe(true);
+    });
 });
 
 describe("each book's state on the card (§7.1 of lorebook-multi-vector.md)", () => {
@@ -755,6 +765,22 @@ describe('Remove from LoreBase and Unlink on a book row', () => {
         await vi.waitFor(() => expect(status().textContent).toBe(`Not removed: ${WRITING}`));
         unlinker('Harbor Atlas').click();
         await vi.waitFor(() => expect(status().textContent).toBe(`Not unlinked: ${WRITING}`));
+    });
+
+    it('says what really went when a removal fails part way or an unlink fails after the removal', async () => {
+        await refreshLoreBaseBooks();
+        host.removed = Object.assign(new Error('Similharity could not delete the vectors of harbor-shared in vecttauri_main. The console says why.'), {
+            deleted: { parts: 4, tenants: 1, keys: 0, failed: 'vectors' },
+        });
+        remover('Harbor Atlas').click();
+        await vi.waitFor(() => expect(status().textContent).toBe('Removed the vectors of 4 parts of "Harbor Atlas" from LoreBase, but not the rest: Similharity could not delete the vectors of harbor-shared in vecttauri_main. The console says why.'));
+
+        const removed = { bookName: 'Harbor Atlas', keysDeleted: 2, partsDeleted: 5 };
+        host.removed = Object.assign(new Error('Removed "Harbor Atlas" from LoreBase, with the keys of 2 entries and the vectors of 5 parts. Unlink did not finish: save failed'), {
+            removed, unlinkedFrom: [], stillLoadedBy: [],
+        });
+        unlinker('Harbor Atlas').click();
+        await vi.waitFor(() => expect(status().textContent).toBe('Removed "Harbor Atlas" from LoreBase, with the keys of 2 entries and the vectors of 5 parts. Unlink did not finish: save failed'));
     });
 });
 

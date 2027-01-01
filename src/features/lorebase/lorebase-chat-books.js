@@ -146,18 +146,39 @@ export function chatBookLinks(bookName) {
  */
 export async function unlinkLoreBookFromChat(bookName) {
     const { unlinkedFrom: places } = chatBookLinks(bookName);
-    if (places.includes('characterBooks')) {
-        for (const character of chatCharacters().filter(each => each.extraBooks.includes(bookName))) removeCharacterLorebook(character.fileName, bookName);
-    }
-    if (places.includes('globalList')) {
-        try {
-            removeGlobalLorebook(bookName);
-        } catch (error) {
-            log.warn(`LoreBase: lorebook "${bookName}" could not be taken out of SillyTavern's global list:`, error);
+    // The places already unlinked when a later one fails, so the caller can say what actually went.
+    const done = [];
+    const notingProgress = error => {
+        if (error && typeof error === 'object') {
+            error.unlinkedFrom = done;
+            error.stillLoadedBy = placesLoading(bookName);
         }
+        return error;
+    };
+    try {
+        if (places.includes('characterBooks')) {
+            for (const character of chatCharacters().filter(each => each.extraBooks.includes(bookName))) removeCharacterLorebook(character.fileName, bookName);
+            done.push('characterBooks');
+        }
+        if (places.includes('globalList')) {
+            try {
+                removeGlobalLorebook(bookName);
+                done.push('globalList');
+            } catch (error) {
+                log.warn(`LoreBase: lorebook "${bookName}" could not be taken out of SillyTavern's global list:`, error);
+            }
+        }
+        if (places.includes('chatBook')) {
+            await removeChatLorebook(bookName);
+            done.push('chatBook');
+        }
+        if (places.includes('addedChatBooks')) {
+            await saveAddedChatBookNames(addedChatBookNames().filter(name => name !== bookName));
+            done.push('addedChatBooks');
+        }
+    } catch (error) {
+        throw notingProgress(error);
     }
-    if (places.includes('chatBook')) await removeChatLorebook(bookName);
-    if (places.includes('addedChatBooks')) await saveAddedChatBookNames(addedChatBookNames().filter(name => name !== bookName));
     const stillLoadedBy = placesLoading(bookName);
     return { unlinkedFrom: places.filter(place => !stillLoadedBy.includes(place)), stillLoadedBy };
 }

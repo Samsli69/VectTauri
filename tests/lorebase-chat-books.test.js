@@ -574,4 +574,15 @@ describe("unlinking a book from the chat's lists, for the WorldInfo page's Unlin
         expect(await unlinkLoreBookFromChat('Tide Tables')).toEqual({ unlinkedFrom: [], stillLoadedBy: ['globalList'] });
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("global list"), expect.any(Error));
     });
+
+    it('notes the places already unlinked and those still loading the book when a later one fails', async () => {
+        host.charLore[0].extraBooks.push('Harbor Atlas');
+        removeChatLorebook.mockRejectedValueOnce(new Error('save failed'));
+        await expect(unlinkLoreBookFromChat('Harbor Atlas')).rejects.toMatchObject({
+            message: 'save failed',
+            unlinkedFrom: ['characterBooks'],
+            stillLoadedBy: ['chatBook'],
+        });
+        expect(removeCharacterLorebook).toHaveBeenCalledWith('keeper-orrin', 'Harbor Atlas');
+    });
 });

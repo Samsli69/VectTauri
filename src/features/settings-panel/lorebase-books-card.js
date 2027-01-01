@@ -185,6 +185,29 @@ function showBooksStatus(text, { lockChatId = null } = {}) {
 
 const counted = (count, one, many) => `${Number(count).toLocaleString('en-US')} ${count === 1 ? one : many}`;
 const bookList = new Intl.ListFormat('en', { type: 'conjunction' });
+
+/**
+ * What a delete that failed after deleting some vectors says: what really went and what did not, instead of a flat
+ * "Not deleted". An error from lorebase-storage.js carries `deleted`: the parts deleted and the step that failed.
+ * @param {unknown} error
+ * @param {{action?: 'delete'|'remove', bookName?: string|null, unlink?: boolean}} [options]
+ * @returns {string} '' when nothing was deleted before the failure
+ */
+function partialDeletionText(error, { action = 'delete', bookName = null, unlink = false } = {}) {
+    const deleted = error?.deleted;
+    const parts = Number(deleted?.parts) || 0;
+    if (!parts) return '';
+    const reason = error?.message || error;
+    if (action === 'delete') {
+        const left = deleted.failed === 'keys' ? 'but not the keys' : 'but not the rest';
+        return `Deleted the vectors of ${counted(parts, 'part', 'parts')}, ${left}: ${reason}`;
+    }
+    const where = bookName ? ` of "${bookName}"` : '';
+    const left = deleted.failed === 'keys'
+        ? (unlink ? 'but not its keys or its links' : 'but its keys stay')
+        : (unlink ? 'but not the rest, its links included' : 'but not the rest');
+    return `Removed the vectors of ${counted(parts, 'part', 'parts')}${where} from LoreBase, ${left}: ${reason}`;
+}
 // What a run of these kinds writes, in words: "keys", "vectors", or "keys or vectors".
 const kindsText = kinds => kinds.join(' or ');
 
@@ -290,7 +313,7 @@ async function deleteAll(settings, button) {
             + 'and Use LoreBase is off. Turn it on to write them again.');
     } catch (error) {
         log.warn('LoreBase: Delete all failed:', error);
-        showBooksStatus(`Not deleted: ${error?.message || error}`);
+        showBooksStatus(partialDeletionText(error, { action: 'delete' }) || `Not deleted: ${error?.message || error}`);
     } finally {
         button.disabled = false;
     }
@@ -316,7 +339,12 @@ async function removeBook(button) {
         void refreshLoreBaseBooks();
     } catch (error) {
         log.warn(`LoreBase: lorebook "${bookName}" could not be ${shouldUnlink ? 'unlinked' : 'removed'}:`, error);
-        showBooksStatus(`${shouldUnlink ? 'Not unlinked' : 'Not removed'}: ${error?.message || error}`);
+        // An Unlink whose removal went and whose lists failed says what was removed and unlinked; a delete that
+        // failed part way says what really went instead of claiming nothing did.
+        const text = error?.removed
+            ? error.message || String(error)
+            : partialDeletionText(error, { action: 'remove', bookName, unlink: shouldUnlink });
+        showBooksStatus(text || `${shouldUnlink ? 'Not unlinked' : 'Not removed'}: ${error?.message || error}`);
     } finally {
         button.disabled = false;
     }

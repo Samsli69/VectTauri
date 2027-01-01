@@ -149,6 +149,18 @@ describe('Remove from LoreBase', () => {
         expect(unlinkLoreBookFromChat).not.toHaveBeenCalled();
     });
 
+    it('says the book was removed and what was unlinked when unlinking it fails part way', async () => {
+        removeLoreBook.mockResolvedValue({ bookName: 'Harbor Atlas', keysDeleted: 2, partsDeleted: 5 });
+        unlinkLoreBookFromChat.mockRejectedValue(Object.assign(new Error('save failed'), {
+            unlinkedFrom: ['characterBooks'], stillLoadedBy: ['chatBook'],
+        }));
+        const failure = await removeLoreBookAfterConfirm('Harbor Atlas', SETTINGS, { shouldUnlink: true }).catch(error => error);
+        expect(failure.message).toContain('Unlinked "Harbor Atlas" from this character\'s Additional Lorebooks, and removed it from LoreBase, with the keys of 2 entries and the vectors of 5 parts.');
+        expect(failure.message).toContain("This chat still loads it through this chat's Chat Lorebook: take it out there in SillyTavern.");
+        expect(failure.message).toContain('Unlink did not finish: save failed');
+        expect(failure).toMatchObject({ removed: { bookName: 'Harbor Atlas', keysDeleted: 2, partsDeleted: 5 }, unlinkedFrom: ['characterBooks'], stillLoadedBy: ['chatBook'] });
+    });
+
     it('removes nothing on Cancel', async () => {
         host.answer = false;
         expect(await removeLoreBookAfterConfirm('Harbor Atlas', SETTINGS)).toBeNull();

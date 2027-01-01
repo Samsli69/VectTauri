@@ -749,6 +749,31 @@ describe('deleting', () => {
         expect(routeCalls).toEqual([]);
     });
 
+    it('notes what it already deleted when a later tenant or the keys will not go', async () => {
+        const { deleteTenantPoints } = await import('../src/features/lorebase/lorebase-vectors.js');
+        host.listing = { keys: [], vectors: LISTED_TENANTS };
+        stored = { [BOOK]: { 0: ['lighthouse'] } };
+        deleteTenantPoints
+            .mockResolvedValueOnce(undefined)
+            .mockRejectedValueOnce(new Error('Similharity could not delete the vectors of harbor-shared in vecttauri_main. The console says why.'));
+        await expect(storage.deleteStored(kinds.BOTH_KINDS, QDRANT)).rejects.toMatchObject({
+            message: expect.stringContaining('could not delete the vectors of harbor-shared'),
+            deleted: { parts: 4, tenants: 1, keys: 0, failed: 'vectors' },
+        });
+
+        // Every tenant went, then the keys would not.
+        deleteTenantPoints.mockResolvedValue(undefined);
+        stored = { [BOOK]: { 0: ['lighthouse'] } };
+        const answerRoute = globalThis.fetch;
+        globalThis.fetch = vi.fn(async (url, init) => (url.endsWith('/delete')
+            ? { ok: false, status: 500, statusText: 'Server Error', text: async () => '{"error":"Qdrant is down"}' }
+            : answerRoute(url, init)));
+        await expect(storage.deleteStored(kinds.BOTH_KINDS, QDRANT)).rejects.toMatchObject({
+            message: expect.stringContaining("Similharity could not delete LoreBase's keys (HTTP 500)"),
+            deleted: { parts: 9, tenants: 3, keys: 0, failed: 'keys' },
+        });
+    });
+
     it('is refused while keys are being written, and deletes nothing', async () => {
         const { deleteTenantPoints } = await import('../src/features/lorebase/lorebase-vectors.js');
         let answer;
@@ -1261,6 +1286,27 @@ describe('removing a book from LoreBase', () => {
             : answerRoute(url, init)));
         await expect(storage.removeLoreBook(BOOK, QDRANT)).rejects.toThrow("Similharity could not delete LoreBase's keys (HTTP 500)");
         expect(records[BOOK]).toBeDefined();
+    });
+
+    it('notes the tenant gone when a later collection or the keys will not go', async () => {
+        const { deleteTenantPoints } = await import('../src/features/lorebase/lorebase-vectors.js');
+        await recordBooks();
+        deleteTenantPoints
+            .mockResolvedValueOnce(undefined)
+            .mockRejectedValueOnce(new Error(`Similharity could not delete the vectors of ${HARBOR_TENANT} in vecttauri_main. The console says why.`));
+        await expect(storage.removeLoreBook(BOOK, QDRANT)).rejects.toMatchObject({
+            deleted: { parts: 5, tenants: 1, keys: 0, failed: 'vectors' },
+        });
+
+        deleteTenantPoints.mockResolvedValue(undefined);
+        await recordBooks();
+        const answerRoute = globalThis.fetch;
+        globalThis.fetch = vi.fn(async (url, init) => (url.endsWith('/delete')
+            ? { ok: false, status: 500, statusText: 'Server Error', text: async () => '{"error":"Qdrant is down"}' }
+            : answerRoute(url, init)));
+        await expect(storage.removeLoreBook(BOOK, QDRANT)).rejects.toMatchObject({
+            deleted: { parts: 7, tenants: 2, keys: 0, failed: 'keys' },
+        });
     });
 });
 
