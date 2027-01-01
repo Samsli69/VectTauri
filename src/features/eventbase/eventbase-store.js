@@ -1049,33 +1049,35 @@ export function autoSyncTurnWindowsStart(registryKey, step) {
  * reads into it. The collection is the chat's collection in use, on the current backend
  * (collectionInUse): the marker is a message index into the open chat.
  *
- * Smart placement:
- *   - If the collection has events → marker = max(source_window_end) + 1
- *     (backfill the gap between last-covered message and current chat tail
- *     at the user's new window size).
- *   - If the collection is empty → marker = the chat's length
- *     (auto-sync starts "from now on" — no full backfill of a long pre-existing
- *     chat that was never vectorized).
- *
- * Floor override: pass `{ floor: 'chatLength' }` to force "from now on" placement
- * regardless of existing coverage — used by the auto-sync enable flow's "Just keep
- * up from here" choice, where the user explicitly declines backfilling the gap.
+ * Where it goes:
+ *   - With events stored: max(source_window_end) + 1, so auto-sync reads the messages
+ *     after the last one an event's window holds, at its own window size; or `floor`, a
+ *     message's place, when that is further. The auto-sync switch gives the place its
+ *     new messages start at (catchUpBeforeAutoSync), as a window read with no event in
+ *     it counts for nothing here, and auto-sync would read the older messages skipped
+ *     before such windows.
+ *   - With no event, or none that can be listed: the chat's length, whatever the floor,
+ *     so auto-sync starts from now on and never reads, window by window, a long chat
+ *     that was never vectorized.
+ *   - With `floor: 'chatLength'`: the chat's length whatever the events, as Keep up from
+ *     here skips every message unread so far.
  *
  * The chat's length counts its messages as a run does, those with text in story order (storyMessages), the positions
  * its windows and stored events use. Auto-sync's turn windows start at the turn the marker falls in (autoSyncReadStart).
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
  * @param {object} settings
- * @param {{ floor?: 'chatLength', chatLength?: number }} [options] - chatLength: the length of the collection's chat, when
- *   another chat is open by now
+ * @param {{ floor?: 'chatLength'|number, chatLength?: number }} [options] - floor: 'chatLength' for Keep up from here, or a
+ *   first message the marker must not go before; chatLength: the length of the collection's chat, when another chat is open
  * @returns {Promise<number>}  The marker that was stamped.
  */
 export async function stampAutoSyncMarker(registryKey, settings, options = {}) {
+    const { floor = 0, chatLength: chatLengthOption } = options;
     if (!registryKey) return 0;
-    const chatLength = options.chatLength ?? storyMessages().length;
+    const chatLength = chatLengthOption ?? storyMessages().length;
 
     // Explicit "from now on" — skip the coverage scan entirely.
-    if (options.floor === 'chatLength') {
+    if (floor === 'chatLength') {
         writeEventBaseProgress(registryKey, { autoSyncStartMarker: chatLength, autoSyncFromHere: true });
         log.lifecycle(`[EventBase] AutoSyncMarker stamped (floor=chatLength): collection=${registryKey}, marker=${chatLength}`);
         return chatLength;
@@ -1091,9 +1093,9 @@ export async function stampAutoSyncMarker(registryKey, settings, options = {}) {
         log.warn(`[EventBase AutoSyncMarker] listChunks failed for ${collectionId} — falling back to chat-tail marker:`, err?.message || err);
     }
 
-    const marker = maxEnd >= 0 ? maxEnd + 1 : chatLength;
+    const marker = maxEnd >= 0 ? Math.max(maxEnd + 1, typeof floor === 'number' ? floor : 0) : chatLength;
     writeEventBaseProgress(registryKey, { autoSyncStartMarker: marker, autoSyncFromHere: undefined });
-    log.lifecycle(`[EventBase] AutoSyncMarker stamped: collection=${registryKey}, marker=${marker} (maxEnd=${maxEnd}, chatLength=${chatLength})`);
+    log.lifecycle(`[EventBase] AutoSyncMarker stamped: collection=${registryKey}, marker=${marker} (maxEnd=${maxEnd}, floor=${floor}, chatLength=${chatLength})`);
     return marker;
 }
 

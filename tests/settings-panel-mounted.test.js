@@ -68,7 +68,10 @@ vi.mock('../src/shared/api-keys.js', () => new Proxy({}, { has: () => true, get:
 vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: async () => true, similharityStanding: () => ({}), getPluginProbe: () => ({}) }));
 
 vi.mock('../src/features/collections/collection-loader.js', () => ({ getCollectionRegistry: () => [h.keyA, h.keyB], collectionNameOf: k => k, getCollectionListing: () => h.listed.map(registryKey => ({ registryKey, isOwn: true })), registerCollection() {} }));
-vi.mock('../src/features/eventbase/content-vectorizer.js', async (o) => ({ ...await o(), backfillCurrentChatWithProgress: () => new Promise(r => { h.release = r; }) }));
+vi.mock('../src/features/eventbase/content-vectorizer.js', async (o) => {
+    const actual = await o();
+    return { ...actual, catchUpBeforeAutoSync: (...args) => h.catchUpBeforeAutoSync ? h.catchUpBeforeAutoSync(...args) : actual.catchUpBeforeAutoSync(...args) };
+});
 h.keyA = `qdrant:vf_eventbase_qdrant_sam_ana_${h.uuid['Chat A']}`;
 h.keyB = `qdrant:vf_eventbase_qdrant_sam_bob_${h.uuid['Chat B']}`;
 // The note's own limit and cut are the real ones: Save must not lose text to them.
@@ -117,6 +120,7 @@ beforeEach(async () => {
     h.chat = 'Chat A';
     h.mainChat = null;
     h.release = null;
+    h.catchUpBeforeAutoSync = null;
     h.finishUpdate = null;
     h.autoSyncStatusGate = null;
     h.storyCoverageGate = null;
@@ -140,10 +144,11 @@ describe('another chat opened during the auto-sync catch-up', () => {
     it("puts the collection in use in the chat auto-sync was turned on in, with that chat's length", async () => {
         meta.setCollectionLock(h.keyA, 'Chat A');
         meta.setCollectionLock(h.keyB, 'Chat B');
+        h.catchUpBeforeAutoSync = () => new Promise(r => { h.release = r; });
         $('#VectFox_autosync_enabled').prop('checked', true).trigger('input');
         await vi.waitFor(() => expect(h.release).toBeTruthy());
         h.chat = 'Chat B';
-        h.release({ ran: true });
+        h.release({ floor: 11 });
         await vi.waitFor(() => expect(readEventBaseProgress(h.keyA).autoSyncStartMarker).toBeDefined());
         expect(meta.isCollectionLockedToChat(h.keyA, 'Chat B')).toBe(false);
         expect(meta.isCollectionLockedToChat(h.keyB, 'Chat B')).toBe(true);
@@ -152,10 +157,11 @@ describe('another chat opened during the auto-sync catch-up', () => {
         expect(readEventBaseProgress(h.keyA).autoSyncStartMarker).toBe(80);
     });
 
-    it.each(['catch-up', 'keep-up'])('reads nothing and turns nothing on when it was opened while the question was shown, then answered %s', async (answer) => {
+    it('reads nothing and turns nothing on when another chat was opened while the question was shown', async () => {
         meta.setCollectionLock(h.keyA, 'Chat A');
         meta.setCollectionLock(h.keyB, 'Chat B');
-        choicePopup.mockImplementationOnce(async () => { h.chat = 'Chat B'; return answer; });
+        // The question answers null when the chat changed under it (content-vectorizer.test.js holds that guard).
+        h.catchUpBeforeAutoSync = async () => { h.chat = 'Chat B'; return null; };
         $('#VectFox_autosync_enabled').prop('checked', true).trigger('input');
         await vi.waitFor(() => expect(globalThis.toastr.info).toHaveBeenCalledWith(expect.stringContaining('Another chat was opened'), expect.anything()));
         await settle();

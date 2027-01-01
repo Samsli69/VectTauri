@@ -8,7 +8,8 @@
 // followCollectionInUse); the Database Browser's Chunk Visualizer writes an event's new text, a field alone and deletes
 // events through EventBase's route for an edit of its events (writeEventText, writeStoredFields, deleteEventPoints),
 // which tells them of the events it deletes; src/app/ runs ensureEventBaseIndexes at startup. The settings panel opens
-// Vectorize Content and runs Sync chat and the auto-sync catch-up. The slash commands read the open chat's status as
+// Vectorize Content and runs Sync chat and, before its switch turns auto-sync on, the question of a chat far behind
+// with its catch-up (catchUpBeforeAutoSync). The slash commands read the open chat's status as
 // the AutoSync page does (getChatAutoSyncStatus), search as a reply (searchEventBaseAsReply, which the public API's
 // eventBase.search() runs too), and run Sync chat and a stretch named by message IDs (syncOpenChat,
 // vectorizeOpenChatStretch), which answer in READ_OUTCOME's words. The Database Browser runs a collection's StoryArc
@@ -20,7 +21,7 @@
 // Re-exports only. Code outside this folder imports the feature here, never its files (.dependency-cruiser.cjs).
 export { describeLlmSetupProblem, resolveStoryLinkLlmConfig, testAgentModeConnection, testStoryArcConnection } from './agentic-retrieval.js';
 export { extractionCoverage } from './extraction-coverage.js';
-export { recoverFailedWindows, backfillCurrentChatWithProgress, openContentVectorizer, syncOpenChat, vectorizeOpenChatStretch } from './content-vectorizer.js';
+export { catchUpBeforeAutoSync, recoverFailedWindows, openContentVectorizer, syncOpenChat, vectorizeOpenChatStretch } from './content-vectorizer.js';
 export { READ_OUTCOME } from './content-vectorizer-core.js';
 export { setEventBaseListeners } from './eventbase-announcements.js';
 export {
@@ -41,13 +42,10 @@ export { openEventSource } from './eventbase-source.js';
 export { planSceneBudget, withSceneBudget } from './scene-budget.js';
 export { packTimelineSortKey, parseEmbedText } from './eventbase-schema.js';
 export {
-    FAR_BEHIND_WINDOW_COUNT,
     clearAutoSyncMarker,
     clearCachesForDeletedOrImportedCollection,
-    countWindowsBehind,
     ensureEventBaseIndexes,
     getDeletedTailRefusal,
-    getVectorizationTip,
     loadEventWindows,
     removeDeletedTailRefusalKeys,
     readEventBaseProgress,
@@ -55,7 +53,6 @@ export {
 } from './eventbase-store.js';
 export { windowsReadForExport } from './eventbase-window-record-core.js';
 export {
-    getAutoSyncWindowSize,
     getChatAutoSyncStatus,
     previewEventBaseRetrieval,
 } from './eventbase-workflow.js';
