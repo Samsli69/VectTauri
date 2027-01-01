@@ -87,9 +87,10 @@ export const CARRY_REPLIES_MAX = 5;
 /**
  * What the last replies sent, as the chat's metadata keeps it: one record per user message a reply answered, by its
  * index in the chat, with the entries the pick sent, and in a group chat the member whose reply it was; what is not
- * one is skipped.
+ * one is skipped. A record keeps a fingerprint of the chat up to that message (chatFingerprintAt), so an edit or a
+ * deletion before or at it is found when the records are read (verifiedSends).
  * @param {unknown} raw
- * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number}>}>}
+ * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number}>, fingerprint?: string}>}
  */
 export function recentSendsOf(raw) {
     if (!Array.isArray(raw)) return [];
@@ -99,7 +100,51 @@ export function recentSendsOf(raw) {
             at: record.at,
             ...(typeof record.member === 'string' && record.member ? { member: record.member } : {}),
             entries: pinsOf(record.entries),
+            ...(typeof record.fingerprint === 'string' && record.fingerprint ? { fingerprint: record.fingerprint } : {}),
         }));
+}
+
+/** The seed of the chat fingerprint: FNV-1a, as EventBase's search reuse fingerprints chats. */
+const CHAT_HASH_SEED = 0x811c9dc5;
+
+/** The next value of the chat fingerprint after one message: its role, its hidden mark, its speaker and its text. */
+function mixChatMessage(hash, message) {
+    const parts = `${message?.is_user ? 'u' : 'a'}\u0002${message?.is_system ? 's' : ''}\u0002${message?.name ?? ''}\u0002${message?.mes ?? ''}`;
+    let next = hash;
+    for (let place = 0; place < parts.length; place++) next = Math.imul(next ^ parts.charCodeAt(place), 0x01000193);
+    return next;
+}
+
+/**
+ * A fingerprint of the chat up to and including the message at `at`, its messages' roles, speakers and texts chained
+ * in order: an edit or a deletion anywhere up to `at` changes it, and a message added after it changes nothing.
+ * @param {Array<{is_user?: boolean, is_system?: boolean, name?: string, mes?: string}>} chat - The open chat
+ * @param {number} at - The index in the chat of the user message a reply answers
+ * @returns {string} '' when the chat has no message at that index
+ */
+export function chatFingerprintAt(chat, at) {
+    if (!Array.isArray(chat) || !Number.isInteger(at) || at < 0 || at >= chat.length) return '';
+    let hash = CHAT_HASH_SEED;
+    for (let index = 0; index <= at; index++) hash = mixChatMessage(hash, chat[index]);
+    return `${at + 1}:${(hash >>> 0).toString(16)}`;
+}
+
+/**
+ * The carry records that still match the chat: each keyed by a user message still at its index and not hidden, with the
+ * chat up to it unchanged since the record was made (chatFingerprintAt). A record without a fingerprint, or one whose
+ * message was edited, deleted or moved, is dropped. The records keep their order.
+ * @param {Array<{at: number, fingerprint?: string}>} records - From recentSendsOf
+ * @param {Array<{is_user?: boolean, is_system?: boolean, name?: string, mes?: string}>} chat - The open chat
+ * @returns {Array<object>} The records still matching the chat
+ */
+export function verifiedSends(records, chat) {
+    const fingerprints = new Map();
+    return records.filter(record => {
+        const message = chat?.[record.at];
+        if (!message?.is_user || message.is_system) return false;
+        if (!fingerprints.has(record.at)) fingerprints.set(record.at, chatFingerprintAt(chat, record.at));
+        return typeof record.fingerprint === 'string' && record.fingerprint === fingerprints.get(record.at);
+    });
 }
 
 /**
@@ -112,10 +157,11 @@ export function recentSendsOf(raw) {
  * @param {number} at - The index in the chat of the user message the reply answers
  * @param {Array<{bookName: string, uid: number}>} entries - What the pick sent
  * @param {string} [member] - In a group chat, the member whose reply this is
- * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number}>}>}
+ * @param {string} [fingerprint] - The chat's fingerprint up to this user message (chatFingerprintAt)
+ * @returns {Array<{at: number, member?: string, entries: Array<{bookName: string, uid: number}>, fingerprint?: string}>}
  */
-export function withSendsRecorded(records, at, entries, member = '') {
-    const recorded = { at, ...(member ? { member } : {}), entries: pinsOf(entries) };
+export function withSendsRecorded(records, at, entries, member = '', fingerprint = '') {
+    const recorded = { at, ...(member ? { member } : {}), entries: pinsOf(entries), ...(fingerprint ? { fingerprint } : {}) };
     const memberOf = record => (typeof record.member === 'string' ? record.member : '');
     const isReplyReplaced = record => record.at === at && (memberOf(record) === member || !memberOf(record));
     const kept = [];

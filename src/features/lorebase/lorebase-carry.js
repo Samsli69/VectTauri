@@ -3,11 +3,12 @@
  * pick's own, even when the pick no longer chooses it (Carry over, lorebase-extras-core.js). LoreBase records only a
  * reply's own pick, never a try, and a swipe or a regenerate replaces the record of the reply it answers again, as
  * each is keyed by the user message it answers, and in a group chat by the member who replied too. The records live
- * in the chat's metadata, so each chat has its own.
+ * in the chat's metadata, so each chat has its own. Each carries a fingerprint of the chat up to the message it answers
+ * (chatFingerprintAt), and a record whose message was edited, deleted or moved is dropped when the records are read.
  */
 import { getContext, saveChatMetadataField } from '../../sillytavern/chat.js';
 import { chatMessages } from '../../shared/chat-messages.js';
-import { carriedFrom, recentSendsOf, withSendsRecorded } from './lorebase-extras-core.js';
+import { carriedFrom, chatFingerprintAt, recentSendsOf, verifiedSends, withSendsRecorded } from './lorebase-extras-core.js';
 import { lastUserMessageIndex } from './lorebase-scene-core.js';
 
 // The field of a chat's metadata that holds what its last replies sent.
@@ -35,7 +36,8 @@ function speakerHere() {
  * @returns {Array<{bookName: string, uid: number}>}
  */
 export function carriedHere(at, replies) {
-    return carriedFrom(recentSendsOf(getContext()?.chatMetadata?.[RECENT_KEY]), at, replies);
+    const chat = chatMessages();
+    return carriedFrom(verifiedSends(recentSendsOf(getContext()?.chatMetadata?.[RECENT_KEY]), chat), at, replies);
 }
 
 /**
@@ -45,6 +47,11 @@ export function carriedHere(at, replies) {
  * @returns {Promise<void>}
  */
 export async function recordSendsHere(at, entries) {
-    const records = withSendsRecorded(recentSendsOf(getContext()?.chatMetadata?.[RECENT_KEY]), at, entries, speakerHere());
-    await saveChatMetadataField(RECENT_KEY, records);
+    const chat = chatMessages();
+    const fingerprint = chatFingerprintAt(chat, at);
+    // The message moved or went while the pick ran: nothing is recorded under an index that no longer holds it.
+    if (!fingerprint || !chat[at]?.is_user || chat[at].is_system) return;
+    const records = verifiedSends(recentSendsOf(getContext()?.chatMetadata?.[RECENT_KEY]), chat);
+    const recorded = withSendsRecorded(records, at, entries, speakerHere(), fingerprint);
+    await saveChatMetadataField(RECENT_KEY, recorded);
 }

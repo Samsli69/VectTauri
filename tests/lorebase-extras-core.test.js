@@ -4,7 +4,7 @@
  * between; and the pins kept in a chat's metadata, read back as book and uid.
  */
 import { describe, expect, it } from 'vitest';
-import { CARRY_DROP_BELOW, SECOND_LOOK_SEATS, carriedFrom, carryRepliesOf, pinsOf, secondLookBooks, withSecondLook, recentSendsOf, withSendsRecorded, withExtraPicks } from '../src/features/lorebase/lorebase-extras-core.js';
+import { CARRY_DROP_BELOW, SECOND_LOOK_SEATS, carriedFrom, carryRepliesOf, chatFingerprintAt, pinsOf, secondLookBooks, withSecondLook, recentSendsOf, verifiedSends, withSendsRecorded, withExtraPicks } from '../src/features/lorebase/lorebase-extras-core.js';
 import { wholeEntryTokens } from '../src/features/lorebase/lorebase-reply-core.js';
 
 const entry = (uid, comment, words) => ({ uid, comment, content: Array(words).fill('word').join(' ') });
@@ -138,6 +138,50 @@ describe("what the last replies sent, as the chat's metadata keeps it", () => {
         expect(recentSendsOf([{ at: 2, entries: [a, 'x'] }, { at: 'x', entries: [] }, null])).toEqual([{ at: 2, entries: [a] }]);
         expect(recentSendsOf([{ at: 2, member: 'Orrin', entries: [a] }])).toEqual([{ at: 2, member: 'Orrin', entries: [a] }]);
         expect(recentSendsOf(undefined)).toEqual([]);
+    });
+
+    it('keeps a record\'s chat fingerprint when it is one, and drops what is not', () => {
+        expect(recentSendsOf([{ at: 2, entries: [a], fingerprint: '3:abc' }])).toEqual([{ at: 2, entries: [a], fingerprint: '3:abc' }]);
+        expect(recentSendsOf([{ at: 2, entries: [a], fingerprint: 12 }])).toEqual([{ at: 2, entries: [a] }]);
+        const recorded = withSendsRecorded([], 2, [a], '', '3:abc');
+        expect(recorded).toEqual([{ at: 2, entries: [a], fingerprint: '3:abc' }]);
+    });
+
+    it('fingerprints the chat up to each answered message, so an edit or a deletion up to it changes it and a later message does not', () => {
+        const chat = [
+            { name: 'Keeper Orrin', mes: 'The lamp is lit.', is_user: false },
+            { name: 'Wren', mes: 'Who keeps it tonight?', is_user: true },
+        ];
+        const atOne = chatFingerprintAt(chat, 1);
+        expect(atOne).toMatch(/^2:/);
+        expect(chatFingerprintAt(chat, 0)).not.toBe(atOne);
+        expect(chatFingerprintAt(chat, 2)).toBe('');
+        const extended = [...chat, { name: "Keeper Orrin", mes: "I do.", is_user: false }];
+        expect(chatFingerprintAt(extended, 1)).toBe(atOne);
+        const edited = [chat[0], { ...chat[1], mes: "Who keeps the lamp?" }];
+        expect(chatFingerprintAt(edited, 1)).not.toBe(atOne);
+        const editedEarlier = [{ ...chat[0], mes: "The lamp is dark." }, chat[1]];
+        expect(chatFingerprintAt(editedEarlier, 1)).not.toBe(atOne);
+    });
+
+    it('drops carry records whose message was edited, deleted, moved or hidden, and keeps those still matching', () => {
+        const chat = [
+            { name: 'Keeper Orrin', mes: 'The lamp is lit.', is_user: false },
+            { name: 'Wren', mes: 'Who keeps it tonight?', is_user: true },
+            { name: 'Keeper Orrin', mes: 'I do.', is_user: false },
+            { name: 'Wren', mes: 'And the bells?', is_user: true },
+        ];
+        const recorded = withSendsRecorded(withSendsRecorded([], 1, [a], '', chatFingerprintAt(chat, 1)), 3, [b], '', chatFingerprintAt(chat, 3));
+        expect(verifiedSends(recorded, chat)).toEqual(recorded);
+        expect(verifiedSends(withSendsRecorded([], 1, [a]), chat)).toEqual([]);
+        const edited = [chat[0], { ...chat[1], mes: 'Who keeps the lamp?' }, chat[2], chat[3]];
+        expect(verifiedSends(recorded, edited).map(record => record.at)).toEqual([]);
+        const hidden = [chat[0], { ...chat[1], is_system: true }, chat[2], chat[3]];
+        expect(verifiedSends(recorded, hidden)).toEqual([]);
+        const deleted = [chat[0], chat[2], chat[3]];
+        expect(verifiedSends(recorded, deleted)).toEqual([]);
+        const moved = [chat[1], chat[2], chat[3]];
+        expect(verifiedSends([{ at: 0, entries: [a], fingerprint: chatFingerprintAt(moved, 0) }], moved).map(record => record.at)).toEqual([0]);
     });
 });
 

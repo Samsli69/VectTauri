@@ -571,7 +571,28 @@ describe('Carry over', () => {
         host.jevAnswer = { yes: { e1: 0.1, e2: 0.1 } };
         const swiped = await prepareLoreForReply('swipe', carry);
         expect(swiped.sentPicks).toEqual([]);
-        expect(host.context.chatMetadata.vectfox_lorebase_recent).toEqual([{ at: 1, entries: [] }]);
+        expect(host.context.chatMetadata.vectfox_lorebase_recent).toEqual([{ at: 1, entries: [], fingerprint: expect.any(String) }]);
+    });
+
+    it("drops what was sent for an edited or deleted message, so no stale entry is carried over", async () => {
+        const carry = { ...settings, ...fast, lorebase_carry_replies: 1 };
+        host.jevAnswer = { yes: { e1: 0.64, e2: 0.1 } };
+        await prepareLoreForReply('normal', carry);
+        expect(host.context.chatMetadata.vectfox_lorebase_recent).toEqual([{ at: 1, entries: [{ bookName: 'Harbor Atlas', uid: 0 }], fingerprint: expect.any(String) }]);
+        // Edit the user message the record was keyed by: its fingerprint no longer matches.
+        host.context.chat[1].mes = 'Who keeps the lamp tonight?';
+        nextTurn();
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.1 } };
+        const afterEdit = await prepareLoreForReply('normal', carry);
+        expect(afterEdit.sentPicks).toEqual([]);
+        // Record what this reply sent, then delete the message before it, moving every later message number.
+        host.jevAnswer = { yes: { e1: 0.9, e2: 0.1 } };
+        await prepareLoreForReply('normal', { ...carry, lorebase_reuse_pick_on_swipe: false });
+        host.context.chat.splice(1, 1);
+        nextTurn();
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.1 } };
+        const afterDelete = await prepareLoreForReply('normal', carry);
+        expect(afterDelete.sentPicks).toEqual([]);
     });
 
     it('keeps what each member of a group chat sent to one message, and carries it over to the next', async () => {
