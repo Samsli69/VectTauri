@@ -195,7 +195,8 @@ describe('the Try-it preset', () => {
         expect(lines.some(line => line.text?.includes('has no collection yet'))).toBe(true);
         expect(lines).toContainEqual(expect.objectContaining({ text: 'Summarizer Injection is left off.' }));
         expect(lines).toContainEqual(expect.objectContaining({ text: 'Ghosting is left off.' }));
-        expect(lines).toContainEqual(expect.objectContaining({ text: 'Auto-sync window (turns) is left off.' }));
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Auto-sync window (turns) is left at its saved value (4).' }));
+        expect(lines.some(line => line.text === 'Auto-sync window (turns) is left off.')).toBe(false);
         expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
         expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
         expect(host.settings.should_search_eventbase_on_reply).toBe(true);
@@ -204,7 +205,9 @@ describe('the Try-it preset', () => {
         expect(host.settings.eventbase_ghost_enabled).toBe(false);
         expect(host.settings.eventbase_autosync_window_turns).toBe(4);
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).style.display).toBe('');
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Summarizer Injection, Ghosting, Auto-sync window \(turns\)/);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Summarizer Injection, Ghosting\./);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left at saved value: Auto-sync window \(turns\) \(4\)\./);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).not.toMatch(/Left off: [^.]*Auto-sync window/);
     });
 
     it('turns the open chat\'s auto-sync on when the switches were already on', async () => {
@@ -273,7 +276,9 @@ describe('the Try-it preset', () => {
         expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
         expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/chat changed/i);
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Summarizer Injection, Ghosting, Auto-sync window \(turns\)/);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Summarizer Injection, Ghosting\./);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left at saved value: Auto-sync window \(turns\) \(4\)\./);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).not.toMatch(/Left off: [^.]*Auto-sync window/);
     });
 
     it('names Qdrant and the remaining Entity-Lore blocker in the preview', async () => {
@@ -545,7 +550,8 @@ describe('the Try-it preset', () => {
         expect(host.settings.should_search_eventbase_on_reply).toBe(true);
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Turned off: Summarizer Injection, Ghosting\./);
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).not.toMatch(/Left off: Summarizer Injection/);
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Auto-sync window \(turns\)\./);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left at saved value: Auto-sync window \(turns\) \(4\)\./);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).not.toMatch(/Left off: Auto-sync window/);
 
         await click(core.TRY_IT_PRESET_ELEMENT_ID.undo);
         expect(host.settings.summarizer_injection_enabled).toBe(true);
@@ -614,7 +620,8 @@ describe('the Try-it preset', () => {
         expect(host.settings.eventbase_ghost_enabled).toBe(false);
         expect(host.settings.eventbase_autosync_window_turns).toBe(4);
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Auto-sync was not turned on: the collection is locked to another chat/);
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Summarizer Injection, Ghosting, Auto-sync window \(turns\)/);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Summarizer Injection, Ghosting\./);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left at saved value: Auto-sync window \(turns\) \(4\)\./);
     });
 
     it('leaves the auto-sync-only switches off when auto-sync is turned on but its marker cannot be stamped', async () => {
@@ -628,5 +635,24 @@ describe('the Try-it preset', () => {
         expect(host.settings.eventbase_ghost_enabled).toBe(false);
         expect(host.settings.eventbase_autosync_window_turns).toBe(4);
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Auto-sync was not turned on: marker write failed/);
+    });
+
+    // Bug UI-TRY-TEXT: the preview and the status said the auto-sync window was "left off" while the preset keeps it
+    // at its saved number of turns (it is never off); only the boolean switches are left off.
+    it('keeps the auto-sync window at its saved value and never says it is left off', async () => {
+        host.settings = { ...baseSettings(), eventbase_autosync_window_turns: 6 };
+        settingsModule.extension_settings.vecttauri = host.settings;
+        host.status = { state: 'no-collection' };
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        const lines = linesOfLastPopup();
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Auto-sync window (turns) is left at its saved value (6).' }));
+        expect(lines.some(line => line.text === 'Auto-sync window (turns) is left off.')).toBe(false);
+        expect(host.settings.eventbase_autosync_window_turns).toBe(6);
+        const status = element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent;
+        expect(status).toMatch(/Left off: Summarizer Injection, Ghosting\./);
+        expect(status).toMatch(/Left at saved value: Auto-sync window \(turns\) \(6\)\./);
+        expect(status).not.toMatch(/Left off: [^.]*Auto-sync window/);
     });
 });

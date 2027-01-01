@@ -301,7 +301,13 @@ function previewLines(settings, chat, plan = presetPlan(settings, chat), loreBas
     }
     for (const { key } of plan.held) {
         if (settings?.[key] === TRY_IT_PRESET[key]) continue;
-        lines.push({ icon: 'fa-triangle-exclamation', text: `${TRY_IT_PRESET_LABELS[key]} is left off.` });
+        // The auto-sync window is a number, not a switch: when it is held it keeps its saved value and is never off.
+        const isNumber = typeof TRY_IT_PRESET[key] === 'number';
+        const saved = key === 'eventbase_autosync_window_turns' ? windowTurnsOf(settings) : settings?.[key];
+        lines.push({
+            icon: 'fa-triangle-exclamation',
+            text: `${TRY_IT_PRESET_LABELS[key]} is ${isNumber ? `left at its saved value (${formatValue(saved)})` : 'left off'}.`,
+        });
     }
     if (lastPreset) lines.push({ icon: 'fa-rotate-left', text: 'Applying replaces the previous undo.' });
     lines.push({ text: 'Models, profiles, keys and the vector backend are not changed.' });
@@ -386,8 +392,11 @@ async function applyPreset(settings, refresh) {
     lastPreset = { snapshot, autoSync };
     await refresh?.();
     const turnedOff = Object.keys(off).map(key => TRY_IT_PRESET_LABELS[key]);
-    const leftOff = held.filter(({ key }) => !(key in off) && settings?.[key] !== TRY_IT_PRESET[key]).map(({ key }) => TRY_IT_PRESET_LABELS[key]);
-    setStatus(`The preset is applied.${warning}${turnedOff.length ? ` Turned off: ${turnedOff.join(', ')}.` : ''}${leftOff.length ? ` Left off: ${leftOff.join(', ')}.` : ''} Undo is available until the page is reloaded.`);
+    const isHeldOff = key => typeof TRY_IT_PRESET[key] === 'boolean' && !(key in off) && settings?.[key] !== TRY_IT_PRESET[key];
+    const leftOff = held.filter(({ key }) => isHeldOff(key)).map(({ key }) => TRY_IT_PRESET_LABELS[key]);
+    const atSavedValue = held.filter(({ key }) => typeof TRY_IT_PRESET[key] === 'number' && settings?.[key] !== TRY_IT_PRESET[key])
+        .map(({ key }) => `${TRY_IT_PRESET_LABELS[key]} (${formatValue(key === 'eventbase_autosync_window_turns' ? windowTurnsOf(settings) : settings?.[key])})`);
+    setStatus(`The preset is applied.${warning}${turnedOff.length ? ` Turned off: ${turnedOff.join(', ')}.` : ''}${leftOff.length ? ` Left off: ${leftOff.join(', ')}.` : ''}${atSavedValue.length ? ` Left at saved value: ${atSavedValue.join(', ')}.` : ''} Undo is available until the page is reloaded.`);
     paintUndo();
     toast.success('The Try-it preset is applied.', 'Try-it preset');
 }
