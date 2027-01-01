@@ -91,8 +91,11 @@ function byFeedOrder(first, second) {
 /**
  * What changed in an EventBase collection after a change number. With no number, a full read: every event the
  * collection holds, and as the cursor the highest number among its events and its recorded removals. With one, a page
- * of the events written and removed since, in number order; `emptied` when the collection was emptied since, with only
- * what came after that, and `hasMore` when another page follows from the cursor.
+ * of the events written and removed since, in number order; `emptied` when the collection was emptied since (Start
+ * over writes that record when its last delete empties the collection), with only what came after that, and `hasMore`
+ * when another page follows from the cursor. A removal record carries the removed event's ID even when the event itself
+ * was stored before change numbers existed, so a legacy event leaves no ghost in a consumer that reads after its
+ * cursor.
  * @param {object} settings - VectFox settings
  * @param {{collectionId: string, after: number|null}} read
  * @returns {Promise<{supported: false, reason: string}|{supported: true, schemaVersion: number, events: object[],

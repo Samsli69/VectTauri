@@ -1055,15 +1055,13 @@ async function deleteVectors(collectionId, hashes, body, options = {}) {
         // count answered is that real number (Qdrant's delete answer carries no count),
         // and a point stored under a UUID is found whether or not the body names a tenant.
         const deletedPoints = await pointsWithHashes(resolved, numericHashes, body, options);
-        // Every removed point that carries a change number gets a `removed` record, event
-        // or not: without one, deleting the point at the current maximum lets a restart
-        // re-seed below it and reissue its number to another point, invisible to a reader
-        // whose cursor has passed it. The numbers are reserved before the delete (seeding
-        // must still see the dying points) but the records are written only after the
-        // delete succeeded, so a failed delete leaves no phantom removal in the journal.
-        const journaled = changeNumbersEnabled(resolved)
-            ? deletedPoints.filter(point => numberOf(point) > 0)
-            : [];
+        // Every removed point gets a `removed` record, event or not and whether or not it carried a change number: a
+        // legacy event stored before numbers existed must still reach `removedEventIds`, and deleting the point at the
+        // current maximum must not let a restart re-seed below it and reissue its number to another point, invisible to
+        // a reader whose cursor has passed it. The numbers are reserved before the delete (seeding must still see the
+        // dying points) but the records are written only after the delete succeeded, so a failed delete leaves no
+        // phantom removal in the journal.
+        const journaled = changeNumbersEnabled(resolved) ? deletedPoints : [];
         const numbers = journaled.length ? await takeNumbers(resolved, journaled.length, options) : null;
         const selector = { filter: buildFilter(scopeOf(body), resolved, [{ key: 'hash', match: { any: numericHashes } }]) };
         await request('POST', collectionPath(resolved, '/points/delete?wait=true'), selector, options);
@@ -1076,6 +1074,14 @@ async function deleteVectors(collectionId, hashes, body, options = {}) {
                 hash: point.payload.hash,
                 ...(typeof point.payload.event_id === 'string' && point.payload.event_id ? { event_id: point.payload.event_id } : {}),
             })), options);
+        }
+        if (changeNumbersEnabled(resolved)) {
+            // Deleting the last point empties the collection (or the tenant of the shared collection): Start over
+            // deletes every event this way, and a consumer reading after its cursor must hear `emptied` rather than
+            // chase removed events that no longer exist. The emptied record follows the removals, so it supersedes
+            // them for a reader paging through this delete.
+            const remaining = await countPointsWithFilter(resolved, buildFilter(scopeOf(body), resolved), options);
+            if (remaining === 0) await recordEmptied(resolved, body, options);
         }
         return deletedPoints.length;
     });

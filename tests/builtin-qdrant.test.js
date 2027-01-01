@@ -772,8 +772,39 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
         expect((await deleted.json()).deleted).toBe(1);
         expect(stores.get('c').points.has(UUID)).toBe(false);
         const records = [...stores.get('vecttauri_changes').points.values()];
-        expect(records).toHaveLength(1);
-        expect(records[0].payload).toMatchObject({ collection: 'c', kind: 'removed', hash: 42, event_id: 'e-fork', change_number: 6 });
+        expect(records.map(record => record.payload)).toEqual([
+            expect.objectContaining({ collection: 'c', kind: 'removed', hash: 42, event_id: 'e-fork', change_number: 6 }),
+            // The delete removed the collection's last point, so the collection is emptied too.
+            expect.objectContaining({ collection: 'c', kind: 'emptied', change_number: 7 }),
+        ]);
+    });
+
+    it('journals the removal of a legacy event that has no change number, and records emptied when the delete empties the collection (EB-I7)', async () => {
+        const { stores, seed } = statefulQdrant();
+        await initializeLocal();
+        seed('old-events', [
+            { id: 101, vector: [1, 0], payload: { hash: 101, text: 'legacy one', event_id: 'e-legacy-1', eventbase: true } },
+            { id: 102, vector: [0, 1], payload: { hash: 102, text: 'legacy two', event_id: 'e-legacy-2', eventbase: true } },
+        ]);
+
+        // First delete leaves a point in the collection: a removed record carries the legacy event's ID.
+        const first = await post(`${H}/chunks/delete`, { backend: 'qdrant', collectionId: 'old-events', hashes: [101] });
+        expect(first.ok).toBe(true);
+        const page = await (await post(`${H}/chunks/changes`, { backend: 'qdrant', collectionId: 'old-events', after: 0 })).json();
+        expect(page.removed).toEqual([{ hash: 101, event_id: 'e-legacy-1', change_number: 1 }]);
+        expect(page).toMatchObject({ emptied: false, cursor: 1 });
+
+        // Start over deletes every event the same way: the last delete empties the collection and records it.
+        const second = await post(`${H}/chunks/delete`, { backend: 'qdrant', collectionId: 'old-events', hashes: [102] });
+        expect(second.ok).toBe(true);
+        const emptiedPage = await (await post(`${H}/chunks/changes`, { backend: 'qdrant', collectionId: 'old-events', after: 1 })).json();
+        expect(emptiedPage).toMatchObject({ emptied: true, removed: [], points: [], cursor: 3, hasMore: false });
+        const records = [...stores.get('vecttauri_changes').points.values()].map(record => record.payload);
+        expect(records).toEqual([
+            expect.objectContaining({ collection: 'old-events', kind: 'removed', hash: 101, event_id: 'e-legacy-1', change_number: 1 }),
+            expect.objectContaining({ collection: 'old-events', kind: 'removed', hash: 102, event_id: 'e-legacy-2', change_number: 2 }),
+            expect.objectContaining({ collection: 'old-events', kind: 'emptied', change_number: 3 }),
+        ]);
     });
 
     it('updates metadata of a UUID-stored point without a tenant scope, and refuses a hash no point holds', async () => {

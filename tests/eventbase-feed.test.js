@@ -191,6 +191,15 @@ describe('a read after a number', () => {
 
         expect(feed).toMatchObject({ emptied: true, events: [feedFieldsOf(restored, 12)], removedEventIds: [], cursor: 12 });
     });
+
+    it("lists a legacy event's removal even when its record carries no change number (EB-I7)", async () => {
+        backend.answer = changesAnswer({ removed: [{ hash: 41003, event_id: 'eb-legacy' }], cursor: 6 });
+
+        const feed = await readEventFeed(settings, { collectionId: HARBOR_EVENTS, after: 5 });
+
+        expect(feed.removedEventIds).toEqual(['eb-legacy']);
+        expect(feed).toMatchObject({ emptied: false, cursor: 6 });
+    });
 });
 
 describe('a read the feed cannot answer', () => {
