@@ -223,6 +223,36 @@ describe('builtin Qdrant REST transport', () => {
         }
     });
 
+    it('keeps the native fetch as a fallback when the host proxy route fails, still following no redirect', async () => {
+        const CLOUD_KEY = 'qd-cloud-key-0123456789abcdef';
+        const proxyCalls = [];
+        globalThis.fetch = vi.fn(async (url) => {
+            const requested = String(url);
+            if (requested.startsWith('/proxy/')) proxyCalls.push(requested);
+            throw new TypeError('Failed to fetch');
+        });
+        const nativeFetch = vi.fn(async () => json({ result: {} }, 302));
+        const hadWindow = globalThis.window;
+        globalThis.window = {
+            ...(hadWindow ?? {}),
+            location: { origin: 'http://tauri.localhost' },
+            __TAURITAVERN__: { abiVersion: 2 },
+            __TAURI__: { http: { fetch: nativeFetch } },
+        };
+        try {
+            const response = await post(`${H}/backend/init/qdrant`, {
+                url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: CLOUD_KEY,
+            });
+
+            expect(proxyCalls[0]).toBe(`/proxy/${encodeURIComponent('https://cluster.cloud.qdrant.io/collections')}`);
+            expect(nativeFetch).toHaveBeenCalled();
+            for (const [, init] of nativeFetch.mock.calls) expect(init.maxRedirections).toBe(0);
+            expect(response.ok).toBe(false);
+        } finally {
+            if (hadWindow === undefined) delete globalThis.window; else globalThis.window = hadWindow;
+        }
+    });
+
     it('treats a host that only starts with the page origin as external, not as same-origin (VB-O3)', async () => {
         const proxyCalls = [];
         globalThis.fetch = vi.fn(async (url) => {

@@ -187,7 +187,16 @@ async function fetchQdrant(url, init) {
         // native fetch, that fetch is told to follow none (tauri-plugin-http's maxRedirections): a redirect then
         // comes back as its 3xx answer, which request() reports as a failure. Either way the api-key header goes to
         // no other host.
-        if (hasHostProxy()) return await fetch(hostProxyUrl(url), { ...init, redirect: 'error' });
+        if (hasHostProxy()) {
+            try {
+                return await fetch(hostProxyUrl(url), { ...init, redirect: 'error' });
+            } catch (proxyError) {
+                // A host that refuses the route (or an older one without it) still has its native fetch where exposed.
+                const nativeFetch = getTauriHttpFetch();
+                if (nativeFetch) return await nativeFetch(url, { ...init, maxRedirections: 0 });
+                throw proxyError;
+            }
+        }
         const nativeFetch = getTauriHttpFetch();
         if (nativeFetch) return await nativeFetch(url, { ...init, maxRedirections: 0 });
         throw error;
