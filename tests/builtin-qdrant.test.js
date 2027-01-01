@@ -736,7 +736,7 @@ describe('builtin Qdrant REST transport', () => {
 });
 describe('builtin Qdrant change numbers and LoreBase routes', () => {
     /** Minimal Qdrant REST fake: stores points and answers scroll/facet/count by payload. */
-    function statefulQdrant() {
+    function statefulQdrant({ version = '1.15.0' } = {}) {
         const calls = [];
         const stores = new Map();
         const control = { failPointDeletes: false };
@@ -785,7 +785,7 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
                 body: init.body ? JSON.parse(init.body) : null,
             };
             calls.push(call);
-            if (call.path === '/') return json({ version: '1.15.0' });
+            if (call.path === '/') return json({ version });
             if (call.path === '/collections' && call.method === 'GET') {
                 return json({ result: { collections: [...stores.keys()].map(name => ({ name })) } });
             }
@@ -795,7 +795,7 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
             const suffix = match[2] || '';
             if (!suffix && call.method === 'GET') {
                 if (!stores.has(name)) return json({ status: { error: 'not found' } }, 404);
-                return json({ result: { config: { params: { vectors: { size: 2 } } }, points_count: storeOf(name).points.size } });
+                return json({ result: { config: { params: { vectors: { size: 2 }, sparse_vectors: { text_sparse: {} } } }, points_count: storeOf(name).points.size } });
             }
             if (!suffix && call.method === 'PUT') {
                 storeOf(name);
@@ -1157,6 +1157,150 @@ describe('builtin Qdrant change numbers and LoreBase routes', () => {
         expect((await deleted.json()).deleted).toBe(1);
         const read = await post(`${H}/lorebase/keys/read`, { user: 'Alice', books: ['Book'] });
         expect((await read.json()).books).toEqual({ Book: {} });
+    });
+    it('keeps one tokenizer sentinel per tenant of a shared collection, so another tenant may use another mode (SENTINEL-MULTITENANT)', async () => {
+        const { stores } = statefulQdrant({ version: '1.7.0' });
+        await initializeLocal();
+        const insert = (tenant, hash, mode) => post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', source: 'custom', model: 'm',
+            nativeSparse: true, cjkTokenizerMode: mode,
+            items: [{
+                hash, text: `memory ${hash}`, index: 0, vector: [1, 0],
+                sparseVector: { indices: [42], values: [1], tokenizerMode: mode },
+                metadata: { content_type: tenant },
+            }],
+        });
+
+        expect((await insert('tenant-a', 1, 'intl')).ok).toBe(true);
+        expect((await insert('tenant-b', 2, 'jieba')).ok).toBe(true);
+        // Each tenant's own mode still refuses the other tokenizer.
+        const aAgain = await insert('tenant-a', 3, 'jieba');
+        expect(aAgain.status).toBe(400);
+        expect((await aAgain.json()).error).toMatch(/Tokenizer mode mismatch: collection "vecttauri_main" uses "intl", not "jieba"/);
+        const bAgain = await insert('tenant-b', 4, 'intl');
+        expect(bAgain.status).toBe(400);
+        expect((await bAgain.json()).error).toMatch(/uses "jieba", not "intl"/);
+
+        const sentinels = [...stores.get('vecttauri_main').points.values()]
+            .filter(point => point.payload?.type === '_vecttauri_meta');
+        expect(sentinels).toHaveLength(2);
+        expect(sentinels.map(point => point.payload.cjk_tokenizer_mode).sort()).toEqual(['intl', 'jieba']);
+        expect(sentinels.every(point => point.id !== '00000000-0000-0000-0000-0000feedf00d')).toBe(true);
+    });
+
+    it('keeps the legacy shared sentinel lock for existing tenants while a new tenant may pick another mode (SENTINEL-MULTITENANT)', async () => {
+        const LEGACY = '00000000-0000-0000-0000-0000feedf00d';
+        const { stores, seed } = statefulQdrant({ version: '1.7.0' });
+        await initializeLocal();
+        seed('vecttauri_main', [
+            { id: LEGACY, vector: { '': [0, 0], text_sparse: { indices: [], values: [] } }, payload: { type: '_vecttauri_meta', _vecttauri_sentinel: true, cjk_tokenizer_mode: 'intl' } },
+            { id: 7, vector: { '': [1, 0], text_sparse: { indices: [42], values: [1] } }, payload: { hash: 7, text: 'old memory', type: 'chat', sourceId: 'unknown', content_type: 'tenant-a' } },
+        ]);
+        const insert = (tenant, hash, mode) => post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', source: 'custom', model: 'm',
+            nativeSparse: true, cjkTokenizerMode: mode,
+            items: [{
+                hash, text: `memory ${hash}`, index: 0, vector: [1, 0],
+                sparseVector: { indices: [42], values: [1], tokenizerMode: mode },
+                metadata: { content_type: tenant },
+            }],
+        });
+
+        // tenant-a already has points made under the legacy intl lock: another mode is still refused.
+        const refused = await insert('tenant-a', 8, 'jieba');
+        expect(refused.status).toBe(400);
+        expect((await refused.json()).error).toMatch(/uses "intl", not "jieba"/);
+        // A new tenant has no point cut under the legacy mode: it may use its own.
+        expect((await insert('tenant-b', 9, 'jieba')).ok).toBe(true);
+        expect((await insert('tenant-a', 10, 'intl')).ok).toBe(true);
+        const sentinels = [...stores.get('vecttauri_main').points.values()]
+            .filter(point => point.payload?.type === '_vecttauri_meta' && point.id !== LEGACY);
+        expect(sentinels.map(point => point.payload.cjk_tokenizer_mode).sort()).toEqual(['intl', 'jieba']);
+    });
+
+    it('drops a purged tenant sentinel, so re-vectorizing that tenant may use another tokenizer (SENTINEL-MULTITENANT)', async () => {
+        const { stores } = statefulQdrant({ version: '1.7.0' });
+        await initializeLocal();
+        const insert = mode => post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', source: 'custom', model: 'm',
+            nativeSparse: true, cjkTokenizerMode: mode,
+            items: [{
+                hash: 7, text: 'memory', index: 0, vector: [1, 0],
+                sparseVector: { indices: [42], values: [1], tokenizerMode: mode },
+                metadata: { content_type: 'tenant-a' },
+            }],
+        });
+        expect((await insert('intl')).ok).toBe(true);
+        expect([...stores.get('vecttauri_main').points.values()]
+            .filter(point => point.payload?.type === '_vecttauri_meta')).toHaveLength(1);
+
+        const purged = await post(`${H}/chunks/purge`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', filters: { content_type: 'tenant-a' },
+        });
+        expect(purged.ok).toBe(true);
+        expect([...stores.get('vecttauri_main').points.values()]
+            .filter(point => point.payload?.type === '_vecttauri_meta')).toHaveLength(0);
+
+        expect((await insert('jieba')).ok).toBe(true);
+    });
+
+    it('answers a shared collection\'s tokenizer lock per tenant and reads its own tenant lock on a text update (SENTINEL-MULTITENANT)', async () => {
+        const { calls } = statefulQdrant({ version: '1.7.0' });
+        await initializeLocal();
+        const insert = (tenant, hash, mode) => post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'vecttauri_main', source: 'custom', model: 'm',
+            nativeSparse: true, cjkTokenizerMode: mode,
+            items: [{
+                hash, text: `memory ${hash}`, index: 0, vector: [1, 0],
+                sparseVector: { indices: [42], values: [1], tokenizerMode: mode },
+                metadata: { content_type: tenant },
+            }],
+        });
+        expect((await insert('tenant-a', 7, 'intl')).ok).toBe(true);
+        expect((await insert('tenant-b', 8, 'jieba')).ok).toBe(true);
+
+        const metadata = async body => (await post(`${H}/chunks/collection-metadata`, body)).json();
+        expect((await metadata({ backend: 'qdrant', collectionId: 'vecttauri_main', filters: { content_type: 'tenant-a' } })).payload.cjk_tokenizer_mode).toBe('intl');
+        expect((await metadata({ backend: 'qdrant', collectionId: 'vecttauri_main', filters: { content_type: 'tenant-b' } })).payload.cjk_tokenizer_mode).toBe('jieba');
+        expect((await metadata({ backend: 'qdrant', collectionId: 'vecttauri_main', filters: { content_type_any: ['tenant-a', 'tenant-b'] } })).payload.cjk_tokenizer_modes.sort()).toEqual(['intl', 'jieba']);
+        expect((await metadata({ backend: 'qdrant', collectionId: 'vecttauri_main' })).payload).toBeNull();
+
+        // Updating tenant-a's text reads tenant-a's sentinel (intl), never tenant-b's jieba lock.
+        const updated = await builtinFetch(`${H}/chunks/7/text`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+                backend: 'qdrant', collectionId: 'vecttauri_main', text: 'changed text',
+                vector: [0, 1], filters: { content_type: 'tenant-a' },
+            }),
+        });
+        expect(updated.ok).toBe(true);
+        expect(ensureTokenizerModeLoaded).toHaveBeenLastCalledWith('intl');
+        const readIds = calls.filter(call => call.path === '/collections/vecttauri_main/points' && call.method === 'POST').at(-1).body.ids;
+        expect(readIds).toHaveLength(2);
+        expect(readIds).toContain('00000000-0000-0000-0000-0000feedf00d');
+        expect(readIds.some(id => id !== '00000000-0000-0000-0000-0000feedf00d')).toBe(true);
+    });
+
+    it('still refuses another tokenizer in a collection that holds one logical collection (SENTINEL-MULTITENANT)', async () => {
+        const { stores } = statefulQdrant({ version: '1.7.0' });
+        await initializeLocal();
+        const insert = mode => post(`${H}/chunks/insert`, {
+            backend: 'qdrant', collectionId: 'c', source: 'custom', model: 'm',
+            nativeSparse: true, cjkTokenizerMode: mode,
+            items: [{
+                hash: 7, text: 'memory', index: 0, vector: [1, 0],
+                sparseVector: { indices: [42], values: [1], tokenizerMode: mode },
+                metadata: {},
+            }],
+        });
+        expect((await insert('intl')).ok).toBe(true);
+        const refused = await insert('jieba');
+        expect(refused.status).toBe(400);
+        expect((await refused.json()).error).toMatch(/Tokenizer mode mismatch: collection "c" uses "intl", not "jieba"/);
+        const sentinels = [...stores.get('c').points.values()]
+            .filter(point => point.payload?.type === '_vecttauri_meta');
+        expect(sentinels).toHaveLength(1);
+        expect(sentinels[0].id).toBe('00000000-0000-0000-0000-0000feedf00d');
     });
 });
 

@@ -157,7 +157,7 @@ async function _hybridSparseQuerySetup(collectionId, searchText, settings, onSpa
     const actualCollectionId = target.collectionId;
     let sparseQueryVector;
     try {
-        if (!(await settleTokenizerMismatch(settings, actualCollectionId))) return null;
+        if (!(await settleTokenizerMismatch(settings, actualCollectionId, target.filters?.[TENANT_FIELD] ?? null))) return null;
         const { encodeSparseQuery } = await import('./sparse-vector-encoder.js');
         sparseQueryVector = _sparseVectorForWire(encodeSparseQuery(searchText));
     } catch (error) {
@@ -1090,7 +1090,7 @@ export class QdrantBackend extends VectorBackend {
      */
     async hybridQueryCollections(collectionIds, searchText, topK, settings, queryVector, { signal = null } = {}) {
         const actualCollectionId = qdrantTarget(collectionIds[0], settings).collectionId;
-        if (!(await settleTokenizerMismatch(settings, actualCollectionId))) {
+        if (!(await settleTokenizerMismatch(settings, actualCollectionId, collectionIds.map(stripRegistryPrefix)))) {
             throw new Error(`The search of ${actualCollectionId} stopped: it was made with another CJK tokenizer than VectFox is set to.`);
         }
         const { encodeSparseQuery } = await import('./sparse-vector-encoder.js');

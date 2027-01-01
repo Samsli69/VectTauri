@@ -15,6 +15,7 @@ import { createCollectionWriteOrder, itemsStillToWrite, TENANT_FIELDS } from './
 import { canEmbedInWebView, embedSingleInWebView, embedTextsInWebView } from './builtin-embedding.js';
 import { KEY_SLOTS, canKeepBuiltinKeys, hasBuiltinKey, resolveQdrantApiKey } from './builtin-credentials.js';
 import { waitUnlessAborted } from '../../shared/abortable-wait.js';
+import { COLLECTION_PREFIXES } from '../../shared/collection-ids.js';
 
 const PLUGIN_PREFIX = '/api/plugins/similharity';
 const MULTITENANCY_COLLECTION = 'vecttauri_main';
@@ -554,27 +555,134 @@ async function ensureCollection(collectionId, vectorSize, nativeSparse, options 
     return null;
 }
 
-async function getCollectionMetadata(collectionId, options = {}) {
+/**
+ * Whether a collection holds several tenants, each a content_type of its own: the shared chat collection and a
+ * LoreBase account collection. Other collections hold one logical collection and keep the single sentinel.
+ */
+function isSharedCollection(collectionId) {
+    const resolved = parseCollectionName(collectionId);
+    return resolved === MULTITENANCY_COLLECTION || resolved.startsWith(COLLECTION_PREFIXES.VECTFOX_LOREBASE);
+}
+
+/**
+ * The tenant a write belongs to: the shared collection's content_type, or null on a per-collection layout. The item's
+ * metadata wins on an insert (qdrant.js stamps the collection ID there); an existing point's payload wins on an
+ * update; the request's filter names it on a purge or delete; a legacy purge of vecttauri_main names it by sourceId.
+ */
+function sentinelTenantOf(collectionId, body = {}, items = [], existingPayload = null) {
+    const resolved = parseCollectionName(collectionId);
+    if (!isSharedCollection(resolved)) return null;
+    const fromExisting = typeof existingPayload?.[TENANT_FIELD] === 'string' && existingPayload[TENANT_FIELD]
+        ? existingPayload[TENANT_FIELD]
+        : '';
+    const fromItem = Array.isArray(items)
+        ? items.find(item => typeof item?.metadata?.[TENANT_FIELD] === 'string' && item.metadata[TENANT_FIELD])?.metadata?.[TENANT_FIELD] || ''
+        : '';
+    const scope = extractTenantFromBody(body);
+    const fromBody = typeof scope[TENANT_FIELD] === 'string' ? scope[TENANT_FIELD] : '';
+    const fromLegacySource = resolved === MULTITENANCY_COLLECTION && typeof scope.sourceId === 'string' ? scope.sourceId : '';
+    return fromExisting || fromItem || fromBody || fromLegacySource || null;
+}
+
+/** The tenant(s) a metadata read names: content_type, or content_type_any for a multi-collection search. */
+function requestedSentinelTenants(body = {}) {
+    const any = body?.filters?.[TENANTS_ANY_FILTER];
+    if (Array.isArray(any) && any.length && any.every(tenant => typeof tenant === 'string' && tenant)) return any;
+    const scope = extractTenantFromBody(body);
+    return typeof scope[TENANT_FIELD] === 'string' && scope[TENANT_FIELD] ? scope[TENANT_FIELD] : null;
+}
+
+/**
+ * The sentinel point ID for a tenant: each tenant of a shared collection keeps its own CJK tokenizer lock, so the
+ * first tenant's mode never pins another's. A per-collection layout keeps the one collection sentinel.
+ */
+async function sentinelIdFor(collectionId, tenant = null) {
+    const resolved = parseCollectionName(collectionId);
+    if (!tenant || !isSharedCollection(resolved)) return SENTINEL_ID;
+    return uuidFrom(`vecttauri:sentinel:${resolved}:${tenant}`);
+}
+
+async function readSentinels(collectionId, options = {}, tenant = null) {
+    const resolved = parseCollectionName(collectionId);
+    const tenantId = await sentinelIdFor(resolved, tenant);
+    const ids = tenantId === SENTINEL_ID ? [SENTINEL_ID] : [tenantId, SENTINEL_ID];
     try {
-        const response = await request('POST', collectionPath(collectionId, '/points'), {
-            ids: [SENTINEL_ID],
+        const response = await request('POST', collectionPath(resolved, '/points'), {
+            ids,
             with_payload: true,
             with_vector: false,
         }, options);
-        return response?.result?.[0]?.payload || null;
+        return { tenantId, points: Array.isArray(response?.result) ? response.result : [] };
     } catch (error) {
-        if (error.status === 404) return null;
+        if (error.status === 404) return { tenantId, points: [] };
         throw error;
     }
 }
 
-async function setCollectionMetadata(collectionId, metadata, vectorSize, options = {}) {
-    const info = await request('GET', collectionPath(collectionId), undefined, options);
+function namedSentinelPayload(points, id) {
+    return points.find(point => point?.id !== undefined && String(point.id) === String(id))?.payload || null;
+}
+
+function anonymousSentinelPayload(points) {
+    return points.find(point => point?.id === undefined && point?.payload)?.payload || null;
+}
+
+async function getCollectionMetadata(collectionId, options = {}, tenant = null) {
+    if (Array.isArray(tenant)) return getSharedSentinelsSummary(collectionId, options, tenant);
+    const { tenantId, points } = await readSentinels(collectionId, options, tenant);
+    if (tenantId !== SENTINEL_ID) {
+        const own = namedSentinelPayload(points, tenantId);
+        if (own) return own;
+    }
+    return namedSentinelPayload(points, SENTINEL_ID) || anonymousSentinelPayload(points) || null;
+}
+
+/**
+ * The lock of several tenants searched together in one request: the shared mode when every tenant has a tenant
+ * sentinel naming the same tokenizer, else each tenant's mode rather than one wrong answer for all.
+ */
+async function getSharedSentinelsSummary(collectionId, options = {}, tenants) {
+    const resolved = parseCollectionName(collectionId);
+    const tenantIds = await Promise.all(tenants.map(tenant => sentinelIdFor(resolved, tenant)));
+    const ids = [...new Set([...tenantIds, SENTINEL_ID])];
+    let points = [];
+    try {
+        const response = await request('POST', collectionPath(resolved, '/points'), {
+            ids,
+            with_payload: true,
+            with_vector: false,
+        }, options);
+        points = Array.isArray(response?.result) ? response.result : [];
+    } catch (error) {
+        if (error.status === 404) return null;
+        throw error;
+    }
+    const modes = [];
+    let firstPayload = null;
+    let complete = true;
+    for (const tenantId of tenantIds) {
+        const payload = namedSentinelPayload(points, tenantId);
+        if (!payload?.cjk_tokenizer_mode) { complete = false; continue; }
+        if (!firstPayload) firstPayload = payload;
+        modes.push(payload.cjk_tokenizer_mode);
+    }
+    if (complete && modes.length) {
+        const unique = [...new Set(modes)];
+        if (unique.length === 1) return { ...firstPayload, cjk_tokenizer_mode: unique[0] };
+        return { type: SENTINEL_POINT_TYPE, cjk_tokenizer_modes: modes };
+    }
+    return namedSentinelPayload(points, SENTINEL_ID) || anonymousSentinelPayload(points) || null;
+}
+
+async function setCollectionMetadata(collectionId, metadata, vectorSize, options = {}, tenant = null) {
+    const resolved = parseCollectionName(collectionId);
+    const sentinelId = await sentinelIdFor(resolved, tenant);
+    const info = await request('GET', collectionPath(resolved), undefined, options);
     const named = !!info?.result?.config?.params?.sparse_vectors;
     const zero = new Array(vectorSize).fill(0);
-    await request('PUT', collectionPath(collectionId, '/points?wait=true'), {
+    await request('PUT', collectionPath(resolved, '/points?wait=true'), {
         points: [{
-            id: SENTINEL_ID,
+            id: sentinelId,
             vector: named ? { '': zero } : zero,
             payload: {
                 ...metadata,
@@ -584,6 +692,29 @@ async function setCollectionMetadata(collectionId, metadata, vectorSize, options
             },
         }],
     }, options);
+}
+
+/**
+ * Drops a shared tenant's tokenizer sentinel, for a purge or a delete that emptied that tenant: its next
+ * vectorization may choose another tokenizer without hitting the old lock, and a fresh sentinel is stamped then.
+ * The read first keeps a tenant with no sentinel from sending a delete for nothing.
+ */
+async function deleteTenantSentinelIfPresent(collectionId, tenant, options = {}) {
+    const resolved = parseCollectionName(collectionId);
+    if (!tenant || !isSharedCollection(resolved)) return;
+    const sentinelId = await sentinelIdFor(resolved, tenant);
+    try {
+        const response = await request('POST', collectionPath(resolved, '/points'), {
+            ids: [sentinelId],
+            with_payload: false,
+            with_vector: false,
+        }, options);
+        const points = Array.isArray(response?.result) ? response.result : [];
+        if (!points.some(point => point?.id !== undefined && String(point.id) === String(sentinelId))) return;
+        await request('POST', collectionPath(resolved, '/points/delete?wait=true'), { points: [sentinelId] }, options);
+    } catch (error) {
+        if (error.status !== 404) throw error;
+    }
 }
 
 function namesTenant(filters = {}) {
@@ -739,14 +870,38 @@ async function insertVectorsInTurn(collectionId, items, pointIds, body, options 
     const effectiveTokenizerMode = items.find(item => item.sparseVector?.tokenizerMode)?.sparseVector.tokenizerMode
         ?? body.cjkTokenizerMode;
     if (body.nativeSparse && effectiveTokenizerMode) {
-        const existing = await getCollectionMetadata(resolved, options);
-        if (!existing?.cjk_tokenizer_mode) {
+        const sentinelTenant = sentinelTenantOf(resolved, body, items);
+        const { tenantId, points } = await readSentinels(resolved, options, sentinelTenant);
+        const own = tenantId === SENTINEL_ID
+            ? namedSentinelPayload(points, SENTINEL_ID) || anonymousSentinelPayload(points)
+            : namedSentinelPayload(points, tenantId);
+        if (!own?.cjk_tokenizer_mode) {
+            // A legacy collection-wide sentinel (a shared collection written before per-tenant locks) binds only
+            // a tenant that already holds points there: its existing points were cut under that mode. A new
+            // tenant of the same shared collection may use another tokenizer, and its first write stamps its own
+            // sentinel below.
+            const legacy = tenantId === SENTINEL_ID ? null : namedSentinelPayload(points, SENTINEL_ID);
+            if (legacy?.cjk_tokenizer_mode && legacy.cjk_tokenizer_mode !== effectiveTokenizerMode) {
+                const existingPoints = sentinelTenant
+                    ? await countPointsWithFilter(
+                        resolved,
+                        buildFilter({ filters: { [TENANT_FIELD]: sentinelTenant } }, resolved),
+                        options,
+                    )
+                    : 0;
+                if (existingPoints > 0) {
+                    throw new QdrantRequestError(
+                        `Tokenizer mode mismatch: collection "${resolved}" uses "${legacy.cjk_tokenizer_mode}", not "${effectiveTokenizerMode}". Delete and re-vectorize to change it.`,
+                        400,
+                    );
+                }
+            }
             await setCollectionMetadata(resolved, {
                 cjk_tokenizer_mode: effectiveTokenizerMode,
-            }, vectorSize, options);
-        } else if (existing.cjk_tokenizer_mode !== effectiveTokenizerMode) {
+            }, vectorSize, options, sentinelTenant);
+        } else if (own.cjk_tokenizer_mode !== effectiveTokenizerMode) {
             throw new QdrantRequestError(
-                `Tokenizer mode mismatch: collection "${resolved}" uses "${existing.cjk_tokenizer_mode}", not "${effectiveTokenizerMode}". Delete and re-vectorize to change it.`,
+                `Tokenizer mode mismatch: collection "${resolved}" uses "${own.cjk_tokenizer_mode}", not "${effectiveTokenizerMode}". Delete and re-vectorize to change it.`,
                 400,
             );
         }
@@ -1107,7 +1262,10 @@ async function deleteVectors(collectionId, hashes, body, options = {}) {
             // chase removed events that no longer exist. The emptied record follows the removals, so it supersedes
             // them for a reader paging through this delete.
             const remaining = await countPointsWithFilter(resolved, buildFilter(scopeOf(body), resolved), options);
-            if (remaining === 0) await recordEmptied(resolved, body, options);
+            if (remaining === 0) {
+                await recordEmptied(resolved, body, options);
+                await deleteTenantSentinelIfPresent(resolved, sentinelTenantOf(resolved, body), options);
+            }
         }
         return deletedPoints.length;
     });
@@ -1171,7 +1329,13 @@ async function updateText(collectionId, hash, body, options = {}) {
             // collection whose sentinel rightly stays untouched (cjkTokenizerMode
             // null at the insertVectorsInTurn call below).
             const { ensureTokenizerModeLoaded } = await import('./tokenizer-lock.js');
-            const lockMode = (await getCollectionMetadata(resolved, options))?.cjk_tokenizer_mode || null;
+            const sentinelTenant = sentinelTenantOf(resolved, body, [], existing.metadata);
+            const { tenantId, points } = await readSentinels(resolved, options, sentinelTenant);
+            const ownSentinel = tenantId === SENTINEL_ID
+                ? namedSentinelPayload(points, SENTINEL_ID) || anonymousSentinelPayload(points)
+                : namedSentinelPayload(points, tenantId);
+            const legacySentinel = tenantId === SENTINEL_ID ? null : namedSentinelPayload(points, SENTINEL_ID);
+            const lockMode = ownSentinel?.cjk_tokenizer_mode || legacySentinel?.cjk_tokenizer_mode || null;
             let modeToEnsure = lockMode;
             if (!modeToEnsure) {
                 const keywordSearch = await import('../keyword-search/index.js');
@@ -1764,6 +1928,7 @@ async function purgeCollection(collectionId, body, options = {}) {
         await request('POST', collectionPath(resolved, '/points/delete?wait=true'), {
             filter: buildFilter(body, resolved),
         }, options);
+        await deleteTenantSentinelIfPresent(resolved, sentinelTenantOf(resolved, body), options);
         return;
     }
 
@@ -2248,7 +2413,7 @@ export async function handleBuiltinQdrant(path, init = {}) {
             case '/chunks/stats':
                 return success({ backend: 'qdrant', collectionId: rawCollectionId, stats: await getStats(collectionId, body, { signal: init.signal }) });
             case '/chunks/collection-metadata':
-                return success({ payload: await getCollectionMetadata(collectionId, { signal: init.signal }), supported: true });
+                return success({ payload: await getCollectionMetadata(collectionId, { signal: init.signal }, requestedSentinelTenants(body)), supported: true });
             case '/chunks/ensure-eventbase-indexes':
                 await createPayloadIndexes(collectionId, { signal: init.signal });
                 return success({ ensured: true, collectionId: rawCollectionId });

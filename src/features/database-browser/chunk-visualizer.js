@@ -249,13 +249,17 @@ async function loadChunks(root, session) {
 async function showCollectionRecord(root, session) {
     if ((session.settings?.vector_backend || 'standard') !== 'qdrant') return;
     // The record sits on the Qdrant collection itself, which with "One shared collection" on is vectfox_main.
-    const { collectionId } = qdrantTarget(String(session.collection.id), session.settings);
+    const { collectionId, filters } = qdrantTarget(String(session.collection.id), session.settings);
     try {
         const response = await fetch('/api/plugins/similharity/chunks/collection-metadata', {
             method: 'POST',
             headers: getRequestHeaders(),
             signal: AbortSignal.timeout(PLUGIN_FETCH_TIMEOUT_MS),
-            body: JSON.stringify({ backend: 'qdrant', collectionId }),
+            body: JSON.stringify({
+                backend: 'qdrant',
+                collectionId,
+                ...(filters && Object.keys(filters).length ? { filters } : {}),
+            }),
         });
         if (!response.ok) {
             log.warn(`VectFox Chunk Visualizer: the collection record of ${collectionId} could not be read (${response.status}): ${await readErrorBody(response)}`);

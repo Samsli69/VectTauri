@@ -229,3 +229,48 @@ describe('a reply whose searches meet a collection made with another CJK tokeniz
         expect(Object.keys(rerank.sparseQueryVector).sort()).toEqual(['indices', 'values']);
     });
 });
+
+describe('a search of a tenant of the shared collection', () => {
+    const sharedSearch = () => backend.hybridQueryWithRerank(
+        COLLECTION_ID, 'where is the gate', 5,
+        { ...searchCopy(), qdrant_multitenancy: true }, {}, {}, [0.1, 0.2],
+    );
+    const metadataReads = () => fetch.mock.calls
+        .filter(([url]) => String(url).endsWith('/chunks/collection-metadata'))
+        .map(([, init]) => JSON.parse(init.body));
+
+    it('reads the collection lock with that tenant as its filter', async () => {
+        invalidateCollectionMetadata('vecttauri_main');
+        host.root.vecttauri = { ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' };
+
+        await sharedSearch();
+
+        expect(metadataReads()).toEqual([{
+            backend: 'qdrant',
+            collectionId: 'vecttauri_main',
+            filters: { content_type: COLLECTION_ID },
+        }]);
+    });
+
+    it('caches the lock per tenant, so two tenants of the shared collection do not share a mode', async () => {
+        const OTHER = 'vf_eventbase_qdrant_heron_other_00000000-0000-0000-0000-000000000000';
+        invalidateCollectionMetadata('vecttauri_main');
+        host.root.vecttauri = { ...SAVED_SETTINGS, cjk_tokenizer_mode: 'jieba_tw' };
+        fetch.mockImplementation(async (url) => {
+            if (String(url).endsWith('/chunks/collection-metadata')) return { ok: true, json: async () => ({ payload: { cjk_tokenizer_mode: 'jieba_tw' } }) };
+            if (String(url).endsWith('/chunks/hybrid-query-rerank')) return { ok: true, json: async () => ({ results: [{ hash: 7, text: 'The gate stood open.', score: 0.5 }] }) };
+            throw new Error(`unexpected request ${url}`);
+        });
+
+        await sharedSearch();
+        await backend.hybridQueryWithRerank(
+            OTHER, 'where is the gate', 5,
+            { ...searchCopy(), qdrant_multitenancy: true }, {}, {}, [0.1, 0.2],
+        );
+
+        expect(metadataReads().map(body => body.filters.content_type)).toEqual([COLLECTION_ID, OTHER]);
+        invalidateCollectionMetadata('vecttauri_main');
+        await sharedSearch();
+        expect(metadataReads().map(body => body.filters.content_type)).toEqual([COLLECTION_ID, OTHER, COLLECTION_ID]);
+    });
+});

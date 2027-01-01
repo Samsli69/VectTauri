@@ -19,6 +19,7 @@ import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { toast } from '../../shared/toast.js';
+import { TENANT_FIELD, TENANTS_ANY_FILTER } from './qdrant-target.js';
 
 /**
  * Bound for the sentinel read (Lot B T7, hunt42#4): it runs before every A3
@@ -43,8 +44,17 @@ function qdrantServerKey() {
     return `http://${String(saved.qdrant_host || '127.0.0.1').trim()}:${Number(saved.qdrant_port || 6333)}`;
 }
 
-function metadataCacheKey(actualCollectionId) {
-    return `${qdrantServerKey()}\u0000${actualCollectionId}`;
+function metadataCacheKey(actualCollectionId, tenant = null) {
+    const tenantPart = Array.isArray(tenant)
+        ? (tenant.length ? `any:${tenant.join('\u001f')}` : '')
+        : (tenant ? `one:${tenant}` : '');
+    return `${qdrantServerKey()}\u0000${actualCollectionId}${tenantPart ? `\u0000${tenantPart}` : ''}`;
+}
+
+/** The metadata route's filter naming a shared collection's tenant, or several tenants read together. */
+function tenantFilterOf(tenant) {
+    if (Array.isArray(tenant)) return tenant.length ? { [TENANTS_ANY_FILTER]: tenant } : null;
+    return tenant ? { [TENANT_FIELD]: tenant } : null;
 }
 
 /** The question open now, as a promise of its answer, shared by every search that meets a mismatch meanwhile. */
@@ -54,18 +64,24 @@ let openQuestion = null;
  * Fetch the sentinel metadata for a Qdrant collection, cached for the session once read. A read that fails is logged
  * and kept from the cache, so the next search reads it again, and the search goes on unlocked meanwhile.
  * @param {string} actualCollectionId - the resolved Qdrant collection name (after multitenancy resolution)
+ * @param {string|string[]|null} [tenant] - the shared collection's content_type, or several tenants
  * @returns {Promise<object|null>} Null when the collection has no sentinel, or it could not be read
  */
-export async function fetchCollectionMetadata(actualCollectionId) {
-    const cacheKey = metadataCacheKey(actualCollectionId);
+export async function fetchCollectionMetadata(actualCollectionId, tenant = null) {
+    const cacheKey = metadataCacheKey(actualCollectionId, tenant);
     if (metadataCache.has(cacheKey)) {
         return metadataCache.get(cacheKey);
     }
     try {
+        const filters = tenantFilterOf(tenant);
         const resp = await fetch('/api/plugins/similharity/chunks/collection-metadata', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ backend: 'qdrant', collectionId: actualCollectionId }),
+            body: JSON.stringify({
+                backend: 'qdrant',
+                collectionId: actualCollectionId,
+                ...(filters ? { filters } : {}),
+            }),
             signal: AbortSignal.timeout(COLLECTION_METADATA_TIMEOUT_MS),
         });
         if (!resp.ok) {
@@ -86,9 +102,8 @@ export async function fetchCollectionMetadata(actualCollectionId) {
  * Forget the cached sentinel for a collection on every server, so the next search reads it again after a purge.
  */
 export function invalidateCollectionMetadata(actualCollectionId) {
-    const suffix = `\u0000${actualCollectionId}`;
-    for (const key of metadataCache.keys()) {
-        if (key.endsWith(suffix)) metadataCache.delete(key);
+    for (const key of [...metadataCache.keys()]) {
+        if (key.split('\u0000')[1] === actualCollectionId) metadataCache.delete(key);
     }
 }
 
@@ -109,9 +124,10 @@ export function clearCollectionMetadataCache() {
  * @param {object} settings - The search's settings, often its own copy (EventBase search's carries its own threshold);
  *   its CJK tokenizer is set to the saved setting, so a copy made before a Revert follows it
  * @param {string} actualCollectionId - The resolved Qdrant collection name
+ * @param {string|string[]|null} [tenant] - The shared collection's tenant whose lock to read, or several
  * @returns {Promise<boolean>} Whether the search goes on
  */
-export async function settleTokenizerMismatch(settings, actualCollectionId) {
+export async function settleTokenizerMismatch(settings, actualCollectionId, tenant = null) {
     // Set when this search waited on a Revert that already loaded the cutter:
     // applyTokenizerRevert's ensure then covers this search too, so the
     // matched branch below must not ensure (and count) a second time.
@@ -122,7 +138,7 @@ export async function settleTokenizerMismatch(settings, actualCollectionId) {
             if (answer !== 'revert') return false;
             ensuredByRevert = true;
         }
-        const madeWith = (await fetchCollectionMetadata(actualCollectionId))?.cjk_tokenizer_mode;
+        const madeWith = (await fetchCollectionMetadata(actualCollectionId, tenant))?.cjk_tokenizer_mode;
         // Read once the record has arrived, so a Revert answered meanwhile counts.
         const current = extension_settings.vecttauri?.cjk_tokenizer_mode;
         if (current) settings.cjk_tokenizer_mode = current;
