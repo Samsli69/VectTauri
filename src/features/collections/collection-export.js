@@ -32,6 +32,7 @@ import {
 import {
     clearStateOfDeletedOrImportedCollection,
     collectionNameOf,
+    discoveredIndexesOf,
     registerCollection,
 } from './collection-loader.js';
 import {
@@ -45,7 +46,7 @@ import {
 } from './collection-import-core.js';
 import { retiredContentKindOf } from './retired-content-collections-core.js';
 import { COLLECTION_PREFIXES, buildRegistryKey, normalizeBackendForId, remapCollectionIdToBackend, remapCollectionIdToHandle, sanitizeHandleId } from '../../shared/collection-ids.js';
-import { getModelFromSettings } from '../embedding/index.js';
+import { getModelField, getModelFromSettings } from '../embedding/index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { log } from '../../sillytavern/log.js';
 import { formatBytes, utf8ByteLength } from '../../shared/byte-size.js';
@@ -264,70 +265,136 @@ function otherQdrantLayoutSettings(settings) {
 }
 
 /**
- * Every place an overwrite import reads the collection it replaces from: both Qdrant layouts for a Qdrant
- * collection (the current one first), else the one place the current settings name.
+ * The settings for reading or restoring one Standard index discovery named ({source, model}). The current embedding
+ * source and model read with the settings as they are; another index is named by its provider and model field, with
+ * no current connection profile (a profile names the server and model of the settings' own index). Sources whose
+ * model only a connection profile names (llama.cpp, KoboldCPP, Custom) cannot be named this way: null.
  *
  * @param {object} settings - VectFox settings
- * @returns {Array<{settings: object, index: object}>} settings for the read, and the index it names (none yet)
+ * @param {{source: string, model: string}} index - A discovered Standard index
+ * @returns {object|null}
  */
-function importReadPlaces(settings) {
-    if (!isQdrantBackend(settings)) return [{ settings, index: {} }];
-    return [
-        { settings, index: {} },
-        { settings: otherQdrantLayoutSettings(settings), index: {} },
-    ];
+function settingsForIndex(settings, index) {
+    if (!index?.source) return settings;
+    if (index.source === settings.embedding_provider
+        && (index.model || '') === (getModelFromSettings(settings) || '')) return settings;
+    const { embedding_connection_profile_id: _profileId, ...manualSettings } = settings;
+    const modelField = getModelField(index.source);
+    if (modelField) return { ...manualSettings, embedding_provider: index.source, [modelField]: index.model || '' };
+    if (index.source === 'transformers') return { ...manualSettings, embedding_provider: 'transformers' };
+    return null;
+}
+
+/**
+ * The Standard indexes discovery last found for the collection an import writes over: every {source, models} folder
+ * holding it, so the snapshot, the confirm and the purge cover them all. The plugin reports the Standard backend as
+ * 'vectra' or 'standard', while buildRegistryKey names it 'vectra' for the settings: try both forms.
+ *
+ * @param {string} collectionId - Bare collection ID
+ * @param {string} registryKey - "backend:id" the import writes metadata under
+ * @returns {Array<{source: string, models: object[]}>}
+ */
+function discoveredImportSourcesOf(collectionId, registryKey) {
+    const found = discoveredIndexesOf(registryKey)
+        ?? discoveredIndexesOf(`standard:${collectionId}`)
+        ?? discoveredIndexesOf(`vectra:${collectionId}`);
+    return (found?.sources ?? []).filter(entry => entry && typeof entry.source === 'string' && entry.source);
+}
+
+/**
+ * Every place an overwrite import reads the collection it replaces from: both Qdrant layouts for a Qdrant
+ * collection (the current one first), every discovered Standard index for a Standard collection, else the one place
+ * the current settings name.
+ *
+ * @param {object} settings - VectFox settings
+ * @param {Array<{source: string, models: object[]}>} [discoveredSources] - The target's discovered Standard indexes
+ * @returns {Array<{settings: object, index: {source?: string, model?: string}}>}
+ */
+function importReadPlaces(settings, discoveredSources = []) {
+    if (isQdrantBackend(settings)) {
+        return [
+            { settings, index: {} },
+            { settings: otherQdrantLayoutSettings(settings), index: {} },
+        ];
+    }
+    if (discoveredSources.length === 0) return [{ settings, index: {} }];
+    return discoveredSources.flatMap(({ source, models }) => {
+        const foundModels = Array.isArray(models) && models.length > 0 ? models : [null];
+        return foundModels.map(model => ({ settings, index: { source, model: model?.path ?? '' } }));
+    });
 }
 
 /**
  * The settings for an overwrite import's purge: both Qdrant layouts for a Qdrant collection, as deleteCollection
- * purges them (`_isDeletedEverywhere`).
+ * purges them (`_isDeletedEverywhere`), or every discovered Standard index (`_discoveredSources`).
  *
  * @param {object} settings - VectFox settings
+ * @param {Array<{source: string, models: object[]}>} [discoveredSources] - The target's discovered Standard indexes
  * @returns {object}
  */
-function importPurgeSettings(settings) {
-    return isQdrantBackend(settings) ? { ...settings, _isDeletedEverywhere: true } : settings;
+function importPurgeSettings(settings, discoveredSources = []) {
+    if (isQdrantBackend(settings)) return { ...settings, _isDeletedEverywhere: true };
+    return discoveredSources.length > 0 ? { ...settings, _discoveredSources: discoveredSources } : settings;
+}
+
+/**
+ * The hashes one place holds, through the backend when the index can be named through settings, or by reading the
+ * index directly for a profile-only source settings cannot name.
+ *
+ * @param {string} collectionId - Collection to count
+ * @param {object} settings - VectFox settings
+ * @param {{settings: object, index: {source?: string, model?: string}}} place - Place to read
+ * @returns {Promise<Array>}
+ */
+async function countHashesAtPlace(collectionId, settings, place) {
+    const readSettings = place.index.source ? settingsForIndex(settings, place.index) : place.settings;
+    if (readSettings) return getSavedHashes(collectionId, readSettings);
+    const chunks = await fetchPortableChunks(collectionId, place.settings, place.index);
+    return chunks.filter(chunk => chunk.text && chunk.text.trim()).map(chunk => chunk.hash);
 }
 
 /**
  * Distinct chunk hashes the collection holds where an overwrite import replaces it: across both Qdrant layouts for a
- * Qdrant collection, the same point in both counting once, so the confirm states what the import really deletes.
+ * Qdrant collection or every discovered Standard index, the same chunk in two places counting once, so the confirm
+ * states what the import really deletes.
  *
  * @param {string} collectionId - Collection to count
  * @param {object} settings - VectFox settings
+ * @param {Array<{source: string, models: object[]}>} [discoveredSources] - The target's discovered Standard indexes
  * @returns {Promise<number>}
  */
-async function countChunksForImport(collectionId, settings) {
-    const places = importReadPlaces(settings);
-    if (places.length === 1) return (await getSavedHashes(collectionId, settings)).length;
+async function countChunksForImport(collectionId, settings, discoveredSources = []) {
+    const places = importReadPlaces(settings, discoveredSources);
+    if (places.length === 1) return (await countHashesAtPlace(collectionId, settings, places[0])).length;
     const hashes = new Set();
     for (const place of places) {
-        const list = await getSavedHashes(collectionId, place.settings);
-        for (const hash of list) hashes.add(hash);
+        for (const hash of await countHashesAtPlace(collectionId, place.settings, place)) hashes.add(hash);
     }
     return hashes.size;
 }
 
 /**
  * The snapshot an overwrite import takes of the collection it is about to purge, through the same read an export
- * makes, across every place that collection can hold points: both Qdrant layouts. One chunk found in both layouts is
- * kept once, under the first place that holds it, and put back there. An absent collection (404, or the empty answer
- * the built-in transports give for one) snapshots empty — there is nothing to restore — while a real capture error
- * propagates, and the import aborts before it purges.
+ * makes, across every place that collection can hold points: both Qdrant layouts, or every discovered Standard index.
+ * One chunk found in two places is kept once, under the first place that holds it, and put back there (a Standard
+ * index whose source only a profile can name, which settings cannot target, falls back to the current settings). An
+ * absent collection (404, or the empty answer the built-in transports give for one) snapshots empty — there is nothing
+ * to restore — while a real capture error propagates, and the import aborts before it purges.
  *
  * @param {string} collectionId - Collection to snapshot
  * @param {object} settings - VectFox settings
+ * @param {Array<{source: string, models: object[]}>} [discoveredSources] - The target's discovered Standard indexes
  * @returns {Promise<{chunks: Array, parts: Array<{settings: object, chunks: Array}>, rawCount: number}>} The
  *   collection's content points in the portable chunk shape, grouped by the place they are restored to, and how many
  *   points the capped read of one place returned before filtering (the most of any). The raw count is what the caller
  *   checks against the export limit: the read is capped on raw points, so filtering first would let a
  *   truncated snapshot under the limit hide behind its sentinel (raw 50 000 − sentinel = 49 999 content).
  */
-async function captureRollbackSnapshot(collectionId, settings) {
+async function captureRollbackSnapshot(collectionId, settings, discoveredSources = []) {
     const parts = [];
     const seen = new Set();
     let rawCount = 0;
-    for (const place of importReadPlaces(settings)) {
+    for (const place of importReadPlaces(settings, discoveredSources)) {
         let chunks;
         try {
             chunks = await fetchPortableChunks(collectionId, place.settings, place.index);
@@ -336,6 +403,7 @@ async function captureRollbackSnapshot(collectionId, settings) {
             throw error;
         }
         rawCount = Math.max(rawCount, chunks.length);
+        const restoreSettings = place.index.source ? (settingsForIndex(settings, place.index) ?? settings) : place.settings;
         const part = [];
         for (const chunk of chunks) {
             // The backend's sentinel/metadata point rides along the read with no text or hash; it is not content,
@@ -348,7 +416,7 @@ async function captureRollbackSnapshot(collectionId, settings) {
             seen.add(key);
             part.push(chunk);
         }
-        if (part.length > 0) parts.push({ settings: place.settings, chunks: part });
+        if (part.length > 0) parts.push({ settings: restoreSettings, chunks: part });
     }
     return { chunks: parts.flatMap(part => part.chunks), parts, rawCount };
 }
@@ -927,9 +995,10 @@ function importTargetOf(exportData, settings, givenId) {
  */
 export async function readImportTarget(exportData, settings) {
     const { sourceId, collectionId, registryKey } = importTargetOf(exportData, settings);
+    const discoveredSources = discoveredImportSourcesOf(collectionId, registryKey);
     let chunkCount = null;
     try {
-        chunkCount = await countChunksForImport(collectionId, settings);
+        chunkCount = await countChunksForImport(collectionId, settings, discoveredSources);
     } catch (error) {
         log.warn(`VectFox Import: could not count the chunks of ${collectionId}, which an import replaces:`, error);
     }
@@ -969,6 +1038,10 @@ export async function importCollection(exportData, settings, options = {}) {
     const sourceCollection = isPlainObject(exportData.collection) ? exportData.collection : {};
     const { sourceId, collectionId, registryKey } = importTargetOf(exportData, settings, options.collectionId);
     const targetHandle = sanitizeHandleId(getContext()?.name1);
+    // Every discovered Standard index of the collection here, and the purge settings covering both Qdrant layouts or
+    // those indexes: the overwrite replaces the collection wherever it sits, as deleteCollection deletes it.
+    const discoveredSources = discoveredImportSourcesOf(collectionId, registryKey);
+    const purgeSettings = importPurgeSettings(settings, discoveredSources);
     if (collectionId !== sourceId) {
         const srcLabel = normalizeBackendForId(exportData.embedding?.backend || '?');
         log.verbose(`VectFox Import: remapped collection ID (backend ${srcLabel} → ${normalizeBackendForId(settings.vector_backend)}, handle → ${targetHandle}): "${sourceId}" → "${collectionId}"`);
@@ -1060,7 +1133,7 @@ export async function importCollection(exportData, settings, options = {}) {
         setCollectionMeta(registryKey, { eventbaseProgress: copyEventbaseProgress(eventbaseProgressSnapshot) });
     };
     const restoreRollbackSnapshot = async () => {
-        const purged = await purgeVectorIndex(collectionId, importPurgeSettings(settings));
+        const purged = await purgeVectorIndex(collectionId, purgeSettings);
         if (purged === false) throw new Error(`purging the partial import of ${collectionId} failed`);
         for (const part of rollbackSnapshot.parts) {
             if (part.chunks.length === 0) continue;
@@ -1077,7 +1150,7 @@ export async function importCollection(exportData, settings, options = {}) {
 
         if (options.overwrite) {
             try {
-                const snapshot = await captureRollbackSnapshot(collectionId, settings);
+                const snapshot = await captureRollbackSnapshot(collectionId, settings, discoveredSources);
                 rollbackSnapshot = snapshot;
             } catch (error) {
                 throw new Error(`Import aborted before purging ${collectionId}: the rollback snapshot of the existing collection could not be captured (${error.message}), so it was left untouched.`);
@@ -1112,7 +1185,7 @@ export async function importCollection(exportData, settings, options = {}) {
             // below (pointer restored, no rollback purge).
             let purged;
             try {
-                purged = await purgeVectorIndex(collectionId, importPurgeSettings(settings));
+                purged = await purgeVectorIndex(collectionId, purgeSettings);
             } catch (e) {
                 throw new Error(`Import aborted: purging ${collectionId} failed (${e.message}), so the existing collection was left untouched and no chunks were imported.`);
             }
@@ -1204,6 +1277,10 @@ export async function importCollection(exportData, settings, options = {}) {
         clearCollectionLock(registryKey);
 
         // Collection-level metadata
+        // The model index the imported chunks are written under: the file's own when its vectors are reused (they only
+        // are when it matches the settings), else the settings' model the re-embed uses. A record left naming an old
+        // index would make loadAllCollections select that old index right after the import, which the purge emptied.
+        const importedModel = canUseVectors && embeddingInfo.model ? embeddingInfo.model : getModelFromSettings(settings);
         const importedMeta = {
             enabled: true,
             // Only a name the user typed is kept; without one the loader shows the automatic name.
@@ -1225,6 +1302,9 @@ export async function importCollection(exportData, settings, options = {}) {
             // but stamp creatorHandle explicitly too so ownership is authoritative and
             // doesn't depend on registerCollection's name-parse heuristic.
             creatorHandle: targetHandle,
+            // Standard keeps one index per model: point the record at the model this import wrote, so the loader does
+            // not keep selecting an old index the purge removed.
+            ...(isQdrantBackend(settings) ? {} : { preferredModel: importedModel || undefined }),
             // Convert = unchecked: no character lock, auto-sync off.
             lockedToCharacterIds: [],
             autoSync: false,

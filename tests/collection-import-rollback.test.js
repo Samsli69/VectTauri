@@ -69,7 +69,10 @@ import { log } from '../src/sillytavern/log.js';
 import { progressTracker } from '../src/shared/progress-tracker.js';
 import { getBackend, getSavedHashes, purgeVectorIndex } from '../src/features/vector-backend/index.js';
 import { exportCollection, importCollection, readImportTarget } from '../src/features/collections/collection-export.js';
+import { discoverExistingCollections, loadAllCollections } from '../src/features/collections/collection-loader.js';
+import { getCollectionMeta, setCollectionMeta } from '../src/features/collections/collection-metadata.js';
 import { buildRegistryKey } from '../src/shared/collection-ids.js';
+import { resetPluginAvailableCache } from '../src/shared/similharity-plugin.js';
 
 const SETTINGS = { vector_backend: 'qdrant', embedding_provider: 'openrouter', embedding_openrouter_model: 'test-model' };
 const REGISTRY_KEY = buildRegistryKey(COLLECTION_ID, SETTINGS);
@@ -570,5 +573,165 @@ describe('an overwrite import covers both Qdrant layouts of a collection', () =>
         const target = await readImportTarget(fileWith(3), OFF);
 
         expect(target.here.chunkCount).toBe(3);
+    });
+});
+
+// COL-2: on Standard with the plugin, a collection can have one index per {source, model}. An overwrite import over a
+// collection whose content sits under another model/source must count, snapshot and purge every discovered index, and
+// point preferredModel at the model it wrote, so the loader does not immediately read the old index again.
+describe('an overwrite import covers every discovered Standard index and fixes preferredModel', () => {
+    const STANDARD_ID = 'vf_eventbase_standard_heron_tamsin_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+    const STANDARD_SETTINGS = { vector_backend: 'standard', embedding_provider: 'openrouter', embedding_openrouter_model: 'new-model' };
+    const STANDARD_KEY = buildRegistryKey(STANDARD_ID, STANDARD_SETTINGS);
+    let indexes;
+    let inserted;
+    let insertCalls;
+    let purgeSettingsSeen;
+    let failing;
+    let pluginBackend;
+
+    const fileWithModel = count => ({
+        version: '1.0.0',
+        embedding: { source: 'openrouter', model: 'new-model', backend: 'standard', dimension: 2, hasVectors: true },
+        collection: { id: STANDARD_ID, name: 'Tamsin at sea', contentType: 'chat' },
+        settings: {},
+        chunks: Array.from({ length: count }, (_, i) => storedItem(1000 + i, `IMPORTED ${i}`, i)),
+    });
+
+    const modelOf = readSettings => (readSettings.embedding_provider === 'openrouter'
+        ? readSettings.embedding_openrouter_model
+        : '');
+    const indexKey = (source, model) => `${source}|${model}`;
+    const indexItems = (source, model) => indexes[indexKey(source, model)] ?? [];
+
+    function fetchForImport(url, request) {
+        const path = String(url);
+        if (path.includes('manifest.json')) {
+            return Promise.resolve({ ok: true, json: async () => ({ version: '3.6.0', similharity_minimum_version: '1.0.0' }) });
+        }
+        if (path.includes('/health')) {
+            return Promise.resolve({ ok: true, json: async () => ({ status: 'ok', version: '1.0.0' }) });
+        }
+        if (path.includes('/collections')) {
+            return Promise.resolve({ ok: true, json: async () => ({ success: true, qdrantScanned: true, collections: [
+                {
+                    id: STANDARD_ID, backend: pluginBackend, source: 'openrouter', chunkCount: 2, model: 'old-model', models: [
+                        { path: 'old-model', name: 'old-model', chunkCount: 2 },
+                        { path: 'new-model', name: 'new-model', chunkCount: 0 },
+                    ],
+                },
+                { id: STANDARD_ID, backend: pluginBackend, source: 'transformers', chunkCount: 1, model: '', models: [] },
+            ] }) });
+        }
+        if (path.endsWith('/chunks/list')) {
+            const body = JSON.parse(request.body || '{}');
+            const items = body.collectionId === STANDARD_ID ? indexItems(body.source, body.model || '') : [];
+            return Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true, items }) });
+        }
+        throw new Error(`Unexpected request: ${url}`);
+    }
+
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        indexes = {
+            [indexKey('openrouter', 'old-model')]: [storedItem(111, 'ORIGINAL one', 0), storedItem(222, 'ORIGINAL two', 1)],
+            [indexKey('transformers', '')]: [storedItem(333, 'ORIGINAL thrice', 0)],
+        };
+        inserted = [];
+        insertCalls = 0;
+        purgeSettingsSeen = [];
+        failing = false;
+        pluginBackend = 'vectra';
+        vi.stubGlobal('fetch', vi.fn(fetchForImport));
+        resetPluginAvailableCache();
+        await discoverExistingCollections(STANDARD_SETTINGS);
+
+        getSavedHashes.mockImplementation(async (_collectionId, readSettings) => (
+            indexItems(readSettings.embedding_provider, modelOf(readSettings)).map(item => item.hash)
+        ));
+        purgeVectorIndex.mockImplementation(async (_collectionId, purgeSettings) => {
+            purgeSettingsSeen.push(purgeSettings);
+            for (const { source, models } of purgeSettings?._discoveredSources ?? []) {
+                for (const model of (models?.length ? models : [null])) delete indexes[indexKey(source, model?.path ?? '')];
+            }
+            // The rollback purge releases the failure the import was simulating.
+            if (purgeSettingsSeen.length > 1) failing = false;
+            return true;
+        });
+        getBackend.mockResolvedValue({
+            insertVectorItems: vi.fn(async (_collectionId, items, insertSettings) => {
+                insertCalls += 1;
+                if (failing && insertCalls === 2) throw new Error('backend boom on batch 2');
+                inserted.push({ settings: insertSettings, texts: items.map(item => item.text) });
+            }),
+        });
+    });
+
+    it('counts the chunks of every discovered index for the confirm', async () => {
+        const target = await readImportTarget(fileWithModel(2), STANDARD_SETTINGS);
+
+        expect(target.here.chunkCount).toBe(3);
+        const readModels = getSavedHashes.mock.calls.map(([, readSettings]) => [
+            readSettings.embedding_provider, modelOf(readSettings),
+        ]);
+        expect(readModels).toEqual(expect.arrayContaining([['openrouter', 'old-model'], ['transformers', '']]));
+    });
+
+    it('finds the discovered indexes when the plugin names the Standard backend "standard"', async () => {
+        // buildRegistryKey names the settings' Standard backend 'vectra', so the discovery cache key differs.
+        pluginBackend = 'standard';
+        resetPluginAvailableCache();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        await discoverExistingCollections(STANDARD_SETTINGS);
+
+        const target = await readImportTarget(fileWithModel(2), STANDARD_SETTINGS);
+
+        expect(target.here.chunkCount).toBe(3);
+    });
+
+    it('purges every discovered index, writes the imported chunks under the current model and points preferredModel at it', async () => {
+        setCollectionMeta(STANDARD_KEY, { preferredModel: 'old-model' });
+
+        const result = await importCollection(fileWithModel(2), STANDARD_SETTINGS, { overwrite: true });
+
+        expect(result).toMatchObject({ success: true, chunkCount: 2, usedVectors: true });
+        expect(purgeSettingsSeen).toHaveLength(1);
+        expect(purgeSettingsSeen[0]._discoveredSources).toEqual([
+            {
+                source: 'openrouter',
+                models: [
+                    { path: 'old-model', name: 'old-model', chunkCount: 2 },
+                    { path: 'new-model', name: 'new-model', chunkCount: 0 },
+                ],
+            },
+            { source: 'transformers', models: [] },
+        ]);
+        expect(inserted[0].texts).toEqual(['IMPORTED 0', 'IMPORTED 1']);
+        expect(inserted[0].settings).toMatchObject({ embedding_provider: 'openrouter', embedding_openrouter_model: 'new-model' });
+        expect(getCollectionMeta(STANDARD_KEY).preferredModel).toBe('new-model');
+
+        // The loader must not select the old index from the discovery cache right after the import.
+        const listed = (await loadAllCollections(STANDARD_SETTINGS, false)).find(collection => collection.id === STANDARD_ID);
+        expect(listed.model).toBe('new-model');
+    });
+
+    it('puts the old chunks back in their own discovered indexes when the insert fails', async () => {
+        failing = true;
+
+        await expect(importCollection(fileWithModel(250), STANDARD_SETTINGS, { overwrite: true }))
+            .rejects.toThrow('Failed to insert chunks: backend boom on batch 2');
+
+        // Initial purge and rollback purge both name every discovered index.
+        expect(purgeSettingsSeen).toHaveLength(2);
+        for (const seen of purgeSettingsSeen) expect(seen._discoveredSources).toHaveLength(2);
+        const restored = inserted.slice(1); // call 0 is the import's first batch, before the failure
+        const restoredByModel = restored.map(({ settings, texts }) => [settings.embedding_provider, modelOf(settings), texts]);
+        expect(restoredByModel).toEqual(expect.arrayContaining([
+            ['openrouter', 'old-model', ['ORIGINAL one', 'ORIGINAL two']],
+            ['transformers', '', ['ORIGINAL thrice']],
+        ]));
+        // The first batch the import wrote went under the current model, not an old one.
+        expect([inserted[0].settings.embedding_provider, modelOf(inserted[0].settings)]).toEqual(['openrouter', 'new-model']);
     });
 });
