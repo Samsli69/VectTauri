@@ -983,9 +983,19 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
     }
 
     // Convert back to expected format
+    return scoredCollectionResult(finalResults);
+}
+
+/**
+ * A scored collection in the query API's shape, hashes and metadata kept in step (queryCollection and
+ * queryMultipleCollections).
+ * @param {object[]} results - From scoreResults
+ * @returns {{hashes: number[], metadata: object[]}}
+ */
+function scoredCollectionResult(results) {
     return {
-        hashes: finalResults.map(r => r.hash),
-        metadata: finalResults.map(r => ({
+        hashes: results.map(r => r.hash),
+        metadata: results.map(r => ({
             ...r.metadata,
             score: r.score,
             originalScore: r.originalScore || r.vectorScore,
@@ -1205,17 +1215,7 @@ export async function queryMultipleCollections(collectionIds, searchText, topK, 
             let finalResults = await scoreResults(resultsForBoost, searchText, topK, settings, entry?.bareId ?? resultKey);
 
             // Convert back to expected format
-            processedResults[collectionId] = {
-                hashes: finalResults.map(r => r.hash),
-                metadata: finalResults.map(r => ({
-                    ...r.metadata,
-                    score: r.score,
-                    originalScore: r.originalScore || r.vectorScore,
-                    bm25Score: r.bm25Score,
-                    normalizedBM25: r.normalizedBM25,
-                    vectorScore: r.vectorScore,
-                }))
-            };
+            processedResults[collectionId] = scoredCollectionResult(finalResults);
         }
     }
 
