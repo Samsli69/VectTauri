@@ -12,7 +12,7 @@
  */
 
 import { getBackend, getBackendForCollection } from './backend-registry.js';
-import { parseRegistryKey, COLLECTION_PREFIXES } from '../../shared/collection-ids.js';
+import { resolveBackendForCollection } from '../../shared/collection-ids.js';
 import {
     createBM25Scorer,
     stemToken,
@@ -22,39 +22,6 @@ import {
 } from '../keyword-search/index.js';
 import { log } from '../../sillytavern/log.js';
 import { keywordTexts } from './stored-chunk.js';
-
-const KNOWN_BACKENDS = ['standard', 'vectra', 'qdrant'];
-
-/**
- * Find the storage backend a collection lives in.
- *
- * Tries, in order:
- *   1. Registry-key prefix:  "qdrant:VectFox_..."  → "qdrant"
- *   2. Embedded backend tag in new-style names — collection IDs built via
- *      collection-ids.js include the backend as the first segment after the
- *      type prefix, e.g. "VectFox_eventbase_standard_..." → "standard".
- *   3. null (caller falls back to user's active backend).
- *
- * This matters because the DB Browser searches across mixed-backend collections.
- */
-function resolveCollectionBackend(collectionId) {
-    const fromRegistry = parseRegistryKey(collectionId).backend;
-    if (fromRegistry) return fromRegistry;
-
-    const TYPE_PREFIXES = [
-        COLLECTION_PREFIXES.VECTFOX_EVENTBASE,
-        COLLECTION_PREFIXES.VECTFOX_ARCHIVE_EVENT,
-        COLLECTION_PREFIXES.VECTFOX_LOREBOOK,
-    ];
-    for (const prefix of TYPE_PREFIXES) {
-        if (collectionId.startsWith(prefix)) {
-            const firstSegment = collectionId.slice(prefix.length).split('_')[0];
-            if (KNOWN_BACKENDS.includes(firstSegment)) return firstSegment;
-            return null; // legacy name without backend tag — caller decides
-        }
-    }
-    return null;
-}
 
 /** Default RRF constant (prevents division by zero, balances contribution) */
 export const DEFAULT_RRF_K = 60;
@@ -76,7 +43,10 @@ export async function hybridSearch(collectionId, searchText, topK, settings, opt
     // selected backend. The DB Browser can search across collections that live in
     // different backends (e.g. some in Qdrant, some in Vectra), and routing a
     // standard-backend collection to Qdrant would 404.
-    const collectionBackend = resolveCollectionBackend(collectionId);
+    // The canonical resolver (collection-ids.js): a registry key's backend, else the backend tag of the ID's own
+    // structure, else null so the active backend is used. It matters because the DB Browser searches collections that
+    // live on different backends, and an inherited ID without a tag has no other backend to go by.
+    const collectionBackend = resolveBackendForCollection(collectionId).backend;
     const backend = options.backend
         || (collectionBackend ? await getBackendForCollection(collectionBackend, settings) : await getBackend(settings));
 

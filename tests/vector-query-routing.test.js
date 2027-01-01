@@ -202,6 +202,21 @@ describe('a Qdrant collection', () => {
         expect(retrievals().map(request => request.url)).toContain('/api/plugins/similharity/chunks/query');
         expect(result.metadata.map(hit => hit.hash)).toEqual([111]);
     });
+
+    it('keeps the backend of an inherited ID without a backend tag when the active backend differs', async () => {
+        const LEGACY_ID = 'legacy-harbor-index';
+        hybridQueryResponder = () => jsonResponse({ success: true, results: [chunk(111, 0.0164)] });
+        denseQueryResponder = () => jsonResponse({ success: true, results: [{ hash: 111, score: 0.83 }] });
+
+        // The registry key names Qdrant, the bare ID carries no backend tag, and the active backend is Standard.
+        const result = await queryCollection(`qdrant:${LEGACY_ID}`, QUERY, 3, settingsWith({ vector_backend: 'standard', keyword_scoring_method: 'hybrid' }));
+
+        const hybrid = fetchLog.filter(request => request.url === '/api/plugins/similharity/chunks/hybrid-query');
+        expect(hybrid).toHaveLength(1);
+        expect(hybrid[0].body).toMatchObject({ backend: 'qdrant', collectionId: LEGACY_ID });
+        expect(fetchLog.filter(request => request.url === '/api/plugins/similharity/chunks/query' && request.body?.backend === 'vectra')).toEqual([]);
+        expect(result.metadata.map(hit => hit.hash)).toEqual([111]);
+    });
 });
 
 describe('a Vectra collection', () => {

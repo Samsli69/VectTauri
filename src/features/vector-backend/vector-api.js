@@ -920,7 +920,9 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
         log.verbose(`[VectFox] Hybrid search (${hybridSide}), dispatching to hybrid search module`);
         const queryStart = Date.now();
         try {
-            const result = await hybridSearch(bareCollectionId, searchText, topK, settings, { queryVector, signal });
+            // The resolved backend travels with the call: a legacy ID without a backend tag (a plain name behind a
+            // "qdrant:" registry key) would otherwise fall back to the active backend inside hybridSearch.
+            const result = await hybridSearch(bareCollectionId, searchText, topK, settings, { queryVector, signal, backend });
             const queryLatency = Date.now() - queryStart;
             recordQuery(actualBackendName, queryLatency);
             if (log.enabled('verbose')) {

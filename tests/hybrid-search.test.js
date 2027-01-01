@@ -704,6 +704,22 @@ describe('hybridSearch', () => {
         expect(results.hashes).toEqual([7]);
     });
 
+    it('resolves a collection ID\'s backend tag for every VectFox collection type', async () => {
+        const qdrantBackend = {
+            constructor: { name: 'QdrantBackend' },
+            supportsHybridSearch: vi.fn(() => true),
+            hybridQuery: vi.fn(async () => ({ hashes: [9], metadata: [{ text: 'river', score: 0.9 }] })),
+        };
+        getBackendForCollection.mockResolvedValue(qdrantBackend);
+        const settings = { hybrid_native_prefer: true };
+
+        const results = await hybridSearch('vf_character_qdrant_mara_aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'river', 5, settings);
+
+        expect(getBackendForCollection).toHaveBeenCalledExactlyOnceWith('qdrant', settings);
+        expect(getBackend).not.toHaveBeenCalled();
+        expect(results.hashes).toEqual([9]);
+    });
+
     it('should use RRF fusion method by default', async () => {
         mockBackend.queryCollection.mockResolvedValue({
             hashes: [1, 2],
