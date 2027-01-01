@@ -22,6 +22,8 @@
  *     as the AutoSync page's window slider does.
  *   - Summarizer Injection and Ghosting already on are turned off when the chat's auto-sync
  *     cannot be on, the preview and the status say so, and undo restores them.
+ *   - LoreBase's selection is reported in the preview when no selected entry is ready or some are left out
+ *     (NO_READY_SELECTION), and not checked when LoreBase stays off.
  *
  * Names are made up and match no story.
  */
@@ -31,7 +33,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const host = vi.hoisted(() => ({
     settings: {}, chatId: 'Harbor Tales - 2026-01-01', status: null, blocker: null, isYes: true,
     replyModel: '', embeddingProblem: '', linkConfig: { ok: true }, storyArcProblem: '',
-    inUse: null,
+    inUse: null, loreReadiness: null,
 }));
 
 vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => host.chatId }));
@@ -50,7 +52,15 @@ vi.mock('../src/features/eventbase/index.js', () => ({
 vi.mock('../src/features/collections/index.js', () => ({ setCollectionAutoSync: vi.fn() }));
 vi.mock('../src/features/embedding/index.js', () => ({ embeddingSetupProblem: vi.fn(() => host.embeddingProblem) }));
 vi.mock('../src/features/entity-lore/index.js', () => ({ entityLoreBlocker: vi.fn(() => host.blocker) }));
-vi.mock('../src/features/lorebase/index.js', () => ({ replyModelProblem: vi.fn(() => host.replyModel) }));
+vi.mock('../src/features/lorebase/index.js', async () => {
+    const replyCore = await vi.importActual('../src/features/lorebase/lorebase-reply-core.js');
+    return {
+        replyModelProblem: vi.fn(() => host.replyModel),
+        loreBaseReplyReadiness: vi.fn(async () => host.loreReadiness),
+        NO_READY_SELECTION: replyCore.NO_READY_SELECTION,
+        unreadyEntriesMessage: replyCore.unreadyEntriesMessage,
+    };
+});
 
 const FORBIDDEN_KEYS = [
     'vector_backend', 'embedding_provider', 'embedding_openrouter_api_key', 'lorebase_connection_profile_id',
@@ -112,6 +122,7 @@ beforeEach(async () => {
     host.linkConfig = { ok: true };
     host.storyArcProblem = '';
     host.inUse = null;
+    host.loreReadiness = { problem: null, books: 1, decidedCount: 2, readyCount: 2, unreadyCount: 0, unreadyBooks: [] };
     settingsModule = await import('../src/sillytavern/settings.js');
     settingsModule.extension_settings.vecttauri = host.settings;
     core = await import('../src/features/settings-panel/try-it-preset-core.js');
@@ -324,6 +335,72 @@ describe('the Try-it preset', () => {
         expect(host.settings.entity_lore_enabled).toBe(false);
         expect(host.settings.lorebase_enabled).toBe(true);
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: StoryArc mode, Use Entity-Lore/);
+    });
+
+    // Bug OBS-1: the preview said nothing when LoreBase would send nothing (NO_READY_SELECTION was silent), whether no
+    // selection existed or the selected entries had no keys or vectors yet.
+    it('warns in the preview when LoreBase has no selected entries with their keys and vectors', async () => {
+        host.loreReadiness = { problem: null, books: 0, decidedCount: 0, readyCount: 0, unreadyCount: 0, unreadyBooks: [] };
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(lorebase.loreBaseReplyReadiness).toHaveBeenCalledWith(host.settings);
+        const lines = linesOfLastPopup();
+        expect(lines.some(line => line.text === 'No lorebook locked to this chat or its character has selected entries with their keys and vectors. Choose entries on the WorldInfo page, then press Generate all to write their keys and vectors.')).toBe(true);
+        expect(host.settings.lorebase_enabled).toBe(true);
+    });
+
+    it('warns in the preview when selected entries have no keys or vectors yet, naming what each reply leaves out', async () => {
+        host.loreReadiness = { problem: null, books: 1, decidedCount: 2, readyCount: 0, unreadyCount: 2, unreadyBooks: [{ bookName: 'Harbor Atlas', count: 2 }] };
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        let lines = linesOfLastPopup();
+        expect(lines.some(line => line.text === 'No lorebook locked to this chat or its character has selected entries with their keys and vectors. 2 selected entries of the lorebook "Harbor Atlas" have no keys or vectors yet, so LoreBase leaves them out of every reply. Generate all on VectFox\'s WorldInfo page writes what they lack.')).toBe(true);
+        expect(host.settings.lorebase_enabled).toBe(true);
+
+        vi.clearAllMocks();
+        vi.resetModules();
+        host.settings = baseSettings();
+        host.loreReadiness = { problem: null, books: 1, decidedCount: 2, readyCount: 1, unreadyCount: 1, unreadyBooks: [{ bookName: 'Harbor Atlas', count: 1 }] };
+        settingsModule = await import('../src/sillytavern/settings.js');
+        settingsModule.extension_settings.vecttauri = host.settings;
+        popup = await import('../src/sillytavern/popup.js');
+        core = await import('../src/features/settings-panel/try-it-preset-core.js');
+        card = await import('../src/features/settings-panel/try-it-preset-card.js');
+        document.body.innerHTML = markup.tryItPresetMarkup();
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        lines = linesOfLastPopup();
+        expect(lines.some(line => line.text === '1 selected entry of the lorebook "Harbor Atlas" has no keys or vectors yet, so LoreBase leaves it out of every reply. Generate all on VectFox\'s WorldInfo page writes what it lacks.')).toBe(true);
+        expect(lines.some(line => line.text?.startsWith('No lorebook locked'))).toBe(false);
+    });
+
+    it('warns in the preview when the chat\'s LoreBase selection could not be read, and does not check it when LoreBase stays off', async () => {
+        host.loreReadiness = { problem: 'Similharity is down', books: 0, decidedCount: 0, readyCount: 0, unreadyCount: 0, unreadyBooks: [] };
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+        expect(linesOfLastPopup().some(line => line.text === "This chat's LoreBase selection could not be read, so LoreBase may send nothing until its keys and vectors are generated.")).toBe(true);
+
+        vi.clearAllMocks();
+        vi.resetModules();
+        host.settings = baseSettings();
+        host.replyModel = 'Fast and Cheap [Jev] has no profile for Jev. Choose one in the Jev group of the LoreBase model card on the WorldInfo page.';
+        host.loreReadiness = { problem: null, books: 0, decidedCount: 0, readyCount: 0, unreadyCount: 0, unreadyBooks: [] };
+        settingsModule = await import('../src/sillytavern/settings.js');
+        settingsModule.extension_settings.vecttauri = host.settings;
+        popup = await import('../src/sillytavern/popup.js');
+        lorebase = await import('../src/features/lorebase/index.js');
+        core = await import('../src/features/settings-panel/try-it-preset-core.js');
+        card = await import('../src/features/settings-panel/try-it-preset-card.js');
+        document.body.innerHTML = markup.tryItPresetMarkup();
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(lorebase.loreBaseReplyReadiness).not.toHaveBeenCalled();
+        expect(linesOfLastPopup().some(line => line.text?.includes('No lorebook locked'))).toBe(false);
+        expect(host.settings.lorebase_enabled).toBe(false);
     });
 
     it('keeps LoreBase on when its model cannot run, without turning Entity-Lore on', async () => {

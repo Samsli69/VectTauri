@@ -401,8 +401,13 @@ export function inputFilterRefusalMessage(filterReason, pinCount = 0) {
         + 'does not go through that filter: choose such a profile in the Jev group of the LoreBase model card on the WorldInfo page.';
 }
 
-/** The toast for selected entries a reply leaves out because they have no keys or vectors yet, with where to write them. */
-function unreadyEntriesMessage(unreadyBooks) {
+/**
+ * The toast for selected entries a reply leaves out because they have no keys or vectors yet, with where to write them;
+ * the Try-it preset preview names them with the same words.
+ * @param {Array<{bookName: string, count: number}>} unreadyBooks - From booksTakingPart
+ * @returns {string}
+ */
+export function unreadyEntriesMessage(unreadyBooks) {
     const total = unreadyBooks.reduce((sum, { count }) => sum + count, 0);
     const isOne = total === 1;
     const where = unreadyBooks.length === 1

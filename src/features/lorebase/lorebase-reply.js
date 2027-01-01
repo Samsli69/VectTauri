@@ -189,7 +189,8 @@ async function secondLookStep(run, { label, detail, advice }, call, timeoutMs = 
  * descriptions by uid; and each such book's count of selected entries left out for not being ready. Reading the keys,
  * and listing the vectors of the books this session has not read, are steps of the pick's run.
  * @param {object} settings - VectFox settings
- * @param {import('../../shared/timed-run.js').TimedRun} run - The pick's run
+ * @param {import('../../shared/timed-run.js').TimedRun|null} run - The pick's run, whose steps read the keys and the
+ *   unread vectors; null reads them directly, for a preview that starts no run (loreBaseReplyReadiness)
  * @returns {Promise<{books: Array<{bookName: string, entries: object[], keysByUid: Record<string, string[]>,
  *   descriptionsByUid: Record<string, string>}>, unreadyBooks: Array<{bookName: string, count: number}>}>}
  * @throws {Error} When the keys or vectors cannot be read, or the run has ended (RunEndedError)
@@ -208,10 +209,11 @@ async function booksTakingPart(settings, run) {
     const collection = collectionInUse(settings).collection;
     const textOf = livingTextReader({ merges: collection ? readEntityMerges([collection.registryKey]) : {} });
     const unreadVectorBooks = booksWithUnreadVectors(bookNames, settings);
+    const readInRun = (label, work) => (run ? run.step(bookReadStep(label), work) : work(null));
     const [keys] = await Promise.all([
-        run.step(bookReadStep("reading the lorebooks' keys"), signal => readBookKeys(bookNames, { signal })),
+        readInRun("reading the lorebooks' keys", signal => readBookKeys(bookNames, { signal })),
         unreadVectorBooks.length
-            ? run.step(bookReadStep("listing the lorebooks' vectors"), signal => readBookVectors(unreadVectorBooks, settings, { signal }))
+            ? readInRun("listing the lorebooks' vectors", signal => readBookVectors(unreadVectorBooks, settings, { signal }))
             : null,
     ]);
     const ready = [];
@@ -228,6 +230,28 @@ async function booksTakingPart(settings, run) {
         if (entries.length) ready.push({ ...book, entries: withLivingText(book.bookName, entries, textOf), keysByUid, descriptionsByUid: storedDescriptionsOf(book.bookName) });
     }
     return { books: ready, unreadyBooks };
+}
+
+/**
+ * Where the open chat's LoreBase selection stands, for a preview before a reply (the Try-it preset): the books
+ * SillyTavern loads that have a selection in use here (booksTakingPart), how many selected entries LoreBase decides in
+ * them, and how many are ready with their keys and their vectors from the embedding model set now, read without
+ * starting a run or a panel. What could not be read comes back as `problem`, never thrown.
+ *
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<{problem: string|null, books: number, decidedCount: number, readyCount: number, unreadyCount: number,
+ *   unreadyBooks: Array<{bookName: string, count: number}>}>}
+ */
+export async function loreBaseReplyReadiness(settings) {
+    const empty = { problem: null, books: 0, decidedCount: 0, readyCount: 0, unreadyCount: 0, unreadyBooks: [] };
+    try {
+        const { books, unreadyBooks } = await booksTakingPart(settings, null);
+        const readyCount = books.reduce((sum, book) => sum + book.entries.length, 0);
+        const unreadyCount = unreadyBooks.reduce((sum, book) => sum + book.count, 0);
+        return { ...empty, books: books.length + unreadyBooks.length, decidedCount: readyCount + unreadyCount, readyCount, unreadyCount, unreadyBooks };
+    } catch (error) {
+        return { ...empty, problem: String(error?.message ?? error) };
+    }
 }
 
 /** Say once per chat, and again when their number changes, which selected entries this reply leaves out for not being ready. */

@@ -5,8 +5,9 @@
  * One button turns on the memory switches TRY_IT_PRESET names, and auto-sync for the
  * open chat when that chat already has a collection. Before anything changes, a dialog
  * lists every switch that will move and what still keeps the memory from running
- * (Qdrant, a model, no collection); it also says that the backend, profiles, keys and
- * models are not touched. A switch whose model cannot run is left at its saved value and
+ * (Qdrant, a model, no collection, LoreBase's selected entries without keys or vectors);
+ * it also says that the backend, profiles, keys and models are not touched. A switch
+ * whose model cannot run is left at its saved value and
  * the preview names the model to fix, so the preset never turns on LoreBase, StoryArc or
  * Entity-Lore without the model that makes them work. Summarizer Injection and Ghosting
  * are turned off when the chat's auto-sync cannot be on (no chat, no collection in use,
@@ -36,7 +37,7 @@ import {
 import { setCollectionAutoSync } from '../collections/index.js';
 import { embeddingSetupProblem } from '../embedding/index.js';
 import { entityLoreBlocker } from '../entity-lore/index.js';
-import { replyModelProblem } from '../lorebase/index.js';
+import { NO_READY_SELECTION, loreBaseReplyReadiness, replyModelProblem, unreadyEntriesMessage } from '../lorebase/index.js';
 import {
     TRY_IT_PRESET, TRY_IT_PRESET_ELEMENT_ID, TRY_IT_PRESET_LABELS,
     restoreTryItPreset, tryItPresetChanges, tryItPresetSnapshot, tryItPresetSwitches,
@@ -94,6 +95,27 @@ function storyArcLinkProblemOf(settings) {
     const connection = resolveStoryLinkLlmConfig(settings);
     if (connection.ok) return '';
     return describeLlmSetupProblem('StoryArc', connection.reason, connection.problem, { isOn: false });
+}
+
+/**
+ * Why LoreBase sends nothing in this chat, as a reply reads its selection, or '' when at least one selected entry is
+ * ready and none is left out: no lorebook locked to this chat or its character has selected entries, selected entries
+ * without their keys or vectors (all of them or some, in the words of a reply's notice), or a selection that could not
+ * be read.
+ *
+ * @param {object} settings - VectFox settings
+ * @returns {Promise<string>}
+ */
+async function loreBaseSelectionProblemOf(settings) {
+    const readiness = await loreBaseReplyReadiness(settings);
+    if (readiness.problem) {
+        log.warn(`${LOG} the chat's LoreBase selection could not be read:`, readiness.problem);
+        return "This chat's LoreBase selection could not be read, so LoreBase may send nothing until its keys and vectors are generated.";
+    }
+    if (!readiness.decidedCount) return `${NO_READY_SELECTION} Choose entries on the WorldInfo page, then press Generate all to write their keys and vectors.`;
+    if (!readiness.readyCount) return `${NO_READY_SELECTION} ${unreadyEntriesMessage(readiness.unreadyBooks)}`;
+    if (readiness.unreadyCount) return unreadyEntriesMessage(readiness.unreadyBooks);
+    return '';
 }
 
 /**
@@ -219,9 +241,10 @@ async function readChatState(settings) {
  * @param {object} settings - VectFox settings as they are
  * @param {{chatId: string|null, status: object|null}} chat - From readChatState
  * @param {ReturnType<typeof presetPlan>} [plan] - From presetPlan, for the settings and chat as they are
+ * @param {string} [loreBaseSelection] - Why LoreBase sends nothing in this chat, from loreBaseSelectionProblemOf
  * @returns {object[]} Lines for confirmPopup (sillytavern/popup-core.js)
  */
-function previewLines(settings, chat, plan = presetPlan(settings, chat)) {
+function previewLines(settings, chat, plan = presetPlan(settings, chat), loreBaseSelection = '') {
     const changes = tryItPresetChanges(settings, plan.switches);
     const lines = changes.map(({ key, from, to }) => ({
         icon: 'fa-toggle-on',
@@ -244,6 +267,7 @@ function previewLines(settings, chat, plan = presetPlan(settings, chat)) {
     if (plan.replyModel) lines.push({ icon: 'fa-triangle-exclamation', text: plan.replyModel });
     if (plan.embedding) lines.push({ icon: 'fa-triangle-exclamation', text: plan.embedding });
     if (plan.storyArc) lines.push({ icon: 'fa-triangle-exclamation', text: plan.storyArc });
+    if (loreBaseSelection) lines.push({ icon: 'fa-triangle-exclamation', text: loreBaseSelection });
 
     if (!chat.chatId || chat.status?.state === 'no-chat') {
         lines.push({ icon: 'fa-triangle-exclamation', text: 'No chat is open. Auto-sync is left as it is; open a chat and apply again.' });
@@ -311,7 +335,11 @@ async function applyPreset(settings, refresh) {
         }
         return;
     }
-    if (!await confirmPopup(previewLines(settings, chat, plan), { okButton: 'Apply the preset' })) return;
+    const willLoreBaseRun = plan.preview.enabled !== false && plan.preview.vector_backend === 'qdrant'
+        && Boolean(chat.chatId) && chat.status?.state !== 'no-chat'
+        && (settings?.lorebase_enabled === true || !plan.held.some(({ key }) => key === 'lorebase_enabled'));
+    const loreBaseSelection = willLoreBaseRun ? await loreBaseSelectionProblemOf(settings) : '';
+    if (!await confirmPopup(previewLines(settings, chat, plan, loreBaseSelection), { okButton: 'Apply the preset' })) return;
 
     const windowBefore = windowTurnsOf(settings);
     const snapshot = tryItPresetSnapshot(settings);

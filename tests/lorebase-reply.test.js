@@ -186,7 +186,7 @@ const { askJev } = await import('../src/features/lorebase/lorebase-jev.js');
 const { INPUT_FILTER_REFUSAL } = await import('../src/features/lorebase/lorebase-jev-core.js');
 const { inputFilterRefusalMessage } = await import('../src/features/lorebase/lorebase-reply-core.js');
 const { searchReplyPool } = await import('../src/features/lorebase/lorebase-vectors.js');
-const { initializeLoreBase, pickForScene, prepareLoreBesideRetrieval, prepareLoreForReply, readBenchBooks, tryLoreBasePick } = await import('../src/features/lorebase/lorebase-reply.js');
+const { initializeLoreBase, loreBaseReplyReadiness, pickForScene, prepareLoreBesideRetrieval, prepareLoreForReply, readBenchBooks, tryLoreBasePick } = await import('../src/features/lorebase/lorebase-reply.js');
 const { sceneMessagesAt } = await import('../src/features/lorebase/lorebase-scene.js');
 const { forgetReusablePick } = await import('../src/features/lorebase/lorebase-pick-reuse.js');
 const { followGenerations } = await import('../src/shared/last-generation.js');
@@ -920,6 +920,22 @@ describe('the books taking part (D11)', () => {
         host.unkeyedUids = new Set();
         await prepareLoreForReply('normal', settings);
         expect(unkeyedToasts()).toHaveLength(2);
+    });
+
+    // Bug OBS-1: the Try-it preset preview needs the same readiness a reply uses, without starting a run or a panel.
+    it('reports the open chat\'s selection readiness for a preview, and a selection that could not be read without throwing', async () => {
+        expect(await loreBaseReplyReadiness(settings)).toEqual({ problem: null, books: 1, decidedCount: 2, readyCount: 2, unreadyCount: 0, unreadyBooks: [] });
+        host.unkeyedUids = new Set(['Harbor Atlas/1']);
+        expect(await loreBaseReplyReadiness(settings)).toMatchObject({ problem: null, decidedCount: 2, readyCount: 1, unreadyCount: 1, unreadyBooks: [{ bookName: 'Harbor Atlas', count: 1 }] });
+        host.unvectorizedUids = new Set(['Harbor Atlas/0']);
+        expect(await loreBaseReplyReadiness(settings)).toMatchObject({ problem: null, readyCount: 0, unreadyCount: 2, unreadyBooks: [{ bookName: 'Harbor Atlas', count: 2 }] });
+        host.settings.vecttauri.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds = ['chat-other'];
+        expect(await loreBaseReplyReadiness(settings)).toMatchObject({ problem: null, books: 0, decidedCount: 0, readyCount: 0, unreadyCount: 0, unreadyBooks: [] });
+        expect(postChatCompletion).not.toHaveBeenCalled();
+
+        host.keysReadError = new Error("Similharity could not read LoreBase's keys (HTTP 500)");
+        host.settings.vecttauri.lorebase_books['Harbor Atlas'].selections[0].lockedToChatIds = ['chat-harbor'];
+        expect(await loreBaseReplyReadiness(settings)).toMatchObject({ problem: expect.stringContaining("Similharity could not read LoreBase's keys"), decidedCount: 0, readyCount: 0 });
     });
 
     it('goes on without the selected entries when their keys cannot be read, with the toast a failed pick shows', async () => {
