@@ -63,7 +63,11 @@ Messages deleted at the **end** of the chat have their EventBase events removed 
 
 ### What does "Purge everything" delete?
 
-**Purge everything** deletes SillyTavern's whole local vectors folder, including TauriTavern's own Vector Storage collections, then resets every VectTauri setting except the master switch. A **Qdrant server keeps its data**. The page reloads the defaults; export anything you want to keep first.
+**Purge everything** deletes SillyTavern's whole local vectors folder, including TauriTavern's own Vector Storage collections, and every local EventBase backup kept on this device in IndexedDB (**Local backups**). It then resets every VectTauri setting except the master switch. A **Qdrant server keeps its data**. The page reloads the defaults; export anything you want to keep first.
+
+### Where are local backups kept?
+
+Saving a local backup (**Back up now**, or **Automatic local backup** after a sync, at most once an hour) keeps one unencrypted EventBase export per account and collection in this app's local IndexedDB, never in Qdrant. They stay on this device: **Purge everything** deletes them, and so does clearing TauriTavern's WebView data. Use **Local backups → Download JSON** to keep a copy outside TauriTavern, and export any Qdrant collection or lorebook you want to keep before a reinstall.
 
 ### What do "Production tests" do?
 

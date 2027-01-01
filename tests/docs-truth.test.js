@@ -27,6 +27,7 @@ const lorebaseDoc = read('Doc/features/lorebase.md');
 const recallLabDoc = read('Doc/features/recall-lab.md');
 const actionToolsDoc = read('Doc/features/action-page-tools.md');
 const entityLoreDoc = read('Doc/features/entity-lore.md');
+const agentToolsDoc = read('Doc/features/agent-tools.md');
 
 /** One README section, from its `##` heading to the next `##` heading. */
 function sectionOf(markdown, heading) {
@@ -356,6 +357,29 @@ describe('User-facing safety and onboarding facts', () => {
     it('FAQ answers the Purge everything and Production tests questions', () => {
         expect(faq).toMatch(/What does "Purge everything" delete\?/);
         expect(faq).toMatch(/What do "Production tests" do\?/);
+    });
+
+    it('FAQ says local backups are kept on this device and deleted by Purge everything', () => {
+        expect(faq).toMatch(/### Where are local backups kept\?/);
+        expect(faq).toMatch(/every local EventBase backup kept on this device in IndexedDB/);
+        expect(faq).toMatch(/Purge everything\*\* deletes them/);
+        expect(faq).toMatch(/Download JSON/);
+    });
+
+    it('agent-tools.md documents cancelled refusals and the trace search_memory replaces', () => {
+        expect((agentToolsDoc.match(/\| `cancelled` \|/g) ?? []).length).toBe(2);
+        expect(agentToolsDoc).toMatch(/replaces what \*\*Last retrieval\*\* shows/);
+        expect(agentToolsDoc).toMatch(/receipt keeps its own trace/);
+        expect(agentToolsDoc).toMatch(/context\.signal/);
+        expect(agentToolsDoc).toMatch(/refused at once with `cancelled`/);
+    });
+
+    it('auto-sync.md and lorebase.md keep their status and edited-book claims aligned with the code', () => {
+        expect(autoSyncDoc).toContain('"N windows failed and hold no events. Open Backend health and check coverage to retry."');
+        expect(autoSyncDoc).toContain('"Incomplete. Use Sync chat to check earlier windows."');
+        expect(autoSyncDoc).not.toContain('Resume in Vectorize Content sends them again.');
+        expect(autoSyncDoc).not.toContain('Behind. The next auto-sync catches up.');
+        expect(lorebaseDoc).toContain('Delete an entry in World Info while LoreBase is on, and its keys and vectors go with it.');
     });
 
     it('states Qdrant is the shipped default while Standard stays the simplest start', () => {

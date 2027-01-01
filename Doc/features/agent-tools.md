@@ -7,7 +7,7 @@ TauriTavern's native Agent can call tools while it works. VectTauri registers tw
 | `search_memory` | Which stored memories match a question? | An embedding call, plus StoryArc or Agent Mode model calls when those modes are on |
 | `where_were_we` | Where does the story stand right now? | Nothing: a local read, no model or embedding call |
 
-Both tools read the **open chat only**, inject nothing into the prompt and write nothing to EventBase. They are not a way to edit or delete memories: use the Database Browser for that.
+Both tools read the **open chat only** and write nothing to EventBase. They inject nothing into the prompt; because `search_memory` runs the reply's search as a dry run, like a test search it replaces what **Last retrieval** shows, while the last reply's **N memories used** receipt keeps its own trace. They are not a way to edit or delete memories: use the Database Browser for that.
 
 The rest of this page says what each tool takes and returns, how to enable them in an Agent profile, and where the limits are.
 
@@ -89,10 +89,11 @@ On a refusal, the tool returns `{ "ok": false, "reason": "…", "message": "…"
 | `not-ready` | VectTauri is still starting |
 | `no-collection` | This chat has no EventBase collection in use to search |
 | `read-failed` | The search failed, timed out, or the backend could not be read; the console says why |
+| `cancelled` | The run was cancelled before or while the search ran (TauriTavern aborted `context.signal`); no memory was returned |
 
 ### Cost and backend
 
-A search costs the same as a reply's search: an embedding call for the query, and with StoryArc mode on, its router's call (plus up to two more for a question about the story's past), or with StoryArc off and Agent Mode on, the planner's call. It stays within the same Retrieval timeout (and the mode's own timeouts). The retrieval popups are quiet for this search, and it does not become the kept search for a reply; if the last reply already searched with the same text on the same chat and settings, the search is reused as `VectFox.eventBase.search()` does.
+A search costs the same as a reply's search: an embedding call for the query, and with StoryArc mode on, its router's call (plus up to two more for a question about the story's past), or with StoryArc off and Agent Mode on, the planner's call. It stays within the same Retrieval timeout (and the mode's own timeouts). The retrieval popups are quiet for this search, and it does not become the kept search for a reply. Like a test search, it replaces what **Last retrieval** shows, while the last reply's **N memories used** receipt keeps its own trace; if the last reply already searched with the same text on the same chat and settings, the search is reused as `VectFox.eventBase.search()` does, and no new trace replaces the existing one.
 
 Unlike `VectFox.eventBase.search()`, which answers `backend-unsupported` off Qdrant, `search_memory` runs VectTauri's own reply retrieval, so it also searches on the **Standard** backend. StoryArc and Agent Mode remain Qdrant-only features. With neither mode on, a Standard search is plain retrieval with the configured embedding model.
 
@@ -156,6 +157,7 @@ On a refusal, it returns the same `{ ok: false, reason, message }` shape:
 | `no-collection` | The chat has no EventBase collection, none is in use, or several are locked to it. The message names what to do on the AutoSync page |
 | `backend-unsupported` | The collection locked to the chat belongs to another vector backend; the message names the Core page |
 | `read-failed` | The stored events could not be listed in full, for example because a backend returned hashes only or the backend was unreachable; the console says why |
+| `cancelled` | The run was cancelled before or while the recap was read (TauriTavern aborted `context.signal`); no memory was returned |
 
 `where_were_we` reads the same collection in use and applies the same branch filter as **Where were we?**, including `eventbase_branch_isolation` when it is on. It does not open the dialog and does not touch the prompt. On **Standard**, a chat whose backend cannot list its events in full answers `read-failed`; on **Qdrant**, a full listing is normally available.
 
@@ -203,6 +205,7 @@ The VectTauri pages have no switch for these tools. VectTauri registers them `en
 - **`search_memory` costs model calls.** It runs the real reply search: at least one embedding call, and StoryArc's router or Agent Mode's planner calls when those modes are on. Use it when the answer needs memory, not on every turn. `where_were_we` is free.
 - **`search_memory` does not return the injected block.** It returns compact events, not the formatted `<VectFoxMemory>` block; formatting, budget cuts and XML tags stay out of the tool result.
 - **`where_were_we` needs a full listing.** If the backend cannot list every stored event, the tool answers `read-failed` rather than returning a partial recap. On Standard this can happen when only hashes are available.
+- **Cancellation.** TauriTavern can abort a run's `context.signal` when the run is stopped or after its 60-second tool timeout. An already aborted run is refused at once with `cancelled`; a run aborted while a read runs stops waiting, cancels the preview or listing it started, and answers `cancelled` with no late toast and no new trace.
 - **Bounds and truncation.** Defaults and caps: search `limit` 1–20 (default 8); recap `limit` 1–20 (default 10) and `threadLimit` 1–30 (default 12); summaries cut at 320 characters; event types at 64; thread labels at 200; Story State at 4,000. For full event text and fields, use the Database Browser or the public API's `VectFox.eventBase.listEvents()` (Qdrant only).
 - **Scores and types can be missing.** Events stored before a field existed may have `eventType: null`, `importance: null`, no `when` date, or `eventId: null`; `score` is absent when the search did not provide one and is not comparable across backends.
 - **No unregister, and duplicate registration is an error.** TauriTavern keeps registrations until the page reloads and rejects a second registration of the same stable ID. VectTauri registers once per page and logs a refused registration; reload the page to register again.

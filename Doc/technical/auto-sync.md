@@ -397,8 +397,8 @@ While the master switch is off, `refreshAutoSyncCheckbox` passes `shouldProbeBac
 | a collection, master switch off | any | any | on if saved and locked | plain | "Paused while VectTauri is off." and the counts |
 | a collection | off, or no lock | | off | plain | "Off for this chat." and the counts |
 | `vectorization-ahead` | on | locked | on | warning | "This chat is shorter than what EventBase read.", the counts, what happened, and what auto-sync, ghosting and Sync chat do now |
-| `partial`, with failed windows | on | locked | on | warning | "N windows failed and hold no events. Resume in Vectorize Content sends them again." and the counts; after Keep up from here, only windows from the auto-sync marker on count |
-| `partial` | on | locked | on | warning | "Behind. The next auto-sync catches up." and the counts; the backlog before an auto-sync marker stamped by Keep up from here is skipped, not behind |
+| `partial`, with failed windows | on | locked | on | warning | "N windows failed and hold no events. Open Backend health and check coverage to retry." and the counts; after Keep up from here, only windows from the auto-sync marker on count |
+| `partial` | on | locked | on | warning | "Incomplete. Use Sync chat to check earlier windows." and the counts; the backlog before an auto-sync marker stamped by Keep up from here is skipped, not behind |
 | `fully-vectorized` | on | locked | on | success | "Up to date." and the counts |
 
 The counts line reads `Chat: N messages · vectorized: M messages` when the chat's count is known, the second part when the tip or the marker is, and `Chat: N messages · read: M messages` on `vectorization-ahead`. An up-to-date chat whose newest turn is waiting to settle adds `· the latest turn waits to settle`; messages skipped by Keep up from here are counted as read, so they never add it.
