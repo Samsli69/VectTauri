@@ -46,7 +46,7 @@ import { getModelConfigErrorMessage } from '../../shared/model-http-errors.js';
 import { describeUpstreamRejectionCauses, isConnectionError, notifyConnectionError, notifyUpstreamRejection } from '../../shared/model-config-notifier.js';
 import { log } from '../../sillytavern/log.js';
 import { completionCutReason, completionFinishReason, describeNoTextAnswer } from './completion-finish.js';
-import { classifyConnectionProfileFailure, connectionProfileProblem, connectionProfileRequestShape, customIncludeBody, isProviderServerFailure } from './connection-profile-core.js';
+import { classifyConnectionProfileFailure, connectionProfileProblem, connectionProfileRequestShape, customIncludeBody, isProviderServerFailure, timeoutErrorOf } from './connection-profile-core.js';
 import {
     LLM_CALL_CONNECTIONS, LLM_CALL_FEATURES, LLM_CALL_OUTCOMES, isLlmCallFeature, outcomeOfFailedCall, ownRequestSignal,
     reportLlmCallFinished,
@@ -467,7 +467,8 @@ function _reportSentCall(feature, sending, outcome) {
 
 /**
  * The manual branch of postChatCompletion: OpenRouter, or vLLM and Custom at their URL, through SillyTavern's proxy, on
- * the signal ownRequestSignal makes. A request the caller's signal cancelled rejects with the signal's reason.
+ * the signal ownRequestSignal makes. A request the caller's signal cancelled rejects with the signal's reason; one
+ * whose deadline passed rejects with a TimeoutError, the host's AbortError converted as the profile path does.
  */
 async function _postOnManualConnection({
     feature, messages, model, provider, vllmUrl, maxTokens, temperature, timeoutMs, responseFormat, contextLabel,
@@ -513,19 +514,29 @@ async function _postOnManualConnection({
     );
     sending.route = { connection: LLM_CALL_CONNECTIONS.manual, profileName: null, provider, model: model || null };
     sending.sentAt = performance.now();
-    const response = await fetch('/api/backends/chat-completions/generate', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify(requestBody),
-        signal: ownRequestSignal(timeoutMs, feature, signal),
-    });
+    let response;
+    try {
+        response = await fetch('/api/backends/chat-completions/generate', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify(requestBody),
+            signal: ownRequestSignal(timeoutMs, feature, signal),
+        });
+    } catch (error) {
+        throw _manualCallError(error, signal);
+    }
 
     const failed = { contextLabel, label, model, provider, vllmUrl, authBranch, shouldNotifyProviderFailure };
     if (!response.ok) {
         _throwForFailedRequest({ ...failed, status: response.status, errText: await readErrorBody(response, response.statusText) });
     }
 
-    const data = await response.json();
+    let data;
+    try {
+        data = await response.json();
+    } catch (error) {
+        throw _manualCallError(error, signal);
+    }
     const hostError = _errorWrittenAsReply(data);
     if (hostError !== null) _throwForFailedRequest({ ...failed, status: HOST_FAILURE_STATUS, errText: hostError });
     _recordReply(sending, data);
@@ -539,6 +550,18 @@ async function _postOnManualConnection({
     }
 
     return _completionResult(content, data, { contextLabel, label, model });
+}
+
+/**
+ * A manual request's failure, with the host's AbortError for a deadline turned into TimeoutError, as the profile path
+ * does (timeoutErrorOf): callers outside extraction (Story State, LoreBase) tell a timeout from a caller's own cancel
+ * by that name. A caller's own abort keeps its reason.
+ * @param {unknown} error
+ * @param {AbortSignal|null} callerSignal
+ * @returns {unknown}
+ */
+function _manualCallError(error, callerSignal) {
+    return callerSignal?.aborted ? error : timeoutErrorOf(error);
 }
 
 // TauriTavern answers every failed quiet request with this status, whatever the provider's was. Its text then states the

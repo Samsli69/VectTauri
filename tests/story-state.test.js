@@ -453,6 +453,28 @@ describe('onExtractionRun (auto-update hook)', () => {
         expect(getStoryStateRecord('uuid-1').attempts).toBe(0);
     });
 
+    // Bug SEC-02: the host reports a request deadline as AbortError; the provider turns it into a TimeoutError, and
+    // Story State treats that as a failed update whose backoff is armed, not as a silent cancellation.
+    it('treats a timed-out call as a failed update and arms its backoff', async () => {
+        const timeout = Object.assign(new Error('The operation was aborted'), { name: 'TimeoutError' });
+        mocks.postChatCompletion.mockRejectedValueOnce(timeout);
+        const t0 = Date.now();
+        const result = await run(3);
+        expect(result).toMatchObject({ status: 'failed', reason: 'timeout' });
+        expect(result.message).toContain('did not answer in time');
+        const rec = getStoryStateRecord('uuid-1');
+        expect(rec.attempts).toBe(1);
+        expect(rec.nextRetryAt).toBeGreaterThan(t0);
+        expect((await run(1))).toMatchObject({ status: 'skipped', reason: 'backoff' });
+        expect(mocks.postChatCompletion).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps treating a caller abort named AbortError as a cancellation, not a timeout', async () => {
+        mocks.postChatCompletion.mockRejectedValueOnce(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }));
+        expect(await run(3)).toMatchObject({ status: 'skipped', reason: 'aborted' });
+        expect(getStoryStateRecord('uuid-1').attempts).toBe(0);
+    });
+
     it('settles pending by the successful snapshot delta and coalesces busy extraction runs (last boundary wins)', async () => {
         const held = [];
         mocks.postChatCompletion.mockImplementationOnce(() => new Promise((r) => { held[0] = () => r({ content: NOTE_A }); }));

@@ -365,9 +365,21 @@ describe('postChatCompletion — the report of a finished call', () => {
         ]);
     });
 
-    it('reports the host\'s AbortError for a deadline as timed out, with the caller\'s signal live', async () => {
-        vi.stubGlobal('fetch', vi.fn(async () => { throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }); }));
-        await expect(postChatCompletion(baseArgs({ model: 'test/host-abort-model' }))).rejects.toMatchObject({ name: 'AbortError' });
+    it('reports the host\'s AbortError for a deadline as a TimeoutError, with the caller\'s signal live', async () => {
+        const hostAbort = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+        vi.stubGlobal('fetch', vi.fn(async () => { throw hostAbort; }));
+        const failure = await postChatCompletion(baseArgs({ model: 'test/host-abort-model' })).catch(error => error);
+        expect(failure).toMatchObject({ name: 'TimeoutError', message: 'The operation was aborted', cause: hostAbort });
+        expect(reports.map(({ outcome }) => outcome)).toEqual(['timed-out']);
+    });
+
+    it('turns the host\'s AbortError while reading the reply into a TimeoutError too', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            json: async () => { throw Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }); },
+        })));
+        await expect(postChatCompletion(baseArgs({ model: 'test/host-body-abort-model' }))).rejects.toMatchObject({ name: 'TimeoutError' });
         expect(reports.map(({ outcome }) => outcome)).toEqual(['timed-out']);
     });
 

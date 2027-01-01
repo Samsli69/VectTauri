@@ -19,6 +19,7 @@ vi.mock('../src/features/lorebase/lorebase-connection.js', () => ({ connectionCo
 vi.mock('../src/features/llm-provider/index.js', async () => ({
     ...await vi.importActual('../src/features/llm-provider/llm-call-report.js'),
     ...await vi.importActual('../src/features/llm-provider/model-spending.js'),
+    timeoutErrorOf: (await vi.importActual('../src/features/llm-provider/connection-profile-core.js')).timeoutErrorOf,
     modelCallQueueOf: connection => host.queueOf(connection),
 }));
 
@@ -174,6 +175,27 @@ describe("the signal of Jev's requests", () => {
             .catch(caught => caught);
         expect(error.name).toBe('TimeoutError');
         expect(callFailureDetail(error)).toBe('it did not answer within 45 seconds');
+    });
+
+    // Bug SEC-02: TauriTavern reports a request deadline as AbortError; askJev turns it into a TimeoutError marked with
+    // the call's limit, so the toast says "it did not answer within N seconds", not "The operation was aborted.".
+    it("turns the host's AbortError for a deadline into a TimeoutError marked with the call's limit", async () => {
+        const hostAbort = Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+        globalThis.fetch = vi.fn(async () => { throw hostAbort; });
+        const error = await askJev(resolveJevConnection({ lorebase_jev_connection_profile_id: 'p-or' }), STATE, QUESTIONS, { timeoutMs: 45000 })
+            .catch(caught => caught);
+        expect(error.name).toBe('TimeoutError');
+        expect(error.cause).toBe(hostAbort);
+        expect(callFailureDetail(error)).toBe('it did not answer within 45 seconds');
+    });
+
+    it("keeps the caller's own abort, even one named AbortError, as it is", async () => {
+        const controller = new AbortController();
+        const ended = Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+        globalThis.fetch = vi.fn(async (_url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))));
+        const asking = askJev(resolveJevConnection({ lorebase_jev_connection_profile_id: 'p-or' }), STATE, QUESTIONS, { signal: controller.signal });
+        controller.abort(ended);
+        await expect(asking).rejects.toBe(ended);
     });
 
     it("joins the caller's signal with the time limit, so a pick's run cancels the request when it ends", async () => {

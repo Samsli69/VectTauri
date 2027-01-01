@@ -8,7 +8,7 @@
 // queue, where its calls wait their turn under the model call rate limit.
 //
 // Re-exports only. Code outside this folder imports the feature here, never its files (.dependency-cruiser.cjs).
-export { resolveConnectionProfileId } from './connection-profile-core.js';
+export { resolveConnectionProfileId, timeoutErrorOf } from './connection-profile-core.js';
 export { CONNECTION_TEST_MAX_TOKENS, CONNECTION_TEST_PROMPT, CONNECTION_TEST_TIMEOUT_MS, sendConnectionTest } from './connection-test.js';
 export { resolveInheritedConnection } from './inherited-connection.js';
 export {

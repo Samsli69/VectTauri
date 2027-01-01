@@ -170,8 +170,8 @@ const HOST_REFUSED_KEY_ID = /^secret id not found\b/i;
 // TauriTavern reports a request deadline as AbortError, never TimeoutError. A caller's own Stop or run end is thrown
 // before classification (llm-provider-call throws signal.reason while the caller's signal is aborted), so an
 // AbortError reaching this function is the request's time limit: it is rethrown as TimeoutError so every caller's
-// timeout handling and usage report recognize it.
-function timeoutErrorOf(error) {
+// timeout handling and usage report recognize it. The manual path converts it the same way (llm-provider-call).
+export function timeoutErrorOf(error) {
     if (error?.name !== 'AbortError') return error;
     return Object.assign(new Error(String(error?.message || 'The request timed out.')), { name: 'TimeoutError', cause: error });
 }
@@ -179,8 +179,8 @@ function timeoutErrorOf(error) {
 /**
  * What a failed profile request means (plan §4), first match wins:
  *   1. Not SillyTavern's 'API request failed' (Connection Manager off, profile gone, unknown API): model_config.
- *   2. A timeout or AbortError: rethrow its cause as a TimeoutError, as the manual path does; a caller's own abort
- *      was thrown before this classification.
+ *   2. A timeout or AbortError: rethrow its cause as a TimeoutError, as the manual path does (timeoutErrorOf); a
+ *      caller's own abort was thrown before this classification.
  *   3. 'Response not OK', all a Text Completion failure or a missing key leaves: model_config, the key message when
  *      the profile stores no key, else a pointer to the SillyTavern server console.
  *   4. Text naming a key problem, authorization included: model_config with the key message, or with what to save when

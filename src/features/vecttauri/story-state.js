@@ -964,6 +964,12 @@ function _describeCallFailure(err) {
         notifyInvalidModel(err.message);
         return { status: 'failed', reason: 'model_config', message: err.message };
     }
+    // The provider's request deadline: TauriTavern reports it as an AbortError, which the provider turns into a
+    // TimeoutError (llm-provider-call), so a timeout is a failed update whose backoff is armed, not a silent cancel.
+    if (err?.name === 'TimeoutError') {
+        log.warn(`[StoryState] LLM call timed out: ${err?.message || err}`);
+        return { status: 'failed', reason: 'timeout', message: 'Story State update failed (timeout): the model did not answer in time.' };
+    }
     if (err instanceof LlmCallError) {
         log.warn(`[StoryState] LLM call failed (${err.kind}): ${err.message}`);
         return { status: 'failed', reason: err.kind, message: `Story State update failed (${err.kind}): ${err.message}` };

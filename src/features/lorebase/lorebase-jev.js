@@ -11,7 +11,7 @@ import { getRequestHeaders } from '../../sillytavern/requests.js';
 import { CONNECTION_PROFILE_PROVIDER } from '../../shared/constants.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import {
-    LLM_CALL_CONNECTIONS, LLM_CALL_FEATURES, LLM_CALL_OUTCOMES, modelCallQueueOf, outcomeOfFailedCall, ownRequestSignal, reportLlmCallFinished, reserveModelCall,
+    LLM_CALL_CONNECTIONS, LLM_CALL_FEATURES, LLM_CALL_OUTCOMES, modelCallQueueOf, outcomeOfFailedCall, ownRequestSignal, reportLlmCallFinished, reserveModelCall, timeoutErrorOf,
 } from '../llm-provider/index.js';
 import { connectionConsequence } from './lorebase-connection.js';
 import { INPUT_FILTER_REFUSAL, inputFilterReasonOf } from './lorebase-jev-core.js';
@@ -100,7 +100,11 @@ export async function askJev(jev, state, questions, { signal = null, timeoutMs =
         answer = await response.json();
     } catch (error) {
         report(outcomeOfFailedCall(error, signal), null);
-        throw markCallTimeout(error, timeoutMs);
+        // TauriTavern reports a request deadline as AbortError, never TimeoutError. An AbortError with the caller's
+        // signal live is the request's own time limit: turn it into a TimeoutError before markCallTimeout, which only
+        // marks TimeoutErrors, so the toast says the limit instead of "The operation was aborted." A caller's own abort
+        // keeps its reason.
+        throw markCallTimeout(signal?.aborted ? error : timeoutErrorOf(error), timeoutMs);
     } finally {
         if (settle) await settle(answer?.usd);
     }
