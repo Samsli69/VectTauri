@@ -589,8 +589,10 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
                 ...(collectionMeta.eventbaseProgress ? { eventbaseProgress: exportedEventBaseProgress(collectionMeta.eventbaseProgress, chunks) } : {}),
                 // Entity-Lore's record of the entries written from these events, and of the names it checked
                 ...(collectionMeta.entityLore ? { entityLore: collectionMeta.entityLore } : {}),
-                // The events pinned to Core Facts, by the hash an import stores each under again
-                ...(collectionMeta.pinnedEventHashes?.length ? { pinnedEventHashes: collectionMeta.pinnedEventHashes } : {}),
+                // The events pinned to Core Facts, by the hash an import stores each under again. Always written, an
+                // empty list included, so importing over a collection clears the pins the file carries none of; a
+                // file from before this field reads undefined and leaves the collection's own pins.
+                pinnedEventHashes: collectionMeta.pinnedEventHashes || [],
             },
 
             // Chunks (text + metadata + vectors)

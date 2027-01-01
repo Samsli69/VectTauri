@@ -164,6 +164,15 @@ describe('a Database Browser export and import of a linked collection', () => {
         expect(eventsAsRetrievalReadsThem().map(event => event._hash)).toEqual(['the gate opens', 'the guard falls', 'the city answers'].map(getStringHash));
     });
 
+    it("always writes the events pinned to Core Facts, an empty list included, and clears a collection's pins when the file carries none", async () => {
+        expect(exportFile.settings.pinnedEventHashes).toEqual([]);
+        setCollectionMeta(REGISTRY_KEY, { pinnedEventHashes: [THIRD_HASH] });
+
+        await importCollection(exportFile, SETTINGS, { overwrite: true });
+
+        expect(getCollectionMeta(REGISTRY_KEY).pinnedEventHashes).toEqual([]);
+    });
+
     it("carries the events pinned to Core Facts, those the file's chunks hold, and leaves a collection's pins when the file has none", async () => {
         setCollectionMeta(REGISTRY_KEY, { pinnedEventHashes: [SECOND_HASH] });
         const pinned = JSON.parse(JSON.stringify(await exportCollection(COLLECTION_ID, SETTINGS, { backend: 'qdrant', source: 'openrouter', model: '' })));
@@ -174,7 +183,9 @@ describe('a Database Browser export and import of a linked collection', () => {
         expect(getCollectionMeta(REGISTRY_KEY).pinnedEventHashes).toEqual([SECOND_HASH]);
 
         setCollectionMeta(REGISTRY_KEY, { pinnedEventHashes: [THIRD_HASH] });
-        await importCollection(exportFile, SETTINGS, { overwrite: true });
+        const olderFile = { ...exportFile, settings: { ...exportFile.settings } };
+        delete olderFile.settings.pinnedEventHashes;
+        await importCollection(olderFile, SETTINGS, { overwrite: true });
         expect(getCollectionMeta(REGISTRY_KEY).pinnedEventHashes).toEqual([THIRD_HASH]);
     });
 
