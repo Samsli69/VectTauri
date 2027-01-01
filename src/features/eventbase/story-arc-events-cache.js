@@ -57,7 +57,14 @@ export function deleteInFlightStoryEvents(collectionId, promise) {
 
 /** @param {string} collectionId @returns {number} */
 export function getStoryEventsGeneration(collectionId) {
-    return _epoch + (_generations.get(collectionId) ?? 0);
+    return _epoch + (_generations.get(bareCollectionIdOf(collectionId)) ?? 0);
+}
+
+/** The bare collection ID a cache key names, whether given bare or as a registry key "backend:id". */
+function bareCollectionIdOf(collectionId) {
+    const key = String(collectionId);
+    const colon = key.indexOf(':');
+    return colon === -1 ? key : key.slice(colon + 1);
 }
 
 /**
@@ -80,10 +87,11 @@ export function invalidateStoryEventsCache(collectionId) {
     // The collection under the names a reader may hold it by, seen or not: a read begun before any cache entry or
     // load existed must still find its generation changed.
     const target = String(collectionId);
-    const bare = target.includes(':') ? target.slice(target.indexOf(':') + 1) : target;
+    const bare = bareCollectionIdOf(collectionId);
     for (const key of new Set([...filterMatchingCacheKeys(allKeys, collectionId), target, bare])) {
         _cache.delete(key);
         _inFlight.delete(key);
-        _generations.set(key, (_generations.get(key) ?? 0) + 1);
     }
+    // One generation per collection, so invalidating either form is seen by reads holding the other.
+    _generations.set(bare, (_generations.get(bare) ?? 0) + 1);
 }

@@ -44,4 +44,16 @@ describe('the StoryArc events cache', () => {
         invalidateStoryEventsCache();
         expect(getStoryEventsGeneration('quay')).not.toBe(beforeAll);
     });
+
+    it('marks a read under the registry key as changed when a write invalidates its bare ID, seen or not', () => {
+        const beforeUnseen = getStoryEventsGeneration('qdrant:jetty');
+        invalidateStoryEventsCache('jetty');
+        expect(getStoryEventsGeneration('qdrant:jetty')).not.toBe(beforeUnseen);
+
+        setCachedStoryEvents('qdrant:buoy', EVENTS, { source: 'qdrant|local', now: 1000 });
+        const beforeCached = getStoryEventsGeneration('qdrant:buoy');
+        invalidateStoryEventsCache('buoy');
+        expect(getStoryEventsGeneration('qdrant:buoy')).not.toBe(beforeCached);
+        expect(getCachedStoryEvents('qdrant:buoy', { source: 'qdrant|local', now: 2000 })).toBeNull();
+    });
 });
