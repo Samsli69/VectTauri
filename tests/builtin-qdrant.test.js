@@ -149,6 +149,79 @@ describe('builtin Qdrant REST transport', () => {
         }
     });
 
+    it('sends an external Qdrant request through the host /proxy/<URL> route when the WebView fetch refuses it', async () => {
+        const CLOUD_KEY = 'qd-cloud-key-0123456789abcdef';
+        const proxyCalls = [];
+        globalThis.fetch = vi.fn(async (url, init = {}) => {
+            const requested = String(url);
+            if (!requested.startsWith('/proxy/')) throw new TypeError('Failed to fetch');
+            const call = {
+                url: requested,
+                method: String(init.method || 'GET').toUpperCase(),
+                headers: init.headers || {},
+                redirect: init.redirect,
+            };
+            proxyCalls.push(call);
+            const target = new URL(decodeURIComponent(requested.slice('/proxy/'.length)));
+            if (target.pathname === '/collections' && call.method === 'GET') return json({ result: { collections: [] } });
+            if (target.pathname === '/') return json({ version: '1.7.0' });
+            if (call.method === 'GET' && target.pathname.startsWith('/collections/')) return json({ result: { payload_schema: {} } });
+            return json({ result: true });
+        });
+        const hadWindow = globalThis.window;
+        globalThis.window = { ...(hadWindow ?? {}), location: { origin: 'http://tauri.localhost' }, __TAURITAVERN__: { abiVersion: 2 } };
+        try {
+            const response = await post(`${H}/backend/init/qdrant`, {
+                url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: CLOUD_KEY,
+            });
+
+            expect(response.ok).toBe(true);
+            // A write whose Qdrant route carries a query string stays one encoded /proxy/<URL> path.
+            const inserted = await post(`${H}/chunks/insert`, {
+                backend: 'qdrant', collectionId: 'c', source: 'custom', model: 'm',
+                items: [{ hash: 7, text: 'memory', index: 0, vector: [1, 0] }],
+            });
+            expect(inserted.ok).toBe(true);
+            expect(proxyCalls.length).toBeGreaterThan(0);
+            // One encoded /proxy/<URL> path: the target's query string stays inside the target, not in the route.
+            expect(proxyCalls.every(call => !call.url.includes('?'))).toBe(true);
+            expect(proxyCalls.some(call => call.url === `/proxy/${encodeURIComponent('https://cluster.cloud.qdrant.io/collections')}`)).toBe(true);
+            expect(proxyCalls.some(call => call.url.includes('collections%2Fc%2Fpoints%3Fwait%3Dtrue'))).toBe(true);
+            for (const call of proxyCalls) {
+                expect(call.redirect).toBe('error');
+                expect(call.headers['api-key']).toBe(CLOUD_KEY);
+                expect(decodeURIComponent(call.url.slice('/proxy/'.length)).startsWith('https://cluster.cloud.qdrant.io')).toBe(true);
+            }
+        } finally {
+            if (hadWindow === undefined) delete globalThis.window; else globalThis.window = hadWindow;
+        }
+    });
+
+    it('forbids the host proxy fallback to follow a redirect, so the key reaches no other host', async () => {
+        const CLOUD_KEY = 'qd-cloud-key-0123456789abcdef';
+        const proxyCalls = [];
+        globalThis.fetch = vi.fn(async (url, init = {}) => {
+            const requested = String(url);
+            if (!requested.startsWith('/proxy/')) throw new TypeError('Failed to fetch');
+            proxyCalls.push({ url: requested, redirect: init.redirect });
+            return json({ result: {} }, 302);
+        });
+        const hadWindow = globalThis.window;
+        globalThis.window = { ...(hadWindow ?? {}), location: { origin: 'http://tauri.localhost' }, __TAURITAVERN__: { abiVersion: 2 } };
+        try {
+            const response = await post(`${H}/backend/init/qdrant`, {
+                url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: CLOUD_KEY,
+            });
+
+            expect(proxyCalls).toHaveLength(1);
+            expect(proxyCalls[0].url).toBe(`/proxy/${encodeURIComponent('https://cluster.cloud.qdrant.io/collections')}`);
+            expect(proxyCalls[0].redirect).toBe('error');
+            expect(response.ok).toBe(false);
+        } finally {
+            if (hadWindow === undefined) delete globalThis.window; else globalThis.window = hadWindow;
+        }
+    });
+
     it('refuses Cloud without a key and names the Qdrant key box on the Core page', async () => {
         const response = await post(`${H}/backend/init/qdrant`, {
             url: 'https://cluster.cloud.qdrant.io', host: null, port: null, apiKey: null,

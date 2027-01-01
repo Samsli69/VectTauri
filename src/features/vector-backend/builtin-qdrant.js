@@ -145,11 +145,25 @@ function isExternalUrl(url) {
     return true;
 }
 
+/**
+ * The host's `/proxy/<URL>` route (TauriTavern 2.5+): the page asks its own origin and the host asks `target` from the
+ * Rust side, so a Qdrant server that refuses the WebView origin still answers. The target URL is encoded once so its
+ * path and query string cannot alter the route, and `redirect: 'error'` keeps the page from following any redirect the
+ * proxy answers: the host follows same-origin redirects only and hands a cross-origin 3xx back as a failure, so the
+ * api-key header reaches no other origin.
+ */
+function hostProxyUrl(target) {
+    return `/proxy/${encodeURIComponent(target)}`;
+}
+
+/** Whether the page runs in the TauriTavern host whose `/proxy/<URL>` route can serve external Qdrant requests. */
+function hasHostProxy() {
+    return Boolean(globalThis.window?.__TAURITAVERN__);
+}
+
 function getTauriHttpFetch() {
     const tauriFetch = globalThis.window?.__TAURI__?.http?.fetch;
     if (typeof tauriFetch === 'function') return tauriFetch;
-    const ttFetch = globalThis.window?.__TAURITAVERN__?.http?.fetch;
-    if (typeof ttFetch === 'function') return ttFetch;
     return null;
 }
 
@@ -157,16 +171,16 @@ async function fetchQdrant(url, init) {
     try {
         return await fetch(url, init);
     } catch (error) {
-        if ((error instanceof TypeError || error?.name === 'TypeError') && isExternalUrl(url)) {
-            const nativeFetch = getTauriHttpFetch();
-            if (nativeFetch) {
-                // The WebView's fetch throws the same TypeError for a refused redirect as for a host it may not
-                // reach, so this request may be the one a redirect was refused for. The native fetch is told to
-                // follow none (tauri-plugin-http's maxRedirections): a redirect then comes back as its 3xx answer,
-                // which request() reports as a failure, and the api-key header goes to no other host.
-                return await nativeFetch(url, { ...init, maxRedirections: 0 });
-            }
-        }
+        if (!(error instanceof TypeError || error?.name === 'TypeError') || !isExternalUrl(url)) throw error;
+        // The WebView's fetch throws the same TypeError for a refused redirect as for a host it may not reach, so
+        // this request may be the one a redirect was refused for. TauriTavern's host route answers from its own side
+        // and the page refuses to follow its redirect answer; where an older host exposes no route but exposes the
+        // native fetch, that fetch is told to follow none (tauri-plugin-http's maxRedirections): a redirect then
+        // comes back as its 3xx answer, which request() reports as a failure. Either way the api-key header goes to
+        // no other host.
+        if (hasHostProxy()) return await fetch(hostProxyUrl(url), { ...init, redirect: 'error' });
+        const nativeFetch = getTauriHttpFetch();
+        if (nativeFetch) return await nativeFetch(url, { ...init, maxRedirections: 0 });
         throw error;
     }
 }
