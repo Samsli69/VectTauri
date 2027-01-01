@@ -56,7 +56,7 @@ import {
 import { CHAT_TYPE_ID, contentVectorizerMarkup, cvId, cvPageId, loadedSourceMarkup } from './content-vectorizer-markup.js';
 import { checkCoverageTarget } from './extraction-coverage.js';
 import { runEventBaseOnOpenChat } from './eventbase-chat-sync.js';
-import { sourceMessageHashes } from './eventbase-message-hash.js';
+import { sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { describeReadingAgain, finishReadingAgain } from './eventbase-read-again.js';
 import { readAgainConfirmLines } from './eventbase-read-again-core.js';
 import {
@@ -1101,7 +1101,7 @@ async function unreadPositionsOf({ registryKey, windowSize, messages, settings }
         sayEventWindowsUnread(error);
         return null;
     }
-    const unreadPositions = unreadMessagePositions(messages.map(sourceMessageHashes), registryKey);
+    const unreadPositions = unreadMessagePositions(distinguishRepeats(messages).map(sourceMessageHashes), registryKey);
     const hasWindowRecord = hasReadWindows(registryKey) || getUnfinishedWindowFingerprints(registryKey, windowSize).size > 0;
     const tip = getVectorizationTip(registryKey);
     const isReadUpToTip = typeof tip === 'number' && tip <= messages.length

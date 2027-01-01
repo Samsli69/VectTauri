@@ -42,7 +42,7 @@ import {
 import {
     branchChatIdAtActivation, findEmbeddingMismatch, hasWindowsOfStory, matchCollectionToChat, pinsCarriedToBranch, toChunkOfChat,
 } from './eventbase-fork-core.js';
-import { sourceMessageHashes } from './eventbase-message-hash.js';
+import { sourceMessageHashes, distinguishRepeats } from './eventbase-message-hash.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
 import { currentChatIdOf } from '../../shared/renamed-chat.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
@@ -97,7 +97,7 @@ export async function findEventBaseForkSource(settings) {
     if (inUse.collection || inUse.reason === NOT_IN_USE_REASON.SEVERAL_IN_USE) return nothing;
     const hasOwnCollections = inUse.collections.length > 0;
 
-    const messages = storyMessages();
+    const messages = distinguishRepeats(storyMessages());
     const backend = getRegistryBackend(settings?.vector_backend);
     const lockedHere = sharedCollectionsLockedHere({ chatUUID, chatId }).otherChats
         .filter(({ registryKey }) => [backend, null, undefined].includes(parseRegistryKey(registryKey).backend))
@@ -211,7 +211,7 @@ export async function forkEventBaseFromSource(settings, source) {
     if (inUse.collection) throw new Error(`"${inUse.collection.name}" is in use in this chat by now, so nothing was copied`);
     const target = inUse.collections.length ? nextChatCollection(settings) : resolveEventBaseRunTarget(settings, chatUUID);
     // The chat as it is now: another one may be opened while the copy runs.
-    const messages = storyMessages();
+    const messages = distinguishRepeats(storyMessages());
 
     const abortController = new AbortController();
     const throwIfStopped = () => {

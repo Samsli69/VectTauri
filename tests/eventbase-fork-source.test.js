@@ -10,6 +10,7 @@
  * writes into, a branch renamed during it, the parent's empty windows carried over, and the target proven empty.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { distinguishRepeats, hashSourceMessage } from '../src/features/eventbase/eventbase-message-hash.js';
 
 const ids = vi.hoisted(() => ({ chat: '5d7e9f1a-2b4c-4d6e-8f0a-1b3c5d7e9f2a', other: '3f2a9c1e-7b4d-4e8a-9c61-2d5f8e0b7a43' }));
 const host = vi.hoisted(() => ({
@@ -152,6 +153,29 @@ describe("another chat's collection locked to this chat", () => {
     it('is the one with the most events that match, of several', async () => {
         host.lockedHere = [keyOf(OTHER_LATER), keyOf(OTHER)];
         await expect(findEventBaseForkSource(SETTINGS)).resolves.toMatchObject({ source: { collectionId: OTHER, matchedEventCount: 3 } });
+    });
+
+    it('takes a repeated message\'s window as this chat\'s at its own occurrence', async () => {
+        const repeated = [
+            { name: 'Wren', is_user: false, mes: 'Greeting.' },
+            { name: 'Wren', is_user: true, mes: 'Go on.' },
+            { name: 'Wren', is_user: false, mes: 'The tide turns.' },
+            { name: 'Wren', is_user: true, mes: 'Go on.' },
+            { name: 'Wren', is_user: false, mes: 'The tide turns.' },
+            { name: 'Wren', is_user: true, mes: 'Later.' },
+            { name: 'Wren', is_user: false, mes: 'Later reply.' },
+        ];
+        const numbered = distinguishRepeats(repeated);
+        const eventOfMessages = (start, end) => ({
+            source_window_start: start, source_window_end: end,
+            source_message_hashes: numbered.slice(start, end + 1).map(hashSourceMessage),
+        });
+        host.messages = repeated;
+        host.lockedHere = [keyOf(OTHER)];
+        host.events[OTHER] = [eventOfMessages(0, 0), eventOfMessages(1, 2), eventOfMessages(3, 4), eventOfMessages(5, 6)];
+        await expect(findEventBaseForkSource(SETTINGS)).resolves.toMatchObject({
+            source: { collectionId: OTHER, eventCount: 4, matchedEventCount: 4, olderUnreadCount: 0, newerUnreadCount: 0 },
+        });
     });
 
     it('is none when it tells another story, though the greeting is the same, or when its listing gives hashes alone', async () => {
@@ -343,6 +367,37 @@ describe('the chat a fork writes into', () => {
         expect(markWindowExtracted).not.toHaveBeenCalledWith(['107', '108'], expect.anything());
         expect(markWindowExtracted.mock.calls.every(([, registryKey]) => registryKey === keyOf(OWN))).toBe(true);
         expect(setVectorizationTip).toHaveBeenCalledWith(keyOf(OWN), 5);
+    });
+
+    it('copies a repeated message\'s window and marks it read at its own occurrence', async () => {
+        const repeated = [
+            { name: 'Wren', is_user: false, mes: 'Greeting.' },
+            { name: 'Wren', is_user: true, mes: 'Go on.' },
+            { name: 'Wren', is_user: false, mes: 'The tide turns.' },
+            { name: 'Wren', is_user: true, mes: 'Go on.' },
+            { name: 'Wren', is_user: false, mes: 'The tide turns.' },
+            { name: 'Wren', is_user: true, mes: 'Later.' },
+            { name: 'Wren', is_user: false, mes: 'Later reply.' },
+        ];
+        const numbered = distinguishRepeats(repeated);
+        const eventOfMessages = (start, end) => ({
+            source_window_start: start, source_window_end: end,
+            source_message_hashes: numbered.slice(start, end + 1).map(hashSourceMessage),
+        });
+        const first = eventOfMessages(1, 2);
+        const repeatedEvent = eventOfMessages(3, 4);
+        host.messages = repeated;
+        host.events[OTHER] = [first, repeatedEvent];
+        host.recordWindows = {};
+        host.chunks = { [OTHER]: [chunkOf(first, 11), chunkOf(repeatedEvent, 12)] };
+        const source = await discovered();
+        expect(source).toMatchObject({ matchedEventCount: 2 });
+        const result = await forkEventBaseFromSource(SETTINGS, source);
+        expect(result).toMatchObject({ eventCount: 2, tip: 5 });
+        const copied = insertChunksWithVectors.mock.calls[0][1];
+        expect(copied).toHaveLength(2);
+        expect(copied.map(chunk => chunk.metadata.source_message_hashes.join(','))).toContain(repeatedEvent.source_message_hashes.join(','));
+        expect(markWindowExtracted.mock.calls.flatMap(([hashes]) => hashes)).toContain(String(hashSourceMessage(numbered[3])));
     });
 
     it('forks a parent whose shared windows all came back empty: creates the branch collection, marks the read windows and tip, and copies nothing', async () => {

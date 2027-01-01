@@ -394,6 +394,18 @@ describe('the marker at a new Auto-sync window size', () => {
         expect(await markerAfterNewSize(registryKey, 3, 13)).toBe(7);
     });
 
+    it('stops at a repeated message never read, not past it as if its first occurrence were read', async () => {
+        const chatUUID = newChatUUID();
+        const registryKey = collectionKeyOf(chatUUID);
+        // Messages 5 and 6 repeat 1 and 2; messages 0 to 4 were read, so only 5 and 6 onward are unread.
+        const repeated = [...story(0, 4), { ...story(1, 1)[0] }, { ...story(2, 2)[0] }, ...story(7, 8)];
+        await vectorize(repeated.slice(0, 5), chatUUID);
+        state.chat = repeated;
+        writeEventBaseProgress(registryKey, { autoSyncStartMarker: 3 });
+        await moveAutoSyncMarkerForward(registryKey, SETTINGS);
+        expect(getAutoSyncMarker(registryKey)).toBe(5);
+    });
+
     it('is even when the reply alone is unread, so the turn is read whole', async () => {
         const chatUUID = newChatUUID();
         const registryKey = collectionKeyOf(chatUUID);

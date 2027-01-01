@@ -24,6 +24,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
+import { distinguishRepeats, sourceMessageHashes } from '../src/features/eventbase/eventbase-message-hash.js';
 
 const host = vi.hoisted(() => ({
     answer: true,
@@ -1050,6 +1051,30 @@ describe('Sync chat', () => {
         expect(lines[1]).toEqual({ parts: [{ text: 'EventBase has read ' }, { name: '17' }, { text: ' of its ' }, { name: '17' }, { text: ' messages.' }] });
         expect(confirmPopup).not.toHaveBeenCalled();
         expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+    });
+
+    it('counts a repeated message as unread at its own occurrence, not as the read one it repeats', async () => {
+        const repeated = [
+            { name: 'Harbor Keeper', mes: 'Open the gate.' },
+            { name: 'Wren', is_user: true, mes: 'Go on.' },
+            { name: 'Harbor Keeper', mes: 'The tide turns.' },
+            { name: 'Wren', is_user: true, mes: 'Go on.' },
+            { name: 'Harbor Keeper', mes: 'The tide turns.' },
+            { name: 'Wren', is_user: true, mes: 'Another line.' },
+            { name: 'Harbor Keeper', mes: 'Another reply.' },
+            { name: 'Wren', is_user: true, mes: 'Last line.' },
+            { name: 'Harbor Keeper', mes: 'Last reply.' },
+        ];
+        host.context = { ...host.context, chat: repeated };
+        host.readHashes = new Set(distinguishRepeats(repeated).slice(0, 3).flatMap(message => sourceMessageHashes(message)));
+        host.hasReadWindows = true;
+        host.syncStatus = {
+            state: 'partial', registryKey: 'qdrant:vf_eventbase_chat-uuid', chatMessageCount: 9, commitBoundary: 9,
+            vectorizationTip: 3, unfinishedWindowCount: 0,
+        };
+        host.answer = false;
+        expect(await syncOpenChat()).toBe('cancelled');
+        expect(confirmPopup.mock.calls[0][0][0]).toEqual({ icon: 'fa-rotate', text: 'Messages EventBase has not read:', name: '6' });
     });
 
     it('binds Sync to the chat and collection the status read, and starts no run when the chat changes while confirmed', async () => {

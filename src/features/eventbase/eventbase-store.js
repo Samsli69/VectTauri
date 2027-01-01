@@ -1068,7 +1068,7 @@ export async function moveAutoSyncMarkerForward(registryKey, settings) {
     await loadEventWindows(registryKey, settings);
     const marker = getAutoSyncMarker(registryKey) ?? 0;
     const readStart = autoSyncReadStart(registryKey);
-    const firstUnread = unreadMessagePositions(storyMessages().map(sourceMessageHashes), registryKey).find(place => place >= readStart);
+    const firstUnread = unreadMessagePositions(distinguishRepeats(storyMessages()).map(sourceMessageHashes), registryKey).find(place => place >= readStart);
     if (firstUnread === undefined || firstUnread <= marker) return;
     writeEventBaseProgress(registryKey, { autoSyncStartMarker: firstUnread });
     log.verbose(`[EventBase] AutoSyncMarker moved on from ${marker} to ${firstUnread}, the first unread message, for a new Auto-sync window size`);
