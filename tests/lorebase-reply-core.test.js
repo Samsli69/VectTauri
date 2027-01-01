@@ -167,6 +167,14 @@ describe('the lore budget, on both choices', () => {
         expect(keep(5000)).toEqual(['a', 'b', 'c', 'd']);
         expect(keep(1000, [])).toEqual([]);
     });
+
+    it('keeps every pick only while the budget has room when the first does not always go in', () => {
+        const sizes = { a: 700, b: 2500, c: 400, d: 300 };
+        const keep = (budget, order = ['a', 'b', 'c', 'd']) => withinLoreBudget(order, pick => sizes[pick], budget, { keepFirst: false });
+        expect(keep(600, ['b', 'a', 'c', 'd'])).toEqual(['c']);
+        expect(keep(200, ['b', 'a', 'c', 'd'])).toEqual([]);
+        expect(keep(1500)).toEqual(['a', 'c', 'd']);
+    });
 });
 
 describe("a reply's pick and what it sends (D18)", () => {

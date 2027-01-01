@@ -187,24 +187,25 @@ export function resolveLoreBaseTimeoutMs(settings) {
 
 /**
  * The picks that go in within the lore budget (T37's budgeted_entries), on both choices: in the order given, most
- * needed first, the first always, and each next one when it keeps the lore within the budget. On High Accuracy one
- * that would pass the budget is skipped and the next tried; Fast and Cheap [Jev]'s fill stops there
+ * needed first, the first always (keepFirst), and each next one when it keeps the lore within the budget. On High
+ * Accuracy one that would pass the budget is skipped and the next tried; Fast and Cheap [Jev]'s fill stops there
  * (shouldStopAtFirstMisfit), as the smaller entries Jev rates lower that would still fit are mostly off the scene's
  * topic (T54, T55 in InternalProject/Vectfox/plans/lorebase-vector-test.md).
  * @template {object} Pick
  * @param {Pick[]} picks - Most needed first
  * @param {(pick: Pick) => number} tokensOf - A pick's tokens, as it goes whole
  * @param {number} budget - The lore budget, in those tokens
- * @param {{shouldStopAtFirstMisfit?: boolean}} [options] - shouldStopAtFirstMisfit: stop at the first pick that would
- *   pass the budget, rather than skip it and try the next
+ * @param {{shouldStopAtFirstMisfit?: boolean, keepFirst?: boolean}} [options] - shouldStopAtFirstMisfit: stop at the
+ *   first pick that would pass the budget, rather than skip it and try the next; keepFirst (true): the first pick goes
+ *   in even when it alone passes the budget; false for entries that only go while the budget has room
  * @returns {Pick[]}
  */
-export function withinLoreBudget(picks, tokensOf, budget, { shouldStopAtFirstMisfit = false } = {}) {
+export function withinLoreBudget(picks, tokensOf, budget, { shouldStopAtFirstMisfit = false, keepFirst = true } = {}) {
     const kept = [];
     let tokens = 0;
     for (const pick of picks) {
         const size = tokensOf(pick);
-        if (kept.length && tokens + size > budget) {
+        if ((kept.length || !keepFirst) && tokens + size > budget) {
             if (shouldStopAtFirstMisfit) break;
             continue;
         }

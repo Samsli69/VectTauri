@@ -1,10 +1,11 @@
 /**
  * The entries a reply sends beside its pick, the pure rules: those pinned in the open chat, which always go first, and
- * those carried over from the last replies, which go after the pick's own. Each goes whole, within the lore budget, the
- * first always, and one that would pass the budget left out while those after it may still fit. A pin goes even when
- * the pick failed; what is carried over needs a pick that ran. An entry goes once, as the first of them that holds it.
- * The pins and the carried entries join the picks too, marked by `via`, so the LoreBase tester shows them. Pure: no
- * SillyTavern, no network.
+ * those carried over from the last replies, which go after the pick's own. Each goes whole, within the lore budget: a
+ * chat's first pin and the pick's best go in even when each alone passes the budget, while a carried-over entry goes
+ * only while the budget has room; one that would pass the budget is left out while those after it may still fit. A pin
+ * goes even when the pick failed; what is carried over needs a pick that ran. An entry goes once, as the first of them
+ * that holds it. The pins and the carried entries join the picks too, marked by `via`, so the LoreBase tester shows
+ * them. Pure: no SillyTavern, no network.
  */
 import { scanKey } from './lorebase-delivery-core.js';
 import { entriesNamedInScene } from './lorebase-jev-core.js';
@@ -73,7 +74,9 @@ export function withExtraPicks(lore, { pinned = [], carried = [] }, books, loreB
         });
     };
     const candidates = once([...pins, ...lore.sentPicks, ...carriedOver]);
-    const kept = withinLoreBudget(candidates, item => wholeEntryTokens(pickedEntryOf(books, item)), loreBudget);
+    // A pin or the pick's best goes even when it alone passes the budget; carried entries only while the budget has room.
+    const keepFirst = Boolean(pins.length || lore.sentPicks.length);
+    const kept = withinLoreBudget(candidates, item => wholeEntryTokens(pickedEntryOf(books, item)), loreBudget, { keepFirst });
     const sentPicks = kept.map(item => (item.via ? { ...sentPickOf(item, books), via: item.via } : item));
     return { ...lore, picks: once([...pins, ...lore.picks, ...carriedOver]), sentPicks };
 }
@@ -188,7 +191,8 @@ export function secondLookBooks(books, lore, messages) {
 
 /**
  * The first pick's lore with the second look's picks after its own, marked `via: 'second'`, each whole within what the
- * lore budget leaves; the first pick as it was when the second look failed.
+ * lore budget leaves: the first pick always, and the second look's only while the budget has room, even when the first
+ * pick sent nothing. The first pick as it was when the second look failed.
  * @param {import('./lorebase-reply-core.js').ReplyLore} lore - The first pick's
  * @param {import('./lorebase-reply-core.js').ReplyLore} second - The second look's, over secondLookBooks
  * @param {Array<{bookName: string, entries: object[]}>} books - The books taking part, whole
@@ -200,7 +204,7 @@ export function withSecondLook(lore, second, books, loreBudget) {
     const looked = second.picks.map(pick => ({ ...pick, via: 'second' }));
     const known = new Set(lore.picks.map(pick => scanKey(pick.bookName, pick.uid)));
     const added = looked.filter(pick => !known.has(scanKey(pick.bookName, pick.uid)));
-    const kept = withinLoreBudget([...lore.sentPicks, ...added], item => wholeEntryTokens(pickedEntryOf(books, item)), loreBudget);
+    const kept = withinLoreBudget([...lore.sentPicks, ...added], item => wholeEntryTokens(pickedEntryOf(books, item)), loreBudget, { keepFirst: lore.sentPicks.length > 0 });
     return {
         ...lore,
         picks: [...lore.picks, ...added],

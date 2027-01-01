@@ -32,6 +32,11 @@ describe('a reply with entries pinned in its chat', () => {
         expect(merged.sentPicks.map(item => item.title)).toEqual(['Orrin']);
     });
 
+    it('sends the first pin even when it alone passes the budget, as the pick does', () => {
+        const merged = withExtraPicks(lore, { pinned: [{ bookName: 'Harbor Atlas', uid: 0 }] }, books, size - 1);
+        expect(merged.sentPicks.map(item => [item.title, item.via])).toEqual([['Lighthouse', 'pin']]);
+    });
+
     it('still sends the pins when the pick failed, and nothing carried over', () => {
         const failed = { ...lore, picks: [], sentPicks: [], failure: { detail: 'it did not answer' } };
         const merged = withExtraPicks(failed, { pinned: [{ bookName: 'Harbor Atlas', uid: 0 }], carried: [{ bookName: 'Harbor Atlas', uid: 2 }] }, books, 10 * size);
@@ -61,6 +66,15 @@ describe('a reply with entries carried over', () => {
         const merged = withExtraPicks(lore, { carried }, books, 2 * size);
         expect(merged.sentPicks.map(item => [item.title, item.via ?? 'pick'])).toEqual([['Orrin', 'pick'], ['Bells', 'carry']]);
         expect(merged.picks.map(item => [item.title, item.via ?? 'pick'])).toEqual([['Orrin', 'pick'], ['Bells', 'carry'], ['Market', 'carry']]);
+    });
+
+    it("leaves a carried entry out when the pick sent nothing and it alone passes the lore budget", () => {
+        const empty = { contentCount: 4, picks: [], sentPicks: [], failure: null };
+        const carried = [{ bookName: 'Harbor Atlas', uid: 2 }];
+        const tooBig = withExtraPicks(empty, { carried }, books, size - 1);
+        expect(tooBig.sentPicks).toEqual([]);
+        expect(tooBig.picks.map(item => [item.title, item.via])).toEqual([['Bells', 'carry']]);
+        expect(withExtraPicks(empty, { carried }, books, size).sentPicks.map(item => [item.title, item.via])).toEqual([['Bells', 'carry']]);
     });
 });
 
@@ -158,5 +172,12 @@ describe('Second look, on High Accuracy', () => {
 
     it("keeps the first pick as it was when the second look fails", () => {
         expect(withSecondLook(lore, { picks: [], sentPicks: [], failure: { detail: 'no answer' } }, books, 2 * size)).toBe(lore);
+    });
+
+    it("leaves the second look's pick out when the first pick sent nothing and it alone passes the lore budget", () => {
+        const empty = { contentCount: 4, picks: [], sentPicks: [], failure: null };
+        const second = { contentCount: 2, picks: [pick(2, 'Bells')], sentPicks: [sent(2, 'Bells')], failure: null, pickSeconds: 1 };
+        expect(withSecondLook(empty, second, books, size - 1).sentPicks).toEqual([]);
+        expect(withSecondLook(empty, second, books, size).sentPicks.map(item => [item.title, item.via])).toEqual([['Bells', 'second']]);
     });
 });
