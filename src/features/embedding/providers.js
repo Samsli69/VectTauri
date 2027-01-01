@@ -244,7 +244,9 @@ export function canEmbedQueryTexts(settings) {
 
 /**
  * VectFox's embedding model in words, for a page that names it: the model and its provider, or the SillyTavern profile
- * it runs on; a provider that takes no model name runs its own default, and one that needs a name says none is set.
+ * it runs on; a provider that takes no model name runs its own default, and one that needs a name says none is set. A
+ * profile that cannot be read (none chosen, deleted, or unusable) has no name to show, so the line says that
+ * configuration is missing instead of naming an empty profile.
  *
  * @param {object} settings - VectFox settings
  * @returns {string} '' when no known provider is set
@@ -253,7 +255,13 @@ export function embeddingModelName(settings) {
     const config = getProviderConfig(settings?.embedding_provider);
     if (!config) return '';
     const onProfile = resolveEmbeddingProfile(settings);
-    if (onProfile) return `${onProfile.model || "the server's model"} on the SillyTavern profile "${onProfile.profileName}"`;
+    if (onProfile) {
+        if (onProfile.problem || !onProfile.profileName) {
+            const hasProfileId = Boolean(String(settings?.embedding_connection_profile_id ?? '').trim());
+            return `${config.name}, with no ${hasProfileId ? 'usable profile' : 'profile chosen'}`;
+        }
+        return `${onProfile.model || "the server's model"} on the SillyTavern profile "${onProfile.profileName}"`;
+    }
     const model = getModelFromSettings(settings);
     if (model) return `${model} at ${config.name}`;
     return config.requiresModel ? `${config.name}, with no model set` : `${config.name}'s default model`;

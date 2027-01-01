@@ -151,6 +151,14 @@ describe("the embedding model, as LoreBase's model card names it (§7.2 of loreb
         expect(embeddingModelName({ embedding_provider: 'cohere' })).toBe('');
     });
 
+    it('names the missing configuration instead of an empty profile label (UI-EMB-1)', () => {
+        // The default Custom provider starts with no profile chosen; a deleted profile cannot be used either.
+        expect(embeddingModelName({ embedding_provider: 'custom' })).toBe('Custom (OpenAI-compatible), with no profile chosen');
+        host.profiles = [];
+        expect(embeddingModelName(onProfile())).toBe('Ollama, with no usable profile');
+        expect(embeddingModelName({ embedding_provider: 'custom', embedding_connection_profile_id: 'p-custom' })).toBe('Custom (OpenAI-compatible), with no usable profile');
+    });
+
     it('says what keeps it from running, as the diagnostics check says it, or nothing when it can run', async () => {
         expect(embeddingSetupProblem({ embedding_provider: 'openrouter', embedding_openrouter_model: 'baai/bge-m3' })).toBe('');
         expect(embeddingSetupProblem(onProfile())).toBe('');
