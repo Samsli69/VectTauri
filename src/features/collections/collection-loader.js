@@ -36,7 +36,7 @@ import {
 import { checkPluginAvailable, isPluginDetected, resetPluginAvailableCache } from '../../shared/similharity-plugin.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { invalidateCoreFactsCache } from '../../shared/core-facts-cache.js';
-import { personaNamesOf } from '../../shared/persona-names-core.js';
+import { accountPersonaNames } from '../../sillytavern/personas.js';
 
 // getCollectionFilterReason's reason for LoreBase's vectors, which registerCollection skips too.
 const LOREBASE_VECTORS_REASON = 'lorebase-vectors';
@@ -123,7 +123,7 @@ function _sanitizeHandleId(name) { return sanitizeHandleId(name); }
  */
 function _knownPersonaHandles() {
     try {
-        return [...new Set(personaNamesOf(getContext?.()).map(name => sanitizeHandleId(name)))];
+        return [...new Set(accountPersonaNames().map(name => sanitizeHandleId(name)))];
     } catch (error) {
         log.warn('VectFox: could not read the account\'s persona names:', error?.message);
         return [];
