@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARRY_DROP_BELOW, SECOND_LOOK_SEATS, carriedFrom, carryRepliesOf, chatFingerprintAt, pinsOf, secondLookBooks, withSecondLook, recentSendsOf, verifiedSends, withSendsRecorded, withExtraPicks } from '../src/features/lorebase/lorebase-extras-core.js';
 import { wholeEntryTokens } from '../src/features/lorebase/lorebase-reply-core.js';
+import { entryPassages, estimatedTokens } from '../src/features/lorebase/lorebase-splitter.js';
 
 const entry = (uid, comment, words) => ({ uid, comment, content: Array(words).fill('word').join(' ') });
 const books = [{ bookName: 'Harbor Atlas', entries: [entry(0, 'Lighthouse', 40), entry(1, 'Orrin', 40), entry(2, 'Bells', 40), entry(3, 'Market', 40)] }];
@@ -75,6 +76,54 @@ describe('a reply with entries carried over', () => {
         expect(tooBig.sentPicks).toEqual([]);
         expect(tooBig.picks.map(item => [item.title, item.via])).toEqual([['Bells', 'carry']]);
         expect(withExtraPicks(empty, { carried }, books, size).sentPicks.map(item => [item.title, item.via])).toEqual([['Bells', 'carry']]);
+    });
+});
+
+describe('a pick sent in parts on Accurate and Fast [Jev]', () => {
+    const lighthouse = {
+        uid: 0, comment: 'Lighthouse',
+        content: '[Cliff]\nThe lighthouse stands on the north cliff.\n[Lamp]\nIts lamp burns through every storm.\n[Keeper]\nThe keeper trims the wick at dusk.',
+    };
+    const framed = { uid: 3, comment: 'Framed lighthouse', content: `<Wrapper>\n${lighthouse.content}\n</Wrapper>` };
+    const partsBooks = [{ bookName: 'Harbor Atlas', entries: [lighthouse, entry(1, 'Tidewardens', 60), entry(2, 'Bells', 40), framed] }];
+    const [tidewardens, bells] = [partsBooks[0].entries[1], partsBooks[0].entries[2]];
+    const parts = entryPassages(lighthouse).passages;
+    const sentParts = { indexes: [0], count: parts.length, tokens: parts[0].tokens };
+    const accurateLore = { contentCount: 4, picks: [pick(0, 'Lighthouse')], sentPicks: [{ ...sent(0, 'Lighthouse'), jevChance: 0.7, sentParts }], failure: null };
+    const pin = { bookName: 'Harbor Atlas', uid: 1 };
+    const titleAndVia = merged => merged.sentPicks.map(item => [item.title, item.via ?? 'pick']);
+
+    it('charges only the parts it sends, not the whole entry, when a pin shares the Lore budget', () => {
+        expect(parts).toHaveLength(3);
+        expect(wholeEntryTokens(lighthouse)).toBeGreaterThan(sentParts.tokens);
+        const budget = wholeEntryTokens(tidewardens) + sentParts.tokens;
+        const merged = withExtraPicks(accurateLore, { pinned: [pin] }, partsBooks, budget);
+        expect(titleAndVia(merged)).toEqual([['Tidewardens', 'pin'], ['Lighthouse', 'pick']]);
+        expect(merged.sentPicks[1].sentParts).toEqual(sentParts);
+        expect(merged.sentPicks[1].jevChance).toBe(0.7);
+        expect(titleAndVia(withExtraPicks(accurateLore, { pinned: [pin] }, partsBooks, budget - 1))).toEqual([['Tidewardens', 'pin']]);
+    });
+
+    it('charges only the parts it sends when a carried entry shares the Lore budget', () => {
+        const carried = [{ bookName: 'Harbor Atlas', uid: 2 }];
+        const budget = sentParts.tokens + wholeEntryTokens(bells);
+        expect(titleAndVia(withExtraPicks(accurateLore, { carried }, partsBooks, budget))).toEqual([['Lighthouse', 'pick'], ['Bells', 'carry']]);
+        expect(titleAndVia(withExtraPicks(accurateLore, { carried }, partsBooks, budget - 1))).toEqual([['Lighthouse', 'pick']]);
+    });
+
+    it("charges the wrapper tags around an entry sent in parts, as delivery sends them", () => {
+        const frame = entryPassages(framed).frame;
+        const frameTokens = estimatedTokens(frame.open) + estimatedTokens(frame.close);
+        const framedParts = entryPassages(framed).passages;
+        const framedLore = {
+            contentCount: 4, picks: [pick(3, 'Framed lighthouse')],
+            sentPicks: [{ ...sent(3, 'Framed lighthouse'), sentParts: { indexes: [0], count: framedParts.length, tokens: framedParts[0].tokens } }],
+            failure: null,
+        };
+        const budget = wholeEntryTokens(bells) + framedParts[0].tokens + frameTokens;
+        const pinBells = { pinned: [{ bookName: 'Harbor Atlas', uid: 2 }], carried: [{ bookName: 'Harbor Atlas', uid: 1 }] };
+        expect(titleAndVia(withExtraPicks(framedLore, pinBells, partsBooks, budget))).toEqual([['Bells', 'pin'], ['Framed lighthouse', 'pick']]);
+        expect(titleAndVia(withExtraPicks(framedLore, pinBells, partsBooks, budget - 1))).toEqual([['Bells', 'pin']]);
     });
 });
 

@@ -196,6 +196,7 @@ const { initializeLoreBaseTester, keepReplyScan, recordReplyReport, endReplyRepo
 const { askJev } = await import('../src/features/lorebase/lorebase-jev.js');
 const { INPUT_FILTER_REFUSAL } = await import('../src/features/lorebase/lorebase-jev-core.js');
 const { inputFilterRefusalMessage, wholeEntryTokens } = await import('../src/features/lorebase/lorebase-reply-core.js');
+const { entryPassages } = await import('../src/features/lorebase/lorebase-splitter.js');
 const { searchReplyPool } = await import('../src/features/lorebase/lorebase-vectors.js');
 const { initializeLoreBase, loreBaseReplyReadiness, pickForScene, prepareLoreBesideRetrieval, prepareLoreForReply, readBenchBooks, tryLoreBasePick } = await import('../src/features/lorebase/lorebase-reply.js');
 const { sceneMessagesAt } = await import('../src/features/lorebase/lorebase-scene.js');
@@ -903,6 +904,46 @@ describe('Accurate and Fast [Jev]', () => {
         await host.handlers.worldinfo_entries_loaded(loaded);
         expect(loaded.globalLore.map(entry => [entry.uid, entry.key])).toEqual([[1, []], [0, []]]);
         expect(loaded.globalLore[1].content).toBe(`<VectLorebook>\n<Lighthouse_of_Vell>\n${LAMP_PART}\n</Lighthouse_of_Vell>\n</VectLorebook>`);
+    });
+});
+
+describe('Accurate and Fast [Jev] beside a pin', () => {
+    // Three parts of about 390 tokens each: the whole entry is over 1,000 tokens more than one part.
+    const longPart = name => `[${name}]\n${Array(299).fill('tide').join(' ')}`;
+    const lighthouseLong = { ...LIGHTHOUSE, content: ['One', 'Two', 'Three'].map(longPart).join('\n') };
+    const pinLong = { ...TIDEWARDENS, content: Array(2400).fill('word').join(' ') };
+    let accurate;
+    let partTokens;
+    beforeEach(() => {
+        host.books['Harbor Atlas'] = { entries: { 0: lighthouseLong, 1: pinLong } };
+        partTokens = entryPassages(lighthouseLong).passages[0].tokens;
+        accurate = { ...settings, lorebase_accuracy: 'accurate', lorebase_lore_budget_tokens: wholeEntryTokens(pinLong) + partTokens };
+        host.jevAnswer = { yes: { e1: 0.9, e2: 0.1 } };
+        host.jevPartsAnswer = { yes: { p1_1: 0.9, p1_2: 0.1, p1_3: 0.1 } };
+    });
+
+    it('keeps a pick sent in parts beside a pin when the parts fit the Lore budget, though the whole entry would not', async () => {
+        host.context.chatMetadata.vectfox_lorebase_pins = [{ bookName: 'Harbor Atlas', uid: 1 }];
+        const lore = await prepareLoreForReply('normal', accurate);
+        expect(lore.sentPicks.map(pick => [pick.title, pick.via ?? 'pick', pick.sentParts?.indexes])).toEqual([
+            ['Tidewardens', 'pin', undefined],
+            ['Lighthouse of Vell', 'pick', [0]],
+        ]);
+        expect(askJev).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a reused pick sent in parts beside a pin, with no new Jev call', async () => {
+        const first = await prepareLoreForReply('normal', accurate);
+        expect(first.sentPicks.map(pick => [pick.title, pick.sentParts?.indexes])).toEqual([['Lighthouse of Vell', [0]]]);
+        host.context.chatMetadata.vectfox_lorebase_pins = [{ bookName: 'Harbor Atlas', uid: 1 }];
+        afterCommands('swipe', {});
+        const swiped = await prepareLoreForReply('swipe', accurate);
+        expect(swiped.isReused).toBe(true);
+        expect(swiped.sentPicks.map(pick => [pick.title, pick.via ?? 'pick', pick.sentParts?.indexes])).toEqual([
+            ['Tidewardens', 'pin', undefined],
+            ['Lighthouse of Vell', 'pick', [0]],
+        ]);
+        expect(askJev).toHaveBeenCalledTimes(2);
     });
 });
 

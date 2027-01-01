@@ -11,7 +11,7 @@ import { scanKey } from './lorebase-delivery-core.js';
 import { entriesNamedInScene } from './lorebase-jev-core.js';
 import { tableOfContents } from './lorebase-pick-core.js';
 import { pickedEntryOf, sentPickOf, wholeEntryTokens, withinLoreBudget } from './lorebase-reply-core.js';
-import { entryTitle } from './lorebase-splitter.js';
+import { entryPassages, entryTitle, estimatedTokens } from './lorebase-splitter.js';
 
 /**
  * A chat's pins as its metadata holds them: each book and uid once, in their order; what is not one is skipped.
@@ -38,6 +38,15 @@ function extraPicksOf(list, books, via) {
     return list
         .filter(({ bookName, uid }) => books.find(book => book.bookName === bookName)?.entries.some(entry => entry.uid === uid))
         .map(({ bookName, uid }) => ({ bookName, uid, title: entryTitle(pickedEntryOf(books, { bookName, uid })), via }));
+}
+
+// What a pick charges the Lore budget: a pick sent whole its entry, a pick sent in parts the parts it sends, with the
+// wrapper tags around its entry when it has them, as delivery sends them (wholeEntryTokens, textOfSentParts).
+function sentTokensOf(item, books) {
+    const entry = pickedEntryOf(books, item);
+    if (!item.sentParts) return wholeEntryTokens(entry);
+    const { frame } = entryPassages(entry);
+    return item.sentParts.tokens + (frame ? estimatedTokens(frame.open) + estimatedTokens(frame.close) : 0);
 }
 
 /**
@@ -76,7 +85,7 @@ export function withExtraPicks(lore, { pinned = [], carried = [] }, books, loreB
     const candidates = once([...pins, ...lore.sentPicks, ...carriedOver]);
     // A pin or the pick's best goes even when it alone passes the budget; carried entries only while the budget has room.
     const keepFirst = Boolean(pins.length || lore.sentPicks.length);
-    const kept = withinLoreBudget(candidates, item => wholeEntryTokens(pickedEntryOf(books, item)), loreBudget, { keepFirst });
+    const kept = withinLoreBudget(candidates, item => sentTokensOf(item, books), loreBudget, { keepFirst });
     const sentPicks = kept.map(item => (item.via ? { ...sentPickOf(item, books), via: item.via } : item));
     return { ...lore, picks: once([...pins, ...lore.picks, ...carriedOver]), sentPicks };
 }
