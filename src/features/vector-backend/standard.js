@@ -227,13 +227,14 @@ export class StandardBackend extends VectorBackend {
      * @throws {Error} With `status` set, on any non-OK status other than 404
      */
     async getSavedHashes(collectionId, settings, { signal = null } = {}) {
+        const bareCollectionId = withoutBackendPrefix(collectionId);
         if (this.pluginAvailable) {
             const response = await fetch('/api/plugins/similharity/chunks/list', {
                 method: 'POST',
                 headers: getRequestHeaders(),
                 body: JSON.stringify({
                     backend: 'vectra',
-                    collectionId: collectionId,
+                    collectionId: bareCollectionId,
                     source: settings.embedding_provider || 'transformers',
                     model: getModelFromSettings(settings),
                     offset: 0,
@@ -261,7 +262,7 @@ export class StandardBackend extends VectorBackend {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({
-                collectionId: collectionId,
+                collectionId: bareCollectionId,
                 source: settings.embedding_provider || 'transformers',
                 model: model,
                 ...providerParams,
@@ -862,6 +863,7 @@ export class StandardBackend extends VectorBackend {
     }
 
     async purgeVectorIndex(collectionId, settings) {
+        const bareCollectionId = withoutBackendPrefix(collectionId);
         // Prefer the Similharity plugin's purge endpoint when available: it purges
         // one `{source}/{collectionId}/{model}/` index at a time. When the DB Browser passes
         // `_discoveredSources` (from the plugin's collection discovery), purge
@@ -885,7 +887,7 @@ export class StandardBackend extends VectorBackend {
                         headers: getRequestHeaders(),
                         body: JSON.stringify({
                             backend: 'vectra',
-                            collectionId,
+                            collectionId: bareCollectionId,
                             source,
                             model,
                         }),
@@ -912,7 +914,7 @@ export class StandardBackend extends VectorBackend {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({
-                collectionId: collectionId,
+                collectionId: bareCollectionId,
             }),
         });
 
@@ -959,11 +961,12 @@ export class StandardBackend extends VectorBackend {
      */
     async listChunks(collectionId, settings, options = {}) {
         const signal = options.signal ?? null;
+        const bareCollectionId = withoutBackendPrefix(collectionId);
         if (this.pluginAvailable) {
             try {
                 const requestBody = {
                     backend: 'vectra',
-                    collectionId: collectionId,
+                    collectionId: bareCollectionId,
                     ...indexOfListing(settings, options),
                     offset: options.offset || 0,
                     limit: options.limit ?? 100,
@@ -1035,11 +1038,12 @@ export class StandardBackend extends VectorBackend {
      */
     async getChunk(collectionId, hash, settings) {
         if (!this.pluginAvailable) return null;
+        const bareCollectionId = withoutBackendPrefix(collectionId);
 
         try {
             const response = await fetch(`/api/plugins/similharity/chunks/${encodeURIComponent(hash)}?` + new URLSearchParams({
                 backend: 'vectra',
-                collectionId: collectionId,
+                collectionId: bareCollectionId,
                 source: settings.embedding_provider || 'transformers',
                 model: getModelFromSettings(settings),
             }), {
@@ -1064,13 +1068,14 @@ export class StandardBackend extends VectorBackend {
         if (!this.pluginAvailable) {
             throw new Error('Chunk metadata editing requires the Similharity plugin');
         }
+        const bareCollectionId = withoutBackendPrefix(collectionId);
 
         const response = await fetch(`/api/plugins/similharity/chunks/${encodeURIComponent(hash)}/metadata`, {
             method: 'PATCH',
             headers: getRequestHeaders(),
             body: JSON.stringify({
                 backend: 'vectra',
-                collectionId: collectionId,
+                collectionId: bareCollectionId,
                 metadata: metadata,
                 source: settings.embedding_provider || 'transformers',
                 model: getModelFromSettings(settings),
@@ -1092,11 +1097,12 @@ export class StandardBackend extends VectorBackend {
         if (!this.pluginAvailable) {
             throw new Error('Chunk text editing requires the Similharity plugin');
         }
+        const bareCollectionId = withoutBackendPrefix(collectionId);
 
         const providerParams = await getProviderSpecificParams(settings, false);
         const body = {
             backend: 'vectra',
-            collectionId,
+            collectionId: bareCollectionId,
             text,
             source: settings.embedding_provider || 'transformers',
             model: getModelFromSettings(settings),
@@ -1125,6 +1131,7 @@ export class StandardBackend extends VectorBackend {
      * Falls back to basic count if plugin unavailable
      */
     async getStats(collectionId, settings) {
+        const bareCollectionId = withoutBackendPrefix(collectionId);
         if (this.pluginAvailable) {
             try {
                 const response = await fetch('/api/plugins/similharity/chunks/stats', {
@@ -1132,7 +1139,7 @@ export class StandardBackend extends VectorBackend {
                     headers: getRequestHeaders(),
                     body: JSON.stringify({
                         backend: 'vectra',
-                        collectionId: collectionId,
+                        collectionId: bareCollectionId,
                         source: settings.embedding_provider || 'transformers',
                         model: getModelFromSettings(settings),
                     }),

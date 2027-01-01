@@ -220,3 +220,60 @@ describe('StandardBackend query threshold (the removed score_threshold setting i
         expect(singles.map(entry => [entry.body.collectionId, entry.body.threshold])).toEqual([['c1', 0.6], ['c2', 0.6]]);
     });
 });
+
+describe('StandardBackend registry keys reach the transport as bare collection IDs', () => {
+    let backend;
+    let requests;
+
+    beforeEach(() => {
+        backend = new StandardBackend();
+        backend.pluginAvailable = true;
+        requests = [];
+        globalThis.fetch = vi.fn(async (url, init = {}) => {
+            const body = init.body ? JSON.parse(init.body) : null;
+            requests.push({ url: String(url), method: init.method || 'GET', body });
+            const path = new URL(String(url), 'http://local').pathname;
+            if (path === '/api/plugins/similharity/chunks/list') return jsonResponse({ success: true, items: [{ hash: 1 }, { hash: 2 }], total: 2 });
+            if (path === '/api/plugins/similharity/chunks/stats') return jsonResponse({ success: true, stats: { count: 3 } });
+            if (path.endsWith('/metadata') || path.endsWith('/text')) return jsonResponse({ success: true });
+            if (path.startsWith('/api/plugins/similharity/chunks/')) return jsonResponse({ success: true, chunk: { hash: 1, text: 'x' } });
+            return jsonResponse({ success: true });
+        });
+    });
+
+    const collectionIdSent = request => request.body?.collectionId
+        ?? new URL(request.url, 'http://local').searchParams.get('collectionId');
+
+    it('strips the prefix on listChunks, getChunk, updates, purge, getStats and getSavedHashes, leaving a bare ID alone', async () => {
+        const KEY = 'standard:vf_test_abc';
+        await backend.getSavedHashes(KEY, SETTINGS);
+        await backend.listChunks(KEY, SETTINGS, { limit: 5 });
+        await backend.getChunk(KEY, 1, SETTINGS);
+        await backend.updateChunkMetadata(KEY, 1, { enabled: true }, SETTINGS);
+        await backend.updateChunkText(KEY, 1, 'new text', SETTINGS);
+        await backend.purgeVectorIndex(KEY, SETTINGS);
+        await backend.getStats(KEY, SETTINGS);
+
+        expect(requests).toHaveLength(7);
+        for (const request of requests) {
+            expect(collectionIdSent(request), `${request.method} ${request.url}`).toBe('vf_test_abc');
+        }
+
+        requests = [];
+        await backend.getSavedHashes('vf_plain', SETTINGS);
+        expect(requests[0].body.collectionId).toBe('vf_plain');
+    });
+
+    it('strips the prefix on the native fallbacks too (saved hashes, purge)', async () => {
+        backend.pluginAvailable = false;
+        requests = [];
+
+        await backend.getSavedHashes('vectra:vf_test_abc', SETTINGS);
+        await backend.purgeVectorIndex('vectra:vf_test_abc', SETTINGS);
+
+        expect(requests.map(request => [request.url, request.body.collectionId])).toEqual([
+            ['/api/vector/list', 'vf_test_abc'],
+            ['/api/vector/purge', 'vf_test_abc'],
+        ]);
+    });
+});
