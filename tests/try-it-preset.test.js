@@ -18,8 +18,9 @@
  *   - Qdrant and the remaining Entity-Lore blocker are named in the preview,
  *   - a missing Jev profile, embedding model or StoryArc link model is named and leaves the
  *     switches that need it off, without turning on a feature that would stay idle,
- *   - a changed auto-sync window re-stamps the chat collection's marker, on apply and undo,
- *     as the AutoSync page's window slider does.
+ *   - a changed auto-sync window moves the chat collection's marker on to its first unread message,
+ *     on apply and undo, only while that collection's auto-sync is on, as the AutoSync page's
+ *     window slider does; it never moves the marker back over messages Keep up from here skipped.
  *   - Summarizer Injection and Ghosting already on are turned off when the chat's auto-sync
  *     cannot be on, the preview and the status say so, and undo restores them.
  *   - LoreBase's selection is reported in the preview when no selected entry is ready or some are left out
@@ -44,8 +45,9 @@ vi.mock('../src/shared/toast.js', () => ({ toast: { info: vi.fn(), success: vi.f
 vi.mock('../src/features/eventbase/index.js', () => ({
     getChatAutoSyncStatus: vi.fn(async () => host.status),
     stampAutoSyncMarker: vi.fn(async () => 0),
+    moveAutoSyncMarkerForward: vi.fn(async () => undefined),
     clearAutoSyncMarker: vi.fn(),
-    collectionInUse: vi.fn(() => host.inUse ?? { collection: host.status?.registryKey ? { registryKey: host.status.registryKey } : null }),
+    collectionInUse: vi.fn(() => host.inUse ?? { collection: host.status?.registryKey ? { registryKey: host.status.registryKey, isAutoSyncOn: host.status.isAutoSyncOn === true } : null }),
     resolveStoryLinkLlmConfig: vi.fn(() => host.linkConfig),
     describeLlmSetupProblem: vi.fn(() => host.storyArcProblem || 'StoryArc link model is not ready.'),
 }));
@@ -440,32 +442,53 @@ describe('the Try-it preset', () => {
 
         expect(popup.confirmPopup).toHaveBeenCalledTimes(1);
         expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
-        expect(eventbase.stampAutoSyncMarker).toHaveBeenCalledTimes(1);
-        expect(eventbase.stampAutoSyncMarker).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', host.settings);
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(eventbase.moveAutoSyncMarkerForward).toHaveBeenCalledTimes(1);
+        expect(eventbase.moveAutoSyncMarkerForward).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', host.settings);
         expect(host.settings).toMatchObject(core.TRY_IT_PRESET);
         const lines = linesOfLastPopup();
         expect(lines).toContainEqual(expect.objectContaining({ text: 'Summarizer Injection', name: 'off → on' }));
         expect(lines.some(line => line.text === 'Auto-sync this chat')).toBe(false);
     });
 
-    it('re-stamps the chat collection\'s auto-sync marker when undo restores a different window, as the slider does', async () => {
+    it('moves the chat collection\'s auto-sync marker on when undo restores a different window, as the slider does', async () => {
         host.status = { state: 'fully-vectorized', registryKey: 'qdrant:vf_eventbase_harbor', isAutoSyncOn: true };
         card.bindTryItPreset(host.settings, { refresh: vi.fn() });
         await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
 
-        expect(eventbase.stampAutoSyncMarker).toHaveBeenCalledTimes(1);
-        expect(eventbase.stampAutoSyncMarker).toHaveBeenLastCalledWith('qdrant:vf_eventbase_harbor', host.settings);
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(eventbase.moveAutoSyncMarkerForward).toHaveBeenCalledTimes(1);
+        expect(eventbase.moveAutoSyncMarkerForward).toHaveBeenLastCalledWith('qdrant:vf_eventbase_harbor', host.settings);
 
         await click(core.TRY_IT_PRESET_ELEMENT_ID.undo);
 
         expect(host.settings.eventbase_autosync_window_turns).toBe(4);
-        expect(eventbase.stampAutoSyncMarker).toHaveBeenCalledTimes(2);
-        expect(eventbase.stampAutoSyncMarker).toHaveBeenLastCalledWith('qdrant:vf_eventbase_harbor', host.settings);
+        expect(eventbase.moveAutoSyncMarkerForward).toHaveBeenCalledTimes(2);
+        expect(eventbase.moveAutoSyncMarkerForward).toHaveBeenLastCalledWith('qdrant:vf_eventbase_harbor', host.settings);
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
         expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
         expect(eventbase.clearAutoSyncMarker).not.toHaveBeenCalled();
     });
 
-    it('does not re-stamp the marker when the pending changes leave the auto-sync window as it is', async () => {
+    // Bug UI-TRY-MARKER: a changed window used to re-stamp (stampAutoSyncMarker), placing the marker back at
+    // maxEnd + 1 and clearing autoSyncFromHere, even with auto-sync off; messages Keep up from here skipped were read
+    // (and paid for) again by the next auto-sync.
+    it('leaves the marker alone when undo restores a different window while auto-sync is off', async () => {
+        host.status = { state: 'fully-vectorized', registryKey: 'qdrant:vf_eventbase_harbor', isAutoSyncOn: true };
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+        expect(eventbase.moveAutoSyncMarkerForward).toHaveBeenCalledTimes(1);
+
+        host.status = { state: 'fully-vectorized', registryKey: 'qdrant:vf_eventbase_harbor', isAutoSyncOn: false };
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.undo);
+
+        expect(host.settings.eventbase_autosync_window_turns).toBe(4);
+        expect(eventbase.moveAutoSyncMarkerForward).toHaveBeenCalledTimes(1);
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
+    });
+
+    it('does not move the marker when the pending changes leave the auto-sync window as it is', async () => {
         host.settings = { ...baseSettings(), ...core.TRY_IT_PRESET, should_search_eventbase_on_reply: false };
         settingsModule.extension_settings.vecttauri = host.settings;
         host.status = { state: 'fully-vectorized', registryKey: 'qdrant:vf_eventbase_harbor', isAutoSyncOn: true };
@@ -474,17 +497,18 @@ describe('the Try-it preset', () => {
 
         expect(host.settings.should_search_eventbase_on_reply).toBe(true);
         expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(eventbase.moveAutoSyncMarkerForward).not.toHaveBeenCalled();
     });
 
-    it('says when the marker could not be re-stamped after the window changed', async () => {
+    it('says when the marker could not be moved on after the window changed', async () => {
         host.status = { state: 'fully-vectorized', registryKey: 'qdrant:vf_eventbase_harbor', isAutoSyncOn: true };
-        eventbase.stampAutoSyncMarker.mockRejectedValueOnce(new Error('marker write failed'));
+        eventbase.moveAutoSyncMarkerForward.mockRejectedValueOnce(new Error('marker write failed'));
         card.bindTryItPreset(host.settings, { refresh: vi.fn() });
         await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
 
         expect(host.settings.eventbase_autosync_window_turns).toBe(1);
         expect(host.settings.summarizer_injection_enabled).toBe(true);
-        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/auto-sync marker was not re-stamped: marker write failed/);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/auto-sync marker was not moved on: marker write failed/);
     });
 
     it('leaves the auto-sync-only switches off when the chat has collections but none in use', async () => {

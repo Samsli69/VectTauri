@@ -14,8 +14,8 @@
  * enabling failed or the chat changed), as the AutoSync page's checkbox keeps them off
  * beside auto-sync off, and the preview says so; the one-turn auto-sync window is left at
  * its saved value. Undo restores the switches from before the preset, and the chat's auto-sync if the preset turned it on;
- * a changed auto-sync window re-stamps the chat collection's marker, as the AutoSync
- * page's window slider does. Undo stays available until the page is reloaded.
+ * a changed auto-sync window moves the chat collection's marker on to its first unread message while that collection's
+ * auto-sync is on, as the AutoSync page's window slider does. Undo stays available until the page is reloaded.
  *
  * Auto-sync is per collection, not a setting: the card reads the open chat's status
  * with getChatAutoSyncStatus, turns auto-sync on for the collection in use when it is
@@ -32,7 +32,8 @@ import { extension_settings, saveSettingsDebounced } from '../../sillytavern/set
 import { toast } from '../../shared/toast.js';
 import { setShown } from '../../shared/gui-dna/gene-behaviours.js';
 import {
-    clearAutoSyncMarker, collectionInUse, describeLlmSetupProblem, getChatAutoSyncStatus, resolveStoryLinkLlmConfig, stampAutoSyncMarker,
+    clearAutoSyncMarker, collectionInUse, describeLlmSetupProblem, getChatAutoSyncStatus, moveAutoSyncMarkerForward,
+    resolveStoryLinkLlmConfig, stampAutoSyncMarker,
 } from '../eventbase/index.js';
 import { setCollectionAutoSync } from '../collections/index.js';
 import { embeddingSetupProblem } from '../embedding/index.js';
@@ -141,9 +142,10 @@ function autoSyncOffSwitches(settings) {
 }
 
 /**
- * Re-stamp the chat collection's auto-sync marker when the auto-sync window changed, as the
- * AutoSync page's window slider does (settings-panel.js): with a new window size, auto-sync
- * starts from the current tip instead of mixing messages read at the old size.
+ * Move the chat collection's auto-sync marker on to its first unread message when the auto-sync window changed, as the
+ * AutoSync page's window slider does (settings-panel.js): with a new window size, auto-sync starts from the current tip
+ * instead of mixing messages read at the old size. Only a collection whose auto-sync is on has a marker to move; with
+ * auto-sync off nothing is touched. The marker never moves back, so the messages Keep up from here skipped stay skipped.
  *
  * @param {object} settings - VectFox settings as they are now
  * @param {number} previousTurns - The window turns before the change, as the slider remembers it
@@ -153,11 +155,11 @@ async function restampForWindowChange(settings, previousTurns) {
     if (windowTurnsOf(settings) === previousTurns) return '';
     try {
         const { collection } = collectionInUse(extension_settings.vecttauri);
-        if (collection) await stampAutoSyncMarker(collection.registryKey, extension_settings.vecttauri);
+        if (collection?.isAutoSyncOn) await moveAutoSyncMarkerForward(collection.registryKey, extension_settings.vecttauri);
         return '';
     } catch (error) {
-        log.warn(`${LOG} the auto-sync marker could not be re-stamped after the window changed:`, error);
-        return ` The auto-sync marker was not re-stamped: ${error?.message || String(error)}`;
+        log.warn(`${LOG} the auto-sync marker could not be moved on after the window changed:`, error);
+        return ` The auto-sync marker was not moved on: ${error?.message || String(error)}`;
     }
 }
 
@@ -311,8 +313,8 @@ function previewLines(settings, chat, plan = presetPlan(settings, chat), loreBas
  * chat's collection when it is off, with the start marker at the chat's length, and the
  * switches are saved; when auto-sync is not on (no collection in use, enabling failed, or the chat
  * changed meanwhile), Summarizer Injection and Ghosting are turned off if they were on and the
- * one-turn window is left at its saved value. A changed window re-stamps the chat collection's marker when auto-sync
- * was already on. Nothing is written when the preview is cancelled.
+ * one-turn window is left at its saved value. A changed window moves the chat collection's marker on to its first unread
+ * message when auto-sync was already on. Nothing is written when the preview is cancelled.
  *
  * @param {object} settings - VectFox settings
  * @param {() => Promise<void>|void} [refresh] - Redraw the panel's controls from the settings
@@ -378,7 +380,7 @@ async function applyPreset(settings, refresh) {
     Object.assign(extension_settings.vecttauri, settings);
     saveSettingsDebounced();
     // When the preset turned auto-sync on above, its floor stamp at the chat's length already
-    // marks the new start; an auto-sync that was already on needs the marker re-stamped here.
+    // marks the new start; an auto-sync that was already on needs its marker moved on here.
     if (plan.readiness === 'on' && isAutoSyncOn) warning += await restampForWindowChange(settings, windowBefore);
 
     lastPreset = { snapshot, autoSync };
@@ -392,7 +394,7 @@ async function applyPreset(settings, refresh) {
 
 /**
  * Restore the switches from before the preset and turn the chat's auto-sync back off
- * if the preset turned it on, re-stamping the collection's marker when the window changed
+ * if the preset turned it on, moving the collection's marker on when the window changed
  * while auto-sync stays on. The dialog lists what moves back; cancelling changes nothing.
  *
  * @param {object} settings - VectFox settings
