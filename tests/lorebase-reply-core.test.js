@@ -12,7 +12,7 @@ import { pickMessages, tableOfContents } from '../src/features/lorebase/lorebase
 import { estimatedTokens } from '../src/features/lorebase/lorebase-splitter.js';
 import {
     CALL_TIMEOUT_MS, LORE_BUDGET_DEFAULT, LORE_BUDGET_MAX, LORE_BUDGET_MIN, LOREBASE_TIMEOUT_MAX_MS, LOREBASE_TIMEOUT_MIN_MS,
-    accuracyPresetOf, activeBookNames, callFailureDetail, decidedEntries, inputFilterRefusalMessage, isReplyGeneration, leftOutLoreMessage,
+    accuracyPresetOf, activeBookNames, callFailureDetail, couldNotPickMessage, decidedEntries, inputFilterRefusalMessage, isReplyGeneration,
     loreBaseAccuracyOf, loreBudgetOf, loreForReply, pickCacheShare, resolveLoreBaseTimeoutMs, unreadyEntriesNotice, wholeEntryTokens, withinLoreBudget,
 } from '../src/features/lorebase/lorebase-reply-core.js';
 
@@ -315,21 +315,44 @@ describe("a reply's pick and what it sends (D18)", () => {
     });
 });
 
-describe('the toast for lore left out (D14)', () => {
-    it('says a failed pick sends none of the selected entries, and that regenerating tries again', () => {
-        expect(leftOutLoreMessage('it did not answer within 30 seconds')).toBe(
+describe('what a failed pick says, for a reply (D14) or for Try a pick', () => {
+    const reply = { isReply: true };
+    const tried = { isReply: false };
+
+    it("says a reply's failed pick sends none of the selected entries, and that regenerating tries again", () => {
+        expect(couldNotPickMessage('it did not answer within 30 seconds', reply)).toBe(
             'LoreBase could not pick the lore for this reply, so none of the entries selected for LoreBase go in. Regenerate the message to try again. Details: it did not answer within 30 seconds');
     });
 
-    it("keeps the details to 480 characters, room for a pick's run that names two steps and their advice", () => {
-        expect(leftOutLoreMessage('x'.repeat(600)).endsWith(`Details: ${'x'.repeat(480)}`)).toBe(true);
+    it("says a try's failed pick for the next reply, with no reply to leave lore out of or to regenerate", () => {
+        expect(couldNotPickMessage('its answer could not be read', tried)).toBe(
+            'LoreBase could not pick the lore for the next reply. Details: its answer could not be read');
+    });
+
+    it("keeps the details to 480 characters for a reply or a try, room for a pick's run that names two steps and their advice", () => {
+        for (const turn of [reply, tried]) {
+            expect(couldNotPickMessage('x'.repeat(600), turn).endsWith(`Details: ${'x'.repeat(480)}`)).toBe(true);
+        }
     });
 
     it("names Google's input filter and its reason, and the profile that answers, as regenerating is refused again", () => {
-        expect(inputFilterRefusalMessage('prohibited_content')).toBe(
+        expect(inputFilterRefusalMessage('prohibited_content', reply)).toBe(
             "Google's input filter refused LoreBase's request for this reply (prohibited_content), so none of the entries selected for LoreBase go in. "
             + 'Regenerating sends the same messages, which it refuses again. Jev on OpenRouter or Typesafe does not go through that filter: '
             + 'choose such a profile in the Jev group of the LoreBase model card on the WorldInfo page.');
+    });
+
+    it("words Google's input filter's refusal for a try, which trying again meets again, naming the same profile", () => {
+        expect(inputFilterRefusalMessage('prohibited_content', tried)).toBe(
+            "Google's input filter refused LoreBase's request for the next reply (prohibited_content). Trying again sends the same messages, "
+            + 'which it refuses again. Jev on OpenRouter or Typesafe does not go through that filter: choose such a profile in the Jev group '
+            + 'of the LoreBase model card on the WorldInfo page.');
+    });
+
+    it('never words a try as a reply it left lore out of or a message to regenerate', () => {
+        for (const message of [couldNotPickMessage('its answer could not be read', tried), inputFilterRefusalMessage('prohibited_content', tried)]) {
+            expect(message).not.toMatch(/this reply|go in|Regenerat/u);
+        }
     });
 });
 
