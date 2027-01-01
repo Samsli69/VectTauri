@@ -1349,14 +1349,14 @@ npm test
 
 Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports, les contrôles hôte et la suite Vitest. **La sortie de `npm test` fait foi.**
 
-Dernier relevé complet le 01/01/2027 (Node 26.15.1), après l’audit du 1er janvier, ses 43 correctifs, la deuxième vague (points connus ouverts, findings Info et observations) et le portage sélectif VectFox 4.1.28 → 4.1.50 sur la branche `port/vectfox-dev-4.1.50` :
+Dernier relevé complet le 01/01/2027 (Node 26.15.1), après l’audit du 1er janvier, ses 43 correctifs, la deuxième vague (points connus ouverts, findings Info et observations) et le portage sélectif VectFox 4.1.28 → 4.1.50 :
 
 ```text
 409 fichiers de tests passés, 1 ignoré (410)
 7 416 tests passés, 6 ignorés (7 422)
 ```
 
-Couverture remesurée le 01/01/2027 (`npm run test:coverage`, Node 26.15.1) : **lignes 89,93 %, branches 83,30 %, fonctions 93,05 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless rapportés. Le relevé du 01/01 après la première vague (7 203 tests, lignes 89,45 %, branches 83,00 %, fonctions 92,80 %), celui du 29/12 (7 041 tests, lignes 89,24 %, branches 82,74 %, fonctions 92,70 %) et celui du 18/12 restent ci-dessous pour mémoire.
+Couverture remesurée le 01/01/2027 (`npm run test:coverage`, Node 26.15.1) : **lignes 89,93 %, branches 83,29 %, fonctions 93,04 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless rapportés. Le relevé du 01/01 après la première vague (7 203 tests, lignes 89,45 %, branches 83,00 %, fonctions 92,80 %), celui du 29/12 (7 041 tests, lignes 89,24 %, branches 82,74 %, fonctions 92,70 %) et celui du 18/12 restent ci-dessous pour mémoire.
 
 Relevé du 01/01/2027 après la première vague (43 correctifs) :
 
