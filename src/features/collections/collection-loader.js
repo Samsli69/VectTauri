@@ -31,6 +31,7 @@ import {
     buildRegistryKey,
     resolveBackendForCollection,
     sanitizeHandleId,
+    isCollectionIdOfHandle,
 } from '../../shared/collection-ids.js';
 import { checkPluginAvailable, isPluginDetected, resetPluginAvailableCache } from '../../shared/similharity-plugin.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
@@ -142,14 +143,21 @@ export function registerCollection(collectionId) {
     //       name-parse filter for them (which correctly hides them from the current persona).
     try {
         const meta = getCollectionMeta(collectionId);
-        if (!meta?.creatorHandle) {
-            const ctx = getContext();
-            const handle = _sanitizeHandleId(ctx?.name1);
-            const idLower = String(collectionId).toLowerCase();
-            if (idLower.includes(`_${handle}_`)) {
-                setCollectionMeta(collectionId, { creatorHandle: handle });
-                log.verbose(`VectFox: Stamped creatorHandle="${handle}" on ${collectionId}`);
-            }
+        const { collectionId: bareId } = parseRegistryKey(collectionId);
+        const handle = _sanitizeHandleId(getContext()?.name1);
+        let creatorHandle = meta?.creatorHandle;
+        // Repair a stamp an older substring check may have put on another persona's collection: a creatorHandle is
+        // only stamped under the handle the ID names as its maker (a persona renamed since keeps the old handle in
+        // its collections' IDs). A stamp the ID does not name is cleared so the ID decides again.
+        if (creatorHandle && Object.values(COLLECTION_PREFIXES).some(prefix => bareId.startsWith(prefix))
+            && !isCollectionIdOfHandle(bareId, String(creatorHandle))) {
+            setCollectionMeta(collectionId, { creatorHandle: undefined });
+            log.verbose(`VectFox: cleared creatorHandle="${creatorHandle}" on ${collectionId}: its ID names another handle`);
+            creatorHandle = undefined;
+        }
+        if (!creatorHandle && isCollectionIdOfHandle(bareId, handle)) {
+            setCollectionMeta(collectionId, { creatorHandle: handle });
+            log.verbose(`VectFox: Stamped creatorHandle="${handle}" on ${collectionId}`);
         }
     } catch (e) {
         log.warn('VectFox: failed to stamp creatorHandle:', e?.message);
@@ -214,9 +222,9 @@ export function getCollectionListing(settings) {
         } else if (meta.creatorHandle) {
             isOwn = String(meta.creatorHandle).toLowerCase() === ownHandle;
         } else {
-            // No stamp yet — fall back to ID substring (handles registered
-            // before the creatorHandle stamp logic existed).
-            isOwn = collectionId.toLowerCase().includes(`_${ownHandle}_`);
+            // No stamp yet — fall back to the handle the ID names as its maker (handles registered before the
+            // creatorHandle stamp logic existed).
+            isOwn = isCollectionIdOfHandle(collectionId, ownHandle);
         }
 
         // Active here, by the locks saved under the registry key.
@@ -1257,4 +1265,3 @@ export function discoveredIndexesOf(registryKey) {
     const cached = pluginCollectionData?.[registryKey];
     return cached ? { backend: cached.backend, sources: cached.sources || [] } : null;
 }
-
