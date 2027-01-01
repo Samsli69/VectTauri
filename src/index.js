@@ -666,6 +666,43 @@ jQuery(async () => {
     let legacyQdrantKey = '';
     let legacyEmbeddingCopies = [];
 
+    // EventBase's record migrations: copy each chat's old per-chat pointer onto its collections, and drop the records
+    // an older copy left on other accounts' collections. Both wait for a start that knows the account's personas, which
+    // say whose a collection is. The copy keeps entries for chats whose collection the registry does not list yet (the
+    // registry can be incomplete before discovery or while a backend is unreachable), so it runs again once discovery
+    // has filled the registry. Idempotent. See src/app/settings-migration-eventbase-progress.js and
+    // src/app/settings-migration-eventbase-records-of-other-accounts.js.
+    const runEventBaseRecordMigrations = async () => {
+        const personaNames = accountPersonaNames();
+        if (personaNames.length === 0) {
+            log.warn('VectFox: EventBase\'s record migrations wait for the next start: no persona name is known yet, which says whose a collection is');
+            return;
+        }
+        const accountHandles = accountHandlesOf(personaNames);
+        const isAccountCollection = registryKey => isCollectionOfAccount(extension_settings.vecttauri, registryKey, accountHandles);
+        const progressCopy = migration_eventbase_progress_into_collections(extension_settings.vecttauri, isAccountCollection);
+        const otherAccountsRecords = migration_drop_eventbase_records_of_other_accounts(extension_settings.vecttauri, isAccountCollection);
+        if (progressCopy.changed || otherAccountsRecords.migrated > 0) {
+            log.lifecycle(`VectFox: Copied EventBase's pointer of ${progressCopy.chatCount} chat(s) onto ${progressCopy.migrated} collection(s), kept ${progressCopy.keptChatCount} chat(s) whose collection the registry does not list yet, and deleted ${progressCopy.storeCount} per-chat store(s)`);
+        }
+        if (otherAccountsRecords.migrated > 0) {
+            log.lifecycle(`VectFox: Deleted EventBase's record from ${otherAccountsRecords.migrated} collection(s) of other accounts`);
+        }
+        if (progressCopy.changed || otherAccountsRecords.migrated > 0) await saveSettingsNow();
+    };
+
+    // Discovery fills the registry, so the record migrations run once more behind it: a chat whose collection
+    // discovery just found gets its old pointer at once, while a failed discovery keeps what the first pass kept.
+    // The callers stay fire-and-forget; a failed second pass is logged, never an unhandled rejection.
+    const runNetworkStartupWithRecordMigrations = (startupSettings) => {
+        const started = runNetworkStartup(startupSettings);
+        started.then(
+            () => runEventBaseRecordMigrations(),
+            error => log.warn('VectFox: Network startup failed; EventBase record migrations after discovery wait for the next start:', error?.message || error),
+        ).catch(error => log.warn('VectFox: EventBase record migrations after discovery failed:', error?.message || error));
+        return started;
+    };
+
     // Start-up as named steps, in the order they were written inline. Each step is best-effort: a throw
     // or a rejected save is logged by name and the next step still runs, so one broken subsystem (or one
     // failed settings POST) can no longer leave the panel unmounted, the listeners unregistered and
@@ -783,30 +820,11 @@ jQuery(async () => {
         }],
 
         // Copy how far EventBase has read each chat, stored per chat until now, into the record of each of the chat's
-        // collections of this account, before anything reads it; an empty registry waits for the next start. Then delete
-        // the records an older copy left on other accounts' collections. Both wait for a start that knows the account's
-        // personas, which say whose a collection is. Idempotent. See src/app/settings-migration-eventbase-progress.js and
-        // src/app/settings-migration-eventbase-records-of-other-accounts.js.
-        ['copy-eventbase-progress', async () => {
-            const _personaNames = accountPersonaNames();
-            if (_personaNames.length === 0) {
-                log.warn('VectFox: EventBase\'s record migrations wait for the next start: no persona name is known yet, which says whose a collection is');
-            } else {
-                const _accountHandles = accountHandlesOf(_personaNames);
-                const isAccountCollection = registryKey => isCollectionOfAccount(extension_settings.vecttauri, registryKey, _accountHandles);
-                const _eventBaseProgressCopy = migration_eventbase_progress_into_collections(extension_settings.vecttauri, isAccountCollection);
-                const _otherAccountsRecords = migration_drop_eventbase_records_of_other_accounts(extension_settings.vecttauri, isAccountCollection);
-                if (_eventBaseProgressCopy.storeCount > 0) {
-                    log.lifecycle(`VectFox: Copied EventBase's pointer of ${_eventBaseProgressCopy.chatCount} chat(s) onto ${_eventBaseProgressCopy.migrated} collection(s), dropped ${_eventBaseProgressCopy.droppedChatCount} chat(s) no collection of this account holds, and deleted ${_eventBaseProgressCopy.storeCount} per-chat store(s)`);
-                }
-                if (_otherAccountsRecords.migrated > 0) {
-                    log.lifecycle(`VectFox: Deleted EventBase's record from ${_otherAccountsRecords.migrated} collection(s) of other accounts`);
-                }
-                if (_eventBaseProgressCopy.storeCount > 0 || _otherAccountsRecords.migrated > 0) {
-                    await saveSettingsNow();
-                }
-            }
-        }],
+        // collections of this account, before anything reads it; entries whose collection the registry does not list
+        // yet stay in their stores and are migrated after discovery, or on the next start. Then delete the records an
+        // older copy left on other accounts' collections. Both wait for a start that knows the account's personas,
+        // which say whose a collection is. Idempotent.
+        ['copy-eventbase-progress', () => runEventBaseRecordMigrations()],
 
         // Apply each forced setting value this install has not applied yet, over any value the user saved, once per push.
         // Last of the settings migrations, so a push names a key in its newest shape; before the defaults merge, so an
@@ -901,7 +919,7 @@ jQuery(async () => {
         // other extensions' writes and its reader of Suppress all warnings, as no feature imports the public API.
         ['mount-settings-panel', () => {
             mountSettingsPanel('extensions_settings2', settings, {
-                runNetworkStartup,
+                runNetworkStartup: runNetworkStartupWithRecordMigrations,
                 publicApiWrites: { listWriteAnswers, denyWriteGroup, askWriteGroupQuestion, onWriteAnswersChange, areWriteQuestionsSuppressed },
             });
         }],
@@ -945,7 +963,7 @@ jQuery(async () => {
         // so no page reload is needed. Fire-and-forget, as it was when inlined here.
         ['run-network-startup', () => {
             if (isVectFoxEnabled(settings)) {
-                runNetworkStartup(settings);
+                runNetworkStartupWithRecordMigrations(settings);
             } else {
                 log.lifecycle('VectFox: master switch OFF — skipping backend/network startup');
             }

@@ -10,7 +10,8 @@
  *     of this account gets the pointer
  *   - a chat's later collection, whose ID ends in the time it was made after the UUID, gets the chat's pointer too
  *   - an archive collection gets the entries of its archive UUID
- *   - an entry no collection holds is dropped, and the five stores are deleted
+ *   - an entry whose collection the registry does not list yet stays in its stores, and an emptied store is deleted;
+ *     once discovery fills the registry a later pass migrates it, so an incomplete registry never loses progress
  *   - a collection that already has a pointer keeps it
  *   - the window size is the size of the first window on the chat's record, else the stored size, else the Vectorize
  *     dialog's Window size
@@ -27,7 +28,6 @@ vi.mock('../../../../extensions.js', () => ({ getContext: vi.fn(() => ({ name1: 
 vi.mock('../../../../../script.js', () => ({ getCurrentChatId: vi.fn(() => null), chat_metadata: {} }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: new Proxy({}, { get: () => () => {} }) }));
 import {
-    EVENTBASE_PROGRESS_STORES,
     migration_eventbase_progress_into_collections,
 } from '../src/app/settings-migration-eventbase-progress.js';
 import { accountHandlesOf, isCollectionOfAccount } from '../src/features/collections/collection-ownership-core.js';
@@ -109,7 +109,7 @@ describe('the one-time copy of EventBase pointers into the collections', () => {
 
         expect(settings.collections).not.toHaveProperty(TIDES_OTHER_PERSONA_KEY);
         expect(settings.collections[TIDES_QDRANT_KEY]).toEqual({ eventbaseProgress: { vectorizationTip: 12, windowSize: 6 } });
-        expect(result).toEqual({ migrated: 3, chatCount: 3, droppedChatCount: 1, storeCount: 5 });
+        expect(result).toEqual({ migrated: 3, chatCount: 3, keptChatCount: 1, storeCount: 1, changed: true });
     });
 
     it("gives the pointer to another persona's collection locked to one of the account's chats, which the chat uses", () => {
@@ -150,15 +150,51 @@ describe('the one-time copy of EventBase pointers into the collections', () => {
         expect(settings.collections[ARCHIVE_KEY]).toEqual({ eventbaseProgress: { vectorizationTip: 9, windowSize: 4 } });
     });
 
-    it('drops an entry no collection holds, gives no other collection a pointer, and deletes the five stores', () => {
+    it('removes migrated entries, keeps an entry no collection holds yet, gives no other collection a pointer, and deletes only emptied stores', () => {
         const settings = settingsBeforeTheCopy();
 
         const result = copy(settings);
 
-        for (const store of Object.keys(EVENTBASE_PROGRESS_STORES)) expect(settings).not.toHaveProperty(store);
+        // GONE_UUID's entries stay in their stores: the registry may be incomplete before discovery.
+        expect(settings).not.toHaveProperty('eventbase_unfinished_windows');
+        expect(settings.eventbase_vectorization_tip).toEqual({ [GONE_UUID]: 99 });
+        expect(settings.eventbase_extracted_windows).toEqual({ [GONE_UUID]: ['1,2'] });
+        expect(settings.eventbase_autosync_start_marker).toEqual({ [GONE_UUID]: 5 });
+        expect(settings.eventbase_last_used_window_size).toEqual({ [GONE_UUID]: 2 });
         expect(settings.collections[LOREBASE_KEY]).toEqual({ scope: 'character' });
         expect(JSON.stringify(settings.collections)).not.toContain('99');
-        expect(result).toEqual({ migrated: 4, chatCount: 3, droppedChatCount: 1, storeCount: 5 });
+        expect(result).toEqual({ migrated: 4, chatCount: 3, keptChatCount: 1, storeCount: 1, changed: true });
+    });
+
+    it("keeps a chat's progress while the registry misses its collection, then migrates it once discovery fills the registry", () => {
+        const settings = settingsBeforeTheCopy();
+        // An incomplete registry: HARBOR's and ARCHIVE's collections are listed, TIDES's are not yet.
+        settings.vecttauri_collection_registry = [HARBOR_KEY, ARCHIVE_KEY, LOREBASE_KEY];
+        settings.collections = { [HARBOR_KEY]: { scope: 'chat' } };
+
+        const firstPass = copy(settings);
+
+        expect(settings.collections[HARBOR_KEY].eventbaseProgress.vectorizationTip).toBe(40);
+        expect(settings.collections[ARCHIVE_KEY].eventbaseProgress.vectorizationTip).toBe(9);
+        // TIDES's progress is intact in the per-chat stores, not dropped.
+        expect(settings.eventbase_vectorization_tip).toEqual({ [TIDES_UUID]: 12, [GONE_UUID]: 99 });
+        expect(settings.eventbase_extracted_windows).toEqual({ [TIDES_UUID]: [], [GONE_UUID]: ['1,2'] });
+        expect(settings.eventbase_unfinished_windows).toEqual({ [TIDES_UUID]: [] });
+        expect(settings.eventbase_last_used_window_size).toEqual({ [TIDES_UUID]: 6, [GONE_UUID]: 2 });
+        expect(firstPass).toMatchObject({ chatCount: 2, keptChatCount: 2, changed: true });
+
+        // Discovery fills the registry, and the migration runs again: TIDES gets its pointer.
+        settings.vecttauri_collection_registry.push(TIDES_QDRANT_KEY, TIDES_VECTRA_KEY);
+        const secondPass = copy(settings);
+
+        expect(settings.collections[TIDES_QDRANT_KEY]).toEqual({ eventbaseProgress: { vectorizationTip: 12, windowSize: 6 } });
+        expect(settings.collections[TIDES_VECTRA_KEY]).toEqual({ eventbaseProgress: { vectorizationTip: 12, windowSize: 6 } });
+        expect(secondPass).toMatchObject({ migrated: 2, chatCount: 1, keptChatCount: 1, changed: true });
+        expect(settings.eventbase_vectorization_tip).toEqual({ [GONE_UUID]: 99 });
+        expect(settings.eventbase_extracted_windows).toEqual({ [GONE_UUID]: ['1,2'] });
+        expect(settings.eventbase_autosync_start_marker).toEqual({ [GONE_UUID]: 5 });
+        expect(settings.eventbase_last_used_window_size).toEqual({ [GONE_UUID]: 2 });
+        expect(settings).not.toHaveProperty('eventbase_unfinished_windows');
     });
 
     it('reads the window size from the first window on record, before the size stored at the last run', () => {
@@ -188,7 +224,7 @@ describe('the one-time copy of EventBase pointers into the collections', () => {
         const result = copy(settings);
 
         expect(settings).toEqual(afterFirstRun);
-        expect(result).toEqual({ migrated: 0, chatCount: 0, droppedChatCount: 0, storeCount: 0 });
+        expect(result).toEqual({ migrated: 0, chatCount: 0, keptChatCount: 1, storeCount: 0, changed: false });
     });
 
     it('is a safe no-op on settings with no stores, and on no settings', () => {
