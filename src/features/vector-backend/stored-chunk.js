@@ -5,7 +5,8 @@
  * one format and a chunk stored again keeps its fields.
  */
 
-const KEYWORD_MARKER = ' [KEYWORDS: ';
+const KEYWORD_SUFFIX_START = ' [KEYWORDS: ';
+const KEYWORD_SUFFIX_END = ']';
 
 /**
  * Each keyword's text, whether it is stored as a word (EventBase) or as an object with a `text` field (older chunks).
@@ -20,24 +21,21 @@ export function keywordTexts(keywords) {
 }
 
 /**
- * A chunk's text without the keyword suffix Qdrant storage appended to it.
+ * A chunk's text without the keyword suffix Qdrant storage appended to it: from the last place one starts to the end of
+ * the text, as a keyword can hold brackets of its own ("[Harbor Seal]").
  *
  * @param {string} text
  * @returns {string}
  */
 export function textWithoutKeywordSuffix(text) {
-    const value = String(text ?? '');
-    if (!value.endsWith(']')) return value;
-    const start = value.lastIndexOf(KEYWORD_MARKER);
-    return start >= 0 ? value.slice(0, start) : value;
+    const stored = String(text ?? '');
+    const suffixStart = stored.lastIndexOf(KEYWORD_SUFFIX_START);
+    return suffixStart >= 0 && stored.endsWith(KEYWORD_SUFFIX_END) ? stored.slice(0, suffixStart) : stored;
 }
-
-/** A keyword as the suffix can hold it: a closing bracket would end the suffix early, so it becomes a space. */
-const suffixKeywordOf = word => word.replace(/\]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /**
  * A chunk's text with its keywords appended, replacing a suffix the text already carries, or the bare text when it has
- * no keywords.
+ * no keywords. A keyword keeps the brackets it holds: only the last suffix starts one.
  *
  * @param {string} text
  * @param {unknown} keywords
@@ -45,8 +43,8 @@ const suffixKeywordOf = word => word.replace(/\]/g, ' ').replace(/\s+/g, ' ').tr
  */
 export function textWithKeywordSuffix(text, keywords) {
     const bare = textWithoutKeywordSuffix(text);
-    const words = keywordTexts(keywords).map(suffixKeywordOf).filter(Boolean);
-    return words.length > 0 ? `${bare}${KEYWORD_MARKER}${words.join(' ')}]` : bare;
+    const words = keywordTexts(keywords);
+    return words.length > 0 ? bare + KEYWORD_SUFFIX_START + words.join(' ') + KEYWORD_SUFFIX_END : bare;
 }
 
 /**
