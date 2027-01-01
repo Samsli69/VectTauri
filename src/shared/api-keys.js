@@ -202,8 +202,10 @@ export async function fetchQdrantApiKeyPresence() {
 // ─── One-shot legacy field migration ────────────────────────────────────
 
 /**
- * Save a key moved out of settings.json in a SillyTavern slot. SillyTavern's writeSecret never throws: it answers the
- * saved key's ID, or null when it did not save the key. Only null means not saved, as in the key boxes.
+ * Save a key moved out of settings.json in a SillyTavern slot. SillyTavern 1.19.0's writeSecret answers the saved
+ * key's ID, or null when it did not save the key; on TauriTavern it rejects when the write or the following state
+ * refresh fails. A rejection is treated like null, as in the key boxes: not confirmed saved, logged without the key,
+ * and never retried here, so a key that did land is not written twice.
  *
  * @param {string} slot
  * @param {string} value - The key, trimmed
@@ -212,7 +214,13 @@ export async function fetchQdrantApiKeyPresence() {
  * @returns {Promise<boolean>} whether SillyTavern saved it
  */
 async function isSavedInSillyTavern(slot, value, filledSlots = null) {
-    const savedId = await writeSecret(slot, value);
+    let savedId;
+    try {
+        savedId = await writeSecret(slot, value);
+    } catch (error) {
+        log.warn(`[VectFox migrate] SillyTavern did not save the key moved out of settings.json in ${slot}:`, error?.message || error);
+        return false;
+    }
     if (savedId !== null) {
         filledSlots?.add(slot);
         return true;

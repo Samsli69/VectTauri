@@ -1,9 +1,10 @@
 /**
  * What VectFox's key boxes do. A pasted key is saved in each of SillyTavern's slots the provider uses, and a trash
- * button deletes the key the provider uses now. Neither SillyTavern call reports a failure the usual way: writeSecret
- * answers the saved key's ID, or null when it did not save the key, and deleteSecret answers nothing at all. So each
- * save is checked by its answer and each delete by reading SillyTavern's key list again, and a box never reads as
- * saved or deleted when it is not.
+ * button deletes the key the provider uses now. SillyTavern 1.19.0's writeSecret answers the saved key's ID, or null
+ * when it did not save the key, and its deleteSecret answers nothing at all; on TauriTavern each call rejects when
+ * its request or the following key-list refresh fails. A rejection is handled as a failed save or delete without
+ * stopping the other slots, and the box never reads as saved or deleted when the change is not confirmed. Each save
+ * is checked by its answer and each delete by reading SillyTavern's key list again.
  */
 
 import { deleteSecret, readSecretState, secret_state, writeSecret, SECRET_KEYS } from '../../sillytavern/secrets.js';
@@ -61,18 +62,29 @@ export async function saveKeyInSillyTavern(value, { label, slots, shouldReadSecr
     const savedUses = [];
     const unsavedUses = [];
     for (const { slot, use } of slots) {
-        // Only null means not saved: SillyTavern 1.19.0 answers null for every failure, and a SillyTavern that answers
-        // nothing at all is treated as before, as saved.
-        const savedId = await writeSecret(slot, value);
-        if (savedId === null) {
-            log.warn(`VectFox: SillyTavern did not save the ${label} key in ${slot}.`);
+        // Only null means not saved; TauriTavern rejects when the write or its refresh fails, which is no more saved.
+        // A SillyTavern that answers nothing at all is treated as before, as saved.
+        try {
+            const savedId = await writeSecret(slot, value);
+            if (savedId === null) {
+                log.warn(`VectFox: SillyTavern did not save the ${label} key in ${slot}.`);
+                unsavedUses.push(use);
+            } else {
+                await rememberBuiltinKey(slot, value);
+                savedUses.push(use);
+            }
+        } catch (error) {
+            log.warn(`VectFox: SillyTavern did not save the ${label} key in ${slot}:`, error?.message || error);
             unsavedUses.push(use);
-        } else {
-            await rememberBuiltinKey(slot, value);
-            savedUses.push(use);
         }
     }
-    if (shouldReadSecretState) await readSecretState();
+    if (shouldReadSecretState) {
+        try {
+            await readSecretState();
+        } catch (error) {
+            log.warn(`VectFox: SillyTavern's key list could not be refreshed after saving the ${label} key:`, error?.message || error);
+        }
+    }
     if (unsavedUses.length === 0) {
         log.lifecycle(`VectFox: ${label} API key saved.`);
         return 'saved';
@@ -154,17 +166,30 @@ export async function clearKeyBox({ label, slots, changedEvent, shouldReadSecret
     const failedClearSlots = new Set();
     // By its ID, so a key that became the one in use meanwhile is not the one deleted.
     for (const { slot, key } of saved) {
-        if (key) await deleteSecret(slot, key.id ?? undefined);
+        try {
+            if (key) await deleteSecret(slot, key.id ?? undefined);
+        } catch (error) {
+            log.warn(`VectFox: SillyTavern did not delete the ${label} key in ${slot}:`, error?.message || error);
+        }
         if (!shouldReadSecretState) {
             await forgetBuiltinKey(slot);
-            const clearedId = await writeSecret(slot, '');
-            if (clearedId === null || (canKeepBuiltinKeys() && await hasBuiltinKey(slot))) {
+            try {
+                const clearedId = await writeSecret(slot, '');
+                if (clearedId === null || (canKeepBuiltinKeys() && await hasBuiltinKey(slot))) {
+                    failedClearSlots.add(slot);
+                }
+            } catch (error) {
+                log.warn(`VectFox: SillyTavern did not clear the ${label} key in ${slot}:`, error?.message || error);
                 failedClearSlots.add(slot);
             }
         }
     }
     if (shouldReadSecretState) {
-        await readSecretState();
+        try {
+            await readSecretState();
+        } catch (error) {
+            log.warn(`VectFox: SillyTavern's key list could not be refreshed after deleting the ${label} key:`, error?.message || error);
+        }
         for (const { slot, key } of saved) {
             if (!isStillSaved(slot, key)) await forgetBuiltinKey(slot);
         }

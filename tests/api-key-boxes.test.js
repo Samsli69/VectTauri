@@ -3,8 +3,9 @@
  *
  * VectFox's key boxes (src/features/settings-panel/api-key-boxes.js): a pasted key is saved in each slot its provider
  * uses, and a trash button deletes the key the provider uses now. SillyTavern's writeSecret answers null rather than
- * throwing when it did not save a key, and its deleteSecret answers nothing at all, so a box never reads as saved or
- * deleted when it is not. Every key box and trash button under src/features goes through that file.
+ * throwing when it did not save a key, and its deleteSecret answers nothing at all; TauriTavern rejects when the
+ * request or the following key-list refresh fails, so that is handled as a failed save or delete. A box never reads
+ * as saved or deleted when it is not. Every key box and trash button under src/features goes through that file.
  */
 /* global document -- this file runs under the jsdom environment */
 
@@ -135,6 +136,31 @@ describe('key boxes', () => {
             expect(host.writeSecret).toHaveBeenCalledWith('api_key_qdrant', MADE_UP_KEY);
             expect(host.readSecretState).not.toHaveBeenCalled();
         });
+
+        it('treats a rejected write as not saved, still runs the other slots and the refresh, and logs no key', async () => {
+            host.writeSecret.mockResolvedValueOnce('saved-id').mockRejectedValueOnce(new Error('write failed'));
+            expect(await boxes.saveKeyInSillyTavern(MADE_UP_KEY, boxes.VLLM_KEY_BOX)).toBe('partlySaved');
+            expect(host.rememberBuiltinKey.mock.calls).toEqual([['api_key_custom', MADE_UP_KEY]]);
+            expect(host.readSecretState).toHaveBeenCalledTimes(1);
+            expect(toastr.warning).toHaveBeenCalledWith('SillyTavern saved your vLLM key for EventBase and Agent Mode, but not for embedding. Paste it again to save it for both.', 'Key partly saved');
+            expect(JSON.stringify([toastr.error.mock.calls, toastr.warning.mock.calls, host.logWarn.mock.calls])).not.toContain(MADE_UP_KEY);
+        });
+
+        it('says not saved when every write rejects, and still refreshes the key list', async () => {
+            host.writeSecret.mockRejectedValue(new Error('host unavailable'));
+            expect(await boxes.saveKeyInSillyTavern(MADE_UP_KEY, boxes.OPENROUTER_KEY_BOX)).toBe('notSaved');
+            expect(host.rememberBuiltinKey).not.toHaveBeenCalled();
+            expect(host.readSecretState).toHaveBeenCalledTimes(1);
+            expect(toastr.error).toHaveBeenCalledWith('SillyTavern did not save your OpenRouter key. Paste it again to try once more.', 'Key not saved');
+        });
+
+        it('keeps a saved key saved when the key-list refresh rejects', async () => {
+            host.writeSecret.mockResolvedValue('saved-id');
+            host.readSecretState.mockRejectedValueOnce(new Error('refresh failed'));
+            expect(await boxes.saveKeyInSillyTavern(MADE_UP_KEY, boxes.OPENROUTER_KEY_BOX)).toBe('saved');
+            expect(host.rememberBuiltinKey).toHaveBeenCalledWith('api_key_openrouter', MADE_UP_KEY);
+            expect(toastr.error).not.toHaveBeenCalled();
+        });
     });
 
     describe('a wired box', () => {
@@ -173,6 +199,14 @@ describe('key boxes', () => {
             await paste('   ');
             expect(host.writeSecret).not.toHaveBeenCalled();
             expect(changed).not.toHaveBeenCalled();
+        });
+
+        it('reads "Not saved" when SillyTavern\'s write rejects, and re-renders nothing', async () => {
+            host.writeSecret.mockRejectedValue(new Error('rejected'));
+            await paste(MADE_UP_KEY);
+            expect($('#key_box').val()).toBe('');
+            expect(changed).not.toHaveBeenCalled();
+            expect($('#key_box').attr('placeholder')).toBe('Not saved. Paste the key again');
         });
     });
 
@@ -240,6 +274,22 @@ describe('key boxes', () => {
             holdKeys({ api_key_openrouter: true });
             host.deleteSecret.mockReset().mockResolvedValue(undefined);
             expect(await boxes.clearKeyBox(boxes.OPENROUTER_KEY_BOX)).toBe('notDeleted');
+        });
+
+        it('reports the key as still saved when the clearing write rejects on a built-in key slot', async () => {
+            holdKeys({ api_key_qdrant: listed('qdrant-1') });
+            host.deleteSecret.mockImplementation(deleteOnServer);
+            host.writeSecret.mockRejectedValue(new Error('clear failed'));
+            expect(await boxes.clearKeyBox(boxes.QDRANT_KEY_BOX)).toBe('notDeleted');
+            expect(toastr.error).toHaveBeenCalledWith('SillyTavern did not delete your Qdrant key. It is still saved. Try again.', 'Key not deleted');
+            expect(JSON.stringify(host.logWarn.mock.calls)).not.toContain(MADE_UP_KEY);
+        });
+
+        it('reports not deleted when SillyTavern\'s deleteSecret rejects', async () => {
+            holdKeys({ api_key_openrouter: listed('openrouter-1') });
+            host.deleteSecret.mockRejectedValue(new Error('delete failed'));
+            expect(await boxes.clearKeyBox(boxes.OPENROUTER_KEY_BOX)).toBe('notDeleted');
+            expect(toastr.error).toHaveBeenCalledWith('SillyTavern did not delete your OpenRouter key. It is still saved. Try again.', 'Key not deleted');
         });
     });
 

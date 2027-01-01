@@ -3,7 +3,8 @@
  * more that can hold a plaintext key are deleted without their values being read or logged, unless a VectHare
  * extension that owns them is installed; and a plaintext OpenRouter, vLLM or Qdrant key leaves settings.json whether
  * or not SillyTavern saves it, as VectFox never keeps a key there. SillyTavern's writeSecret answers null on a failure
- * and never throws, and one red toast that stays until closed names each key it did not save.
+ * and TauriTavern rejects when the write or its refresh fails; either way the migration goes on and one red toast
+ * that stays until closed names each key it did not save.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ const host = vi.hoisted(() => ({
     secretState: {},
     extensionNames: [],
     unsavedSlots: new Set(),
+    throwingSlots: new Set(),
     isPluginUp: true,
     written: [],
     logged: [],
@@ -27,6 +29,7 @@ vi.mock('../src/sillytavern/secrets.js', () => ({
     get secret_state() { return host.secretState; },
     writeSecret: vi.fn(async (slot) => {
         host.written.push(slot);
+        if (host.throwingSlots.has(slot)) throw new Error(`writeSecret rejected for ${slot}`);
         return host.unsavedSlots.has(slot) ? null : `${slot}-id`;
     }),
     readSecretState: vi.fn(async () => {}),
@@ -54,6 +57,7 @@ beforeEach(() => {
     host.secretState = {};
     host.extensionNames = ['third-party/VectFox'];
     host.unsavedSlots = new Set();
+    host.throwingSlots = new Set();
     host.isPluginUp = true;
     host.written = [];
     host.logged = [];
@@ -255,6 +259,42 @@ describe('the legacy Custom and Electron Hub embedding keys', () => {
         expect(host.written).toEqual(['api_key_custom', 'api_key_vllm']);
         expect(host.settings.vecttauri).toEqual({});
         expect(globalThis.toastr.error).not.toHaveBeenCalled();
+    });
+});
+
+describe('a writeSecret that rejects', () => {
+    it('still moves every key out of settings.json, moves the rest, and names only the rejected key', async () => {
+        host.throwingSlots = new Set(['api_key_openrouter']);
+        host.settings = { vecttauri: { vector_backend: 'qdrant', openrouter_api_key: MADE_UP_KEY, qdrant_api_key: MADE_UP_KEY } };
+
+        await migrateLegacyApiKeys();
+
+        expect(host.settings.vecttauri).toEqual({ vector_backend: 'qdrant' });
+        expect(host.written).toEqual(['api_key_openrouter', 'api_key_qdrant']);
+        expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
+        expect(globalThis.toastr.error).toHaveBeenCalledWith(
+            `SillyTavern did not save your OpenRouter key when VectFox moved it out of settings.json. Paste it again in VectFox's settings.`,
+            'Key not saved',
+            STICKY,
+        );
+        expect(host.logged.join('\n')).toContain('api_key_openrouter');
+        expect(everythingShown()).not.toContain(MADE_UP_KEY);
+    });
+
+    it('writes the second slot of a two-slot key when the first write rejects', async () => {
+        host.throwingSlots = new Set(['api_key_custom']);
+        host.settings = { vecttauri: { vector_backend: 'qdrant', vllm_api_key: MADE_UP_KEY } };
+
+        await migrateLegacyApiKeys();
+
+        expect(host.written).toEqual(['api_key_custom', 'api_key_vllm']);
+        expect(host.settings.vecttauri).toEqual({ vector_backend: 'qdrant' });
+        expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
+        expect(globalThis.toastr.error).toHaveBeenCalledWith(
+            `SillyTavern did not save your vLLM key when VectFox moved it out of settings.json. Paste it again in VectFox's settings.`,
+            'Key not saved',
+            STICKY,
+        );
     });
 });
 
