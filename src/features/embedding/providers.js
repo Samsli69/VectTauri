@@ -107,6 +107,21 @@ export const EMBEDDING_PROVIDERS = {
         secretKey: SECRET_KEYS.OPENROUTER,
         requiresUrl: false,
     },
+
+    // Legacy provider no longer offered by the Core page's Provider list, kept for settings that still name it: the
+    // built-in transport and the Qdrant routes embed through Electron Hub with its own model field, so its model must
+    // reach the cache identity, the vector stamps and the cross-model guard like every other provider's.
+    electronhub: {
+        name: 'Electron Hub',
+        // OpenAI-compatible, so the embedding model's length: 8,192 for bge-m3 and OpenAI's text-embedding-3.
+        searchPieceTokens: 6000,
+        local: false,
+        requiresModel: true,
+        modelField: 'embedding_electronhub_model',
+        requiresApiKey: true,
+        secretKey: SECRET_KEYS.ELECTRONHUB,
+        requiresUrl: false,
+    },
 };
 
 /**

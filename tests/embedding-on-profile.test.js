@@ -162,6 +162,15 @@ describe("the embedding model, as LoreBase's model card names it (§7.2 of loreb
         }
         expect(embeddingSetupProblem({ embedding_provider: 'openrouter' })).toBe('OpenRouter selected but no model configured');
     });
+
+    it('reads the legacy Electron Hub model field, so its cache identity, stamp and cross-model guard name the model', () => {
+        const hub = { embedding_provider: 'electronhub', embedding_electronhub_model: 'hub-embed' };
+        expect(getModelFromSettings(hub)).toBe('hub-embed');
+        expect(getModelFromSettings({ embedding_provider: 'electronhub' })).toBe('');
+        expect(embeddingModelName(hub)).toBe('hub-embed at Electron Hub');
+        expect(embeddingSetupProblem(hub)).toBe('');
+        expect(embeddingSetupProblem({ embedding_provider: 'electronhub' })).toBe('Electron Hub selected but no model configured');
+    });
 });
 
 describe('canEmbedQueryTexts', () => {

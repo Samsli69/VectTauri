@@ -78,6 +78,17 @@ describe('getQueryVector', () => {
 
         expect(backend.embedQuery).toHaveBeenCalledTimes(2);
     });
+
+    it('keys the cache by the legacy Electron Hub model field', async () => {
+        const backend = { embedQuery: vi.fn(async () => [0.1]) };
+        const hub = { embedding_provider: 'electronhub', embedding_electronhub_model: 'hub-embed-a' };
+
+        await getQueryVector(backend, 'where is the lamp', hub);
+        await getQueryVector(backend, 'where is the lamp', { ...hub, embedding_electronhub_model: 'hub-embed-b' });
+        await getQueryVector(backend, 'where is the lamp', hub);
+
+        expect(backend.embedQuery).toHaveBeenCalledTimes(2);
+    });
 });
 
 describe('getQueryVectors', () => {

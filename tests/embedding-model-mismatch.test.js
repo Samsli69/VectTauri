@@ -447,6 +447,26 @@ describe('Standard client: the insert payload stamps each item (Lot A W2a, plugi
         expect(items[1].metadata.embeddingModel).toBe('model-a');
         expect(items[2].metadata.embeddingModel).toBe('model-b');
     });
+
+    it('stamps the legacy Electron Hub model on inserted items and in the request', async () => {
+        const bodies = [];
+        globalThis.fetch = vi.fn(async (url, init = {}) => {
+            bodies.push(JSON.parse(init.body || '{}'));
+            return { ok: true, status: 200, statusText: 'OK', json: async () => ({}), text: async () => '' };
+        });
+        const backend = new StandardBackend();
+        backend.pluginAvailable = true;
+        const settings = { embedding_provider: 'electronhub', embedding_electronhub_model: 'hub-embed' };
+
+        await backend.insertVectorItems('c-hub', [
+            { hash: 'live', text: 'live', index: 0, vector: [1, 0], metadata: {} },
+        ], settings);
+
+        const body = bodies.at(-1);
+        expect(body.source).toBe('electronhub');
+        expect(body.model).toBe('hub-embed');
+        expect(body.items[0].metadata).toMatchObject({ embeddingSource: 'electronhub', embeddingModel: 'hub-embed' });
+    });
 });
 
 describe('Plugin Node Qdrant (qdrant.js client): cross-model results are dropped and counted (Lot A W2c)', () => {
@@ -536,5 +556,21 @@ describe('Plugin Node Qdrant (qdrant.js client): cross-model results are dropped
         expect(data.c1.embeddingModelMismatches).toBe(1);
         expect(data.c2.hashes).toEqual([2]);
         expect(data.c2.embeddingModelMismatches).toBe(1);
+    });
+
+    it('drops another model\'s hits when the current embedding is the legacy Electron Hub provider', async () => {
+        mockPlugin(url => {
+            if (url.endsWith('/chunks/collection-metadata')) return { body: { payload: null } };
+            if (url.endsWith('/chunks/query')) {
+                return { body: { results: [row(1, { embeddingSource: 'electronhub', embeddingModel: 'hub-old' }), row(2, { embeddingSource: 'electronhub', embeddingModel: 'hub-embed' })], timings: {} } };
+            }
+            return { body: {} };
+        });
+        const settings = { embedding_provider: 'electronhub', embedding_electronhub_model: 'hub-embed', qdrant_multitenancy: false };
+
+        const data = await new QdrantBackend().queryCollection('c', 'a query', 10, settings, [1, 0]);
+
+        expect(data.hashes).toEqual([2]);
+        expect(data.embeddingModelMismatches).toBe(1);
     });
 });
