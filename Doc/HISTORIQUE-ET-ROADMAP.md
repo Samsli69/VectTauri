@@ -659,3 +659,205 @@ Le moteur reste solide et très testé. Les risques restants sont des **courses 
 - §8.3 : idées 3, 6 et 7 partiellement ou totalement livrées (§9.5).
 - Vague 2 du 23/12 : A2/A5 (`787bee20`), C8 (`84cfd6c2`), durée LoreBase réglable et confirmation « One shared collection » (`be6a2fa6`), D2/D4 (`e43cdd1a`) ; §2.4 et §9.3–9.5 mis à jour en conséquence.
 - Le rapport détaillé de l'audit du 22/12 reste [`Doc/formation/audit-complet-2026-12-22.md`](formation/audit-complet-2026-12-22.md) ; la présente section est la synthèse du 23/12 et prime pour les statuts.
+
+---
+
+## 10. Audit du 1er janvier 2027 — chasse aux bugs, vérification et statuts
+
+Audit demandé par le propriétaire du projet, sur `main` @ `6611bfc8` (arbre propre), 5 commits après la vague du 23/12 : `38e2be47` (lore vivant par persona), `cfafd7c7` (Try-it preset, Entity-Lore persona), `94f51785` (modèle de liens StoryArc), `3bcc402c` (liens StoryArc automatiques), `6611bfc8` (boutons DNA). **Workflow multi-agent** : 8 auditeurs sur des périmètres disjoints — EventBase ingestion ; EventBase retrieval, StoryArc et injection ; backend vectoriel et embeddings ; LoreBase ; mémoire étendue (Entity-Lore, Living lore, Story State, Core Facts, reçu, Try-it) ; collections, Database Browser et Recall Lab ; réglages, diagnostics, keyword-search, text-cleaning et slash commands ; LLM, API publique, runtime et sécurité — puis 8 vérificateurs indépendants chargés de réfuter chaque finding et de réviser sa sévérité. 16 tâches partagées, 16 rapports, plusieurs dizaines de sondes Vitest/Node rejouées. Le lead a établi la ligne de base, relu les commits récents, confirmé plusieurs findings et consolidé. Aucun fichier source, test ou configuration n'a été modifié ; seul ce document est mis à jour. Aucun hôte TauriTavern lancé, aucun Qdrant réel, aucun modèle payant : preuves par lecture du code, sondes locales, faux hôtes et suite de tests.
+
+### 10.1 Contrôles exécutés
+
+| Contrôle | Résultat |
+|---|---|
+| `npm test` (eslint, knip ×2, jscpd, depcruise, named-exports, host-imports, Vitest) | Vert : **409 fichiers et 7 041 tests passés, 6 ignorés** (410 / 7 047), exit 0. |
+| `npm run test:coverage` | Vert : **lignes 89,22 %, branches 82,72 %, fonctions 92,66 %, instructions 88,25 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless non gated (dont `settings-panel.js` 43 %, `local-backups.js` 4 %, `builtin-transport.js` 12,5 %, `story-arc-web.js` 9 %). |
+| Rejeu Chromium (`npm run test:rp:chromium`) | **PASS** : 3 records, 1 462 octets ; 64k, 640 messages, 28/160 événements, 10 189 octets. |
+| Rejeu WebKitGTK (`npm run test:rp:webkit`) | **PASS**, mêmes chiffres. |
+| `npm audit` | **0 vulnérabilité en production**. 18 avis dans l'outillage de développement (8 critiques, 5 hauts, 5 modérés : eslint, vitest, vite, jsdom, cross-spawn, js-yaml, parse5, ws, semver) ; aucun paquet livré. |
+| Contrôles hôte (`check:host-imports`, `check:profile-request-signal`) | Sautés en local faute de checkout SillyTavern (`ST_ROOT`) ; la CI les exécute stricts. |
+| Sondes des auditeurs et vérificateurs | Reproductions Vitest/Node sur le vrai code (faux hôtes, stores et backends simulés) ; les verdicts ci-dessous distinguent `reproduit` (exécuté), `lu` (trace de code) et `à vérifier`. |
+
+Les 6 tests ignorés sont ceux de `gui-dna-sync` (projet voisin `mvu-helper` absent en local) ; ils tournent en CI. E2E Playwright non exécuté (instance réelle et login requis, limite connue). Aucun test existant n'a échoué.
+
+### 10.2 Verdict
+
+Le moteur reste sain : suite verte, couverture stable, aucun nouveau **Critique** (pas de vol de clé démontré, pas de XSS, pas de perte de données sur le parcours courant). Les défauts nouveaux se concentrent sur les **fonctionnalités livrées depuis le 23/12** et sur les **coutures entre domaines** : sérialisation des écritures de liens StoryArc, embeddings des citations, import de collections entre deux dispositions de stockage, propriété des collections, et activations du préréglage Essai.
+
+**6 bugs nouveaux Majeurs**, **37 Mineurs** (dont 1 à confirmer sur Qdrant réel), **6 findings Info** et des observations. La vérification indépendante a fait son travail : 3 « Majeurs » initiaux ont été ramenés à **Mineur** (EB-01 : règle de relance documentée et bornée ; ingestion F1 : impact limité au statut, aux compteurs et au backfill proposé ; TRY-1 : toasts collants sans appel payant), et KW-QIDX-1 a été reclassé **déjà connu** (§2.1). Trois findings vérifiés portent des faits aggravants nouveaux (COL-2 `preferredModel`, COL-3 étendu aux listes et migrations, EB-02 `autoLinkFirstPass` pendant une relecture).
+
+| Sévérité | Nombre | IDs |
+|---|---:|---|
+| Critique | 0 | — |
+| Majeur | 6 | EB-02, VB-1, COL-1, COL-2, COL-3, TRY-2 |
+| Mineur | 37 | voir §10.4 (dont VB-7 à vérifier) |
+| Info / observations | 6 + obs. | COL-4, COL-8, COL-9, COL-10, DIAG-PROBE-1, L8, + observations |
+| Connus confirmés | — | A4, C6, KW-QIDX-1, UI-ASYNC-2, H2, etc. (§10.5) |
+
+### 10.3 Bugs nouveaux — Majeurs
+
+#### EB-02 — Les écritures de liens StoryArc échappent au verrou de collection : un import peut être écrasé — *Majeur, reproduit, confirmé*
+
+- **Où** : `src/features/eventbase/story-arc-links.js:104-111` (`_inLinkTurn`), `:787-829` (`linkEventsReadAgain`), `:892-981` (`_storeLinksOnEvents`, `writeImportedStoryLinks`, `deleteStoryLinks`, `moveStoryLinks`) ; `eventbase-read-again.js:177-190`.
+- **Condition** : une passe de liens (automatique via l'ingestion ou l'ouverture de la page StoryArc, ou « Regenerate links ») tourne pendant un import, une suppression ou un déplacement de liens (Database Browser), ou pendant une relecture de tranche (`Read again`).
+- **Impact** : la passe et l'import écrivent `story_links` sans se voir ; la décision `[]` de la passe, stockée après, **écrase le lien importé**. Pendant une relecture, `linkEventsReadAgain` lit, appelle le modèle et écrit sans attendre la passe ; `autoLinkFirstPass` peut même démarrer une passe pendant la relecture (`_linkTurns` vide). Appels LLM en double, liens éventuellement morts vers un événement remplacé, panneau de progression et Stop partagés (même défaut racine que EB-05). Preuves : import → stores `[1,[]]`, `[2,[lien importé]]`, `[2,[]]` ; relecture concurrente → `chunksRead=2`, `llmCalls=3`, stores `[1,5,4]`.
+- **Correction** : faire passer `linkEventsReadAgain` et `_storeLinksOnEvents` (import, delete, move) par le même tour par collection que `runStoryLinkPass` et `linkNewStoryEvents` (sans deadlock pour les appels déjà dans un tour), et donner un jeton de run au `progressTracker` (voir EB-05).
+
+#### VB-1 — « Quote similar wording » force Qdrant même sur Standard, échoue en silence et coûte jusqu'à 5 s par réponse — *Majeur (bas), reproduit, confirmé*
+
+- **Où** : `vector-api.js:807-814` (`getQueryVectors` → `getBackendForCollection('qdrant', settings)`), `builtin-qdrant.js:418-451,231-300` ; appelants `exact-quotes.js:27,39-56`, `eventbase-reply.js:292-300`, `src/index.js:603-604` (`beforeHold`), Query Tester. Défauts : `eventbase_exact_quotes: true`, `eventbase_quote_similarity: 0.8`.
+- **Condition** : backend Standard (ou Qdrant injoignable) et une expression « déjà rencontrée » absente du prompt déclenche la comparaison sémantique. `embeddingSetupProblem` est vide pour `transformers` et les fournisseurs manuels : le chemin est pris.
+- **Impact** : `getQueryVectors` initialise le backend Qdrant, qui sonde `GET /collections` (4 tentatives, ~7 s, non annulées par la course de 5 s) ; sur Standard sans Qdrant, échec silencieux et **jusqu'à 5 s par reply** avant reprise ; si Qdrant répond, `/batch-embeddings` du shim ne sait pas embarquer `transformers` (501) et échoue après ~1 s. La fonctionnalité ne marche en pratique que sur Qdrant joignable avec un fournisseur embarquable. Nuances vérifiées : Qdrant est le backend par défaut, Standard n'est pas le défaut ; un `custom` sans profil saute la comparaison.
+- **Correction** : router les embeddings multi-textes par le backend actif (`getBackend(settings)` ou une méthode `embedQueries` commune), et ne lancer la comparaison que si le fournisseur peut réellement embarquer ; ne pas initialiser Qdrant pour un appel Standard.
+
+#### COL-1 — Un import en remplacement ne purge pas la collection écrite dans l'autre disposition Qdrant (« One shared collection ») — *Majeur, reproduit, confirmé*
+
+- **Où** : `collection-export.js:257-267` (snapshot), `:988-1036` (purge) ; `qdrant.js:795-809` ; comparer `collection-loader.js:300` (suppression corrigée le 22/12 avec `_isDeletedEverywhere`).
+- **Condition** : collection écrite avec « One shared collection » actif, puis option désactivée, puis import JSON/PNG par-dessus cette collection (bouton Import, toujours `overwrite`).
+- **Impact** : l'import lit et purge la seule disposition courante ; les points restés dans `vecttauri_main` survivent. En réactivant le partage, l'ancien contenu redevient lisible et le contenu importé disparaît de la lecture ; le snapshot de rollback est vide ; la confirmation peut annoncer « replaces nothing » alors que des points existent dans l'autre disposition.
+- **Correction** : lire, purger et snapshoter les deux dispositions pour l'import comme pour `deleteCollection` (`_isDeletedEverywhere` ou `_discoveredSources`), et faire porter le rollback sur les deux.
+
+#### COL-2 — Import en remplacement sur Standard multi-modèles : seul l'index du modèle courant est lu et purgé — *Majeur, reproduit, confirmé*
+
+- **Où** : `collection-export.js:168-205,257-267,841-861,1018-1036` ; `standard.js:847-870` ; `database-browser.js:1577-1584` ; `collection-metadata.js:155-161` (`preferredModel` non réinitialisé) ; `collection-loader.js:1130-1138`.
+- **Condition** : backend Standard + plugin Similharity, collection cible existant sous un autre modèle ou une autre source que le réglage d'embedding courant, import par-dessus.
+- **Impact** : list, purge et insert visent tous `new-model` ; l'index `old-model` garde ses points ; la confirmation sous-compte (0 chunk) et le rollback est vide. **Fait nouveau de vérification** : `preferredModel` n'étant pas effacé, `loadAllCollections` peut continuer à sélectionner l'ancien modèle juste après l'import, ce qui rend l'ancien contenu immédiatement relisible.
+- **Correction** : passer à l'import les index découverts de la cible (`collection.sources` / `_discoveredSources`), et réinitialiser ou fixer `preferredModel` au modèle du fichier importé.
+
+#### COL-3 — `creatorHandle` tamponné par sous-chaîne `_<handle>_` : une persona s'approprie la collection d'une autre — *Majeur (déclencheur étroit), reproduit, confirmé*
+
+- **Où** : `collection-loader.js:143-153` (`idLower.includes('_'+handle+'_')`), `:211-220` (fallback `isOwn`) ; le helper correct existe déjà : `collection-ids.js:193-197` (`isCollectionIdOfHandle`).
+- **Condition** : ID d'une collection d'une autre persona contenant `_<handle>_` (handle préfixe « sam » contre « sam_ashina », ou personnage nommé « sam »). Le tampon est « premier arrivé » et persistant.
+- **Impact** : la persona « Sam » obtient `creatorHandle='sam'` sur la collection de « Sam Ashina », qui perd `isOwn` et sa collection dans le Database Browser ; inversement une collection étrangère devient sienne. **Fait nouveau de vérification** : `isOwn` faussé touche aussi `eventbase-chat-collections.js:80,96`, `eventbase-fork.js:93` et `isCollectionOfAccount` (migrations de réglages), au-delà du DB Browser. Le filtre reste UI-only (pas d'escalade de privilèges), mais la revendication est persistante.
+- **Correction** : remplacer la sous-chaîne par `isCollectionIdOfHandle(collectionId, handle)` dans `registerCollection` et le fallback d'`isOwn` ; réparer les tampons déjà posés.
+
+#### TRY-2 — Le préréglage Essai active Summarizer Injection et Ghosting alors que l'auto-sync du chat reste éteinte — *Majeur, reproduit, confirmé*
+
+- **Où** : `try-it-preset-card.js:101-109,137-174` ; `try-it-preset-core.js:20-28` ; invariant `settings-panel.js:380-401,1446-1483` ; `summarizer-injection.js:53-66`.
+- **Condition** : appliquer le preset dans un chat sans collection, avec des collections mais aucune en usage (`none-locked`), sans chat ouvert, ou si l'activation de l'auto-sync échoue.
+- **Impact** : `summarizer_injection_enabled` et `eventbase_ghost_enabled` passent à `true` sans auto-sync ; après vectorisation ou choix d'une collection, l'auto-sync demeure off mais Summarizer injecte les N derniers **anciens** événements comme s'ils étaient récents et Ghosting retire des messages sur cette base — l'état « simply wrong » que le handler de la case Summarizer interdit explicitement. Sous-cas vérifié : « Auto-sync new chats » n'est pas fautif (il allume bien l'auto-sync d'un nouveau chat) et `no-collection` invite à ré-appliquer ; `none-locked` reste le cas le plus net.
+- **Correction** : n'appliquer Summarizer et Ghosting que si l'auto-sync du chat a effectivement été allumée (ou refuser, annuler leur activation et le dire), en réutilisant le flux existant de la case auto-sync plutôt qu'un `Object.assign`.
+
+### 10.4 Bugs nouveaux — Mineurs
+
+#### EventBase — liens, retrieval, injection
+
+| ID | Défaut | Où | Statut | Correction |
+|---|---|---|---|---|
+| EB-01 | Relance automatique des liens à chaque lecture après échec : passe complète si > 50 non décidés, retry silencieux de tout le backlog si ≤ 50 (15 appels par passe en 400, 30 en 500). Règle documentée (`story-arc.md:62`) et bornée par passe ; sévérité revue Majeur → Mineur. | `story-arc-links.js:633-663,724-734` ; `eventbase-workflow.js:1417-1422` | reproduit, vérifié | Trancher la politique : mémoire d'échec/backoff par collection, plafond inter-lectures ou Stop mémorisé ; sinon documenter le coût. |
+| EB-03 | `exact quotes` réinjecte macros hôte et balises d'enveloppe (`name` non nettoyé, macros dans le texte) ; les événements stockés sont neutralisés par `sanitizeEventLine`, pas les citations. | `exact-quotes-core.js:236-239,272,391-407` ; `exact-quotes.js:106-116` | reproduit, vérifié | Appliquer `sanitizeEventLine` au nom et au texte du bloc de citation (comme les événements). |
+| EB-04 | Page StoryArc périmée après une passe : la ligne de statut change, mais le graphe et « Find links » restent sur les événements lus à l'ouverture. | `story-arc-page.js:38,239-292,320-345,353-407` ; `settings-panel.js:1668-1673` | reproduit, vérifié | Écouter `vectfox:story-links-updated` et `vectfox:eventbase-synced`, relire et redessiner si la page est ouverte. |
+| EB-05 | Passe complète de liens déclenchée pendant la génération (auto-sync before reply) et `progressTracker` global sans jeton : Stop et verdicts écrasés. Rate-limit par défaut actif et appels de réponse urgents prioritaires (corrections vérificateur) ; concurrence réseau résiduelle. | `eventbase-reply.js:230,249,260-283` ; `eventbase-chat-sync.js:401-416,554-574` ; `story-arc-links.js:498-559,724-734` ; `progress-tracker.js:78-100,115-126,234-247` | lu, vérifié | Différer la passe hors de la génération ; ajouter un jeton propriétaire de run au panneau. |
+
+#### EventBase — ingestion, auto-sync, fork
+
+| ID | Défaut | Où | Statut | Correction |
+|---|---|---|---|---|
+| EB-I1 | « Keep up from here » : statut `partial`/« Incomplete » au lieu de complet, `readMessageCount` et `settleGap` faux (« vectorized: 6 » et « Latest turn waits to settle » à vie pour 17 messages), `/vf-status` dit « Behind », `Sync chat` propose et paie le retard sauté (documenté, confirmé par popup). Sévérité revue Majeur → Mineur. | `eventbase-workflow.js:1959-1981,2078-2085,2101` ; `content-vectorizer.js:877-907` ; `eventbase-store.js:998-1007` | reproduit, vérifié | Appliquer `autoSyncFromHere`/floor dans `isLastWindowExtracted` et les compteurs ; corriger `Doc/technical/auto-sync.md:400-401`. |
+| EB-I2 | Empreinte `unfinishedWindows` périmée après édition puis relecture réussie : statut `partial`/« 1 window failed » à vie, auto-sync quick-exit sans réparer ; `Resume` nettoie mais peut encore faire un appel pour un tour réellement non lu. | `eventbase-store.js:1130-1163` ; `eventbase-workflow.js:418,431-435,1937-1941,1967` | reproduit, vérifié | Purger au début d'un run auto-sync les empreintes échouées dont aucun hash n'est plus dans le chat (`forgetUnfinishedWindowsNotInChat`), ou dans `markWindowExtracted`. |
+| EB-I4 | Menu « Collection in use here » non protégé contre un changement de chat : le choix verrouille la collection de l'ancien chat dans le nouveau ; elle devient `otherChats` lue en plus dans les recherches de B, sans écriture croisée. | `autosync-collection-in-use.js:16-31` ; `settings-panel.js:290-310` | lu, vérifié | Capturer `chatId` au rendu et refuser si le chat a changé. |
+| EB-I5 | Plan « Read again / Sync chat » sans `chatId` : après bascule pendant les `await`, lit B avec la grille et la plage de A, lie A avec les IDs de B, verdict faux, remplace des événements de B. | `eventbase-read-again.js:83-163,177-199` ; `content-vectorizer.js:580-590,649-693` ; `eventbase-workflow.js:289-295` | lu, vérifié | Porter `chatId`, `chatUUID` et `collectionId` dans le plan et refuser si le chat a changé. |
+| EB-I6 | Fork refuse un parent dont toutes les fenêtres avant la coupe sont vides → relecture payante (résidu A5). | `eventbase-fork.js:198-202,249-266` ; `eventbase-fork-core.js:188-208` | lu, vérifié | Autoriser zéro chunk quand `readBeforeSplit` est non vide, ou refuser plus tôt avec un message clair. |
+| EB-I7 | Suppression d'événements legacy sans `change_number` non journalisée dans `removedEventIds` ; `Start over` n'écrit pas de record `emptied` → mémoire fantôme pour les consommateurs de l'API. | `eventbase-feed.js:102-124` ; `builtin-qdrant.js:1042-1056,1671-1720` | lu, vérifié (Mineur/Info) | Journaliser aussi les suppressions sans numéro, et `emptied` sur Start over. |
+
+#### Backend vectoriel et embeddings
+
+| ID | Défaut | Où | Statut | Correction |
+|---|---|---|---|---|
+| VB-2 | Recherche multi-collections du DB Browser : mauvais routage en branche non hybride, et N embeddings sans cache ni signal (un par collection). | `vector-api.js:1054-1133` ; `database-browser.js:1973-1990` ; `qdrant.js:1164` ; `standard.js:610` | reproduit, vérifié | Router par collection (`resolveBackendForCollection`), partager le vecteur d'embedding, propager un `AbortSignal`. |
+| VB-3 | `hybridSearch` perd le backend d'un ID hérité sans tag lorsque le backend actif diffère (collection Qdrant interrogée sur Standard). | `vector-api.js:875-908` ; `hybrid-search.js:40-57,78-81` | reproduit, vérifié | Passer le backend résolu ou l'ID de registre à `hybridSearch`. |
+| VB-4 | Purge Standard : succès annoncé quand `/api/vector/purge` échoue ; métadonnées et registre supprimés, vecteurs orphelins côté hôte, aucune purge de rattrapage. | `builtin-similharity.js:827-852` ; `standard.js:852-886` | reproduit, vérifié | Renvoyer une erreur et ne supprimer registre/métadonnées qu'après succès (comme Qdrant). |
+| VB-5 | Electron Hub legacy : modèle absent de l'identité de cache et du poinçon → vecteurs d'un autre modèle servis après changement, garde cross-modèle inactive. Fournisseur hors UI, réglages legacy seulement. | `vector-api.js:677-734` ; `providers.js:33-109,183-189` ; `builtin-embedding.js:205-219` ; `qdrant.js:237-256,737-739` ; `standard.js:374-384` | reproduit, vérifié (faible) | Ajouter `electronhub`/`getModelFromSettings` ou inclure explicitement le champ modèle dans l'identité. |
+| VB-6 | `isNonRetryableFailure` classe tout `AbortError` non réessayable sans lire le signal, et scanne des codes nus (400, 401, 403, 404, 422) n'importe où dans le texte ; l'aggravation du point « AbortError hôte » n'est pas démontrée (`nativeVector` l'enveloppe en 500). | `non-retryable-error.js:126-139` ; `vector-api.js:785-796` ; `eventbase-workflow.js:922,930` | reproduit, vérifié (faible) | Conditionner `AbortError` à `signal.aborted` ; resserrer le scan de statuts. |
+| VB-7 | Collection Qdrant antérieure aux vecteurs sparses : `ensureCollection` ne vérifie que la dimension dense, les upserts `text_sparse` sont refusés → plus aucune écriture possible. **À vérifier sur Qdrant réel.** | `builtin-qdrant.js:483-507,691-705,717-719` ; `qdrant.js:580-595` ; `qdrant-failure.js:56-57` | lu, à vérifier (Mineur provisoire) | Détecter l'absence de `sparse_vectors.text_sparse` et migrer ou refuser avec un message clair. |
+
+#### Collections, Database Browser, Recall Lab, exports
+
+| ID | Défaut | Où | Statut | Correction |
+|---|---|---|---|---|
+| COL-5 | DB Browser, Method = BM25 sur Standard : les IDs des collections Qdrant partent au backend Standard (branche non hybride). | `database-browser.js:1972-1992` ; `vector-api.js:1054-1097` ; `standard.js:701-749` | lu, vérifié | Router par collection aussi en A1. |
+| COL-6 | Size Inspector contourne le filtre persona du DB Browser et affiche l'ID et des aperçus (120/200 caractères) de collections d'autres comptes. Filtre UI-only. | `size-inspector.js:75-105,140-184` ; `database-browser.js:592-627` | lu, vérifié | Réutiliser le même filtrage d'ownership que la liste principale. |
+| COL-7 | Aller-retour export/import d'une collection d'archive : `contentType` devient `unknown` (`detectContentType` ignore `_archiveevent_`). | `collection-export.js:417,1303-1308` ; `collection-loader.js:1102-1104` ; `collection-ids.js:514-522` | reproduit, vérifié | Reconnaître `_archiveevent_` dans `detectContentType`. |
+
+#### Mémoire, Try-it, Entity-Lore, Living lore
+
+| ID | Défaut | Où | Statut | Correction |
+|---|---|---|---|---|
+| TRY-1 | Aperçu du Try-it aveugle au profil Jev manquant (défaut Fast and Cheap de LoreBase) et au modèle de liens StoryArc ; active LoreBase et StoryArc sans les contrôles de `turnLoreBaseOn`. Toasts collants au 1er tour, pas d'appel payant indu ; `first-setup.md:60-64` promet ces blocages et contredit `:84-85`. Sévérité revue Majeur → Mineur (haut). | `try-it-preset-card.js:90-99,137-174` ; `entity-lore.js:177-185` ; `lorebase-setup.js:73-89` ; `agentic-retrieval.js:618-620,800-813` | reproduit + lu, vérifié | Construire l'aperçu avec `replyModelProblem`, `embeddingSetupProblem` et `resolveStoryLinkLlmConfig` ; ne pas activer sans modèle. |
+| TRY-3 | Undo du Try-it restaure une fenêtre d'auto-sync > 1 tour sans re-stamper le marqueur → fenêtre mixte relit 2 messages déjà lus ; l'apply 2 → 1 tour n'est pas concerné (correction vérificateur). | `try-it-preset-card.js:149,185-222` ; `settings-panel.js:1346-1360,2298-2313` | lu, vérifié | Re-stamper le marqueur après apply/undo si la fenêtre a changé. |
+| LIV-1 | Entrée persona reconnue seulement par une fusion StoryArc : la carte la dit « skipped/original » mais `livingTextReader` (scan World Info + LoreBase) envoie la version mise à jour ; `standingOf` sans fusions. | `shared/living-lore.js:33-38` ; `living-lore.js:165-169,486-489` ; `living-lore-core.js:159-163,221-241` | reproduit, vérifié | Helper unique des noms persona avec fusions, utilisé par le lecteur et `standingOf`. |
+| DOC-1 | Défaut `entity_lore_write_persona` ON dans le code, la carte et l'API publique, mais docs utilisateur OFF. | `README.md:791,796` ; `Doc/features/entity-lore.md:41,62` ; `HISTORIQUE:577` contre `src/index.js:307`, `worldinfo-page-markup.js:227`, `public-api.md:555,730` | lu, vérifié | Aligner README, `entity-lore.md` et l'historique sur le défaut réel (ou changer le défaut, mais une seule vérité). |
+
+#### LLM, outils agent, API publique, runtime
+
+| ID | Défaut | Où | Statut | Correction |
+|---|---|---|---|---|
+| KEY-01 | Clé non rédigée dans une erreur fournisseur reçue en HTTP 200 (corps `error`, `message` ou `refusal`) : recopiée dans `LlmCallError.message`, le toast et `log.warn`. Chemin manuel surtout ; côté profil, ST lève sur `json.error` et les autres corps 200 passent. | `llm-provider-call.js:223-228,826-887` ; `model-http-errors.js:39-49` ; `eventbase-workflow.js:156-173` | reproduit, vérifié | Passer `redactKeyMaterial` sur `upstreamDetail`, `bodyText` et `refusal` avant message, toast et log. |
+| AGT-01 | Outils agent : `context.signal` (contrat hôte confirmé dans la doc TauriTavern) n'est jamais lu. `search_memory` paie le preview même signal avorté, `where_were_we` finit son listing ; jusqu'à retrieval + timeout Agent, trace Last retrieval écrite, toast possible après la fin. | `agent-tools.js:239-258,267-332,342-416,462-502` | reproduit, vérifié | Refuser si `signal.aborted`, propager le signal au preview et au listing (ou documenter la limite). |
+
+#### Réglages, diagnostics, keyword-search, text-cleaning
+
+| ID | Défaut | Où | Statut | Correction |
+|---|---|---|---|---|
+| TC-PLAN-1 | `stripGameSystemBlocks` avale le récit entre une mention citée non fermée (`<combat_log>`) et un vrai bloc ; les presets MVU built-in ne sont pas durcis non plus (fresh install). Touche le planner Agent Mode, la lecture de scène LoreBase, la langue de l'histoire. | `text-cleaning.js:527,546-558` (builtins 109-160) ; `agentic-retrieval.js:934,983` ; `lorebase-scene.js:18` ; `story-language.js:31` | reproduit, vérifié | Reprendre le motif « ouvreur le plus proche du fermeur » (`CLOSED_TAG`) et l'appliquer aux builtins. |
+| UI-BKP-1 | « Purge everything » laisse les sauvegardes locales non chiffrées dans IndexedDB `vecttauri-backups` ; README et confirmation l'omettent. | `action-page.js:75-97` ; `local-backups.js:7,32-44` ; `rp-options.js:57-88,147-170` | lu, vérifié | Supprimer la base ou proposer explicitement, et l'annoncer dans la confirmation et le README. |
+| UI-ASYNC-1 | Rafraîchissement auto-sync non sérialisé : un ancien refresh peint « No chat open. » et décoche la case sur le nouveau chat ; même risque sur la ligne StoryArc. | `settings-panel.js:290-341,172-198` ; `eventbase-workflow.js:2061-2073` ; `src/index.js:983-985` | reproduit (jsdom), vérifié | Capturer `chatId` ou un numéro de séquence et ignorer la réponse périmée. |
+| UI-ASYNC-3 | Tout chat sans collection affiche « Waiting for your first message in a new chat. » quand Auto-sync new chats est actif, même un vieux chat > 4 messages inéligible. | `settings-panel.js` (fallback `no-collection`) ; `new-chat-auto-sync-core.js:22-28` | reproduit, vérifié | Réserver ce texte à un chat réellement éligible. |
+| UI-EMB-1 | Ligne « modèle d'embedding » : sur le défaut `custom` sans profil, affiche « the server's model on the SillyTavern profile "" » au lieu de « aucun profil choisi » ; trou de couverture. | `providers.js:218-226` ; `src/index.js:153` ; `tests/embedding-on-profile.test.js:144-152` | reproduit, vérifié | Traiter un profil vide comme un problème de configuration. |
+
+#### LoreBase
+
+| ID | Défaut | Où | Statut | Correction |
+|---|---|---|---|---|
+| LB1 | `Tester` et `Carry over` prennent le dernier `is_user` sans exclure `is_system` : un message système caché désaligne la scène, le banc échoue (« chat changed »), Carry over réinjecte les entrées de la réponse remplacée. | `lorebase-tester.js:100` ; `lorebase-carry.js:19-22` ; comparer `lorebase-scene-core.js:20`, `bench-runner.js:185-189` | reproduit, vérifié | Utiliser partout `is_user && !is_system`, via un sélecteur partagé. |
+| LB2 | Stop pendant la récupération après un pick terminé : rapport `isUnderWay: true` à vie, jamais mesuré, jamais relâché par un `keepReplyScan` ultérieur. | `lorebase-reply.js:659-664` ; `lorebase-tester.js:101-109,123-126,154-176,200-204` | reproduit, vérifié | Clôturer explicitement le rapport du tour quand la récupération est stoppée. |
+| LB3 | `refreshEditedBook` retourne si le livre n'a pas de record LoreBase : clés et vecteurs importés jamais purgés à la suppression/édition d'une entrée ; `withBookEditsHeld` et `selectedLoreBookNames` aussi ; contredit `lorebase.md:481`. | `lorebase-vectors.js:605-608,646-654` ; `lorebase-keys.js:450-463` | reproduit, vérifié | Purger même sans record LoreBase (ou tracer les livres importés). |
+| LB4 | Le « premier passe toujours » s'applique à une entrée carry ou second look plus grosse que tout le budget quand le pick est vide ; la doc dit « while the budget has room » ; ambiguïté avec le commentaire d'implémentation. | `lorebase-extras-core.js:62-79,198-209` ; `lorebase-reply-core.js:202-215` | reproduit, vérifié (edge) | Trancher la règle (plafonner aussi ce cas) et aligner doc et commentaire. |
+| LB6 | Suppression ou édition pendant « Generate keys » : clés, titre et description écrits pour un uid supprimé ou un texte périmé (appel jusqu'à 90 s). | `lorebase-keys.js:199-220,253-291` ; `lorebase-storage.js:447-450` | reproduit (mock), vérifié | Vérifier l'existence et l'empreinte de l'entrée juste avant l'écriture. |
+| LB7 | `saveEditedKeys` et `keepRewrite` sans garde `refuseWhileWriting` ; exposition étroite (crayon désactivé, import, save du banc, dialogue ouvert avant un run). | `lorebase-keys.js:336-343` ; `lorebase-selection-markup.js:410-415` ; `lorebase-bench-rewrite.js:36-39` | lu, vérifié | Appliquer le garde ou documenter l'exception. |
+
+#### Trouvaille du lead (reproduction unitaire, non revérifiée par un second agent)
+
+| ID | Défaut | Où | Statut | Correction |
+|---|---|---|---|---|
+| L7 | Entity-Lore ignore une entrée personnelle non suivie dans **son propre livre** (`chatBookNames().filter(name !== ownBookName)`) : la ligne reste `due` et une entrée en double peut être créée, sélectionnée et injectée. Préexistant pour les personnages, exposé au persona par le défaut `writePersona: true`. | `entity-lore.js:712-731` ; `entity-lore-core.js:625-632,719-761` | reproduit (unitaire) | Détecter les entrées personnelles du livre propre (hors entrées du record) comme exclusions, au moins pour le persona. |
+
+### 10.5 Bugs connus confirmés toujours ouverts
+
+- **A4** (supprimer tous les événements fait tout relire et repayer au prochain Catch up) : reproduit à nouveau (EB-I3). `eventbase-workflow.js:363-381`, `eventbase-store.js:1556-1562`.
+- **C6** (entrée recréée à l'uid d'une supprimée hérite sélection, épingle, clés) : toujours ouvert (LB5) ; les nouveaux angles annoncés (reprise d'uids supprimés par l'écran de sélection) n'ajoutent rien de démontré au-delà de C6.
+- **KW-QIDX-1** (divergence tokenisation requête ≠ index, §2.1) : **re-confirmé et précisé** — touche aussi le mode par défaut `intl`, perd les noms propres CJK dans une requête sans espaces (`艾莉絲` : BM25 0,408 contre 0,843), les mots CJK d'un caractère, les sigles latins de 2 lettres (`MJ`), et ignore `jieba`/`tiny_segmenter` côté requête ; A2 ne retombe pas sur `tokenize(query)` quand l'extracteur est vide (A1 oui). `query-keyword-extractor.js:27-72`, `bm25-scorer.js:433-471,832,900-927,990-1040`, `hybrid-search.js:503-504`. **Déjà connu, pas un nouveau bug.**
+- **UI-ASYNC-2** (décocher l'auto-sync puis changer de chat, §3.6/§9.4) : mécanisme actuel précisé — l'auto-sync de A reste allumée, Summarizer Injection est coupée globalement et un toast « enabling » apparaît à tort ; le libellé historique « éteint celui de l'autre chat » ne décrit plus le code. `settings-panel.js:407-434`.
+- **Toujours ouverts, réaudités ou non** : H2 (profil sans clé, sentinelle `vectfox-no-key`), `writeSecret` supposé ne pas lever, `AbortError` hôte non reconnu comme timeout, noms de dossier > 255 octets, repli Qdrant `http.fetch` mort (aucune occurrence de `/proxy/` dans `src/`), double coût Standard (non vérifiable sans hôte), sentinel multitenant unique, bascule « One shared collection » sans migration, stats de mots tronquées à 10 000, refus de purge non persisté, renommage de branche pendant la copie (verrou sur l'ancien nom), `protect: 5` et `rrfScoreScale` sans effet, `standard.js:579` lit encore le réglage retiré `score_threshold`.
+- **Documentation périmée confirmée** : `Doc/technical/auto-sync.md:400-401` (texte de statut auto-sync), `Doc/getting-started/first-setup.md:60-64` (promesse du Try-it contredite par `:84-85`), `Doc/features/lorebase.md:481` (clés/vecteurs supprimés avec l'entrée, faux sans record), `Doc/features/entity-lore.md` et README (défaut persona, DOC-1).
+
+### 10.6 Documentation, tests et outillage
+
+- **Docs à corriger en priorité** : DOC-1 (défaut persona), `auto-sync.md:400-401`, `first-setup.md:60-64`, `lorebase.md:481`, `agent-tools.md:10,95` (« injects nothing » alors que `search_memory` remplace la trace Last retrieval ; à préciser), README (sauvegardes locales survivantes à la purge, UI-BKP-1).
+- **Trous de tests révélés** : aucun test sur l'import contre une passe de liens concurrente ni sur les dispositions multiples à l'import ; aucun sur la collision `_<handle>_` ; `tests/try-it-preset.test.js:153-163` valide aujourd'hui le comportement fautif de TRY-2 (à inverser avec le correctif) ; `tests/exact-quotes*.test.js` sans macros ; `tests/embedding-on-profile.test.js:144-152` laisse passer UI-EMB-1 ; `tests/collection-round-trip-story-links.test.js:167-179` code le comportement d'épingles que COL-4 propose de changer ; pas de test de statut au moment exact du marquage « Keep up from here ».
+- **Avis npm** : 18 avis dev (dont 8 critiques dans eslint, vitest, vite, cross-spawn), 0 en production ; la CI n'audite que la production (`npm audit --omit=dev`). À nettoyer quand les montées de version le permettent.
+- **Couverture** : 10 modules non gated, dont `local-backups.js` 4 %, `builtin-transport.js` 12,5 %, `story-arc-web.js` 9 %, `configuration-checks.js` 8,6 %, `settings-panel.js` 43 % ; ce sont précisément les zones où plusieurs findings UI/temps réel ont été trouvés par lecture.
+- **Outillage de vérification** : les sondes des auditeurs ont dû être reconfigurées en cours de route (plusieurs agents partageaient le même dossier de travail) ; sans conséquence sur le dépôt. Le contrôle `docs-truth` existant reste vert après l'ajout de cette section.
+
+### 10.7 Ordre proposé
+
+1. **Fermer les 6 Majeurs** : EB-02 (verrou de collection sur tous les écrivains de liens), VB-1 (embeddings conscients du backend), COL-1 et COL-2 (import et rollback sur toutes les dispositions/index), COL-3 (`isCollectionIdOfHandle`), TRY-2 (ne pas allumer Summarizer/Ghosting sans auto-sync).
+2. **Corriger la documentation et les quick wins coûteux** : DOC-1 et docs périmées ; EB-01 (décider la politique de relance) ; EB-I1, EB-I2 (statut auto-sync) ; TRY-1, TRY-3 ; EB-03 (macros exact quotes) ; TC-PLAN-1 ; LB1, LB2, LB6 ; VB-4 ; KEY-01 ; AGT-01 ; UI-BKP-1.
+3. **Puis** : LB3, LB4, LB7, EB-04, EB-05, EB-I4 à EB-I7, VB-2, VB-3, VB-5, VB-6, COL-5 à COL-7, UI-ASYNC-1, UI-ASYNC-3, UI-EMB-1, L7 ; ajouter les tests de régression correspondants.
+4. **À confirmer en réel** : VB-1 et VB-7 sur Qdrant/Standard réels, AGT-01 en hôte TauriTavern, EB-01 coût réel d'une panne, COL-1/COL-2 sur import réel.
+
+### 10.8 Limites
+
+- Aucun hôte TauriTavern lancé, aucun Qdrant réel, aucun modèle payant : les contrats hôte viennent de la source et de la doc installée ; les courses UI ont été reproduites en jsdom ou par trace de code, pas dans le WebView.
+- Profondeur variable selon les zones : EventBase (ingestion et retrieval), StoryArc, backend vectoriel, LoreBase, collections, réglages et mémoire ont été lus en détail ; `prompts-i18n.js`, `content-vectorizer.js`, une partie de `eventbase-workflow.js`, `rp-*`, `story-arc-web.js` (dessin canvas) et `builtin-decisions.js` (Jev) n'ont pas été relus intégralement. Aucun finding n'est présenté comme certain sans preuve ou trace solide.
+- Les sévérités sont des jugements de code : la fréquence réelle dépend des habitudes (backend Standard, StoryArc actif, Jev, collections partagées). La vérification a réduit trois Majeurs et reclassé un point connu, mais n'a pas pu observer les coûts réels.
+- L'audit n'a modifié ni code ni tests ; les correctifs restent à faire et devront être validés par la suite complète et, pour les points marqués, par un essai en hôte réel.
+
+### 10.9 Corrections aux sections précédentes
+
+- §2.1 : la divergence de tokenisation requête ≠ index est confirmée (KW-QIDX-1) avec de nouveaux cas (mode `intl` par défaut, noms propres CJK, sigles de 2 lettres, absence de repli A2) ; elle reste ouverte.
+- §9.4 : A4, C6, H2, `writeSecret`, `AbortError` hôte, noms longs, repli Qdrant mort, stats 10 000, refus de purge non persisté, renommage de branche pendant la copie restent ouverts ; le point « auto-sync éteinte pendant un changement de chat » est précisé (UI-ASYNC-2) ; EB-01, EB-02, EB-05 et TRY-3 sont les nouveaux points de concurrence/coût de cette vague.
+- §2.5 (sécurité) : aucun vol de clé ni XSS nouveau ; KEY-01 est une fuite de matière de clé dans des messages d'erreur/logs (défense en profondeur), pas une exfiltration.
+- §6.1 / §9.9 (mesures) : inchangées ; l'audit n'a pas produit de mesure de qualité en partie réelle.
+- Le relevé README du 29/12 (7 041 tests, 89,24 % lignes / 82,74 % branches) reste la référence ; la mesure du 01/01 donne 89,22 % / 82,72 % (écart d'arrondi/évolution, non significatif).
+- Aucun fichier de code, test, configuration ou documentation autre que cette section n'a été modifié par cet audit.
