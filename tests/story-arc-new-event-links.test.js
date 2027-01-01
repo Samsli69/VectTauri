@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const state = vi.hoisted(() => ({ extensionSettings: { vecttauri: {} }, points: [] }));
 const linkNewStoryEventsMock = vi.hoisted(() => vi.fn());
+const logWarnMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../../../script.js', () => ({
     setExtensionPrompt: vi.fn(), extension_prompts: {}, getCurrentChatId: () => 'popup-chat', substituteParams: (s) => s,
@@ -65,7 +66,7 @@ vi.mock('../src/features/collections/collection-metadata.js', async (importOrigi
     setCollectionLock: vi.fn(), getChatLockedCollections: () => [],
 }));
 vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: new Proxy({}, { get: () => () => {} }) }));
-vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn(), enabled: () => false } }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: (...args) => logWarnMock(...args), error: vi.fn(), enabled: () => false } }));
 
 // SillyTavern modules the feature barrels reach; nothing this test runs uses them. SECRET_KEYS is
 // read when embedding/providers.js loads.
@@ -98,6 +99,7 @@ describe('new events after an ingestion run', () => {
         state.points.length = 0;
         state.extensionSettings.vecttauri = {};
         linkNewStoryEventsMock.mockReset().mockResolvedValue(undefined);
+        logWarnMock.mockReset();
     });
 
     it('hands the link step every event the run stored', async () => {
@@ -116,6 +118,12 @@ describe('new events after an ingestion run', () => {
         linkNewStoryEventsMock.mockReturnValue(new Promise(() => {}));
         const result = await ingest({ story_arc_mode_enabled: true }, 'links-slow-uuid');
         expect(result.eventsExtracted).toBeGreaterThan(0);
+    });
+
+    it('logs a rejected link step instead of leaving an unhandled rejection', async () => {
+        linkNewStoryEventsMock.mockRejectedValueOnce(new Error('the link step blew up'));
+        await ingest({ story_arc_mode_enabled: true }, 'links-reject-uuid');
+        await vi.waitFor(() => expect(logWarnMock).toHaveBeenCalledWith(expect.stringContaining('StoryArc link step of the new events failed'), expect.any(Error)));
     });
 
     it('does nothing when StoryArc mode is off', async () => {

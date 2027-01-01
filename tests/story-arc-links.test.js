@@ -1664,6 +1664,16 @@ describe('automatic linking around a generation and another run\'s panel', () =>
         expect(progressMock.show.mock.calls.some(([title]) => title === 'Linking story events')).toBe(true);
     });
 
+    it('resolves without a rejection when the request lists no event, or when reporting a failure itself throws', async () => {
+        await expect(linkNewStoryEvents({ collectionId: COLLECTION, settings })).resolves.toBeUndefined();
+        expect(listStoryEventsMock).not.toHaveBeenCalled();
+
+        listStoryEventsMock.mockRejectedValueOnce(new Error('the collection cannot be read'));
+        logWarnMock.mockImplementationOnce(() => { throw new Error('the logger broke'); });
+        await expect(linkNewStoryEvents({ collectionId: COLLECTION, newEventIds: ['evt-1'], settings })).resolves.toBeUndefined();
+        expect(logWarnMock).toHaveBeenCalledWith(expect.stringContaining('Linking new events failed'), expect.any(Error));
+    });
+
     // EB-05: the pass drives the panel handle show() returns, so a run that took the panel since keeps its Stop/verdict.
     it('drives the pass through the panel handle it got, and ends if another run took the panel while events were read', async () => {
         const collectionId = 'vf_eventbase_panel_handoff';

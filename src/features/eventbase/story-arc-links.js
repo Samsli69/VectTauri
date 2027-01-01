@@ -176,7 +176,9 @@ function _runDeferredAutoLinks() {
     if (!ready.length) return;
     for (const [collectionId] of ready) _forgetDeferredAutoLink(collectionId);
     for (const [collectionId, { newEventIds, settings }] of ready) {
-        void linkNewStoryEvents({ collectionId, newEventIds, settings });
+        void linkNewStoryEvents({ collectionId, newEventIds, settings }).catch(error => {
+            log.warn(`[VectFox-StoryArc] The deferred automatic link step of ${collectionId} failed:`, error);
+        });
     }
 }
 
@@ -696,8 +698,16 @@ async function _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided, 
  */
 export function linkNewStoryEvents(params) {
     // One link step at a time in a collection: the next lists its events once this one has stored its decisions, so an
-    // event is never decided twice at once.
-    return _inLinkTurn(params.collectionId, () => _linkNewStoryEvents(params));
+    // event is never decided twice at once. Never rejects: callers fire it off without awaiting it, so the failure its
+    // work catches, and anything thrown before that try (a malformed call, the turn queue), are logged here.
+    try {
+        return _inLinkTurn(params?.collectionId, () => _linkNewStoryEvents(params)).catch(error => {
+            log.warn('[VectFox-StoryArc] Linking new events failed:', error);
+        });
+    } catch (error) {
+        log.warn('[VectFox-StoryArc] Linking new events could not start:', error);
+        return Promise.resolve();
+    }
 }
 
 /**
@@ -743,9 +753,10 @@ function _hitSimilarityOf(hit) {
 }
 
 /** linkNewStoryEvents' work, in its turn. It never throws. */
-async function _linkNewStoryEvents({ collectionId, newEventIds: incomingIds, settings }) {
+async function _linkNewStoryEvents(params) {
     try {
-        if (!isStoryArcActive(settings) || !incomingIds.length) return;
+        const { collectionId, newEventIds: incomingIds, settings } = params ?? {};
+        if (!isStoryArcActive(settings) || !Array.isArray(incomingIds) || !incomingIds.length) return;
         const autoLink = settings.story_arc_auto_link !== false;
         if (autoLink) {
             // A full pass that failed or was stopped waits before the next read pays for it again.

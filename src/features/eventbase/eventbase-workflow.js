@@ -1459,7 +1459,10 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // leaves them to its caller, which links them in the open (D3 of eventbase-read-range-again.md).
     if (!isReadingAgain && settings?.story_arc_mode_enabled && insertedEventIds.length > 0 && !abortSignal?.aborted) {
         const { linkNewStoryEvents } = await import('./story-arc-links.js');
-        void linkNewStoryEvents({ collectionId, newEventIds: insertedEventIds, settings });
+        // Fire-and-forget, but never unobserved: a rejected link step is logged, not left as an unhandled rejection.
+        void linkNewStoryEvents({ collectionId, newEventIds: insertedEventIds, settings }).catch(error => {
+            log.warn('[EventBase] The StoryArc link step of the new events failed:', error);
+        });
     }
 
     // Notify the UI so the AutoSync page's status can turn to Up to date.
