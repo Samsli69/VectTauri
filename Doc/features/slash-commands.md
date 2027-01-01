@@ -167,7 +167,7 @@ When it would switch, it asks first, even when a script runs it: **Turn off** or
 
 `/vf-sync`
 
-Reads what EventBase hasn't read of the open chat, the same as **Sync chat** on the Action page. It asks first, with how many messages are waiting, then reads under the progress bar, where Stop ends the run.
+Reads what EventBase hasn't read of the open chat, the same as **Sync chat** on the Action page. It asks first, with how many messages are waiting, then reads under the progress bar, where Stop ends the run. If older messages are unread too, like ones you skipped, it counts them apart, and you pick **New messages only** or **Everything**.
 
 A chat that's up to date says so and reads nothing. A chat with nothing stored yet opens Vectorize Content instead, since a first read needs its choices.
 
@@ -196,7 +196,7 @@ Typed in the chat box, the box waits until the run ends, because TauriTavern sen
 
 `/vf-vectorize start=<ID> end=<ID> [again=true]`
 
-Reads the open chat from one message to another, by the IDs TauriTavern shows on each message, the same ones `/hide` takes. It reads only the windows that hold them which EventBase hasn't read, after the same question Sync asks, with how many messages are waiting.
+Reads the open chat from one message to another, by the IDs TauriTavern shows on each message, the same ones `/hide` takes. It reads only the windows that hold them which EventBase hasn't read, after a question like Sync's, with how many messages are waiting.
 
 ```
 /vf-vectorize start=10 end=20

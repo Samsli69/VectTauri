@@ -60,7 +60,9 @@ So use 1 on a strict free tier or a single local GPU. Go to 8 on a paid cloud pr
 Once a chat is vectorized, it has to keep up with the new messages. 2 ways:
 
 - **Auto-sync this chat**, on the **AutoSync** page, reads each new turn as you play. **Turns** sets how many turns go into 1 read, and a turn is your message and its reply.
-- **Sync chat**, on the **Action** page, reads what EventBase hasn't read yet, after you confirm. That's for when auto-sync is off.
+- **Sync chat**, on the **Action** page, reads what EventBase hasn't read yet, after you confirm the count. That's for when auto-sync is off.
+
+If older messages are unread too, like the ones you skipped with **Keep up from here**, Sync chat counts them apart from the new ones and lets you pick. **New messages only** leaves the older ones alone. **Everything** reads both, and you pay for each window.
 
 **Auto-sync new chats**, on the **AutoSync** page and off by default, skips both steps in a chat you start from scratch. At your first message in a chat with no collection, identified as new by the host or holding at most four messages at send time, it makes the chat's collection and turns auto-sync on, reading from the greeting. A toast says so. An older chat with no collection is left alone, since reading it all costs many model calls: vectorize it once as above. A branch or a checkpoint is left alone too: it asks before its first read, below.
 
