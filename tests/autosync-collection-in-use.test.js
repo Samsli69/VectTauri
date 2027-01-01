@@ -5,11 +5,15 @@
  * vectfox-multi-collection-per-chat.md), chosen as a user would: a collection chosen is put in use through EventBase's one
  * lock function, then the page is drawn again and the collections are said to have changed; "None in use here" does
  * nothing; New collection opens Vectorize Content on New collection, putting nothing in use.
+ * The options belong to the chat they were drawn for: a choice made after another chat was opened is refused, and
+ * the page is drawn again for the chat now open.
  */
 /* global document -- this file runs under the jsdom environment */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import $ from 'jquery';
 
+const host = vi.hoisted(() => ({ chatId: 'Harbor Keeper' }));
+vi.mock('../src/sillytavern/chat.js', () => ({ getCurrentChatId: () => host.chatId }));
 const eventbase = vi.hoisted(() => ({ useChatCollection: vi.fn(), openContentVectorizer: vi.fn() }));
 vi.mock('../src/features/eventbase/index.js', () => ({ ...eventbase }));
 
@@ -28,13 +32,16 @@ const choose = value => {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    host.chatId = 'Harbor Keeper';
     vi.stubGlobal('$', $);
     document.body.innerHTML = '<div id="VectFox_autosync_collection"></div>';
     bindCollectionInUse(SETTINGS, redraw);
-    document.getElementById('VectFox_autosync_collection').innerHTML = autoSyncCollectionMarkup([
+    const container = document.getElementById('VectFox_autosync_collection');
+    container.innerHTML = autoSyncCollectionMarkup([
         { registryKey: 'qdrant:first', name: 'Harbor Keeper', isLockedHere: false },
         { registryKey: 'qdrant:later', name: 'Harbor Keeper 2', isLockedHere: false },
     ]);
+    container.dataset.chatId = host.chatId;
     document.addEventListener('vectfox:collections-updated', updated);
 });
 
@@ -62,6 +69,32 @@ describe('Collection in use here', () => {
         expect(redraw).toHaveBeenCalledWith(SETTINGS);
         expect(eventbase.useChatCollection).not.toHaveBeenCalled();
         expect(updated).not.toHaveBeenCalled();
+        document.removeEventListener('vectfox:collections-updated', updated);
+    });
+
+    it('refuses a choice from a list drawn for another chat, and draws the page for the chat now open', async () => {
+        host.chatId = 'Harbor Night';
+        choose('qdrant:later');
+        await vi.waitFor(() => expect(redraw).toHaveBeenCalledWith(SETTINGS));
+        expect(eventbase.useChatCollection).not.toHaveBeenCalled();
+        expect(updated).not.toHaveBeenCalled();
+        document.removeEventListener('vectfox:collections-updated', updated);
+    });
+
+    it('refuses New collection from a list drawn for another chat too, drawing the page again', async () => {
+        host.chatId = 'Harbor Night';
+        choose(IN_USE_NEW);
+        await vi.waitFor(() => expect(redraw).toHaveBeenCalledWith(SETTINGS));
+        expect(eventbase.openContentVectorizer).not.toHaveBeenCalled();
+        expect(eventbase.useChatCollection).not.toHaveBeenCalled();
+        document.removeEventListener('vectfox:collections-updated', updated);
+    });
+
+    it('refuses a choice whose list was not drawn for the open chat', async () => {
+        document.getElementById('VectFox_autosync_collection').removeAttribute('data-chat-id');
+        choose('qdrant:later');
+        await vi.waitFor(() => expect(redraw).toHaveBeenCalledWith(SETTINGS));
+        expect(eventbase.useChatCollection).not.toHaveBeenCalled();
         document.removeEventListener('vectfox:collections-updated', updated);
     });
 });

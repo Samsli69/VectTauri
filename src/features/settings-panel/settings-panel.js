@@ -288,8 +288,10 @@ async function _offerEventBaseFork(settings, chatId) {
 }
 
 export async function refreshAutoSyncCheckbox(settings) {
+    const chatId = getCurrentChatId() ?? '';
     const $checkbox = $('#VectFox_autosync_enabled');
     const $status = $('#VectFox_autosync_status');
+    const $collection = $('#VectFox_autosync_collection');
 
     const { branchParentChatId, chatOwnCollections, getChatAutoSyncStatus, getDeletedTailRefusal, newChatStartStatus } = await import('../eventbase/index.js');
 
@@ -304,7 +306,9 @@ export async function refreshAutoSyncCheckbox(settings) {
     const deletedTailRefusal = status.registryKey ? getDeletedTailRefusal(status.registryKey) : null;
     // Collection in use here, over the chat's own collections (§1.2 of vectfox-multi-collection-per-chat.md), the one in
     // use chosen as the route gives it: a status with a collection in use carries its registry key.
-    $('#VectFox_autosync_collection').html(autoSyncCollectionMarkup(
+    // The chat drawn is recorded on the container, so a choice made after another chat was opened is refused instead
+    // of locking the old chat's collection in the new one (autosync-collection-in-use.js).
+    $collection.attr('data-chat-id', chatId).html(autoSyncCollectionMarkup(
         status.state === 'no-chat' ? [] : status.collections ?? chatOwnCollections(settings),
         status.registryKey ?? null,
     ));
