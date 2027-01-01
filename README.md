@@ -1306,6 +1306,7 @@ Sous **TauriTavern 2.4.0 ou plus**, VectTauri enregistre deux outils en lecture 
 | [Doc/formation/etat-des-lieux-2026-12-20.md](Doc/formation/etat-des-lieux-2026-12-20.md) | État des lieux fonctionnel, priorités, pistes de recherche et feuille de route (20/12/2026). |
 | [Doc/formation/audit-complet-2026-12-22.md](Doc/formation/audit-complet-2026-12-22.md) | Audit complet : bugs, écarts avec TauriTavern, concurrence, recherche, reste à faire et idées classées (22/12/2026). |
 | [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) §10 | Audit du 1er janvier 2027 (workflow multi-agent) : 6 bugs Majeurs, 37 Mineurs, points connus confirmés, documentation et tests à corriger. |
+| [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) §14 | Audit du 1er janvier 2027, 2e passe (après correctifs et portages VectFox 4.1.28 → 4.1.50) : 3 bugs Majeurs, 22 Mineurs, 9 Info ; 4 findings réfutés par la vérification. |
 | [Doc/formation/parcours-ia-llm.md](Doc/formation/parcours-ia-llm.md) | Parcours de formation IA/LLM en 8 modules, exercices, glossaire et guide de diagnostic. |
 | [Doc/formation/bibliographie-llm-rp.md](Doc/formation/bibliographie-llm-rp.md) | Bibliographie annotée : mémoire longue, RAG, agents et jeu de rôle. |
 | [Doc/formation/recall-lab-runs-2026-12-20.md](Doc/formation/recall-lab-runs-2026-12-20.md) | Runs Recall Lab réels des 19–20/12/2026 : 14 rapports, 5 jeux, résultats et limites. |
