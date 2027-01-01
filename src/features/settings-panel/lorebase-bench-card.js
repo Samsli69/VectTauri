@@ -131,8 +131,13 @@ function showFailure(error, title) {
 async function propose(settings) {
     const count = scenesCount();
     element(BENCH_ID.scenes).value = String(count);
+    // High Accuracy's pick asks again when Second look is on, so each scene may cost two calls to the LoreBase model.
+    const pickCallsMost = settings.lorebase_second_look === true ? count * 2 : count;
+    const secondLook = pickCallsMost > count
+        ? ` With Second look on, that is up to ${pickCallsMost} calls to the LoreBase model for High Accuracy's picks.`
+        : '';
     const isConfirmed = await confirmPopup([
-        { name: `Proposes labels for ${count} scenes: up to ${count} Jev calls, ${count} picks and ${count} judge calls.` },
+        { name: `Proposes labels for ${count} scenes: up to ${count} Jev calls, ${count} picks and ${count} judge calls.${secondLook}` },
         { text: 'They may be billed.' },
         { text: 'The judge is the LoreBase model, as High Accuracy: its marks are only proposals.' },
     ], { okButton: 'Propose labels', isCostly: true });

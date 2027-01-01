@@ -123,6 +123,17 @@ describe('the LoreBase bench card', () => {
         expect(proposeLabels).toHaveBeenCalledWith(expect.objectContaining({ count: 50, settings }));
     });
 
+    it("names up to twice the High Accuracy pick calls when Second look is on", async () => {
+        document.body.innerHTML = `<div id="VectFox_settings">${worldInfoPageMarkup()}</div>`;
+        bindLoreBaseBench({ ...settings, lorebase_second_look: true });
+        byId('VectFox_lorebase_bench_scenes').value = '3';
+        confirmPopup.mockResolvedValueOnce(false);
+        click('VectFox_lorebase_bench_propose');
+        await settle();
+        expect(JSON.stringify(confirmPopup.mock.calls.at(-1)[0])).toContain('up to 6 calls to the LoreBase model for High Accuracy\'s picks');
+        expect(proposeLabels).not.toHaveBeenCalled();
+    });
+
     it("lists each scene's candidates with their sources, the judge's marks checked, its notes and a Skip", async () => {
         await propose();
         expect(checks().map(box => box.checked)).toEqual([true, false, true]);
