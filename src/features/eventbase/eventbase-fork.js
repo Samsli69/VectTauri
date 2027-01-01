@@ -191,14 +191,16 @@ export async function forkEventBaseFromSource(settings, source) {
             throw Object.assign(new Error('Fork stopped by user'), { name: 'AbortError' });
         }
     };
-    progressTracker.show('Forking EventBase', 3, 'Steps', { unitLabel: 'Events' });
-    progressTracker.updateCurrentItem(targetCollectionId);
-    progressTracker.setCancelHandler(() => abortController.abort('user-stop'));
+    // The panel handle ties this fork's updates, Stop and verdict to its run: another run that took the panel since
+    // keeps its own.
+    const panel = progressTracker.show('Forking EventBase', 3, 'Steps', { unitLabel: 'Events' }) ?? progressTracker;
+    panel.updateCurrentItem(targetCollectionId);
+    panel.setCancelHandler(() => abortController.abort('user-stop'));
 
     let isCopyInProgress = false;
     let copiedChunks = [];
     try {
-        progressTracker.updateProgress(1, 'Reading parent events...');
+        panel.updateProgress(1, 'Reading parent events...');
         const sourceChunks = source.chunks ?? await fetchPortableChunks(source.collectionId, settings);
         copiedChunks = selectChunksBeforeSplit(sourceChunks, source.sharedPrefixLength)
             .map(chunk => toBranchChunk(chunk, chatUUID));
@@ -239,15 +241,15 @@ export async function forkEventBaseFromSource(settings, source) {
             throw new Error(`Collection ${targetCollectionId} already holds ${existingEvents.length} event(s), so nothing was forked: a fork only fills an empty collection. Delete or empty that collection first, or vectorize this chat from scratch.`);
         }
 
-        progressTracker.updateChunks(copiedChunks.length);
-        progressTracker.updateProgress(2, copiedChunks.length > 0 ? `Copying ${copiedChunks.length} events...` : 'Marking the parent\'s read windows...');
+        panel.updateChunks(copiedChunks.length);
+        panel.updateProgress(2, copiedChunks.length > 0 ? `Copying ${copiedChunks.length} events...` : 'Marking the parent\'s read windows...');
         if (copiedChunks.length > 0) {
             isCopyInProgress = true;
             await insertChunksWithVectors(targetCollectionId, copiedChunks, settings, (done, total) => {
-                progressTracker.updateEmbeddingProgress(done, total);
+                panel.updateEmbeddingProgress(done, total);
             }, abortController.signal);
         }
-        progressTracker.updateProgress(3, 'Activating for this chat...');
+        panel.updateProgress(3, 'Activating for this chat...');
         // A rename that landed while the copy ran moved its locks (followChatRenameOfCollections) and left its old
         // name behind: activate under the branch's current ID, and clear the parent's unlock under both names so no
         // lock stays on the old one whichever moment the rename fell in.
@@ -291,7 +293,7 @@ export async function forkEventBaseFromSource(settings, source) {
 
         isCopyInProgress = false;
         log.lifecycle(`[EventBase][fork] copied ${copiedChunks.length} event(s) from ${source.collectionId} into ${targetCollectionId}; tip=${tip}, split=${source.sharedPrefixLength}`);
-        progressTracker.complete(true, copiedChunks.length > 0 ? `Forked ${copiedChunks.length} events from the parent chat` : 'Forked the parent\'s read windows, with no events to copy');
+        panel.complete(true, copiedChunks.length > 0 ? `Forked ${copiedChunks.length} events from the parent chat` : 'Forked the parent\'s read windows, with no events to copy');
         return { collectionId: targetCollectionId, registryKey: targetRegistryKey, eventCount: copiedChunks.length, tip };
     } catch (error) {
         if (isCopyInProgress) {
@@ -305,10 +307,10 @@ export async function forkEventBaseFromSource(settings, source) {
             }
         }
         const isStopped = error?.name === 'AbortError';
-        if (!isStopped) progressTracker.addError(error.message);
-        progressTracker.complete(false, isStopped ? 'Fork stopped' : 'Fork failed');
+        if (!isStopped) panel.addError(error.message);
+        panel.complete(false, isStopped ? 'Fork stopped' : 'Fork failed');
         throw error;
     } finally {
-        progressTracker.clearCancelHandler();
+        panel.clearCancelHandler();
     }
 }

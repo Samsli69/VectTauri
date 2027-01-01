@@ -186,9 +186,11 @@ export async function describeReadingAgain({ settings, startFromMessage, endAtMe
  * @param {object} params.plan - describeReadingAgain's plan
  * @param {object} params.settings
  * @param {AbortSignal} params.signal - The run's Stop, which ends the link steps too
+ * @param {{panel?: object|null, onPanel?: Function}|null} [params.progressSink] - The run's progress panel handle, shared
+ *   with the reading's workflow and its link steps (content-vectorizer), so its verdict goes through the run's handle
  * @returns {Promise<{isSuccess: boolean, message: string}>}
  */
-export async function finishReadingAgain({ result, plan, settings, signal }) {
+export async function finishReadingAgain({ result, plan, settings, signal, progressSink = null }) {
     let links = null;
     let linkError = '';
     const hasEventsToDecide = (result.insertedEventIds?.length ?? 0) + (result.eventIdsWithMovedLinks?.length ?? 0) > 0;
@@ -201,6 +203,7 @@ export async function finishReadingAgain({ result, plan, settings, signal }) {
                 settings,
                 signal,
                 stepTitles: plan.stepTitles,
+                progressSink,
             });
         } catch (err) {
             log.warn('[EventBase] The links of a stretch read again could not be decided:', err);
@@ -209,6 +212,6 @@ export async function finishReadingAgain({ result, plan, settings, signal }) {
     }
     const verdict = readAgainVerdict({ ...result, windowCount: plan.windowCount }, links, { isStopped: signal.aborted, waitReason: plan.waitReason, linkError });
     log.lifecycle(`[EventBase] Stretch read again: ${verdict.message}`);
-    progressTracker.complete(verdict.isSuccess, verdict.message);
+    (progressSink?.panel ?? progressTracker).complete(verdict.isSuccess, verdict.message);
     return verdict;
 }

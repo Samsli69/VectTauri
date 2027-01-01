@@ -299,7 +299,10 @@ function closeForProgressOnTouch() {
 }
 
 function startRun() {
-    activeRun = { abortController: new AbortController(), isFromDialog: Boolean(session) };
+    // The panel handle the run's workflow gets (progressSink), so a run that took the panel since keeps its Stop and
+    // verdict; the pre-show handler stays for a run that shows no panel, as before.
+    const progressSink = { panel: null, onPanel: panel => panel.setCancelHandler?.(() => stopRun()) };
+    activeRun = { abortController: new AbortController(), isFromDialog: Boolean(session), progressSink };
     progressTracker.setCancelHandler(() => stopRun());
     showRunState();
     return activeRun.abortController.signal;
@@ -307,8 +310,8 @@ function startRun() {
 
 /** @param {string} [message] - What the page says once the run ends, where nothing else has said it */
 function endRun(message = '') {
-    progressTracker.clearCancelHandler();
-    const { isFromDialog } = activeRun;
+    const { isFromDialog, progressSink } = activeRun;
+    (progressSink?.panel ?? progressTracker).clearCancelHandler?.();
     activeRun = null;
     showRunState(message);
     // A run without the dialog has no close to announce.
@@ -674,10 +677,14 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
     if (activeRun) return null;
     log.lifecycle(`[EventBase] runEventBaseBackfill: starting... (resetCaches=${resetCaches})`);
     const signal = startRun();
+    const progressSink = activeRun.progressSink;
     // On a touch screen the panel shows at once and the dialog closes, so the quick exits below still leave the
     // Progress button a panel to open.
     const isPanelShownAtStart = isTouchScreen();
-    if (isPanelShownAtStart) progressTracker.show('EventBase Extraction', 0, 'Windows', { unitLabel: 'Messages', foundLabel: 'Events' });
+    if (isPanelShownAtStart) {
+        progressSink.panel = progressTracker.show('EventBase Extraction', 0, 'Windows', { unitLabel: 'Messages', foundLabel: 'Events' }) ?? progressTracker;
+        progressSink.onPanel?.(progressSink.panel);
+    }
     closeForProgressOnTouch();
     let endMessage = '';
     let ending = null;
@@ -699,9 +706,9 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
             if (resetCaches) await prepareForFreshExtraction(buildRegistryKey(archiveCollectionId, settings));
             log.verbose(`[EventBase] Archive upload route — collection: ${archiveCollectionId}, messages: ${messages.length}`);
 
-            result = await runEventBaseIngestion({ messages, startFromMessage, endAtMessage, chatUUID, settings, abortSignal: signal, parallelWindows, collectionIdOverride: archiveCollectionId, skipTipFallback: resetCaches, windowSizeOverride: windowSize });
+            result = await runEventBaseIngestion({ messages, startFromMessage, endAtMessage, chatUUID, settings, abortSignal: signal, parallelWindows, collectionIdOverride: archiveCollectionId, skipTipFallback: resetCaches, windowSizeOverride: windowSize, progressSink });
         } else {
-            result = await runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart, target });
+            result = await runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart, target, progressSink });
         }
         // No result: the run could not start, and said why.
         if (!result) return null;
@@ -712,12 +719,12 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
         // notice, as they are the user's to send again. A stretch read again links its events next, and its verdict
         // ends the panel.
         if (readAgainPlan) {
-            const verdict = await finishReadingAgain({ result, plan: readAgainPlan, settings, signal });
+            const verdict = await finishReadingAgain({ result, plan: readAgainPlan, settings, signal, progressSink });
             ending = { ...ending, shouldClose: ending.shouldClose && verdict.isSuccess, message: verdict.message };
             if (unfinishedWindowCount > 0 && !signal.aborted) notifyUnfinishedWindows(result);
-        } else if (signal.aborted) progressTracker.complete(false, `Stopped — saved ${result.eventsExtracted} events from ${result.windowsProcessed} windows so far`);
+        } else if (signal.aborted) (progressSink.panel ?? progressTracker).complete(false, `Stopped — saved ${result.eventsExtracted} events from ${result.windowsProcessed} windows so far`);
         else if (unfinishedWindowCount > 0) notifyUnfinishedWindows(result);
-        else if (!ending.shouldClose && isPanelShownAtStart) progressTracker.complete(true, ending.message);
+        else if (!ending.shouldClose && isPanelShownAtStart) (progressSink.panel ?? progressTracker).complete(true, ending.message);
         log.lifecycle(`[EventBase] Run ended: ${result.eventsExtracted} events from ${result.windowsProcessed} windows, ${result.windowsSkipped ?? 0} skipped, ${unfinishedWindowCount} unfinished`);
         endMessage = ending.message;
         if (ending.shouldClose) await closeContentVectorizer();
@@ -741,7 +748,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
         // A record left to its collection's events, which could not be read: nothing was read, and the user tries again.
         if (error?.code === EVENT_WINDOWS_UNREAD) {
             log.warn(`[EventBase] Run stopped before reading, the listing having met: ${error.problem}`, error);
-            progressTracker.complete(false, error.message);
+            (progressSink.panel ?? progressTracker).complete(false, error.message);
             toast.warning(error.message, 'VectFox', { timeOut: 10000 });
             return null;
         }
@@ -756,7 +763,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
             return null;
         }
         log.error('[EventBase] Backfill failed:', error);
-        progressTracker.complete(false, `EventBase failed: ${error.message}`);
+        (progressSink.panel ?? progressTracker).complete(false, `EventBase failed: ${error.message}`);
         // A configuration error, such as a model the provider does not offer, already says how to fix it.
         if (isInvalidModelConfigError(error)) notifyInvalidModel(error.message);
         else toast.error(`EventBase failed: ${error.message}`, 'VectFox');
@@ -775,7 +782,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
  *   windowSize?: number, collectionIdOverride?: string|null, readAgainPlan: object|null, recovery: object|null}} run
  * @returns {Promise<object|null>} The run's result, or null when it did not run, having said why
  */
-async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart = 0, target = null }) {
+async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart = 0, target = null, progressSink = null }) {
     const settings = extension_settings.vecttauri || {};
     const messageCount = storyMessages().length;
     if (!messageCount) {
@@ -804,6 +811,7 @@ async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWin
         skipTipFallback: resetCaches || Boolean(recovery),
         collectionIdOverride,
         windowSizeOverride: windowSize,
+        progressSink,
     });
 }
 

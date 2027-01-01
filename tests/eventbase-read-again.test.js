@@ -257,4 +257,17 @@ describe('finishReadingAgain', () => {
         expect(verdict.message).toContain('Links were not decided: Choose the StoryArc link model first.');
         expect(progressTracker.complete).toHaveBeenCalledWith(false, verdict.message);
     });
+
+    it('ends the panel through the run handle the caller shared with it, not a bare tracker call', async () => {
+        const plan = await describeMessages4To7();
+        linkEventsReadAgain.mockResolvedValue({ newEvents: tally(2, 2), movedLinks: tally(1, 1) });
+        const handle = { complete: vi.fn() };
+        const progressSink = { panel: handle };
+
+        const verdict = await finishReadingAgain({ result, plan, settings: SETTINGS, signal: new AbortController().signal, progressSink });
+
+        expect(linkEventsReadAgain).toHaveBeenCalledWith(expect.objectContaining({ progressSink }));
+        expect(handle.complete).toHaveBeenCalledWith(true, verdict.message);
+        expect(progressTracker.complete).not.toHaveBeenCalled();
+    });
 });

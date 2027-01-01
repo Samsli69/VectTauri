@@ -439,6 +439,23 @@ describe('a chat\'s Vectorize', () => {
         await vi.waitFor(() => expect(closed).toEqual(['closed']));
     });
 
+    it('hands the run a progress sink whose panel handle wires its Stop to this run', async () => {
+        host.runResult = 'until-stopped';
+        openContentVectorizer();
+        actionOn('vectorize').click();
+        await vi.waitFor(() => expect(runEventBaseOnOpenChat).toHaveBeenCalledTimes(1));
+        const { progressSink } = runOptions(0);
+        expect(progressSink).toMatchObject({ panel: null, onPanel: expect.any(Function) });
+
+        const handle = { setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), complete: vi.fn() };
+        progressSink.panel = handle;
+        progressSink.onPanel(handle);
+        expect(handle.setCancelHandler).toHaveBeenCalledWith(expect.any(Function));
+        handle.setCancelHandler.mock.calls.at(-1)[0]();
+        await vi.waitFor(() => expect(runState()).toContain('Stopping'));
+        await vi.waitFor(() => expect(handle.complete).toHaveBeenCalledWith(false, expect.stringContaining('Stopped')));
+    });
+
     it("asks first on a branch with no collection yet, as a new story read into a collection of its own, never its parent's, opening on Cancel as its yes pays for each window; Cancel reads nothing, and Resume asks the same", async () => {
         host.context.chatMetadata = { main_chat: 'Harbor Keeper - 2026-11-20' };
         host.answer = false;
@@ -695,6 +712,7 @@ describe('reading a stretch again', () => {
             progressTitle: 'Reading again, step 1 of 3: windows', skipTipFallback: false, windowSizeOverride: 6, collectionIdOverride: null,
         });
         expect(finishReadingAgain.mock.calls[0][0]).toMatchObject({ result: host.runResult, plan: host.readAgainPlan, settings: host.root.vecttauri });
+        expect(finishReadingAgain.mock.calls[0][0].progressSink).toBe(runEventBaseOnOpenChat.mock.calls[0][2].progressSink);
         await vi.waitFor(() => expect(host.dialogs).toHaveLength(0));
     });
 

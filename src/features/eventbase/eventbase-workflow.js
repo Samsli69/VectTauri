@@ -279,7 +279,7 @@ function messagesNamed(start, end) {
  *          insertedEventIds: event_id of each event the run stored; eventIdsWithMovedLinks: event_id of each event that
  *          held a StoryArc link to an event the run replaced
  */
-export async function runEventBaseIngestion({ messages, chatUUID, settings, abortSignal: userStop = null, run = null, progressPlan = null, collectionIdOverride = null, parallelWindows = 3, isAutoSync = false, suppressAutoSyncPopup = false, skipTipFallback = false, windowSizeOverride = undefined, windowOverlapOverride = undefined, startFromMessage = 1, endAtMessage = null, isReadingAgain = false, gridStart = 0, recovery = null, shouldCompleteProgress = true, progressTitle = 'EventBase Extraction', target = null }) {
+export async function runEventBaseIngestion({ messages, chatUUID, settings, abortSignal: userStop = null, run = null, progressPlan = null, collectionIdOverride = null, parallelWindows = 3, isAutoSync = false, suppressAutoSyncPopup = false, skipTipFallback = false, windowSizeOverride = undefined, windowOverlapOverride = undefined, startFromMessage = 1, endAtMessage = null, isReadingAgain = false, gridStart = 0, recovery = null, shouldCompleteProgress = true, progressTitle = 'EventBase Extraction', target = null, progressSink = null }) {
     // What stops the run: the end of auto-sync before a reply's run, or else the user's Stop. A run no caller
     // gave a signal to (auto-sync after a reply) owns one, which the progress panel's Stop fires (registered
     // where the panel is shown below; progressTracker.complete clears the handler at every end of the run).
@@ -528,19 +528,28 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     log.lifecycle(`[EventBase] Ingestion: ${messages.length} messages → ${windows.length} windows from message ${startFromMessage} (size=${windowSize}, overlap=${windowOverlap})`);
 
     const showProgressModal = !isAutoSync || settings.autosync_show_progress_modal === true;
+    // The run's progress panel handle: the one show() returns, so a run that took the panel since keeps its Stop and
+    // verdict (progress-tracker.js owner token). A run that shows no panel keeps driving the tracker as before, which
+    // a protected owner ignores. progressSink lets a caller around this run (content-vectorizer's stop and verdict, a
+    // read again's link steps) drive the same run through the same handle.
+    let panel = progressTracker;
     if (showProgressModal) {
-        progressTracker.show(progressTitle, windows.length, 'Windows', { unitLabel: 'Messages', foundLabel: 'Events' });
+        panel = progressTracker.show(progressTitle, windows.length, 'Windows', { unitLabel: 'Messages', foundLabel: 'Events' }) ?? progressTracker;
+    }
+    if (progressSink) {
+        progressSink.panel = panel;
+        progressSink.onPanel?.(panel);
     }
     // The panel's Stop for a run that owns its signal (above): pressing it aborts the run's extraction calls,
     // inserts and waits. A caller that brought its own signal already wired the panel to it.
-    if (ownStop) progressTracker.setCancelHandler?.(() => ownStop.abort());
+    if (ownStop) panel.setCancelHandler?.(() => ownStop.abort());
 
     const totalLegacyChunks = Number(progressPlan?.totalChunks) || 0;
     const legacyStrategy = progressPlan?.strategy || 'per_message';
     const legacyBatchSize = Math.max(1, Number(progressPlan?.batchSize) || 1);
     if (totalLegacyChunks > 0) {
         // Keep the CHUNKS card on legacy math (total + remaining), like standard vectorization.
-        progressTracker.updateEmbeddingProgress(0, totalLegacyChunks);
+        panel.updateEmbeddingProgress(0, totalLegacyChunks);
     }
 
     let eventsExtracted = 0;
@@ -983,7 +992,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     // retry attempts look identical to a stall and users press Stop
                     // unnecessarily (which gives up the retry that probably would
                     // have worked).
-                    progressTracker.updateProgress(
+                    panel.updateProgress(
                         resendPassesDone > 0 ? windows.length : nextBatchFirstIdx,
                         `Insert retry ${attempt}/3 — waiting ${backoffMs/1000}s...`,
                     );
@@ -1123,11 +1132,11 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 strategy: legacyStrategy,
                 batchSize: legacyBatchSize,
             });
-            progressTracker.updateEmbeddingProgress(processedLegacyChunks, totalLegacyChunks);
+            panel.updateEmbeddingProgress(processedLegacyChunks, totalLegacyChunks);
         }
 
-        progressTracker.updateChunks(eventsExtracted);
-        progressTracker.updateProgress(
+        panel.updateChunks(eventsExtracted);
+        panel.updateProgress(
             advancedWindowIdx,
             `${eventsExtracted} event(s) found, processing windows...`,
         );
@@ -1187,7 +1196,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             if (pendingExtract) {
                 try { await pendingExtract; } catch (_) { /* swallow */ }
             }
-            progressTracker.complete(false, stoppedText);
+            panel.complete(false, stoppedText);
             // The windows already replaced keep a walk through them, and the listener hears what the run stored.
             const eventIdsWithMovedLinks = await endRun();
             return { eventsExtracted, windowsProcessed, windowsSkipped, windowsTimedOut, windowsFailed, memoryKnown, memoryLinked, insertedEventIds, eventIdsWithMovedLinks };
@@ -1275,7 +1284,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             if (isCounted) resendPassesCounted += 1;
             const passText = isCounted ? `, pass ${resendPassesCounted}/${WINDOW_RESEND_BACKOFF_MS.length}` : '';
             log.warn(`[EventBase] Sending ${windowsToResend.length} failed window(s) again in ${Math.ceil(backoffMs / 1000)}s${passText}`);
-            progressTracker.updateProgress(windows.length, refusedUntil.length
+            panel.updateProgress(windows.length, refusedUntil.length
                 ? `The provider refused several calls: waiting ${Math.ceil(backoffMs / 1000)} s, then sending ${windowsToResend.length} window(s) again...`
                 : `Sending ${windowsToResend.length} failed window(s) again${passText}...`);
             await waitUnlessAborted(backoffMs, abortSignal);
@@ -1313,7 +1322,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 if (pendingInsert) {
                     try { await pendingInsert; } catch (_) { /* secondary */ }
                 }
-                progressTracker.complete(false, `EventBase fatal error: ${winner.error.message}`);
+                panel.complete(false, `EventBase fatal error: ${winner.error.message}`);
                 throw await endRunBeforeFailing(winner.error);
             }
             queuedResult = winner.result;
@@ -1332,14 +1341,14 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 }
                 if (winner.error?.name === 'AbortError' || abortSignal?.aborted) {
                     if (pendingInsertTally) { foldTally(pendingInsertTally); pendingInsertTally = null; }
-                    progressTracker.complete(false, stoppedText);
+                    panel.complete(false, stoppedText);
                     const eventIdsWithMovedLinks = await endRun();
                     return { eventsExtracted, windowsProcessed, windowsSkipped, windowsTimedOut, windowsFailed, memoryKnown, memoryLinked, insertedEventIds, eventIdsWithMovedLinks };
                 }
                 // Surface the Qdrant error to the user. EventBaseFatalError
                 // is caught at the UI layer and turned into a popup.
                 const errMsg = winner.error?.message || String(winner.error);
-                progressTracker.complete(false, `Stopped — ${errMsg}`);
+                panel.complete(false, `Stopped — ${errMsg}`);
                 throw await endRunBeforeFailing(winner.error);
             }
             // Insert succeeded — fold tally and update progress.
@@ -1350,7 +1359,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                 if (pendingExtract) {
                     try { await pendingExtract; } catch (_) { /* swallow */ }
                 }
-                progressTracker.complete(false, `EventBase fatal error: ${tally.fatalError.message}`);
+                panel.complete(false, `EventBase fatal error: ${tally.fatalError.message}`);
                 throw await endRunBeforeFailing(tally.fatalError);
             }
             foldTally(tally);
@@ -1389,7 +1398,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
                     `and Qdrant. Investigate the Similharity plugin log for the time range ` +
                     `of this run.`,
                 );
-                progressTracker.complete(false,
+                panel.complete(false,
                     `Silent loss detected: ${eventsExtracted - storedCount} event(s) inserted but not stored. Check console.`,
                 );
                 throw Object.assign(
@@ -1413,14 +1422,14 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     if (!shouldCompleteProgress) {
         log.verbose('[EventBase] The progress panel stays open for the next step of the run');
     } else if (windowsTimedOut > 0) {
-        progressTracker.complete(false,
+        panel.complete(false,
             `EventBase: ${windowsTimedOut} window(s) timed out — ${eventsExtracted} event(s) extracted. Raise "Extraction timeout" (Advanced view) on the ChatHistory page, or check that your model or endpoint is responding.`);
     } else if (windowsFailed > 0) {
         // A window that errored stored nothing and was never marked extracted, so
         // reporting the run green told the user "this chat has no events" when the
         // truth was "every request failed" (issue #14). Name the first reason —
         // these failures are near-always the same cause repeated.
-        progressTracker.complete(false,
+        panel.complete(false,
             `EventBase: ${windowsFailed} window(s) failed — ${eventsExtracted} event(s) extracted.`
             + (firstFailureDetail ? ` First error: ${firstFailureDetail}` : ' See the console for details.'));
     } else {
@@ -1430,7 +1439,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
         const memoryNote = memoryKnown > 0 || memoryLinked > 0
             ? `; ${memoryKnown} skipped as already known, ${memoryLinked} linked as updates`
             : '';
-        progressTracker.complete(true, `EventBase: extracted ${eventsExtracted} event(s) from ${windowsProcessed} window(s)${memoryNote}${waitingNote}`);
+        panel.complete(true, `EventBase: extracted ${eventsExtracted} event(s) from ${windowsProcessed} window(s)${memoryNote}${waitingNote}`);
     }
 
     log.lifecycle(`[EventBase] Ingestion complete: extracted=${eventsExtracted}, processed=${windowsProcessed}, skipped=${windowsSkipped}, timedOut=${windowsTimedOut}, failed=${windowsFailed}`
@@ -1460,9 +1469,13 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     if (!isReadingAgain && settings?.story_arc_mode_enabled && insertedEventIds.length > 0 && !abortSignal?.aborted) {
         const { linkNewStoryEvents } = await import('./story-arc-links.js');
         // Fire-and-forget, but never unobserved: a rejected link step is logged, not left as an unhandled rejection.
-        void linkNewStoryEvents({ collectionId, newEventIds: insertedEventIds, settings }).catch(error => {
-            log.warn('[EventBase] The StoryArc link step of the new events failed:', error);
-        });
+        try {
+            void Promise.resolve(linkNewStoryEvents({ collectionId, newEventIds: insertedEventIds, settings })).catch(error => {
+                log.warn('[EventBase] The StoryArc link step of the new events failed:', error);
+            });
+        } catch (error) {
+            log.warn('[EventBase] The StoryArc link step of the new events could not start:', error);
+        }
     }
 
     // Notify the UI so the AutoSync page's status can turn to Up to date.

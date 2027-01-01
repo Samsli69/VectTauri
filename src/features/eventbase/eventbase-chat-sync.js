@@ -602,6 +602,7 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
     windowSizeOverride = undefined,
     recovery = null,
     target = null,
+    progressSink = null,
 } = {}) {
     const chatId = getCurrentChatId();
     if (!chatId) {
@@ -644,6 +645,7 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
         skipTipFallback,
         collectionIdOverride,
         windowSizeOverride,
+        progressSink,
         ...(target ? { target } : {}),
     };
     let result;
@@ -659,7 +661,7 @@ export async function runEventBaseOnOpenChat(settings, abortSignal = null, {
     } else result = await runEventBaseIngestion(params);
 
     if (chatId !== getCurrentChatId()) {
-        progressTracker.complete(false, 'Chat changed during vectorization');
+        (progressSink?.panel ?? progressTracker).complete(false, 'Chat changed during vectorization');
         throw new Error('Chat changed during vectorization');
     }
     return result;

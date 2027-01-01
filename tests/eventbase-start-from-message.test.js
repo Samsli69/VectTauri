@@ -182,4 +182,23 @@ describe('a run from a later message', () => {
 
         expect(progressTracker.updateEmbeddingProgress).toHaveBeenLastCalledWith(8, 8);
     });
+
+    it('drives the panel through the handle show returns, and hands it to the caller\'s progress sink', async () => {
+        const chatUUID = newChatUUID();
+        const handle = {
+            setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), updateProgress: vi.fn(), updateEmbeddingProgress: vi.fn(),
+            updateChunks: vi.fn(), complete: vi.fn(), addError: vi.fn(), updateCurrentItem: vi.fn(),
+        };
+        progressTracker.show.mockReturnValueOnce(handle);
+        const progressSink = { panel: null, onPanel: vi.fn() };
+
+        await run(buildChat(8), chatUUID, { progressSink });
+
+        expect(progressSink.panel).toBe(handle);
+        expect(progressSink.onPanel).toHaveBeenCalledWith(handle);
+        expect(handle.updateProgress).toHaveBeenCalled();
+        expect(handle.complete).toHaveBeenCalledWith(true, expect.stringContaining('EventBase: extracted'));
+        expect(progressTracker.updateProgress).not.toHaveBeenCalled();
+        expect(progressTracker.complete).not.toHaveBeenCalled();
+    });
 });

@@ -62,7 +62,11 @@ vi.mock('../src/features/eventbase/eventbase-chat-collections.js', () => ({
     }),
     useChatCollection: vi.fn(),
 }));
-vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: new Proxy({}, { get: () => () => {} }) }));
+const progress = vi.hoisted(() => ({
+    show: vi.fn(), updateCurrentItem: vi.fn(), setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), updateProgress: vi.fn(),
+    updateChunks: vi.fn(), updateEmbeddingProgress: vi.fn(), addError: vi.fn(), complete: vi.fn(),
+}));
+vi.mock('../src/shared/progress-tracker.js', () => ({ progressTracker: progress }));
 vi.mock('../src/sillytavern/log.js', () => ({
     log: { lifecycle: vi.fn(), verbose: vi.fn(), trace: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -72,6 +76,7 @@ const { insertChunksWithVectors, removeCollectionLock } = await import('../src/f
 const { deleteVectorItems, getSavedHashes } = await import('../src/features/vector-backend/index.js');
 const { useChatCollection } = await import('../src/features/eventbase/eventbase-chat-collections.js');
 const { markWindowExtracted, setVectorizationTip, writeEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
+const { progressTracker } = await import('../src/shared/progress-tracker.js');
 const { rememberChatRename } = await import('../src/shared/renamed-chat.js');
 
 const SETTINGS = { vector_backend: 'qdrant' };
@@ -148,6 +153,23 @@ describe('the chat a fork writes into', () => {
         await expect(forkEventBaseFromSource(SETTINGS, source)).resolves.toMatchObject({ registryKey: `qdrant:${BRANCH_FIRST}`, eventCount: 1 });
         expect(insertChunksWithVectors.mock.calls[0][0]).toBe(BRANCH_FIRST);
         expect(useChatCollection).toHaveBeenCalledWith(`qdrant:${BRANCH_FIRST}`, { chatId: 'Harbor Night - branch' });
+    });
+
+    it('drives its panel through the handle show returns, so a run that took the panel since keeps its own', async () => {
+        const handle = {
+            updateCurrentItem: vi.fn(), setCancelHandler: vi.fn(), clearCancelHandler: vi.fn(), updateProgress: vi.fn(),
+            updateChunks: vi.fn(), updateEmbeddingProgress: vi.fn(), addError: vi.fn(), complete: vi.fn(),
+        };
+        progressTracker.show.mockReturnValueOnce(handle);
+        const { source } = await findEventBaseForkSource(SETTINGS);
+
+        await forkEventBaseFromSource(SETTINGS, source);
+
+        expect(handle.setCancelHandler).toHaveBeenCalledWith(expect.any(Function));
+        expect(handle.updateProgress).toHaveBeenCalled();
+        expect(handle.complete).toHaveBeenCalledWith(true, expect.stringContaining('Forked 1 event'));
+        expect(handle.clearCancelHandler).toHaveBeenCalled();
+        expect(progressTracker.complete).not.toHaveBeenCalled();
     });
 
     it.each([

@@ -1328,6 +1328,25 @@ describe('linkEventsReadAgain', () => {
         });
     });
 
+    it('drives each link step through the panel handle show returns and hands it to the reading\'s sink', async () => {
+        const handles = [0, 1].map(() => (
+            { addError: vi.fn(), updateEmbeddingProgress: vi.fn(), updateProgress: vi.fn(), complete: vi.fn() }
+        ));
+        progressMock.show.mockReturnValueOnce(handles[0]).mockReturnValueOnce(handles[1]);
+        const progressSink = { onPanel: vi.fn() };
+        callLlmForJsonMock.mockResolvedValueOnce({ results: [{ event: 'N1', links: [] }, { event: 'N2', links: [] }] });
+        callLlmForJsonMock.mockResolvedValueOnce({ links: [] });
+
+        await readAgainLinks({ progressSink });
+
+        expect(progressSink.panel).toBe(handles[1]);
+        expect(progressSink.onPanel).toHaveBeenCalledWith(handles[0]);
+        expect(progressSink.onPanel).toHaveBeenLastCalledWith(handles[1]);
+        expect(handles[0].updateEmbeddingProgress).toHaveBeenLastCalledWith(2, 2);
+        expect(handles[1].updateEmbeddingProgress).toHaveBeenLastCalledWith(1, 1);
+        expect(progressMock.updateEmbeddingProgress).not.toHaveBeenCalled();
+    });
+
     it('decides nothing once stopped, leaving every event for the StoryArc tab', async () => {
         const tallies = await readAgainLinks({ signal: AbortSignal.abort() });
 

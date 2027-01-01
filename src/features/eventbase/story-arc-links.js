@@ -957,6 +957,8 @@ export async function autoLinkFirstPass(settings, { parallelCalls = parallelCall
  * @param {object} params.settings
  * @param {AbortSignal} params.signal - The reading's Stop
  * @param {{newEvents: string, movedLinks: string}} params.stepTitles - The progress panel's title for each step
+ * @param {{panel?: object|null, onPanel?: Function}|null} [params.progressSink] - The reading's progress panel handle, so
+ *   its link steps and the verdict that follows drive the panel through the same run handle
  * @returns {Promise<{newEvents: object, movedLinks: object}>} each step's tally: total, finishedCount, linkedCount,
  *   failedCount, droppedLinkCount and stopReason
  * @throws When the link model is not ready, or the collection's events cannot be read
@@ -968,7 +970,7 @@ export function linkEventsReadAgain(params) {
 }
 
 /** linkEventsReadAgain' work, in the collection's link turn. */
-async function _linkEventsReadAgain({ collectionId, newEventIds, eventIdsWithMovedLinks, settings, signal, stepTitles }) {
+async function _linkEventsReadAgain({ collectionId, newEventIds, eventIdsWithMovedLinks, settings, signal, stepTitles, progressSink = null }) {
     const llmConnection = resolveStoryLinkLlmConfig(settings);
     if (!llmConnection.ok) throw new Error(llmConnection.problem ?? `StoryArc link model is not ready: ${llmConnection.reason}`);
     const events = await _readEventsWithVectors(collectionId, settings);
@@ -988,7 +990,11 @@ async function _linkEventsReadAgain({ collectionId, newEventIds, eventIdsWithMov
                 tallies[key] = { total: toLink.length, finishedCount: 0, linkedCount: 0, failedCount: 0, droppedLinkCount: 0, stopReason: '' };
                 continue;
             }
-            progressTracker.show(stepTitles[key], toLink.length, 'Events', { unitLabel: 'Events' });
+            const panel = progressTracker.show(stepTitles[key], toLink.length, 'Events', { unitLabel: 'Events' }) ?? progressTracker;
+            if (progressSink) {
+                progressSink.panel = panel;
+                progressSink.onPanel?.(panel);
+            }
             const tally = await _linkEvents({
                 events: toLink,
                 parallelCalls: parallelCallsOf(settings),
@@ -997,10 +1003,10 @@ async function _linkEventsReadAgain({ collectionId, newEventIds, eventIdsWithMov
                 llmConnection,
                 settings,
                 run,
-                onEventFailed: (event, err) => progressTracker.addError(`Message ${event.source_window_start}: ${err?.message || err}`),
+                onEventFailed: (event, err) => panel.addError(`Message ${event.source_window_start}: ${err?.message || err}`),
                 onEventFinished: (stepTally) => {
-                    progressTracker.updateEmbeddingProgress(stepTally.finishedCount, toLink.length);
-                    progressTracker.updateProgress(stepTally.finishedCount, `${stepTally.linkedCount} events linked, ${stepTally.failedCount} failed`);
+                    panel.updateEmbeddingProgress(stepTally.finishedCount, toLink.length);
+                    panel.updateProgress(stepTally.finishedCount, `${stepTally.linkedCount} events linked, ${stepTally.failedCount} failed`);
                 },
             });
             tallies[key] = { total: toLink.length, ...tally };
