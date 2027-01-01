@@ -137,6 +137,27 @@ describe('getCorpusStats', () => {
         expect(stats.documentFrequencies).toEqual(expected.documentFrequencies);
     });
 
+    it('reads every page past the 10 000-chunk page size instead of stopping at one page (CORPUS-STATS-10K)', async () => {
+        const emptyPage = Array.from({ length: 10000 }, (_, i) => ({ id: `empty-${i}`, text: '' }));
+        const tail = makeCorpus(3).map((item, i) => ({ ...item, id: `tail-${i}` }));
+        fetchMock.mockImplementation(async (_url, init) => {
+            const body = JSON.parse(init.body);
+            if (body.offset === 0) return { ok: true, json: async () => ({ items: emptyPage, hasMore: true }) };
+            if (body.offset === 10000) return { ok: true, json: async () => ({ items: tail, hasMore: false }) };
+            throw new Error(`unexpected offset ${body.offset}`);
+        });
+
+        const stats = await getCorpusStats('col-pages', SETTINGS);
+        const expected = referenceStats([...emptyPage, ...tail]);
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).offset)).toEqual([0, 10000]);
+        expect(fetchMock.mock.calls.every(([, init]) => JSON.parse(init.body).limit === 10000)).toBe(true);
+        expect(stats.totalDocs).toBe(10003);
+        expect(stats.documentFrequencies).toEqual(expected.documentFrequencies);
+        expect(stats.avgDocLength).toBeCloseTo(expected.avgDocLength, 12);
+    });
+
     it('keeps the exact numbers of the pre-slicing build for a fixed corpus', async () => {
         const items = makeCorpus(300);
         fetchMock.mockResolvedValueOnce(responseWith(items));

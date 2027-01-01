@@ -40,6 +40,7 @@ import { log } from '../../sillytavern/log.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
 import { qdrantTarget } from './qdrant-target.js';
+import { readEveryPage } from '../../shared/paged-listing.js';
 
 const _cache = new Map(); // cacheKey -> { totalDocs, documentFrequencies, avgDocLength, builtAt, tokenizerMode }
 const _inflight = new Map(); // cacheKey -> Promise (dedupe concurrent fetches)
@@ -104,9 +105,11 @@ function _isSameGeneration(collectionId, captured) {
     );
 }
 
+// Chunks per /chunks/list page. Every page is read (readEveryPage): a collection
+// larger than one page used to stop at 10 000 chunks with no hint that it did.
 const FETCH_LIMIT = 10000;
 
-// The tokenize stage walks up to FETCH_LIMIT chunks. Tokenizing them all in one
+// The tokenize stage walks every chunk of the collection. Tokenizing them all in one
 // synchronous loop freezes the page for the whole build (CJK segmenters make
 // that seconds on a large collection), so the work is sliced: a slice ends
 // after TOKENIZE_BATCH_SIZE chunks or TOKENIZE_SLICE_MS of wall time, whichever
@@ -254,31 +257,40 @@ async function _buildStats(collectionId, settings, generation, tokenizerMode) {
     const tStart = _now();
 
     // Stage 1 — HTTP fetch
-    const tFetch = _now();
     const target = _pluginBackendName(settings) === 'qdrant' ? qdrantTarget(collectionId, settings) : { collectionId, filters: {} };
-    const response = await fetch('/api/plugins/similharity/chunks/list', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({
-            backend: _pluginBackendName(settings),
-            collectionId: target.collectionId,
-            filters: target.filters,
-            source: settings?.embedding_provider || 'transformers',
-            model: getModelFromSettings(settings),
-            limit: FETCH_LIMIT,
-            includeVectors: false,
-        }),
-    });
-    if (!response.ok) {
-        throw new Error(`chunks/list ${response.status}: ${await readErrorBody(response)}`);
-    }
-    const tFetchMs = _ms(tFetch);
+    let fetchMs = 0;
+    let parseMs = 0;
+    // Read every page: the listing answers `hasMore` (or a total) until the last one,
+    // so a collection larger than FETCH_LIMIT chunks is counted in full.
+    const items = await readEveryPage(async offset => {
+        const tFetch = _now();
+        const response = await fetch('/api/plugins/similharity/chunks/list', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({
+                backend: _pluginBackendName(settings),
+                collectionId: target.collectionId,
+                filters: target.filters,
+                source: settings?.embedding_provider || 'transformers',
+                model: getModelFromSettings(settings),
+                offset,
+                limit: FETCH_LIMIT,
+                includeVectors: false,
+            }),
+        });
+        if (!response.ok) {
+            throw new Error(`chunks/list ${response.status}: ${await readErrorBody(response)}`);
+        }
+        fetchMs += _now() - tFetch;
 
-    // Stage 2 — JSON parse
-    const tParse = _now();
-    const data = await response.json();
-    const items = Array.isArray(data?.items) ? data.items : [];
-    const tParseMs = _ms(tParse);
+        // Stage 2 — JSON parse
+        const tParse = _now();
+        const data = await response.json();
+        parseMs += _now() - tParse;
+        return data;
+    });
+    const tFetchMs = Math.round(fetchMs);
+    const tParseMs = Math.round(parseMs);
 
     // Stage 3 — Tokenize every chunk + accumulate df. This is CPU-bound JS on
     // the main thread; for CJK collections with Jieba/Intl.Segmenter it often
