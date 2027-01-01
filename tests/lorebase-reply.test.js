@@ -543,6 +543,21 @@ describe('Carry over', () => {
         expect(host.context.chatMetadata).not.toHaveProperty('vectfox_lorebase_recent');
     });
 
+    it('answers the user message a hidden system note follows, so a swipe carries nothing from the reply it replaces', async () => {
+        const carry = { ...settings, ...fast, lorebase_carry_replies: 1 };
+        host.jevAnswer = { yes: { e1: 0.64, e2: 0.1 } };
+        await prepareLoreForReply('normal', carry);
+        host.context.chat.push(
+            { name: 'Keeper Orrin', mes: 'Aye.', is_user: false },
+            { name: 'Narrator', mes: 'The scene moves on.', is_user: true, is_system: true },
+        );
+        afterCommands('swipe', {});
+        host.jevAnswer = { yes: { e1: 0.1, e2: 0.1 } };
+        const swiped = await prepareLoreForReply('swipe', carry);
+        expect(swiped.sentPicks).toEqual([]);
+        expect(host.context.chatMetadata.vectfox_lorebase_recent).toEqual([{ at: 1, entries: [] }]);
+    });
+
     it('keeps what each member of a group chat sent to one message, and carries it over to the next', async () => {
         const carry = { ...settings, ...fast, lorebase_carry_replies: 2 };
         Object.assign(host.context, { groupId: 'group-1', name2: 'Keeper Orrin' });

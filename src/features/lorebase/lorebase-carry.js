@@ -8,6 +8,7 @@
 import { getContext, saveChatMetadataField } from '../../sillytavern/chat.js';
 import { chatMessages } from '../../shared/chat-messages.js';
 import { carriedFrom, recentSendsOf, withSendsRecorded } from './lorebase-extras-core.js';
+import { lastUserMessageIndex } from './lorebase-scene-core.js';
 
 // The field of a chat's metadata that holds what its last replies sent.
 const RECENT_KEY = 'vectfox_lorebase_recent';
@@ -17,7 +18,7 @@ const RECENT_KEY = 'vectfox_lorebase_recent';
  * @returns {number|null}
  */
 export function answeredMessageIndex() {
-    const index = chatMessages().findLastIndex(message => message?.is_user);
+    const index = lastUserMessageIndex(chatMessages());
     return index >= 0 ? index : null;
 }
 

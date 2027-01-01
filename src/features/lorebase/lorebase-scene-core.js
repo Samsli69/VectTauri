@@ -8,6 +8,16 @@
 const SCENE_MESSAGE_COUNT = 6;
 
 /**
+ * The index in a stored chat of its last user message, the one the next reply answers; -1 when it has none. A
+ * message marked hidden that carries the user's role is not a message the reply answers.
+ * @param {Array<{is_user?: boolean, is_system?: boolean}>} chat - The stored chat, oldest first
+ * @returns {number}
+ */
+export function lastUserMessageIndex(chat) {
+    return chat.findLastIndex(message => message?.is_user && !message?.is_system);
+}
+
+/**
  * The scene's messages from the stored chat: the last 6 that hold text, up to and including the user's last message,
  * so a swipe, a regenerate or a continue leaves out the reply it replaces. Hidden messages are left out, each text is
  * as readText leaves it, and a message it leaves empty is dropped. Only the messages the scene needs are read.
@@ -17,7 +27,7 @@ const SCENE_MESSAGE_COUNT = 6;
  *   user's last message holds no text once read
  */
 export function sceneMessages(chat, readText) {
-    const lastUserIndex = chat.findLastIndex(message => message.is_user && !message.is_system);
+    const lastUserIndex = lastUserMessageIndex(chat);
     if (lastUserIndex < 0) return null;
     const messages = [];
     for (let index = lastUserIndex; index >= 0 && messages.length < SCENE_MESSAGE_COUNT; index -= 1) {

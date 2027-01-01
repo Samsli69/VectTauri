@@ -18,6 +18,7 @@ import { getTokenCountAsync } from '../../sillytavern/tokenizers.js';
 import { checkWorldInfo, world_info_include_names } from '../../sillytavern/world-info.js';
 import { chatMessages } from '../../shared/chat-messages.js';
 import { scanLeftToSillyTavern } from './lorebase-delivery.js';
+import { lastUserMessageIndex } from './lorebase-scene-core.js';
 import { pickTokens, replyReport, selectedTextsSentByKeys } from './lorebase-tester-core.js';
 
 const KEPT_REPORTS = 20;
@@ -97,7 +98,7 @@ export function recordReplyReport({ lore, books, type, accuracy, seconds, isRepl
     }
     // The user message the pick answered, which a bench label is of (lorebase-bench-labels-core.js).
     const messages = chatMessages();
-    const sceneIndex = messages.findLastIndex(message => message?.is_user);
+    const sceneIndex = lastUserMessageIndex(messages);
     const report = {
         id: nextReportId++, chatId: chatId === undefined ? currentChatId : chatId ?? null, type, accuracy, madeAt: Date.now(), ...body,
         sceneIndex: sceneIndex >= 0 ? sceneIndex : null, lastUserMessage: sceneIndex >= 0 ? String(messages[sceneIndex].mes ?? '') : '',

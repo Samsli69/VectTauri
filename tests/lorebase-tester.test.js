@@ -245,6 +245,16 @@ describe('measuring a report', () => {
         expect(tester.loreBaseReports()[0]).toMatchObject({ sceneIndex: null, lastUserMessage: '' });
     });
 
+    it('answers the last user message, ignoring a hidden message the user role carries', () => {
+        host.context.chat = [
+            { mes: 'Who keeps it tonight?', is_user: true },
+            { mes: 'The lamp is lit.', is_user: false },
+            { mes: 'The scene moves on.', is_user: true, is_system: true },
+        ];
+        tester.recordReplyReport({ lore: replyLore(), books, type: 'try', accuracy: 'default', seconds: 1, isReply: false });
+        expect(tester.loreBaseReports()[0]).toMatchObject({ sceneIndex: 0, lastUserMessage: 'Who keeps it tonight?' });
+    });
+
     it("makes a try's report with no reply to wait for: measured at once, its picks' tokens only, the keys left unmeasured", async () => {
         tester.recordReplyReport({ lore: replyLore(), books, type: 'try', accuracy: 'default', seconds: 5.6, isReply: false });
         const report = tester.loreBaseReports()[0];
