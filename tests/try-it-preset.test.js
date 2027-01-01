@@ -20,6 +20,8 @@
  *     switches that need it off, without turning on a feature that would stay idle,
  *   - a changed auto-sync window re-stamps the chat collection's marker, on apply and undo,
  *     as the AutoSync page's window slider does.
+ *   - Summarizer Injection and Ghosting already on are turned off when the chat's auto-sync
+ *     cannot be on, the preview and the status say so, and undo restores them.
  *
  * Names are made up and match no story.
  */
@@ -422,6 +424,44 @@ describe('the Try-it preset', () => {
         expect(host.settings.summarizer_injection_enabled).toBe(false);
         expect(host.settings.eventbase_ghost_enabled).toBe(false);
         expect(host.settings.eventbase_autosync_window_turns).toBe(4);
+    });
+
+    it('turns a pre-existing Summarizer Injection and Ghosting off when the chat auto-sync cannot be on, says so, and undo restores them', async () => {
+        host.settings = { ...baseSettings(), summarizer_injection_enabled: true, eventbase_ghost_enabled: true };
+        settingsModule.extension_settings.vecttauri = host.settings;
+        host.status = { state: 'none-locked', collections: [{ registryKey: 'qdrant:vf_eventbase_harbor' }] };
+        const refresh = vi.fn();
+        card.bindTryItPreset(host.settings, { refresh });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        const lines = linesOfLastPopup();
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Summarizer Injection', name: 'on → off' }));
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Ghosting', name: 'on → off' }));
+        expect(lines.some(line => line.text === "Summarizer Injection and Ghosting are turned off: they need the chat's auto-sync, which cannot be on here.")).toBe(true);
+        expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.eventbase_ghost_enabled).toBe(false);
+        expect(host.settings.should_search_eventbase_on_reply).toBe(true);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Turned off: Summarizer Injection, Ghosting\./);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).not.toMatch(/Left off: Summarizer Injection/);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Auto-sync window \(turns\)\./);
+
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.undo);
+        expect(host.settings.summarizer_injection_enabled).toBe(true);
+        expect(host.settings.eventbase_ghost_enabled).toBe(true);
+    });
+
+    it('turns a pre-existing Summarizer Injection and Ghosting off when auto-sync fails to turn on, and says so', async () => {
+        host.settings = { ...baseSettings(), summarizer_injection_enabled: true, eventbase_ghost_enabled: true };
+        settingsModule.extension_settings.vecttauri = host.settings;
+        collections.setCollectionAutoSync.mockImplementationOnce(() => { throw new Error('the collection is locked to another chat'); });
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.eventbase_ghost_enabled).toBe(false);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Auto-sync was not turned on: the collection is locked to another chat/);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Turned off: Summarizer Injection, Ghosting\./);
     });
 
     it('leaves the auto-sync-only switches off when no chat is open or the chat has no status yet', async () => {
