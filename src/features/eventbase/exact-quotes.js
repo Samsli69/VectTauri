@@ -5,8 +5,9 @@
  */
 import { getContext, substituteParams } from '../../sillytavern/chat.js';
 import { log } from '../../sillytavern/log.js';
-import { extension_prompts, setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
+import { extension_prompts } from '../../sillytavern/prompt-injection.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
+import { placePromptBlock } from '../../shared/prompt-block-placement.js';
 import {
     CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, EXACT_QUOTES_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG,
 } from '../../shared/constants.js';
@@ -114,7 +115,7 @@ export async function injectExactQuotes(prompt, settings, inUse, contextSize, { 
     const known = [slotText(EVENTBASE_PROMPT_TAG), ...OTHER_TAGS.map(slotText), loreText];
     const { quotes } = await findQuotes(readingOf(story, { before: line.place, ask: line.text, known, collectionId }), collectionId, settings, signal);
     if (!quotes.length || signal?.aborted || getChatUUID() !== uuid) return;
-    setExtensionPrompt(EXACT_QUOTES_PROMPT_TAG, exactQuotesBlock(quotes, { tags: eventWrapperTagNames(settings) }), settings.position, settings.depth, false);
+    placePromptBlock(EXACT_QUOTES_PROMPT_TAG, exactQuotesBlock(quotes, { tags: eventWrapperTagNames(settings) }), settings);
     log.lifecycle(`[Exact quotes] Quoted message(s) ${quotes.map(({ index }) => index).join(', ')} by ${quotes[0].askedAs ? 'meaning' : 'the very words'}: no memory in this prompt held them`);
 }
 

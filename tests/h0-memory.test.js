@@ -46,6 +46,7 @@ vi.mock('../../../../extensions.js', () => ({
     getContext: () => ({ chat: state.chat, name1: 'User', name2: 'Char' }),
 }));
 vi.mock('../../../../../script.js', () => ({
+    extension_prompt_roles: { SYSTEM: 0, USER: 1, ASSISTANT: 2 }, extension_prompt_types: { IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 },
     setExtensionPrompt: vi.fn((tag, value, position, depth, scan) => {
         state.extensionPrompts[tag] = { value, position, depth, scan };
     }),

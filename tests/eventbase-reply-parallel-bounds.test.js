@@ -44,7 +44,10 @@ const mocks = vi.hoisted(() => {
 vi.mock('../src/sillytavern/chat.js', () => ({
     getCurrentChatId: vi.fn(() => 'chat-1'), substituteParams: vi.fn(text => text), getContext: vi.fn(() => ({ chat: [] })),
 }));
-vi.mock('../src/sillytavern/prompt-injection.js', () => ({ setExtensionPrompt: mocks.setExtensionPrompt }));
+vi.mock('../src/sillytavern/prompt-injection.js', () => ({
+    extension_prompt_roles: { SYSTEM: 0, USER: 1, ASSISTANT: 2 }, extension_prompt_types: { IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 },
+    setExtensionPrompt: mocks.setExtensionPrompt,
+}));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} } }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: mocks.log }));
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: vi.fn(() => 'uuid-1') }));

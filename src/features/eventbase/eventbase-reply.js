@@ -18,9 +18,9 @@
  */
 import { getCurrentChatId, substituteParams } from '../../sillytavern/chat.js';
 import { log } from '../../sillytavern/log.js';
-import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
 import { chatMessages } from '../../shared/chat-messages.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
+import { placePromptBlock } from '../../shared/prompt-block-placement.js';
 import { CORE_FACTS_PROMPT_TAG, EVENTBASE_PROMPT_TAG, EXACT_QUOTES_PROMPT_TAG, STORY_STATE_PROMPT_TAG, SUMMARIZER_PROMPT_TAG } from '../../shared/constants.js';
 import { isVectFoxEnabled } from '../../shared/feature-gate.js';
 import { lastGenerationPastCommands } from '../../shared/last-generation.js';
@@ -116,11 +116,11 @@ function warnOfReplyWithoutCollection(inUse, settings, hasSearch) {
  * @param {object} settings - VectFox settings
  */
 export function clearInterceptorPrompts(settings) {
-    setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
-    setExtensionPrompt(CORE_FACTS_PROMPT_TAG, '', settings.position, settings.depth, false);
-    setExtensionPrompt(STORY_STATE_PROMPT_TAG, '', settings.position, settings.depth, false);
-    setExtensionPrompt(SUMMARIZER_PROMPT_TAG, '', settings.position, settings.depth, false);
-    setExtensionPrompt(EXACT_QUOTES_PROMPT_TAG, '', settings.position, settings.depth, false);
+    placePromptBlock(EVENTBASE_PROMPT_TAG, '', settings);
+    placePromptBlock(CORE_FACTS_PROMPT_TAG, '', settings);
+    placePromptBlock(STORY_STATE_PROMPT_TAG, '', settings);
+    placePromptBlock(SUMMARIZER_PROMPT_TAG, '', settings);
+    placePromptBlock(EXACT_QUOTES_PROMPT_TAG, '', settings);
 }
 
 /**
@@ -147,7 +147,7 @@ async function injectCoreFactsAndStoryState(settings, inUse, run) {
     if (!core || !run.isCurrent()) return;
     const pinsCap = settings._sceneBudget?.caps?.pins;
     const block = formatCoreFactsBlock(core.events, settings, pinsCap ?? Infinity);
-    setExtensionPrompt(CORE_FACTS_PROMPT_TAG, block.text, settings.position, settings.depth, false);
+    placePromptBlock(CORE_FACTS_PROMPT_TAG, block.text, settings);
     const droppedPins = Math.max(0, core.events.length - block.includedCount);
     if (core.events.length) {
         noteMemoryBlockBudget('pins', { requested: core.events.length, dropped: droppedPins });

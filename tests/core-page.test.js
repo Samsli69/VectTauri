@@ -44,6 +44,7 @@ const WIRED_IDS = [
     'VectFox_min_chat_length', 'VectFox_deduplication_depth', 'VectFox_eventbase_dedup_window_gap', 'VectFox_eventbase_dedup_content_similarity', 'VectFox_eventbase_anchor_boost', 'VectFox_eventbase_event_variety', 'VectFox_eventbase_reuse_search_on_swipe',
     'VectFox_retrieval_timeout_ms', 'VectFox_eventbase_native_rerank_wrapper', 'VectFox_eventbase_native_rerank', 'VectFox_retrieval_popup_on_start',
     'VectFox_retrieval_popup_on_result', 'VectFox_injection_position', 'VectFox_injection_depth_row', 'VectFox_injection_depth',
+    'VectFox_injection_role_row', 'VectFox_injection_role',
     'VectFox_keyword_method_section', 'VectFox_keyword_scoring_method', 'VectFox_native_hybrid_info', 'VectFox_bm25_params', 'VectFox_bm25_k1',
     'VectFox_bm25_b', 'VectFox_bm25_use_corpus_idf', 'VectFox_hybrid_keyword_budget_wrapper', 'VectFox_hybrid_keyword_level', 'VectFox_hybrid_params',
     'VectFox_hybrid_fusion_method', 'VectFox_hybrid_weights', 'VectFox_hybrid_vector_weight', 'VectFox_hybrid_text_weight', 'VectFox_hybrid_rrf_settings',
@@ -70,19 +71,19 @@ describe('Core page markup', () => {
         expect(document.querySelector('label[for="VectFox_model_reasoning_effort"]').textContent).toBe('Reasoning effort');
     });
 
-    it("shows the rate limits, the insert batch size, Hedge slow calls and every retrieval setting but the toasts (VectTauri's Search pieces among them) only in the Advanced view", () => {
-        const advanced = [...document.querySelectorAll('.is-advanced')].map(box => box.querySelector('input[id]').id);
+    it("shows the rate limits, the insert batch size, Hedge slow calls, every retrieval setting but the toasts (VectTauri's Search pieces among them) and the blocks' Role only in the Advanced view", () => {
+        const advanced = [...document.querySelectorAll('.is-advanced')].map(box => box.querySelector('input[id], select[id]').id);
         expect(advanced).toEqual([
             'VectFox_rate_limit_calls', 'VectFox_insert_batch_size', 'VectFox_builtin_collection_cache_max', 'VectFox_vector_hedge_enabled', 'VectFox_generation_rate_limit_calls',
             'VectFox_should_search_eventbase_on_reply', 'VectFox_query_depth', 'VectFox_min_chat_length', 'VectFox_eventbase_max_search_pieces', 'VectFox_deduplication_depth', 'VectFox_eventbase_dedup_window_gap', 'VectFox_eventbase_dedup_content_similarity', 'VectFox_eventbase_anchor_boost', 'VectFox_eventbase_event_variety', 'VectFox_eventbase_reuse_search_on_swipe',
-            'VectFox_retrieval_timeout_ms', 'VectFox_eventbase_native_rerank',
+            'VectFox_retrieval_timeout_ms', 'VectFox_eventbase_native_rerank', 'VectFox_injection_role',
         ]);
     });
 
     it('starts every row the wiring shows on demand hidden', () => {
         const startsHidden = ['VectFox_qdrant_plugin_notice', 'VectFox_qdrant_plugin_error', 'VectFox_qdrant_settings', 'VectFox_qdrant_cloud_settings',
             'VectFox_summarize_settings', 'VectFox_summarize_openrouter_row', 'VectFox_summarize_vllm_url_row', 'VectFox_openrouter_model_list',
-            'VectFox_summarize_model_list', 'VectFox_injection_depth_row', 'VectFox_native_hybrid_info', 'VectFox_hybrid_keyword_budget_wrapper',
+            'VectFox_summarize_model_list', 'VectFox_injection_depth_row', 'VectFox_injection_role_row', 'VectFox_native_hybrid_info', 'VectFox_hybrid_keyword_budget_wrapper',
             'VectFox_hybrid_weights', 'VectFox_ollama_alt_endpoint_row', 'VectFox_vllm_alt_endpoint_row'];
         for (const id of startsHidden) expect(document.getElementById(id).style.display, id).toBe('none');
         const providers = [...document.querySelectorAll('#VectFox_provider_settings > [data-provider]')];
@@ -103,6 +104,15 @@ describe('Core page markup', () => {
         // Its (?) opens the one piece of advice it carries.
         expect(batchSize.querySelector('.vfx-help-toggle')).not.toBeNull();
         expect(batchSize.querySelector('.vfx-detail').textContent).toBe('Lower it when a provider struggles.');
+    });
+
+    it("offers SillyTavern's three roles beside the Depth, by its own numbers for them, and names the setting of its own to try first", () => {
+        expect(cardTitleOf('VectFox_injection_role')).toBe('Injection');
+        const row = document.getElementById('VectFox_injection_role_row');
+        expect(row.previousElementSibling.id).toBe('VectFox_injection_depth_row');
+        expect([...row.querySelectorAll('option')].map(option => [option.value, option.textContent])).toEqual([['0', 'System'], ['1', 'User'], ['2', 'Assistant']]);
+        expect(row.querySelector('label[for="VectFox_injection_role"]')).not.toBeNull();
+        expect(row.querySelector('.vfx-detail').textContent).toContain('Prompt Post-Processing to Strict');
     });
 
     it('puts the built-in collection cache size in the Embedding card, bound to its setting like the other number boxes', () => {

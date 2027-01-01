@@ -24,6 +24,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const mocks = vi.hoisted(() => {
     const extensionPrompts = {};
@@ -63,7 +64,10 @@ const mocks = vi.hoisted(() => {
 vi.mock('../src/sillytavern/chat.js', () => ({
     getCurrentChatId: vi.fn(() => 'chat-1'), substituteParams: vi.fn(text => text), getContext: () => ({ chat: mocks.chat }),
 }));
-vi.mock('../src/sillytavern/prompt-injection.js', () => ({ setExtensionPrompt: mocks.setExtensionPrompt }));
+vi.mock('../src/sillytavern/prompt-injection.js', () => ({
+    extension_prompt_roles: { SYSTEM: 0, USER: 1, ASSISTANT: 2 }, extension_prompt_types: { IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 },
+    setExtensionPrompt: mocks.setExtensionPrompt,
+}));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: { vecttauri: {} } }));
 vi.mock('../src/sillytavern/log.js', () => ({ log: mocks.log }));
 vi.mock('../src/shared/collection-ids.js', () => ({ getChatUUID: vi.fn(() => 'uuid-1') }));
@@ -100,6 +104,7 @@ vi.mock('../src/features/text-cleaning/index.js', () => ({ cleanText: text => te
 const IN_USE = { collection: { registryKey: 'qdrant:vf_eventbase_c1' }, reason: null, collections: [], lockedElsewhere: [] };
 
 import { clearInterceptorPrompts, runEventBaseReplyStep, searchEventBaseAsReply } from '../src/features/eventbase/eventbase-reply.js';
+import { placePromptBlock } from '../src/shared/prompt-block-placement.js';
 import { getCurrentChatId } from '../src/sillytavern/chat.js';
 
 /** Blocks left over from a previous generation, plus another extension's, which the reply step must not touch. */
@@ -128,14 +133,40 @@ beforeEach(() => {
 
 describe('clearInterceptorPrompts', () => {
     it('empties the EventBase and Summarizer blocks, at the injection\'s position and depth, and writes no other', () => {
-        clearInterceptorPrompts({ position: 1, depth: 2 });
+        clearInterceptorPrompts({ position: 1, depth: 2, injection_role: 0 });
         for (const tag of REPLY_STEP_TAGS) expect(valueOf(tag)).toBe('');
-        expect(mocks.setExtensionPrompt.mock.calls).toEqual(REPLY_STEP_TAGS.map(tag => [tag, '', 1, 2, false]));
+        expect(mocks.setExtensionPrompt.mock.calls).toEqual(REPLY_STEP_TAGS.map(tag => [tag, '', 1, 2, false, 0]));
     });
 
     it("leaves other extensions' blocks alone", () => {
         clearInterceptorPrompts({ position: 1, depth: 2 });
         expect(valueOf('1_memory')).toBe('another extension');
+    });
+});
+
+describe('placePromptBlock', () => {
+    const SYSTEM = 0, USER = 1, ASSISTANT = 2;
+    const AFTER_MAIN = 0, IN_CHAT = 1, BEFORE_MAIN = 2;
+
+    it.each([[SYSTEM], [USER], [ASSISTANT]])('sets a block in the chat at its depth, in role %i', role => {
+        placePromptBlock('a_block', 'text', { position: IN_CHAT, depth: 4, injection_role: role });
+        expect(mocks.setExtensionPrompt.mock.calls).toEqual([['a_block', 'text', IN_CHAT, 4, false, role]]);
+    });
+
+    it.each([[BEFORE_MAIN], [AFTER_MAIN]])('sets a block at position %i as System, whatever role was chosen for the chat', position => {
+        for (const role of [USER, ASSISTANT]) placePromptBlock('a_block', 'text', { position, depth: 2, injection_role: role });
+        expect(mocks.setExtensionPrompt.mock.calls).toEqual([
+            ['a_block', 'text', position, 2, false, SYSTEM],
+            ['a_block', 'text', position, 2, false, SYSTEM],
+        ]);
+    });
+
+    it('is the one route: no other source file calls setExtensionPrompt', () => {
+        const sourceFolder = new URL('../src/', import.meta.url);
+        const callers = readdirSync(sourceFolder, { recursive: true })
+            .map(file => String(file).replaceAll('\\', '/')).filter(file => file.endsWith('.js'))
+            .filter(file => /\bsetExtensionPrompt\s*\(/.test(readFileSync(new URL(file, sourceFolder), 'utf8')));
+        expect(callers).toEqual(['shared/prompt-block-placement.js']);
     });
 });
 

@@ -21,8 +21,8 @@
  * ============================================================================
  */
 
-import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
 import { getWorldInfoSettings, getSortedEntries } from '../../sillytavern/world-info.js';
+import { placePromptBlock } from '../../shared/prompt-block-placement.js';
 import { openChatStoryOrder } from '../../shared/chat-messages.js';
 import { getBackend } from '../vector-backend/index.js';
 import { NOT_IN_USE_REASON, collectionInUse, noCollectionInUseText } from './eventbase-chat-collections.js';
@@ -52,7 +52,7 @@ import { log } from '../../sillytavern/log.js';
  * @returns {Promise<{ injected: number, eventIds?: string[], error?: string }>}
  */
 export async function runSummarizerInjection(settings, inUse, run) {
-    const clear = () => setExtensionPrompt(SUMMARIZER_PROMPT_TAG, '', settings.position, settings.depth, false);
+    const clear = () => placePromptBlock(SUMMARIZER_PROMPT_TAG, '', settings);
 
     if (settings?.eventbase_branch_isolation || !settings?.summarizer_injection_enabled) { clear(); return { injected: 0 }; }
 
@@ -61,7 +61,7 @@ export async function runSummarizerInjection(settings, inUse, run) {
         log.lifecycle(`[Summarizer] The read's run ended (${run.endReason().kind}) with ${count} event(s) built: the reply went without them, so nothing is injected`);
         return { injected: 0 };
     }
-    setExtensionPrompt(SUMMARIZER_PROMPT_TAG, text, settings.position, settings.depth, false);
+    placePromptBlock(SUMMARIZER_PROMPT_TAG, text, settings);
     if (count > 0) log.domain('injection', 'trace', `[Summarizer] Injected ${count} event(s) under ${SUMMARIZER_PROMPT_TAG}`);
     return { injected: count, ...(eventIds ? { eventIds } : {}) };
 }
@@ -442,7 +442,7 @@ async function fetchSummarizerItems(active, settings, count, backendInstance, si
 /**
  * Compute the would-be summarizer injection content WITHOUT injecting it. This is
  * the exact path runSummarizerInjection uses (resolve → listChunks → filter → sort
- * → slice → format) minus the `setExtensionPrompt` and the `enabled` gate, so the
+ * → slice → format) minus the `placePromptBlock` and the `enabled` gate, so the
  * Action page's Summarizer preview shows the real result even while the feature is off.
  *
  * @param {object} settings - extension_settings.vectfox

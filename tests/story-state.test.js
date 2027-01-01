@@ -44,7 +44,10 @@ vi.mock('../../../../../script.js', () => ({
     extension_prompts: mocks.extensionPrompts,
 }));
 vi.mock('../../../../extensions.js', () => ({ extension_settings: mocks.extensionSettings }));
-vi.mock('../src/sillytavern/prompt-injection.js', () => ({ setExtensionPrompt: mocks.setExtensionPrompt }));
+vi.mock('../src/sillytavern/prompt-injection.js', () => ({
+    extension_prompt_roles: { SYSTEM: 0, USER: 1, ASSISTANT: 2 }, extension_prompt_types: { IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 },
+    setExtensionPrompt: mocks.setExtensionPrompt,
+}));
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: mocks.extensionSettings, saveSettingsDebounced: mocks.saveSettingsDebounced }));
 vi.mock('../../../../utils.js', () => ({ uuidv4: vi.fn(() => 'x') }));
 vi.mock('../src/shared/chat-messages.js', () => ({ storyMessages: () => mocks.live }));
@@ -505,10 +508,16 @@ describe('runStoryStateInjection', () => {
         setStoryStateText('uuid-1', NOTE_A);
         const res = runStoryStateInjection(BASE_SETTINGS());
         expect(res.injected).toBe(true);
-        const [tag, value, position, depth, scan] = lastCall();
+        const [tag, value, position, depth, scan, role] = lastCall();
         expect(tag).toBe(STORY_STATE_PROMPT_TAG);
         expect(value).toBe(buildStoryStateBlock(NOTE_A));
-        expect([position, depth, scan]).toEqual([1, 4, false]);
+        expect([position, depth, scan, role]).toEqual([1, 4, false, 0]);
+    });
+
+    it('injects in the role chosen for the chat', () => {
+        setStoryStateText('uuid-1', NOTE_A);
+        runStoryStateInjection(BASE_SETTINGS({ injection_role: 2 }));
+        expect(lastCall().slice(2)).toEqual([1, 4, false, 2]);
     });
 
     it('is independent of EventBase: needs no retrieval, just the note', () => {

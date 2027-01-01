@@ -50,6 +50,7 @@ vi.mock('../src/sillytavern/events.js', () => ({
     event_types: { MESSAGE_DELETED: 'message_deleted' },
 }));
 vi.mock('../src/sillytavern/prompt-injection.js', () => ({
+    extension_prompt_roles: { SYSTEM: 0 },
     extension_prompt_types: { IN_CHAT: 1 },
 }));
 vi.mock('../src/sillytavern/extension-runtime.js', () => ({
@@ -425,6 +426,12 @@ describe('the mark on VectFox\'s own requests at start-up', () => {
     it('starts Search memory on each reply on for an install that saved none, and keeps an install\'s saved switch', async () => {
         expect((await loadPage({})).extension_settings.vecttauri.should_search_eventbase_on_reply).toBe(true);
         expect((await loadPage({ should_search_eventbase_on_reply: false })).extension_settings.vecttauri.should_search_eventbase_on_reply).toBe(false);
+    });
+
+    it("starts the blocks' Role on System on a new install and on one that chose its Position already, and keeps an install's saved role", async () => {
+        expect((await loadPage({})).extension_settings.vecttauri.injection_role).toBe(0);
+        expect((await loadPage({ position: 1, depth: 4 })).extension_settings.vecttauri.injection_role).toBe(0);
+        expect((await loadPage({ injection_role: 1 })).extension_settings.vecttauri.injection_role).toBe(1);
     });
 });
 

@@ -26,9 +26,9 @@
  * ============================================================================
  */
 
-import { setExtensionPrompt } from '../../sillytavern/prompt-injection.js';
 import { extension_settings, saveSettingsDebounced } from '../../sillytavern/settings.js';
 import { storyMessages } from '../../shared/chat-messages.js';
+import { placePromptBlock } from '../../shared/prompt-block-placement.js';
 import { historyOf, matches, upgradedAnchor } from './story-state-history.js';
 import { getChatUUID } from '../../shared/collection-ids.js';
 import { CONNECTION_PROFILE_PROVIDER, STORY_STATE_PROMPT_TAG } from '../../shared/constants.js';
@@ -312,7 +312,7 @@ export function rewindStoryState(settings) {
     if (!uuid || (!_map(false)?.[uuid] && !_inFlight.has(uuid))) return;
     try {
         checkHistory(uuid, storyMessages(), true);
-        setExtensionPrompt(STORY_STATE_PROMPT_TAG, '', settings.position, settings.depth, false);
+        placePromptBlock(STORY_STATE_PROMPT_TAG, '', settings);
     } catch (error) {
         log.warn('[StoryState] Could not verify the note after deletion. Will retry before injection.', error);
     }
@@ -1098,7 +1098,7 @@ export function runStoryStateInjection(settings) {
         }
         if (requestedLines > 0) noteMemoryBlockBudget('state', { requested: requestedLines, dropped: droppedLines });
         const block = note ? buildStoryStateBlock(note) : '';
-        setExtensionPrompt(STORY_STATE_PROMPT_TAG, block, settings.position, settings.depth, false);
+        placePromptBlock(STORY_STATE_PROMPT_TAG, block, settings);
         if (block) log.domain('injection', 'trace', `[StoryState] Injected ${block.length} chars under ${STORY_STATE_PROMPT_TAG}`);
         return { injected: !!block, chars: block.length };
     } catch (err) {

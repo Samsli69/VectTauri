@@ -17,7 +17,7 @@ import { itemizedPrompts } from './sillytavern/itemized-prompts.js';
 import { clearContextReport, compressPendingLore, finishContextReport, memoryBudgetLogLines, recordMemoryBlocks, recordSceneBudget, startContextReport } from './shared/context-report.js';
 import { isQuietPrompt } from './shared/last-generation-core.js';
 import { lastGenerationPastCommands } from './shared/last-generation.js';
-import { extension_prompts, extension_prompt_types } from './sillytavern/prompt-injection.js';
+import { extension_prompt_roles, extension_prompts, extension_prompt_types } from './sillytavern/prompt-injection.js';
 import { debounce, debounce_timeout } from './sillytavern/extension-runtime.js';
 import { extension_settings } from './sillytavern/settings.js';
 import { accountPersonaNames, getCurrentUserHandle } from './sillytavern/user.js';
@@ -200,6 +200,8 @@ const defaultSettings = {
     // Placement of every VectFox block (memory, summarizer). Their text changes each
     // turn, so In-Chat keeps it below the static prompt and leaves that prefix cacheable.
     position: extension_prompt_types.IN_CHAT,
+    // Who those blocks speak as while they are In-Chat (placePromptBlock).
+    injection_role: extension_prompt_roles.SYSTEM,
     min_chat_length: 0, // Minimum number of messages in chat before injection starts (0 = no minimum)
     // Search memory on each reply (Core page → Retrieval): false = a reply neither searches EventBase nor sends its
     // memory block, which /vf-search then gives a Quick Reply to place; Summarizer Injection and ghosting keep their own switches.

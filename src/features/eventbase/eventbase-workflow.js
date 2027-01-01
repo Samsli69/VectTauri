@@ -11,10 +11,11 @@
  * ============================================================================
  */
 
-import { setExtensionPrompt, extension_prompts } from '../../sillytavern/prompt-injection.js';
+import { extension_prompts } from '../../sillytavern/prompt-injection.js';
 import { getContext, getCurrentChatId, substituteParams } from '../../sillytavern/chat.js';
 import { storyMessages } from '../../shared/chat-messages.js';
 import { getChatUUID, COLLECTION_PREFIXES, buildRegistryKey, resolveBackendForCollection } from '../../shared/collection-ids.js';
+import { placePromptBlock } from '../../shared/prompt-block-placement.js';
 import { collectionNameOf, isCollectionEnabled } from '../collections/index.js';
 import { getSavedHashes } from '../vector-backend/index.js';
 import { cleanText } from '../text-cleaning/index.js';
@@ -1630,7 +1631,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     if (!queryEventbase && archiveCollections.length === 0) {
         log.verbose('[EventBase] No live collection and no archive collections — skipping Phase A');
         if (dryRun) return previewOf({});
-        setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
+        placePromptBlock(EVENTBASE_PROMPT_TAG, '', settings);
         return;
     }
 
@@ -1836,7 +1837,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         }
         finalizeTrace([], '');
         if (dryRun) return dryRunAnswer({ failureMessage });
-        setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
+        placePromptBlock(EVENTBASE_PROMPT_TAG, '', settings);
         return;
     }
 
@@ -1870,7 +1871,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         log.verbose('[EventBase] Injection text empty after formatting');
         finalizeTrace(Array.isArray(injectionResult.selectedEvents) ? injectionResult.selectedEvents : [], '', { storyArc: Boolean(storyArcShape) });
         if (dryRun) return dryRunAnswer({ failureMessage });
-        setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
+        placePromptBlock(EVENTBASE_PROMPT_TAG, '', settings);
         return;
     }
 
@@ -1897,11 +1898,8 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         return dryRunAnswer({ injectionText, eventCount: injectedCount, events: injectionResult.selectedEvents, resolvedEventIds: injectionResult.resolvedEventIds ?? [], failureMessage, storyArc: debug?.storyArc ?? null });
     }
 
-    // Clear any previous EventBase injection
-    setExtensionPrompt(EVENTBASE_PROMPT_TAG, '', settings.position, settings.depth, false);
-
-    // Inject using the same slot mechanism as legacy chunks
-    setExtensionPrompt(EVENTBASE_PROMPT_TAG, injectionText, settings.position, settings.depth, false);
+    // A new block replaces an older EventBase injection in the same slot.
+    placePromptBlock(EVENTBASE_PROMPT_TAG, injectionText, settings);
     if (!finalizeBudget) finalizeTrace(injectionResult.selectedEvents, injectionText, { storyArc: Boolean(storyArcShape), budget: injectionResult.budget });
 
     if (finalizeBudget) {
@@ -1915,7 +1913,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
                 other.reduce((sum, tag) => sum + encoder.encode(extension_prompts[tag]?.value || '').length, 0);
             const result = formatRetrievedMemories({ ...memoryInput, shared: { ...prepared, usedBytes } });
             const finalText = result.text ? prefix + result.text + suffix : '';
-            if (finalText !== injectionText) setExtensionPrompt(EVENTBASE_PROMPT_TAG, finalText, settings.position, settings.depth, false);
+            if (finalText !== injectionText) placePromptBlock(EVENTBASE_PROMPT_TAG, finalText, settings);
             finalizeTrace(result.selectedEvents, finalText, { sharedBudgetFinalized: true, storyArc: Boolean(storyArcShape), budget: result.budget });
             onSelected?.(result.selectedEvents);
             if (isInjectedToastShown) toast.success(`EventBase: ${result.includedCount} event(s) injected`, 'VectFox Retrieval');
@@ -1926,7 +1924,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
     onSelected?.(injectionResult.selectedEvents);
     if (log.domainEnabled('injection')) {
         log.domain('injection', 'trace', `[EventBase] Injected ${injectedCount} event(s) (requested ${events.length}), text length: ${injectionText.length}`);
-        log.domain('injection', 'trace', `[EventBase] setExtensionPrompt tag="${EVENTBASE_PROMPT_TAG}" position=${settings.position} depth=${settings.depth}`);
+        log.domain('injection', 'trace', `[EventBase] Placed tag="${EVENTBASE_PROMPT_TAG}" position=${settings.position} depth=${settings.depth} role=${settings.injection_role ?? 0}`);
         // Verify the slot is actually populated
         const slotContent = extension_prompts[EVENTBASE_PROMPT_TAG];
         log.domain('injection', 'trace', `[EventBase] Slot verification — key exists: ${EVENTBASE_PROMPT_TAG in extension_prompts}, value type: ${typeof slotContent?.value}, length: ${slotContent?.value?.length ?? slotContent?.length ?? '?'}`);

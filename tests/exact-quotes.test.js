@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const host = vi.hoisted(() => ({ chat: [], prompts: {}, characters: ['Mara'], audiences: [], uuid: 'u1', setupProblem: '', canEmbed: true, maxContext: 8192, getQueryVectors: vi.fn() }));
 vi.mock('../src/sillytavern/chat.js', () => ({ getContext: () => ({ chat: host.chat, name1: 'Lina', maxContext: host.maxContext }), substituteParams: text => text.replace('{{char}}', 'Mara') }));
 vi.mock('../src/sillytavern/prompt-injection.js', () => ({
+    extension_prompt_roles: { SYSTEM: 0, USER: 1, ASSISTANT: 2 }, extension_prompt_types: { IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 },
     extension_prompts: host.prompts,
     setExtensionPrompt: vi.fn((tag, value) => { host.prompts[tag] = { value }; }),
 }));
