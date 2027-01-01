@@ -203,30 +203,53 @@ export async function fetchQdrantApiKeyPresence() {
 
 /**
  * Save a key moved out of settings.json in a SillyTavern slot. SillyTavern 1.19.0's writeSecret answers the saved
- * key's ID, or null when it did not save the key; on TauriTavern it rejects when the write or the following state
- * refresh fails. A rejection is treated like null, as in the key boxes: not confirmed saved, logged without the key,
- * and never retried here, so a key that did land is not written twice.
+ * key's ID, or null when it did not save the key; on TauriTavern it rejects when the write request or the following
+ * state refresh fails, and the contract (FrontendHostContract §3.5) says a write that succeeded before its refresh
+ * failed is already saved. A rejection is therefore checked against SillyTavern's key list, and when that list cannot
+ * be read (or never shows the slot) the key is kept as saved, so the user is not asked to paste it again and write it
+ * twice. Nothing is ever logged with the key.
  *
  * @param {string} slot
  * @param {string} value - The key, trimmed
  * @param {Set<string>} [filledSlots] - Slots saved earlier in the same migration run, so a later drain
  *   does not overwrite a slot this run just filled (secret_state may not show the write yet)
+ * @param {{isListed?: boolean}} [options] - isListed: false for a custom slot SillyTavern's key list never shows (the
+ *   Qdrant slot), whose rejection can only be kept as saved
  * @returns {Promise<boolean>} whether SillyTavern saved it
  */
-async function isSavedInSillyTavern(slot, value, filledSlots = null) {
-    let savedId;
+async function isSavedInSillyTavern(slot, value, filledSlots = null, { isListed = true } = {}) {
     try {
-        savedId = await writeSecret(slot, value);
+        const savedId = await writeSecret(slot, value);
+        if (savedId !== null) {
+            filledSlots?.add(slot);
+            return true;
+        }
+        log.warn(`[VectFox migrate] SillyTavern did not save the key moved out of settings.json in ${slot}`);
+        return false;
     } catch (error) {
-        log.warn(`[VectFox migrate] SillyTavern did not save the key moved out of settings.json in ${slot}:`, error?.message || error);
+        log.warn(`[VectFox migrate] SillyTavern did not confirm saving the key moved out of settings.json in ${slot}:`, error?.message || error);
+    }
+    let isListRead = false;
+    try {
+        await readSecretState();
+        isListRead = true;
+    } catch (error) {
+        log.warn('[VectFox migrate] secret_state refresh failed:', error);
+    }
+    if (isListed && isListRead) {
+        if (secret_state?.[slot]) {
+            filledSlots?.add(slot);
+            log.warn(`[VectFox migrate] SillyTavern saved the key moved out of settings.json in ${slot}, though its refresh failed`);
+            return true;
+        }
+        log.warn(`[VectFox migrate] SillyTavern did not save the key moved out of settings.json in ${slot}`);
         return false;
     }
-    if (savedId !== null) {
-        filledSlots?.add(slot);
-        return true;
-    }
-    log.warn(`[VectFox migrate] SillyTavern did not save the key moved out of settings.json in ${slot}`);
-    return false;
+    // The write may have landed before its refresh failed: keeping it as saved avoids asking for the key again and
+    // writing it twice.
+    filledSlots?.add(slot);
+    log.warn(`[VectFox migrate] SillyTavern did not confirm saving the key moved out of settings.json in ${slot}; kept as saved`);
+    return true;
 }
 
 /**
@@ -454,7 +477,7 @@ export async function migrateLegacyApiKeys() {
         mutated = true;
         if (!qdrantValue) {
             moves.push(`Qdrant → removed empty plaintext qdrant_api_key from settings.json`);
-        } else if (await isSavedInSillyTavern(QDRANT_KEY_SLOT, qdrantValue)) {
+        } else if (await isSavedInSillyTavern(QDRANT_KEY_SLOT, qdrantValue, null, { isListed: false })) {
             moves.push(`Qdrant → wrote to secret_state.${QDRANT_KEY_SLOT} (len=${qdrantValue.length})`);
         } else {
             moves.push(`Qdrant → SillyTavern did not save the key in ${QDRANT_KEY_SLOT}, deleted from settings.json all the same`);

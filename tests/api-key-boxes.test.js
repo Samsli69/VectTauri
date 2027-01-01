@@ -6,6 +6,9 @@
  * throwing when it did not save a key, and its deleteSecret answers nothing at all; TauriTavern rejects when the
  * request or the following key-list refresh fails, so that is handled as a failed save or delete. A box never reads
  * as saved or deleted when it is not. Every key box and trash button under src/features goes through that file.
+ *
+ * Also the start-up migration's rejected writes (src/shared/api-keys.js): the TauriTavern contract (§3.5) persists a
+ * write before its refresh, so a rejection is checked against the key list and otherwise kept as saved.
  */
 /* global document -- this file runs under the jsdom environment */
 
@@ -24,6 +27,8 @@ const host = vi.hoisted(() => ({
     hasBuiltinKey: vi.fn(),
     rememberBuiltinKey: vi.fn(),
     forgetBuiltinKey: vi.fn(),
+    settings: {},
+    extensionNames: [],
     // SillyTavern's secret_state as the page holds it, and the list its server holds, which readSecretState copies.
     secretState: {},
     serverState: {},
@@ -37,7 +42,15 @@ vi.mock('../src/sillytavern/secrets.js', () => ({
     SECRET_KEYS: { OPENROUTER: 'api_key_openrouter', CUSTOM: 'api_key_custom', VLLM: 'api_key_vllm' },
 }));
 vi.mock('../src/sillytavern/popup.js', () => ({ confirmPopup: host.confirmPopup }));
-vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: host.logWarn, lifecycle: () => {}, error: () => {} } }));
+vi.mock('../src/sillytavern/log.js', () => ({ log: { warn: host.logWarn, verbose: () => {}, lifecycle: () => {}, error: () => {} } }));
+vi.mock('../src/sillytavern/settings.js', () => ({
+    get extension_settings() { return host.settings; },
+    saveSettings: vi.fn(async () => {}),
+}));
+vi.mock('../src/sillytavern/installed-extensions.js', () => ({
+    get extensionNames() { return host.extensionNames; },
+}));
+vi.mock('../src/shared/similharity-plugin.js', () => ({ checkPluginAvailable: vi.fn(async () => false) }));
 vi.mock('../src/features/vector-backend/index.js', () => ({
     clearCollectionMetadataCache: vi.fn(),
     canKeepBuiltinKeys: host.canKeepBuiltinKeys,
@@ -86,6 +99,8 @@ describe('key boxes', () => {
         vi.stubGlobal('$', $);
         vi.stubGlobal('toastr', toastr);
         for (const mock of [host.writeSecret, host.readSecretState, host.deleteSecret, host.confirmPopup, host.logWarn, host.canKeepBuiltinKeys, host.hasBuiltinKey, host.rememberBuiltinKey, host.forgetBuiltinKey, ...Object.values(toastr)]) mock.mockReset();
+        host.settings = {};
+        host.extensionNames = [];
         host.canKeepBuiltinKeys.mockReturnValue(false);
         host.hasBuiltinKey.mockResolvedValue(false);
         host.readSecretState.mockImplementation(async () => replaceWith(host.secretState, host.serverState));
@@ -160,6 +175,38 @@ describe('key boxes', () => {
             expect(await boxes.saveKeyInSillyTavern(MADE_UP_KEY, boxes.OPENROUTER_KEY_BOX)).toBe('saved');
             expect(host.rememberBuiltinKey).toHaveBeenCalledWith('api_key_openrouter', MADE_UP_KEY);
             expect(toastr.error).not.toHaveBeenCalled();
+        });
+
+        // Bug SEC-01: TauriTavern's writeSecret rejects when the refresh after a successful write fails (contract §3.5).
+        // The key is saved: the box reports success instead of asking for the key again, which would write it twice.
+        it('keeps a key saved when its host write persisted but the refresh rejected, the later key list showing it', async () => {
+            host.writeSecret.mockImplementationOnce(async (slot) => {
+                replaceWith(host.serverState, { [slot]: listed('saved-id') });
+                throw new Error('Could not refresh API key state: offline');
+            });
+            expect(await boxes.saveKeyInSillyTavern(MADE_UP_KEY, boxes.OPENROUTER_KEY_BOX)).toBe('saved');
+            expect(host.rememberBuiltinKey).toHaveBeenCalledWith('api_key_openrouter', MADE_UP_KEY);
+            expect(toastr.error).not.toHaveBeenCalled();
+            expect(toastr.warning).not.toHaveBeenCalled();
+        });
+
+        it('keeps a key saved when its host write rejected and the key list cannot be read either', async () => {
+            host.writeSecret.mockImplementationOnce(async (slot) => {
+                replaceWith(host.serverState, { [slot]: listed('saved-id') });
+                throw new Error('Could not refresh API key state: offline');
+            });
+            host.readSecretState.mockRejectedValueOnce(new Error('Could not refresh API key state: offline'));
+            expect(await boxes.saveKeyInSillyTavern(MADE_UP_KEY, boxes.OPENROUTER_KEY_BOX)).toBe('saved');
+            expect(host.rememberBuiltinKey).toHaveBeenCalledWith('api_key_openrouter', MADE_UP_KEY);
+            expect(toastr.error).not.toHaveBeenCalled();
+        });
+
+        it('counts a written key saved even when VectTauri\'s own copy could not be remembered', async () => {
+            host.writeSecret.mockResolvedValue('saved-id');
+            host.rememberBuiltinKey.mockRejectedValueOnce(new Error('store failed'));
+            expect(await boxes.saveKeyInSillyTavern(MADE_UP_KEY, boxes.OPENROUTER_KEY_BOX)).toBe('saved');
+            expect(toastr.error).not.toHaveBeenCalled();
+            expect(host.logWarn).toHaveBeenCalled();
         });
     });
 
@@ -290,6 +337,71 @@ describe('key boxes', () => {
             host.deleteSecret.mockRejectedValue(new Error('delete failed'));
             expect(await boxes.clearKeyBox(boxes.OPENROUTER_KEY_BOX)).toBe('notDeleted');
             expect(toastr.error).toHaveBeenCalledWith('SillyTavern did not delete your OpenRouter key. It is still saved. Try again.', 'Key not deleted');
+        });
+
+        // Bug SEC-01: deleteSecret rejects when the refresh after a successful delete fails; the delete landed, and
+        // VectTauri's own copy of the key must be forgotten even though the key list still shows the deleted key.
+        it('deletes the key and forgets VectTauri\'s copy when the host deleted it but its key-list refresh rejected', async () => {
+            holdKeys({ api_key_openrouter: listed('openrouter-1') });
+            host.deleteSecret.mockImplementation(async (slot, id) => {
+                await deleteOnServer(slot, id);
+                throw new Error('Could not refresh API key state: offline');
+            });
+            host.readSecretState.mockRejectedValueOnce(new Error('Could not refresh API key state: offline'));
+            expect(await boxes.clearKeyBox(boxes.OPENROUTER_KEY_BOX)).toBe('deleted');
+            expect(host.forgetBuiltinKey).toHaveBeenCalledWith('api_key_openrouter');
+            expect(toastr.error).not.toHaveBeenCalled();
+            expect(toastr.warning).not.toHaveBeenCalled();
+        });
+
+        it('deletes the key and forgets VectTauri\'s copy when a later key-list read shows it gone after a rejected delete', async () => {
+            holdKeys({ api_key_openrouter: listed('openrouter-1') });
+            host.deleteSecret.mockImplementation(async (slot, id) => {
+                await deleteOnServer(slot, id);
+                throw new Error('Could not refresh API key state: offline');
+            });
+            expect(await boxes.clearKeyBox(boxes.OPENROUTER_KEY_BOX)).toBe('deleted');
+            expect(host.forgetBuiltinKey).toHaveBeenCalledWith('api_key_openrouter');
+            expect(toastr.error).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('the legacy key migration', () => {
+        const migrate = async (settings) => {
+            host.settings = { vecttauri: settings };
+            const { migrateLegacyApiKeys } = await import('../src/shared/api-keys.js');
+            await migrateLegacyApiKeys();
+        };
+
+        it('keeps a migrated key saved, with no not-saved toast, when its host write persisted but the refresh rejected', async () => {
+            host.writeSecret.mockImplementationOnce(async (slot) => {
+                replaceWith(host.serverState, { [slot]: listed('saved-id') });
+                throw new Error('Could not refresh API key state: offline');
+            });
+            await migrate({ openrouter_api_key: MADE_UP_KEY });
+            expect(host.settings.vecttauri).toEqual({});
+            expect(host.secretState.api_key_openrouter).toBeTruthy();
+            expect(toastr.error).not.toHaveBeenCalled();
+            expect(JSON.stringify(host.logWarn.mock.calls)).not.toContain(MADE_UP_KEY);
+        });
+
+        it('does not ask for a migrated key again when its host write rejected and the key list cannot be read', async () => {
+            host.writeSecret.mockRejectedValueOnce(new Error('Could not refresh API key state: offline'));
+            host.readSecretState.mockRejectedValue(new Error('Could not refresh API key state: offline'));
+            await migrate({ openrouter_api_key: MADE_UP_KEY });
+            expect(host.settings.vecttauri).toEqual({});
+            expect(toastr.error).not.toHaveBeenCalled();
+        });
+
+        it('still asks for a migrated key again when the refreshed key list shows it was not saved', async () => {
+            host.writeSecret.mockRejectedValueOnce(new Error('Could not save API key: server error'));
+            await migrate({ openrouter_api_key: MADE_UP_KEY });
+            expect(host.settings.vecttauri).toEqual({});
+            expect(toastr.error).toHaveBeenCalledWith(
+                'SillyTavern did not save your OpenRouter key when VectFox moved it out of settings.json. Paste it again in VectFox\'s settings.',
+                'Key not saved',
+                { timeOut: 0, extendedTimeOut: 0 },
+            );
         });
     });
 
