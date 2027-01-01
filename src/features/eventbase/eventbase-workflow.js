@@ -391,6 +391,9 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // whatever window size stamped it; a stretch read again on the grid it was read on (gridStart), and every other
     // run's at the chat's first message.
     const firstWindowStart = isAutoSync ? autoSyncFirstWindowStart(registryKey, step) : gridStart;
+    // The backlog "Keep up from here" skipped: auto-sync reads no window before the floor, so none is left to read once
+    // the last window sits before it.
+    const autoSyncFloor = isAutoSync ? autoSyncFloorOf(readEventBaseProgress(registryKey), step, firstWindowStart) : 0;
 
     // A window holds a full windowSize of messages: the messages after the last full window wait until they fill one,
     // so a partial tail is not read, and its events stored, again on every auto-sync fire.
@@ -407,7 +410,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // others, and ends when that one is read. A window behind it still unread (one that failed, or holds a message
     // edited since) waits for the run the next committed turn starts, or for a manual run when it lies before
     // auto-sync's start marker.
-    if (isAutoSync && isLastWindowExtracted(committedMessages, windowSize, step, registryKey, sourceMessageHashes, firstWindowStart)) {
+    if (isAutoSync && isLastWindowExtracted(committedMessages, windowSize, step, registryKey, sourceMessageHashes, firstWindowStart, autoSyncFloor)) {
         log.verbose(`[EventBase] Quick-exit: last committed window already extracted, nothing new`);
         return { eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 };
     }
@@ -1942,12 +1945,53 @@ function _estimateProcessedLegacyChunks({ coveredMessages, totalMessages, totalC
     return Math.max(0, Math.min(totalChunks, processed));
 }
 
+/**
+ * The first message auto-sync reads after "Keep up from here": the start marker stamped with autoSyncFromHere, when it
+ * sits on auto-sync's grid (autoSyncFirstWindowStart). Messages before it were skipped on purpose: they count as read,
+ * and windows before it are not "behind". 0 without such a floor (or with a marker not on the grid).
+ * @param {object} progress - The collection's pointer (readEventBaseProgress)
+ * @param {number} step - Auto-sync's window step
+ * @param {number} firstWindowStart - autoSyncFirstWindowStart(registryKey, step)
+ * @returns {number}
+ */
+function autoSyncFloorOf(progress, step, firstWindowStart) {
+    const marker = progress?.autoSyncStartMarker;
+    return progress?.autoSyncFromHere === true && typeof marker === 'number' && marker > 0
+        && marker % step === firstWindowStart ? marker : 0;
+}
+
+/** Each message's primary hash (hashSourceMessage) by its place in the numbered chat, to place unfinished windows. */
+function messagePositionsOf(numberedMessages) {
+    const positions = new Map();
+    numberedMessages.forEach((message, position) => positions.set(String(hashSourceMessage(message)), position));
+    return positions;
+}
+
+/**
+ * Whether a failed window holds any message at or after the auto-sync floor. A hash the numbered chat does not hold
+ * gives no place, so the window counts: a stale failure is not hidden by the floor.
+ */
+function unfinishedAfterFloor(fingerprint, floor, positions) {
+    return fingerprint.replace(/^(?:v2|ov):/u, '').split(',').some(hash => {
+        const position = positions.get(hash);
+        return position === undefined || position >= floor;
+    });
+}
+
 // A failed overlapping transition can be invisible to the message count even
 // when the active auto-sync grid uses smaller windows than the manual read.
-function unfinishedCountForStatus(key, size) {
-    const current = getUnfinishedWindowFingerprints(key, size).size;
+// With an auto-sync floor (Keep up from here), failures before it are skipped backlog and do not count.
+function unfinishedCountForStatus(key, size, floor = 0, positions = null) {
     const pending = readEventBaseProgress(key)?.unfinishedWindows ?? [];
-    return current + pending.filter(item => item.startsWith('ov:') && item.split(',').length !== size).length;
+    if (!floor || !positions) {
+        const current = getUnfinishedWindowFingerprints(key, size).size;
+        return current + pending.filter(item => item.startsWith('ov:') && item.split(',').length !== size).length;
+    }
+    const current = new Set(pending
+        .filter(item => item.split(',').length === size && unfinishedAfterFloor(item, floor, positions))
+        .map(item => item.replace(/^(?:v2|ov):/u, '').split(',').sort().join(','))).size;
+    return current + pending.filter(item => item.startsWith('ov:') && item.split(',').length !== size
+        && unfinishedAfterFloor(item, floor, positions)).length;
 }
 
 /**
@@ -1974,15 +2018,18 @@ export function isChatFullyVectorized(messages, settings, registryKey, windowSiz
         ? Math.max(0, Math.min(windowSize - 1, windowOverlapOverride))
         : Math.max(0, Math.min(windowSize - 1, settings.eventbase_window_overlap ?? 0));
     const step = windowSize - windowOverlap;
-    if (unfinishedCountForStatus(registryKey, windowSize)) return false;
     const numbered = distinguishRepeats(messages);
-    if (!isLastWindowExtracted(numbered, windowSize, step, registryKey, sourceMessageHashes, firstWindowStart)) return false;
+    const progress = readEventBaseProgress(registryKey);
+    const floor = autoSyncFloorOf(progress, step, firstWindowStart);
+    if (unfinishedCountForStatus(registryKey, windowSize, floor, floor > 0 ? messagePositionsOf(numbered) : null)) return false;
+    // Keep up from here skips the windows before its floor, so the last window may sit before it and still count as read.
+    const isLastExtracted = floor > 0
+        ? isLastWindowExtracted(numbered, windowSize, step, registryKey, sourceMessageHashes, firstWindowStart, floor)
+        : isLastWindowExtracted(numbered, windowSize, step, registryKey, sourceMessageHashes, firstWindowStart);
+    if (!isLastExtracted) return false;
     // The tip can advance past an edit or a range that was never read. Check the
     // prefix too, including messages before a shifted grid. Ignore the incomplete tail.
     const lastStart = firstWindowStart + Math.floor((messages.length - firstWindowStart - windowSize) / step) * step;
-    const progress = readEventBaseProgress(registryKey);
-    const floor = progress.autoSyncFromHere && progress.autoSyncStartMarker % step === firstWindowStart
-        ? progress.autoSyncStartMarker : 0;
     for (let start = floor; start < lastStart; start += windowSize) {
         const part = numbered.slice(start, Math.min(start + windowSize, lastStart));
         if (!isWindowAlreadyExtracted(part.map(sourceMessageHashes), registryKey)) return false;
@@ -2085,15 +2132,21 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
     const chatMessageCount = messages.length;
     const commitBoundary = getCommitBoundary(messages, settings);
     const committedMessages = commitBoundary < chatMessageCount ? messages.slice(0, commitBoundary) : messages;
-    const fullyVectorized = isChatFullyVectorized(committedMessages, settings, match.registryKey, autoSyncWindowSize, 0,
-        autoSyncFirstWindowStart(match.registryKey, autoSyncWindowSize));
+    const firstWindowStart = autoSyncFirstWindowStart(match.registryKey, autoSyncWindowSize);
+    const floor = autoSyncFloorOf(readEventBaseProgress(match.registryKey), autoSyncWindowSize, firstWindowStart);
+    const fullyVectorized = isChatFullyVectorized(committedMessages, settings, match.registryKey, autoSyncWindowSize, 0, firstWindowStart);
 
     // A tip past the chat's end was read on a longer chat: messages were deleted, a summary replaced some, or the
     // events came from a longer copy of this chat. The page says so, as it cannot count what is read here.
-    const measuredCount = hasReadWindows(match.registryKey)
-        ? chatMessageCount - countUnreadMessages(messages.map(sourceMessageHashes), match.registryKey)
-        : null;
     const isTipPastChatEnd = typeof vectorizationTip === 'number' && vectorizationTip > chatMessageCount;
+    // After Keep up from here, the messages before the floor were skipped on purpose: they count as read, as the AutoSync
+    // page, /vf-status and Sync chat count what is still behind. The held-back latest turn and anything unread from the
+    // floor on still do not.
+    const isCountingFromFloor = floor > 0 && !isTipPastChatEnd;
+    const countedMessages = isCountingFromFloor ? messages.slice(floor) : messages;
+    const measuredCount = isCountingFromFloor || hasReadWindows(match.registryKey)
+        ? chatMessageCount - countUnreadMessages(countedMessages.map(sourceMessageHashes), match.registryKey)
+        : null;
     let state = fullyVectorized ? 'fully-vectorized' : 'partial';
     if (isTipPastChatEnd) state = 'vectorization-ahead';
 
@@ -2105,7 +2158,7 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
         isAutoSyncOn: match.isAutoSyncOn,
         chatMessageCount,
         commitBoundary,
-        unfinishedWindowCount: unfinishedCountForStatus(match.registryKey, autoSyncWindowSize),
+        unfinishedWindowCount: unfinishedCountForStatus(match.registryKey, autoSyncWindowSize, floor, floor > 0 ? messagePositionsOf(messages) : null),
         markerValue: typeof markerValue === 'number' ? markerValue : undefined,
         vectorizationTip: typeof vectorizationTip === 'number' ? vectorizationTip : undefined,
         readMessageCount: measuredCount ?? (typeof vectorizationTip === 'number' ? vectorizationTip : (typeof markerValue === 'number' ? markerValue : null)),

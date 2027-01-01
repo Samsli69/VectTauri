@@ -1371,16 +1371,21 @@ export function clearCachesForDeletedOrImportedCollection(collectionId) {
  * @param {Function} hashFn     - (message) => that message's hashes (sourceMessageHashes), or its one hash
  * @param {number}   [firstWindowStart] - The message the first window starts at: auto-sync's from its start marker
  *   (autoSyncFirstWindowStart), 0 for every other run
+ * @param {number}   [floor] - The first message auto-sync reads after "Keep up from here" (autoSyncFromHere's marker):
+ *   a window starting before it is one the user chose to skip, so no window is left to read once the last one does
  * @returns {boolean}
  */
-export function isLastWindowExtracted(messages, windowSize, step, registryKey, hashFn, firstWindowStart = 0) {
+export function isLastWindowExtracted(messages, windowSize, step, registryKey, hashFn, firstWindowStart = 0, floor = 0) {
     const messagesInWindows = messages.length - firstWindowStart;
-    if (!registryKey || messagesInWindows < windowSize) return false;
+    if (!registryKey) return false;
+    if (messagesInWindows < windowSize) return floor > 0;
 
     const totalPossible = Math.floor((messagesInWindows - windowSize) / step) + 1;
     if (totalPossible <= 0) return false;
 
     const lastStart = firstWindowStart + (totalPossible - 1) * step;
+    // Windows before the floor are the backlog the user kept from reading; nothing after them is left to read.
+    if (floor > 0 && lastStart < floor) return true;
     const lastMsgs = messages.slice(lastStart, lastStart + windowSize);
     if (lastMsgs.length < windowSize) return false;
 

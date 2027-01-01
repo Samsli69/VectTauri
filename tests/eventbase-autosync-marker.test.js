@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
     chat: [],
     clock: 1000,
     pageSize: 0,
+    collectionInUse: null,
 }));
 
 vi.mock('../../../../../script.js', () => ({
@@ -64,7 +65,7 @@ vi.mock('../src/features/eventbase/eventbase-extractor.js', async () => {
 vi.mock('../src/features/eventbase/eventbase-chat-collections.js', async () => {
     const { setCollectionMeta } = await import('../src/features/collections/collection-metadata.js');
     return {
-        collectionInUse: () => ({ collection: null, reason: 'no-collection', collections: [], lockedElsewhere: [] }),
+        collectionInUse: () => state.collectionInUse ?? ({ collection: null, reason: 'no-collection', collections: [], lockedElsewhere: [] }),
         noCollectionInUseText: () => null, resolveEventBaseRunTarget: () => null,
         sharedCollectionsLockedHere: () => ({ otherChats: [], archives: [] }),
         useChatCollection: vi.fn(registryKey => setCollectionMeta(registryKey, { scope: 'chat' })),
@@ -107,8 +108,10 @@ vi.mock('../../../../secrets.js', () => ({ SECRET_KEYS: {} }));
 vi.mock('../../../../textgen-settings.js', () => ({}));
 vi.mock('../../../../utils.js', () => ({}));
 
-const { isChatFullyVectorized, runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
-const { autoSyncFirstWindowStart, getAutoSyncMarker, stampAutoSyncMarker } = await import('../src/features/eventbase/eventbase-store.js');
+const { getChatAutoSyncStatus, isChatFullyVectorized, runEventBaseIngestion } = await import('../src/features/eventbase/eventbase-workflow.js');
+const { autoSyncFirstWindowStart, getAutoSyncMarker, stampAutoSyncMarker, markWindowUnfinished } = await import('../src/features/eventbase/eventbase-store.js');
+const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+const { chatStatusOf, chatStatusText } = await import('../src/features/slash-commands/slash-commands-core.js');
 const { extractEvents } = await import('../src/features/eventbase/eventbase-extractor.js');
 
 // Vectorize Content reads windows of 2. Auto-sync reads the AutoSync page's turns, two messages each, and holds back
@@ -143,6 +146,7 @@ beforeEach(() => {
     state.chat = [];
     state.clock = 1000;
     state.pageSize = 0;
+    state.collectionInUse = null;
     state.extensionSettings.vecttauri = {};
     vi.clearAllMocks();
 });
@@ -226,5 +230,73 @@ describe('the auto-sync start marker\'s stamp', () => {
         state.pageSize = 2;
 
         expect(await stampAutoSyncMarker(registryKey, SETTINGS)).toBe(16);
+    });
+});
+
+describe('Keep up from here: the auto-sync status and its counters', () => {
+    /** The chat's collection in use, as getChatAutoSyncStatus reads it. */
+    const inUseAt = (collectionId, registryKey) => ({
+        collection: { collectionId, registryKey, name: 'Harbor Keeper', isAutoSyncOn: true },
+        reason: null, collections: [], lockedElsewhere: [],
+    });
+
+    it('counts the skipped backlog as read, stays up to date until a committed window past the floor is unread, and reads only from the floor on', async () => {
+        const chatUUID = newChatUUID();
+        const collectionId = collectionIdOf(chatUUID);
+        const registryKey = collectionKeyOf(chatUUID);
+        // 6 messages read first, then Keep up from here at 17 messages: messages 6 to 16 are skipped on purpose.
+        state.chat = story(0, 16);
+        await vectorize(story(0, 5), chatUUID);
+        expect(await stampAutoSyncMarker(registryKey, SETTINGS, { floor: 'chatLength' })).toBe(17);
+        state.collectionInUse = inUseAt(collectionId, registryKey);
+        extractEvents.mockClear();
+
+        // 17 messages, the latest turn of 2 held back: nothing after the floor is committed yet, so up to date, and
+        // the 11 skipped messages count as read rather than as a permanent backlog.
+        let status = await getChatAutoSyncStatus(SETTINGS);
+        expect(status).toMatchObject({ state: 'fully-vectorized', chatMessageCount: 17, readMessageCount: 17, unfinishedWindowCount: 0, markerValue: 17 });
+        const vfStatus = chatStatusOf({ isVectFoxOn: true, status });
+        expect(vfStatus).toMatchObject({ state: 'up-to-date', messageCount: 17, readMessageCount: 17, unreadMessageCount: 0 });
+        expect(chatStatusText(vfStatus)).toMatch(/Up to date\.$/);
+        expect(chatStatusText(vfStatus)).not.toContain('waits to settle');
+
+        // The quick exit reads nothing while no window sits after the floor.
+        expect(await autoSync(story(0, 16), chatUUID)).toEqual({ eventsExtracted: 0, windowsProcessed: 0, windowsSkipped: 0 });
+        expect(windowsRead()).toEqual([]);
+
+        // 19 messages: the newest turn (17, 18) waits to settle; the count starts at the floor.
+        state.chat = story(0, 18);
+        status = await getChatAutoSyncStatus(SETTINGS);
+        expect(status).toMatchObject({ state: 'fully-vectorized', chatMessageCount: 19, readMessageCount: 17 });
+        expect(chatStatusText(chatStatusOf({ isVectFoxOn: true, status }))).toContain('The latest turn waits to settle.');
+
+        // 21 messages: the committed window 17-18 is unread, so behind, with only what is unread from the floor on.
+        state.chat = story(0, 20);
+        status = await getChatAutoSyncStatus(SETTINGS);
+        expect(status).toMatchObject({ state: 'partial', chatMessageCount: 21, readMessageCount: 17, unfinishedWindowCount: 0 });
+        expect(chatStatusText(chatStatusOf({ isVectFoxOn: true, status }))).toMatch(/Behind\.$/);
+
+        // Auto-sync reads the window after the floor only, never the skipped backlog, and the status follows.
+        await autoSync(story(0, 20), chatUUID);
+        expect(windowsRead()).toEqual([['message 17', 'message 18']]);
+        status = await getChatAutoSyncStatus(SETTINGS);
+        expect(status).toMatchObject({ state: 'fully-vectorized', chatMessageCount: 21, readMessageCount: 19 });
+    });
+
+    it('ignores failed windows before the floor and still counts those after it', async () => {
+        const chatUUID = newChatUUID();
+        const collectionId = collectionIdOf(chatUUID);
+        const registryKey = collectionKeyOf(chatUUID);
+        state.chat = story(0, 16);
+        await vectorize(story(0, 5), chatUUID);
+        await stampAutoSyncMarker(registryKey, SETTINGS, { floor: 'chatLength' });
+        state.collectionInUse = inUseAt(collectionId, registryKey);
+        // A window that failed before Keep up from here is skipped backlog: not "behind".
+        markWindowUnfinished(story(4, 5).map(hashSourceMessage), registryKey);
+        expect(await getChatAutoSyncStatus(SETTINGS)).toMatchObject({ state: 'fully-vectorized', unfinishedWindowCount: 0 });
+        // A window that fails after the floor still counts.
+        markWindowUnfinished(story(17, 18).map(hashSourceMessage), registryKey);
+        state.chat = story(0, 20);
+        expect(await getChatAutoSyncStatus(SETTINGS)).toMatchObject({ state: 'partial', unfinishedWindowCount: 1 });
     });
 });

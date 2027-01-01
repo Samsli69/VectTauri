@@ -47,6 +47,7 @@ const host = vi.hoisted(() => ({
     readHashes: new Set(),
     storedEvents: [],
     unfinishedFingerprints: new Set(),
+    progress: {},
 }));
 
 vi.mock('../src/sillytavern/settings.js', () => ({ extension_settings: host.root, saveSettingsDebounced: vi.fn() }));
@@ -88,7 +89,7 @@ vi.mock('../src/features/eventbase/eventbase-chat-sync.js', () => ({
     }),
 }));
 vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
-    readEventBaseProgress: () => ({ unfinishedWindows: [...host.unfinishedFingerprints] }),
+    readEventBaseProgress: () => ({ unfinishedWindows: [...host.unfinishedFingerprints], ...host.progress }),
     isWindowAlreadyExtracted: () => false,
     getVectorizationTip: () => (host.priorWindows ? 120 : undefined),
     hasReadWindows: () => false,
@@ -215,6 +216,7 @@ beforeEach(async () => {
     host.savedHashes = [11, 12, 13];
     host.emptyError = null;
     host.hiddenNames = [];
+    host.progress = {};
     host.readAgainPlan = {
         problem: '',
         collectionId: 'vf_eventbase_chat-uuid',
@@ -846,6 +848,20 @@ describe('Sync chat', () => {
         expect(await syncOpenChat()).toBe('cancelled');
         expect(confirmPopup).toHaveBeenCalled();
         expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
+    });
+
+    it('asks only about what is unread from the auto-sync floor on and reads from the floor, not the backlog Keep up from here skipped', async () => {
+        // 17 messages before the auto-sync marker were skipped by Keep up from here; 17 to 20 are unread past it.
+        host.context = { ...host.context, chatId: 'chat-uuid', chat: Array.from({ length: 21 }, (_, i) => ({ mes: `message ${i}` })) };
+        host.keptWindowSize = 2;
+        host.progress = { autoSyncFromHere: true, autoSyncStartMarker: 17 };
+        host.syncStatus = {
+            state: 'partial', registryKey: 'qdrant:vf_eventbase_chat-uuid', chatMessageCount: 21, commitBoundary: 19,
+            readMessageCount: 17, vectorizationTip: 6, unfinishedWindowCount: 0,
+        };
+        expect(await syncOpenChat()).toBe('read');
+        expect(confirmPopup.mock.calls[0][0][0]).toEqual({ icon: 'fa-rotate', text: 'Messages EventBase has not read:', name: '4' });
+        expect(runEventBaseOnOpenChat.mock.calls[0][2]).toMatchObject({ startFromMessage: 18, gridStart: 17, windowSizeOverride: 2 });
     });
 
     it('says in a dialog that the chat is up to date, and asks nothing, when EventBase has read every message', async () => {

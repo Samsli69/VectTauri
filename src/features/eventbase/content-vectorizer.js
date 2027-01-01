@@ -60,7 +60,8 @@ import {
 } from './eventbase-chat-collections.js';
 import {
     countUnreadMessages, emptyEventBaseCollection, getCollectionWindowSize, getUnfinishedWindowFingerprints,
-    getVectorizationTip, hasReadWindows, loadEventWindows, prepareForFreshExtraction, setCollectionWindowSize,
+    getVectorizationTip, hasReadWindows, loadEventWindows, prepareForFreshExtraction, readEventBaseProgress,
+    setCollectionWindowSize,
 } from './eventbase-store.js';
 import { readHiddenEntityNames } from './story-arc-entities.js';
 import { stretchWindowsOf } from './eventbase-window-grid-core.js';
@@ -646,7 +647,7 @@ async function hasPriorExtractionState(registryKey) {
  * @returns {Promise<{shouldClose: boolean, message: string, hasReadNothing: boolean}|null>} How the run ended
  *   (eventBaseRunEnding); null when it did not start or failed, having said why
  */
-async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = null, parallelWindows, resetCaches, windowSize, collectionIdOverride = null, readAgainPlan = null, recovery = null }) {
+async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = null, parallelWindows, resetCaches, windowSize, collectionIdOverride = null, readAgainPlan = null, recovery = null, gridStart = 0 }) {
     if (activeRun) return null;
     log.lifecycle(`[EventBase] runEventBaseBackfill: starting... (resetCaches=${resetCaches})`);
     const signal = startRun();
@@ -677,7 +678,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
 
             result = await runEventBaseIngestion({ messages, startFromMessage, endAtMessage, chatUUID, settings, abortSignal: signal, parallelWindows, collectionIdOverride: archiveCollectionId, skipTipFallback: resetCaches, windowSizeOverride: windowSize });
         } else {
-            result = await runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery });
+            result = await runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart });
         }
         // No result: the run could not start, and said why.
         if (!result) return null;
@@ -751,7 +752,7 @@ async function runEventBaseBackfill({ source, startFromMessage, endAtMessage = n
  *   windowSize?: number, collectionIdOverride?: string|null, readAgainPlan: object|null, recovery: object|null}} run
  * @returns {Promise<object|null>} The run's result, or null when it did not run, having said why
  */
-async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery }) {
+async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWindows, resetCaches, windowSize, collectionIdOverride, readAgainPlan, recovery, gridStart = 0 }) {
     const settings = extension_settings.vecttauri || {};
     const messageCount = storyMessages().length;
     if (!messageCount) {
@@ -769,7 +770,7 @@ async function runOpenChat(signal, { startFromMessage, endAtMessage, parallelWin
         startFromMessage,
         endAtMessage,
         isReadingAgain: Boolean(readAgainPlan),
-        ...(readAgainPlan?.gridStart ? { gridStart: readAgainPlan.gridStart } : {}),
+        ...((readAgainPlan?.gridStart ?? gridStart) ? { gridStart: readAgainPlan?.gridStart ?? gridStart } : {}),
         shouldCompleteProgress: !readAgainPlan,
         ...(recovery ? { recovery } : {}),
         progressTitle: recovery ? 'EventBase recovery' : readAgainPlan?.stepTitles.windows,
@@ -904,7 +905,18 @@ export async function syncOpenChat() {
     });
     if (!(await confirmPopup(question.lines, { okButton: question.okButton }))) return READ_OUTCOME.cancelled;
     const windowSize = windowSizeKeptBy(status.registryKey ?? registryKeyOfRun({ type: 'current' }, settings));
-    return outcomeOfReadWithoutDialog(await runEventBaseBackfill({ source: null, startFromMessage: 1, parallelWindows: DEFAULT_PARALLEL_WINDOWS, resetCaches: false, windowSize }));
+    // After Keep up from here, the backlog before the auto-sync marker was skipped on purpose: Sync chat reads from the
+    // marker on, on a grid that starts there, so it does not pay for the skipped messages. A chat shorter than the
+    // marker is read from its first message, as its marker is moved back by the next auto-sync run.
+    const progress = status.registryKey ? readEventBaseProgress(status.registryKey) : {};
+    const floor = !isTipPastChatEnd && progress?.autoSyncFromHere === true
+        && typeof progress.autoSyncStartMarker === 'number' && progress.autoSyncStartMarker > 0
+        && progress.autoSyncStartMarker < messageCount
+        ? progress.autoSyncStartMarker : 0;
+    return outcomeOfReadWithoutDialog(await runEventBaseBackfill({
+        source: null, startFromMessage: floor > 0 ? floor + 1 : 1, ...(floor > 0 ? { gridStart: floor } : {}),
+        parallelWindows: DEFAULT_PARALLEL_WINDOWS, resetCaches: false, windowSize,
+    }));
 }
 
 /**
