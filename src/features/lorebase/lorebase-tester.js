@@ -2,8 +2,8 @@
  * LoreBase's tester (plan §5.10 of InternalProject/Vectfox/plans/executed/lorebook-semantic-overhaul-passage-index.md): what
  * LoreBase did on each reply of this session, for the WorldInfo page's tester card. A reply's report is made once its
  * pick is done; at the end of the generation interceptor it keeps what SillyTavern's World Info scan reads
- * next (the chat, the context size and the card's fields); the scan that follows says which picks went in, as
- * SillyTavern's World Info budget is the last cut; and once the reply ends the report is tied to the message it went
+ * next (the chat, the context size and the card's fields); and once the reply ends the report takes what that scan did
+ * with each pick that went to it (pickOutcomeOf in lorebase-delivery.js), and is tied to the message the reply went
  * to, with the World Info its prompt held as SillyTavern's prompt itemization holds it. Its token counts are measured
  * when the card shows it, with the tokenizer SillyTavern's itemization counts with, and what SillyTavern's keys would
  * send by scanning that chat again, dry, as SillyTavern alone (lorebase-delivery.js). A Try a pick makes a report too,
@@ -17,7 +17,7 @@ import { log } from '../../sillytavern/log.js';
 import { getTokenCountAsync } from '../../sillytavern/tokenizers.js';
 import { checkWorldInfo, world_info_include_names } from '../../sillytavern/world-info.js';
 import { chatMessages } from '../../shared/chat-messages.js';
-import { scanLeftToSillyTavern } from './lorebase-delivery.js';
+import { pickOutcomeOf, scanLeftToSillyTavern } from './lorebase-delivery.js';
 import { lastUserMessageIndex } from './lorebase-scene-core.js';
 import { pickTokens, replyReport, selectedTextsSentByKeys } from './lorebase-tester-core.js';
 
@@ -29,7 +29,7 @@ const KEPT_REPORTS = 20;
  *   scan: {chatForWorldInfo: string[], maxContext: number, globalScanData: object}|null,
  *   isTry: boolean, isUnderWay: boolean, messageIndex: number|null, swipeId: number|null, promptWorldInfo: string|null,
  *   sceneIndex: number|null, lastUserMessage: string,
- *   isScanSeen: boolean, isMeasuring: boolean, measureFailure: string|null,
+ *   isMeasuring: boolean, measureFailure: string|null,
  *   tokens: {sent: number, picked: number, picks: number[], promptWorldInfo: number|null}|null,
  *   keysState: 'unmeasured'|'waiting'|'measured'|'unavailable',
  *   keys: {entries: number, tokens: number, worldInfo: number}|null,
@@ -42,8 +42,8 @@ const KEPT_REPORTS = 20;
 /** @type {ReplyReport[]} This session's reports, newest first. */
 let reports = [];
 let nextReportId = 1;
-// The report of the reply under way, from its interceptor's end until the reply ends.
-let reportUnderWay = null;
+// The reply under way, {report, lore}, from its interceptor's end until the reply ends; or null.
+let replyUnderWay = null;
 const reportOfLore = new WeakMap();
 const changeListeners = new Set();
 
@@ -103,8 +103,7 @@ export function recordReplyReport({ lore, books, type, accuracy, seconds, isRepl
         id: nextReportId++, chatId: chatId === undefined ? currentChatId : chatId ?? null, type, accuracy, madeAt: Date.now(), ...body,
         sceneIndex: sceneIndex >= 0 ? sceneIndex : null, lastUserMessage: sceneIndex >= 0 ? String(messages[sceneIndex].mes ?? '') : '',
         scan: null, isTry: !isReply, isUnderWay: isReply, messageIndex: null, swipeId: null, promptWorldInfo: null,
-        isScanSeen: false, isMeasuring: false, measureFailure: null, tokens: null, keysState: isReply ? 'unmeasured' : 'unavailable',
-        keys: null,
+        isMeasuring: false, measureFailure: null, tokens: null, keysState: isReply ? 'unmeasured' : 'unavailable', keys: null,
     };
     reportOfLore.set(lore, report);
     reports = [report, ...reports].slice(0, KEPT_REPORTS);
@@ -112,9 +111,17 @@ export function recordReplyReport({ lore, books, type, accuracy, seconds, isRepl
     return report;
 }
 
+/** Note on a reply's report what its World Info scan did with each pick that went to it. */
+function noteScanOutcomes({ report, lore }) {
+    for (const pick of report.picks) {
+        if (pick.isSent) pick.scanOutcome = pickOutcomeOf(lore, pick);
+    }
+}
+
 /**
  * At the generation interceptor's end: keep what SillyTavern's World Info scan reads next, as it reads it, and wait
- * for the reply to end. A reply LoreBase made no report for keeps nothing.
+ * for the reply to end. A reply LoreBase made no report for keeps nothing. A reply still under way ends here with no
+ * message, such as one whose model called a tool: SillyTavern follows it up with another and says no end between them.
  * @param {object|null} lore - This reply's lore, as recordReplyReport had it
  * @param {object} replyScan
  * @param {Array<{name: string, mes: string}>} replyScan.chat - The interceptor's chat, as the scan reads it after
@@ -124,8 +131,11 @@ export function recordReplyReport({ lore, books, type, accuracy, seconds, isRepl
 export function keepReplyScan(lore, { chat, maxContext, type }) {
     const report = lore ? reportOfLore.get(lore) : null;
     if (!report) return;
-    if (reportUnderWay && reportUnderWay !== report) reportUnderWay.isUnderWay = false;
-    reportUnderWay = report;
+    if (replyUnderWay && replyUnderWay.report !== report) {
+        noteScanOutcomes(replyUnderWay);
+        replyUnderWay.report.isUnderWay = false;
+    }
+    replyUnderWay = { report, lore };
     try {
         const fields = getCharacterCardFields();
         report.scan = {
@@ -148,6 +158,7 @@ export function keepReplyScan(lore, { chat, maxContext, type }) {
 }
 
 /**
+/**
  * A reply's turn ended without a reply, as the user stopped it while the pick or the retrieval ran: close the report
  * its pick made, so it is not under way for good and can be measured, tied to no message. A reply whose scan was kept
  * is left to its end (tieReportToReply).
@@ -156,31 +167,20 @@ export function keepReplyScan(lore, { chat, maxContext, type }) {
 export function endReplyReport(lore) {
     const report = lore ? reportOfLore.get(lore) : null;
     if (!report || !report.isUnderWay) return;
-    if (reportUnderWay === report) reportUnderWay = null;
+    if (replyUnderWay?.report === report) replyUnderWay = null;
     report.isUnderWay = false;
     reportsChanged();
 }
 
 /**
- * The reply's scan went: note which of its picks SillyTavern kept, as its World Info budget is the last cut. The picks
- * go in inside LoreBase's blocks, each carried by one entry, so a pick went in when an entry the scan activated holds
- * its text.
+ * The reply ended: note what its World Info scan did with each pick that went to it, and tie its report to the message
+ * it went to, with its prompt's World Info as itemized.
  */
-function noteScanOfReply(activatedEntries) {
-    const report = reportUnderWay;
-    if (!report || report.isScanSeen) return;
-    report.isScanSeen = true;
-    const contents = (activatedEntries ?? []).map(entry => String(entry?.content ?? ''));
-    for (const pick of report.picks) {
-        if (pick.isSent && pick.wholeText) pick.isInPrompt = contents.some(content => content.includes(pick.wholeText));
-    }
-}
-
-/** The reply ended: tie its report to the message it went to, with its prompt's World Info as itemized. */
 function tieReportToReply(chatLength) {
-    const report = reportUnderWay;
-    reportUnderWay = null;
-    if (!report) return;
+    if (!replyUnderWay) return;
+    const { report } = replyUnderWay;
+    noteScanOutcomes(replyUnderWay);
+    replyUnderWay = null;
     const messageIndex = Number(chatLength) - 1;
     const message = chatMessages()[messageIndex];
     report.isUnderWay = false;
@@ -215,7 +215,7 @@ async function keysAlone(report) {
 export async function measureLoreBaseReport(report) {
     const isKeysToMeasure = report.keysState === 'unmeasured' || report.keysState === 'waiting';
     if ((report.tokens && !isKeysToMeasure) || report.isMeasuring || report.measureFailure) return;
-    if (report.isUnderWay || reportUnderWay || report.chatId !== (getCurrentChatId() ?? null)) return;
+    if (report.isUnderWay || replyUnderWay || report.chatId !== (getCurrentChatId() ?? null)) return;
     report.isMeasuring = true;
     let isChanged = false;
     try {
@@ -243,8 +243,7 @@ export async function measureLoreBaseReport(report) {
     }
 }
 
-/** Follow each reply: the scan that took its picks, and its end. Called once at start-up. */
+/** Follow each reply to its end. Called once at start-up. */
 export function initializeLoreBaseTester() {
-    eventSource.on(event_types.WORLD_INFO_ACTIVATED, noteScanOfReply);
     eventSource.on(event_types.GENERATION_ENDED, tieReportToReply);
 }
