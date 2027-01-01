@@ -39,12 +39,14 @@ import { isAuthFailure, isBudgetFailure, isNonRetryableFailure } from '../../sha
 import { LLM_CALL_FEATURES, modelCallQueueOf, readOpenRouterModelPrice } from '../llm-provider/index.js';
 import { progressTracker } from '../../shared/progress-tracker.js';
 import { log } from '../../sillytavern/log.js';
+import { buildRegistryKey } from '../../shared/collection-ids.js';
 import { is_send_press } from '../../sillytavern/generation.js';
 import { eventSource, event_types } from '../../sillytavern/events.js';
 import { listChunks } from '../vector-backend/index.js';
 import { callLlmForJson, resolveStoryLinkLlmConfig } from './agentic-retrieval.js';
 import { collectionInUse, noCollectionInUseText } from './eventbase-chat-collections.js';
 import { writeStoredFields } from './eventbase-write-turns.js';
+import { clearAutoLinkRetry, getAutoLinkRetry, setAutoLinkRetry } from './eventbase-store.js';
 import { isStoryArcActive } from './story-arc-core.js';
 import {
     LINK_BATCH_SIZE,
@@ -104,8 +106,9 @@ const _autoLinkAttempted = new Set();
 /** How long an automatic link step waits after a failed or stopped attempt before trying again: doubling, up to the max. */
 const AUTO_LINK_RETRY_BASE_MS = 60 * 1000;
 const AUTO_LINK_RETRY_MAX_MS = 30 * 60 * 1000;
-/** Collections waiting out that delay, with how many automatic attempts in a row failed: collectionId -> {failures, retryAt}. */
-const _autoLinkRetry = new Map();
+
+/** The collection's registry key, where its pointer (the automatic link retry wait among its parts) is kept. */
+const _registryKeyOf = (collectionId, settings) => buildRegistryKey(collectionId, settings);
 
 /**
  * Run one piece of link work for a collection after the work already queued for it. A failed turn does not stop the
@@ -127,29 +130,33 @@ function _inLinkTurn(collectionId, work) {
 /**
  * How long an automatic link step for this collection still waits before its next try: 0 when it may run now.
  * @param {string} collectionId
+ * @param {object} settings
  * @returns {number}
  */
-function _autoLinkRetryWaitMs(collectionId) {
-    const retry = _autoLinkRetry.get(collectionId);
+function _autoLinkRetryWaitMs(collectionId, settings) {
+    const retry = getAutoLinkRetry(_registryKeyOf(collectionId, settings));
     return retry ? Math.max(0, retry.retryAt - Date.now()) : 0;
 }
 
 /**
  * Remember an automatic link step that stopped or failed without deciding any event, so the next read does not pay
- * for the same failure again: the next automatic try waits longer after each failure in a row.
+ * for the same failure again: the next automatic try waits longer after each failure in a row. The wait and the
+ * failures in a row are kept in the collection's pointer, so a reloaded page waits out the same delay.
  * @param {string} collectionId
+ * @param {object} settings
  * @returns {number} the wait in milliseconds
  */
-function _rememberAutoLinkRetry(collectionId) {
-    const failures = (_autoLinkRetry.get(collectionId)?.failures ?? 0) + 1;
+function _rememberAutoLinkRetry(collectionId, settings) {
+    const registryKey = _registryKeyOf(collectionId, settings);
+    const failures = (getAutoLinkRetry(registryKey)?.failures ?? 0) + 1;
     const waitMs = Math.min(AUTO_LINK_RETRY_MAX_MS, AUTO_LINK_RETRY_BASE_MS * 2 ** (failures - 1));
-    _autoLinkRetry.set(collectionId, { failures, retryAt: Date.now() + waitMs });
+    setAutoLinkRetry(registryKey, { failures, retryAt: Date.now() + waitMs });
     return waitMs;
 }
 
 /** Forget the automatic retry wait of a collection: a clean automatic step, a manual pass or explicit link writes. */
-function _clearAutoLinkRetry(collectionId) {
-    _autoLinkRetry.delete(collectionId);
+function _clearAutoLinkRetry(collectionId, settings) {
+    clearAutoLinkRetry(_registryKeyOf(collectionId, settings));
 }
 
 /**
@@ -158,12 +165,13 @@ function _clearAutoLinkRetry(collectionId) {
  * progress forgets the wait.
  * @param {string} collectionId
  * @param {{decidedCount: number, failedCount: number, isStopped: boolean}} outcome
+ * @param {object} settings
  */
-function _recordAutoLinkOutcome(collectionId, { decidedCount, failedCount, isStopped }) {
+function _recordAutoLinkOutcome(collectionId, { decidedCount, failedCount, isStopped }, settings) {
     if (isStopped || (failedCount > 0 && decidedCount === 0)) {
-        _rememberAutoLinkRetry(collectionId);
+        _rememberAutoLinkRetry(collectionId, settings);
     } else if (failedCount === 0 || decidedCount > 0) {
-        _clearAutoLinkRetry(collectionId);
+        _clearAutoLinkRetry(collectionId, settings);
     }
 }
 
@@ -176,7 +184,7 @@ function _runDeferredAutoLinks() {
     // A host that emits the event before clearing its generating flag gets the steps at the next generation end or read.
     if (is_send_press || !_deferredAutoLink.size) return;
     // A collection still waiting out a failed pass keeps its step for a later try, not dropped here.
-    const ready = [..._deferredAutoLink.entries()].filter(([collectionId]) => _autoLinkRetryWaitMs(collectionId) === 0);
+    const ready = [..._deferredAutoLink.entries()].filter(([collectionId, { settings }]) => _autoLinkRetryWaitMs(collectionId, settings) === 0);
     if (!ready.length) return;
     for (const [collectionId] of ready) _forgetDeferredAutoLink(collectionId);
     for (const [collectionId, { newEventIds, settings }] of ready) {
@@ -602,7 +610,7 @@ export async function readStoryLinkCoverage(settings) {
  */
 export function runStoryLinkPass(params) {
     // The player's own pass clears any automatic retry wait and any step waiting for a generation to end.
-    _clearAutoLinkRetry(params.collectionId);
+    _clearAutoLinkRetry(params.collectionId, params.settings);
     _forgetDeferredAutoLink(params.collectionId);
     return _inLinkTurn(params.collectionId, () => _runStoryLinkPass(params));
 }
@@ -765,7 +773,7 @@ async function _linkNewStoryEvents(params) {
         const parallelCalls = parallelCallsOf(settings);
         if (autoLink) {
             // A full pass that failed or was stopped waits before the next read pays for it again.
-            const waitMs = _autoLinkRetryWaitMs(collectionId);
+            const waitMs = _autoLinkRetryWaitMs(collectionId, settings);
             if (waitMs > 0) {
                 log.verbose(`[VectFox-StoryArc] ${collectionId} waits ${Math.ceil(waitMs / 1000)}s after a failed or stopped automatic link step before trying again`);
                 return;
@@ -811,7 +819,7 @@ async function _linkNewStoryEvents(params) {
             ? undecided
             : inTimelineOrder([...inTimelineOrder(olderEvents.filter(event => !isDecided(event))).slice(0, UNDECIDED_CATCH_UP_LIMIT), ...newEvents]);
         if (!eventsToLink.length) {
-            if (autoLink) _clearAutoLinkRetry(collectionId);
+            if (autoLink) _clearAutoLinkRetry(collectionId, settings);
             return;
         }
         const ordered = inTimelineOrder(events);
@@ -864,7 +872,7 @@ async function _linkNewStoryEvents(params) {
                 decidedCount: finishedCount - failedCount,
                 failedCount,
                 isStopped: stopReason !== '',
-            });
+            }, settings);
         }
         if (failedCount) {
             log.warn(`[VectFox-StoryArc] ${failedCount} of ${eventsToLink.length} events were not linked${stopReason ? `, and linking stopped: ${stopReason}` : ''}. The next run tries them again, or the StoryArc tab's button.`);
@@ -897,11 +905,11 @@ async function _autoLinkPass({ collectionId, settings, llmConnection, undecidedC
     );
     try {
         const result = await _runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: false, parallelCalls });
-        _recordAutoLinkOutcome(collectionId, result);
+        _recordAutoLinkOutcome(collectionId, result, settings);
         return result;
     } catch (err) {
         // A pass that failed before its run began still waits before the next automatic try.
-        _rememberAutoLinkRetry(collectionId);
+        _rememberAutoLinkRetry(collectionId, settings);
         throw err;
     }
 }
@@ -922,7 +930,7 @@ export async function autoLinkFirstPass(settings, { parallelCalls = parallelCall
     if (problem || !collectionId) return { started: false };
     const coverage = measureStoryLinkCoverage(events);
     if (coverage.totalCount === 0 || coverage.decidedCount > 0) return { started: false };
-    if (_autoLinkAttempted.has(collectionId) || _linkTurns.has(collectionId) || _autoLinkRetryWaitMs(collectionId) > 0) return { started: false };
+    if (_autoLinkAttempted.has(collectionId) || _linkTurns.has(collectionId) || _autoLinkRetryWaitMs(collectionId, settings) > 0) return { started: false };
     if (progressTracker.hasActiveRun?.()) return { started: false };
     const llmConnection = resolveStoryLinkLlmConfig(settings);
     if (!llmConnection.ok) return { started: false };
@@ -937,7 +945,7 @@ export async function autoLinkFirstPass(settings, { parallelCalls = parallelCall
         { timeOut: 12000 },
     );
     const result = await runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: false, parallelCalls });
-    _recordAutoLinkOutcome(collectionId, result);
+    _recordAutoLinkOutcome(collectionId, result, settings);
     return { started: true, ...result };
 }
 
@@ -1144,7 +1152,7 @@ async function _storeLinksOnEvents(writes, collectionId, settings, wording) {
  * @returns {Promise<{writtenCount: number, failedCount: number, isStopped: boolean}>}
  */
 export function writeImportedStoryLinks(writes, collectionId, settings) {
-    _clearAutoLinkRetry(collectionId);
+    _clearAutoLinkRetry(collectionId, settings);
     return _inLinkTurn(collectionId, () => _storeLinksOnEvents(writes, collectionId, settings, LINKS_IMPORT_WORDING));
 }
 
@@ -1157,7 +1165,7 @@ export function writeImportedStoryLinks(writes, collectionId, settings) {
  * @returns {Promise<{writtenCount: number, failedCount: number, isStopped: boolean}>}
  */
 export function deleteStoryLinks(writes, collectionId, settings) {
-    _clearAutoLinkRetry(collectionId);
+    _clearAutoLinkRetry(collectionId, settings);
     return _inLinkTurn(collectionId, () => _storeLinksOnEvents(writes, collectionId, settings, LINKS_DELETE_WORDING));
 }
 
@@ -1171,6 +1179,6 @@ export function deleteStoryLinks(writes, collectionId, settings) {
  * @returns {Promise<{writtenCount: number, failedCount: number, isStopped: boolean}>}
  */
 export function moveStoryLinks(writes, collectionId, settings) {
-    _clearAutoLinkRetry(collectionId);
+    _clearAutoLinkRetry(collectionId, settings);
     return _inLinkTurn(collectionId, () => _storeLinksOnEvents(writes, collectionId, settings, LINKS_MOVE_WORDING));
 }

@@ -36,6 +36,19 @@ vi.mock('../src/features/vector-backend/index.js', () => ({
 // The EventBase search reads a collection's backend from its id; the real module reaches SillyTavern host modules.
 vi.mock('../src/shared/collection-ids.js', () => ({
     resolveBackendForCollection: (id) => ({ backend: id.includes(':') ? id.split(':')[0] : null, collectionId: id }),
+    buildRegistryKey: (collectionId, settingsOrBackend) => {
+        const backend = typeof settingsOrBackend === 'string' ? settingsOrBackend : settingsOrBackend?.vector_backend;
+        return `${backend || 'standard'}:${collectionId}`;
+    },
+}));
+
+// The collection pointer, where the automatic link retry wait lives: an in-memory record of the test's, as the real
+// store reaches SillyTavern host modules (tests/eventbase-progress.test.js holds the record itself).
+const autoLinkRetryRecord = vi.hoisted(() => new Map());
+vi.mock('../src/features/eventbase/eventbase-store.js', () => ({
+    getAutoLinkRetry: registryKey => autoLinkRetryRecord.get(registryKey) ?? null,
+    setAutoLinkRetry: (registryKey, retry) => { autoLinkRetryRecord.set(registryKey, { ...retry }); },
+    clearAutoLinkRetry: registryKey => { autoLinkRetryRecord.delete(registryKey); },
 }));
 
 // The price from OpenRouter's model list, read through the stubbed fetch; the rest of the barrel reaches SillyTavern.
@@ -158,6 +171,7 @@ beforeEach(() => {
     linkGeneration.isSending = false;
     linkGeneration.listeners.clear();
     connection.queue = new CallQueue();
+    autoLinkRetryRecord.clear();
     fetchPortableChunksMock.mockReset();
     queryCollectionMock.mockReset();
     listChunksMock.mockReset().mockResolvedValue({ items: [] });
@@ -1795,5 +1809,63 @@ describe('automatic linking around a generation and another run\'s panel', () =>
         expect(progressMock.complete).not.toHaveBeenCalled();
         expect(progressMock.setCancelHandler).not.toHaveBeenCalled();
         expect(handle.clearCancelHandler).toHaveBeenCalled();
+    });
+});
+
+describe('the automatic link retry wait saved in the collection pointer', () => {
+    const autoSettings = { ...settings, story_arc_auto_link: true };
+    let now;
+    let nowSpy;
+
+    beforeEach(() => {
+        now = 1_700_000_000_000;
+        nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    });
+    afterEach(() => {
+        nowSpy.mockRestore();
+    });
+
+    it('is written with its retry time and survives a reload, doubles after another failure, and a manual pass clears it', async () => {
+        const collectionId = 'vf_eventbase_retry_in_pointer';
+        const events = Array.from({ length: 60 }, (_, i) => stored(i + 1, (i + 1) * 10));
+        listStoryEventsMock.mockResolvedValue(events);
+        fetchPortableChunksMock.mockResolvedValue(events.map(event => chunk(event._hash, event.source_window_start)));
+        callLlmForJsonMock.mockRejectedValue(Object.assign(new Error('No such model'), { code: 'invalid_model_config' }));
+
+        await linkNewStoryEvents({ collectionId, newEventIds: ['id60'], settings: autoSettings });
+        expect(autoLinkRetryRecord.get(`qdrant:${collectionId}`)).toEqual({ failures: 1, retryAt: now + 60 * 1000 });
+
+        // A reloaded page: a fresh module instance reads the wait from the pointer and pays for nothing yet.
+        vi.resetModules();
+        const reloaded = await import('../src/features/eventbase/story-arc-links.js');
+        fetchPortableChunksMock.mockClear();
+        await reloaded.linkNewStoryEvents({ collectionId, newEventIds: ['id61'], settings: autoSettings });
+        expect(fetchPortableChunksMock).not.toHaveBeenCalled();
+
+        // The wait over, another failed try doubles the wait from the saved count.
+        now += 60 * 1000 + 1;
+        await reloaded.linkNewStoryEvents({ collectionId, newEventIds: ['id61'], settings: autoSettings });
+        expect(autoLinkRetryRecord.get(`qdrant:${collectionId}`)).toEqual({ failures: 2, retryAt: now + 120 * 1000 });
+
+        // A manual pass clears the saved wait.
+        const single = [stored(1, 10)];
+        listStoryEventsMock.mockResolvedValue(single);
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10)]);
+        callLlmForJsonMock.mockReset().mockImplementation(async ({ userMessage }) => {
+            const headings = [...userMessage.matchAll(/EVENT N(\d+):/g)].map(match => match[1]);
+            return headings.length ? { results: headings.map(heading => ({ event: `N${heading}`, links: [] })) } : { links: [] };
+        });
+        await reloaded.runStoryLinkPass({ collectionId, settings: { ...autoSettings, story_arc_auto_link: false }, shouldRelinkDecided: false });
+        expect(autoLinkRetryRecord.has(`qdrant:${collectionId}`)).toBe(false);
+    });
+
+    it('is cleared by an explicit links write', async () => {
+        const collectionId = 'vf_eventbase_retry_cleared_by_write';
+        autoLinkRetryRecord.set(`qdrant:${collectionId}`, { failures: 1, retryAt: now + 60 * 1000 });
+        updateChunkMetadataMock.mockResolvedValue({});
+
+        await writeImportedStoryLinks([{ event: stored(1, 10), links: [] }], collectionId, settings);
+
+        expect(autoLinkRetryRecord.has(`qdrant:${collectionId}`)).toBe(false);
     });
 });

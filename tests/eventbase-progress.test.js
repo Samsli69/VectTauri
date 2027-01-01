@@ -46,6 +46,8 @@ import {
     clearAutoSyncMarker,
     clearCachesForDeletedOrImportedCollection,
     clearExtractionCaches,
+    getAutoLinkRetry,
+    setAutoLinkRetry,
     emptyEventBaseCollection,
     getAutoSyncMarker,
     getCollectionWindowSize,
@@ -329,5 +331,21 @@ describe('a collection deleted or imported', () => {
 
         expect(getVectorizationTip(registryKey)).toBeUndefined();
         expect(getVectorizationTip(otherKey)).toBe(6);
+    });
+});
+
+describe('the automatic StoryArc link retry wait', () => {
+    it('is kept in the collection pointer and cleared by a reset and a collection delete or import', () => {
+        const registryKey = freshCollectionKey();
+        setAutoLinkRetry(registryKey, { failures: 2, retryAt: 1_700_000_120_000 });
+        expect(getAutoLinkRetry(registryKey)).toEqual({ failures: 2, retryAt: 1_700_000_120_000 });
+        expect(readEventBaseProgress(registryKey)).toEqual({ autoLinkRetry: { failures: 2, retryAt: 1_700_000_120_000 } });
+
+        clearExtractionCaches(registryKey);
+        expect(getAutoLinkRetry(registryKey)).toBeNull();
+
+        setAutoLinkRetry(registryKey, { failures: 1, retryAt: 1_700_000_060_000 });
+        clearCachesForDeletedOrImportedCollection(registryKey.slice('qdrant:'.length));
+        expect(getAutoLinkRetry(registryKey)).toBeNull();
     });
 });

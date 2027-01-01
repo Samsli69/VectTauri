@@ -460,7 +460,8 @@ export function setEventBaseWindowsForExport(windowsRead) {
 /**
  * EventBase's pointer as a file carries it: every window read, the record's and those the exported events show, so
  * the file stands on its own on any backend, and no trim mark, as the imported record lists them all. A refused
- * end-of-chat purge stays behind too: it names this chat's deleted end, not the collection's state on another account.
+ * end-of-chat purge stays behind too: it names this chat's deleted end, not the collection's state on another account,
+ * and so does a pending automatic link retry wait, which is local and time-bound.
  *
  * @param {object} progress - The collection's eventbaseProgress
  * @param {object[]} chunks - The exported points
@@ -471,6 +472,7 @@ function exportedEventBaseProgress(progress, chunks) {
     const parts = { ...progress };
     delete parts.isTrimmed;
     delete parts.deletedTailRefusal;
+    delete parts.autoLinkRetry;
     const extractedWindows = eventBaseWindowsForExport(parts.extractedWindows ?? [], chunks);
     if (extractedWindows.length > 0) parts.extractedWindows = extractedWindows;
     return parts;
@@ -1436,7 +1438,7 @@ const isMessageCount = value => Number.isInteger(value) && value >= 0;
  * The parts of an EventBase pointer a file carries that have their shape (the parts of `eventbaseProgress` in
  * eventbase-store.js): message counts for the tip, the auto-sync marker and the window size, and lists of window
  * fingerprints for the windows read and those that failed. Anything else in the file is left out: a refused
- * end-of-chat purge, which belongs to the exporting chat, and the emptied flag.
+ * end-of-chat purge and a pending link retry wait, which belong to the exporting chat, and the emptied flag.
  *
  * @param {unknown} value - `settings.eventbaseProgress` of an export file
  * @returns {object|undefined} The pointer to write, or undefined when the file has none
@@ -1470,6 +1472,7 @@ function copyEventbaseProgress(progress) {
     if (progress.deletedTailRefusal && typeof progress.deletedTailRefusal === 'object') {
         copy.deletedTailRefusal = { ...progress.deletedTailRefusal, eventKeys: [...(progress.deletedTailRefusal.eventKeys ?? [])] };
     }
+    if (progress.autoLinkRetry && typeof progress.autoLinkRetry === 'object') copy.autoLinkRetry = { ...progress.autoLinkRetry };
     return copy;
 }
 

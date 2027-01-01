@@ -59,6 +59,9 @@ import { toast } from '../../shared/toast.js';
 //                          messages deleted at the end were kept, and the keys of the candidates (getDeletedTailRefusal).
 //                          Persisted in the record so the AutoSync page, /vf-status and the Database Browser still show
 //                          it after a reload
+//   autoLinkRetry        — the automatic StoryArc link step's retry wait after a failed or stopped attempt: how many
+//                          attempts in a row failed and when the next may run (getAutoLinkRetry). Kept in the record
+//                          so a reloaded page waits out the same delay instead of paying for the failure again
 //   autoSyncStartMarker  — the first message auto-sync reads; its windows start there
 //   windowSize           — the window size Vectorize read it with, which Catch up reads with too: set at
 //                          the chat's first read, by New collection and by Start over
@@ -105,7 +108,7 @@ const NO_WINDOWS = Object.freeze([]);
  * change it through writeEventBaseProgress.
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
- * @returns {{vectorizationTip?: number, extractedWindows?: string[], isTrimmed?: boolean, hasNoEventsYet?: boolean, emptiedByUser?: boolean, deletedTailRefusal?: {reason: string, tip: number, chatLength: number, eventKeys: string[], eventCount: number}, unfinishedWindows?: string[], autoSyncStartMarker?: number, windowSize?: number}}
+ * @returns {{vectorizationTip?: number, extractedWindows?: string[], isTrimmed?: boolean, hasNoEventsYet?: boolean, emptiedByUser?: boolean, deletedTailRefusal?: {reason: string, tip: number, chatLength: number, eventKeys: string[], eventCount: number}, autoLinkRetry?: {failures: number, retryAt: number}, unfinishedWindows?: string[], autoSyncStartMarker?: number, windowSize?: number}}
  */
 export function readEventBaseProgress(registryKey) {
     if (!registryKey) return {};
@@ -132,6 +135,39 @@ export function writeEventBaseProgress(registryKey, parts) {
         else progress[part] = value;
     }
     setCollectionMeta(registryKey, { eventbaseProgress: Object.keys(progress).length ? progress : undefined });
+}
+
+/**
+ * The automatic StoryArc link step's retry wait of a collection, from its record: how many automatic attempts in a
+ * row failed or were stopped, and when the next may run. Kept in the pointer (`eventbaseProgress.autoLinkRetry`) so a
+ * reloaded page waits out the same delay instead of paying for the same failure again.
+ *
+ * @param {string} registryKey - The collection's registry key ("backend:id")
+ * @returns {{failures: number, retryAt: number}|null}
+ */
+export function getAutoLinkRetry(registryKey) {
+    const retry = readEventBaseProgress(registryKey).autoLinkRetry;
+    if (!retry || typeof retry !== 'object' || !Number.isFinite(retry.failures) || !Number.isFinite(retry.retryAt)) return null;
+    return { failures: retry.failures, retryAt: retry.retryAt };
+}
+
+/**
+ * Save the automatic StoryArc link step's retry wait in the collection's record.
+ * @param {string} registryKey - The collection's registry key ("backend:id")
+ * @param {{failures: number, retryAt: number}} retry - failures: attempts in a row failed or stopped; retryAt: epoch ms
+ */
+export function setAutoLinkRetry(registryKey, { failures, retryAt }) {
+    if (!registryKey || !Number.isFinite(failures) || !Number.isFinite(retryAt)) return;
+    writeEventBaseProgress(registryKey, { autoLinkRetry: { failures, retryAt } });
+}
+
+/**
+ * Forget the automatic StoryArc link step's retry wait of a collection: a clean automatic step, a manual pass, an
+ * explicit links write, a reset, or a collection delete or import.
+ * @param {string} registryKey - The collection's registry key ("backend:id")
+ */
+export function clearAutoLinkRetry(registryKey) {
+    writeEventBaseProgress(registryKey, { autoLinkRetry: undefined });
 }
 
 /** The fingerprints of an extractedWindows array as a Set, built once per array. */
@@ -1265,7 +1301,7 @@ function _keepUnfinishedWindows(registryKey, shouldKeep) {
 export function clearWindowCache(registryKey) {
     forgetEventWindows(registryKey);
     forgetDeletedTailRefusal(registryKey);
-    writeEventBaseProgress(registryKey, { extractedWindows: undefined, isTrimmed: undefined, hasNoEventsYet: undefined, emptiedByUser: undefined, unfinishedWindows: undefined });
+    writeEventBaseProgress(registryKey, { extractedWindows: undefined, isTrimmed: undefined, hasNoEventsYet: undefined, emptiedByUser: undefined, autoLinkRetry: undefined, unfinishedWindows: undefined });
 }
 
 /**
@@ -1374,6 +1410,7 @@ export function clearCachesForDeletedOrImportedCollection(collectionId) {
     for (const registryKey of refusalKeys) {
         if (!isThatCollection(registryKey)) continue;
         if (_deletedMessagesRefused.has(registryKey) || refusalOf(registryKey)) forgetDeletedTailRefusal(registryKey);
+        if (readEventBaseProgress(registryKey).autoLinkRetry) clearAutoLinkRetry(registryKey);
     }
 }
 
