@@ -8,9 +8,12 @@
  * (Qdrant, a model, no collection); it also says that the backend, profiles, keys and
  * models are not touched. A switch whose model cannot run is left at its saved value and
  * the preview names the model to fix, so the preset never turns on LoreBase, StoryArc or
- * Entity-Lore without the model that makes them work. Undo restores the switches from
- * before the preset, and the chat's auto-sync if the preset turned it on; it stays
- * available until the page is reloaded.
+ * Entity-Lore without the model that makes them work. Summarizer Injection, Ghosting and
+ * the one-turn auto-sync window are left at their saved value when the chat's auto-sync
+ * cannot be on (no chat, no collection in use, enabling failed or the chat changed), as
+ * the AutoSync page's checkbox keeps them off beside auto-sync off. Undo restores the
+ * switches from before the preset, and the chat's auto-sync if the preset turned it on;
+ * it stays available until the page is reloaded.
  *
  * Auto-sync is per collection, not a setting: the card reads the open chat's status
  * with getChatAutoSyncStatus, turns auto-sync on for the collection in use when it is
@@ -42,6 +45,16 @@ const LOG = '[VectFox-TryIt]';
 // What undo needs: the whitelisted switches as they were, and the auto-sync change the
 // preset made, if any. Session-only: reloading the page forgets it, as the card says.
 let lastPreset = null;
+// The switches that need the chat's auto-sync on: Summarizer Injection injects "the most
+// recent N events" and Ghosting takes read messages out, so without auto-sync they would
+// read stale events as if they were fresh (the AutoSync checkbox turns Summarizer Injection
+// off for the same reason, settings-panel.js). Summarizer Injection also holds the window
+// at one turn.
+const AUTO_SYNC_SWITCHES = Object.freeze([
+    'summarizer_injection_enabled',
+    'eventbase_ghost_enabled',
+    'eventbase_autosync_window_turns',
+]);
 
 const elementOf = id => document.getElementById(id);
 const formatValue = value => (value === undefined ? 'not set' : typeof value === 'boolean' ? (value ? 'on' : 'off') : String(value));
@@ -75,22 +88,37 @@ function storyArcLinkProblemOf(settings) {
 }
 
 /**
+ * Whether the open chat's auto-sync is on, can be turned on by the preset, or cannot: only a
+ * chat whose collection is in use has a registry key to turn it on for.
+ *
+ * @param {{chatId: string|null, status: object|null}|null} chat - From readChatState
+ * @returns {'on'|'can-enable'|'none'}
+ */
+function autoSyncReadiness(chat) {
+    if (!chat?.chatId || !chat.status || chat.status.state === 'no-chat' || !chat.status.registryKey) return 'none';
+    return chat.status.isAutoSyncOn ? 'on' : 'can-enable';
+}
+
+/**
  * What the preset would do to the switches, and what keeps its features from running. LoreBase
  * stays off without the model that picks each reply's entries (replyModelProblem), VectFox's
  * embedding model or LoreBase's own model; StoryArc mode stays off without its link model; and
- * Entity-Lore stays off without both features. A held switch keeps its saved value.
+ * Entity-Lore stays off without both features. Summarizer Injection, Ghosting and the one-turn
+ * window stay off when the chat's auto-sync cannot be on. A held switch keeps its saved value.
  *
  * @param {object} settings - VectFox settings as they are
+ * @param {{chatId: string|null, status: object|null}|null} [chat] - From readChatState
  * @returns {{preview: object, entityBlocker: object|null, embedding: string, replyModel: string,
- *   storyArc: string, switches: object, held: {key: string, why: string}[]}}
+ *   storyArc: string, readiness: 'on'|'can-enable'|'none', switches: object, held: {key: string, why: string}[]}}
  */
-function presetPlan(settings) {
+function presetPlan(settings, chat = null) {
     const preview = { ...settings, ...TRY_IT_PRESET };
     const entityBlocker = preview.enabled !== false && preview.vector_backend === 'qdrant' ? entityLoreBlocker(preview) : null;
     const embedding = embeddingProblemOf(settings);
     const replyModel = replyModelProblem(settings);
     const loreBaseProblem = replyModel || embedding || (entityBlocker?.need === 'lorebase_model' ? entityBlocker.fix : '');
     const storyArc = storyArcLinkProblemOf(settings);
+    const readiness = autoSyncReadiness(chat);
     const held = [];
     if (loreBaseProblem) {
         held.push({ key: 'lorebase_enabled', why: loreBaseProblem });
@@ -100,8 +128,11 @@ function presetPlan(settings) {
         held.push({ key: 'story_arc_mode_enabled', why: storyArc });
         if (!loreBaseProblem) held.push({ key: 'entity_lore_enabled', why: 'Entity-Lore counts characters in StoryArc events.' });
     }
+    if (readiness === 'none') {
+        for (const key of AUTO_SYNC_SWITCHES) held.push({ key, why: "It needs the chat's auto-sync." });
+    }
     return {
-        preview, entityBlocker, embedding, replyModel, storyArc,
+        preview, entityBlocker, embedding, replyModel, storyArc, readiness,
         switches: tryItPresetSwitches(held.map(entry => entry.key)),
         held,
     };
@@ -144,10 +175,10 @@ async function readChatState(settings) {
  *
  * @param {object} settings - VectFox settings as they are
  * @param {{chatId: string|null, status: object|null}} chat - From readChatState
- * @param {ReturnType<typeof presetPlan>} [plan] - From presetPlan, for the settings as they are
+ * @param {ReturnType<typeof presetPlan>} [plan] - From presetPlan, for the settings and chat as they are
  * @returns {object[]} Lines for confirmPopup (sillytavern/popup-core.js)
  */
-function previewLines(settings, chat, plan = presetPlan(settings)) {
+function previewLines(settings, chat, plan = presetPlan(settings, chat)) {
     const changes = tryItPresetChanges(settings, plan.switches);
     const lines = changes.map(({ key, from, to }) => ({
         icon: 'fa-toggle-on',
@@ -170,12 +201,8 @@ function previewLines(settings, chat, plan = presetPlan(settings)) {
     if (plan.replyModel) lines.push({ icon: 'fa-triangle-exclamation', text: plan.replyModel });
     if (plan.embedding) lines.push({ icon: 'fa-triangle-exclamation', text: plan.embedding });
     if (plan.storyArc) lines.push({ icon: 'fa-triangle-exclamation', text: plan.storyArc });
-    for (const { key } of plan.held) {
-        if (settings?.[key] === true) continue;
-        lines.push({ icon: 'fa-triangle-exclamation', text: `${TRY_IT_PRESET_LABELS[key]} is left off.` });
-    }
 
-    if (!chat.chatId) {
+    if (!chat.chatId || chat.status?.state === 'no-chat') {
         lines.push({ icon: 'fa-triangle-exclamation', text: 'No chat is open. Auto-sync is left as it is; open a chat and apply again.' });
     } else if (!chat.status) {
         lines.push({ icon: 'fa-triangle-exclamation', text: "This chat's auto-sync status could not be read; auto-sync is left as it is." });
@@ -196,30 +223,35 @@ function previewLines(settings, chat, plan = presetPlan(settings)) {
         }
     }
 
+    for (const { key } of plan.held) {
+        if (settings?.[key] === TRY_IT_PRESET[key]) continue;
+        lines.push({ icon: 'fa-triangle-exclamation', text: `${TRY_IT_PRESET_LABELS[key]} is left off.` });
+    }
     if (lastPreset) lines.push({ icon: 'fa-rotate-left', text: 'Applying replaces the previous undo.' });
     lines.push({ text: 'Models, profiles, keys and the vector backend are not changed.' });
     return lines;
 }
 
 /**
- * Apply the preset after the user confirms its preview. Global switches are saved
- * first; auto-sync is then turned on for the open chat's collection when it is off,
- * with the start marker at the chat's length. Nothing is written when the preview is
- * cancelled, and the chat's auto-sync is left alone when the chat changed meanwhile.
+ * Apply the preset after the user confirms its preview. Auto-sync is turned on for the open
+ * chat's collection when it is off, with the start marker at the chat's length, and the
+ * switches are saved; Summarizer Injection, Ghosting and the one-turn window are left at their
+ * saved value when auto-sync is not on (no collection in use, enabling failed, or the chat
+ * changed meanwhile). Nothing is written when the preview is cancelled.
  *
  * @param {object} settings - VectFox settings
  * @param {() => Promise<void>|void} [refresh] - Redraw the panel's controls from the settings
  * @returns {Promise<void>}
  */
 async function applyPreset(settings, refresh) {
-    const plan = presetPlan(settings);
-    const changes = tryItPresetChanges(settings, plan.switches);
     const chat = await readChatState(settings);
-    const needsAutoSync = Boolean(chat.chatId && chat.status?.registryKey && !chat.status.isAutoSyncOn);
+    const plan = presetPlan(settings, chat);
+    const changes = tryItPresetChanges(settings, plan.switches);
+    const needsAutoSync = plan.readiness === 'can-enable';
     if (!changes.length && !needsAutoSync) {
         const blocked = tryItPresetChanges(settings).length > 0;
         if (blocked) {
-            const why = plan.held.find(({ key }) => settings?.[key] !== true)?.why ?? '';
+            const why = plan.held.find(({ key }) => settings?.[key] !== TRY_IT_PRESET[key])?.why ?? '';
             setStatus(`No memory switch can be turned on yet.${why ? ` ${why}` : ''}`);
             toast.info('No memory switch can be turned on yet.', 'Try-it preset');
         } else {
@@ -231,19 +263,19 @@ async function applyPreset(settings, refresh) {
     if (!await confirmPopup(previewLines(settings, chat, plan), { okButton: 'Apply the preset' })) return;
 
     const snapshot = tryItPresetSnapshot(settings);
-    Object.assign(settings, plan.switches);
-    Object.assign(extension_settings.vecttauri, settings);
-    saveSettingsDebounced();
 
     let autoSync = null;
     let warning = '';
+    let isAutoSyncOn = plan.readiness === 'on';
     if (chat.chatId && getCurrentChatId() !== chat.chatId) {
+        isAutoSyncOn = false;
         warning = ' The chat changed while the preview was open, so auto-sync was left as it is.';
-    } else if (chat.status?.registryKey && !chat.status.isAutoSyncOn) {
+    } else if (needsAutoSync) {
         try {
             setCollectionAutoSync(chat.status.registryKey, true);
             await stampAutoSyncMarker(chat.status.registryKey, settings, { floor: 'chatLength' });
             autoSync = { registryKey: chat.status.registryKey, wasOn: false };
+            isAutoSyncOn = true;
             globalThis.document?.dispatchEvent(new CustomEvent('vectfox:collections-updated'));
         } catch (error) {
             log.warn(`${LOG} auto-sync could not be turned on for ${chat.status.registryKey}:`, error);
@@ -251,9 +283,22 @@ async function applyPreset(settings, refresh) {
         }
     }
 
+    // Summarizer Injection, Ghosting and the one-turn window need the chat's auto-sync: when it
+    // is not on, they keep their saved value, like the AutoSync checkbox turns Summarizer off.
+    const held = [...plan.held];
+    if (!isAutoSyncOn) {
+        for (const key of AUTO_SYNC_SWITCHES) {
+            if (!held.some(entry => entry.key === key)) held.push({ key, why: "It needs the chat's auto-sync." });
+        }
+    }
+    const switches = tryItPresetSwitches(held.map(entry => entry.key));
+    Object.assign(settings, switches);
+    Object.assign(extension_settings.vecttauri, settings);
+    saveSettingsDebounced();
+
     lastPreset = { snapshot, autoSync };
     await refresh?.();
-    const leftOff = plan.held.filter(({ key }) => settings?.[key] !== true).map(({ key }) => TRY_IT_PRESET_LABELS[key]);
+    const leftOff = held.filter(({ key }) => settings?.[key] !== TRY_IT_PRESET[key]).map(({ key }) => TRY_IT_PRESET_LABELS[key]);
     setStatus(`The preset is applied.${warning}${leftOff.length ? ` Left off: ${leftOff.join(', ')}.` : ''} Undo is available until the page is reloaded.`);
     paintUndo();
     toast.success('The Try-it preset is applied.', 'Try-it preset');

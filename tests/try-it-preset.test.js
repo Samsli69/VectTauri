@@ -165,16 +165,25 @@ describe('the Try-it preset', () => {
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).style.display).toBe('none');
     });
 
-    it('leaves auto-sync alone when the chat has no collection, and says to vectorize it once', async () => {
+    it('leaves auto-sync and the switches that need it alone when the chat has no collection, and says to vectorize it once', async () => {
         host.status = { state: 'no-collection' };
         card.bindTryItPreset(host.settings, { refresh: vi.fn() });
         await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
 
-        expect(linesOfLastPopup().some(line => line.text?.includes('has no collection yet'))).toBe(true);
+        const lines = linesOfLastPopup();
+        expect(lines.some(line => line.text?.includes('has no collection yet'))).toBe(true);
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Summarizer Injection is left off.' }));
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Ghosting is left off.' }));
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Auto-sync window (turns) is left off.' }));
         expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
         expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
-        expect(host.settings).toMatchObject(core.TRY_IT_PRESET);
+        expect(host.settings.should_search_eventbase_on_reply).toBe(true);
+        expect(host.settings.story_arc_mode_enabled).toBe(true);
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.eventbase_ghost_enabled).toBe(false);
+        expect(host.settings.eventbase_autosync_window_turns).toBe(4);
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.undo).style.display).toBe('');
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Summarizer Injection, Ghosting, Auto-sync window \(turns\)/);
     });
 
     it('turns the open chat\'s auto-sync on when the switches were already on', async () => {
@@ -226,7 +235,7 @@ describe('the Try-it preset', () => {
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/undone/i);
     });
 
-    it('leaves auto-sync alone when the chat changed while the preview was open', async () => {
+    it('leaves auto-sync and the switches that need it alone when the chat changed while the preview was open', async () => {
         popup.confirmPopup.mockImplementationOnce(async () => {
             host.chatId = 'Another chat';
             return true;
@@ -234,10 +243,15 @@ describe('the Try-it preset', () => {
         card.bindTryItPreset(host.settings, { refresh: vi.fn() });
         await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
 
-        expect(host.settings).toMatchObject(core.TRY_IT_PRESET);
+        expect(host.settings.should_search_eventbase_on_reply).toBe(true);
+        expect(host.settings.story_arc_mode_enabled).toBe(true);
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.eventbase_ghost_enabled).toBe(false);
+        expect(host.settings.eventbase_autosync_window_turns).toBe(4);
         expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
         expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/chat changed/i);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Summarizer Injection, Ghosting, Auto-sync window \(turns\)/);
     });
 
     it('names Qdrant and the remaining Entity-Lore blocker in the preview', async () => {
@@ -331,5 +345,100 @@ describe('the Try-it preset', () => {
         expect(host.settings.entity_lore_enabled).toBe(false);
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toContain('No memory switch can be turned on yet.');
         expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toContain(host.replyModel);
+    });
+
+    it('turns on Summarizer Injection, Ghosting and the one-turn window when auto-sync is already on', async () => {
+        host.status = { state: 'fully-vectorized', registryKey: 'qdrant:vf_eventbase_harbor', isAutoSyncOn: true };
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(popup.confirmPopup).toHaveBeenCalledTimes(1);
+        expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(host.settings).toMatchObject(core.TRY_IT_PRESET);
+        const lines = linesOfLastPopup();
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Summarizer Injection', name: 'off → on' }));
+        expect(lines.some(line => line.text === 'Auto-sync this chat')).toBe(false);
+    });
+
+    it('leaves the auto-sync-only switches off when the chat has collections but none in use', async () => {
+        host.status = { state: 'none-locked', collections: [{ registryKey: 'qdrant:vf_eventbase_harbor' }] };
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        const lines = linesOfLastPopup();
+        expect(lines.some(line => line.text?.includes('none in use'))).toBe(true);
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Summarizer Injection is left off.' }));
+        expect(collections.setCollectionAutoSync).not.toHaveBeenCalled();
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(host.settings.should_search_eventbase_on_reply).toBe(true);
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.eventbase_ghost_enabled).toBe(false);
+        expect(host.settings.eventbase_autosync_window_turns).toBe(4);
+    });
+
+    it('leaves the auto-sync-only switches off when no chat is open or the chat has no status yet', async () => {
+        host.chatId = null;
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        let lines = linesOfLastPopup();
+        expect(lines.some(line => line.text?.includes('No chat is open'))).toBe(true);
+        expect(lines).toContainEqual(expect.objectContaining({ text: 'Summarizer Injection is left off.' }));
+        expect(host.settings.should_search_eventbase_on_reply).toBe(true);
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.eventbase_ghost_enabled).toBe(false);
+        expect(host.settings.eventbase_autosync_window_turns).toBe(4);
+
+        vi.clearAllMocks();
+        vi.resetModules();
+        host.settings = baseSettings();
+        host.chatId = 'Harbor Tales - 2026-01-01';
+        host.status = { state: 'no-chat' };
+        settingsModule = await import('../src/sillytavern/settings.js');
+        settingsModule.extension_settings.vecttauri = host.settings;
+        popup = await import('../src/sillytavern/popup.js');
+        eventbase = await import('../src/features/eventbase/index.js');
+        collections = await import('../src/features/collections/index.js');
+        core = await import('../src/features/settings-panel/try-it-preset-core.js');
+        card = await import('../src/features/settings-panel/try-it-preset-card.js');
+        document.body.innerHTML = markup.tryItPresetMarkup();
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        lines = linesOfLastPopup();
+        expect(lines.some(line => line.text?.includes('No chat is open'))).toBe(true);
+        expect(host.settings.should_search_eventbase_on_reply).toBe(true);
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.eventbase_ghost_enabled).toBe(false);
+        expect(host.settings.eventbase_autosync_window_turns).toBe(4);
+    });
+
+    it('leaves the auto-sync-only switches off and says so when turning auto-sync on fails', async () => {
+        collections.setCollectionAutoSync.mockImplementationOnce(() => { throw new Error('the collection is locked to another chat'); });
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(collections.setCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', true);
+        expect(eventbase.stampAutoSyncMarker).not.toHaveBeenCalled();
+        expect(host.settings.should_search_eventbase_on_reply).toBe(true);
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.eventbase_ghost_enabled).toBe(false);
+        expect(host.settings.eventbase_autosync_window_turns).toBe(4);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Auto-sync was not turned on: the collection is locked to another chat/);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Left off: Summarizer Injection, Ghosting, Auto-sync window \(turns\)/);
+    });
+
+    it('leaves the auto-sync-only switches off when auto-sync is turned on but its marker cannot be stamped', async () => {
+        eventbase.stampAutoSyncMarker.mockRejectedValueOnce(new Error('marker write failed'));
+        card.bindTryItPreset(host.settings, { refresh: vi.fn() });
+        await click(core.TRY_IT_PRESET_ELEMENT_ID.apply);
+
+        expect(collections.setCollectionAutoSync).toHaveBeenCalledWith('qdrant:vf_eventbase_harbor', true);
+        expect(host.settings.should_search_eventbase_on_reply).toBe(true);
+        expect(host.settings.summarizer_injection_enabled).toBe(false);
+        expect(host.settings.eventbase_ghost_enabled).toBe(false);
+        expect(host.settings.eventbase_autosync_window_turns).toBe(4);
+        expect(element(core.TRY_IT_PRESET_ELEMENT_ID.status).textContent).toMatch(/Auto-sync was not turned on: marker write failed/);
     });
 });
