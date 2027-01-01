@@ -85,7 +85,9 @@ vi.mock('../../../../textgen-settings.js', () => ({}));
 vi.mock('../../../../utils.js', () => ({}));
 
 const { runEventBaseIngestion, isChatFullyVectorized } = await import('../src/features/eventbase/eventbase-workflow.js');
-const { getUnfinishedWindowFingerprints, clearExtractionCaches, writeEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
+const { getUnfinishedWindowFingerprints, clearExtractionCaches, writeEventBaseProgress, readEventBaseProgress } = await import('../src/features/eventbase/eventbase-store.js');
+const { matchRecoveryWindows } = await import('../src/features/eventbase/recovery-windows.js');
+const { sourceMessageHashes } = await import('../src/features/eventbase/eventbase-message-hash.js');
 const { EventBaseFatalError, EventBaseExtractionError } = await import('../src/features/eventbase/eventbase-schema.js');
 const { insertAttemptBudgetOf } = await import('../src/shared/insert-attempt-budget.js');
 
@@ -270,6 +272,34 @@ describe('window re-send', () => {
             const { matchRecoveryWindows } = await import('../src/features/eventbase/recovery-windows.js');
             const hashes = ['1', '2', '1', '2', '3', '4'].map(hash => [hash]);
             expect(matchRecoveryWindows(hashes, ['v2:1,2', 'v2:3,4'], slice => slice[0][0] === '3')).toEqual([]);
+        });
+
+        it('recovers a failed greeting window, whose fingerprint has one message', () => {
+            const hashes = ['11', '22', '33', '44'].map(hash => [hash]);
+            expect(matchRecoveryWindows(hashes, ['v2:11'], () => false)).toEqual([{ start: 0, end: 0, fingerprint: 'v2:11' }]);
+            expect(matchRecoveryWindows(hashes, ['ov:11'], () => false)).toEqual([{ start: 0, end: 0, fingerprint: 'ov:11' }]);
+            expect(matchRecoveryWindows([['11'], ['22'], ['11']], ['v2:11'], () => false)).toEqual([]);
+            expect(matchRecoveryWindows(hashes, ['v2:11'], () => true)).toEqual([]);
+        });
+
+        it('retries a failed greeting window through diagnostics recovery', async () => {
+            const chatUUID = newChatUUID();
+            const chat = buildChat(7);
+            state.failureFor = (start) => (start === 0 ? extractionError() : null);
+            await manualRun(chat, chatUUID);
+            const registryKey = collectionKeyOf(chatUUID);
+            const pending = readEventBaseProgress(registryKey).unfinishedWindows;
+            expect(pending).toHaveLength(1);
+            const windows = matchRecoveryWindows(chat.map(sourceMessageHashes), pending, () => false);
+            expect(windows).toMatchObject([{ start: 0, end: 0 }]);
+            state.failureFor = () => null;
+            state.sends.length = 0;
+            const result = await manualRun(chat, chatUUID, {
+                recovery: { chatUUID, chatId: 'resend-chat', registryKey, windows }, skipTipFallback: true,
+            });
+            expect(state.sends).toEqual([0]);
+            expect(result.windowsProcessed).toBe(1);
+            expect(unfinishedCount(chatUUID)).toBe(0);
         });
     });
 
@@ -777,6 +807,20 @@ describe('window re-send', () => {
             state.failureFor = () => null;
             await manualRun(buildChat(7), chatUUID);
             expect(getUnfinishedWindowFingerprints(collectionKeyOf(chatUUID), 4).size).toBe(0);
+        });
+
+        it('keeps a failed greeting as not fully vectorized at every window size until a read succeeds', async () => {
+            const chatUUID = newChatUUID();
+            const chat = buildChat(7);
+            state.failureFor = (start) => (start === 0 ? extractionError() : null);
+            await manualRun(chat, chatUUID);
+            const registryKey = collectionKeyOf(chatUUID);
+            expect(isChatFullyVectorized(chat, SETTINGS, registryKey, 2, 0)).toBe(false);
+            expect(isChatFullyVectorized(chat, SETTINGS, registryKey, 4, 0)).toBe(false);
+            state.failureFor = () => null;
+            await manualRun(chat, chatUUID);
+            expect(isChatFullyVectorized(chat, SETTINGS, registryKey, 2, 0)).toBe(true);
+            expect(isChatFullyVectorized(chat, SETTINGS, registryKey, 4, 0)).toBe(true);
         });
 
         it('is dropped with the other extraction caches', async () => {

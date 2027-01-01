@@ -7,7 +7,8 @@ export function matchRecoveryWindows(hashes, unfinished, wasRead) {
     for (const fingerprint of pending) {
         if (!/^(?:v2|ov):/u.test(fingerprint)) continue;
         const parts = fingerprint.slice(3).split(',');
-        if (parts.length < 2 || parts.length > 64) continue;
+        // A greeting window holds one message, so its fingerprint has a single part; turn windows hold more.
+        if (parts.length > 64) continue;
         if (!bySize.has(parts.length)) bySize.set(parts.length, new Set());
         for (const part of parts) bySize.get(parts.length).add(part);
     }

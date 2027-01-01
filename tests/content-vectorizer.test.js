@@ -1492,4 +1492,21 @@ describe('diagnostics coverage', () => {
         await expect(recoverFailedWindows(coverage)).rejects.toThrow('Refresh coverage');
         expect(runEventBaseOnOpenChat).not.toHaveBeenCalled();
     });
+
+    it('lists a failed greeting window as ready to retry and retries it', async () => {
+        const { extractionCoverage } = await import('../src/features/eventbase/extraction-coverage.js');
+        const { hashSourceMessage } = await import('../src/features/eventbase/eventbase-message-hash.js');
+        const { recoverFailedWindows } = await import('../src/features/eventbase/content-vectorizer.js');
+        host.ownCollections = [{ name: 'Chat', registryKey: 'qdrant:one', collectionId: 'one', isLockedHere: true }];
+        host.context.chat = [{ name: 'Harbor Keeper', mes: 'Greeting.' }, { name: 'Wren', is_user: true, mes: 'Next.' }];
+        host.storedEvents = [];
+        const greetingHash = hashSourceMessage(host.context.chat[0]);
+        host.unfinishedFingerprints.add('v2:' + greetingHash);
+        const coverage = await extractionCoverage(host.root.vecttauri);
+        expect(coverage.windows).toEqual([{ start: 0, end: 0, fingerprint: 'v2:' + greetingHash }]);
+        expect(coverage.unmatched).toBe(0);
+        host.answer = true;
+        expect(await recoverFailedWindows(coverage)).toBe('read');
+        expect(runEventBaseOnOpenChat.mock.calls[0][2]).toMatchObject({ recovery: coverage, startFromMessage: 1 });
+    });
 });
