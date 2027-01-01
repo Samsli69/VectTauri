@@ -381,8 +381,10 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
     // (e.g. collection was deleted externally), reset the record so we start fresh.
     // A collection whose windows have given no event yet is empty too, and its record is right: hasNoEventsYet, set
     // when a run finds it empty and taken away once it stores events, keeps those windows from being paid for again.
+    // The same goes for a collection the user emptied (every event deleted, or Start over): emptiedByUser keeps the
+    // record the user's delete deliberately left (keepWindowsOfRemovedEvents), and its windows stay paid for once.
     const record = readEventBaseProgress(registryKey);
-    if (!recovery && !record.hasNoEventsYet) {
+    if (!recovery && !record.hasNoEventsYet && !record.emptiedByUser) {
         try {
             const existingHashes = collectionId ? await getSavedHashes(collectionId, settings) : [];
             const hasReadWindows = (record.extractedWindows?.length ?? 0) > 0 || record.isTrimmed;
@@ -954,7 +956,7 @@ export async function runEventBaseIngestion({ messages, chatUUID, settings, abor
             attemptsMade = attempt;
             try {
                 await insertEvents(events, insertSettings, insertSignal, collectionId);
-                writeEventBaseProgress(registryKey, { hasNoEventsYet: undefined });
+                writeEventBaseProgress(registryKey, { hasNoEventsYet: undefined, emptiedByUser: undefined });
                 if (attempt > 1) log.verbose(`[EventBase] Insert recovered on attempt ${attempt}/3`);
                 return; // success
             } catch (err) {

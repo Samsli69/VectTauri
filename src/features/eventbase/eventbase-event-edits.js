@@ -340,7 +340,8 @@ async function dropReferencesToRemovedEvents(collectionId, points, eventIds, set
  * read, on the collection's record, so the next Catch up does not write their events again, and their IDs go to
  * EventBase's listener once they are gone. Their Core Facts pins go, and the StoryArc links and `updates` links other
  * events held to them are dropped, as for events removed by a purge or a window replacement. The delete is made
- * first: when it fails, nothing is unpinned or rewritten.
+ * first: when it fails, nothing is unpinned or rewritten. Keeping the windows waits for the check that left no event,
+ * which marks the collection as emptied by the user so the next Catch up keeps its record (A4).
  *
  * @param {string} collectionId
  * @param {Array<{hash: number|string, metadata?: object}>} points - Each point's hash, and its payload as read
@@ -350,7 +351,7 @@ async function dropReferencesToRemovedEvents(collectionId, points, eventIds, set
  */
 export async function deleteEventPoints(collectionId, points, settings) {
     await deleteVectorItems(collectionId, points.map(point => point.hash), settings);
-    keepWindowsOfRemovedEvents(collectionId, points.map(point => point.metadata ?? {}), settings);
+    await keepWindowsOfRemovedEvents(collectionId, points.map(point => point.metadata ?? {}), settings);
     const eventIds = points.map(point => point.metadata?.event_id).filter(eventId => typeof eventId === 'string' && eventId !== '');
     announceEventsRemoved(collectionId, eventIds);
     await dropReferencesToRemovedEvents(collectionId, points, eventIds, settings);

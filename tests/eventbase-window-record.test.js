@@ -56,6 +56,7 @@ import {
     writeEventBaseProgress,
 } from '../src/features/eventbase/eventbase-store.js';
 import { announceEventsRemoved } from '../src/features/eventbase/eventbase-announcements.js';
+import { getSavedHashes } from '../src/features/vector-backend/index.js';
 import {
     addIndexedEvents, forgetIndexedEvents, knownCharacterNames, newestPositionOf, threadDisclosures,
 } from '../src/features/eventbase/eventbase-subject-index.js';
@@ -311,6 +312,28 @@ describe('removed events', () => {
         keepWindowsOfRemovedEvents(collectionId, [{ text: 'a chunk' }], SETTINGS);
 
         expect(readEventBaseProgress(registryKey)).toEqual({});
+    });
+
+    it('mark the collection as emptied by the user when the removal left no event, so its kept windows stay read', async () => {
+        const { collectionId, registryKey } = freshCollection();
+        writeEventBaseProgress(registryKey, { isTrimmed: true });
+        getSavedHashes.mockResolvedValueOnce([]);
+
+        await keepWindowsOfRemovedEvents(collectionId, [{ eventbase: true, source_message_hashes: [11, 12] }], SETTINGS);
+
+        expect(readEventBaseProgress(registryKey)).toMatchObject({ extractedWindows: ['11,12'], emptiedByUser: true });
+    });
+
+    it('do not take a collection the backend no longer knows for one the user emptied', async () => {
+        const { collectionId, registryKey } = freshCollection();
+        writeEventBaseProgress(registryKey, { isTrimmed: true });
+        const absent = [];
+        Object.defineProperty(absent, 'collectionAbsent', { value: true });
+        getSavedHashes.mockResolvedValueOnce(absent);
+
+        await keepWindowsOfRemovedEvents(collectionId, [{ eventbase: true, source_message_hashes: [11, 12] }], SETTINGS);
+
+        expect(readEventBaseProgress(registryKey).emptiedByUser).toBeUndefined();
     });
 });
 

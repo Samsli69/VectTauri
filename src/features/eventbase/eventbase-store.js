@@ -52,6 +52,9 @@ import { toast } from '../../shared/toast.js';
 //                          message hashes (the event windows, loadEventWindows), so no message is read twice
 //   isTrimmed            — set once a trim left windows to the events: the record cannot be read without them
 //   unfinishedWindows    — the fingerprints of the windows that failed, sent again
+//   emptiedByUser        — set when the user emptied the collection (every event deleted, or Start over): an empty
+//                          collection with this flag is an empty collection with a right record, not lost data, so
+//                          its record is kept and its windows are not read, and paid for, again
 //   autoSyncStartMarker  — the first message auto-sync reads; its windows start there
 //   windowSize           — the window size Vectorize read it with, which Catch up reads with too: set at
 //                          the chat's first read, by New collection and by Start over
@@ -98,7 +101,7 @@ const NO_WINDOWS = Object.freeze([]);
  * change it through writeEventBaseProgress.
  *
  * @param {string} registryKey - The collection's registry key ("backend:id")
- * @returns {{vectorizationTip?: number, extractedWindows?: string[], isTrimmed?: boolean, hasNoEventsYet?: boolean, unfinishedWindows?: string[], autoSyncStartMarker?: number, windowSize?: number}}
+ * @returns {{vectorizationTip?: number, extractedWindows?: string[], isTrimmed?: boolean, hasNoEventsYet?: boolean, emptiedByUser?: boolean, unfinishedWindows?: string[], autoSyncStartMarker?: number, windowSize?: number}}
  */
 export function readEventBaseProgress(registryKey) {
     if (!registryKey) return {};
@@ -1251,7 +1254,7 @@ function _keepUnfinishedWindows(registryKey, shouldKeep) {
 export function clearWindowCache(registryKey) {
     forgetEventWindows(registryKey);
     forgetDeletedTailRefusal(registryKey);
-    writeEventBaseProgress(registryKey, { extractedWindows: undefined, isTrimmed: undefined, hasNoEventsYet: undefined, unfinishedWindows: undefined });
+    writeEventBaseProgress(registryKey, { extractedWindows: undefined, isTrimmed: undefined, hasNoEventsYet: undefined, emptiedByUser: undefined, unfinishedWindows: undefined });
 }
 
 /**
@@ -1319,6 +1322,8 @@ export async function emptyEventBaseCollection(registryKey, settings, { windowSi
         throw error;
     }
     clearExtractionCaches(registryKey);
+    // The user emptied this collection on purpose (Start over): its kept record is right, not lost data.
+    writeEventBaseProgress(registryKey, { emptiedByUser: true });
     invalidateCoreFactsCache(collectionId);
     invalidateStoryEventsCache(collectionId);
     saveHiddenEntityNames(registryKey, []);
@@ -1521,7 +1526,7 @@ async function _readEventWindowsInto(registryKey, settings, listing) {
         return text && !metadata.text ? { ...metadata, text } : metadata;
     });
     const eventWindows = eventWindowsOf(storedEvents);
-    if (storedEvents.length) writeEventBaseProgress(registryKey, { hasNoEventsYet: undefined });
+    if (storedEvents.length) writeEventBaseProgress(registryKey, { hasNoEventsYet: undefined, emptiedByUser: undefined });
     _eventWindowsByRegistryKey.set(registryKey, eventWindows);
     indexCollectionEvents(collectionId, storedEvents, listing);
     _trimWindowRecord(registryKey, eventWindows.fingerprints);
@@ -1552,18 +1557,30 @@ function forgetEventWindows(registryKey) {
  * Keep read the windows of events removed while their windows stay read (§3.5): the Database Browser's delete and
  * compaction's repeats. Each removed event's window goes on its collection's record, so the next Catch up does not
  * write its events again; a later trim drops any window another event still shows. A point that is no EventBase event
- * carries no window and adds none.
+ * carries no window and adds none. When the removal left no event, the record is marked as emptied by the user, so
+ * the next Catch up keeps it instead of taking the empty collection for lost data and reading, and paying for, every
+ * window again (A4). Never throws on the emptiness check: the delete has already happened.
  *
  * @param {string} collectionId - The collection's bare ID
  * @param {object[]} events - The removed points' payloads
  * @param {object} settings - VectFox settings
+ * @returns {Promise<void>}
  */
-export function keepWindowsOfRemovedEvents(collectionId, events, settings) {
+export async function keepWindowsOfRemovedEvents(collectionId, events, settings) {
     const { fingerprints } = eventWindowsOf(events);
-    if (fingerprints.size === 0) return;
     const registryKey = buildRegistryKey(collectionId, settings);
     for (const fingerprint of fingerprints) markWindowExtracted(fingerprint.split(','), registryKey);
-    log.verbose(`[EventBase] ${fingerprints.size} window(s) of the events removed from ${registryKey} stay read, on its record`);
+    if (fingerprints.size > 0) log.verbose(`[EventBase] ${fingerprints.size} window(s) of the events removed from ${registryKey} stay read, on its record`);
+    try {
+        const remaining = await getSavedHashes(collectionId, settings);
+        // A collection the backend no longer knows (404) is gone, not emptied by the user: its record must not be kept.
+        if (Array.isArray(remaining) && remaining.length === 0 && remaining.collectionAbsent !== true) {
+            writeEventBaseProgress(registryKey, { emptiedByUser: true });
+            log.verbose(`[EventBase] ${registryKey} is now empty after its events were removed: its record is kept as read`);
+        }
+    } catch (error) {
+        log.warn(`[EventBase] Could not check whether ${registryKey} is empty after its events were removed:`, error);
+    }
 }
 
 /**

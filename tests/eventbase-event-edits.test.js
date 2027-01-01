@@ -340,6 +340,18 @@ describe('deleteEventPoints', () => {
         expect(setEventsPinned).toHaveBeenCalledWith(REGISTRY_KEY, [2001, 2002, 2003], false);
     });
 
+    it('waits for the kept windows and the emptied-collection check before telling the removal', async () => {
+        let finishKeeping;
+        keepWindowsOfRemovedEvents.mockImplementationOnce(() => new Promise(resolve => { finishKeeping = resolve; }));
+        const deleting = deleteEventPoints(HARBOR, [{ hash: 2001, metadata: { event_id: 'evt-tide' } }], SETTINGS);
+        await vi.waitFor(() => expect(keepWindowsOfRemovedEvents).toHaveBeenCalled());
+        expect(announceEventsRemoved).not.toHaveBeenCalled();
+
+        finishKeeping();
+        await deleting;
+        expect(announceEventsRemoved).toHaveBeenCalledWith(HARBOR, ['evt-tide']);
+    });
+
     it('changes nothing else when the delete does not get through', async () => {
         backend.deleteVectorItems.mockRejectedValue(new Error('Qdrant is down'));
         await expect(deleteEventPoints(HARBOR, points, SETTINGS)).rejects.toThrow('Qdrant is down');

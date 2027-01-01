@@ -163,7 +163,7 @@ describe("a collection's pointer, in its record", () => {
         markWindowExtracted(FIRST_WINDOW, registryKey);
         markWindowUnfinished(SECOND_WINDOW, registryKey);
         setVectorizationTip(registryKey, 2);
-        writeEventBaseProgress(registryKey, { autoSyncStartMarker: 2, windowSize: 2 });
+        writeEventBaseProgress(registryKey, { autoSyncStartMarker: 2, windowSize: 2, emptiedByUser: true });
 
         clearExtractionCaches(registryKey);
 
@@ -260,7 +260,7 @@ describe("Start over's emptying (§2.6)", () => {
             [registryKey.slice('qdrant:'.length), [11, 12, 13], {}],
             [registryKey.slice('qdrant:'.length), [14], {}],
         ]);
-        expect(readEventBaseProgress(registryKey)).toEqual({ autoSyncStartMarker: 2, windowSize: 6 });
+        expect(readEventBaseProgress(registryKey)).toEqual({ autoSyncStartMarker: 2, windowSize: 6, emptiedByUser: true });
         expect(getVectorizationTip(registryKey)).toBeUndefined();
         expect(removals).toEqual([[registryKey.slice('qdrant:'.length), null]]);
     });

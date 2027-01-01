@@ -200,11 +200,39 @@ describe('a run on a record trimmed to what its events cannot show', () => {
         await loadEventWindows(collectionKeyOf(chatUUID), SETTINGS);
         const removed = state.points.filter(point => point.metadata.source_window_start === 0);
         state.points = state.points.filter(point => !removed.includes(point));
-        keepWindowsOfRemovedEvents(collectionIdOf(chatUUID), removed.map(point => point.metadata), SETTINGS);
+        await keepWindowsOfRemovedEvents(collectionIdOf(chatUUID), removed.map(point => point.metadata), SETTINGS);
         extractEvents.mockClear();
 
         reload(chatUUID);
         await vectorize(story(0, 5), chatUUID);
         expect(windowsSent()).toEqual([]);
+    });
+
+    it('keeps the record of a collection the user emptied, so the next Catch up reads and pays for nothing', async () => {
+        const chatUUID = newChatUUID();
+        await vectorize(story(0, 5), chatUUID);
+        reload(chatUUID);
+        await loadEventWindows(collectionKeyOf(chatUUID), SETTINGS);
+        const removed = [...state.points];
+        state.points = [];
+        await keepWindowsOfRemovedEvents(collectionIdOf(chatUUID), removed.map(point => point.metadata), SETTINGS);
+        expect(readEventBaseProgress(collectionKeyOf(chatUUID)).emptiedByUser).toBe(true);
+        extractEvents.mockClear();
+
+        reload(chatUUID);
+        await vectorize(story(0, 5), chatUUID);
+        expect(windowsSent()).toEqual([]);
+        expect(readEventBaseProgress(collectionKeyOf(chatUUID)).extractedWindows).toHaveLength(3);
+    });
+
+    it('still reads the chat again when the collection went empty outside the app\'s own delete', async () => {
+        const chatUUID = newChatUUID();
+        await vectorize(story(0, 5), chatUUID);
+        state.points = [];
+        extractEvents.mockClear();
+
+        reload(chatUUID);
+        await vectorize(story(0, 5), chatUUID);
+        expect(windowsSent()).toEqual([0, 2, 4]);
     });
 });
