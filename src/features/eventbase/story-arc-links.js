@@ -16,6 +16,8 @@
  * finishes.
  * A collection's links can also be saved to a file, put back, deleted, or moved off the events
  * Compact collection removes, with no LLM call.
+ * Every pass, read again and links write takes the collection's link turn, so no pass can write over an import's
+ * links and a read again never decides beside a pass.
  * Every link write goes through writeStoredFields, in its turn with the text
  * edits of the collection's events (eventbase-write-turns.js), so an edit that
  * writes an event's whole point again never puts back links read before it.
@@ -861,7 +863,14 @@ export async function autoLinkFirstPass(settings, { parallelCalls = LINK_PARALLE
  *   failedCount, droppedLinkCount and stopReason
  * @throws When the link model is not ready, or the collection's events cannot be read
  */
-export async function linkEventsReadAgain({ collectionId, newEventIds, eventIdsWithMovedLinks, settings, signal, stepTitles }) {
+export function linkEventsReadAgain(params) {
+    // One link work at a time in a collection: the events are read after any pass already queued, and the auto first
+    // pass cannot start while a read again holds the turn.
+    return _inLinkTurn(params.collectionId, () => _linkEventsReadAgain(params));
+}
+
+/** linkEventsReadAgain' work, in the collection's link turn. */
+async function _linkEventsReadAgain({ collectionId, newEventIds, eventIdsWithMovedLinks, settings, signal, stepTitles }) {
     const llmConnection = resolveStoryLinkLlmConfig(settings);
     if (!llmConnection.ok) throw new Error(llmConnection.problem ?? `StoryArc link model is not ready: ${llmConnection.reason}`);
     const events = await _readEventsWithVectors(collectionId, settings);
@@ -1030,7 +1039,7 @@ async function _storeLinksOnEvents(writes, collectionId, settings, wording) {
  */
 export function writeImportedStoryLinks(writes, collectionId, settings) {
     _clearAutoLinkRetry(collectionId);
-    return _storeLinksOnEvents(writes, collectionId, settings, LINKS_IMPORT_WORDING);
+    return _inLinkTurn(collectionId, () => _storeLinksOnEvents(writes, collectionId, settings, LINKS_IMPORT_WORDING));
 }
 
 /**
@@ -1043,7 +1052,7 @@ export function writeImportedStoryLinks(writes, collectionId, settings) {
  */
 export function deleteStoryLinks(writes, collectionId, settings) {
     _clearAutoLinkRetry(collectionId);
-    return _storeLinksOnEvents(writes, collectionId, settings, LINKS_DELETE_WORDING);
+    return _inLinkTurn(collectionId, () => _storeLinksOnEvents(writes, collectionId, settings, LINKS_DELETE_WORDING));
 }
 
 /**
@@ -1057,5 +1066,5 @@ export function deleteStoryLinks(writes, collectionId, settings) {
  */
 export function moveStoryLinks(writes, collectionId, settings) {
     _clearAutoLinkRetry(collectionId);
-    return _storeLinksOnEvents(writes, collectionId, settings, LINKS_MOVE_WORDING);
+    return _inLinkTurn(collectionId, () => _storeLinksOnEvents(writes, collectionId, settings, LINKS_MOVE_WORDING));
 }

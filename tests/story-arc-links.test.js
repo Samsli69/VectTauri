@@ -103,6 +103,7 @@ const {
     describeStoryLinkPass,
     linkEventsReadAgain,
     linkNewStoryEvents,
+    moveStoryLinks,
     planStoryLinksDelete,
     planStoryLinksImport,
     readStoryLinkCoverage,
@@ -1430,5 +1431,133 @@ describe('links files and deleting links', () => {
         const result = await deleteStoryLinks(writes, collection.id, settings);
         expect(result).toEqual({ writtenCount: 2, failedCount: 1, isStopped: false });
         expect(progressMock.complete).toHaveBeenCalledWith(false, expect.stringContaining('Press Delete links again to retry those'));
+    });
+});
+
+describe('links work in one turn per collection', () => {
+    const link = { event_id: 'id1', type: 'continues', thread: 'Imported' };
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    // Bug EB-02: the pass decided event 2 empty, the import wrote its link meanwhile, and the pass's late store erased it.
+    it('stores an import after a pass already queued, so the pass\'s late empty decision cannot overwrite it', async () => {
+        const collectionId = 'vf_eventbase_turn_import';
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20)]);
+        let answerPass;
+        callLlmForJsonMock.mockImplementationOnce(() => new Promise(resolve => { answerPass = resolve; }));
+        const pass = runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: true });
+        await vi.waitFor(() => expect(callLlmForJsonMock).toHaveBeenCalledTimes(1));
+
+        const importing = writeImportedStoryLinks([{ event: stored(2, 20), links: [link] }], collectionId, settings);
+        await settle();
+        // The import waits its turn: the pass has not decided event 2 yet, and nothing was written for the import.
+        expect(updateChunkMetadataMock.mock.calls.some(([, hash]) => hash === 2)).toBe(false);
+
+        answerPass({ links: [] });
+        const [passResult, importResult] = await Promise.all([pass, importing]);
+        expect(passResult).toEqual({ decidedCount: 2, failedCount: 0, isStopped: false });
+        expect(importResult).toEqual({ writtenCount: 1, failedCount: 0, isStopped: false });
+        // Event 2 was written empty by the pass, then with the imported link: the imported link stays.
+        expect(updateChunkMetadataMock.mock.calls.filter(([, hash]) => hash === 2).map(([, , metadata]) => metadata.story_links))
+            .toEqual([[], [link]]);
+        expect(writtenLinks()[2]).toEqual([link]);
+    });
+
+    it('starts a pass only after an import already queued, so it reads the links the import wrote', async () => {
+        const collectionId = 'vf_eventbase_turn_pass';
+        let releaseWrite;
+        updateChunkMetadataMock.mockImplementationOnce(() => new Promise(resolve => { releaseWrite = resolve; }));
+        const importing = writeImportedStoryLinks([{ event: stored(2, 20), links: [link] }], collectionId, settings);
+        await vi.waitFor(() => expect(updateChunkMetadataMock).toHaveBeenCalledTimes(1));
+
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20, { story_links: [link] })]);
+        callLlmForJsonMock.mockResolvedValue({ links: [] });
+        const pass = runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: false });
+        await settle();
+        expect(fetchPortableChunksMock).not.toHaveBeenCalled();
+
+        releaseWrite();
+        const [importResult, passResult] = await Promise.all([importing, pass]);
+        expect(importResult.writtenCount).toBe(1);
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+        // The imported link made event 2 decided, so only event 1 (nothing earlier) was decided by the pass.
+        expect(callLlmForJsonMock).not.toHaveBeenCalled();
+        expect(writtenLinks()).toEqual({ 1: [], 2: [link] });
+        expect(passResult).toEqual({ decidedCount: 1, failedCount: 0, isStopped: false });
+    });
+
+    // EB-02: autoLinkFirstPass used to start a full pass in the middle of a read again, with no turn to see.
+    it('holds the collection\'s turn during a read again, so the auto first pass does not start beside it', async () => {
+        const collectionId = 'vf_eventbase_turn_read_again';
+        const autoSettings = { ...settings, story_arc_auto_link: true };
+        collectionInUseMock.mockReturnValue({
+            collection: { collectionId, registryKey: `qdrant:${collectionId}`, name: 'Turn' }, reason: null, collections: [], lockedElsewhere: [],
+        });
+        listStoryEventsMock.mockResolvedValue([stored(1, 10), stored(2, 20)]);
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20)]);
+        let answerReading;
+        callLlmForJsonMock.mockImplementationOnce(() => new Promise(resolve => { answerReading = resolve; }));
+        const reading = linkEventsReadAgain({
+            collectionId, newEventIds: ['id1', 'id2'], eventIdsWithMovedLinks: [], settings: autoSettings,
+            signal: new AbortController().signal, stepTitles: { newEvents: 'step 2', movedLinks: 'step 3' },
+        });
+        await vi.waitFor(() => expect(callLlmForJsonMock).toHaveBeenCalledTimes(1));
+
+        expect((await autoLinkFirstPass(autoSettings)).started).toBe(false);
+        expect(progressMock.show.mock.calls.some(([title]) => title === 'Linking story events')).toBe(false);
+        expect(globalThis.toastr.info).not.toHaveBeenCalled();
+
+        answerReading({ links: [] });
+        await reading;
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+    });
+
+    // EB-02: a read again used to read, call the model and store beside a running pass.
+    it('runs a read again after a pass already queued, reading events only once the pass is done', async () => {
+        const collectionId = 'vf_eventbase_turn_read_again_pass';
+        fetchPortableChunksMock.mockResolvedValueOnce([chunk(1, 10), chunk(2, 20)]);
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10, { story_links: [] }), chunk(2, 20, { story_links: [] })]);
+        let answerPass;
+        callLlmForJsonMock.mockImplementationOnce(() => new Promise(resolve => { answerPass = resolve; }));
+        const pass = runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: true });
+        await vi.waitFor(() => expect(callLlmForJsonMock).toHaveBeenCalledTimes(1));
+
+        let answerReading;
+        callLlmForJsonMock.mockImplementationOnce(() => new Promise(resolve => { answerReading = resolve; }));
+        const reading = linkEventsReadAgain({
+            collectionId, newEventIds: ['id2'], eventIdsWithMovedLinks: [], settings,
+            signal: new AbortController().signal, stepTitles: { newEvents: 'step 2', movedLinks: 'step 3' },
+        });
+        await settle();
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(1);
+
+        answerPass({ links: [] });
+        await pass;
+        await vi.waitFor(() => expect(callLlmForJsonMock).toHaveBeenCalledTimes(2));
+        expect(fetchPortableChunksMock).toHaveBeenCalledTimes(2);
+        answerReading({ links: [] });
+        await reading;
+        expect(updateChunkMetadataMock.mock.calls.length).toBeGreaterThan(0);
+    });
+
+    it('starts delete and move writes only after a pass already queued', async () => {
+        const collectionId = 'vf_eventbase_turn_delete_move';
+        fetchPortableChunksMock.mockResolvedValue([chunk(1, 10), chunk(2, 20)]);
+        let answerPass;
+        callLlmForJsonMock.mockImplementationOnce(() => new Promise(resolve => { answerPass = resolve; }));
+        const pass = runStoryLinkPass({ collectionId, settings, shouldRelinkDecided: true });
+        await vi.waitFor(() => expect(callLlmForJsonMock).toHaveBeenCalledTimes(1));
+        const writesBefore = updateChunkMetadataMock.mock.calls.length;
+
+        const deleting = deleteStoryLinks([{ event: stored(2, 20), links: null }], collectionId, settings);
+        const moving = moveStoryLinks([{ event: stored(1, 10), links: [link] }], collectionId, settings);
+        await settle();
+        expect(updateChunkMetadataMock.mock.calls.length).toBe(writesBefore);
+
+        answerPass({ links: [] });
+        const [passResult, deleteResult, moveResult] = await Promise.all([pass, deleting, moving]);
+        expect(passResult).toEqual({ decidedCount: 2, failedCount: 0, isStopped: false });
+        expect(deleteResult).toEqual({ writtenCount: 1, failedCount: 0, isStopped: false });
+        expect(moveResult).toEqual({ writtenCount: 1, failedCount: 0, isStopped: false });
+        expect(writtenLinks()).toEqual({ 1: [link], 2: null });
     });
 });
