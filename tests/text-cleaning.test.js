@@ -20,8 +20,9 @@
  * no closing tag, since nothing says where its thinking ends.
  *
  * strip_mvu_status_tags / strip_mvu_world_blocks / strip_mvu_internal_states /
- * strip_mvu_pre_blocks: paired patterns that start at the opener nearest the closer, so a
- * quoted tag name cannot make them eat the story.
+ * strip_mvu_pre_blocks, and the state-update, combat-log, game-system and engine builtins:
+ * paired patterns that start at the opener nearest the closer, so a quoted tag name
+ * cannot make them eat the story.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -178,6 +179,18 @@ describe('stripGameSystemBlocks', () => {
         expect(stripGameSystemBlocks('hit.<combat_log>\n</combat_log>done.')).toBe('hit.done.');
     });
 
+    it('keeps the story between a quoted tag name and the real block', () => {
+        const raw = 'She wrote <combat_log> in the margin.\nThe door opened.\n<combat_log>\nHP -3\n</combat_log>\nShe ran.';
+        expect(stripGameSystemBlocks(raw)).toBe('She wrote <combat_log> in the margin.\nThe door opened.\n\nShe ran.');
+    });
+
+    it('starts at the planner opener nearest the closer for every block it strips', () => {
+        for (const tag of ['UpdateVariable', 'UpdateAnalysis', 'JSONPatch', 'combat_log', 'reply_cast']) {
+            const quoted = `In the draft <${tag}> appears here.\n敘事。\n`;
+            expect(stripGameSystemBlocks(`${quoted}<${tag}>\nBODY\n</${tag}>\nAFTER`), tag).toBe(`${quoted}\nAFTER`);
+        }
+    });
+
     it('leaves narrative without game-system blocks untouched', () => {
         const text = 'Tessa走過來，說「拜托你了」。';
         expect(stripGameSystemBlocks(text)).toBe(text);
@@ -279,6 +292,14 @@ describe('strip_thinking_tags builtin', () => {
 
 describe('paired patterns start at the opener nearest the closer', () => {
     const PAIRS = [
+        ['strip_mvu_update_variable', '<UpdateVariable>', '</UpdateVariable>', false],
+        ['strip_mvu_combat_calculation', '<combat_calculation>', '</combat_calculation>', false],
+        ['strip_mvu_story_analysis', '<StoryAnalysis>', '</StoryAnalysis>', false],
+        ['strip_mvu_combat_log', '<combat_log>', '</combat_log>', false],
+        ['strip_mvu_game_system_tags', '<COT_Guide>', '</COT_Guide>', false],
+        ['strip_mvu_game_system_tags', '<Weather_System>', '</Weather_System>', false],
+        ['strip_mvu_engine_tags', '<choices>', '</choices>', false],
+        ['strip_mvu_engine_tags', '<RES_Variable>', '</RES_Variable>', false],
         ['strip_mvu_status_tags', '<current_event>', '</current_event>'],
         ['strip_mvu_status_tags', '<Analysis>', '</Analysis>'],
         ['strip_mvu_status_tags', '<konatan_chat>', '</konatan_chat>'],
@@ -290,10 +311,10 @@ describe('paired patterns start at the opener nearest the closer', () => {
         ['strip_mvu_pre_blocks', '[PRE]', '[/PRE]'],
     ];
 
-    it.each(PAIRS)('%s removes %s, and leaves a quote of it and the story alone', (builtinId, open, close) => {
+    it.each(PAIRS)('%s removes %s, and leaves a quote of it and the story alone', (builtinId, open, close, eatsNewline = true) => {
         const before = `<think>\nNext I will print ${open} and fill it.\n故事在這裡。\n`;
         const out = stripWith(builtinId)(`${before}${open}\nREAL BODY\n${close}\nAFTER`);
-        expect(out).toBe(`${before}AFTER`);
+        expect(out).toBe(`${before}${eatsNewline ? '' : '\n'}AFTER`);
     });
 
     it('leaves a block that never closes', () => {

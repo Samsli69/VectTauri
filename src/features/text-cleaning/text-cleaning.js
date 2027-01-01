@@ -39,6 +39,16 @@ const closedThinkingPattern = tagNames => `<(${tagNames})(?:\\s[^<>]*)?>(?:(?!<\
     + `|<(${PLANNING_WRAPPER_NAME})[^<>]*>(?:(?!<${PLANNING_WRAPPER_NAME}[^<>]*>)[\\s\\S])*?</\\2\\s*>`;
 
 /**
+ * A paired tag pattern that starts at the opener nearest the closer. Narrative or reasoning can quote a tag's name
+ * ("next I will print <combat_log>"), and a plain lazy match would start at that quote and eat the story up to the
+ * real closer. The body stops at any opener of the same name, so the match begins at the last one.
+ *
+ * @param {string} tagNames - The tag names, as a regex alternation
+ * @returns {string} The regex source
+ */
+const closedTagPattern = tagNames => `<(${tagNames})\\b[^>]*>(?:(?!<\\1\\b)[\\s\\S])*?</\\1\\s*>`;
+
+/**
  * Built-in cleaning patterns that users can enable
  */
 export const BUILTIN_PATTERNS = {
@@ -106,10 +116,12 @@ export const BUILTIN_PATTERNS = {
         flags: 'g',
         builtin: true,
     },
+    // These paired MVU blocks start at the opener nearest the closer (closedTagPattern), so a tag name quoted in
+    // the story never makes the match eat the narrative between that quote and the real block.
     strip_mvu_update_variable: {
         id: 'strip_mvu_update_variable',
         name: 'Strip <UpdateVariable> Tags (MVU)',
-        pattern: '<UpdateVariable>[\\s\\S]*?</UpdateVariable>',
+        pattern: closedTagPattern('UpdateVariable'),
         replacement: '',
         flags: 'gm',
         builtin: true,
@@ -117,7 +129,7 @@ export const BUILTIN_PATTERNS = {
     strip_mvu_combat_calculation: {
         id: 'strip_mvu_combat_calculation',
         name: 'Strip <combat_calculation> Tags (MVU)',
-        pattern: '<combat_calculation>[\\s\\S]*?</combat_calculation>',
+        pattern: closedTagPattern('combat_calculation'),
         replacement: '',
         flags: 'gm',
         builtin: true,
@@ -125,7 +137,7 @@ export const BUILTIN_PATTERNS = {
     strip_mvu_story_analysis: {
         id: 'strip_mvu_story_analysis',
         name: 'Strip <StoryAnalysis> Tags (MVU)',
-        pattern: '<StoryAnalysis>[\\s\\S]*?</StoryAnalysis>',
+        pattern: closedTagPattern('StoryAnalysis'),
         replacement: '',
         flags: 'gm',
         builtin: true,
@@ -133,7 +145,7 @@ export const BUILTIN_PATTERNS = {
     strip_mvu_combat_log: {
         id: 'strip_mvu_combat_log',
         name: 'Strip <combat_log> Tags (MVU)',
-        pattern: '<combat_log>[\\s\\S]*?</combat_log>',
+        pattern: closedTagPattern('combat_log'),
         replacement: '',
         flags: 'gm',
         builtin: true,
@@ -141,7 +153,7 @@ export const BUILTIN_PATTERNS = {
     strip_mvu_game_system_tags: {
         id: 'strip_mvu_game_system_tags',
         name: 'Strip Game-System Guide/Protocol Tags (MVU)',
-        pattern: '<(COT_Guide|JSONPatch_Format|CURRENT_VARIABLE_DATA|Reply_Request|Schema_Syntax|Update_Analysis_Detail|Social_Check_System|encounter_guide|Story_Analysis_Detail|Economic_System|Stat_System|Initiative_System|Trait_Behavior|World_Advancement_Protocol|DC_Determine_Guide|World_Building_Logic|Cognitive_Isolation|Character_Mind_Simulation_Protocol|Conflict_System|Personality_Guide|Intimacy_System|CharacterGenerationProtocol|battle_system_text_rpg|character_attributes_system|combat_calculation_detail|core-points-guide|monster_guide|familiar_system|progression_system|equipment_guide|MoneySystem|Ranking_System|Skill_and_Spell_System|Journey|Healing_System|World Simulation Operations|World_Info|world_faction_distribution|Erotic_Guide|combat_log_detail|Political_Ecosystem|Darkness_mode|Location_Generation_Protocol|Weather_System|Anti_Dramatization|map_coordinate|world_map)\\b[^>]*>[\\s\\S]*?</\\1\\s*>',
+        pattern: closedTagPattern('COT_Guide|JSONPatch_Format|CURRENT_VARIABLE_DATA|Reply_Request|Schema_Syntax|Update_Analysis_Detail|Social_Check_System|encounter_guide|Story_Analysis_Detail|Economic_System|Stat_System|Initiative_System|Trait_Behavior|World_Advancement_Protocol|DC_Determine_Guide|World_Building_Logic|Cognitive_Isolation|Character_Mind_Simulation_Protocol|Conflict_System|Personality_Guide|Intimacy_System|CharacterGenerationProtocol|battle_system_text_rpg|character_attributes_system|combat_calculation_detail|core-points-guide|monster_guide|familiar_system|progression_system|equipment_guide|MoneySystem|Ranking_System|Skill_and_Spell_System|Journey|Healing_System|World Simulation Operations|World_Info|world_faction_distribution|Erotic_Guide|combat_log_detail|Political_Ecosystem|Darkness_mode|Location_Generation_Protocol|Weather_System|Anti_Dramatization|map_coordinate|world_map'),
         replacement: '',
         flags: 'gi',
         builtin: true,
@@ -153,7 +165,7 @@ export const BUILTIN_PATTERNS = {
     strip_mvu_engine_tags: {
         id: 'strip_mvu_engine_tags',
         name: 'Strip Engine State & UI Tags (MVU)',
-        pattern: '<(background|reply_cast|POSTUpdateVariable|RES_Variable|RES_POST_Variable|choices|classmate_trait_check|styled)\\b[^>]*?(?:/>|>[\\s\\S]*?</\\1\\s*>)',
+        pattern: '<(background|reply_cast|POSTUpdateVariable|RES_Variable|RES_POST_Variable|choices|classmate_trait_check|styled)\\b[^>]*?(?:/>|>(?:(?!<\\1\\b)[\\s\\S])*?</\\1\\s*>)',
         replacement: '',
         flags: 'gi',
         builtin: true,
@@ -185,7 +197,7 @@ export const BUILTIN_PATTERNS = {
         flags: 'gi',
         builtin: true,
     },
-    // The patterns from here on start at the opener nearest the closer. Reasoning can quote a tag's name
+    // The patterns from here on start at the opener nearest the closer too. Reasoning can quote a tag's name
     // ("next I will print <current_event>"), and a plain lazy match would start at that quote and eat the story
     // up to the real closer.
     // <progress> is not listed: the event extractor reads this preset's output, and that tag is where it
@@ -547,9 +559,9 @@ export function stripGameSystemBlocks(text) {
     if (!text || typeof text !== 'string') return text;
     let out = text;
     for (const tag of PLANNER_NOISE_TAGS) {
-        // \b after the name tolerates attributes; [\s\S]*? is non-greedy so
-        // sibling blocks of the same tag aren't swallowed together.
-        out = out.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?</${tag}\\s*>`, 'gi'), '');
+        // Start at the opener nearest the closer (closedTagPattern): a tag name quoted in the story never
+        // makes the match eat the narrative between that quote and the real block.
+        out = out.replace(new RegExp(closedTagPattern(tag), 'gi'), '');
     }
     for (const { pattern, flags } of PLANNER_NOISE_PATTERNS) {
         out = out.replace(new RegExp(pattern, flags), '');
