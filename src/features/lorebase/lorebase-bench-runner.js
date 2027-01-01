@@ -16,7 +16,7 @@ import {
     sceneIndexes, scoreScene, throwIfBenchStopped, validateBenchDataset,
 } from './lorebase-bench-core.js';
 import { FAST_AND_CHEAP, NO_READY_SELECTION, accuracyPresetOf, loreBaseAccuracyOf, loreBudgetOf, pickedEntryOf } from './lorebase-reply-core.js';
-import { bestTunePoint, rebudgetedLore, tuneCallCount, tuneGrid } from './lorebase-bench-tune-core.js';
+import { TUNE_ACCURATE_MESSAGE, bestTunePoint, rebudgetedLore, tuneCallCount, tuneGrid } from './lorebase-bench-tune-core.js';
 import { pickLimitOf } from './lorebase-pick-core.js';
 import { sceneText } from './lorebase-scene-core.js';
 import { entryTitle } from './lorebase-splitter.js';
@@ -326,6 +326,7 @@ export async function runBench({ dataset, settings, overridesB = null, signal = 
  */
 export async function tuneBench({ dataset, settings, signal = null, onProgress = () => {}, seams = null }) {
     const labelled = readDataset(dataset);
+    if (loreBaseAccuracyOf(settings.lorebase_accuracy) === 'accurate') throw new BenchError(TUNE_ACCURATE_MESSAGE);
     const { reach, openChatId } = await openChatOf(labelled, seams);
     const grid = tuneGrid(settings);
     const widest = grid.loreBudgets.at(-1);

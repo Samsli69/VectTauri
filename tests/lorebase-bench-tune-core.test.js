@@ -4,7 +4,7 @@
  * the best point by F2, the fewer tokens on a tie.
  */
 import { describe, expect, it } from 'vitest';
-import { bestTunePoint, rebudgetedLore, tuneCallCount, tuneGrid, tuneModelCallsMost } from '../src/features/lorebase/lorebase-bench-tune-core.js';
+import { TUNE_ACCURATE_MESSAGE, bestTunePoint, rebudgetedLore, tuneCallCount, tuneGrid, tuneModelCallsMost } from '../src/features/lorebase/lorebase-bench-tune-core.js';
 import { jevPicks } from '../src/features/lorebase/lorebase-jev-core.js';
 import { pickedEntryOf, wholeEntryTokens } from '../src/features/lorebase/lorebase-reply-core.js';
 
@@ -23,11 +23,21 @@ describe('the grid', () => {
             .toEqual({ accuracy: 'fast', pickLimits: [6], loreBudgets: [2000, 4000, 8000] });
     });
 
+    it('tries no Pick limit on Accurate and Fast [Jev] either, which reads none', () => {
+        const grid = tuneGrid({ lorebase_accuracy: 'accurate', lorebase_pick_limit: 6, lorebase_lore_budget_tokens: 4000 });
+        expect(grid).toEqual({ accuracy: 'accurate', pickLimits: [6], loreBudgets: [2000, 4000, 8000] });
+        expect(tuneCallCount(grid, 20)).toBe(20);
+    });
+
     it("counts up to two model calls a pick when High Accuracy's Second look is on, else one", () => {
         const grid = { accuracy: 'high', pickLimits: [4, 6, 8], loreBudgets: [2000, 4000, 8000] };
         expect(tuneModelCallsMost(grid, 20, { lorebase_second_look: true })).toBe(120);
         expect(tuneModelCallsMost(grid, 20, { lorebase_second_look: false })).toBe(60);
         expect(tuneModelCallsMost({ ...grid, accuracy: 'fast', pickLimits: [6] }, 20, { lorebase_second_look: true })).toBe(20);
+    });
+
+    it('counts two Jev calls a pick on Accurate and Fast [Jev]: the rating and its rating of the parts', () => {
+        expect(tuneModelCallsMost({ accuracy: 'accurate', pickLimits: [6], loreBudgets: [2000, 4000, 8000] }, 20, { lorebase_second_look: true })).toBe(40);
     });
 
     it('costs one pick per Pick limit and scene: the Lore budgets need none', () => {
@@ -63,6 +73,11 @@ describe('a Lore budget scored from the same picks', () => {
     it('keeps a failed pick failed', () => {
         const failed = { picks: [], failure: 'no answer', seconds: null };
         expect(rebudgetedLore(failed, books, 4000, 'high')).toMatchObject({ sentPicks: [], failure: 'no answer' });
+    });
+
+    it('refuses to re-score Accurate and Fast [Jev] picks as whole entries, naming Tune', () => {
+        expect(() => rebudgetedLore(lore, books, 600, 'accurate')).toThrow(TUNE_ACCURATE_MESSAGE);
+        expect(TUNE_ACCURATE_MESSAGE).toContain('Tune is not available on Accurate and Fast [Jev]');
     });
 });
 

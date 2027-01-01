@@ -85,13 +85,18 @@ function extraPicksOf(list, books, via) {
         });
 }
 
-// What a pick charges the Lore budget: a pick sent whole its entry, a pick sent in parts the parts it sends, with the
-// wrapper tags around its entry when it has them, as delivery sends them (wholeEntryTokens, textOfSentParts).
-function sentTokensOf(item, books) {
-    const entry = pickedEntryOf(books, item);
-    if (!item.sentParts) return wholeEntryTokens(entry);
+/**
+ * What a sent pick charges the Lore budget: a pick sent whole its entry (wholeEntryTokens), a pick sent in parts the
+ * parts it sends, with the wrapper tags around its entry when it has them, as delivery sends them (textOfSentParts).
+ * @param {{bookName: string, uid: number, sentParts?: {indexes: number[], count: number, tokens: number}}} pick
+ * @param {Array<{bookName: string, entries: object[]}>} books - The books taking part, as the pick read them
+ * @returns {number}
+ */
+export function sentPickTokens(pick, books) {
+    const entry = pickedEntryOf(books, pick);
+    if (!pick.sentParts) return wholeEntryTokens(entry);
     const { frame } = entryPassages(entry);
-    return item.sentParts.tokens + (frame ? estimatedTokens(frame.open) + estimatedTokens(frame.close) : 0);
+    return pick.sentParts.tokens + (frame ? estimatedTokens(frame.open) + estimatedTokens(frame.close) : 0);
 }
 
 /**
@@ -131,7 +136,7 @@ export function withExtraPicks(lore, { pinned = [], carried = [] }, books, loreB
     const candidates = once([...pins, ...lore.sentPicks, ...carriedOver]);
     // A pin or the pick's best goes even when it alone passes the budget; carried entries only while the budget has room.
     const keepFirst = Boolean(pins.length || lore.sentPicks.length);
-    const kept = withinLoreBudget(candidates, item => sentTokensOf(item, books), loreBudget, { keepFirst });
+    const kept = withinLoreBudget(candidates, item => sentPickTokens(item, books), loreBudget, { keepFirst });
     const sentPicks = kept.map(item => (item.via
         ? { ...sentPickOf(item, books), via: item.via, ...(item.sentParts ? { sentParts: item.sentParts } : {}) }
         : item));
@@ -322,7 +327,7 @@ export function withSecondLook(lore, second, books, loreBudget) {
         const key = scanKey(pick.bookName, pick.uid);
         return sentKeys ? sentKeys.has(key) : !oversizedKeys.has(key);
     });
-    const kept = withinLoreBudget([...lore.sentPicks, ...sendable], item => sentTokensOf(item, books), loreBudget, { keepFirst: lore.sentPicks.length > 0 });
+    const kept = withinLoreBudget([...lore.sentPicks, ...sendable], item => sentPickTokens(item, books), loreBudget, { keepFirst: lore.sentPicks.length > 0 });
     const knownOversized = new Set((lore.oversizedPicks ?? []).map(pick => scanKey(pick.bookName, pick.uid)));
     const addedOversized = oversized
         .filter(pick => !known.has(scanKey(pick.bookName, pick.uid)) && !knownOversized.has(scanKey(pick.bookName, pick.uid)))

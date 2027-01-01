@@ -37,6 +37,7 @@ const { confirmPopup } = await import('../src/sillytavern/popup.js');
 const { download } = await import('../src/sillytavern/extension-runtime.js');
 const { worldInfoPageMarkup } = await import('../src/features/settings-panel/worldinfo-page-markup.js');
 const { bindLoreBaseBench } = await import('../src/features/settings-panel/lorebase-bench-card.js');
+const { benchReportMarkup, tuneReportMarkup } = await import('../src/features/settings-panel/lorebase-bench-markup.js');
 
 const settings = { lorebase_accuracy: 'high' };
 const LIGHTHOUSE = { book: 'Harbor Atlas', uid: 0, title: 'Lighthouse of Vell' };
@@ -411,5 +412,39 @@ describe("the bench card's Tune", () => {
         click('VectFox_lorebase_bench_tune');
         await settle();
         expect(tuneBench).not.toHaveBeenCalled();
+    });
+
+    it('refuses on Accurate and Fast [Jev] before any confirmation or pick, saying why', async () => {
+        document.body.innerHTML = `<div id="VectFox_settings">${worldInfoPageMarkup()}</div>`;
+        bindLoreBaseBench({ ...tuneSettings, lorebase_accuracy: 'accurate' });
+        await load(validDataset());
+        confirmPopup.mockClear();
+        click('VectFox_lorebase_bench_tune');
+        await settle();
+        expect(confirmPopup).not.toHaveBeenCalled();
+        expect(tuneBench).not.toHaveBeenCalled();
+        expect(status()).toContain('Tune is not available on Accurate and Fast [Jev]');
+        expect(status()).toContain('Profile B overrides');
+    });
+});
+
+describe("the bench report's Accuracy labels", () => {
+    it('names each of the three Accuracy choices beside the profile name', () => {
+        const shown = report(false);
+        for (const [accuracy, name] of [['fast', 'Fast and Cheap [Jev]'], ['accurate', 'Accurate and Fast [Jev]'], ['high', 'High Accuracy']]) {
+            shown.profiles.A.accuracy = accuracy;
+            expect(benchReportMarkup(shown)).toContain(`current settings, ${name}`);
+        }
+    });
+
+    it('labels a Tune by its Lore budget alone on a Jev choice, and by both on High Accuracy', () => {
+        const point = { pickLimit: 6, loreBudget: 4000, aggregate: { f2: 0.6, recall: 0.75, precision: 0.5, avgTokensSent: 2000 } };
+        const tune = accuracy => ({ accuracy, current: { pickLimit: 6, loreBudget: 4000 }, calls: 3, points: [point], best: null });
+        for (const accuracy of ['fast', 'accurate']) {
+            const shown = tuneReportMarkup(tune(accuracy));
+            expect(shown).toContain('Lore budget 4000');
+            expect(shown).not.toContain('Pick limit 6, Lore budget 4000');
+        }
+        expect(tuneReportMarkup(tune('high'))).toContain('Pick limit 6, Lore budget 4000');
     });
 });

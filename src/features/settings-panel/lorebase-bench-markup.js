@@ -30,6 +30,11 @@ export const BENCH_ID = Object.freeze({
 
 const SOURCE_PILLS = Object.freeze({ keys: 'Keys', jev: 'Jev', high: 'Luna', added: 'Added' });
 const OUTCOME_PILLS = Object.freeze({ better: ['Better', 'success'], worse: ['Worse', 'warning'], same: ['Same', 'neutral'] });
+const ACCURACY_NAMES = Object.freeze({ fast: 'Fast and Cheap [Jev]', accurate: 'Accurate and Fast [Jev]', high: 'High Accuracy' });
+const accuracyNameOf = value => ACCURACY_NAMES[value] ?? ACCURACY_NAMES.high;
+const isJevChoice = value => value === 'fast' || value === 'accurate';
+/** Why Tune refuses on Accurate and Fast [Jev], as lorebase-bench-tune-core.js words it for tuneBench. */
+export const TUNE_ACCURATE_REFUSAL = 'Tune is not available on Accurate and Fast [Jev]: its second Jev call picks the parts each reply uses, so a whole-entry re-score would measure the wrong thing. Compare Lore budgets with Profile B overrides, or use Tune on Fast and Cheap [Jev] or High Accuracy.';
 
 const esc = value => escapeHtml(String(value ?? ''));
 
@@ -173,7 +178,7 @@ function profileLines(aggregate) {
 }
 
 function profileMarkup(profile, key) {
-    return resultList({ heading: { text: `Profile ${key}`, name: `${profile.name}, ${profile.accuracy === 'fast' ? 'Fast and Cheap [Jev]' : 'High Accuracy'}` }, lines: profileLines(profile.aggregate) });
+    return resultList({ heading: { text: `Profile ${key}`, name: `${profile.name}, ${accuracyNameOf(profile.accuracy)}` }, lines: profileLines(profile.aggregate) });
 }
 
 function deltaMarkup({ deltas, summary }) {
@@ -255,7 +260,7 @@ function oftenMissedMarkup(missed) {
 export function tuneReportMarkup(tune) {
     const isBest = point => tune.best && point.pickLimit === tune.best.pickLimit && point.loreBudget === tune.best.loreBudget;
     const isCurrent = point => point.pickLimit === tune.current.pickLimit && point.loreBudget === tune.current.loreBudget;
-    const label = point => (tune.accuracy === 'fast' ? `Lore budget ${point.loreBudget}` : `Pick limit ${point.pickLimit}, Lore budget ${point.loreBudget}`);
+    const label = point => (isJevChoice(tune.accuracy) ? `Lore budget ${point.loreBudget}` : `Pick limit ${point.pickLimit}, Lore budget ${point.loreBudget}`);
     const lines = tune.points.map(point => ({
         ...(isBest(point) ? { status: 'success' } : {}),
         text: `${label(point)}${isBest(point) ? ' · Best' : ''}${isCurrent(point) ? ' · Now' : ''}`,

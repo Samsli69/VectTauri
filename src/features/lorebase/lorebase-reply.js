@@ -43,7 +43,7 @@ import { askOnLoreBase } from './lorebase-connection.js';
 import { askJev } from './lorebase-jev.js';
 import { keepPick, pickReuseKey, reusablePick, reusedLore } from './lorebase-pick-reuse.js';
 import { INPUT_FILTER_REFUSAL, JEV_PICK_CUT, loreForReplyByJev } from './lorebase-jev-core.js';
-import { SECOND_LOOK_PICKS, carryRepliesOf, secondLookBooks, withExtraPicks, withSecondLook } from './lorebase-extras-core.js';
+import { SECOND_LOOK_PICKS, carryRepliesOf, secondLookBooks, sentPickTokens, withExtraPicks, withSecondLook } from './lorebase-extras-core.js';
 import { answeredMessageIndex, carriedHere, recordSendsHere } from './lorebase-carry.js';
 import { pinnedHere } from './lorebase-pins.js';
 import { JEV_PART_CUT } from './lorebase-jev-parts-core.js';
@@ -54,7 +54,7 @@ import { readBookKeys, storedDescriptionsOf } from './lorebase-keys.js';
 import { showLeftOutLoreToast } from './lorebase-left-out-toast.js';
 import {
     ACCURATE_AND_FAST, NO_READY_SELECTION, callFailureDetail, couldNotPickMessage, inputFilterRefusalMessage, isJevAccuracy, isReplyGeneration,
-    loreBaseAccuracyOf, loreBudgetOf, loreForReply, pickCacheShare, pickedEntryOf, resolveLoreBaseTimeoutMs, unreadyEntriesNotice, wholeEntryTokens,
+    loreBaseAccuracyOf, loreBudgetOf, loreForReply, pickCacheShare, resolveLoreBaseTimeoutMs, unreadyEntriesNotice,
 } from './lorebase-reply-core.js';
 import { sceneText } from './lorebase-scene-core.js';
 import { sceneMessagesFromChat } from './lorebase-scene.js';
@@ -351,7 +351,7 @@ function reportReplyLore(lore, books, { seconds, isReply }) {
     if (cache) log.verbose(`LoreBase: the pick's prompt was ${cache.prompt} tokens, ${cache.cached} of them cached (${cache.share}%)`);
     if (lore.unreadItemCount) log.warn(`LoreBase: the pick named ${lore.unreadItemCount} item(s) not in its table of contents, which were skipped`);
     if (lore.sentPicks.length) {
-        const tokens = lore.sentPicks.reduce((total, pick) => total + (pick.sentParts?.tokens ?? wholeEntryTokens(pickedEntryOf(books, pick))), 0);
+        const tokens = lore.sentPicks.reduce((total, pick) => total + sentPickTokens(pick, books), 0);
         const leftOut = lore.picks.length - lore.sentPicks.length - lore.oversizedPicks.length;
         log.verbose(`LoreBase: sends ${counted(lore.sentPicks.length, 'pick')}${inPartCount ? `, ${inPartCount} of them in part` : ' whole'}, about ${tokens} tokens`
             + (leftOut ? `; the lore budget leaves out ${leftOut} more` : ''));
@@ -720,10 +720,10 @@ export async function pickForScene({ settings, messages, signal = null, books = 
     throwIfBenchStopped(signal);
     const seconds = (performance.now() - startedAt) / 1000;
     const lore = value ?? {
-        contentCount: tableOfContents(takingPart).length, picks: [], unreadItemCount: 0, pickSeconds: null, sentPicks: [],
+        contentCount: tableOfContents(takingPart).length, picks: [], unreadItemCount: 0, pickSeconds: null, sentPicks: [], oversizedPicks: [],
         failure: { detail: failure.message, ...(failure.error ? { error: failure.error } : {}) },
     };
-    const tokensSent = lore.sentPicks.reduce((total, pick) => total + wholeEntryTokens(pickedEntryOf(takingPart, pick)), 0);
+    const tokensSent = lore.sentPicks.reduce((total, pick) => total + sentPickTokens(pick, takingPart), 0);
     return { lore, books: takingPart, tokensSent, seconds };
 }
 

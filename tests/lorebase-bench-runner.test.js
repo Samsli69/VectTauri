@@ -243,4 +243,12 @@ describe('tuneBench', () => {
         await expect(tuneBench({ dataset: dataset(), settings: tuneSettings, seams: run })).rejects.toThrow(/chat-harbor/);
         expect(run.pick).not.toHaveBeenCalled();
     });
+
+    it('refuses on Accurate and Fast [Jev] without a pick or a read, saying why', async () => {
+        const run = seams({ pick: tunePick() });
+        await expect(tuneBench({ dataset: dataset(), settings: { ...tuneSettings, lorebase_accuracy: 'accurate' }, seams: run }))
+            .rejects.toThrow(/Tune is not available on Accurate and Fast \[Jev\]/);
+        expect(run.readBooks).not.toHaveBeenCalled();
+        expect(run.pick).not.toHaveBeenCalled();
+    });
 });

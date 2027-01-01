@@ -196,7 +196,7 @@ const { initializeLoreBaseTester, keepReplyScan, recordReplyReport, endReplyRepo
 const { askJev } = await import('../src/features/lorebase/lorebase-jev.js');
 const { INPUT_FILTER_REFUSAL } = await import('../src/features/lorebase/lorebase-jev-core.js');
 const { inputFilterRefusalMessage, wholeEntryTokens } = await import('../src/features/lorebase/lorebase-reply-core.js');
-const { entryPassages } = await import('../src/features/lorebase/lorebase-splitter.js');
+const { entryPassages, estimatedTokens } = await import('../src/features/lorebase/lorebase-splitter.js');
 const { searchReplyPool } = await import('../src/features/lorebase/lorebase-vectors.js');
 const { initializeLoreBase, loreBaseReplyReadiness, pickForScene, prepareLoreBesideRetrieval, prepareLoreForReply, readBenchBooks, tryLoreBasePick } = await import('../src/features/lorebase/lorebase-reply.js');
 const { sceneMessagesAt } = await import('../src/features/lorebase/lorebase-scene.js');
@@ -1146,6 +1146,27 @@ describe("the LoreBase bench's dry pick for a past scene", () => {
         expect(failed.tokensSent).toBe(0);
         host.connection = { ok: false, reason: 'no_model', problem: 'No model is set.' };
         await expect(pickForScene({ settings, messages: sceneMessagesAt(1) })).rejects.toThrow(/No model is set\./);
+    });
+
+    it('counts the parts an Accurate pick sends, and the wrapper tags around its entry, in tokensSent', async () => {
+        host.jevAnswer = { yes: { e1: 0.9, e2: 0.1 } };
+        host.jevPartsAnswer = { yes: { p1_1: 0.1, p1_2: 0.9 } };
+        const accurate = { ...settings, lorebase_accuracy: 'accurate' };
+        const lampPart = wholeEntryTokens({ ...LIGHTHOUSE, content: '[Lamp]\nIts lamp burns through every storm.' });
+        const result = await pickForScene({ settings: accurate, messages: sceneMessagesAt(1) });
+        expect(result.lore.sentPicks[0].sentParts).toEqual({ indexes: [1], count: 2, tokens: lampPart });
+        expect(result.tokensSent).toBe(lampPart);
+        expect(result.tokensSent).toBeLessThan(wholeEntryTokens(LIGHTHOUSE));
+
+        const framed = { ...LIGHTHOUSE, content: `<Lighthouse>\n${LIGHTHOUSE.content}\n</Lighthouse>` };
+        host.books['Harbor Atlas'] = { entries: { 0: framed, 1: TIDEWARDENS } };
+        host.jevAnswer = { yes: { e1: 0.9, e2: 0.1 } };
+        host.jevPartsAnswer = { yes: { p1_1: 0.1, p1_2: 0.9 } };
+        const framedResult = await pickForScene({ settings: accurate, messages: sceneMessagesAt(1) });
+        const { frame } = entryPassages(framed);
+        const frameTokens = estimatedTokens(frame.open) + estimatedTokens(frame.close);
+        expect(framedResult.lore.sentPicks[0].sentParts.tokens).toBe(lampPart);
+        expect(framedResult.tokensSent).toBe(lampPart + frameTokens);
     });
 
     it('stops at once when its signal aborts, cancelling the call', async () => {

@@ -12,7 +12,7 @@ import {
     SCENES_DEFAULT, SCENES_MAX, benchDatasetOf, keepRewrite, oftenMissed, proposeLabels, proposeRewrite, runBench, testerLabelsHere, tuneBench,
     tuneCallCount, tuneGrid, tuneModelCallsMost, validateBenchDataset,
 } from '../lorebase/index.js';
-import { BENCH_ID, benchChecklistMarkup, benchErrorMarkup, benchNotesMarkup, benchReportMarkup, tuneReportMarkup } from './lorebase-bench-markup.js';
+import { BENCH_ID, TUNE_ACCURATE_REFUSAL, benchChecklistMarkup, benchErrorMarkup, benchNotesMarkup, benchReportMarkup, tuneReportMarkup } from './lorebase-bench-markup.js';
 
 /** Ceiling for a dataset file read whole. */
 const MAX_DATASET_BYTES = 2 * 1024 * 1024;
@@ -283,12 +283,16 @@ async function tune(settings) {
         return;
     }
     const grid = tuneGrid(settings);
+    if (grid.accuracy === 'accurate') {
+        setStatus(TUNE_ACCURATE_REFUSAL);
+        return;
+    }
     const calls = tuneCallCount(grid, dataset.scenes.length);
     const callsMost = tuneModelCallsMost(grid, dataset.scenes.length, settings);
     const secondLook = callsMost > calls ? ` With Second look on, that is up to ${callsMost} calls to the LoreBase model.` : '';
-    const tried = grid.accuracy === 'fast'
-        ? `Lore budgets ${grid.loreBudgets.join(', ')}`
-        : `Pick limits ${grid.pickLimits.join(', ')} and Lore budgets ${grid.loreBudgets.join(', ')}`;
+    const tried = grid.accuracy === 'high'
+        ? `Pick limits ${grid.pickLimits.join(', ')} and Lore budgets ${grid.loreBudgets.join(', ')}`
+        : `Lore budgets ${grid.loreBudgets.join(', ')}`;
     const isConfirmed = await confirmPopup([
         { name: `Tunes on ${dataset.scenes.length} scenes: ${tried}. That is ${calls} picks.${secondLook}` },
         { text: 'Each Lore budget is scored from the same picks, so it needs no call of its own. They may be billed.' },
@@ -304,7 +308,7 @@ async function tune(settings) {
         }));
         setResult(tuneReportMarkup(bench.tune));
         setStatus(bench.tune.best
-            ? `Tuned: the best is ${grid.accuracy === 'fast' ? '' : `Pick limit ${bench.tune.best.pickLimit}, `}Lore budget ${bench.tune.best.loreBudget}.`
+            ? `Tuned: the best is ${grid.accuracy === 'high' ? `Pick limit ${bench.tune.best.pickLimit}, ` : ''}Lore budget ${bench.tune.best.loreBudget}.`
             : 'Tuned, but every pick failed.');
     } catch (error) {
         if (error?.name === 'AbortError') {
