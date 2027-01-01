@@ -26,6 +26,7 @@ const autoSyncDoc = read('Doc/technical/auto-sync.md');
 const lorebaseDoc = read('Doc/features/lorebase.md');
 const recallLabDoc = read('Doc/features/recall-lab.md');
 const actionToolsDoc = read('Doc/features/action-page-tools.md');
+const entityLoreDoc = read('Doc/features/entity-lore.md');
 
 /** One README section, from its `##` heading to the next `##` heading. */
 function sectionOf(markdown, heading) {
@@ -377,6 +378,16 @@ describe('User-facing safety and onboarding facts', () => {
         expect(readme).toMatch(/ne touche ni au backend, ni aux profils, ni aux clés/);
         expect(firstSetup).toMatch(/Try-it preset/);
         expect(firstSetup).toMatch(/never changes the vector backend, connection profiles, keys or models/);
+    });
+
+    it('documents Write an entry for your persona as on by default, matching the code', () => {
+        expect(read('src/index.js')).toMatch(/\[ENTITY_LORE_SETTING\.writePersona\]:\s*true\b/);
+        expect(readme).toMatch(/\*\*Write an entry for your persona\*\*\s*\|\s*On\s*\|/);
+        expect(readme).not.toMatch(/Votre persona est laissé de côté par défaut/);
+        expect(entityLoreDoc).toMatch(/\*\*Write an entry for your persona\*\* \(on by default\)/);
+        expect(entityLoreDoc).not.toMatch(/By default, your persona is left out too/);
+        expect(entityLoreDoc).not.toMatch(/Off, the persona is left out as before/);
+        expect(roadmap).toMatch(/passée à ON le 29\/12/);
     });
 });
 

@@ -788,12 +788,12 @@ Une entrée contient cinq sections : **[Identity]**, **[Personality]**, **[Backg
 | Réglage | Défaut | Usage |
 |---|---|---|
 | **Use Entity-Lore** | Off | Active la fonction. |
-| **Write an entry for your persona** | Off | Écrit aussi une entrée pour votre persona, dans le même livre de chat, à partir des événements qui le nomment. |
+| **Write an entry for your persona** | On | Écrit aussi une entrée pour votre persona, dans le même livre de chat, à partir des événements qui le nomment. |
 | **Write at** | 10 événements | Un personnage nommé reçoit son entrée quand ce nombre d'événements le citent (3–50). |
 | **Catch up every** | 30 événements | Après ce nombre d’événements supplémentaires, l’entrée est mise à jour avec les événements écrits depuis sa dernière écriture (10–100). |
 | **Run now** | — | Écrit toutes les entrées dues maintenant, après confirmation du nombre. |
 
-Le modèle LoreBase vérifie d'abord les nouveaux noms : « Mira » et « Capitaine Reyes » ont une entrée, « le garde » non. « Reyes » et « Capitaine Reyes » donnent une seule entrée. Un nom déjà présent dans un lorebook du chat est relié à cette entrée au lieu d'en créer une seconde. Votre persona est laissé de côté par défaut ; **Write an entry for your persona** lui écrit une entrée à son tour. Vos modifications manuelles d'une entrée sont conservées.
+Le modèle LoreBase vérifie d'abord les nouveaux noms : « Mira » et « Capitaine Reyes » ont une entrée, « le garde » non. « Reyes » et « Capitaine Reyes » donnent une seule entrée. Un nom déjà présent dans un lorebook du chat est relié à cette entrée au lieu d'en créer une seconde. Votre persona est traité comme un personnage nommé par défaut et reçoit son entrée à son tour ; décochez **Write an entry for your persona** pour le laisser de côté. Vos modifications manuelles d'une entrée sont conservées.
 
 **Allow again / Disallow again :**
 
