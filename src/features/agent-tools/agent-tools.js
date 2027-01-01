@@ -4,8 +4,10 @@
  *
  * Both tools read only the open chat. A run's `context.target` is checked against the open chat before anything is
  * read, and the open chat is checked again after the read, so a chat switch in between never returns another chat's
- * memory. Registration happens once per page, after TauriTavern is ready; a host without the Agent tools API is left
- * alone with a verbose console line, and every failure is logged, never thrown.
+ * memory. A run's `context.signal` is respected too: an already aborted run is refused at once, and a run aborted while
+ * a read runs stops waiting for it and cancels the preview or listing it started. Registration happens once per page,
+ * after TauriTavern is ready; a host without the Agent tools API is left alone with a verbose console line, and every
+ * failure is logged, never thrown.
  *
  * `search_memory` runs `previewEventBaseRetrieval`, the same dry-run reply search `searchEventBaseAsReply` wraps, so it
  * searches both backends and keeps the raw event type, importance and score that the feed shape would drop; it still
@@ -79,6 +81,11 @@ function vectFoxReadiness() {
 /** @returns {{ok: false, reason: string, message: string}} */
 function notReadyRefusal() {
     return toolRefusal(AGENT_TOOL_REASONS.notReady, 'VectTauri is still starting up. Try again in a moment.');
+}
+
+/** @returns {{ok: false, reason: string, message: string}} */
+function cancelledRefusal() {
+    return toolRefusal(AGENT_TOOL_REASONS.cancelled, 'The run was cancelled, so no memory was returned.');
 }
 
 /**
@@ -228,6 +235,36 @@ function chatChangedRefusal(chatId, action) {
     );
 }
 
+/** Marks a read that stopped because the run's signal aborted. */
+const CANCELLED = Symbol('cancelled');
+
+/**
+ * Waits for a read while the run's signal is live: the read's value, or CANCELLED as soon as the signal aborts so the
+ * tool answers at once. A read that settles after the abort is ignored; one that rejects while the signal is live
+ * rejects as before.
+ * @template T
+ * @param {Promise<T>} pending
+ * @param {AbortSignal|null} signal
+ * @returns {Promise<T|typeof CANCELLED>}
+ */
+async function withinSignal(pending, signal) {
+    if (!signal) return pending;
+    if (signal.aborted) {
+        pending.catch(() => {});
+        return CANCELLED;
+    }
+    let onAbort;
+    const aborted = new Promise((resolve) => {
+        onAbort = () => resolve(CANCELLED);
+        signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+        return await Promise.race([pending, aborted]);
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
+}
+
 /**
  * The checks both tools make before any memory read: the arguments, the run's target kind, VectFox readiness, the target
  * match against the open chat, the settings store and the open chat's ID. None of these reads memory.
@@ -237,11 +274,13 @@ function chatChangedRefusal(chatId, action) {
  * @returns {Promise<{refusal: object}|{parsed: object, target: object, settings: object, chatId: string}>}
  */
 async function prepareRead(args, context, parse) {
+    if (context?.signal?.aborted) return { refusal: cancelledRefusal() };
     const parsed = parse(args);
     if (!parsed.ok) return { refusal: parsed };
     if (context?.target?.kind !== 'chat') return { refusal: chatTargetRefusal(context?.target, {}) };
     if (vectFoxReadiness() === 'not-ready') return { refusal: notReadyRefusal() };
     const target = await resolveTarget(context);
+    if (context?.signal?.aborted) return { refusal: cancelledRefusal() };
     if (target.refusal) return { refusal: target.refusal };
     const settings = currentSettings();
     if (!settings) return { refusal: notReadyRefusal() };
@@ -265,6 +304,7 @@ async function prepareRead(args, context, parse) {
  * @returns {Promise<object>}
  */
 async function executeSearchMemory(args, context) {
+    const signal = context?.signal ?? null;
     const prepared = await prepareRead(args, context, parseSearchMemoryArgs);
     if (prepared.refusal) return prepared.refusal;
     const { parsed, settings, chatId } = prepared;
@@ -273,9 +313,11 @@ async function executeSearchMemory(args, context) {
     try {
         ({ previewEventBaseRetrieval } = await loadSearchReads());
     } catch (error) {
+        if (signal?.aborted) return cancelledRefusal();
         log.warn('VectFox agent tools: EventBase could not be loaded for the memory search:', error);
         return toolRefusal(AGENT_TOOL_REASONS.readFailed, 'The memory search could not start. The console says why; try again in a moment.');
     }
+    if (signal?.aborted) return cancelledRefusal();
     if (typeof previewEventBaseRetrieval !== 'function') {
         return toolRefusal(AGENT_TOOL_REASONS.readFailed, 'The memory search is unavailable in this VectTauri build.');
     }
@@ -285,20 +327,23 @@ async function executeSearchMemory(args, context) {
 
     let preview;
     try {
-        preview = await previewEventBaseRetrieval({
+        preview = await withinSignal(previewEventBaseRetrieval({
             chat: chatMessages(),
             searchText: parsed.query,
             settings,
             testMessage: parsed.query,
             isQuiet: true,
-        });
+            ...(signal ? { signal } : {}),
+        }), signal);
     } catch (error) {
+        if (signal?.aborted) return cancelledRefusal();
         log.warn('VectFox agent tools: the memory search did not get through:', error);
         return toolRefusal(
             AGENT_TOOL_REASONS.readFailed,
             'The memory search did not get through. The console says why; try again in a moment.',
         );
     }
+    if (preview === CANCELLED || signal?.aborted) return cancelledRefusal();
     const changed = chatChangedRefusal(chatId, 'searched');
     if (changed) return changed;
     if (!preview || typeof preview !== 'object') {
@@ -340,6 +385,7 @@ async function executeSearchMemory(args, context) {
  * @returns {Promise<object>}
  */
 async function executeWhereWereWe(args, context) {
+    const signal = context?.signal ?? null;
     const prepared = await prepareRead(args, context, parseWhereWereWeArgs);
     if (prepared.refusal) return prepared.refusal;
     const { parsed, settings, chatId } = prepared;
@@ -348,9 +394,11 @@ async function executeWhereWereWe(args, context) {
     try {
         eventbase = await loadRecapReads();
     } catch (error) {
+        if (signal?.aborted) return cancelledRefusal();
         log.warn('VectFox agent tools: EventBase could not be loaded for the recap:', error);
         return toolRefusal(AGENT_TOOL_REASONS.readFailed, 'The chat\'s stored memory could not be read. The console says why; try again in a moment.');
     }
+    if (signal?.aborted) return cancelledRefusal();
     const { NOT_IN_USE_REASON, branchCheck, collectionInUse, currentMemory, listWholeStoryEvents, inTimelineOrder, ThreadIndex } = eventbase;
     const canRead = [collectionInUse, listWholeStoryEvents, branchCheck, currentMemory, inTimelineOrder]
         .every(value => typeof value === 'function') && typeof ThreadIndex === 'function';
@@ -367,14 +415,16 @@ async function executeWhereWereWe(args, context) {
 
     let records;
     try {
-        records = await listWholeStoryEvents(own.collectionId, settings);
+        records = await withinSignal(listWholeStoryEvents(own.collectionId, settings, signal), signal);
     } catch (error) {
+        if (signal?.aborted) return cancelledRefusal();
         log.warn(`VectFox agent tools: could not list the events of ${own.collectionId}:`, error);
         return toolRefusal(
             AGENT_TOOL_REASONS.readFailed,
             'The chat\'s stored memory could not be read. The console says why; try again in a moment.',
         );
     }
+    if (records === CANCELLED || signal?.aborted) return cancelledRefusal();
     const changed = chatChangedRefusal(chatId, 'read');
     if (changed) return changed;
     if (!Array.isArray(records)) {
@@ -393,11 +443,14 @@ async function executeWhereWereWe(args, context) {
     if (settings.story_state_enabled === true && !isolated) {
         try {
             const currentStoryStateText = await loadStoryStateText();
+            if (signal?.aborted) return cancelledRefusal();
             storyState = currentStoryStateText(chatId, messages) ?? '';
         } catch (error) {
+            if (signal?.aborted) return cancelledRefusal();
             log.warn('VectFox agent tools: could not read Story State:', error);
         }
     }
+    if (signal?.aborted) return cancelledRefusal();
     // Story State's loader is the only await after the listing's check; make sure the chat did not change there either.
     const changedAgain = chatChangedRefusal(chatId, 'read');
     if (changedAgain) return changedAgain;
@@ -427,6 +480,7 @@ function guarded(name, execute) {
         try {
             return await execute(args, context);
         } catch (error) {
+            if (context?.signal?.aborted) return cancelledRefusal();
             log.warn(`VectFox agent tools: ${name} failed:`, error);
             return toolRefusal(
                 AGENT_TOOL_REASONS.readFailed,

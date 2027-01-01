@@ -59,6 +59,7 @@ export const AGENT_TOOL_REASONS = Object.freeze({
     noCollection: 'no-collection',
     backendUnsupported: 'backend-unsupported',
     readFailed: 'read-failed',
+    cancelled: 'cancelled',
 });
 
 /**

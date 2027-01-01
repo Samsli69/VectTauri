@@ -413,6 +413,48 @@ describe('a quiet preview, as a search outside a reply runs it (searchEventBaseA
     });
 });
 
+describe('a preview cancelled by its caller\'s signal, as an agent tool run is', () => {
+    const QUIET_SEARCH = { chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, isQuiet: true };
+
+    it('answers with nothing found and starts no search when the signal is already aborted', async () => {
+        const controller = new AbortController();
+        controller.abort();
+
+        const preview = await previewEventBaseRetrieval({ ...QUIET_SEARCH, signal: controller.signal });
+
+        expect(preview).toEqual({
+            injectionText: null, eventCount: 0, events: [], failureMessage: '', lockedCollectionsCount: 1, archiveCollectionsCount: 1,
+        });
+        expect(retrieveEventsForTurn).not.toHaveBeenCalled();
+        expect(toastsShown()).toEqual({ error: [], warning: [], info: [], success: [] });
+    });
+
+    it('ends the run at once when the signal aborts, cancelling its request and saying nothing', async () => {
+        const controller = new AbortController();
+        let embeddingSignal;
+        let markStarted;
+        const started = new Promise(resolve => { markStarted = resolve; });
+        state.turn = ({ run }) => {
+            markStarted();
+            return run.step({ ...EMBEDDING, onFailure: 'end-run' }, signal => {
+                embeddingSignal = signal;
+                return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+            });
+        };
+
+        const pending = previewEventBaseRetrieval({ ...QUIET_SEARCH, signal: controller.signal });
+        await started;
+        controller.abort();
+
+        expect(await pending).toEqual({
+            injectionText: null, eventCount: 0, events: [], failureMessage: '', lockedCollectionsCount: 1, archiveCollectionsCount: 1,
+        });
+        expect(embeddingSignal.aborted).toBe(true);
+        expect(log.warn).not.toHaveBeenCalled();
+        expect(toastsShown()).toEqual({ error: [], warning: [], info: [], success: [] });
+    });
+});
+
 describe('a preview past a reply search\'s time limit (D7 of reply-search-steps-and-cancel.md)', () => {
     const QUIET_SEARCH = { chat: CHAT, searchText: 'who won the duel', settings: SETTINGS, isQuiet: true };
     const EMBEDDING_STILL_RUNNING = 'EventBase search stopped at its 15.0 s limit while embedding the search text on openrouter (qwen/qwen3-embedding-8b) was still running. '

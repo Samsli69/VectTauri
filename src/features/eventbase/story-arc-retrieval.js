@@ -202,15 +202,17 @@ export async function listStoryEvents(collectionId, settings) {
  *
  * @param {string} collectionId
  * @param {object} settings
+ * @param {AbortSignal|null} [signal] - The caller's signal: aborts the listing when the caller is cancelled
  * @returns {Promise<object[]|null>}
  */
-export async function listWholeStoryEvents(collectionId, settings) {
+export async function listWholeStoryEvents(collectionId, settings, signal = null) {
     const cached = getCachedStoryEvents(collectionId, { source: storyEventsSourceOf(settings) });
     if (cached) return cached;
     try {
-        const { events, isWholeListing } = await _readStoryEvents(collectionId, settings);
+        const { events, isWholeListing } = await _readStoryEvents(collectionId, settings, signal);
         return isWholeListing ? events : null;
     } catch (error) {
+        if (signal?.aborted) return null;
         log.warn(`[VectFox] Could not list events (${collectionId}):`, error);
         return null;
     }

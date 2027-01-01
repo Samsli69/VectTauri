@@ -200,8 +200,8 @@ beforeEach(() => {
         if (host.inUseError) throw host.inUseError;
         return host.inUse;
     });
-    host.eventbase.listWholeStoryEvents.mockImplementation(async (collectionId, settings) => {
-        host.listings.push({ collectionId, settings });
+    host.eventbase.listWholeStoryEvents.mockImplementation(async (collectionId, settings, signal) => {
+        host.listings.push({ collectionId, settings, signal });
         if (host.listError) throw host.listError;
         return host.records;
     });
@@ -363,7 +363,7 @@ describe('where_were_we', () => {
             storyState: 'At the gate.\nThe tide is rising.',
         });
         expect(host.eventbase.collectionInUse).toHaveBeenCalledWith(host.settings);
-        expect(host.listings).toEqual([{ collectionId: 'col-1', settings: host.settings }]);
+        expect(host.listings).toEqual([{ collectionId: 'col-1', settings: host.settings, signal: expect.any(AbortSignal) }]);
         expect(host.eventbase.branchCheck).toHaveBeenCalledWith(host.storyMessages);
         expect(host.currentStoryStateText).toHaveBeenCalledWith('uuid-a', host.storyMessages);
         // Local only: the reply search, which spends embedding and model calls, is never asked.
@@ -466,6 +466,7 @@ describe('search_memory', () => {
             settings: host.settings,
             testMessage: 'Where did Mira hide the compass?',
             isQuiet: true,
+            signal: expect.any(AbortSignal),
         }]);
         expect(result).toEqual({
             ok: true,
@@ -597,6 +598,98 @@ describe('the open-chat target rule', () => {
             ok: false, reason: 'chat-mismatch', message: expect.stringContaining('open chat changed'),
         });
         expect(host.eventbase.previewEventBaseRetrieval).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('the run signal', () => {
+    it('refuses both tools at once when the run is already aborted, before reading the chat or the memory', async () => {
+        const { tools } = await registeredTools();
+        const controller = new AbortController();
+        controller.abort();
+        const context = chatContext({ signal: controller.signal });
+
+        for (const [name, args] of [[AGENT_TOOL_NAMES.searchMemory, { query: 'compass' }], [AGENT_TOOL_NAMES.whereWereWe, {}]]) {
+            expect(await tools[name].execute(args, context)).toMatchObject({
+                ok: false, reason: 'cancelled', message: expect.stringContaining('cancelled'),
+            });
+        }
+        expect(host.previews).toEqual([]);
+        expect(host.listings).toEqual([]);
+        expect(host.eventbase.collectionInUse).not.toHaveBeenCalled();
+        expect(host.host.api.chat.current.ref).not.toHaveBeenCalled();
+    });
+
+    it('hands the run\'s signal to the search preview and the listing', async () => {
+        const { tools } = await registeredTools();
+        const controller = new AbortController();
+
+        await tools[AGENT_TOOL_NAMES.whereWereWe].execute({}, chatContext({ signal: controller.signal }));
+        expect(host.listings).toEqual([{ collectionId: 'col-1', settings: host.settings, signal: controller.signal }]);
+
+        await tools[AGENT_TOOL_NAMES.searchMemory].execute({ query: 'compass' }, chatContext({ signal: controller.signal }));
+        expect(host.previews[0].signal).toBe(controller.signal);
+    });
+
+    it('answers cancelled and stops waiting when the signal aborts during the search preview', async () => {
+        const { tools } = await registeredTools();
+        const controller = new AbortController();
+        let previewSignal;
+        let markStarted;
+        const previewStarted = new Promise(resolve => { markStarted = resolve; });
+        host.eventbase.previewEventBaseRetrieval.mockImplementationOnce(params => {
+            previewSignal = params.signal;
+            markStarted();
+            return new Promise(() => {});
+        });
+
+        const pending = tools[AGENT_TOOL_NAMES.searchMemory].execute({ query: 'compass' }, chatContext({ signal: controller.signal }));
+        await previewStarted;
+        controller.abort();
+
+        expect(await pending).toMatchObject({ ok: false, reason: 'cancelled', message: expect.stringContaining('cancelled') });
+        expect(previewSignal).toBe(controller.signal);
+        expect(host.log.warn).not.toHaveBeenCalled();
+    });
+
+    it('answers cancelled and stops waiting when the signal aborts during the listing', async () => {
+        const { tools } = await registeredTools();
+        const controller = new AbortController();
+        let listingSignal;
+        let markStarted;
+        const listingStarted = new Promise(resolve => { markStarted = resolve; });
+        host.eventbase.listWholeStoryEvents.mockImplementationOnce((collectionId, settings, signal) => {
+            listingSignal = signal;
+            markStarted();
+            return new Promise(() => {});
+        });
+
+        const pending = tools[AGENT_TOOL_NAMES.whereWereWe].execute({}, chatContext({ signal: controller.signal }));
+        await listingStarted;
+        controller.abort();
+
+        expect(await pending).toMatchObject({ ok: false, reason: 'cancelled', message: expect.stringContaining('cancelled') });
+        expect(listingSignal).toBe(controller.signal);
+        expect(host.log.warn).not.toHaveBeenCalled();
+    });
+
+    it('answers cancelled even when the read answers after the abort', async () => {
+        const { tools } = await registeredTools();
+
+        const searchController = new AbortController();
+        host.eventbase.previewEventBaseRetrieval.mockImplementationOnce(async () => {
+            searchController.abort();
+            return host.preview;
+        });
+        expect(await tools[AGENT_TOOL_NAMES.searchMemory].execute({ query: 'compass' }, chatContext({ signal: searchController.signal })))
+            .toMatchObject({ ok: false, reason: 'cancelled' });
+
+        const listingController = new AbortController();
+        host.eventbase.listWholeStoryEvents.mockImplementationOnce(async () => {
+            listingController.abort();
+            return host.records;
+        });
+        expect(await tools[AGENT_TOOL_NAMES.whereWereWe].execute({}, chatContext({ signal: listingController.signal })))
+            .toMatchObject({ ok: false, reason: 'cancelled' });
     });
 });
 

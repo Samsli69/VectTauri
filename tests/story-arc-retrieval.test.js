@@ -1379,4 +1379,17 @@ describe('listWholeStoryEvents', () => {
         listChunksMock.mockRejectedValue(new Error('list failed'));
         expect(await listWholeStoryEvents(COLLECTION, baseParams.settings)).toBeNull();
     });
+
+    it('sends the caller\'s signal to the listing and answers null quietly when it aborts', async () => {
+        const controller = new AbortController();
+        listChunksMock.mockImplementation(async (_collectionId, _settings, { signal }) => {
+            controller.abort();
+            throw signal.reason ?? new Error('aborted');
+        });
+        logWarnMock.mockClear();
+
+        expect(await listWholeStoryEvents(COLLECTION, baseParams.settings, controller.signal)).toBeNull();
+        expect(listChunksMock.mock.calls[0][2].signal).toBe(controller.signal);
+        expect(logWarnMock).not.toHaveBeenCalled();
+    });
 });

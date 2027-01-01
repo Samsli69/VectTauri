@@ -1867,16 +1867,25 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
  * the preview answers then, whatever the search still awaits (settleWithinRun): nothing found, and why
  * (describeRunEnd). The run's end cancels the requests still running; a step that failed on its setup gets the sticky
  * popup, as on a reply, and the console line gives every step's time.
- * @param {object} params - runEventBaseRetrieval's, without dryRun and run
+ * @param {object} params - runEventBaseRetrieval's, without dryRun and run, plus `signal`: a caller's AbortSignal that
+ *   ends this preview's run (cancelling its requests) and answers with nothing found, for an agent tool whose host
+ *   cancelled the call
  * @returns {Promise<{injectionText: string|null, eventCount: number, events: object[], failureMessage: string,
  *   lockedCollectionsCount: number, archiveCollectionsCount: number, storyArc?: object|null, retrievalTrace?: object}>}
  */
 export async function previewEventBaseRetrieval(params) {
+    const signal = params.signal ?? null;
     const searched = searchedCollectionsOf(params.settings, params);
+    if (signal?.aborted) return previewAnswer(searched, {});
     const run = startTimedRun({ name: EVENTBASE_SEARCH_RUN_NAME, timeLimitMs: resolveEventBaseRetrievalTimeoutMs(params.settings) });
+    signal?.addEventListener('abort', run.end, { once: true });
     try {
         return await settleWithinRun(run, runEventBaseRetrieval({ ...params, dryRun: true, run }), 'EventBase');
     } catch (error) {
+        if (signal?.aborted) {
+            log.verbose(`VectFox EventBase: ${EVENTBASE_SEARCH_RUN_NAME} stopped by its caller: ${describeRunSteps(run)}`);
+            return previewAnswer(searched, {});
+        }
         // A fault of the search itself, while its run went on, is its caller's.
         if (!run.endReason()) throw error;
         const failureMessage = describeRunEnd(run);
@@ -1885,6 +1894,7 @@ export async function previewEventBaseRetrieval(params) {
         if (isInvalidModelConfigError(failure)) notifyInvalidModel(failure.message);
         return previewAnswer(searched, { failureMessage });
     } finally {
+        signal?.removeEventListener('abort', run.end);
         run.end();
     }
 }
