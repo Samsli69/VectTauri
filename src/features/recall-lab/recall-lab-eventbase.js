@@ -66,10 +66,11 @@ export function createEventBaseAdapter({
     listCollectionEntries = namedCollectionEntries,
     listCollectionChunks = listChunks,
 } = {}) {
-    /** The EventBase collections (never archives) on the current backend. */
+    /** The current persona's EventBase collections (never archives) on the current backend. */
     const eventBaseCollections = settings => {
         const backend = getRegistryBackend(settings?.vector_backend);
-        return listCollectionEntries(settings).filter(entry => entry.backend === backend
+        return listCollectionEntries(settings).filter(entry => entry.isOwn
+            && entry.backend === backend
             && String(entry.collectionId ?? '').startsWith(COLLECTION_PREFIXES.VECTFOX_EVENTBASE));
     };
     return {
@@ -151,7 +152,9 @@ export function createEventBaseAdapter({
         },
 
         /**
-         * The EventBase collections a profile can read: those on the current backend, never archives, by name.
+         * The EventBase collections a profile can read: the current persona's, those on the current backend, never
+         * archives, by name. Another persona's collection is not offered: its name would leak and its events are not
+         * this persona's to read.
          *
          * @param {object} settings
          * @returns {Array<{registryKey: string, collectionId: string, name: string}>}

@@ -192,11 +192,12 @@ describe('createEventBaseAdapter', () => {
 
     it('listCollections lists EventBase collections of the current backend by name, no archives', () => {
         const listCollectionEntries = () => [
-            { registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', backend: 'qdrant', name: 'Copy 2' },
-            { registryKey: 'qdrant:vf_eventbase_qdrant_a', collectionId: 'vf_eventbase_qdrant_a', backend: 'qdrant', name: 'Copy 1' },
-            { registryKey: 'standard:vf_eventbase_standard_c', collectionId: 'vf_eventbase_standard_c', backend: 'standard', name: 'Other backend' },
-            { registryKey: 'qdrant:vf_archiveevent_qdrant_d', collectionId: 'vf_archiveevent_qdrant_d', backend: 'qdrant', name: 'Archive' },
-            { registryKey: 'qdrant:vf_lorebase_qdrant_e', collectionId: 'vf_lorebase_qdrant_e', backend: 'qdrant', name: 'Lore' },
+            { registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', backend: 'qdrant', isOwn: true, name: 'Copy 2' },
+            { registryKey: 'qdrant:vf_eventbase_qdrant_a', collectionId: 'vf_eventbase_qdrant_a', backend: 'qdrant', isOwn: true, name: 'Copy 1' },
+            { registryKey: 'standard:vf_eventbase_standard_c', collectionId: 'vf_eventbase_standard_c', backend: 'standard', isOwn: true, name: 'Other backend' },
+            { registryKey: 'qdrant:vf_archiveevent_qdrant_d', collectionId: 'vf_archiveevent_qdrant_d', backend: 'qdrant', isOwn: true, name: 'Archive' },
+            { registryKey: 'qdrant:vf_lorebase_qdrant_e', collectionId: 'vf_lorebase_qdrant_e', backend: 'qdrant', isOwn: true, name: 'Lore' },
+            { registryKey: 'qdrant:vf_eventbase_qdrant_foreign', collectionId: 'vf_eventbase_qdrant_foreign', backend: 'qdrant', isOwn: false, name: 'Another persona' },
         ];
         const adapter = createEventBaseAdapter({ listCollectionEntries, readChat: () => chat });
         expect(adapter.listCollections({ vector_backend: 'qdrant' })).toEqual([
@@ -205,12 +206,14 @@ describe('createEventBaseAdapter', () => {
         ]);
         expect(adapter.collectionFor('qdrant:vf_eventbase_qdrant_b', { vector_backend: 'qdrant' })).toMatchObject({ registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', name: 'Copy 2' });
         expect(adapter.collectionFor('qdrant:vf_gone', { vector_backend: 'qdrant' })).toBeNull();
+        // Another persona's collection is never offered, nor selectable as profile B (COL2-04).
+        expect(adapter.collectionFor('qdrant:vf_eventbase_qdrant_foreign', { vector_backend: 'qdrant' })).toBeNull();
     });
 
     it('lists collections from the registry, named as the Database Browser names them', () => {
         collections.getCollectionListing.mockReturnValueOnce([
-            { registryKey: 'qdrant:vf_eventbase_qdrant_a', collectionId: 'vf_eventbase_qdrant_a', backend: 'qdrant' },
-            { registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', backend: 'qdrant' },
+            { registryKey: 'qdrant:vf_eventbase_qdrant_a', collectionId: 'vf_eventbase_qdrant_a', backend: 'qdrant', isOwn: true },
+            { registryKey: 'qdrant:vf_eventbase_qdrant_b', collectionId: 'vf_eventbase_qdrant_b', backend: 'qdrant', isOwn: true },
         ]);
         collections.collectionNameOf.mockImplementation(key => (key.endsWith('_a') ? 'Copy 1' : ''));
         expect(createEventBaseAdapter({ readChat: () => chat }).listCollections({ vector_backend: 'qdrant' })).toEqual([
