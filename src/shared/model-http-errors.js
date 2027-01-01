@@ -31,7 +31,9 @@ function _upstreamSnippet(text) {
  * @param {string} [failure.contextLabel] - Prefix identifying the calling path (default 'VectFox').
  * @param {string} failure.provider       - Provider name (OpenRouter, vLLM, …).
  * @param {string} failure.model          - The model id that was requested.
- * @param {number} failure.status         - HTTP status from the provider.
+ * @param {number|null} failure.status    - HTTP status from the provider, when one is known; a 2xx (the 200 a proxy
+ *        downgraded an error to) or null (a connection profile keeps none) is not named in the message, whose upstream
+ *        response carries the failure then.
  * @param {string} failure.responseText   - Raw upstream response body (or statusText); anything key-shaped is redacted
  *        before it is quoted in the message.
  * @param {boolean} [failure.enforceStatusGate] - When true (default), only 400/404 qualify.
@@ -48,7 +50,10 @@ export function getModelConfigErrorMessage({ contextLabel = 'VectFox', provider,
         return null;
     }
 
-    return `${contextLabel}: ${provider} model/configuration error for model "${model}" (HTTP ${status}). Upstream response: ${snippet || '(empty response)'}`;
+    // Only an error status is worth naming: a 200 whose body holds the error and a profile reply with no status at all
+    // would read "HTTP 200" / "HTTP null" while the upstream response already says what failed (SEC-03).
+    const statusNote = Number.isInteger(status) && status >= 400 ? ` (HTTP ${status})` : '';
+    return `${contextLabel}: ${provider} model/configuration error for model "${model}"${statusNote}. Upstream response: ${snippet || '(empty response)'}`;
 }
 
 /**

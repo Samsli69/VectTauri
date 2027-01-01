@@ -131,4 +131,15 @@ describe('postChatCompletion on TauriTavern', () => {
         })));
         expect((await call()).content).toBe('[API Error]\nsaid the robot.');
     });
+
+    // Bug SEC-03: a 200 reply whose body names a model error read "HTTP 200". The body alone names the failure.
+    it('names a model error written in a 200 body by its body alone, never "HTTP 200"', async () => {
+        answerWith(() => new Response(JSON.stringify({ message: 'Not Found' }), { status: 200 }));
+        const failure = await call().catch(error => error);
+        expect(failure).toMatchObject({ kind: 'model_config' });
+        expect(failure.message).toContain('TestFeature: OpenRouter model/configuration error for model "test/model".');
+        expect(failure.message).toContain('{"message":"Not Found"}');
+        expect(failure.message).not.toMatch(/HTTP\s*(?:null|200)/i);
+        expect(failure.message).not.toContain('HTTP');
+    });
 });

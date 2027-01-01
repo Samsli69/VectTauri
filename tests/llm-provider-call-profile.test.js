@@ -174,6 +174,17 @@ describe('a chat call on a connection profile', () => {
         expect(notices.upstream).toHaveBeenCalledTimes(1);
     });
 
+    // Bug SEC-03: a 200 reply whose body names a model error, on a profile that keeps no HTTP status, read "HTTP null".
+    it('names a model error in a 200 body by its body alone, never "HTTP null"', async () => {
+        host.reply = { message: 'Not Found' };
+        const failure = await call(PROFILES.custom).catch(error => error);
+        expect(failure).toMatchObject({ kind: 'model_config' });
+        expect(failure.message).toContain('EventBase: profile "Harbor custom" model/configuration error for model "harbor-model".');
+        expect(failure.message).toContain('{"message":"Not Found"}');
+        expect(failure.message).not.toMatch(/HTTP\s*(?:null|200)/i);
+        expect(failure.message).not.toContain('HTTP');
+    });
+
     // KEY-01: a provider can echo the refused key in a 200 body; nothing it wrote may keep it (manual path tested too).
     it('redacts key material in a 200 error body and in a refusal, as the manual path does', async () => {
         const key = 'sk-or-v1-' + 'b1c2d3e4'.repeat(8);

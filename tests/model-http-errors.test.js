@@ -144,6 +144,32 @@ describe('getModelConfigErrorMessage', () => {
         })).toBeNull();
     });
 
+    // Bug SEC-03: a 200 whose body holds the error and a profile reply that has no HTTP status must not read "HTTP 200"
+    // or "HTTP null": the status is left out and the upstream response names what failed.
+    it('names no unusable status, so neither a 200 body error nor a profile reply reads "HTTP 200" or "HTTP null"', () => {
+        for (const status of [200, 204, null, undefined]) {
+            const message = getModelConfigErrorMessage({
+                contextLabel: 'Story State',
+                provider: 'OpenRouter',
+                model: 'x-ai/grok-4.1-fast',
+                status,
+                responseText: '{"message":"Not Found"}',
+                enforceStatusGate: false,
+            });
+            expect(message).toContain('Story State: OpenRouter model/configuration error for model "x-ai/grok-4.1-fast".');
+            expect(message).toContain('{"message":"Not Found"}');
+            expect(message).not.toMatch(/HTTP\s*(?:null|undefined|200|204)/i);
+            expect(message).not.toContain('HTTP');
+        }
+        expect(getModelConfigErrorMessage({
+            contextLabel: 'Story State',
+            provider: 'OpenRouter',
+            model: 'x-ai/grok-4.1-fast',
+            status: 404,
+            responseText: '{"message":"Not Found"}',
+        })).toContain('(HTTP 404)');
+    });
+
     it('redacts key material from the upstream snippet it quotes', () => {
         const key = 'sk-or-v1-' + 'c1d2e3f4'.repeat(8);
         const message = getModelConfigErrorMessage({
