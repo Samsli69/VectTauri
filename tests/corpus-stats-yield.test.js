@@ -41,9 +41,10 @@ vi.mock('../src/shared/similharity-plugin.js', () => ({
     checkPluginAvailable: vi.fn(async () => true),
 }));
 
-vi.mock('../src/features/vector-backend/qdrant-target.js', () => ({
-    qdrantTarget: (collectionId) => ({ collectionId, filters: {} }),
-}));
+vi.mock('../src/features/vector-backend/qdrant-target.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return { ...actual, qdrantTarget: (collectionId) => ({ collectionId, filters: {} }) };
+});
 
 import { clearCorpusStatsCache, getCorpusStats } from '../src/features/vector-backend/corpus-stats.js';
 

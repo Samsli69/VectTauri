@@ -34,9 +34,10 @@ vi.mock('../src/shared/similharity-plugin.js', () => ({
     checkPluginAvailable: vi.fn(async () => true),
 }));
 
-vi.mock('../src/features/vector-backend/qdrant-target.js', () => ({
-    qdrantTarget: (collectionId) => ({ collectionId, filters: {} }),
-}));
+vi.mock('../src/features/vector-backend/qdrant-target.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return { ...actual, qdrantTarget: (collectionId) => ({ collectionId, filters: {} }) };
+});
 
 // corpus-stats imports tokenize through the feature barrel. The barrel pulls in
 // query-keyword-extractor and other modules this test does not need, so hand
@@ -156,6 +157,30 @@ describe('getCorpusStats', () => {
         expect(stats.totalDocs).toBe(10003);
         expect(stats.documentFrequencies).toEqual(expected.documentFrequencies);
         expect(stats.avgDocLength).toBeCloseTo(expected.avgDocLength, 12);
+    });
+
+    it('keys the cache and its write notes and clears by the normalized collection ID (VB-O10)', async () => {
+        fetchMock.mockResolvedValue(responseWith(makeCorpus(40)));
+        const first = await getCorpusStats('standard:col-forms', SETTINGS);
+        // The build saw the bare collection ID, and the bare form serves the same entry.
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body).collectionId).toBe('col-forms');
+        expect(await getCorpusStats('col-forms', SETTINGS)).toBe(first);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        // A write noted under the registry key marks the bare-keyed entry dirty.
+        noteCorpusStatsWrites('standard:col-forms', 256);
+        expect(await getCorpusStats('col-forms', SETTINGS)).toBe(first);
+        await vi.waitFor(async () => {
+            expect(await getCorpusStats('col-forms', SETTINGS)).not.toBe(first);
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const rebuilt = await getCorpusStats('standard:col-forms', SETTINGS);
+
+        // Clearing under the registry key removes the entry built under the bare ID.
+        clearCorpusStatsCache('standard:col-forms');
+        const afterClear = await getCorpusStats('col-forms', SETTINGS);
+        expect(afterClear).not.toBe(rebuilt);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
     });
 
     it('keeps the exact numbers of the pre-slicing build for a fixed corpus', async () => {

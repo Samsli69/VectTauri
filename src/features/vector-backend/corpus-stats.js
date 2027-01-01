@@ -39,7 +39,7 @@ import { getModelFromSettings } from '../embedding/index.js';
 import { log } from '../../sillytavern/log.js';
 import { checkPluginAvailable } from '../../shared/similharity-plugin.js';
 import { readErrorBody } from '../../shared/server-error-text.js';
-import { qdrantTarget } from './qdrant-target.js';
+import { qdrantTarget, stripRegistryPrefix } from './qdrant-target.js';
 import { readEveryPage } from '../../shared/paged-listing.js';
 
 const _cache = new Map(); // cacheKey -> { totalDocs, documentFrequencies, avgDocLength, builtAt, tokenizerMode }
@@ -50,6 +50,15 @@ const _dirtyWrites = new Map(); // cacheKey -> writes since that entry was built
 export const REBUILD_AFTER_WRITES = 256;
 export const REBUILD_AFTER_MS = 10 * 60 * 1000;
 
+/**
+ * The collection ID in the one form the cache and its dirty counts agree on: a registry key
+ * ("standard:vf_chat_x") and the bare ID ("vf_chat_x") name the same collection, so a write
+ * note or a clear reaches the entry whichever form the caller holds.
+ */
+function _normalizeCollectionId(collectionId) {
+    return typeof collectionId === 'string' ? stripRegistryPrefix(collectionId) : collectionId;
+}
+
 // shortcut: df counts can lag up to REBUILD_AFTER_WRITES writes; upgrade to true incremental deltas if a user-visible ranking complaint traces to staleness.
 // Dirty counters are keyed by cacheKey (collection + tokenizer modes), not by
 // collection: completing one mode's rebuild must not clear another mode's
@@ -57,10 +66,11 @@ export const REBUILD_AFTER_MS = 10 * 60 * 1000;
 // collection; a mode with no entry yet builds synchronously on first use, so
 // it needs no counter until it is cached or in flight.
 export function noteCorpusStatsWrites(collectionId, count) {
-    if (!collectionId) return;
+    const normalizedId = _normalizeCollectionId(collectionId);
+    if (!normalizedId) return;
     const n = Math.max(0, Number(count) || 0);
     if (n <= 0) return;
-    const prefix = `${collectionId}\u0000`;
+    const prefix = `${normalizedId}\u0000`;
     const keys = new Set([..._cache.keys(), ..._inflight.keys()]);
     for (const key of keys) {
         if (key.startsWith(prefix)) {
@@ -160,16 +170,17 @@ function _pluginBackendName(settings) {
  * @returns {Promise<{totalDocs: number, documentFrequencies: Map<string, number>, avgDocLength: number} | null>}
  */
 export async function getCorpusStats(collectionId, settings) {
-    if (!collectionId) return null;
+    const normalizedId = _normalizeCollectionId(collectionId);
+    if (!normalizedId) return null;
 
-    const { key: cacheKey, tokenizerMode } = _corpusCacheKey(collectionId, settings);
+    const { key: cacheKey, tokenizerMode } = _corpusCacheKey(normalizedId, settings);
     const cached = _cache.get(cacheKey);
     if (cached) {
-        _maybeStartBackgroundRebuild(collectionId, settings, cacheKey, tokenizerMode, cached);
+        _maybeStartBackgroundRebuild(normalizedId, settings, cacheKey, tokenizerMode, cached);
         return cached;
     }
 
-    return _startBuild(collectionId, settings, cacheKey, tokenizerMode);
+    return _startBuild(normalizedId, settings, cacheKey, tokenizerMode);
 }
 
 /**
@@ -381,12 +392,13 @@ async function _buildStats(collectionId, settings, generation, tokenizerMode) {
  * a discarded background rebuild cannot leave a stale counter behind.
  */
 export function clearCorpusStatsCache(collectionId) {
+    const normalizedId = _normalizeCollectionId(collectionId);
     const sizeBefore = _cache.size;
     let hadEntry = false;
-    if (collectionId) {
-        _generations.set(collectionId, (_generations.get(collectionId) || 0) + 1);
+    if (normalizedId) {
+        _generations.set(normalizedId, (_generations.get(normalizedId) || 0) + 1);
         // Every mode's entry for this collection goes (keys are collection+mode).
-        const prefix = `${collectionId}\u0000`;
+        const prefix = `${normalizedId}\u0000`;
         for (const key of [..._dirtyWrites.keys()]) {
             if (key.startsWith(prefix)) _dirtyWrites.delete(key);
         }
@@ -403,8 +415,8 @@ export function clearCorpusStatsCache(collectionId) {
         _cache.clear();
         _inflight.clear();
     }
-    if (collectionId) {
-        log.verbose(`[CorpusStats] Manual clear: ${hadEntry ? 'removed' : 'no entry for'} "${collectionId}" (cache size: ${sizeBefore} → ${_cache.size})`);
+    if (normalizedId) {
+        log.verbose(`[CorpusStats] Manual clear: ${hadEntry ? 'removed' : 'no entry for'} "${normalizedId}" (cache size: ${sizeBefore} → ${_cache.size})`);
     } else {
         log.verbose(`[CorpusStats] Manual clear: removed all ${sizeBefore} cached collection(s)`);
     }
