@@ -29,9 +29,9 @@ vi.mock('../src/shared/model-config-notifier.js', () => ({
     describeUpstreamRejectionCauses: (isQuotaError) => (isQuotaError ? 'quota causes' : 'request causes'),
 }));
 
-const { logWarn } = vi.hoisted(() => ({ logWarn: vi.fn() }));
+const { logWarn, logTrace } = vi.hoisted(() => ({ logWarn: vi.fn(), logTrace: vi.fn() }));
 vi.mock('../src/sillytavern/log.js', () => ({
-    log: new Proxy({}, { get: (_log, level) => (level === 'warn' ? logWarn : () => {}) }),
+    log: new Proxy({}, { get: (_log, level) => (level === 'warn' ? logWarn : level === 'trace' ? logTrace : () => {}) }),
 }));
 
 import { postChatCompletion, parseJsonArrayFromLlm, resolveModelParameterStyle, resetLlmCallCircuitBreakers, LlmCallError } from '../src/features/llm-provider/llm-provider-call.js';
@@ -739,6 +739,83 @@ describe('postChatCompletion — error classification', () => {
             ok: true, status: 200, json: async () => ({ message: 'Bad Request' }),
         })));
         await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({ kind: 'upstream_error' });
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Key material in an error the provider sent with HTTP 200 (KEY-01)
+// ---------------------------------------------------------------------------
+
+describe('postChatCompletion — key material is redacted in HTTP 200 errors', () => {
+    const madeUpKey = 'sk-or-v1-' + 'a1b2c3d4'.repeat(8);
+    const replyBody = (body) => ({ ok: true, status: 200, json: async () => body });
+    const logsText = (...mocks) => JSON.stringify(mocks.map(mock => mock.mock.calls));
+
+    it('redacts a key echoed in an upstream error body, in the message, the toast and every log', async () => {
+        logWarn.mockClear();
+        logTrace.mockClear();
+        vi.stubGlobal('fetch', vi.fn(async () => replyBody({
+            error: { message: `Incorrect API key provided: ${madeUpKey}. You can find your API key at https://platform.openai.com/account/api-keys.` },
+            quota_error: false,
+        })));
+
+        const failure = await postChatCompletion(baseArgs()).catch(error => error);
+
+        expect(failure).toMatchObject({ kind: 'upstream_error' });
+        expect(failure.message).toContain('[key removed]');
+        expect(failure.message).not.toContain(madeUpKey);
+        expect(mockNotifyUpstreamRejection).toHaveBeenCalledTimes(1);
+        const toastDetail = mockNotifyUpstreamRejection.mock.calls[0][2];
+        expect(toastDetail).toContain('[key removed]');
+        expect(toastDetail).not.toContain(madeUpKey);
+        expect(logsText(logWarn, logTrace)).toContain('[key removed]');
+        expect(logsText(logWarn, logTrace)).not.toContain(madeUpKey);
+    });
+
+    it('redacts a key echoed in a bare {message} body too', async () => {
+        logWarn.mockClear();
+        logTrace.mockClear();
+        vi.stubGlobal('fetch', vi.fn(async () => replyBody({ message: `Bad Request: ${madeUpKey}` })));
+
+        const failure = await postChatCompletion(baseArgs()).catch(error => error);
+
+        expect(failure).toMatchObject({ kind: 'upstream_error' });
+        expect(failure.message).toContain('Bad Request: [key removed]');
+        expect(failure.message).not.toContain(madeUpKey);
+        expect(mockNotifyUpstreamRejection.mock.calls[0][2]).toBe('Bad Request: [key removed]');
+        expect(logsText(logWarn, logTrace)).not.toContain(madeUpKey);
+    });
+
+    it('redacts a masked key and the raw body handed to the model-config classifier', async () => {
+        logWarn.mockClear();
+        logTrace.mockClear();
+        const masked = 'sk-proj-********************************Ab1C';
+        vi.stubGlobal('fetch', vi.fn(async () => replyBody({ error: { message: `model not found for key ${masked}` } })));
+
+        await expect(postChatCompletion(baseArgs())).rejects.toMatchObject({ kind: 'upstream_error' });
+        const { responseText } = mockGetModelConfigError.mock.calls.at(-1)[0];
+        expect(responseText).toContain('[key removed]');
+        expect(responseText).not.toContain(masked);
+        expect(responseText).not.toContain('Ab1C');
+        expect(logsText(logWarn, logTrace)).toContain('[key removed]');
+        expect(logsText(logWarn, logTrace)).not.toContain('Ab1C');
+    });
+
+    it('redacts a key echoed in a refusal on a reply with no text', async () => {
+        logWarn.mockClear();
+        logTrace.mockClear();
+        vi.stubGlobal('fetch', vi.fn(async () => replyBody({
+            choices: [{ message: { content: null, refusal: `I can't use API key ${madeUpKey} for this request.` }, finish_reason: 'stop' }],
+            usage: { completion_tokens: 9 },
+        })));
+
+        const failure = await postChatCompletion(baseArgs()).catch(error => error);
+
+        expect(failure).toMatchObject({ kind: 'empty' });
+        expect(failure.message).toContain('refusal "I can\'t use API key [key removed] for this request."');
+        expect(failure.message).not.toContain(madeUpKey);
+        expect(logsText(logWarn, logTrace)).toContain('[key removed]');
+        expect(logsText(logWarn, logTrace)).not.toContain(madeUpKey);
     });
 });
 

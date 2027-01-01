@@ -143,4 +143,19 @@ describe('getModelConfigErrorMessage', () => {
             enforceStatusGate: false,
         })).toBeNull();
     });
+
+    it('redacts key material from the upstream snippet it quotes', () => {
+        const key = 'sk-or-v1-' + 'c1d2e3f4'.repeat(8);
+        const message = getModelConfigErrorMessage({
+            contextLabel: 'EventBase',
+            provider: 'OpenRouter',
+            model: 'x-ai/grok-4.1-fast',
+            status: 404,
+            responseText: `{"error":{"message":"model not found for key ${key}"}}`,
+        });
+
+        expect(message).toContain('model not found');
+        expect(message).toContain('[key removed]');
+        expect(message).not.toContain(key);
+    });
 });

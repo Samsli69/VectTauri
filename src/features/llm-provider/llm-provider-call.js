@@ -223,7 +223,7 @@ function _providerLabel(provider) {
 function _upstreamRejectionDetail(data) {
     const raw = data?.error?.message ?? data?.error ?? (data?.choices ? null : data?.message);
     if (!raw) return null;
-    const text = (typeof raw === 'string' ? raw : JSON.stringify(raw)).replace(/\s+/g, ' ').trim();
+    const text = redactKeyMaterial(typeof raw === 'string' ? raw : JSON.stringify(raw)).replace(/\s+/g, ' ').trim();
     return text ? text.slice(0, 300) : null;
 }
 
@@ -823,7 +823,7 @@ function _throwForReplyWithoutText({
     // the BODY (e.g. a retired model → {"error":{...}} with no choices). Re-run
     // the model-config classifier on the body so that surfaces as model_config
     // rather than a bland "empty" skip.
-    const bodyText = data?.error ? JSON.stringify(data.error) : JSON.stringify(data || {});
+    const bodyText = redactKeyMaterial(data?.error ? JSON.stringify(data.error) : JSON.stringify(data || {}));
     const modelConfigError = getModelConfigErrorMessage({
         contextLabel, provider: label, model, status, responseText: bodyText, enforceStatusGate: false,
     });
@@ -877,7 +877,7 @@ function _throwForReplyWithoutText({
         );
     }
 
-    const held = describeNoTextAnswer(data);
+    const held = redactKeyMaterial(describeNoTextAnswer(data));
     log.warn(`[${contextLabel}] ${label} returned no text for model "${model}" (${fromSillyTavern}): ${held}.`);
     log.trace(`[${contextLabel}] ${label} returned no text for model "${model}". Raw body: ${bodyText.slice(0, 500)}`);
     throw new LlmCallError(

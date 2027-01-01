@@ -173,6 +173,29 @@ describe('a chat call on a connection profile', () => {
         await expect(call(PROFILES.custom)).rejects.toMatchObject({ kind: 'upstream_error', message: 'EventBase: profile "Harbor custom" rejected the request for model "harbor-model" — Bad Request' });
         expect(notices.upstream).toHaveBeenCalledTimes(1);
     });
+
+    // KEY-01: a provider can echo the refused key in a 200 body; nothing it wrote may keep it (manual path tested too).
+    it('redacts key material in a 200 error body and in a refusal, as the manual path does', async () => {
+        const key = 'sk-or-v1-' + 'b1c2d3e4'.repeat(8);
+        host.reply = { error: { message: `Bad Request: ${key}` } };
+        const error = await call(PROFILES.custom).catch(failure => failure);
+        expect(error).toMatchObject({ kind: 'upstream_error' });
+        expect(error.message).toContain('Bad Request: [key removed]');
+        expect(error.message).not.toContain(key);
+        expect(notices.upstream).toHaveBeenCalledTimes(1);
+        expect(notices.upstream.mock.calls[0][2]).toBe('Bad Request: [key removed]');
+
+        notices.upstream.mockClear();
+        host.reply = {
+            choices: [{ message: { content: null, refusal: `No: ${key}` }, finish_reason: 'stop' }],
+            usage: { completion_tokens: 2 },
+        };
+        const refusal = await call(PROFILES.custom).catch(failure => failure);
+        expect(refusal).toMatchObject({ kind: 'empty' });
+        expect(refusal.message).toContain('refusal "No: [key removed]"');
+        expect(refusal.message).not.toContain(key);
+        expect(notices.upstream).not.toHaveBeenCalled();
+    });
 });
 
 describe('a profile call that cannot run', () => {

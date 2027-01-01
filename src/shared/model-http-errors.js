@@ -1,3 +1,5 @@
+import { redactKeyMaterial } from './server-error-text.js';
+
 const MODEL_CONFIG_STATUSES = new Set([400, 404]);
 // Match phrases that point at a wrong/retired/unavailable model. We must NOT match
 // the bare word "model": context-length-exceeded and content-policy 400s also say
@@ -30,14 +32,15 @@ function _upstreamSnippet(text) {
  * @param {string} failure.provider       - Provider name (OpenRouter, vLLM, …).
  * @param {string} failure.model          - The model id that was requested.
  * @param {number} failure.status         - HTTP status from the provider.
- * @param {string} failure.responseText   - Raw upstream response body (or statusText).
+ * @param {string} failure.responseText   - Raw upstream response body (or statusText); anything key-shaped is redacted
+ *        before it is quoted in the message.
  * @param {boolean} [failure.enforceStatusGate] - When true (default), only 400/404 qualify.
  *        Set false for the embedding path, where the similharity plugin may wrap a
  *        model error as HTTP 500 — there we classify on the forwarded text alone.
  * @returns {string|null} A user-facing fatal message, or null if not a model-config error.
  */
 export function getModelConfigErrorMessage({ contextLabel = 'VectFox', provider, model, status, responseText, enforceStatusGate = true }) {
-    const snippet = _upstreamSnippet(responseText);
+    const snippet = _upstreamSnippet(redactKeyMaterial(responseText));
     if (!MODEL_CONFIG_ERROR_RE.test(snippet)) {
         return null;
     }
