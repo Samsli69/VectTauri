@@ -352,7 +352,9 @@ export async function refreshAutoSyncCheckbox(settings) {
     const isOnForChat = status.isAutoSyncOn;
     $checkbox.prop('checked', isOnForChat);
 
-    // Count verified messages when a window record exists. Legacy collections can only report a tip.
+    // How far vectorization reaches (getChatAutoSyncStatus's readMessageCount): the live tip, kept current by the
+    // ingestion loop, before the message auto-sync starts reading at, which stands in only while the tip cache is
+    // empty and the probe found no events.
     const vectorizedCount = status.readMessageCount;
     // Settle/commit lag: when fully synced, the active last turn is held back (it is already in
     // live context), so vectorization can sit one turn behind the chat without being a backlog.

@@ -2146,8 +2146,8 @@ export function isChatFullyVectorized(messages, settings, registryKey, windowSiz
  *
  * Each of the last three also carries the collection's name (collectionName) and whether auto-sync is on for it
  * (isAutoSyncOn), as the AutoSync page shows them, and how many of the chat's messages EventBase has read
- * (readMessageCount), as that page counts them: the tip, else the auto-sync marker while no tip is known, null with
- * neither. /vf-status reads the same.
+ * (readMessageCount), as that page counts them: the tip, else the messages before the first one auto-sync reads
+ * (autoSyncReadStart) while no tip is known, null with neither. /vf-status reads the same.
  *
  * @param {object} settings - extension_settings.vecttauri
  * @param {object} [options]
@@ -2233,6 +2233,6 @@ export async function getChatAutoSyncStatus(settings, { shouldProbeBackend = tru
         unfinishedWindowCount: unfinishedCountForStatus(match.registryKey, autoSyncWindowSize, floor, floor > 0 ? messagePositionsOf(messages) : null),
         markerValue: typeof markerValue === 'number' ? markerValue : undefined,
         vectorizationTip: typeof vectorizationTip === 'number' ? vectorizationTip : undefined,
-        readMessageCount: measuredCount ?? (typeof vectorizationTip === 'number' ? vectorizationTip : (typeof markerValue === 'number' ? markerValue : null)),
+        readMessageCount: measuredCount ?? (typeof vectorizationTip === 'number' ? vectorizationTip : (typeof markerValue === 'number' ? autoSyncReadStart(match.registryKey) : null)),
     };
 }

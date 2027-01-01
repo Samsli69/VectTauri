@@ -53,6 +53,8 @@ import { toast } from '../../shared/toast.js';
 //                          is read when this holds it or an event read back from the collection carries its
 //                          message hashes (the event windows, loadEventWindows), so no message is read twice
 //   isTrimmed            — set once a trim left windows to the events: the record cannot be read without them
+//   hasNoEventsYet       — a run saw the collection hold no event, and none was stored since: the windows on the
+//                          record found no event, so the empty collection is no sign that its events were deleted
 //   unfinishedWindows    — the fingerprints of the windows that failed, sent again
 //   emptiedByUser        — set when the user emptied the collection (every event deleted, or Start over): an empty
 //                          collection with this flag is an empty collection with a right record, not lost data, so
@@ -560,15 +562,18 @@ export async function insertEvents(events, settings, abortSignal, collectionId) 
         hashSeen.set(item.hash, evid);
     }
 
-    log.lifecycle(`[EventBase] Inserting ${items.length} event(s) into collection "${collectionId}"`);
-
-    await insertVectorItems(collectionId, items, settings, null, abortSignal);
-
-    // Register collection so it appears in the registry / DB browser.
-    // Use backend:collectionId format so the key survives plugin-based discovery
+    // backend:collectionId format, so the key survives plugin-based discovery
     // (which only knows about vectra/standard collections, not qdrant).
     const registryBackend = getRegistryBackend(settings?.vector_backend);
     const registryKey = `${registryBackend}:${collectionId}`;
+
+    log.lifecycle(`[EventBase] Inserting ${items.length} event(s) into collection "${collectionId}"`);
+
+    // Before the insert, as one that fails can still have stored some of its events.
+    writeEventBaseProgress(registryKey, { hasNoEventsYet: undefined });
+    await insertVectorItems(collectionId, items, settings, null, abortSignal);
+
+    // Register collection so it appears in the registry / DB browser.
     registerCollection(registryKey);
 
     const autoPinHashes = pickAutoPinHashes(events, items.map(item => item.hash));
