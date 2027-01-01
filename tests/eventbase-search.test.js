@@ -89,6 +89,7 @@ describe('searchEventCollection', () => {
         await searchEventCollection('standard:vf_eventbase_x', 'the duel', 8, { vector_backend: 'standard', score_threshold: 0.25 }, { queryVector: [0.1, 0.2] });
         expect(queryCollectionMock.mock.calls[0].slice(0, 3)).toEqual(['standard:vf_eventbase_x', 'the duel', 8]);
         expect(searchSettingsOfCall()).toMatchObject({ score_threshold: 0, keyword_scoring_method: 'bm25' });
+        expect(queryCollectionMock.mock.calls[0][5]).toMatchObject({ threshold: 0 });
         expect(queryCollectionMock.mock.calls[0][4]).toEqual([0.1, 0.2]);
     });
 
@@ -96,6 +97,7 @@ describe('searchEventCollection', () => {
         queryCollectionMock.mockResolvedValue({ hashes: [1, 2], metadata: [{ score: 0 }, { score: 0 }] });
         const result = await searchEventCollection('standard:vf_eventbase_x', 'the duel', 8, { vector_backend: 'standard', eventbase_score_threshold: 0.4 });
         expect(searchSettingsOfCall().score_threshold).toBe(0.4);
+        expect(queryCollectionMock.mock.calls[0][5].threshold).toBe(0.4);
         expect(result.hashes).toEqual([1, 2]);
     });
 

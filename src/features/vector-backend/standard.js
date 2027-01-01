@@ -587,13 +587,14 @@ export class StandardBackend extends VectorBackend {
      * @param {number} topK
      * @param {object} settings - VectFox settings
      * @param {number[]|null} [queryVector] - The query's embedding; without it the text is embedded server-side
-     * @param {{signal?: AbortSignal|null}} [request] - signal: cancels the request
+     * @param {{signal?: AbortSignal|null, threshold?: number}} [request] - signal: cancels the request; threshold:
+     *   the similarity floor the caller applies inside the query (EventBase's own, never a setting the migration
+     *   removed)
      * @returns {Promise<{hashes: number[], metadata: object[]}>}
      */
-    async queryCollection(collectionId, searchText, topK, settings, queryVector = null, { signal = null } = {}) {
+    async queryCollection(collectionId, searchText, topK, settings, queryVector = null, { signal = null, threshold = 0 } = {}) {
         const model = getModelFromSettings(settings);
         const source = settings.embedding_provider || 'transformers';
-        const threshold = settings.score_threshold || 0.0;
 
         // Registry keys arrive as "backend:collectionId". Strip the backend prefix
         // to get the bare ID the Similharity plugin expects.
@@ -750,7 +751,7 @@ export class StandardBackend extends VectorBackend {
             const errors = [];
             for (const collectionId of collectionIds) {
                 try {
-                    results[collectionId] = await this.queryCollection(collectionId, searchText, topK, settings, queryVector, { signal });
+                    results[collectionId] = await this.queryCollection(collectionId, searchText, topK, settings, queryVector, { signal, threshold });
                 } catch (e) {
                     if (signal?.aborted) throw e;
                     log.error(`VectFox: Query failed for collection ${collectionId}:`, e.message);
@@ -776,11 +777,10 @@ export class StandardBackend extends VectorBackend {
         if (!this.pluginAvailable) refuseSillyTavernEmbeddingRoute(settings.embedding_provider, RELOAD_FOR_PLUGIN);
         if (!collectionIds || collectionIds.length === 0) return {};
         const vector = queryVector ?? await this.embedQuery(searchText, settings, { signal });
-        const searchSettings = { ...settings, score_threshold: threshold };
         const results = {};
         await Promise.all(collectionIds.map(async (collectionId) => {
             try {
-                results[collectionId] = await this.queryCollection(collectionId, searchText, topK, searchSettings, vector, { signal });
+                results[collectionId] = await this.queryCollection(collectionId, searchText, topK, settings, vector, { signal, threshold });
             } catch (error) {
                 if (signal?.aborted) throw error;
                 log.error(`VectFox: Query failed for collection ${collectionId}:`, error);

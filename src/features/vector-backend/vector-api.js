@@ -881,11 +881,12 @@ export async function searchCollectionsTogether(collectionIds, searchText, topK,
  * @param {object} settings VectFox settings object
  * @param {number[]|null} [queryVector] - The query's embedding when the caller already has
  *   it (e.g. one vector shared by several collections); otherwise embedded here
- * @param {{signal?: AbortSignal|null}} [request] - signal: cancels every request of the query, its embedding's
- *   included: its timed run's step signal (src/shared/timed-run.js)
+ * @param {{signal?: AbortSignal|null, threshold?: number}} [request] - signal: cancels every request of the query, its
+ *   embedding's included: its timed run's step signal (src/shared/timed-run.js); threshold: the similarity floor to
+ *   apply inside the backend's query (EventBase's own; never read from the settings)
  * @returns {Promise<{ hashes: number[], metadata: object[]}>} - Hashes and metadata of the results
  */
-export async function queryCollection(collectionId, searchText, topK, settings, queryVector = null, { signal = null } = {}) {
+export async function queryCollection(collectionId, searchText, topK, settings, queryVector = null, { signal = null, threshold = 0 } = {}) {
     // Canonical routing (Doc/technical/collection_helper.md): resolveBackendForCollection accepts either form
     //   (registry-key "backend:id" or bare ID) and returns the backend label
     //   plus the BARE collectionId for downstream calls. Falls back to
@@ -926,7 +927,7 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
         try {
             // The resolved backend travels with the call: a legacy ID without a backend tag (a plain name behind a
             // "qdrant:" registry key) would otherwise fall back to the active backend inside hybridSearch.
-            const result = await hybridSearch(bareCollectionId, searchText, topK, settings, { queryVector, signal, backend });
+            const result = await hybridSearch(bareCollectionId, searchText, topK, settings, { queryVector, signal, backend, threshold });
             const queryLatency = Date.now() - queryStart;
             recordQuery(actualBackendName, queryLatency);
             if (log.enabled('verbose')) {
@@ -951,7 +952,7 @@ export async function queryCollection(collectionId, searchText, topK, settings, 
     const queryStart = Date.now();
     let rawResults;
     try {
-        rawResults = await backend.queryCollection(bareCollectionId, searchText, overfetchAmount, settings, queryVector, { signal });
+        rawResults = await backend.queryCollection(bareCollectionId, searchText, overfetchAmount, settings, queryVector, { signal, threshold });
         const queryLatency = Date.now() - queryStart;
         recordQuery(actualBackendName, queryLatency);
         log.verbose(`[EventBase] Embedding search response: ${rawResults.hashes?.length ?? 0} result(s) in ${queryLatency}ms`);

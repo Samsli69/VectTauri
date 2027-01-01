@@ -96,8 +96,10 @@ export function databaseSearchStepOf(collectionId, settings) {
  */
 export async function searchEventCollection(collectionId, queryText, topK, settings, { queryVector = null, threshold, signal = null } = {}) {
     const searchSettings = eventSearchSettings(settings, threshold);
-    const result = await queryCollection(collectionId, queryText, topK, searchSettings, queryVector, { signal });
     const floor = searchSettings.score_threshold;
+    // Standard applies the floor inside its query; it arrives as the query's own threshold, never through the
+    // settings a removed setting used to carry.
+    const result = await queryCollection(collectionId, queryText, topK, searchSettings, queryVector, { signal, threshold: floor });
     // Qdrant's query keeps every score, so its hits below the threshold are dropped here.
     if (!(floor > 0) || !isSearchedOnQdrant(collectionId, settings)) return result;
     const hits = (result.hashes || []).map((hash, i) => ({ hash, hit: result.metadata?.[i] || {} }));

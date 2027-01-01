@@ -167,3 +167,56 @@ describe('StandardBackend.queryCollection against the built-in transport', () =>
         expect(postedBodies[0].body).not.toHaveProperty('queryVector');
     });
 });
+
+describe('StandardBackend query threshold (the removed score_threshold setting is never read)', () => {
+    let backend;
+    let postedBodies;
+
+    beforeEach(() => {
+        backend = new StandardBackend();
+        backend.pluginAvailable = true;
+        postedBodies = [];
+        globalThis.fetch = vi.fn(async (url, init) => {
+            postedBodies.push({ url: String(url), body: JSON.parse(init.body) });
+            return jsonResponse({ success: true, count: 0, results: [] });
+        });
+    });
+
+    it('sends 0 when the caller gives no threshold, even with a score_threshold left in the settings', async () => {
+        await backend.queryCollection('standard:vf_eventbase', 'the duel', 5, { ...SETTINGS, score_threshold: 0.9 });
+
+        expect(postedBodies[0].body.threshold).toBe(0);
+    });
+
+    it('sends the explicit threshold option it is handed', async () => {
+        await backend.queryCollection('standard:vf_eventbase', 'the duel', 5, SETTINGS, null, { threshold: 0.4 });
+
+        expect(postedBodies[0].body.threshold).toBe(0.4);
+    });
+
+    it('hands queryMultipleCollections\' threshold to every per-collection query, never a stale setting', async () => {
+        await backend.queryMultipleCollections(['c1', 'c2'], 'the duel', 5, 0.6, { ...SETTINGS, score_threshold: 0.9 });
+
+        const queries = postedBodies.sort((a, b) => a.body.collectionId.localeCompare(b.body.collectionId));
+        expect(queries.map(entry => [entry.body.collectionId, entry.body.threshold])).toEqual([['c1', 0.6], ['c2', 0.6]]);
+    });
+
+    it('keeps the threshold on the native query-multi fallback and its per-collection queries', async () => {
+        backend.pluginAvailable = false;
+        postedBodies = [];
+        globalThis.fetch = vi.fn(async (url, init) => {
+            postedBodies.push({ url: String(url), body: JSON.parse(init.body) });
+            if (String(url) === '/api/vector/query-multi') {
+                return { ok: false, status: 500, statusText: 'Internal Server Error', json: async () => ({}), text: async () => 'boom' };
+            }
+            return jsonResponse({ hashes: [], metadata: [] });
+        });
+
+        await backend.queryMultipleCollections(['c1', 'c2'], 'the duel', 5, 0.6, { ...SETTINGS, score_threshold: 0.9 });
+
+        expect(postedBodies[0].url).toBe('/api/vector/query-multi');
+        expect(postedBodies[0].body.threshold).toBe(0.6);
+        const singles = postedBodies.filter(entry => entry.url === '/api/vector/query').sort((a, b) => a.body.collectionId.localeCompare(b.body.collectionId));
+        expect(singles.map(entry => [entry.body.collectionId, entry.body.threshold])).toEqual([['c1', 0.6], ['c2', 0.6]]);
+    });
+});

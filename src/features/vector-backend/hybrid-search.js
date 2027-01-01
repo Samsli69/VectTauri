@@ -35,7 +35,8 @@ export const DEFAULT_RRF_K = 60;
  * @param {object} settings - VectFox settings
  * @param {object} options - Hybrid search options; `signal` cancels every request of the search, and once it fires
  *   no fallback runs; `backend` is the backend the caller already resolved for the collection (queryCollection,
- *   queryMultipleCollections), so an inherited ID without a backend tag does not fall back to the active backend
+ *   queryMultipleCollections), so an inherited ID without a backend tag does not fall back to the active backend;
+ *   `threshold` is the similarity floor the backend's vector query applies (EventBase's own similarity threshold)
  * @returns {Promise<{hashes: number[], metadata: object[]}>}
  */
 export async function hybridSearch(collectionId, searchText, topK, settings, options = {}) {
@@ -57,6 +58,7 @@ export async function hybridSearch(collectionId, searchText, topK, settings, opt
         rrfK = settings.hybrid_rrf_k || DEFAULT_RRF_K,
         queryVector = null,
         signal = null,
+        threshold = 0,
     } = options;
 
     // Check if backend supports native hybrid search and user prefers it
@@ -91,7 +93,7 @@ export async function hybridSearch(collectionId, searchText, topK, settings, opt
         searchText,
         topK,
         settings,
-        { fusionMethod, vectorWeight, textWeight, rrfK, queryVector, signal }
+        { fusionMethod, vectorWeight, textWeight, rrfK, queryVector, signal, threshold }
     );
 }
 
@@ -114,6 +116,7 @@ async function clientSideHybridSearch(backend, collectionId, searchText, topK, s
         rrfK,
         queryVector,
         signal,
+        threshold,
     } = options;
 
     // Fetch more results for fusion (need candidates from both methods)
@@ -131,7 +134,7 @@ async function clientSideHybridSearch(backend, collectionId, searchText, topK, s
             expandedTopK,
             settings,
             queryVector,
-            { signal }
+            { signal, threshold }
         );
         log.verbose(`[HybridSearch] Raw vector results:`, vectorResults ? `hashes=${vectorResults.hashes?.length}, metadata=${vectorResults.metadata?.length}` : 'null');
     } catch (error) {

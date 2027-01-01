@@ -232,6 +232,25 @@ describe('a Vectra collection', () => {
         expect(query.body.queryVector).toBeUndefined();
         expect(result.metadata).toHaveLength(1);
     });
+
+    it('applies the explicit threshold inside Standard\'s query, never a score_threshold left in the settings', async () => {
+        await queryCollection(VECTRA_KEY, QUERY, 3, settingsWith({ vector_backend: 'standard', keyword_scoring_method: 'bm25', score_threshold: 0.9 }));
+        expect(fetchLog.filter(request => request.url === '/api/plugins/similharity/chunks/query').at(-1).body.threshold).toBe(0);
+
+        fetchLog = [];
+        await queryCollection(VECTRA_KEY, QUERY, 3, settingsWith({ vector_backend: 'standard', keyword_scoring_method: 'bm25', score_threshold: 0.9 }), null, { threshold: 0.4 });
+        const direct = fetchLog.filter(request => request.url === '/api/plugins/similharity/chunks/query');
+        expect(direct).toHaveLength(1);
+        expect(direct[0].body.threshold).toBe(0.4);
+    });
+
+    it('carries the explicit threshold through client-side hybrid (A2) to Standard\'s vector query', async () => {
+        await queryCollection(VECTRA_KEY, QUERY, 3, settingsWith({ vector_backend: 'standard', keyword_scoring_method: 'hybrid', score_threshold: 0.9 }), null, { threshold: 0.4 });
+
+        const queries = fetchLog.filter(request => request.url === '/api/plugins/similharity/chunks/query');
+        expect(queries).toHaveLength(1);
+        expect(queries[0].body.threshold).toBe(0.4);
+    });
 });
 
 describe('a failing backend or embedding', () => {
