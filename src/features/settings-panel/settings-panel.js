@@ -862,6 +862,8 @@ function bindSettingsEvents(settings, callbacks) {
             settings.story_arc_auto_link = $(this).prop('checked');
             Object.assign(extension_settings.vecttauri, settings);
             saveSettingsDebounced();
+            // The links line says what happens next with auto-link on or off (storyLinkStatusMarkup).
+            _refreshStoryLinkStatusIfShown();
         });
 
     $('#VectFox_story_arc_suggest_merges')

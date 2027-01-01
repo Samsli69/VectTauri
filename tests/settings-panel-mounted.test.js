@@ -7,7 +7,8 @@
  * keeps what the user typed in the note box meanwhile, in that chat or in another one opened since; and Save refuses a
  * note over its limit instead of cutting it; and a slow auto-sync or StoryArc status refresh answered after another chat
  * opened leaves the chat now open's view alone; and unchecking auto-sync while another chat opens turns it off in the
- * chat it was clicked in without touching the chat now open or Summarizer Injection.
+ * chat it was clicked in without touching the chat now open or Summarizer Injection; and Auto-link new events redraws
+ * the StoryArc links line when the page is shown.
  */
 /* global document, HTMLElement -- this file runs under the jsdom environment */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -456,6 +457,43 @@ describe('a status refresh answered after another chat opened', () => {
         } finally {
             HTMLElement.prototype.getClientRects = rects;
         }
+    });
+});
+
+describe('the Auto-link new events switch', () => {
+    const coverage = { problem: null, collectionName: 'Harbor', totalCount: 12, decidedCount: 8, linkedCount: 6, isMostlyDecided: false, hasUsableLinks: false };
+    const line = () => $('#VectFox_story_arc_link_status').html();
+    const toggle = on => $('#VectFox_story_arc_auto_link').prop('checked', on).trigger('change');
+
+    it('redraws the links line with what happens next while the StoryArc page is shown', async () => {
+        const rects = HTMLElement.prototype.getClientRects;
+        HTMLElement.prototype.getClientRects = () => [{}];
+        try {
+            h.store.vecttauri.story_arc_auto_link = true;
+            h.storyCoverageGate = () => Promise.resolve(coverage);
+            document.dispatchEvent(new CustomEvent('vectfox:story-links-updated'));
+            await vi.waitFor(() => expect(line()).toContain('The next read catches up the events not decided.'));
+
+            toggle(false);
+            await vi.waitFor(() => expect(line()).toContain('Regenerate links catches up the events not decided.'));
+            expect(line()).not.toContain('The next read catches up');
+            expect(h.store.vecttauri.story_arc_auto_link).toBe(false);
+
+            toggle(true);
+            await vi.waitFor(() => expect(line()).toContain('The next read catches up the events not decided.'));
+            expect(h.store.vecttauri.story_arc_auto_link).toBe(true);
+        } finally {
+            HTMLElement.prototype.getClientRects = rects;
+        }
+    });
+
+    it('reads no coverage while the StoryArc page is hidden', async () => {
+        let reads = 0;
+        h.storyCoverageGate = () => { reads++; return Promise.resolve(coverage); };
+        toggle(false);
+        await settle();
+        expect(reads).toBe(0);
+        expect(h.store.vecttauri.story_arc_auto_link).toBe(false);
     });
 });
 
