@@ -609,6 +609,7 @@ describe('an overwrite import covers every discovered Standard index and fixes p
     let purgeSettingsSeen;
     let failing;
     let pluginBackend;
+    let trialAttempts;
 
     const fileWithModel = count => ({
         version: '1.0.0',
@@ -633,7 +634,7 @@ describe('an overwrite import covers every discovered Standard index and fixes p
             return Promise.resolve({ ok: true, json: async () => ({ status: 'ok', version: '1.0.0' }) });
         }
         if (path.includes('/collections')) {
-            return Promise.resolve({ ok: true, json: async () => ({ success: true, qdrantScanned: true, collections: [
+            const collections = [
                 {
                     id: STANDARD_ID, backend: pluginBackend, source: 'openrouter', chunkCount: 2, model: 'old-model', models: [
                         { path: 'old-model', name: 'old-model', chunkCount: 2 },
@@ -641,7 +642,11 @@ describe('an overwrite import covers every discovered Standard index and fixes p
                     ],
                 },
                 { id: STANDARD_ID, backend: pluginBackend, source: 'transformers', chunkCount: 1, model: '', models: [] },
-            ] }) });
+            ];
+            if (indexes[indexKey('ollama', '')]?.length) {
+                collections.push({ id: STANDARD_ID, backend: pluginBackend, source: 'ollama', chunkCount: 1, model: '', models: [] });
+            }
+            return Promise.resolve({ ok: true, json: async () => ({ success: true, qdrantScanned: true, collections }) });
         }
         if (path.endsWith('/chunks/list')) {
             const body = JSON.parse(request.body || '{}');
@@ -663,6 +668,7 @@ describe('an overwrite import covers every discovered Standard index and fixes p
         purgeSettingsSeen = [];
         failing = false;
         pluginBackend = 'vectra';
+        trialAttempts = [];
         vi.stubGlobal('fetch', vi.fn(fetchForImport));
         resetPluginAvailableCache();
         await discoverExistingCollections(STANDARD_SETTINGS);
@@ -753,5 +759,31 @@ describe('an overwrite import covers every discovered Standard index and fixes p
         ]));
         // The first batch the import wrote went under the current model, not an old one.
         expect([inserted[0].settings.embedding_provider, modelOf(inserted[0].settings)]).toEqual(['openrouter', 'new-model']);
+    });
+
+    it('refuses before purging when a discovered index cannot be embedded again (COL2-03)', async () => {
+        // An old Ollama index whose vectors SillyTavern does not keep: restoring it needs its provider, now gone.
+        indexes[indexKey('ollama', '')] = [{ hash: 444, text: 'ORIGINAL from ollama', index: 0, metadata: { keywords: [] } }];
+        resetPluginAvailableCache();
+        extension_settings.vecttauri = { collections: {}, vecttauri_collection_registry: [] };
+        await discoverExistingCollections(STANDARD_SETTINGS);
+        getBackend.mockResolvedValue({
+            insertVectorItems: vi.fn(async (_collectionId, _items, insertSettings) => {
+                trialAttempts.push(insertSettings);
+                if (insertSettings?.embedding_provider === 'ollama') throw new Error('Ollama embedding server is unavailable');
+                insertCalls += 1;
+            }),
+        });
+
+        await expect(importCollection(fileWithModel(2), STANDARD_SETTINGS, { overwrite: true }))
+            .rejects.toThrow(/could not be embedded again.*Ollama embedding server is unavailable.*left untouched/);
+
+        // The proof tried the old index's own settings, not the current OpenRouter ones, and nothing was purged.
+        expect(trialAttempts[0]).toMatchObject({ embedding_provider: 'ollama' });
+        expect(purgeSettingsSeen.every(seen => !seen?._discoveredSources)).toBe(true);
+        expect(insertCalls).toBe(0);
+        expect(indexes[indexKey('openrouter', 'old-model')]).toHaveLength(2);
+        expect(indexes[indexKey('transformers', '')]).toHaveLength(1);
+        expect(indexes[indexKey('ollama', '')]).toHaveLength(1);
     });
 });

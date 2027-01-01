@@ -430,20 +430,23 @@ const EMBEDDING_TRIAL_COLLECTION_ID = '__vectfox_import_embedding_trial';
 /**
  * Proves a rollback could put a snapshot back, before the collection it was taken of is purged. A Standard collection
  * whose vectors SillyTavern's own store keeps (Ollama, Transformers) reads back without them, so restoring it embeds
- * every chunk again: with the embedding server down, the purge would lose it for good. One such chunk goes through
- * the insert a rollback makes, into a collection of its own. A snapshot that holds its vectors needs no server.
+ * every chunk again: with the embedding server down, the purge would lose it for good. Each part of the snapshot is
+ * proven with its own settings, the ones the rollback puts it back with: an old index whose provider cannot embed
+ * again fails the proof before anything is purged instead of being lost. One such chunk per part goes through the
+ * insert a rollback makes, into a collection of its own. A part that holds its vectors needs no server.
  *
- * @param {Array} chunks - The snapshot (captureRollbackSnapshot)
- * @param {object} settings - VectFox settings
- * @throws {Error} When the chunk cannot be embedded
+ * @param {Array<{settings: object, chunks: Array}>} parts - The snapshot's parts (captureRollbackSnapshot)
+ * @throws {Error} When a part's chunk cannot be embedded
  */
-async function proveSnapshotRestorable(chunks, settings) {
-    const unembedded = chunks.find(chunk => !Array.isArray(chunk.vector));
-    if (!unembedded) return;
-    try {
-        await insertChunksWithVectors(EMBEDDING_TRIAL_COLLECTION_ID, [unembedded], settings);
-    } finally {
-        await purgeVectorIndex(EMBEDDING_TRIAL_COLLECTION_ID, settings);
+async function proveSnapshotRestorable(parts) {
+    for (const part of parts) {
+        const unembedded = part.chunks.find(chunk => !Array.isArray(chunk.vector));
+        if (!unembedded) continue;
+        try {
+            await insertChunksWithVectors(EMBEDDING_TRIAL_COLLECTION_ID, [unembedded], part.settings);
+        } finally {
+            await purgeVectorIndex(EMBEDDING_TRIAL_COLLECTION_ID, part.settings);
+        }
     }
 }
 
@@ -1182,7 +1185,7 @@ export async function importCollection(exportData, settings, options = {}) {
                 throw new Error(`Import refused: ${collectionId} holds at least ${EXPORT_CHUNK_LIMIT} chunks, so the rollback snapshot taken before purging would be truncated and the original content could not be restored on failure. Nothing was purged.`);
             }
             try {
-                await proveSnapshotRestorable(rollbackSnapshot.chunks, settings);
+                await proveSnapshotRestorable(rollbackSnapshot.parts);
             } catch (error) {
                 throw new Error(`Import aborted before purging ${collectionId}: its chunks could not be embedded again if the import failed (${error.message}), so it was left untouched.`);
             }
