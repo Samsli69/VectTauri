@@ -80,7 +80,28 @@ async function search(lowestScore) {
 
 it('searches the collection of a persona whose name holds a space', async () => {
     const [collectionIds] = await search('0.2');
-    expect(collectionIds).toEqual([COLLECTION_ID]);
+    // The registry key, not the bare ID: it carries the collection's backend for routing (COL-5).
+    expect(collectionIds).toEqual([`qdrant:${COLLECTION_ID}`]);
+});
+
+it('routes an inherited Qdrant collection by its registry key under BM25 on Standard, and names it in the results (COL-5)', async () => {
+    initializeDatabaseBrowser({ vector_backend: 'standard', embedding_provider: 'openrouter', keyword_scoring_method: 'bm25' });
+    host.collections = [{ id: 'legacy_harbor', registryKey: 'qdrant:legacy_harbor', name: 'Old harbor', type: 'eventbase', backend: 'qdrant', chunkCount: 2, enabled: true, scope: 'chat' }];
+    queryMultipleCollections.mockResolvedValue({
+        'qdrant:legacy_harbor': { hashes: [1], metadata: [{ text: 'The old harbor gate.', score: 0.9, keywords: [] }] },
+    });
+
+    void openDatabaseBrowser();
+    await vi.waitFor(() => expect(document.body.innerHTML).toContain('legacy_harbor'));
+    document.querySelector('#vectfox_semantic_search').value = 'the gate';
+    document.querySelector('#vectfox_search_btn').click();
+    await vi.waitFor(() => expect(queryMultipleCollections).toHaveBeenCalled());
+
+    // The Qdrant collection arrives as its qdrant: key with Standard's BM25 settings, and its results find their name.
+    expect(queryMultipleCollections.mock.calls[0][0]).toEqual(['qdrant:legacy_harbor']);
+    expect(queryMultipleCollections.mock.calls[0][4]).toMatchObject({ vector_backend: 'standard', keyword_scoring_method: 'bm25' });
+    await vi.waitFor(() => expect(document.querySelector('#vectfox_search_results').innerHTML).toContain('Old harbor'));
+    expect(document.querySelector('#vectfox_search_results').innerHTML).toContain('The old harbor gate.');
 });
 
 it('sends a lowest score of 0 as 0, and 0.3 when the box is empty', async () => {

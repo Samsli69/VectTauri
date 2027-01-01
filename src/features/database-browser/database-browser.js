@@ -1936,12 +1936,13 @@ async function performSearch() {
   const threshold = Number.isFinite(typedThreshold) ? typedThreshold : 0.3;
   const isEnabledOnly = $("#vectfox_search_enabled_only").is(":checked");
 
-  // browserState.collections holds only what the persona owns (_filterCollectionsByCurrentPersona).
-  let collectionIds = browserState.collections.map((c) => c.id);
-
-  if (isEnabledOnly) {
-    collectionIds = collectionIds.filter((id) => browserState.collections.find((c) => c.id === id)?.enabled);
-  }
+  // browserState.collections holds only what the persona owns (_filterCollectionsByCurrentPersona). Each collection is
+  // searched under its registry key (backend:id), as every Database Browser action does: that key carries the backend
+  // even for an inherited collection whose bare ID names none, so a Qdrant collection still reaches Qdrant when the
+  // active backend is Standard and the Method is BM25.
+  const collectionIds = browserState.collections
+    .filter((c) => !isEnabledOnly || c.enabled)
+    .map(collectionKey);
 
   const $results = $("#vectfox_search_results");
   if (collectionIds.length === 0) {
@@ -2011,11 +2012,12 @@ function searchResultView(hash, metadata) {
  * @param {object} originalResults The results before it
  */
 function renderSearchResults(results, originalResults) {
+  const collectionOf = (collectionId) => browserState.collections.find((c) => c.id === collectionId || collectionKey(c) === collectionId);
   // A collection whose query failed carries an error and no hits: it was not searched, which is not "nothing matched".
   const failures = Object.entries(originalResults)
     .filter(([, collectionResults]) => collectionResults?.error)
     .map(([collectionId, collectionResults]) => ({
-      name: browserState.collections.find((c) => c.id === collectionId)?.name || collectionId,
+      name: collectionOf(collectionId)?.name || collectionId,
       reason: collectionResults.error,
     }));
   if (failures.length > 0 && failures.length === Object.keys(originalResults).length) {
@@ -2025,7 +2027,7 @@ function renderSearchResults(results, originalResults) {
   const groups = [];
   for (const [collectionId, collectionResults] of Object.entries(results)) {
     if (!collectionResults?.hashes?.length) continue;
-    const collection = browserState.collections.find((c) => c.id === collectionId);
+    const collection = collectionOf(collectionId);
     groups.push({
       key: collection ? collectionKey(collection) : collectionId,
       name: collection?.name || collectionId,

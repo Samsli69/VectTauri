@@ -172,6 +172,22 @@ describe('queryMultipleCollections', () => {
         expect(results['qdrant:legacy_q'].hashes).toEqual([11]);
     });
 
+    it('keeps Qdrant collections off the Standard backend when BM25 on Standard searches registry keys (COL-5)', async () => {
+        const qdrantBackend = fakeBackend({ supportsHybridSearch: () => false });
+        const standardBackend = fakeBackend({
+            queryMultipleCollections: vi.fn(async ids => Object.fromEntries(ids.map(id => [id, { hashes: [1], metadata: [{ text: 'gate', score: 0.8 }] }]))),
+        });
+        getBackendForCollection.mockImplementation(async backendName => (backendName === 'qdrant' ? qdrantBackend : standardBackend));
+        const settings = { embedding_provider: 'openrouter', vector_backend: 'standard', keyword_scoring_method: 'bm25', hybrid_native_prefer: false };
+
+        await queryMultipleCollections(['qdrant:legacy_q', 'standard:std_c'], 'the gate', 5, 0.3, settings);
+
+        // The Standard backend only ever sees the Standard collection; the Qdrant one is queried on Qdrant.
+        expect(standardBackend.queryMultipleCollections.mock.calls[0][0]).toEqual(['std_c']);
+        expect(qdrantBackend.queryMultipleCollections.mock.calls[0][0]).toEqual(['legacy_q']);
+        expect(standardBackend.queryMultipleCollections.mock.calls.flatMap(([ids]) => ids)).not.toContain('legacy_q');
+    });
+
     it('marks every collection failed once when the one shared embedding fails, without a second request', async () => {
         const backend = fakeBackend({ embedQuery: vi.fn(async () => { throw Object.assign(new Error('bad request'), { status: 400 }); }) });
         getBackend.mockResolvedValue(backend);
