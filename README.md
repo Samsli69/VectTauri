@@ -864,7 +864,7 @@ Inutile d’activer Agent Mode en plus : StoryArc fait le même travail, en mieu
 |---|---|
 | **Enable StoryArc mode** | Active le mode : un petit appel LLM par message, sur le modèle de liens. |
 | **Auto-link new events** | Actif par défaut : les nouveaux événements sont reliés au fil de la lecture, et une collection sans lien lance sa première passe automatiquement (coût estimé affiché, bouton Stop). Désactivé : la collection attend **Regenerate links**, qui montre le coût avant de commencer. |
-| **Regenerate links / Relink all** | Décide les liens des événements qui n’en ont pas (ou de tous). La couverture indique combien sont décidés. Utile pour relier à nouveau, ou rattraper quand **Auto-link new events** est désactivé. |
+| **Regenerate links / Relink all** | Trie d’abord les noms du chat (le modèle de liens juge lesquels sont des noms et lesquels sont des mots courants, 60 par appel ; l’entrée propose **Sort names only** pour ne lier aucun événement), puis décide les liens des événements qui n’en ont pas (ou de tous). La couverture indique combien sont décidés. Utile pour relier à nouveau, rattraper quand **Auto-link new events** est désactivé, ou trier à nouveau les noms après un changement de modèle. |
 | **Events at once** | Événements décidés en parallèle (1–8, 3 par défaut, enregistré) par **Regenerate links**, les passes automatiques de liens et **Read again**. |
 | **Block size** | Quelle part de l’histoire une question sur le passé lit (0,4–1,0). |
 | **Max tokens** | Sortie maximale de chaque appel du modèle de liens, raisonnement compris (1 000–32 000). |
@@ -878,15 +878,15 @@ Onglets de la page :
 
   ![Onglet LinkGraph : les événements du chat en points, les liens en traits](image/story-arc-linkgraph.webp)
 
-- **Entity** : les **personnages** du conte, avec leur nombre d’événements. Les kinds d’entité viennent d’une table unique, `ENTITY_KINDS`, qui ne contient que *People* pour l’instant : l’onglet **Entity** ne propose donc plus le choix *Places* ni *Factions* — le sélecteur de kind **revient tout seul** quand la table contiendra un second kind. **Fusionner** les noms d’une même entité ou en **masquer** un ; rien de stocké n’est modifié. **Start over** montre de nouveau tous les noms masqués, en gardant les fusions, et sa confirmation en rouge indique combien. Entity-Lore part de ces comptes, et laisse de côté les noms masqués.
+- **Entity** : les noms du conte — **personnes**, **lieux** et **concepts** — avec leur nombre d’événements, le plus cité d’abord. Le menu en haut s’ouvre sur **All** ; **People**, **Locations** ou **Concepts** n’affichent qu’une catégorie. Les concepts viennent des événements au schéma 1.4 ou plus (les anciens événements y ont des thèmes : la liste le dit et indique les messages à relire). **Change category** place un nom dans une catégorie choisie, ou revient à celle de ses événements. **Fusionner** les noms d’une même entité ou en **masquer** un ; rien de stocké n’est modifié. **Start over** montre de nouveau tous les noms masqués, en gardant les fusions, et sa confirmation en rouge indique combien. Les noms entre guillemets restent tels que l’événement les a écrits. Un **mot courant** (*Master*, *home*…) fusionné dans un nom trouve ses événements sans être réécrit : trié par **Regenerate links**, il est listé à part (**Show everyday words**) et peut être basculé à la main (**This is a name** / **This is an everyday word**). Entity-Lore part des personnes seules, laisse de côté les noms masqués et affiche les mots courants fusionnés à une ligne. Fusions, catégories, mots courants et noms masqués sont conservés avec la collection, son export/import et la copie d’une branche. Détails : [Doc/features/story-arc.md](Doc/features/story-arc.md#entity).
 
-  ![Onglet Entity : les personnes du conte et leur nombre d’événements](image/story-arc-entity.webp)
+  ![Onglet Entity : personnes, lieux et concepts du conte, avec leur nombre d’événements](image/story-arc-entity.webp)
 
 ![Le réglage Block size, qui règle la taille des blocs d’histoire](image/story-arc-block-size.webp)
 
 **La ligne des liens** dit d’abord **combien d’événements sont décidés**, puis **combien ont des liens** : « 1911 of 1911 events decided, 1864 with links ». Un événement qui ouvre un fil de son propre est décidé sans lien, il n’est donc pas inachevé.
 
-**Vider une recherche** remet la liste là où elle était : l’onglet **Entity** de StoryArc, la liste **Characters** d’Entity-Lore, **Choose entries** de LoreBase et le **Chunk Visualizer** du Database Browser reviennent à la page qu’ils montraient, et les deux derniers à leur nombre de lignes affichées et à leur position de défilement. Une recherche de seulement des espaces ne compte pas comme une recherche. Changer de livre, de catégorie, de filtre, d’ordre, de chat, de kind ou de **Show hidden** repart de zéro.
+**Vider une recherche** remet la liste là où elle était : l’onglet **Entity** de StoryArc, la liste **Characters** d’Entity-Lore, **Choose entries** de LoreBase et le **Chunk Visualizer** du Database Browser reviennent à la page qu’ils montraient, et les deux derniers à leur nombre de lignes affichées et à leur position de défilement. Une recherche de seulement des espaces ne compte pas comme une recherche. Changer de livre, de catégorie, de filtre, d’ordre, de chat, de catégorie d’entité ou de **Show hidden** repart de zéro.
 
 ---
 
@@ -1307,6 +1307,7 @@ Sous **TauriTavern 2.4.0 ou plus**, VectTauri enregistre deux outils en lecture 
 | [Doc/formation/audit-complet-2026-12-22.md](Doc/formation/audit-complet-2026-12-22.md) | Audit complet : bugs, écarts avec TauriTavern, concurrence, recherche, reste à faire et idées classées (22/12/2026). |
 | [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) §10 | Audit du 1er janvier 2027 (workflow multi-agent) : 6 bugs Majeurs, 37 Mineurs, points connus confirmés, documentation et tests à corriger. |
 | [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) §14 | Audit du 1er janvier 2027, 2e passe (après correctifs et portages VectFox 4.1.28 → 4.1.50) : 3 bugs Majeurs, 22 Mineurs, 9 Info ; 4 findings réfutés par la vérification ; 25 correctifs (un commit par finding) en §14.9. |
+| [Doc/HISTORIQUE-ET-ROADMAP.md](Doc/HISTORIQUE-ET-ROADMAP.md) §15 | Portage VectFox 4.1.51 → 4.1.59 (2 janvier 2027) : StoryArc Entity (personnes, lieux, concepts), mots courants, tri des noms par le modèle de liens, noms fusionnés, export/import/copie de branche ; 9 commits fonctionnels + 2 correctifs fork. |
 | [Doc/formation/parcours-ia-llm.md](Doc/formation/parcours-ia-llm.md) | Parcours de formation IA/LLM en 8 modules, exercices, glossaire et guide de diagnostic. |
 | [Doc/formation/bibliographie-llm-rp.md](Doc/formation/bibliographie-llm-rp.md) | Bibliographie annotée : mémoire longue, RAG, agents et jeu de rôle. |
 | [Doc/formation/recall-lab-runs-2026-12-20.md](Doc/formation/recall-lab-runs-2026-12-20.md) | Runs Recall Lab réels des 19–20/12/2026 : 14 rapports, 5 jeux, résultats et limites. |
@@ -1350,14 +1351,14 @@ npm test
 
 Lance ESLint, knip (deux fois : tout le dépôt, puis le code livré seul avec `--production`), la détection de doublons, les contrôles du graphe d’imports, les contrôles hôte et la suite Vitest. **La sortie de `npm test` fait foi.**
 
-Dernier relevé complet le 01/01/2027 (Node 26.15.1), après l’audit du 1er janvier, ses 43 correctifs, la deuxième vague (points connus ouverts, findings Info et observations), le portage sélectif VectFox 4.1.28 → 4.1.50 (complément LoreBase, cluster EventBase et Jev par parties inclus) et les correctifs de la 2e passe d’audit (3 Majeurs et 22 Mineurs, un commit par finding) :
+Dernier relevé complet le 02/01/2027 (Node 26.15.1), après l’audit du 1er janvier, ses 43 correctifs, la deuxième vague (points connus ouverts, findings Info et observations), le portage sélectif VectFox 4.1.28 → 4.1.50 (complément LoreBase, cluster EventBase et Jev par parties inclus), les correctifs de la 2e passe d’audit (3 Majeurs et 22 Mineurs, un commit par finding) et le portage VectFox 4.1.51 → 4.1.59 (StoryArc Entity : catégories, mots courants, tri des noms ; 9 commits fonctionnels) :
 
 ```text
-411 fichiers de tests passés, 1 ignoré (412)
-7 719 tests passés, 6 ignorés (7 725)
+417 fichiers de tests passés, 1 ignoré (418)
+7 999 tests passés, 6 ignorés (8 005)
 ```
 
-Couverture remesurée le 01/01/2027 (`npm run test:coverage`, Node 26.15.1) : **lignes 90,13 %, branches 83,62 %, fonctions 93,15 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless rapportés. Les relevés du 01/01 après le portage Jev par parties (7 641 tests, lignes 90,09 %, branches 83,53 %, fonctions 93,17 %), après le cluster EventBase (7 556 tests, lignes 90,05 %, branches 83,46 %, fonctions 93,10 %), après le complément LoreBase (7 483 tests, lignes 89,96 %, branches 83,34 %, fonctions 93,06 %), après le premier portage (7 416 tests, lignes 89,93 %, branches 83,29 %, fonctions 93,04 %), après la première vague (7 203 tests, lignes 89,45 %, branches 83,00 %, fonctions 92,80 %), du 29/12 (7 041 tests, lignes 89,24 %, branches 82,74 %, fonctions 92,70 %) et du 18/12 restent ci-dessous pour mémoire.
+Couverture remesurée le 02/01/2027 (`npm run test:coverage`, Node 26.15.1) : **lignes 90,30 %, branches 83,81 %, fonctions 93,36 %** hors `src/vendor/` ; **48 planchers OK**, 10 modules UI/mountless rapportés. Les relevés du 01/01 après les correctifs de la 2e passe d’audit (7 719 tests, lignes 90,13 %, branches 83,62 %, fonctions 93,15 %), après le portage Jev par parties (7 641 tests, lignes 90,09 %, branches 83,53 %, fonctions 93,17 %), après le cluster EventBase (7 556 tests, lignes 90,05 %, branches 83,46 %, fonctions 93,10 %), après le complément LoreBase (7 483 tests, lignes 89,96 %, branches 83,34 %, fonctions 93,06 %), après le premier portage (7 416 tests, lignes 89,93 %, branches 83,29 %, fonctions 93,04 %), après la première vague (7 203 tests, lignes 89,45 %, branches 83,00 %, fonctions 92,80 %), du 29/12 (7 041 tests, lignes 89,24 %, branches 82,74 %, fonctions 92,70 %) et du 18/12 restent ci-dessous pour mémoire.
 
 Relevé du 01/01/2027 après la première vague (43 correctifs) :
 
