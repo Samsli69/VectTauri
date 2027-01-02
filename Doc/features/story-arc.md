@@ -168,7 +168,7 @@ Nothing stored changes. A merge only changes how StoryArc reads the events, so i
 
 What you set on this tab is kept with the chat's collection: your merges, your categories, your hidden names, and which words are [everyday words](#everyday-words). So its export in the Database Browser carries all of it, and its import puts it back as it is. A branch that copies this chat's events gets it too.
 
-When a collection with the same ID is already here, the import first lists everything it replaces, with how many names of each. A file from an older VectFox can lack some of it, and then the collection keeps yours.
+When a collection with the same ID is already here, the import first lists everything it replaces, with how many names of each. A file from an older VectTauri can lack some of it, and then the collection keeps yours.
 
 Check the list now and then, and every time someone in your story picks up a new name or title. With Entity-Lore on, a merge also gives that person 1 entry, written from the events of every name. [Entity-Lore](entity-lore.md#keeping-it-up-to-date) explains when it writes again.
 

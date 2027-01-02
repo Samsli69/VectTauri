@@ -163,7 +163,7 @@ function themesNotice(events) {
     const where = messages.length ? `messages ${messages[0]} to ${messages.at(-1)}` : 'their messages';
     return notice({
         status: 'info',
-        name: `${counted(events.length, 'event')} from an older VectFox ${events.length === 1 ? 'is' : 'are'} left out, as concepts were themes then, such as trust. `
+        name: `${counted(events.length, 'event')} from an older VectTauri ${events.length === 1 ? 'is' : 'are'} left out, as concepts were themes then, such as trust. `
             + `To add the story's own terms, read ${where} again in Vectorize Content.`,
     });
 }

@@ -115,7 +115,7 @@ describe('StoryArc Entity tab, the category shown', () => {
     it('says under Concepts alone which events it leaves out', () => {
         expect(list().textContent).not.toContain('Vectorize Content');
         showCategory('concepts');
-        expect(list().textContent).toContain('1 event from an older VectFox is left out, as concepts were themes then, such as trust. To add the story\'s own terms, read messages 4 to 5 again in Vectorize Content.');
+        expect(list().textContent).toContain('1 event from an older VectTauri is left out, as concepts were themes then, such as trust. To add the story\'s own terms, read messages 4 to 5 again in Vectorize Content.');
         showCategory('locations');
         expect(list().textContent).not.toContain('Vectorize Content');
     });

@@ -259,9 +259,9 @@ describe('entityListMarkup', () => {
     it('says which events\' concepts are left out as themes, and the messages to read again, on an empty list too', () => {
         const themeEvents = [{ source_window_start: 12, source_window_end: 13 }, { source_window_start: 2, source_window_end: 3 }];
         const noticeIn = params => entityListMarkup({ ...listParams, rows: [], ...params }).list;
-        expect(noticeIn({ themeEvents })).toContain('2 events from an older VectFox are left out, as concepts were themes then, such as trust. To add the story&#39;s own terms, read messages 2 to 13 again in Vectorize Content.');
-        expect(noticeIn({ themeEvents: [themeEvents[0]], rows: rowsOf(1) })).toContain('1 event from an older VectFox is left out');
-        expect(noticeIn({ themeEvents, rows: rowsOf(1), areNamesSorted: false })).toMatch(/pick Sort names only\..*2 events from an older VectFox/);
+        expect(noticeIn({ themeEvents })).toContain('2 events from an older VectTauri are left out, as concepts were themes then, such as trust. To add the story&#39;s own terms, read messages 2 to 13 again in Vectorize Content.');
+        expect(noticeIn({ themeEvents: [themeEvents[0]], rows: rowsOf(1) })).toContain('1 event from an older VectTauri is left out');
+        expect(noticeIn({ themeEvents, rows: rowsOf(1), areNamesSorted: false })).toMatch(/pick Sort names only\..*2 events from an older VectTauri/);
         expect(noticeIn({ themeEvents: [{ source_window_start: null }] })).toContain('read their messages again in Vectorize Content.');
         expect(noticeIn({})).not.toContain('Vectorize Content');
         for (const listShown of [ENTITY_LIST.hidden, ENTITY_LIST.everydayWords]) expect(noticeIn({ themeEvents, listShown })).not.toContain('Vectorize Content');
