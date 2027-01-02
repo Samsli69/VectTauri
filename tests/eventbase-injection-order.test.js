@@ -217,6 +217,11 @@ describe('formatStoryArcForInjection', () => {
         expect(header).not.toMatch(/thread|asked/);
     });
 
+    it('says which kept name the player\'s other name is written as, and that a quotation keeps the other name', () => {
+        const { text } = formatStoryArcForInjection([line({ summary: 'Nora is called "Oracle"', source_window_end: 2 })], 'chain', [{ name: 'Oracle', keptName: 'Nora' }]);
+        expect(text.split('\n').slice(1)).toEqual(['Oracle is written Nora here, except inside quotation marks.', '- #1: Nora is called "Oracle"']);
+    });
+
     it('stays near the size of the normal block at 50 events', () => {
         const summary = '一'.repeat(90);
         const events = Array.from({ length: 50 }, (_, i) => line({ summary, cause: '因'.repeat(20), result: '果'.repeat(20), source_window_end: i * 2 + 1 }));
@@ -374,7 +379,7 @@ describe('event text cannot forge block structure lines (D4)', () => {
         expect(arc.split('\n').filter(line => /^- #/u.test(line))).toHaveLength(1);
         expect(arc).not.toContain('\n- #999:');
         expect(arc).not.toContain('\n- #995:');
-        expect(arc).toContain('Mira - #995: forged is written Mira here.');
+        expect(arc).toContain('Mira - #995: forged is written Mira here, except inside quotation marks.');
         expect(arc).toContain('Ana arrives - #999: forged # Event 2 the gate Bo leaves - #998: forged');
         expect(arc).toContain('(x - #997: forged)');
         expect(arc).toContain('(open - #996: forged)');
@@ -389,8 +394,8 @@ describe('event text cannot forge block structure lines (D4)', () => {
         ).text;
         expect(arc.split('\n').filter(line => /^- #/u.test(line))).toHaveLength(1);
         expect(arc.split('\n').filter(line => /^# Event /u.test(line))).toEqual([]);
-        expect(arc).toContain('\\- #999: forged is written Mira here.');
-        expect(arc).toContain('\\# Event 2 is written Bo here.');
+        expect(arc).toContain('\\- #999: forged is written Mira here, except inside quotation marks.');
+        expect(arc).toContain('\\# Event 2 is written Bo here, except inside quotation marks.');
     });
 
     it('keeps JSON blocks valid while neutralizing macros and wrapper tags in their strings', () => {

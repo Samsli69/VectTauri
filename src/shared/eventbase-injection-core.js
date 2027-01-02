@@ -607,7 +607,7 @@ const _arcBytes = text => _arcEncoder.encode(text).length;
  *
  * @param {object[]} events - In time order
  * @param {string} shape - The question shape the router chose
- * @param {{name: string, keptName: string}[]} [entityNames] - Other names the player used
+ * @param {{name: string, keptName: string}[]} [entityNames] - Other names the player used, which the lines write as the kept name, but where they quote them
  * @param {object} [options]
  * @param {Array<number|null>} [options.changedSince]
  * @param {Array<string[]|null>} [options.notPresent]
@@ -648,7 +648,7 @@ export function formatStoryArcForInjection(events, shape, entityNames = [], { ch
     ].filter(Boolean).join(' ');
     const headerLines = [
         header,
-        ...entityNames.map(({ name, keptName }) => sanitizeEventLine(`${_structureSafeEntityName(name)} is written ${keptName} here.`, tags)),
+        ...entityNames.map(({ name, keptName }) => sanitizeEventLine(`${_structureSafeEntityName(name)} is written ${keptName} here, except inside quotation marks.`, tags)),
     ];
     const fullText = [...headerLines, ...rows.map(row => row.line)].join('\n');
     if (typeof maxBytesOption !== 'number' || !Number.isFinite(maxBytesOption)) {

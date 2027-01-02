@@ -261,7 +261,7 @@ describe('formatStoryArcForInjection under a byte target', () => {
     it('leaves the current-state shape newest first and keeps entity names', () => {
         const result = formatStoryArcForInjection(list(), 'current', [{ name: 'Mira', keptName: 'Mira Vell' }]);
         const lines = result.text.split('\n');
-        expect(lines[1]).toBe('Mira is written Mira Vell here.');
+        expect(lines[1]).toBe('Mira is written Mira Vell here, except inside quotation marks.');
         expect(lines.slice(2).map(line => line.split(': ')[1])).toEqual(['event number 4', 'event number 3', 'event number 2', 'event number 1']);
     });
 
@@ -318,7 +318,7 @@ describe('formatStoryArcForInjection under a byte target', () => {
         const result = formatStoryArcForInjection(events, 'chain', names, { maxBytes: 0 });
         const expected = full.split('\n').slice(0, 3).join('\n');
         expect(result.text).toBe(expected);
-        expect(result.text.split('\n')[1]).toBe('the Queen is written Aria of Vell here.');
+        expect(result.text.split('\n')[1]).toBe('the Queen is written Aria of Vell here, except inside quotation marks.');
         expect(result.includedCount).toBe(1);
         expect(result.budget.protectedOverBytes).toBe(bytes(expected));
     });

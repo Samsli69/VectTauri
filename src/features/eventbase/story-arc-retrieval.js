@@ -376,7 +376,9 @@ export async function retrieveStoryRecipeEvents(route, params) {
     };
     const poolEvents = readable(_mergeHitsByPlace(pools));
     const storedEvents = readable(stored.flat());
-    const keptNames = { question: writeName(queryText), subject: writeName(route.subject) };
+    // The player's message is mostly speech, so its quoted names are written too, to match the events' tags and threads.
+    const writeAskedName = text => writeName(text, { shouldWriteQuotedNames: true });
+    const keptNames = { question: writeAskedName(queryText), subject: writeAskedName(route.subject) };
     const pickedThreads = hasThreadPick(route.shape) && measureStoryLinkCoverage(storedEvents).hasUsableLinks ? await pickThreads(storedEvents, keptNames) : [];
     const blockScale = settings.story_arc_block_scale;
     const selection = selectStoryRecipeEvents({ shape: route.shape, subject: keptNames.subject, storedEvents, poolEvents, pickedThreads: pickedThreads ?? [], blockScale });
