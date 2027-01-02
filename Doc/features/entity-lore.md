@@ -42,7 +42,9 @@ By default, your persona gets an entry too, in the same chat book, from the even
 
 Did an earlier version write an entry for your persona? With the option off, Entity-Lore stops updating it, but never deletes it for you. Its row gets an **Open entry** button. LoreBase keeps using the entry until you delete it in TauriTavern's World Info. With the option on, it follows the same rules as any other character. An entry written under a nickname isn't recognized on its own: merge the nickname with your persona's name on StoryArc's [Entity](story-arc.md#entity) tab.
 
-A name you hid on StoryArc's [Entity](story-arc.md#entity) tab gets no row here at all. Entity-Lore leaves it alone: no name check, no entry, no catch-up. If it already has an entry, that entry stays in the lorebook as it is, and LoreBase still uses it. **Show again** on the Entity tab brings its row back, as it stood.
+Entity-Lore reads the **People** on StoryArc's [Entity](story-arc.md#entity) tab, and nothing else. A location or a concept gets no row, and neither does a name you moved there with **Change category**.
+
+A name you hid on that tab gets no row here at all. Entity-Lore leaves it alone: no name check, no entry, no catch-up. If it already has an entry, that entry stays in the lorebook as it is, and LoreBase still uses it. **Show again** on the Entity tab brings its row back, as it stood.
 
 ## Keeping it up to date
 

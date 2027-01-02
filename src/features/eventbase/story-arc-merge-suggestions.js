@@ -18,7 +18,7 @@ import { is_send_press } from '../../sillytavern/generation.js';
 import { field, fieldLabel, select, selectOption } from '../../shared/gui-dna/gui-dna-core.js';
 import { announceEntityNamesMerged } from './eventbase-announcements.js';
 import {
-    readDismissedMerges, readEntityMerges, readHiddenEntityNames, saveDismissedMerges, saveEntityMerges,
+    readDismissedMerges, readEntityMerges, readEntityNameRules, readHiddenEntityNames, saveDismissedMerges, saveEntityMerges,
 } from './story-arc-entities.js';
 import { listEntities, mergeEntityNames } from './story-arc-entity-core.js';
 import { dismissedPairKey, findMergeSuggestions } from './story-arc-merge-suggestions-core.js';
@@ -88,8 +88,9 @@ export async function suggestEntityMerges(run, settings, options = {}) {
         const chat = await readChatStoryEvents(settings);
         if (chat.problem || chat.collectionId !== run.collectionId) return NOTHING_DONE;
         const { registryKey, events } = chat;
-        const merges = readEntityMerges([registryKey]);
-        const pairs = findMergeSuggestions(listEntities(events, merges, 'people'), merges, readDismissedMerges(registryKey), readHiddenEntityNames(registryKey));
+        const nameRules = readEntityNameRules([registryKey]);
+        const { merges } = nameRules;
+        const pairs = findMergeSuggestions(listEntities(events, nameRules, 'people'), merges, readDismissedMerges(registryKey), readHiddenEntityNames(registryKey));
         if (!pairs.length) return NOTHING_DONE;
         // The read takes a while: look again just before the popup opens.
         if (isBlocked(isAnotherPopupOpen)) {

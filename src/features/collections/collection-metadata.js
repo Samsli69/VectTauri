@@ -34,6 +34,8 @@ const defaultCollectionMeta = {
     createdAt: null,
     // StoryArc's merged entity names, { kept name: [other names] } (eventbase/story-arc-entity-core.js).
     storyEntityMerges: {},
+    // The category StoryArc's user put a name in, { name in lower case: category } (eventbase/story-arc-entity-core.js).
+    storyEntityCategories: {},
     // Kept names StoryArc's Entity tab keeps off its list; StoryArc still reads them (eventbase/story-arc-entities.js).
     storyEntityHiddenNames: [],
     // Merge suggestions the user refused, so StoryArc never offers them again (eventbase/story-arc-merge-suggestions-core.js).

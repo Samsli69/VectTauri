@@ -65,7 +65,7 @@ import {
 } from '../src/features/eventbase/eventbase-store.js';
 import { setEventBaseListeners } from '../src/features/eventbase/eventbase-announcements.js';
 import { indexCollectionEvents, newestPositionOf } from '../src/features/eventbase/eventbase-subject-index.js';
-import { readEntityMerges, readHiddenEntityNames, saveEntityMerges, saveHiddenEntityNames } from '../src/features/eventbase/story-arc-entities.js';
+import { readEntityMerges, readEntityNameRules, readHiddenEntityNames, saveEntityMerges, saveHiddenEntityNames } from '../src/features/eventbase/story-arc-entities.js';
 
 const CHAT_UUID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 let collectionNumber = 0;
@@ -274,7 +274,7 @@ describe("Start over's emptying (§2.6)", () => {
 
         await emptyEventBaseCollection(registryKey, {}, { windowSize: 6 });
         expect(readHiddenEntityNames(registryKey)).toEqual([]);
-        expect(readEntityMerges([registryKey])).toEqual(MERGES);
+        expect(readEntityNameRules([registryKey]).merges).toEqual(MERGES);
     });
 
     it('says nothing was removed from a collection that held no event', async () => {

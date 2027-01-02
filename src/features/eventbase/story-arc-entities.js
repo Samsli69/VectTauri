@@ -2,11 +2,11 @@
  * ============================================================================
  * STORY ARC ENTITIES, SAVED
  * ============================================================================
- * Where a collection's entity merges, the names the Entity tab hides and the merge
- * suggestions the user refused live: its metadata, which Export and Import carry,
- * the refused suggestions aside, and a chat fork copies. What a merge means is in
- * story-arc-entity-core.js. Hidden names are read by the Entity tab, and by
- * Entity-Lore, which lists and writes the rows the tab shows (shownEntityRows).
+ * Where a collection's entity merges, the categories its names were put in, the names
+ * the Entity tab hides and the merge suggestions the user refused live: its metadata,
+ * which Export and Import carry, the refused suggestions aside, and a chat fork copies.
+ * What a merge means is in story-arc-entity-core.js. Hidden names are read by the Entity
+ * tab, and by Entity-Lore, which lists and writes the rows the tab shows (shownEntityRows).
  * ============================================================================
  */
 
@@ -25,11 +25,34 @@ export function readEntityMerges(collectionKeys) {
 }
 
 /**
+ * How the names of the collections a turn reads read. A chat normally has one; with more,
+ * a later collection's kept name or category wins.
+ *
+ * @param {string[]} collectionKeys - Registry keys
+ * @returns {import('./story-arc-entity-core.js').EntityNameRules}
+ */
+export function readEntityNameRules(collectionKeys) {
+    const metas = collectionKeys.map(key => getCollectionMeta(key));
+    return {
+        merges: Object.assign({}, ...metas.map(meta => meta.storyEntityMerges)),
+        categories: Object.assign({}, ...metas.map(meta => meta.storyEntityCategories)),
+    };
+}
+
+/**
  * @param {string} collectionKey - Registry key
  * @param {Record<string, string[]>} merges
  */
 export function saveEntityMerges(collectionKey, merges) {
     setCollectionMeta(collectionKey, { storyEntityMerges: merges });
+}
+
+/**
+ * @param {string} collectionKey - Registry key
+ * @param {Record<string, string>} categories - Of EntityNameRules
+ */
+export function saveEntityCategories(collectionKey, categories) {
+    setCollectionMeta(collectionKey, { storyEntityCategories: categories });
 }
 
 /**

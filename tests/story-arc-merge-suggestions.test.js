@@ -44,6 +44,7 @@ vi.mock('../src/features/eventbase/story-arc-links.js', () => ({
 }));
 vi.mock('../src/features/eventbase/story-arc-entities.js', () => ({
     readEntityMerges: () => host.merges,
+    readEntityNameRules: () => ({ merges: host.merges, categories: {} }),
     saveEntityMerges: (key, merges) => { host.merges = merges; host.savedMerges.push({ key, merges }); },
     readHiddenEntityNames: () => host.hiddenNames,
     readDismissedMerges: () => host.dismissed,

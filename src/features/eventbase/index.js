@@ -63,7 +63,7 @@ export { previewExactQuotes } from './exact-quotes.js';
 export { setMemoryCutWarning } from './memory-cut-warning.js';
 export { chineseScriptNameOf, getEventBaseExtractionPrompt } from './prompts-i18n.js';
 export { isStoryArcActive } from './story-arc-core.js';
-export { readEntityMerges, shownEntityRows } from './story-arc-entities.js';
+export { readEntityMerges, readEntityNameRules, shownEntityRows } from './story-arc-entities.js';
 export { suggestEntityMerges } from './story-arc-merge-suggestions.js';
 export { buildEntityNameWriter, eventsNamingEntity, filterEntities, holdsName, listEntities, withKeptEntityNames } from './story-arc-entity-core.js';
 export { readStoryLanguage } from './story-language.js';

@@ -51,9 +51,12 @@ export const EVENT_TYPES = Object.freeze([
 // marks on a name (SUB_TAG_MARKS), and drops `factions`: a named group is a
 // concept, and a nation a location. Events stored under an older version lack
 // the newer fields, and one stored before 1.4 can still hold `factions`, which
-// nothing reads. The value is only stamped onto events and stored, never
-// compared or ordered, so a float is safe, and no stored event is re-extracted
-// for a newer version.
+// nothing reads, and its `concepts` are themes, such as trust, not the story's
+// own terms. StoryArc's Concepts leaves those out by comparing the version as a
+// number (ENTITY_CATEGORIES), so a newer version must be a larger number: 2.0
+// comes after 1.9, never 1.10. The value is only stamped onto events and stored,
+// never compared or ordered, so a float is safe, and no stored event is
+// re-extracted for a newer version.
 // 1.5 adds optional informed_characters and resolved_threads.
 // 1.6 adds an optional state_basis for distinguishing beliefs from observed changes.
 // 1.7 adds an optional updates: the event_id of a stored event this one changes (memory-aware extraction).
@@ -62,7 +65,7 @@ export const EVENTBASE_SCHEMA_VERSION = 1.7;
 /**
  * The marks an event's `sub_tags` can put on a name, each with the tag that holds the names it marks. The extraction
  * prompt asks for "title", on a person the story knows only by a title of rank (the Tide Queen), whom StoryArc's
- * entity kinds leave out (ENTITY_KINDS). "faction" marks a location that is a faction.
+ * people leave out (ENTITY_CATEGORIES). "faction" marks a location that is a faction.
  * @type {Readonly<Record<string, {tag: string}>>}
  */
 export const SUB_TAG_MARKS = Object.freeze({
