@@ -1745,7 +1745,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         log.lifecycle(`[EventBase] The search's run ended (${run.endReason().kind}), so nothing is injected or shown`);
         return;
     }
-    const { events, coreFacts, debug, storyArcShape, storyArcEntityNames } = turnSearch;
+    const { events, coreFacts, debug, storyArcShape, storyArcEntityNames, storyArcEverydayWords } = turnSearch;
     // The search recorded a provisional retrieval trace and put its token in debug (Agent
     // Mode and StoryArc spread their pre-search's debug, so it survives both). It is
     // finalized once the block this turn actually injects is known, and only while that
@@ -1880,7 +1880,7 @@ export async function runEventBaseRetrieval({ chat, searchText, settings, chatUU
         };
     }
     const memoryInput = {
-        events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, sourceChat, coreFacts, merges,
+        events, storyArcShape, storyArcEntityNames, storyArcEverydayWords, ownCollection, settings, scene, sourceChat, coreFacts, merges,
         topSimilarity: settings._sceneBudget ? Math.max(...events.map(eventSimilarityOf)) : null,
         contextSize: contextSize ?? (settings.eventbase_adaptive_budget === true ? getContext()?.maxContext : undefined),
     };

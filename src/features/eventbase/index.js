@@ -65,7 +65,9 @@ export { chineseScriptNameOf, getEventBaseExtractionPrompt } from './prompts-i18
 export { isStoryArcActive } from './story-arc-core.js';
 export { readEntityMerges, readEntityNameRules, shownEntityRows } from './story-arc-entities.js';
 export { suggestEntityMerges } from './story-arc-merge-suggestions.js';
-export { buildEntityNameWriter, eventsNamingEntity, filterEntities, holdsName, listEntities, withKeptEntityNames } from './story-arc-entity-core.js';
+export {
+    buildEntityNameWriter, eventsNamingEntity, everydayWordNotes, everydayWordsOfPeople, filterEntities, holdsName, listEntities, withKeptEntityNames,
+} from './story-arc-entity-core.js';
 export { readStoryLanguage } from './story-language.js';
 export { LINK_PARALLEL_CALLS_DEFAULT, STORY_LINKS_FILE_TYPE, describeStoryLinkCoverage, describeStoryLinksImport, inTimelineOrder, linkParallelCallsOf, timelineValueOf } from './story-arc-links-core.js';
 export {

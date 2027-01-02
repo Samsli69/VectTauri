@@ -57,12 +57,13 @@ function _storyArcByteLimit({ settings, contextSize, shared, topSimilarity }) {
  * @param {object} params - `settings._sceneBudget` (scene-budget-core.js) replaces the fixed 15% and 8% targets;
  *   `coreFacts` are the pinned events the Core Facts block sends, which no `updates` link pulls in again;
  *   `topSimilarity` is the strongest raw match among the events, for its relevance bonus;
- *   `merges` are StoryArc's entity merges of the chat's collection: { kept name: [other names] }
+ *   `merges` are StoryArc's entity merges of the chat's collection: { kept name: [other names] };
+ *   `storyArcEverydayWords` are the everyday words merged into people, for the block's notes (everydayWordsOfPeople)
  * @returns {{text: string, includedCount: number, requestedCount: number, selectedEvents: object[],
  *   resolvedEventIds: string[], budget?: {maxBytes: number, bytes: number, droppedBytes: number, overBytes: number,
  *     protectedOverBytes: number, fullBytes?: number, droppedCount?: number}}}
  */
-export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, ownCollection, settings, scene, contextSize, sourceChat, shared, coreFacts = [], topSimilarity = null, merges = {} }) {
+export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityNames, storyArcEverydayWords = [], ownCollection, settings, scene, contextSize, sourceChat, shared, coreFacts = [], topSimilarity = null, merges = {} }) {
     const current = branchCheck(sourceChat);
     const ownFrames = ownCollection ? [ownCollection.registryKey, ownCollection.collectionId] : [];
     const verified = currentMemory(sourceChat, ownFrames);
@@ -192,7 +193,7 @@ export function formatRetrievedMemories({ events, storyArcShape, storyArcEntityN
                 ? sourceChat.length - event.source_window_end : 0
             : null;
         const maxBytes = _storyArcByteLimit({ settings, contextSize, shared, topSimilarity });
-        const options = { ...marks, arcAgeAt, settings };
+        const options = { ...marks, arcAgeAt, settings, everydayWords: storyArcEverydayWords };
         if (Number.isFinite(maxBytes)) options.maxBytes = maxBytes;
         block = applyUpdateMarks(block, events, { keepSummaries: true });
         const formatted = formatStoryArcForInjection(block, storyArcShape, storyArcEntityNames, options);

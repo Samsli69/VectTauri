@@ -616,9 +616,12 @@ const _arcBytes = text => _arcEncoder.encode(text).length;
  * @param {string} [options.xmlTag] - The configured memory tag (`rag_xml_tag`), whose tags event text must not forge;
  *   `options.rag_xml_tag` is accepted as the same value
  * @param {{rag_xml_tag?: string}} [options.settings] - Alternatively, the settings holding `rag_xml_tag`
+ * @param {(text: string) => string[]} [options.everydayWordNotesFor] - The lines saying who each everyday word the
+ *   event lines hold means, which the block shows after the entity-name lines; a callback since src/shared/ never
+ *   imports a feature (everydayWordNotes in story-arc-entity-core.js)
  * @returns {{text: string, includedCount: number, requestedCount: number, keptIndexes?: number[], budget?: object}}
  */
-export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince, notPresent, arcAgeAt, maxBytes: maxBytesOption, xmlTag, rag_xml_tag: ragXmlTag, settings } = {}) {
+export function formatStoryArcForInjection(events, shape, entityNames = [], { changedSince, notPresent, arcAgeAt, maxBytes: maxBytesOption, xmlTag, rag_xml_tag: ragXmlTag, settings, everydayWordNotesFor } = {}) {
     if (!events?.length) {
         return { text: '', includedCount: 0, requestedCount: 0 };
     }
@@ -646,11 +649,14 @@ export function formatStoryArcForInjection(events, shape, entityNames = [], { ch
         ordered.some(_isNotPresentMarked) && NOT_PRESENT_NOTE,
         ordered.some(event => event._supersededBy || event._updates) && UPDATE_NOTE,
     ].filter(Boolean).join(' ');
+    const lines = rows.map(row => row.line);
+    const wordNotes = typeof everydayWordNotesFor === 'function' ? everydayWordNotesFor(lines.join('\n')) : [];
     const headerLines = [
         header,
         ...entityNames.map(({ name, keptName }) => sanitizeEventLine(`${_structureSafeEntityName(name)} is written ${keptName} here, except inside quotation marks.`, tags)),
+        ...wordNotes.map(note => sanitizeEventLine(note, tags)),
     ];
-    const fullText = [...headerLines, ...rows.map(row => row.line)].join('\n');
+    const fullText = [...headerLines, ...lines].join('\n');
     if (typeof maxBytesOption !== 'number' || !Number.isFinite(maxBytesOption)) {
         return { text: fullText, includedCount: rows.length, requestedCount: events.length };
     }

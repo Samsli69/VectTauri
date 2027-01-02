@@ -65,7 +65,7 @@ import {
 } from '../src/features/eventbase/eventbase-store.js';
 import { setEventBaseListeners } from '../src/features/eventbase/eventbase-announcements.js';
 import { indexCollectionEvents, newestPositionOf } from '../src/features/eventbase/eventbase-subject-index.js';
-import { readEntityMerges, readEntityNameRules, readHiddenEntityNames, saveEntityMerges, saveHiddenEntityNames } from '../src/features/eventbase/story-arc-entities.js';
+import { readEntityNameRules, readHiddenEntityNames, saveEntityMerges, saveHiddenEntityNames } from '../src/features/eventbase/story-arc-entities.js';
 
 const CHAT_UUID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 let collectionNumber = 0;

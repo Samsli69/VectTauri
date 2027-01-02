@@ -23,7 +23,7 @@ vi.mock('../src/features/eventbase/story-arc-links.js', () => ({
     readChatStoryEvents: (...args) => host.readChatStoryEvents(...args),
 }));
 vi.mock('../src/features/eventbase/story-arc-entities.js', () => ({
-    readEntityNameRules: () => ({ merges: {}, categories: {} }),
+    readEntityNameRules: () => ({ merges: {}, categories: {}, wordKinds: {} }),
     saveEntityMerges: () => {},
     saveEntityCategories: () => {},
     readHiddenEntityNames: () => [],
