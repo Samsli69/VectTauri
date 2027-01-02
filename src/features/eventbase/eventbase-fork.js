@@ -24,6 +24,7 @@ import {
     isCollectionActiveHere,
     removeCollectionLock,
     setCollectionMeta,
+    storyArcListsIn,
     fetchPortableChunks,
     insertChunksWithVectors,
     getPinnedHashes,
@@ -188,8 +189,8 @@ export async function findEventBaseForkSource(settings) {
  * Copy the source's events that are this chat's too into a collection of this chat's own: its first, or its next while
  * it has some already. Then put that collection in use here, the source unlocked here, and set its pointer from what
  * was copied: the windows read, the tip after the last message an event holds, and the source collection's window size,
- * so auto-sync goes on from there. An event whose messages stand at another place here takes that place's numbers. The
- * source keeps its events and its other locks. *
+ * so auto-sync goes on from there. An event whose messages stand at another place here takes that place's numbers. What
+ * the source's Entity tab was told of its names goes with the events. The source keeps its events and its other locks.
  * Which events are copied is worked out again from the events as they are read with their vectors, and the target is
  * proven empty before writing. Shows the progress panel and can be stopped from it. On failure or stop during the
  * copy, the events written are removed and the new collection's registry entry with them.
@@ -301,9 +302,9 @@ export async function forkEventBaseFromSource(settings, source) {
             chatId, chatUUID, followedChatId: currentChatIdOf(chatId), openChatId: getCurrentChatId(), openChatUUID: getChatUUID(),
         });
         registerCollection(target.registryKey);
-        const { storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges } = getCollectionMeta(source.registryKey);
+        const sourceMeta = getCollectionMeta(source.registryKey);
         setCollectionMeta(target.registryKey, {
-            scope: 'chat', storyEntityMerges, storyEntityHiddenNames, storyEntityDismissedMerges,
+            scope: 'chat', ...storyArcListsIn(sourceMeta),
             ...(target.name ? { displayName: target.name } : {}),
         });
         // The copy does not go through insertEvents, so nothing pins its events: the branch keeps the parent's Core Facts.

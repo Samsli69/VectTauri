@@ -41,7 +41,7 @@ import {
     importSettingsWarnings,
     pinnedHashesOfFile,
     sanitizedChunkMetadata,
-    storyArcListsOfFile,
+    storyArcListsIn,
     typedNameOfFile,
 } from './collection-import-core.js';
 import { retiredContentKindOf } from './retired-content-collections-core.js';
@@ -589,11 +589,9 @@ export async function exportCollection(collectionId, settings, collectionInfo = 
 
             // Settings that affect behavior
             settings: {
-                // StoryArc's merged entity names, and the names its Entity tab hides
-                storyEntityMerges: collectionMeta.storyEntityMerges || {},
-                storyEntityHiddenNames: collectionMeta.storyEntityHiddenNames || [],
-                // Merge suggestions the user refused, so StoryArc never offers them again
-                storyEntityDismissedMerges: collectionMeta.storyEntityDismissedMerges || [],
+                // StoryArc's Entity tab lists: merges, categories, sorted names and hidden names, and the user's own
+                // refused merge suggestions, each as the collection holds it
+                ...storyArcListsIn(collectionMeta),
                 // EventBase's pointer, how far it has read the chat into this collection, so its import carries on from there
                 ...(collectionMeta.eventbaseProgress ? { eventbaseProgress: exportedEventBaseProgress(collectionMeta.eventbaseProgress, chunks) } : {}),
                 // Entity-Lore's record of the entries written from these events, and of the names it checked
@@ -1047,8 +1045,8 @@ export async function readImportTarget(exportData, settings) {
  * Uses pre-computed vectors if available and settings match, otherwise re-embeds
  * The collection's EventBase pointer goes first; a whole import writes the file's, so the collection carries on
  * from it, and a file with none leaves none, so its next read reports what the collection holds now.
- * StoryArc's lists the file carries replace the collection's; one it lacks leaves the collection's as it is, as a
- * file from VectFox 3.6 or earlier carries none (storyArcListsOfFile).
+ * StoryArc's lists the file carries replace the collection's; one it lacks leaves the collection's as it is, as an
+ * older VectFox exported fewer, and 3.6 none (storyArcListsIn).
  *
  * @param {object} exportData - Single collection export data (or one item from multi-export)
  * @param {object} settings - VectFox settings
@@ -1338,8 +1336,8 @@ export async function importCollection(exportData, settings, options = {}) {
 
         // Merge with exported settings
         if (exportData.settings) {
-            // StoryArc's lists as the file carries them; a list it lacks leaves the collection's (storyArcListsOfFile).
-            Object.assign(importedMeta, storyArcListsOfFile(exportData.settings));
+            // StoryArc's lists as the file carries them; a list it lacks leaves the collection's (storyArcListsIn).
+            Object.assign(importedMeta, storyArcListsIn(exportData.settings));
             // Entity-Lore's record goes with the events it was counted from, of the shape its reader assumes
             // (entityLoreOfFile, collection-import-core.js); a book the importing account lacks starts it over. A
             // record that is not an object writes none, so the collection's own record stands.

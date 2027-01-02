@@ -184,11 +184,9 @@ describe('what reads hidden names', () => {
             .sort();
 
         expect(readers).toEqual([
-            'features/collections/collection-export.js',
             'features/collections/collection-import-core.js',
             'features/collections/collection-metadata.js',
             'features/eventbase/content-vectorizer.js',
-            'features/eventbase/eventbase-fork.js',
             'features/eventbase/eventbase-store.js',
             'features/eventbase/story-arc-entities.js',
             'features/eventbase/story-arc-merge-suggestions.js',

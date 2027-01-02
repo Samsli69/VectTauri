@@ -3,7 +3,8 @@
  * src/features/eventbase/eventbase-fork.js): of another chat's collections locked to it, and, for a branch, those in use
  * in its parent chat, the one with the most events that are this chat's; never one of its own, its later ones included,
  * never one of the other backend. A branch's history held by a collection not in use in the parent is not copied, and is
- * said (D18). A collection that cannot be read stops the copy rather than passing for one that does not match.
+ * said (D18). A collection that cannot be read stops the copy rather than passing for one that does not match. And what
+ * the copy's record takes from the source's (forkEventBaseFromSource).
  *
  * The real ID module reads each collection's chat UUID, and the real fork core matches the events; the collections
  * locked and in use, the listings and the copy's writes are stubbed. The second half covers the copy itself: the chat it
@@ -23,7 +24,8 @@ vi.mock('../src/sillytavern/chat.js', () => ({
     getContext: () => ({ chatMetadata: host.parentChatId ? { main_chat: 'Harbor Night' } : {}, chat: host.messages }),
     chat_metadata: { get integrity() { return host.openChat?.uuid; } },
 }));
-vi.mock('../src/features/collections/index.js', () => ({
+vi.mock('../src/features/collections/index.js', async () => ({
+    storyArcListsIn: (await import('../src/features/collections/collection-import-core.js')).storyArcListsIn,
     collectionNameOf: registryKey => `the name of ${registryKey}`,
     deleteCollection: vi.fn(async () => ({ success: true })),
     getCollectionListing: () => host.listing,
@@ -85,6 +87,8 @@ vi.mock('../src/sillytavern/log.js', () => ({
 }));
 
 const { findEventBaseForkSource, forkEventBaseFromSource } = await import('../src/features/eventbase/eventbase-fork.js');
+const { fetchPortableChunks, getCollectionMeta, setCollectionMeta } = await import('../src/features/collections/index.js');
+const { nextChatCollection, resolveEventBaseRunTarget } = await import('../src/features/eventbase/eventbase-chat-collections.js');
 const { readStoredEvents, loadEventWindows } = await import('../src/features/eventbase/eventbase-store.js');
 const { insertChunksWithVectors, removeCollectionLock, deleteCollection, setEventsPinned } = await import('../src/features/collections/index.js');
 const { deleteVectorItems } = await import('../src/features/vector-backend/index.js');
@@ -108,6 +112,11 @@ const NOTHING = { source: null, problem: null };
 
 beforeEach(() => {
     vi.clearAllMocks();
+    // Each describe sets its own stand-ins; restore the default ones so another describe's leave no trace.
+    fetchPortableChunks.mockImplementation(async collectionId => host.chunks[collectionId] ?? []);
+    getCollectionMeta.mockImplementation(() => ({ storyEntityMerges: {}, storyEntityHiddenNames: [], storyEntityDismissedMerges: [] }));
+    resolveEventBaseRunTarget.mockImplementation(() => host.target);
+    nextChatCollection.mockImplementation(() => host.nextCollection);
     host.openChat = { id: 'Harbor Night - copy', uuid: ids.chat };
     Object.assign(host, {
         parentChatId: null,
@@ -205,6 +214,44 @@ describe("another chat's collection locked to this chat", () => {
         await expect(findEventBaseForkSource(SETTINGS)).rejects.toThrow(/could not be read, .* Qdrant did not answer/);
         host.lockedHere.push(keyOf(OTHER_LATER));
         await expect(findEventBaseForkSource(SETTINGS)).resolves.toMatchObject({ source: { collectionId: OTHER_LATER } });
+    });
+});
+
+describe("a copy's record", () => {
+    const ENTITY_LISTS = {
+        storyEntityMerges: { Rose: ['Rosie', 'the keeper'] },
+        storyEntityCategories: { 'harbor guild': 'concepts' },
+        storyEntityWordKinds: { rose: 'name', 'the keeper': 'everyday_word' },
+        storyEntityWordKindsByUser: { rosie: 'name' },
+        storyEntityHiddenNames: ['Sailor'],
+    };
+    const SOURCE = { chatId: 'Harbor Night - copy', collectionId: OTHER, registryKey: keyOf(OTHER), name: 'Harbor Night' };
+
+    beforeEach(() => {
+        getCollectionMeta.mockReturnValue({ ...ENTITY_LISTS, scope: 'chat', displayName: 'Harbor Night', enabled: false, entityLore: { entries: {} } });
+        fetchPortableChunks.mockResolvedValue([{ hash: 1, text: 'The keeper lights the lamp.', vector: [0.1, 0.2], metadata: eventOf(1, 2) }]);
+        resolveEventBaseRunTarget.mockReturnValue({ collectionId: OWN, registryKey: keyOf(OWN) });
+        nextChatCollection.mockReturnValue({ collectionId: OWN, registryKey: keyOf(OWN), name: 'Harbor Night, 2' });
+    });
+
+    it("takes every list of the source's Entity tab, as lists of its own, and nothing else of its record", async () => {
+        await forkEventBaseFromSource(SETTINGS, SOURCE);
+        expect(getCollectionMeta).toHaveBeenCalledWith(keyOf(OTHER));
+        expect(setCollectionMeta.mock.calls).toEqual([[keyOf(OWN), { scope: 'chat', ...ENTITY_LISTS }]]);
+        setCollectionMeta.mock.calls[0][1].storyEntityMerges.Rose.push('Rosalind');
+        expect(ENTITY_LISTS.storyEntityMerges.Rose).toEqual(['Rosie', 'the keeper']);
+    });
+
+    it('has the name of a later collection of the chat beside them', async () => {
+        host.inUse = { collection: null, reason: 'none-in-use', collections: [listed(OWN)] };
+        await forkEventBaseFromSource(SETTINGS, SOURCE);
+        expect(setCollectionMeta).toHaveBeenCalledWith(keyOf(OWN), { scope: 'chat', ...ENTITY_LISTS, displayName: 'Harbor Night, 2' });
+    });
+
+    it('is not made when the events were not all written', async () => {
+        insertChunksWithVectors.mockRejectedValueOnce(new Error('Qdrant did not answer'));
+        await expect(forkEventBaseFromSource(SETTINGS, SOURCE)).rejects.toThrow('Qdrant did not answer');
+        expect(setCollectionMeta).not.toHaveBeenCalled();
     });
 });
 
