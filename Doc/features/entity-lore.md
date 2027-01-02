@@ -44,6 +44,8 @@ Did an earlier version write an entry for your persona? With the option off, Ent
 
 Entity-Lore reads the **People** on StoryArc's [Entity](story-arc.md#entity) tab, and nothing else. A location or a concept gets no row, and neither does a name you moved there with **Change category**.
 
+An [everyday word](story-arc.md#everyday-words), like "the captain", gets no row either, once StoryArc has sorted your names. Merge it into Captain Reyes, and that entry is written from those events too, but "the captain" never becomes one of its keys.
+
 A name you hid on that tab gets no row here at all. Entity-Lore leaves it alone: no name check, no entry, no catch-up. If it already has an entry, that entry stays in the lorebook as it is, and LoreBase still uses it. **Show again** on the Entity tab brings its row back, as it stood.
 
 ## Keeping it up to date
