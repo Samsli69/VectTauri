@@ -30,7 +30,7 @@ export const STORY_ARC_ELEMENT_ID = Object.freeze({
     entitySearch: 'VectFox_story_arc_entity_search',
     entityList: 'VectFox_story_arc_entity_list',
     entityPager: 'VectFox_story_arc_entity_pager',
-    entityHiddenToggle: 'VectFox_story_arc_entity_hidden_toggle',
+    entityListButtons: 'VectFox_story_arc_entity_list_buttons',
 });
 
 const CHAT_CHIP = '<span class="vfx-chip"><i class="fa-solid fa-comments"></i><span>This chat</span></span>';
@@ -294,7 +294,7 @@ function entityCategorySelect() {
 }
 
 function entityCard() {
-    const { entityProblem, entitySearch, entityList, entityPager, entityHiddenToggle } = STORY_ARC_ELEMENT_ID;
+    const { entityProblem, entitySearch, entityList, entityPager, entityListButtons } = STORY_ARC_ELEMENT_ID;
     return `<section class="vfx-card">
         ${cardHeader({
             icon: 'fa-users',
@@ -306,7 +306,7 @@ function entityCard() {
             <div class="vfx-control-row">
                 ${entityCategorySelect()}
                 <input type="text" id="${entitySearch}" class="vfx-input" placeholder="Search names" title="Search names">
-                <span id="${entityHiddenToggle}" class="vfx-story-arc-hidden-toggle"></span>
+                <span id="${entityListButtons}" class="vfx-story-arc-list-buttons"></span>
             </div>
             ${switchRow({ id: 'VectFox_story_arc_suggest_merges', title: 'Suggest merges during chat', description: 'After new events, asks about names that look like one person. Free: no LLM call.' })}
             <div id="${entityProblem}"></div>

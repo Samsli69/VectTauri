@@ -12,7 +12,7 @@
  */
 
 import { getCollectionMeta, setCollectionMeta } from '../collections/index.js';
-import { separateHiddenEntities } from './story-arc-entity-core.js';
+import { separateEntityRows } from './story-arc-entity-core.js';
 
 /**
  * The merges of the collections a turn reads. A chat normally has one; with more, a
@@ -74,6 +74,17 @@ export function saveCheckedWordKinds(collectionKey, wordKinds) {
 }
 
 /**
+ * Save what the user says a name is, beside what they said of others. It wins over what a check said, or says later.
+ *
+ * @param {string} collectionKey - Registry key
+ * @param {string} name
+ * @param {'name'|'everyday_word'} wordKind
+ */
+export function saveWordKindByUser(collectionKey, name, wordKind) {
+    setCollectionMeta(collectionKey, { storyEntityWordKindsByUser: { ...readWordKindsByUser(collectionKey), [name.toLowerCase()]: wordKind } });
+}
+
+/**
  * @param {string} collectionKey - Registry key
  * @param {Record<string, string[]>} merges
  */
@@ -102,14 +113,14 @@ export function readHiddenEntityNames(collectionKey) {
 
 /**
  * The rows of a collection that stand for someone or something of the story: every row but those of a name the Entity
- * tab hides, in any case (separateHiddenEntities), and of an everyday word. Entity-Lore lists and writes these alone.
+ * tab hides, in any case, and of everyday words alone (separateEntityRows). Entity-Lore lists and writes these alone.
  *
  * @param {string} collectionKey - Registry key
- * @param {{name: string, isEverydayWord: boolean}[]} rows - From listEntities, or rows that carry what its rows say
+ * @param {{name: string, otherNames: string[], isEverydayWord: boolean}[]} rows - From listEntities, or rows that carry what its rows say
  * @returns {object[]} a new array
  */
 export function shownEntityRows(collectionKey, rows) {
-    return separateHiddenEntities(rows, readHiddenEntityNames(collectionKey)).shownRows.filter(row => !row.isEverydayWord);
+    return separateEntityRows(rows, readHiddenEntityNames(collectionKey)).shownRows;
 }
 
 /**
