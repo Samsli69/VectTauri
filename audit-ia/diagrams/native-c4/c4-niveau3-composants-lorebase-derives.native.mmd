@@ -1,0 +1,90 @@
+%% VectTauri — C4 niveau 3 (composants) — vue B : LoreBase, mémoires dérivées, intégrations et stockage
+%% Source : code du dépôt au commit 301c129e ; voir audit-ia/sections/03-architecture-et-diagrammes.md
+C4Component
+    title VectTauri — C4 niveau 3 (B) : LoreBase, mémoires dérivées et intégrations
+
+    Container_Boundary(lb, "LoreBase — sélection, pick et livraison") {
+        Component(lbprep, "Préparation du pick", "JavaScript", "prepareLoreBesideRetrieval, prepareLoreForReply : livres prenants, sélection en usage, scène, contrôle de disponibilité.")
+        Component(lbpick, "Pick et décision", "JavaScript", "pickByModel : Jev (Fast and Cheap, Accurate and Fast) ou modèle LoreBase (High Accuracy), second regard, pins et carry over.")
+        Component(lbstore, "Clés, vecteurs et écriture", "JavaScript", "lorebase-keys, lorebase-vectors, lorebase-storage : lecture, écriture, suppression, import et export.")
+        Component(lbdeliver, "Livraison World Info", "JavaScript", "holdLoreForNextScan, armement du scan, clés vidées, picks sans clés, budget de SillyTavern, rapport.")
+        Component(lbbooks, "Sélections et verrous", "JavaScript", "lorebase-books : une sélection par livre, verrous chat et personnage, entrées vues.")
+    }
+
+    Container_Boundary(der, "Mémoires dérivées") {
+        Component(afterrun, "Écouteurs de fin de run", "JavaScript", "onRunEnded : API publique, Entity-Lore, Living Lore, suggestions de fusion.")
+        Component(entitylore, "Entity-Lore", "JavaScript", "Vérifie les noms, écrit ou met à jour les entrées du livre du chat, tient le record de collection.")
+        Component(livinglore, "Living Lore", "JavaScript", "Après une extraction, lit les entrées touchées et enregistre des versions ou des propositions dans le chat.")
+        Component(storystate, "Story State", "JavaScript", "Note d'état narratif par chat, mise à jour incrémentale après les fenêtres extraites.")
+    }
+
+    Container_Boundary(intg, "Intégrations") {
+        Component(publicapi, "API publique VectFox", "JavaScript", "Objet VectFox : lecture et écriture, questions de confirmation, événements vectfox_* et rapport des appels LLM.")
+        Component(agertools, "Outils de l'Agent natif", "JavaScript", "search_memory (recherche à blanc) et where_were_we (lecture locale), enregistrés auprès de TauriTavern.")
+    }
+
+    Container_Boundary(store, "Stockage") {
+        Component(settings, "Settings et records", "JavaScript", "lorebase_books, collections et leurs records, story_state_by_chat.")
+        Component(chatmeta, "Métadonnées de chat", "JavaScript", "lore vivant, pins LoreBase, livres ajoutés, envois récents, étiquettes de bench.")
+    }
+
+    Container_Ext(ui, "Interface VectTauri (L2)", "JavaScript + DOM", "Écran de sélection, cartes World Info, testeur, Recall Lab, Database Browser.")
+    Container_Ext(orch, "Orchestrateur (L2)", "JavaScript", "prepareLoreBesideRetrieval, câblage des écouteurs de fin de run.")
+    Container_Ext(eb, "Moteur EventBase (L3 A)", "JavaScript", "Événements stockés, liens, lecture des événements et injection Story State.")
+    Container_Ext(vec, "Socle vectoriel (L3 A)", "JavaScript + fetch", "Vecteurs, embeddings, transport Similharity et Qdrant.")
+    System_Ext(host, "TauriTavern / SillyTavern (hôte)", "World Info, lorebooks, chats, prompts, API.")
+    System_Ext(llmprov, "Fournisseurs LLM", "LoreBase (High Accuracy), Jev par la route Similharity.")
+    System_Ext(agent, "Agent natif TauriTavern", "Appelle les outils mémoire.")
+    System_Ext(ext, "Autres extensions", "API publique et événements vectfox_*.")
+    ContainerDb_Ext(qdrantdb, "Qdrant", "Qdrant HTTP REST", "Points des livres LoreBase et collection de clés.")
+    ContainerDb_Ext(storehost, "Stockage hôte et local", "settings.json, chats, lorebooks, localStorage, KV TauriTavern", "Persistance durable.")
+
+    Rel(orch, lbprep, "prepareLoreBesideRetrieval, en parallèle d'EventBase")
+    Rel(ui, lbprep, "Tester un pick, ouvrir le bench")
+    Rel(ui, lbbooks, "Choisir, créer, verrouiller, supprimer une sélection")
+    Rel(ui, lbstore, "Générer, supprimer, importer, exporter clés et vecteurs")
+    Rel(ui, livinglore, "Accepter, rejeter, annuler, verrouiller une mise à jour")
+    Rel(lbprep, lbbooks, "Sélection en usage, entrées sélectionnées")
+    Rel(lbprep, chatmeta, "Pins, carry over, envois récents")
+    Rel(lbprep, lbpick, "pickForTurn")
+    Rel(lbpick, lbstore, "Clés et disponibilité des vecteurs")
+    Rel(lbpick, vec, "Recherche du pool Jev (plus de 100 entrées)")
+    Rel(lbpick, llmprov, "LoreBase ou Jev", "chat ou route Similharity")
+    Rel(lbstore, vec, "Insertion, recherche, listing et clés LoreBase", "vector-api et transport")
+    Rel(lbbooks, settings, "lorebase_books")
+    Rel(orch, lbdeliver, "Tient les picks pour le scan suivant")
+    Rel(lbdeliver, host, "WORLDINFO_ENTRIES_LOADED, budget et entrées", "World Info")
+    Rel(lbdeliver, chatmeta, "Rapport et picks du dernier scan")
+    Rel(host, lbdeliver, "WORLDINFO_ENTRIES_LOADED et WORLDINFO_SCAN_DONE", "événements")
+    Rel(host, livinglore, "WORLDINFO_ENTRIES_LOADED : setLivingTexts", "événements")
+    Rel(eb, afterrun, "Fin de run, suppression ou correction")
+    Rel(afterrun, publicapi, "Annonces vectfox_*")
+    Rel(afterrun, entitylore, "onEventBaseRunEnded")
+    Rel(afterrun, livinglore, "checkLivingLoreAfterEventBase")
+    Rel(eb, storystate, "onExtractionRun (fin de run, auto-sync)")
+    Rel(entitylore, host, "loadWorldInfo, createLorebook, saveLorebookEntry", "API World Info")
+    Rel(entitylore, llmprov, "Vérification des noms et rédaction", "chat")
+    Rel(entitylore, lbstore, "saveEntryWithVectors, regenerateKeys")
+    Rel(entitylore, settings, "record entityLore de la collection")
+    Rel(livinglore, eb, "readChatStoryEvents")
+    Rel(livinglore, host, "loadWorldInfo, chatMetadata", "API SillyTavern")
+    Rel(livinglore, llmprov, "Édition des entrées", "chat")
+    Rel(livinglore, chatmeta, "versions, propositions, lectures")
+    Rel(storystate, host, "Lecture du chat et injection", "API SillyTavern")
+    Rel(storystate, llmprov, "Mise à jour de la note", "chat")
+    Rel(storystate, settings, "story_state_by_chat")
+    Rel(publicapi, settings, "Lecture des réglages")
+    Rel(publicapi, eb, "eventBase : feed, recherche, édition")
+    Rel(publicapi, lbbooks, "LoreBase : livres, sélections, clés")
+    Rel(publicapi, entitylore, "entityLore : personnages et entrées")
+    Rel(publicapi, ext, "Événements et réponses", "eventSource")
+    Rel(ext, publicapi, "Appelle les lectures et écritures", "API publique")
+    Rel(agertools, host, "Enregistre les outils", "tools API")
+    Rel(agent, agertools, "search_memory, where_were_we")
+    Rel(agertools, eb, "previewEventBaseRetrieval")
+    Rel(agertools, storystate, "currentStoryStateText")
+    Rel(settings, storehost, "settings.json et localStorage")
+    Rel(chatmeta, storehost, "fichiers de chat")
+    Rel(host, storehost, "Lecture et écriture des lorebooks", "fichiers")
+
+    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="2")

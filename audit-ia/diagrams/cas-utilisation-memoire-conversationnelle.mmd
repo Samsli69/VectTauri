@@ -1,0 +1,35 @@
+flowchart LR
+    J["👤 Joueur"]
+    TT["🖥️ TauriTavern"]
+    LLM["🧠 Fournisseurs LLM"]
+    QD["🗄️ Qdrant"]
+    subgraph P["Mémoire événementielle"]
+        U1(["Vectoriser la conversation"])
+        U2(["Synchroniser automatiquement"])
+        U3(["Extraire et stocker les événements"])
+        U4(["Discuter avec mémoire"])
+        U5(["Récupérer et injecter la mémoire"])
+        U6(["Rechercher un souvenir"])
+        U7(["Corriger, épingler ou supprimer un événement"])
+        U8(["Consulter la mémoire et l'état narratif"])
+    end
+    J --> U1
+    J --> U4
+    J --> U6
+    J --> U7
+    J --> U8
+    TT --> U2
+    TT --> U4
+    U1 -.->|«include»| U3
+    U2 -.->|«include»| U3
+    U4 -.->|«include»| U5
+    LLM -.-> U3
+    LLM -.-> U5
+    QD -.-> U3
+    QD -.-> U5
+    classDef actor fill:#fff3cd,stroke:#b8860b,color:#1f1f1f,stroke-width:2px;
+    classDef uc fill:#eef4ff,stroke:#4a6fa5,color:#111,stroke-width:1px;
+    class J,TT,LLM,QD actor;
+    class U1,U2,U3,U4,U5,U6,U7,U8 uc;
+    style P fill:#f7fbff,stroke:#4a6fa5,stroke-width:1px
+    linkStyle default stroke:#555,color:#222

@@ -1,0 +1,146 @@
+%% VectTauri — Merise MCD 1/2 : mémoire événementielle, récit et profils
+%% Reconstruction conceptuelle : le stockage réel est hétérogène (JSON, points Qdrant/Vectra, settings).
+%% Premier attribut listé = identifiant. Voir audit-ia/sections/10-donnees-merise.md.
+classDiagram
+    direction LR
+    class Compte["Compte SillyTavern"] {
+        <<référentiel hôte>>
+        +handle
+    }
+    class Persona["Persona"] {
+        <<référentiel hôte>>
+        +handle
+        +nom
+    }
+    class Chat["Chat"] {
+        <<référentiel hôte>>
+        +uuid
+        +chatId
+    }
+    class Personnage["Personnage"] {
+        <<référentiel hôte>>
+        +avatar
+        +nom
+        +livrePropre
+    }
+    class Collection["Collection"] {
+        <<persisté>>
+        +registryKey
+        +idCollection
+        +backend
+        +type
+        +scope
+        +nom
+        +autoSync
+        +creatorHandle
+        +pinnedEventHashes
+        +storyEntityMerges
+    }
+    class CurseurExtraction["Curseur d'extraction"] {
+        <<persisté>>
+        +registryKey
+        +vectorizationTip
+        +extractedWindows
+        +unfinishedWindows
+        +windowSize
+        +autoSyncStartMarker
+        +isTrimmed
+    }
+    class Evenement["Événement"] {
+        <<persisté — point vectoriel>>
+        +event_id
+        +point_hash
+        +event_type
+        +importance
+        +summary
+        +DateTime
+        +scene_time
+        +source_window_start
+        +source_window_end
+        +timeline_sort_key
+        +keywords
+        +state_basis
+        +schema_version
+    }
+    class LienNarratif["Lien narratif"] {
+        <<persisté embarqué>>
+        +event_source
+        +event_cible
+        +type
+        +thread
+    }
+    class FilNarratif["Fil narratif"] {
+        <<dérivé>>
+        +nom
+    }
+    class Lieu["Lieu"] {
+        <<dérivé>>
+        +nom
+    }
+    class Objet["Objet"] {
+        <<dérivé>>
+        +nom
+    }
+    class Concept["Concept"] {
+        <<dérivé>>
+        +nom
+    }
+    class EtatNarratif["État narratif"] {
+        <<persisté — settings>>
+        +chatUuid
+        +text
+        +prev
+        +anchor
+        +coveredIdx
+        +pendingWindows
+        +attempts
+        +nextRetryAt
+    }
+    class ProfilConnexion["Profil de connexion"] {
+        <<référentiel hôte>>
+        +id
+        +nom
+        +source
+        +modele
+    }
+    class AppelLLM["Appel LLM"] {
+        <<transitoire>>
+        +idSession
+        +feature
+        +provider
+        +model
+        +durationMs
+        +outcome
+        +usage
+    }
+
+    Compte "1,1" -- "0,n" Persona : possède
+    Persona "1,1" -- "0,n" Collection : crée
+    Chat "0,n" -- "0,n" Collection : verrouille
+    Personnage "0,n" -- "0,n" Collection : verrouille
+    Chat "0,n" -- "0,n" Personnage : met en scène
+    Chat "1,1" -- "0,1" EtatNarratif : possède
+    Collection "1,1" -- "0,1" CurseurExtraction : tient
+    Collection "1,1" -- "0,n" Evenement : contient
+    Evenement "1,1" -- "0,n" LienNarratif : sourceDe
+    Evenement "1,1" -- "0,n" LienNarratif : cibleDe
+    LienNarratif "0,n" -- "0,1" FilNarratif : appartient
+    Evenement "0,n" -- "0,n" Personnage : mentionneDérivé
+    Evenement "0,n" -- "0,n" Lieu : cite
+    Evenement "0,n" -- "0,n" Objet : cite
+    Evenement "0,n" -- "0,n" Concept : évoque
+    AppelLLM "0,n" -- "0,1" ProfilConnexion : utilise
+
+    note for Evenement "story_links est un champ JSON du point ; un lien est identifié par (event_source, event_cible). Les mentions de Personnage, Lieu, Objet et Concept sont dérivées des listes du payload."
+    note for Collection "Métadonnées dans extension_settings.vecttauri.collections[registryKey]. Les événements vivent dans Qdrant ou Vectra ; le curseur dans le record de collection."
+    note for AppelLLM "Non persisté : rapport en mémoire par session et événement vectfox_llm_call_finished."
+    classDef persist fill:#e8f1ff,stroke:#1f5fa8,color:#10233f,stroke-width:1.5px;
+    classDef host fill:#f4f4f4,stroke:#888,color:#222,stroke-width:1.5px;
+    classDef derive fill:#eaf7ef,stroke:#2e7d4f,color:#111,stroke-width:1.5px,stroke-dasharray:5 3;
+    classDef embedded fill:#fff4e5,stroke:#b26a00,color:#3d2600,stroke-width:1.5px;
+    classDef trans fill:#f3f0ff,stroke:#7a5aa5,color:#222,stroke-width:1.5px,stroke-dasharray:4 3;
+    cssClass "Collection,CurseurExtraction,Evenement,EtatNarratif" persist
+    cssClass "Compte,Persona,Chat,Personnage,ProfilConnexion" host
+    cssClass "FilNarratif,Lieu,Objet,Concept" derive
+    cssClass "LienNarratif" embedded
+    cssClass "AppelLLM" trans

@@ -1,0 +1,36 @@
+flowchart TB
+    J["👤 Joueur / utilisateur<br/><i>Personne</i>"]
+    subgraph B_WEB["WebView TauriTavern — page SillyTavern"]
+        UI["Interface VectTauri<br/>[Conteneur : JavaScript + DOM]<br/>panneau, pages, cartes"]
+        ORCH["Orchestrateur<br/>[Conteneur : modules ES]<br/>src/index.js"]
+        ENG["Moteurs IA<br/>[Conteneur : JavaScript]<br/>EventBase · LoreBase · mémoires dérivées"]
+        PLAT["Socle vectoriel et modèles<br/>[Conteneur : JavaScript + fetch]<br/>API vectorielle · backends · embeddings · LLM"]
+        INTG["Intégrations<br/>[Conteneur : JavaScript]<br/>API publique VectFox · outils Agent"]
+    end
+    HOST["TauriTavern / SillyTavern — API hôte<br/>[Système externe]<br/>événements, prompts, World Info, settings, chats, /api/vector/*"]
+    QD[("Qdrant<br/>[Base vectorielle]")]
+    VS[("SillyTavern Vector Storage (Vectra)<br/>[Stockage vectoriel]")]
+    STORE[("Stockage hôte et local<br/>[settings.json · chats · lorebooks · localStorage · KV]")]
+    MODELS["Fournisseurs LLM et embeddings<br/>[Système externe]"]
+    J -->|configure, consulte, corrige| UI
+    UI -->|actions| ENG
+    HOST <-->|événements, interception, prompts, World Info| ORCH
+    ORCH -->|démarrage et câblage| ENG
+    ORCH -->|câblage| INTG
+    ENG -->|opérations vectorielles, LLM| PLAT
+    ENG -->|settings, chatMetadata, KV| STORE
+    PLAT -->|HTTP REST| QD
+    PLAT -->|backend Standard| VS
+    PLAT -->|HTTPS| MODELS
+    INTG <-->|API publique, événements, outils| HOST
+    HOST -->|settings, chats, lorebooks| STORE
+    classDef person fill:#fff3cd,stroke:#b8860b,color:#1f1f1f,stroke-width:2px;
+    classDef container fill:#dbe9ff,stroke:#1f5fa8,color:#10233f,stroke-width:2px;
+    classDef external fill:#f4f4f4,stroke:#888,color:#222,stroke-dasharray:5 3;
+    classDef store fill:#eef7ee,stroke:#2e7d4f,color:#111;
+    class J person;
+    class UI,ORCH,ENG,PLAT,INTG container;
+    class HOST,MODELS external;
+    class QD,VS,STORE store;
+    style B_WEB fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    linkStyle default stroke:#555,color:#222

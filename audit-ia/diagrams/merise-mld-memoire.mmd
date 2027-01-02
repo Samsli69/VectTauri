@@ -1,0 +1,104 @@
+%% VectTauri — Merise MLD 1/2 : tables persistées et référentiels hôtes de la mémoire
+%% MLD de reconstruction : les listes JSON ne sont pas éclatées en tables de jointure.
+%% Voir audit-ia/sections/10-donnees-merise.md pour la correspondance avec le stockage réel.
+erDiagram
+    COMPTE ||--o{ PERSONA : "possede"
+    PERSONA ||--o{ COLLECTION : "cree"
+    COLLECTION ||--o| CURSEUR_EXTRACTION : "tient"
+    COLLECTION ||--o{ EVENEMENT : "contient"
+    EVENEMENT ||--o{ LIEN_NARRATIF : "source"
+    EVENEMENT ||--o{ LIEN_NARRATIF : "cible"
+    CHAT ||--o| ETAT_NARRATIF : "possede"
+    CHAT }o..o{ COLLECTION : "verrouille (JSON)"
+    PERSONNAGE }o..o{ COLLECTION : "verrouille (JSON)"
+    CHAT }o..o{ PERSONNAGE : "met en scene (hote)"
+
+    COMPTE {
+        string handle PK
+    }
+    PERSONA {
+        string handle PK
+        string compte_handle FK
+        string nom
+    }
+    CHAT {
+        string chat_uuid PK
+        string chat_id
+    }
+    PERSONNAGE {
+        string avatar PK
+        string nom
+        string livre_propre
+    }
+    COLLECTION {
+        string registry_key PK
+        string id_collection
+        string backend
+        string type
+        string scope
+        string nom
+        bool auto_sync
+        string creator_handle FK
+        json pinned_event_hashes
+        json story_entity_merges
+        json story_entity_hidden_names
+        json story_entity_dismissed
+    }
+    CURSEUR_EXTRACTION {
+        string registry_key PK, FK
+        int vectorization_tip
+        json extracted_windows
+        json unfinished_windows
+        int window_size
+        int auto_sync_start_marker
+        bool is_trimmed
+        bool has_no_events_yet
+        bool emptied_by_user
+        json deleted_tail_refusal
+        json auto_link_retry
+    }
+    EVENEMENT {
+        string event_id PK
+        number point_hash
+        string registry_key FK
+        string event_type
+        int importance
+        string summary
+        string date_time
+        string scene_time
+        int source_window_start
+        int source_window_end
+        number timeline_sort_key
+        json keywords
+        json characters
+        json informed_characters
+        json locations
+        json items
+        json concepts
+        json open_threads
+        json resolved_threads
+        string state_basis
+        bool should_persist
+        string schema_version
+        number created_at
+        number edited_at
+    }
+    LIEN_NARRATIF {
+        string event_source_id PK, FK
+        string event_cible_id PK, FK
+        string type
+        string thread
+    }
+    ETAT_NARRATIF {
+        string chat_uuid PK, FK
+        string text
+        string prev
+        json anchor
+        json prev_anchor
+        int covered_idx
+        int pending_windows
+        int attempts
+        number next_retry_at
+        json rebuild_draft
+        number updated_at
+    }

@@ -1,0 +1,49 @@
+%% VectTauri — séquence : LoreBase pick (Jev ou modèle LoreBase) et livraison World Info
+%% Source : lorebase-reply.js, lorebase-reply-core.js, lorebase-jev.js, lorebase-jev-core.js,
+%% lorebase-vectors.js, lorebase-delivery.js, lorebase-delivery-core.js. Commit 301c129e.
+sequenceDiagram
+    autonumber
+    participant OR as Orchestrateur — src/index.js
+    participant LB as LoreBase — pick
+    participant BK as Livres, sélections, disponibilité
+    participant VEC as Socle vectoriel et embeddings
+    participant LLM as LLM provider — modèle LoreBase
+    participant JEV as Jev — route Similharity
+    participant CHAT as chatMetadata
+    participant HOST as World Info — hôte et livraison
+
+    OR->>LB: prepareLoreBesideRetrieval puis prepareLoreForReply()
+    LB->>LB: LoreBase actif, génération de réponse, Qdrant et modèle vérifiés
+    LB->>BK: booksTakingPart — livres du chat, sélection en usage, entrées prêtes
+    BK-->>LB: livres, entrées sélectionnées et scène
+    Note over BK: une entrée ne participe que si elle est sélectionnée et prête — clés et vecteurs du modèle courant
+    LB->>LB: replyModel choisit Fast and Cheap Jev, Accurate and Fast Jev ou High Accuracy LoreBase
+    alt Choix Jev
+        opt Plus de 100 entrées dans la table des matières
+            LB->>VEC: getQueryVectors pour deux textes de scène et searchCollectionsTogether
+            VEC-->>LB: pool des 100 meilleures entrées
+        end
+        LB->>JEV: askJev(state, questions)
+        JEV-->>LB: chance de oui par entrée
+        LB->>LB: jevPicks — chance supérieure à 0,25, meilleur d'abord, arrêt au budget
+        opt Accurate and Fast
+            LB->>JEV: askJev sur les parties des entrées retenues
+            JEV-->>LB: chance par partie
+            LB->>LB: les parties retenues remplacent l'entrée entière
+        end
+    else High Accuracy
+        LB->>LLM: askOnLoreBase — scène et table des matières
+        LLM-->>LB: entrées retenues
+        opt Second regard activé
+            LB->>LLM: second appel sur les entrées laissées de côté
+            LLM-->>LB: picks complémentaires
+        end
+    end
+    LB->>CHAT: pins, carry over et envoi récent si réponse
+    LB-->>OR: picks, budget, octets préparés
+    OR->>HOST: holdLoreForNextScan(picks) après EventBase et le pick
+    HOST->>HOST: WORLDINFO_ENTRIES_LOADED — clés des entrées décidées vidées, picks ajoutés sans clés
+    HOST->>HOST: scan World Info, budget de SillyTavern, picks les plus utiles d'abord
+    HOST-->>HOST: settleScannedPicks, rapport du testeur, toast et liste du dernier lore
+    Note over LB,JEV: un pick réutilisable peut être repris sur swipe ou régénération avant tout appel au modèle
+    Note over HOST: un échec du pick laisse seulement les pins du chat — le livre de lore n'est jamais modifié

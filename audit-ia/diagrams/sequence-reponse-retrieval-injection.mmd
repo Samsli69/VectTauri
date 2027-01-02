@@ -1,0 +1,52 @@
+%% VectTauri — séquence : réponse, récupération et injection de la mémoire
+%% Source : src/index.js (vecttauri_rearrangeChat, prepareReplyMemory), eventbase-reply.js, eventbase-workflow.js,
+%% eventbase-retrieval.js, agentic-retrieval.js, lorebase-reply.js, lorebase-delivery.js. Commit 301c129e.
+sequenceDiagram
+    autonumber
+    participant ST as TauriTavern — génération
+    participant OR as Orchestrateur — src/index.js
+    participant LB as LoreBase — pick
+    participant EB as EventBase — étape de réponse
+    participant RT as EventBase — récupération
+    participant VEC as Socle vectoriel + embeddings
+    participant WI as World Info et livraison
+    participant M as Modèle de chat de l'hôte
+
+    ST->>OR: vecttauri_rearrangeChat(chat, contextSize, type)
+    OR->>OR: startContextReport, applyMemoryProfile, planSceneBudget
+    par Pick LoreBase préparé en parallèle
+        OR->>LB: prepareLoreForReply()
+        LB->>LB: livres prenants, sélection en usage, scène, disponibilité
+        Note over LB: pick Jev ou modèle, pins et carry over — voir la séquence LoreBase
+        LB-->>OR: picks prêts ou null
+    and Récupération EventBase et injection
+        OR->>EB: runEventBaseReplyStep(chat, settings, type, contextSize)
+        EB->>EB: clearInterceptorPrompts, contrôles quiet, switch, chat, longueur minimale
+        EB->>EB: buildSearchQuery et purge des événements de fin supprimés
+        opt Ghosting actif
+            EB->>EB: runAutoSyncBeforeReply en parallèle
+        end
+        EB->>RT: runEventBaseRetrieval sous limite de temps
+        RT->>RT: collections en usage et archives, clé de réutilisation sur swipe
+        RT->>RT: retrieveEventsForTurn choisit StoryArc, Agent Mode ou recherche simple
+        RT->>VEC: getQueryVector pour keywordQuery et searchText
+        VEC-->>RT: vecteurs de requête
+        RT->>VEC: requêtes hybrides dans les collections
+        VEC-->>RT: candidats et scores
+        RT->>RT: déduplication, contexte visible, rerank, seuils
+        RT-->>EB: événements retenus et Core Facts
+        EB->>EB: formatage, budget, placePromptBlock(EVENTBASE)
+        Note over EB: lectures complémentaires en parallèle — Summarizer, Core Facts, Story State, messages lus pour ghosting
+        EB->>EB: applyGhosting et citations exactes en différé
+        EB-->>OR: étape terminée
+    end
+    OR->>WI: holdLoreForNextScan(picks) après les deux branches
+    ST->>WI: WORLDINFO_ENTRIES_LOADED
+    WI->>WI: Living Lore substitue les textes, LoreBase vide les clés et arme les picks
+    WI-->>ST: blocs mémoriels, picks et World Info prêts
+    ST->>M: génération du prompt complet
+    M-->>ST: réponse
+    ST->>OR: GENERATION_ENDED
+    OR-->>ST: rapport de contexte et reçu des mémoires
+    Note over RT,VEC: Agent Mode et StoryArc font des appels LLM dédiés — voir les séquences séparées
+    Note over WI: l'ordre des listeners fait passer Living Lore avant l'armement LoreBase du scan

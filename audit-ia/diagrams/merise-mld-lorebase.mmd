@@ -1,0 +1,118 @@
+%% VectTauri — Merise MLD 2/2 : tables persistées et référentiels hôtes de LoreBase et du lore vivant
+%% MLD de reconstruction : les listes JSON ne sont pas éclatées en tables de jointure.
+%% Voir audit-ia/sections/10-donnees-merise.md pour la correspondance avec le stockage réel.
+erDiagram
+    COMPTE ||--o{ LOREBASE_CLE : "tenant"
+    COMPTE ||--o{ LOREBASE_PARTIE : "tenant"
+    LIVRE_LORE ||--o{ ENTREE_LOREBOOK : "contient"
+    LIVRE_LORE ||--o{ SELECTION_LORE : "porte"
+    ENTREE_LOREBOOK ||--o| LOREBASE_CLE : "possede"
+    ENTREE_LOREBOOK ||--o{ LOREBASE_PARTIE : "vectorise"
+    CHAT ||--o{ LORE_VIVANT : "possede"
+    ENTREE_LOREBOOK ||--o{ LORE_VIVANT : "versionne"
+    LORE_VIVANT ||--o{ VERSION_LORE_VIVANT : "empile"
+    COLLECTION ||--o| SUIVI_ENTITY_LORE : "tient"
+    LIVRE_LORE |o..o{ SUIVI_ENTITY_LORE : "livre suivi"
+    CHAT }o..o{ LIVRE_LORE : "charge (hote)"
+    PERSONNAGE }o..o{ LIVRE_LORE : "possede (hote)"
+    SELECTION_LORE }o..o{ ENTREE_LOREBOOK : "selectionne (JSON)"
+    SELECTION_LORE }o..o{ CHAT : "verrouillee a (JSON)"
+    SELECTION_LORE }o..o{ PERSONNAGE : "verrouillee a (JSON)"
+    PERSONNAGE |o..o{ PROFIL_MEMOIRE : "cible"
+    LIVRE_LORE |o..o{ PROFIL_MEMOIRE : "cible"
+
+    COMPTE {
+        string handle PK
+    }
+    CHAT {
+        string chat_uuid PK
+        string chat_id
+    }
+    PERSONNAGE {
+        string avatar PK
+        string nom
+    }
+    COLLECTION {
+        string registry_key PK
+        string type
+    }
+    LIVRE_LORE {
+        string nom PK
+    }
+    ENTREE_LOREBOOK {
+        string book_name PK, FK
+        string uid PK
+        string titre
+        string contenu
+        json cles
+        bool desactive
+        int ordre
+    }
+    SELECTION_LORE {
+        string book_name PK, FK
+        string selection_id PK
+        string nom
+        json selected_entries
+        json locked_to_chat_ids
+        json locked_to_character_avatars
+    }
+    LOREBASE_CLE {
+        string user_handle PK, FK
+        string book_name PK, FK
+        string uid PK, FK
+        json keys
+        string title
+        string description
+        string written_at
+    }
+    LOREBASE_PARTIE {
+        string point_id PK
+        number point_hash
+        string user_handle FK
+        string book_name FK
+        string uid FK
+        int part_number
+        string text
+        string embedding_source
+        string embedding_model
+    }
+    LORE_VIVANT {
+        string chat_uuid PK, FK
+        string book_name PK, FK
+        string uid PK, FK
+        number base_hash
+        json reads
+        json proposal
+        bool is_locked
+        bool is_trimmed
+        int retry_at_count
+        json failed_at
+    }
+    VERSION_LORE_VIVANT {
+        string chat_uuid PK, FK
+        string book_name PK, FK
+        string uid PK, FK
+        int version_index PK
+        string text
+        string anchor
+        json read_to
+        json changes
+        number based_on
+        json evidence
+    }
+    SUIVI_ENTITY_LORE {
+        string registry_key PK, FK
+        string book_name
+        json entries
+        json locked_names
+        json kept_apart
+    }
+    PROFIL_MEMOIRE {
+        string profile_key PK
+        string scope_kind
+        string avatar FK
+        string book_name FK
+        int events_per_reply
+        int min_importance
+        json preferences
+    }

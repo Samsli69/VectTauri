@@ -1,0 +1,48 @@
+flowchart TB
+    HOST["TauriTavern / SillyTavern — hôte<br/>[Système externe]<br/>chat, lorebooks, World Info"]
+    subgraph B_HOOK["Fin de run EventBase"]
+        HOOKS["Écouteurs de fin de run<br/>[Composant : JavaScript]"]
+    end
+    subgraph B_DER["Mémoires dérivées"]
+        EL["Entity-Lore<br/>[Composant : JavaScript]"]
+        LV["Living Lore<br/>[Composant : JavaScript]"]
+        SS["Story State<br/>[Composant : JavaScript]"]
+    end
+    subgraph B_SOCLE["Socle IA partagé"]
+        LLM["LLM provider<br/>[Composant : JavaScript]"]
+    end
+    subgraph B_DATA["Stockage"]
+        SET[("Settings, records et chat metadata<br/>[Stockage]")]
+    end
+    EB["EventBase (L3 extraction / récupération)<br/>[Conteneur]"]
+    LB["LoreBase (L3 LoreBase)<br/>[Conteneur]"]
+    MODELS["Fournisseurs LLM et embeddings<br/>[Système externe]"]
+    EB -->|fin de run, événements supprimés ou corrigés| HOOKS
+    HOOKS -->|onEventBaseRunEnded| EL
+    HOOKS -->|checkLivingLoreAfterEventBase| LV
+    EB -->|onExtractionRun en fin de run| SS
+    EL -->|load, create et save d'entrées| HOST
+    EL -->|vérification des noms, rédaction| LLM
+    EL -->|saveEntryWithVectors, clés| LB
+    EL -->|record entityLore| SET
+    LV -->|readChatStoryEvents| EB
+    LV -->|lecture des livres et du chat| HOST
+    LV -->|édition d'une entrée| LLM
+    LV -->|versions et propositions| SET
+    SS -->|lecture du chat| HOST
+    SS -->|mise à jour de la note| LLM
+    SS -->|story_state_by_chat| SET
+    LLM -->|complétions| MODELS
+    classDef component fill:#dbe9ff,stroke:#1f5fa8,color:#10233f,stroke-width:2px;
+    classDef external fill:#f4f4f4,stroke:#888,color:#222,stroke-dasharray:5 3;
+    classDef store fill:#eef7ee,stroke:#2e7d4f,color:#111;
+    classDef containerExt fill:#e8f0ff,stroke:#1f5fa8,color:#10233f,stroke-dasharray:4 3;
+    class HOOKS,EL,LV,SS,LLM component;
+    class HOST,MODELS external;
+    class SET store;
+    class EB,LB containerExt;
+    style B_HOOK fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_DER fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_SOCLE fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_DATA fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    linkStyle default stroke:#555,color:#222

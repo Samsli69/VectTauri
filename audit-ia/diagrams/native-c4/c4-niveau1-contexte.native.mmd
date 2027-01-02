@@ -1,0 +1,31 @@
+%% VectTauri — C4 niveau 1 (contexte)
+%% Source : code du dépôt au commit 301c129e ; voir audit-ia/sections/03-architecture-et-diagrammes.md
+C4Context
+    title VectTauri — C4 niveau 1 : contexte
+
+    Person(joueur, "Joueur / utilisateur", "Configure VectTauri, discute, consulte, corrige, évalue et exporte sa mémoire.")
+
+    System(vt, "VectTauri", "Extension TauriTavern / SillyTavern : EventBase, Agent Mode, StoryArc, LoreBase, lore vivant, Entity-Lore, Story State.")
+
+    System_Ext(host, "TauriTavern / SillyTavern (hôte)", "WebView et API : événements, interception de génération, prompts, World Info, settings, chats, /api/vector/*, proxy des modèles.")
+    System_Ext(agent, "Agent natif TauriTavern", "Assistant de l'hôte ; appelle les outils mémoire en lecture seule.")
+    System_Ext(llm, "Fournisseurs LLM", "OpenRouter, vLLM, profils de connexion SillyTavern ; Jev via la route Similharity.")
+    System_Ext(emb, "Fournisseurs d'embeddings", "OpenRouter, Ollama, vLLM, Transformers, profils de connexion ; embeddings côté hôte ou WebView.")
+    System_Ext(qdrant, "Qdrant", "Base vectorielle HTTP : événements, vecteurs LoreBase, clés LoreBase. En TauriTavern, le contrat Similharity est servi dans la WebView.")
+    System_Ext(vectra, "SillyTavern Vector Storage (Vectra)", "Backend Standard par /api/vector/* ; dans TauriTavern, servi par l'hôte (redb et embeddings embarqués).")
+    System_Ext(store, "Stockage hôte et local", "settings.json, fichiers de chat et de lorebooks, localStorage, KV d'extension TauriTavern.")
+    System_Ext(ext, "Autres extensions", "Appellent l'API publique VectFox et écoutent les événements vectfox_*.")
+
+    Rel(joueur, vt, "Configure, discute, consulte, corrige, évalue, exporte")
+    Rel(host, vt, "Appelle l'intercepteur de génération et émet les événements", "API JavaScript hôte")
+    Rel(vt, host, "Lit et écrit settings, chats, prompts, World Info", "API JavaScript hôte")
+    Rel(vt, llm, "Extrait, planifie, choisit, rédige et lie", "HTTPS ou proxy SillyTavern")
+    Rel(vt, emb, "Vectorise documents et requêtes", "API fournisseur ou hôte")
+    Rel(vt, qdrant, "Stocke et recherche événements, clés et vecteurs", "HTTP REST JSON")
+    Rel(vt, vectra, "Backend Standard : insère et recherche", "fetch /api/vector/*")
+    Rel(vt, store, "Persiste réglages, métadonnées et lore vivant", "settings, chats, JSON, KV")
+    Rel(agent, vt, "search_memory, where_were_we", "API tools TauriTavern")
+    Rel(ext, vt, "Appelle VectFox, écrit après confirmation", "API publique")
+    Rel(vt, ext, "Émet vectfox_* et vectfox_llm_call_finished", "eventSource")
+
+    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")

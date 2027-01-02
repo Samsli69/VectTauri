@@ -1,0 +1,36 @@
+%% VectTauri — séquence : démarrage de l'extension et enregistrement des intégrations
+%% Source : manifest.json, index.js, src/index.js, app/network-startup.js, features/public-api,
+%% features/agent-tools, features/lorebase, features/living-lore. Commit 301c129e.
+sequenceDiagram
+    autonumber
+    participant TT as TauriTavern — chargement
+    participant IDX as src/index.js
+    participant SET as Settings et stockage hôte
+    participant UI as Panneau et pages
+    participant FEAT as EventBase, LoreBase et lore vivant
+    participant NET as Démarrage réseau
+    participant API as API publique VectFox
+    participant AG as Agent natif TauriTavern
+
+    TT->>IDX: manifest.json — js index.js, generate_interceptor vecttauri_rearrangeChat
+    Note over TT,IDX: index.js racine réexporte src/index.js — il porte aussi le hook update onUpdate
+    IDX->>API: publishPublicApi() avant l'initialisation
+    IDX->>IDX: pose window.vecttauri_rearrangeChat
+    IDX->>IDX: jQuery prêt — initSteps exécutés dans l'ordre
+    IDX->>SET: sanitize, migrations des réglages, capture des clés héritées, secrets
+    IDX->>SET: fusion des réglages par défaut dans extension_settings.vecttauri — étape fatale
+    IDX->>IDX: suivi des renommages de personnages, initialisation du tokenizer CJK
+    IDX->>UI: montage du panneau et du menu wand
+    IDX->>FEAT: initializeLoreBase, initializeLivingLoreScan, reply-lore, reçus mémoire
+    IDX->>IDX: initialisation du Database Browser, abonnements génération et collection
+    IDX->>IDX: enregistrement des commandes slash
+    IDX->>NET: runNetworkStartup, sans attente — découverte, nettoyage, index EventBase, version
+    IDX->>IDX: enregistrement des écouteurs d'événements de chat et du World Info
+    IDX->>API: announcePublicApiReady(settings)
+    API-->>TT: événement vectfox_ready — VectFox.isReady() vaut vrai
+    IDX->>AG: initializeAgentTools(), sans attente
+    AG->>AG: enregistre search_memory et where_were_we si l'API tools existe
+    Note over IDX: chaque étape est best-effort sauf la fusion des réglages — un échec est journalisé
+    Note over NET: découverte des collections, suppression des collections retirées, index EventBase, version du transport
+    Note over API: avant la readiness, les appels de l'API publique répondent not-ready
+    TT->>IDX: hook update onUpdate — rechargement de la page

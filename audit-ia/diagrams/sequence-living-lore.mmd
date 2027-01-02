@@ -1,0 +1,56 @@
+%% VectTauri — séquence : Living Lore (mises à jour du lore vivant)
+%% Source : living-lore.js, living-lore-core.js, shared/living-lore.js, shared/living-lore-core.js,
+%% living-lore-scan.js, lorebase-reply.js. Commit 301c129e.
+sequenceDiagram
+    autonumber
+    participant WF as EventBase — fin de run
+    participant OR as Orchestrateur — écouteurs
+    participant LV as Living Lore
+    participant CHAT as chatMetadata du chat
+    participant BOOK as Lorebooks du chat
+    participant EB as EventBase — lecture des événements
+    participant LLM as LLM provider — modèle LoreBase
+    participant JEV as Jev — optionnel
+    participant SCAN as Scan World Info
+    participant U as Joueur
+
+    WF->>OR: announceRunEnded avec eventsAdded
+    OR->>LV: checkLivingLoreAfterEventBase
+    opt Check now demandé par l'utilisateur
+        U->>LV: Check now après confirmation
+        LV->>LV: runOnDue avec toutes les entrées dues
+    end
+    LV->>LV: garde-fous — lore vivant actif, Qdrant, modèle, collection en usage, run déjà en cours
+    LV->>EB: readChatStoryEvents(settings)
+    LV->>BOOK: followedEntries — livres du chat, sauf le livre propre d'Entity-Lore
+    LV->>CHAT: openChatLivingRecord — versions, propositions, lectures
+    LV->>LV: judgeEvidence et entriesToCheck — entrées nommées par les nouveaux événements
+    loop jusqu'à cinq entrées dues, trois appels à la fois
+        LV->>LV: eventsForCall — événements plafonnés en tokens et caractères
+        opt Jev configuré
+            LV->>JEV: askJev — les événements appellent-ils une édition ?
+            JEV-->>LV: chances par question
+            Note over LV: sans événement décisif, Jev peut conclure qu'il n'y a rien à changer
+        end
+        LV->>LLM: askTextOnLoreBase — entrée et événements
+        LLM-->>LV: éditions find, replace, events, why
+        LV->>LV: readEditsAnswer et applyEdits — longueur maximale et texte autorisé
+        opt Jev configuré
+            LV->>JEV: askJev — chaque changement est-il prouvé ?
+            JEV-->>LV: chances par changement
+            LV->>LV: ne garde que les changements prouvés
+        end
+        LV->>LV: saveAnswer — chat ouvert, entrée inchangée, ancre valide, entrée ni verrouillée ni déjà en proposition
+        LV->>CHAT: saveOpenChatLivingRecord — version ou proposition
+    end
+    SCAN->>LV: WORLDINFO_ENTRIES_LOADED — setLivingTexts
+    LV->>CHAT: lit les versions de ce chat
+    LV->>SCAN: remplace le contenu par currentTextOf — version à l'ancre valide et preuves non invalidées
+    U->>LV: accepter, rejeter, annuler ou verrouiller une mise à jour
+    LV->>CHAT: answerFor met à jour la proposition ou la version
+    WF->>OR: événements supprimés ou corrigés
+    OR->>LV: checkLivingEvidenceSoon
+    LV->>EB: readChatStoryEvents
+    LV->>CHAT: withEvidenceJudged — une version dont la preuve a disparu n'est plus envoyée
+    Note over LV: aucun lorebook n'est écrit — les versions ne vivent que dans chatMetadata
+    Note over LV: au plus cinq entrées par run automatique — Check now traite toutes les entrées dues

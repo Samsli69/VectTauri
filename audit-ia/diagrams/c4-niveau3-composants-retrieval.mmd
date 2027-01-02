@@ -1,0 +1,46 @@
+flowchart TB
+    HOST["TauriTavern / SillyTavern — hôte<br/>[Système externe]<br/>génération, prompts, World Info"]
+    subgraph B_ORCH["Orchestration de la réponse"]
+        INT["Intercepteur et étape de réponse<br/>[Composant : vecttauri_rearrangeChat, runEventBaseReplyStep]"]
+    end
+    subgraph B_RET["EventBase — récupération et injection"]
+        ROUTE["Récupération et aiguillage<br/>[Composant : retrieveEventsForTurn]"]
+        PRE["Recherche hybride et rerank<br/>[Composant : JavaScript]"]
+        AGENT["Agent Mode (planner)<br/>[Composant : JavaScript]"]
+        ARC["StoryArc (routeur, recettes, liens)<br/>[Composant : JavaScript]"]
+        INJ["Formatage, budget et injection<br/>[Composant : JavaScript]"]
+        SUM["Summarizer et ghosting<br/>[Composant : JavaScript]"]
+    end
+    subgraph B_SOCLE["Socle IA partagé"]
+        VEC["Socle vectoriel et embeddings<br/>[Composant : JavaScript + fetch]"]
+        LLM["LLM provider<br/>[Composant : JavaScript]"]
+    end
+    VSTORE[("Stockage vectoriel<br/>Qdrant ou Vectra<br/>[Système externe]")]
+    MODELS["Fournisseurs LLM et embeddings<br/>[Système externe]"]
+    HOST -->|interception de génération| INT
+    INT -->|runEventBaseRetrieval| ROUTE
+    INT -->|Summarizer et ghosting| SUM
+    ROUTE -->|pré-search| PRE
+    ROUTE -->|si Agent Mode| AGENT
+    ROUTE -->|si StoryArc| ARC
+    AGENT -->|pré-search en parallèle| PRE
+    AGENT -->|planner| LLM
+    AGENT -->|requêtes planifiées| VEC
+    ARC -->|routeur, coupe, fils| LLM
+    ARC -->|pré-search de secours| PRE
+    PRE -->|embeddings, requêtes| VEC
+    VEC -->|points et vecteurs| VSTORE
+    LLM -->|complétions| MODELS
+    ROUTE -->|événements retenus| INJ
+    INJ -->|placePromptBlock| HOST
+    SUM -->|bloc Summarizer · retrait ghosting| HOST
+    classDef component fill:#dbe9ff,stroke:#1f5fa8,color:#10233f,stroke-width:2px;
+    classDef external fill:#f4f4f4,stroke:#888,color:#222,stroke-dasharray:5 3;
+    classDef store fill:#eef7ee,stroke:#2e7d4f,color:#111;
+    class INT,ROUTE,PRE,AGENT,ARC,INJ,SUM,VEC,LLM component;
+    class HOST,MODELS external;
+    class VSTORE store;
+    style B_ORCH fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_RET fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_SOCLE fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    linkStyle default stroke:#555,color:#222

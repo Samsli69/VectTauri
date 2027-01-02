@@ -1,0 +1,40 @@
+%% VectTauri — séquence : extraction EventBase (vectorisation manuelle ou auto-sync)
+%% Source : content-vectorizer.js, eventbase-chat-sync.js, eventbase-workflow.js, eventbase-extractor.js,
+%% eventbase-schema.js, eventbase-store.js, src/index.js, story-arc-links.js. Commit 301c129e.
+sequenceDiagram
+    autonumber
+    participant U as Joueur
+    participant TT as TauriTavern — hôte
+    participant SY as Auto-sync / Sync chat
+    participant WF as Ingestion EventBase
+    participant EX as Extracteur
+    participant LLM as Fournisseurs LLM
+    participant VEC as Socle vectoriel + embeddings
+    participant META as Settings et records de collection
+    participant HOOKS as Écouteurs de fin de run
+    participant SA as StoryArc — liens
+
+    U->>SY: Vectorize Content ou Sync chat — vectorisation manuelle
+    TT->>SY: MESSAGE_SENT, MESSAGE_RECEIVED, MESSAGE_SWIPED, MESSAGE_DELETED — débouncé
+    Note over SY: gates auto-sync : interrupteur maître, chat, collection en usage, autoSync, backend disponible
+    SY->>WF: runEventBaseIngestion — isAutoSync=false en manuel, true en auto-sync
+    WF->>META: readEventBaseProgress et loadEventWindows
+    WF->>WF: fenêtres, commit boundary, quick exit, saut des fenêtres déjà lues
+    loop par lot de fenêtres
+        WF->>EX: extractEvents(messages, windowStart, windowEnd)
+        EX->>EX: prompt d'extraction, parsing JSON, validateEvent — schéma 1.7
+        EX->>LLM: postChatCompletion(prompt d'extraction)
+        LLM-->>EX: événements JSON
+        EX->>EX: event_id, source_message_ids, source_window_start et end, timeline_sort_key
+        EX-->>WF: événements validés
+        WF->>VEC: insertEvents puis insertVectorItems — texte d'embedding et métadonnées
+        VEC->>VEC: embeddings et upsert — Qdrant ou Vectra selon le backend
+        VEC-->>WF: insertion réussie
+        WF->>META: markWindowExtracted, setVectorizationTip, registre et pins
+    end
+    opt Fenêtre en échec
+        WF->>META: markWindowUnfinished et unfinishedWindows
+    end
+    WF->>HOOKS: announceRunEnded — API publique, Entity-Lore, Living Lore, suggestions, Story State
+    WF->>SA: linkNewStoryEvents si StoryArc actif, en arrière-plan
+    Note over WF,VEC: aucune fenêtre n'est marquée extraite avant la réussite de l'insertion des événements

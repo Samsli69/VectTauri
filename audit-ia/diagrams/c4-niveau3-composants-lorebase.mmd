@@ -1,0 +1,45 @@
+flowchart TB
+    HOST["TauriTavern / SillyTavern — hôte<br/>[Système externe]<br/>génération, World Info, livres"]
+    subgraph B_ORCH["Orchestration de la réponse"]
+        PREP["Préparation et tenue du pick<br/>[Composant : prepareLoreBesideRetrieval]"]
+    end
+    subgraph B_LB["LoreBase"]
+        PICK["Pick et décision Jev/Luna<br/>[Composant : JavaScript]"]
+        KEYS["Clés, vecteurs et écriture<br/>[Composant : JavaScript]"]
+        DELIV["Livraison World Info<br/>[Composant : JavaScript]"]
+        BOOKS["Sélections et verrous<br/>[Composant : JavaScript]"]
+    end
+    subgraph B_SOCLE["Socle IA partagé"]
+        VEC["Socle vectoriel, transport Similharity et embeddings<br/>[Composant : JavaScript + fetch]"]
+        LLM["LLM provider<br/>[Composant : JavaScript]"]
+    end
+    subgraph B_DATA["Stockage"]
+        SET[("Settings et chat metadata<br/>[Stockage]")]
+    end
+    QD[("Qdrant<br/>[Système externe]")]
+    MODELS["Fournisseurs LLM (dont Jev)<br/>[Système externe]"]
+    HOST -->|génération : pick en parallèle| PREP
+    PREP -->|sélection en usage| BOOKS
+    PREP -->|pickForTurn| PICK
+    PREP -->|picks tenus| DELIV
+    PICK -->|clés et disponibilité| KEYS
+    PICK -->|recherche du pool, Jev au-delà de 100 entrées| VEC
+    PICK -->|Jev ou modèle LoreBase| LLM
+    PICK -->|pins et carry over| SET
+    KEYS -->|insertion, listing, suppression| VEC
+    VEC -->|points, vecteurs et clés| QD
+    LLM -->|complétions| MODELS
+    BOOKS -->|lorebase_books| SET
+    HOST -->|WORLDINFO_ENTRIES_LOADED et SCAN_DONE| DELIV
+    DELIV -->|entrées armées, budget| HOST
+    classDef component fill:#dbe9ff,stroke:#1f5fa8,color:#10233f,stroke-width:2px;
+    classDef external fill:#f4f4f4,stroke:#888,color:#222,stroke-dasharray:5 3;
+    classDef store fill:#eef7ee,stroke:#2e7d4f,color:#111;
+    class PREP,PICK,KEYS,DELIV,BOOKS,VEC,LLM component;
+    class HOST,MODELS external;
+    class SET,QD store;
+    style B_ORCH fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_LB fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_SOCLE fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_DATA fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    linkStyle default stroke:#555,color:#222

@@ -1,0 +1,41 @@
+flowchart LR
+    subgraph EXT["Systèmes externes"]
+        QD[("Qdrant")]
+        VS[("Vector Storage (Vectra)")]
+        MODELS["Fournisseurs LLM et embeddings"]
+    end
+    subgraph VT["VectTauri"]
+        EB["EventBase<br/>[Conteneur : JavaScript]"]
+        LB["LoreBase<br/>[Conteneur : JavaScript]"]
+        DER["Mémoires dérivées<br/>[Conteneur : JavaScript]"]
+        VEC["Socle vectoriel<br/>[Conteneur : JavaScript + fetch]"]
+        LLM["Adaptateurs LLM et embeddings<br/>[Conteneur : JavaScript]"]
+        STORE[("Settings et chat metadata<br/>[Stockage]")]
+    end
+    HOST["Hôte TauriTavern<br/>[événements, interception, scan World Info, prompt]"]
+    HOST -->|événements, interception| EB
+    HOST -->|génération : pick en parallèle| LB
+    EB -->|extraction, retrieval| LLM
+    EB -->|points, requêtes| VEC
+    LB -->|pick, clés| LLM
+    LB -->|vecteurs, clés| VEC
+    DER -->|rédaction| LLM
+    DER -->|lit les événements| EB
+    EB -->|blocs mémoriels| HOST
+    LB -->|picks tenus pour le scan| HOST
+    VEC --> QD
+    VEC --> VS
+    VEC -->|embeddings| MODELS
+    LLM -->|complétions| MODELS
+    EB --> STORE
+    LB --> STORE
+    DER --> STORE
+    classDef container fill:#dbe9ff,stroke:#1f5fa8,color:#10233f,stroke-width:2px;
+    classDef external fill:#f4f4f4,stroke:#888,color:#222,stroke-dasharray:5 3;
+    classDef store fill:#eef7ee,stroke:#2e7d4f,color:#111;
+    class EB,LB,DER,VEC,LLM container;
+    class HOST,QD,VS,MODELS external;
+    class STORE store;
+    style VT fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style EXT fill:#fcfcfc,stroke:#bbb,stroke-dasharray:5 3
+    linkStyle default stroke:#555,color:#222

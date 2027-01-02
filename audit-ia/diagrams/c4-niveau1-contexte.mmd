@@ -1,0 +1,35 @@
+flowchart TB
+    J["👤 Joueur / utilisateur<br/><i>Personne</i>"]
+    subgraph B_VT["Système — VectTauri (extension)"]
+        VT["VectTauri<br/><i>Système logiciel</i><br/>EventBase · LoreBase · Agent Mode · StoryArc"]
+    end
+    subgraph B_EXT["Systèmes externes"]
+        direction LR
+        HOST["TauriTavern / SillyTavern (hôte)<br/><i>Système externe</i><br/>événements, prompts, World Info, /api/vector/*"]
+        MODELS["Fournisseurs de modèles<br/><i>Système externe</i><br/>LLM et embeddings"]
+        QD[("Qdrant<br/><i>Base vectorielle</i>")]
+        VECTRA[("SillyTavern Vector Storage (Vectra)<br/><i>Stockage vectoriel</i>")]
+        STORE[("Stockage hôte et local<br/>settings.json · chats · lorebooks · localStorage · KV")]
+        AGENT["Agent natif TauriTavern<br/><i>Système externe</i>"]
+        EXT["Autres extensions<br/><i>Système externe</i>"]
+    end
+    J -->|configure, discute, consulte, corrige| VT
+    VT <-->|événements, prompts, World Info, settings, chats| HOST
+    VT -->|extraction, planification, pick, rédaction| MODELS
+    VT -->|événements, clés, vecteurs| QD
+    VT -->|backend Standard| VECTRA
+    VT -->|persistance| STORE
+    AGENT -->|search_memory, where_were_we| VT
+    EXT <-->|API VectFox, événements vectfox_*| VT
+    classDef person fill:#fff3cd,stroke:#b8860b,color:#1f1f1f,stroke-width:2px;
+    classDef system fill:#dbe9ff,stroke:#1f5fa8,color:#10233f,stroke-width:2px;
+    classDef container fill:#eef4ff,stroke:#4a6fa5,color:#111,stroke-width:1px;
+    classDef external fill:#f4f4f4,stroke:#888,color:#222,stroke-dasharray:5 3;
+    classDef store fill:#eef7ee,stroke:#2e7d4f,color:#111;
+    class J person;
+    class VT system;
+    class HOST,MODELS,AGENT,EXT external;
+    class QD,VECTRA,STORE store;
+    style B_VT fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_EXT fill:#fcfcfc,stroke:#bbb,stroke-dasharray:5 3
+    linkStyle default stroke:#555,color:#222

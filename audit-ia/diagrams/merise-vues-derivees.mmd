@@ -1,0 +1,38 @@
+%% VectTauri — Merise : concepts dérivés et vues non persistées
+%% Ces objets sont reconstruits à la volée depuis les payloads, les settings ou la mémoire de session.
+%% Ils ne sont pas des tables et ne doivent pas être lus comme des données persistées.
+flowchart TB
+    subgraph SRC["Sources persistées ou de session"]
+        EV[("Événement<br/>[point Qdrant/Vectra]")]
+        LN[("Lien narratif<br/>[story_links JSON]")]
+        COL[("Collection<br/>[storyEntityMerges, noms masqués]")]
+        RAP["Rapports d'appels LLM<br/>[mémoire de session]"]
+        TRC["Trace de récupération<br/>[mémoire de session]"]
+    end
+    subgraph VUES["Vues dérivées — aucune table"]
+        VPC["V_PersonnageCité<br/>noms et mentions"]
+        VNOM["V_NomCanonique<br/>noms fusionnés"]
+        VLOC["V_Lieu, V_Objet, V_Concept<br/>listes et mots-clés"]
+        VFIL["V_FilNarratif<br/>étapes ordonnées d'un fil"]
+        VAPP["V_AppelLLM<br/>feature, modèle, usage, coût"]
+        VREC["V_Recherche<br/>candidats, scores, statuts"]
+    end
+    EV -->|characters, informed_characters| VPC
+    EV -->|locations, items, concepts, keywords| VLOC
+    EV -->|tous les noms| VNOM
+    COL -->|fusions et noms masqués| VNOM
+    EV -->|story_links| LN
+    LN -->|thread et event_cible| VFIL
+    EV -->|timeline_sort_key| VFIL
+    RAP --> VAPP
+    TRC --> VREC
+    classDef source fill:#f4f4f4,stroke:#888,color:#222,stroke-width:1.5px;
+    classDef persisted fill:#e8f1ff,stroke:#1f5fa8,color:#10233f,stroke-width:1.5px;
+    classDef derived fill:#eaf7ef,stroke:#2e7d4f,color:#111,stroke-width:1.5px,stroke-dasharray:5 3;
+    classDef session fill:#f3f0ff,stroke:#7a5aa5,color:#222,stroke-width:1.5px,stroke-dasharray:4 3;
+    class EV,LN,COL persisted
+    class RAP,TRC session
+    class VPC,VNOM,VLOC,VFIL,VAPP,VREC derived
+    style SRC fill:#fcfcfc,stroke:#bbb,stroke-dasharray:5 3
+    style VUES fill:#f7fbf8,stroke:#2e7d4f,stroke-dasharray:5 3
+    linkStyle default stroke:#555,color:#222

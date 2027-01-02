@@ -1,0 +1,40 @@
+%% VectTauri — séquence : Agent Mode (planner ajouté au pré-search)
+%% Source : src/features/eventbase/agentic-retrieval.js, eventbase-retrieval.js, llm-provider. Commit 301c129e.
+sequenceDiagram
+    autonumber
+    participant RT as EventBase — récupération
+    participant PRE as Pré-search — retrieveEvents
+    participant AG as Agent Mode — planner
+    participant LLM as LLM provider
+    participant VEC as Socle vectoriel de Qdrant
+    participant QD as Qdrant
+    participant INJ as Formatage et injection
+
+    Note over RT: Agent Mode actif, StoryArc inactif et backend Qdrant vérifiés avant cette séquence
+    RT->>RT: retrieveEventsForTurn appelle _retrieveWithPlanner
+    par Pré-search et planner en parallèle
+        RT->>PRE: retrieveEvents(params)
+        PRE->>VEC: embeddings, requêtes hybrides et rerank
+        VEC-->>PRE: candidats et poolEvents
+        PRE-->>RT: preSearch.events et coreFacts
+    and Requêtes planifiées
+        RT->>AG: _searchPlannedQueries(params)
+        AG->>AG: connexion du planner, setup, prompt du chat récent, limites de temps
+        AG->>LLM: postChatCompletion — planner
+        LLM-->>AG: queries et rationale
+        AG->>AG: validation et troncature, retrait des requêtes déjà couvertes par le pré-search
+        loop chaque requête planifiée
+            AG->>VEC: getQueryVector(query)
+            VEC-->>AG: vecteur de requête
+            AG->>VEC: recherches parallèles dans les collections live
+            VEC->>QD: requête Qdrant
+            QD-->>VEC: hits
+            VEC-->>AG: listes de hits
+        end
+        AG-->>RT: hitLists, ou failureMessage
+    end
+    RT->>RT: seatPlannerHits — garde tous les sièges du pré-search, ajoute des hits filtrés
+    RT-->>INJ: événements du pré-search et sièges ajoutés, debug agenticMode
+    Note over RT,AG: planner en échec ou requêtes vides vers une réponse sans liste — repli sur le pré-search et message de recherche en échec
+    Note over RT,AG: StoryArc actif prend la priorité et aucun planner ne tourne — backend non-Qdrant : repli sur la recherche simple
+    Note over AG: un échec de toutes les recherches planifiées compte comme une recherche en échec du tour

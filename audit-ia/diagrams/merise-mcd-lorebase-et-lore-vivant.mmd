@@ -1,0 +1,143 @@
+%% VectTauri — Merise MCD 2/2 : LoreBase, lore vivant et bibliothèques
+%% Reconstruction conceptuelle : le stockage réel est hétérogène (settings, Qdrant, chatMetadata, lorebooks hôtes).
+%% Premier attribut listé = identifiant. Voir audit-ia/sections/10-donnees-merise.md.
+classDiagram
+    direction LR
+    class Compte["Compte SillyTavern"] {
+        <<référentiel hôte>>
+        +handle
+    }
+    class Chat["Chat"] {
+        <<référentiel hôte>>
+        +uuid
+        +chatId
+    }
+    class Personnage["Personnage"] {
+        <<référentiel hôte>>
+        +avatar
+        +nom
+    }
+    class LivreLore["Livre de lore"] {
+        <<référentiel hôte>>
+        +nom
+    }
+    class EntreeLorebook["Entrée de lorebook"] {
+        <<référentiel hôte>>
+        +bookName
+        +uid
+        +titre
+        +contenu
+        +cles
+        +desactive
+        +ordre
+    }
+    class SelectionLore["Sélection LoreBase"] {
+        <<persisté — settings>>
+        +bookName
+        +selectionId
+        +nom
+        +selectedEntries
+        +lockedToChatIds
+        +lockedToCharacterAvatars
+    }
+    class ProfilMemoire["Profil de mémoire"] {
+        <<persisté — settings>>
+        +key
+        +portee
+        +eventsPerReply
+        +minImportance
+        +preferences
+    }
+    class CleLoreBase["Clé LoreBase"] {
+        <<persisté — Qdrant>>
+        +userHandle
+        +bookName
+        +uid
+        +keys
+        +title
+        +description
+        +writtenAt
+    }
+    class PartieVectorielleLore["Partie vectorielle LoreBase"] {
+        <<persisté — Qdrant>>
+        +pointId
+        +hash
+        +bookName
+        +uid
+        +partNumber
+        +text
+        +embeddingSource
+        +embeddingModel
+    }
+    class LoreVivant["Lore vivant"] {
+        <<persisté — chatMetadata>>
+        +chatUuid
+        +bookName
+        +uid
+        +baseHash
+        +reads
+        +proposal
+        +isLocked
+        +isTrimmed
+    }
+    class VersionLoreVivant["Version du lore vivant"] {
+        <<persisté — chatMetadata>>
+        +bookName
+        +uid
+        +versionIndex
+        +text
+        +anchor
+        +readTo
+        +changes
+        +basedOn
+        +evidence
+    }
+    class SuiviEntityLore["Suivi Entity-Lore"] {
+        <<persisté — collection>>
+        +registryKey
+        +bookName
+        +entries
+        +lockedNames
+        +keptApart
+    }
+    class Collection["Collection"] {
+        <<persisté>>
+        +registryKey
+        +type
+    }
+
+    Compte "1,1" -- "0,n" CleLoreBase : estTenantDe
+    Compte "1,1" -- "0,n" PartieVectorielleLore : estTenantDe
+    Chat "0,n" -- "0,n" LivreLore : charge
+    Personnage "0,n" -- "0,n" LivreLore : possède
+    Chat "0,n" -- "0,n" Personnage : metEnScène
+    LivreLore "1,1" -- "0,n" EntreeLorebook : contient
+    LivreLore "1,1" -- "0,n" SelectionLore : porte
+    SelectionLore "0,n" -- "0,n" EntreeLorebook : sélectionne
+    SelectionLore "0,n" -- "0,n" Chat : verrouilléeÀ
+    SelectionLore "0,n" -- "0,n" Personnage : verrouilléeÀ
+    EntreeLorebook "1,1" -- "0,1" CleLoreBase : possède
+    EntreeLorebook "1,1" -- "0,n" PartieVectorielleLore : estVectoriséeEn
+    Chat "1,1" -- "0,n" LoreVivant : possède
+    EntreeLorebook "1,1" -- "0,n" LoreVivant : versionne
+    LoreVivant "1,1" -- "0,n" VersionLoreVivant : empile
+    Personnage "0,1" -- "0,n" ProfilMemoire : cible
+    LivreLore "0,1" -- "0,n" ProfilMemoire : cible
+    Collection "1,1" -- "0,1" SuiviEntityLore : tient
+    LivreLore "0,1" -- "0,n" SuiviEntityLore : livreSuivi
+
+    note for SelectionLore "selectedEntries, lockedToChatIds et lockedToCharacterAvatars sont des tableaux JSON dans extension_settings.vecttauri.lorebase_books[bookName].selections."
+    note for CleLoreBase "Une clé est un point sans vecteur de la collection Qdrant vecttauri_lorebase_keys, par compte et par livre."
+    note for PartieVectorielleLore "Une partie = un point Qdrant par passage d'une entrée sélectionnée, avec son modèle d'embedding."
+    note for LoreVivant "Record par chat et par entrée dans chatMetadata.vecttauri_living_lore ; versions, lectures et proposition sont imbriquées."
+    note for VersionLoreVivant "Version à ancre et preuves : une preuve supprimée ou corrigée la rend non envoyée. Le lorebook n'est jamais modifié."
+    note for SuiviEntityLore "Champ entityLore du record de collection : entries, lockedNames, keptApart."
+    note for ProfilMemoire "Cible exclusive : un personnage (avatar) ou un livre ; les champs remplacent ceux de la lecture."
+    classDef persist fill:#e8f1ff,stroke:#1f5fa8,color:#10233f,stroke-width:1.5px;
+    classDef host fill:#f4f4f4,stroke:#888,color:#222,stroke-width:1.5px;
+    classDef qdrant fill:#fff4e5,stroke:#b26a00,color:#3d2600,stroke-width:1.5px;
+    classDef chatMeta fill:#f0e9ff,stroke:#6a4aa5,color:#221333,stroke-width:1.5px;
+    cssClass "Collection,SelectionLore,ProfilMemoire,SuiviEntityLore" persist
+    cssClass "Compte,Chat,Personnage,LivreLore,EntreeLorebook" host
+    cssClass "CleLoreBase,PartieVectorielleLore" qdrant
+    cssClass "LoreVivant,VersionLoreVivant" chatMeta

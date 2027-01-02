@@ -1,0 +1,97 @@
+%% VectTauri — C4 niveau 3 (composants) — vue A : orchestration, EventBase, socle vectoriel, LLM, stockage
+%% Source : code du dépôt au commit 301c129e ; voir audit-ia/sections/03-architecture-et-diagrammes.md
+C4Component
+    title VectTauri — C4 niveau 3 (A) : orchestration, EventBase et socle IA
+
+    Container_Boundary(orch, "Orchestration et injection") {
+        Component(interceptor, "Intercepteur de génération", "JavaScript", "vecttauri_rearrangeChat : prépare la mémoire avant la réponse ; vide les blocs ; lance EventBase et LoreBase en parallèle.")
+        Component(bootstrap, "Démarrage et câblage", "JavaScript", "Migrations, fusion des réglages, montage de l'UI, écouteurs d'événements, câblage inter-features.")
+    }
+
+    Container_Boundary(extract, "EventBase — extraction") {
+        Component(sync, "Auto-sync et fenêtres", "JavaScript", "Déclenchement débouncé, découpage en fenêtres, commit boundary, marqueur de départ, reprise et catch-up.")
+        Component(ingest, "Pipeline d'ingestion", "JavaScript", "runEventBaseIngestion : extraction parallèle, insertions, reprises, marquage des fenêtres après écriture.")
+        Component(extractor, "Extracteur", "JavaScript", "Prompt d'extraction, appel LLM, parsing JSON, validation, métadonnées de source.")
+        Component(schema, "Schéma et texte d'embedding", "JavaScript", "validateEvent, buildEmbedText, event_id, timeline_sort_key, schéma 1.7.")
+    }
+
+    Container_Boundary(retrieve, "EventBase — récupération, Agent Mode et injection") {
+        Component(turnrouter, "Aiguillage de la récupération", "JavaScript", "runEventBaseRetrieval et retrieveEventsForTurn : StoryArc, sinon Agent Mode, sinon recherche simple.")
+        Component(presearch, "Recherche hybride et rerank", "JavaScript", "Deux textes de requête, embeddings, requêtes hybrides denses et BM25/RRF, déduplication, rerank JS ou natif.")
+        Component(agentic, "Agent Mode (planner)", "JavaScript", "_retrieveWithPlanner : planner LLM en parallèle du pré-search, requêtes suivantes, sièges ajoutés.")
+        Component(storyarc, "StoryArc", "JavaScript", "Routeur et recettes narratives, liens story_links, prioritaire sur Agent Mode.")
+        Component(injector, "Formatage et injection de mémoire", "JavaScript", "formatRetrievedMemories, budget partagé, placePromptBlock, Core Facts, Story State et citations exactes.")
+        Component(summarizer, "Summarizer et ghosting", "JavaScript", "Injecte les derniers événements et retire du prompt les messages déjà lus par EventBase.")
+    }
+
+    Container_Boundary(vec, "Embeddings et recherche vectorielle") {
+        Component(embedding, "Passerelle d'embeddings", "JavaScript", "Résolution des fournisseurs et profils, embeddings de documents et de requêtes, cache.")
+        Component(vectorapi, "API vectorielle", "JavaScript", "getQueryVector, insertVectorItems, queryCollection, hybridSearch, listChunks, RRF.")
+        Component(registry, "Registre des backends", "JavaScript", "Choisit Standard (Vectra) ou Qdrant, par réglage ou par collection.")
+        Component(standard, "Backend Standard", "JavaScript + fetch", "StandardBackend : /api/vector/*, routes chunks de l'hôte ; métadonnées via le texte d'embedding si Vectra seul.")
+        Component(qdrant, "Backend Qdrant", "JavaScript + fetch", "QdrantBackend : routes /chunks/*, cible collection ou tenant, vecteurs denses et sparse.")
+        Component(similharity, "Transport Similharity intégré", "JavaScript", "builtin-similharity et builtin-qdrant : sert /api/plugins/similharity/* dans la WebView et parle directement à Qdrant.")
+    }
+
+    Container_Boundary(llm, "Fournisseurs LLM") {
+        Component(postchat, "postChatCompletion", "JavaScript", "Deux chemins : OpenRouter ou vLLM manuel, ou profil de connexion SillyTavern.")
+        Component(connection, "Connexions, files et disjoncteurs", "JavaScript", "Résolution des connexions, files par connexion, quotas, circuit breaker, rapport des appels.")
+    }
+
+    Container_Boundary(store, "Stockage local et métadonnées") {
+        Component(settings, "Settings et métadonnées de collection", "JavaScript", "extension_settings.vecttauri : collections, registre, pins, merges, entité-lore, progression d'extraction.")
+        Component(chatmeta, "Métadonnées de chat", "JavaScript", "chat_metadata : lore vivant, pins LoreBase, livres ajoutés, envois récents ; settings : état narratif.")
+        Component(cache, "Caches de session", "JavaScript", "Caches d'embeddings, statistiques de corpus, traces de récupération non persistées.")
+    }
+
+    System_Ext(host, "TauriTavern / SillyTavern (hôte)", "API JavaScript : événements, prompts, World Info, settings, chats, /api/vector/*, proxy.")
+    System_Ext(llmprov, "Fournisseurs LLM", "OpenRouter, vLLM, profils de connexion SillyTavern.")
+    System_Ext(embprov, "Fournisseurs d'embeddings", "OpenRouter, Ollama, vLLM, Transformers, profils de connexion.")
+    System_Ext(vs, "SillyTavern Vector Storage (Vectra)", "Backend Standard ; dans TauriTavern, redb et embeddings embarqués.")
+    ContainerDb_Ext(qdrantdb, "Qdrant", "Qdrant HTTP REST", "Points, vecteurs, payloads, collections de clés LoreBase.")
+    ContainerDb_Ext(storehost, "Stockage hôte et local", "settings.json, chats, lorebooks, localStorage, KV TauriTavern", "Persistance durable des réglages et métadonnées.")
+
+    Rel(host, interceptor, "Appelle vecttauri_rearrangeChat", "génération")
+    Rel(host, bootstrap, "Charge l'extension et fournit son API", "démarrage")
+    Rel(bootstrap, sync, "runAutoSync (débouncé)", "événements de chat")
+    Rel(bootstrap, interceptor, "Enregistre l'intercepteur et câble les features")
+    Rel(sync, ingest, "runEventBaseIngestion")
+    Rel(ingest, extractor, "extractEvents par fenêtre")
+    Rel(extractor, schema, "validateEvent, buildEmbedText")
+    Rel(extractor, postchat, "prompt d'extraction", "complétion de chat")
+    Rel(ingest, settings, "writeEventBaseProgress, registerCollection")
+    Rel(ingest, vectorapi, "insertEvents → insertVectorItems")
+    Rel(interceptor, turnrouter, "runEventBaseReplyStep puis runEventBaseRetrieval")
+    Rel(turnrouter, storyarc, "si StoryArc actif")
+    Rel(turnrouter, agentic, "sinon si Agent Mode actif")
+    Rel(turnrouter, presearch, "sinon, pré-search")
+    Rel(agentic, presearch, "pré-search en parallèle")
+    Rel(agentic, postchat, "planner", "complétion de chat")
+    Rel(agentic, vectorapi, "getQueryVector et recherches planifiées")
+    Rel(storyarc, postchat, "routeur, choix de fils, coupe", "complétion de chat")
+    Rel(presearch, vectorapi, "embeddings et requêtes")
+    Rel(storyarc, presearch, "pré-search de secours")
+    Rel(turnrouter, injector, "événements retenus et debug")
+    Rel(injector, host, "placePromptBlock (slots d'extension)", "extension_prompts")
+    Rel(summarizer, host, "placePromptBlock (Summarizer et ghosting)", "extension_prompts")
+    Rel(summarizer, vectorapi, "listChunks et lecture des événements")
+    Rel(vectorapi, embedding, "embeddings à la demande")
+    Rel(embedding, embprov, "requêtes d'embedding", "selon fournisseur")
+    Rel(embedding, host, "embeddings par profil ou par l'hôte", "API SillyTavern")
+    Rel(vectorapi, registry, "résout le backend")
+    Rel(registry, standard, "backend Standard")
+    Rel(registry, qdrant, "backend Qdrant")
+    Rel(qdrant, similharity, "/api/plugins/similharity/*", "transport WebView")
+    Rel(similharity, qdrantdb, "REST /collections, /points, etc.", "HTTP JSON")
+    Rel(standard, host, "INSERT, QUERY, LIST, PURGE", "/api/vector/*")
+    Rel(standard, vs, "stockage Vectra", "hôte ou plugin")
+    Rel(standard, similharity, "routes chunks quand le transport répond")
+    Rel(postchat, connection, "résolution, file d'attente, disjoncteur")
+    Rel(postchat, llmprov, "complétions de chat", "HTTPS ou proxy")
+    Rel(postchat, host, "proxy ou profil de connexion", "API SillyTavern")
+    Rel(settings, storehost, "extension_settings.vecttauri", "settings.json et localStorage")
+    Rel(chatmeta, storehost, "chatMetadata et settings", "fichiers de chat et settings.json")
+    Rel(ingest, chatmeta, "lecture de la chat pour fenêtres et ghosting")
+    Rel(settings, cache, "caches en mémoire")
+
+    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="2")

@@ -1,0 +1,45 @@
+flowchart TB
+    HOST["TauriTavern / SillyTavern — hôte<br/>[Système externe]<br/>événements de chat, API"]
+    subgraph B_ORCH["Orchestration"]
+        ORCH["Orchestrateur<br/>[Composant : src/index.js]"]
+    end
+    subgraph B_EXT["EventBase — extraction"]
+        SYNC["Auto-sync et fenêtres<br/>[Composant : JavaScript]"]
+        ING["Pipeline d'ingestion<br/>[Composant : JavaScript]"]
+        EXT["Extracteur et schéma<br/>[Composant : JavaScript]"]
+        STORE["Store EventBase<br/>[Composant : JavaScript]"]
+    end
+    subgraph B_SOCLE["Socle IA partagé"]
+        VEC["API vectorielle, backends et embeddings<br/>[Composant : JavaScript + fetch]"]
+        LLM["LLM provider<br/>[Composant : JavaScript]"]
+    end
+    subgraph B_DATA["Stockage"]
+        SET[("Settings et records de collection<br/>[Stockage]")]
+    end
+    VSTORE[("Stockage vectoriel<br/>Qdrant ou Vectra<br/>[Système externe]")]
+    MODELS["Fournisseurs LLM et embeddings<br/>[Système externe]"]
+    HOST -->|événements de chat| ORCH
+    ORCH -->|runAutoSync| SYNC
+    ORCH -->|câblage| SET
+    SYNC -->|runEventBaseIngestion| ING
+    ING -->|extractEvents| EXT
+    EXT -->|prompt d'extraction| LLM
+    LLM -->|complétions| MODELS
+    ING -->|insertEvents| STORE
+    STORE -->|insertVectorItems| VEC
+    VEC -->|points, index, vecteurs| VSTORE
+    VEC -->|embeddings| MODELS
+    ING -->|writeEventBaseProgress| SET
+    STORE -->|registerCollection, pins| SET
+    classDef component fill:#dbe9ff,stroke:#1f5fa8,color:#10233f,stroke-width:2px;
+    classDef external fill:#f4f4f4,stroke:#888,color:#222,stroke-dasharray:5 3;
+    classDef store fill:#eef7ee,stroke:#2e7d4f,color:#111;
+    class ORCH,SYNC,ING,EXT,STORE,VEC,LLM component;
+    class HOST,MODELS external;
+    class SET store;
+    class VSTORE store;
+    style B_ORCH fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_EXT fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_SOCLE fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    style B_DATA fill:#f7fbff,stroke:#1f5fa8,stroke-width:2px
+    linkStyle default stroke:#555,color:#222
