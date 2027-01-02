@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const host = vi.hoisted(() => ({
     events: [],
     merges: {},
+    wordKinds: {},
     hiddenNames: [],
     dismissed: [],
     savedMerges: [],
@@ -44,7 +45,7 @@ vi.mock('../src/features/eventbase/story-arc-links.js', () => ({
 }));
 vi.mock('../src/features/eventbase/story-arc-entities.js', () => ({
     readEntityMerges: () => host.merges,
-    readEntityNameRules: () => ({ merges: host.merges, categories: {}, wordKinds: {} }),
+    readEntityNameRules: () => ({ merges: host.merges, categories: {}, wordKinds: host.wordKinds }),
     saveEntityMerges: (key, merges) => { host.merges = merges; host.savedMerges.push({ key, merges }); },
     readHiddenEntityNames: () => host.hiddenNames,
     readDismissedMerges: () => host.dismissed,
@@ -70,7 +71,7 @@ beforeEach(() => {
             event(1, ['Chisa']), event(2, ['Chisa']), event(3, ['Chisa']), event(4, ['Chisa Yukizome']),
             event(5, ['Rin']), event(6, ['Rin Tokara']), event(7, ['Rin Tokara']),
         ],
-        merges: {}, hiddenNames: [], dismissed: [], savedMerges: [], savedDismissed: [], announced: [], popups: [],
+        merges: {}, wordKinds: {}, hiddenNames: [], dismissed: [], savedMerges: [], savedDismissed: [], announced: [], popups: [],
         answer: null, isSending: false, isAnotherPopupOpen: false, collectionId: RUN.collectionId, whilePopupOpen: null,
         whileReading: null, refreshed: [],
     });
@@ -113,7 +114,7 @@ describe('merge suggestions after a run', () => {
         expect(await suggestEntityMerges(RUN, SETTINGS)).toEqual({ merged: 1, refused: 1 });
 
         expect(host.merges).toEqual({ Chisa: ['Chisa Yukizome'] });
-        expect(host.announced).toEqual([{ collectionKey: 'qdrant:harbor', keptName: 'Chisa', otherNames: ['Chisa Yukizome'] }]);
+        expect(host.announced).toEqual([{ collectionKey: 'qdrant:harbor', keptName: 'Chisa', otherNames: ['Chisa Yukizome'], everydayWords: [] }]);
         expect(host.dismissed).toEqual([dismissedPairKey('Rin', 'Rin Tokara')]);
         expect(host.refreshed).toEqual(['qdrant:harbor']);
 
@@ -145,6 +146,18 @@ describe('merge suggestions after a run', () => {
         host.whilePopupOpen = async () => { host.merges = { Elsie: ['Elsie Moor'] }; };
         await suggestEntityMerges(RUN, SETTINGS);
         expect(host.merges).toEqual({ Elsie: ['Elsie Moor'], Chisa: ['Chisa Yukizome'] });
+    });
+
+    // Entity-Lore's withMergedEntry reads the everyday words apart from the names; without them it drops the merge.
+    it('announces the everyday words merged into a kept name apart from its names', async () => {
+        host.merges = { 'Chisa Yukizome': ['the keeper'] };
+        host.wordKinds = { 'the keeper': 'everyday_word' };
+        host.answer = ['merge', 'later'];
+
+        expect(await suggestEntityMerges(RUN, SETTINGS)).toEqual({ merged: 1, refused: 0 });
+
+        expect(host.merges).toEqual({ Chisa: ['Chisa Yukizome', 'the keeper'] });
+        expect(host.announced).toEqual([{ collectionKey: 'qdrant:harbor', keptName: 'Chisa', otherNames: ['Chisa Yukizome'], everydayWords: ['the keeper'] }]);
     });
 
     it('never offers a name hidden on the Entity tab', async () => {

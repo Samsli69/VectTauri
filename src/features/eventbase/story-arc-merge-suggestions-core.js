@@ -59,7 +59,8 @@ export function findMergeSuggestions(rows, merges, dismissedPairs, hiddenNames =
             && other.nameParts.some(otherParts => otherParts.length > parts.length && parts.every(part => otherParts.includes(part))));
         if (holders.length !== 1) continue;
         const [long] = holders;
-        if (short.isHidden || long.isHidden || isOneEntity(short.name, long.name) || refused.has(dismissedPairKey(short.name, long.name))) continue;
+        if (short.isHidden || long.isHidden || short.isEverydayWord || long.isEverydayWord
+            || isOneEntity(short.name, long.name) || refused.has(dismissedPairKey(short.name, long.name))) continue;
         const [kept, other] = short.eventCount > long.eventCount || (short.eventCount === long.eventCount && short.name.length > long.name.length)
             ? [short, long] : [long, short];
         pairs.push({ keptName: kept.name, otherName: other.name, keptCount: kept.eventCount, otherCount: other.eventCount });

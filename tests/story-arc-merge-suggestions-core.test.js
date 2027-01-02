@@ -34,6 +34,12 @@ describe('findMergeSuggestions', () => {
         expect(findMergeSuggestions([row('Chisa', 12), row('Chisa Yukizome', 8)], {}, [], ['Chisa'])).toEqual([]);
     });
 
+    it('never offers a pair with an everyday word in it, as the short name or the longer one', () => {
+        const everyday = { isEverydayWord: true };
+        expect(findMergeSuggestions([{ ...row('Master', 12), ...everyday }, row('Master of Arms', 8)], {}, [])).toEqual([]);
+        expect(findMergeSuggestions([row('Master', 12), { ...row('Master of Arms', 8), ...everyday }], {}, [])).toEqual([]);
+    });
+
     it('skips names already one entity, and refused pairs', () => {
         expect(findMergeSuggestions([row('Chisa', 20, ['Chisa Yukizome'])], { Chisa: ['Chisa Yukizome'] }, [])).toEqual([]);
         expect(findMergeSuggestions([row('Chisa', 12), row('Chisa Yukizome', 8)], { Chisa: ['Chisa Yukizome'] }, [])).toEqual([]);

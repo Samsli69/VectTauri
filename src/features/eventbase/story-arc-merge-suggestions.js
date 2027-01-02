@@ -20,7 +20,7 @@ import { announceEntityNamesMerged } from './eventbase-announcements.js';
 import {
     readDismissedMerges, readEntityMerges, readEntityNameRules, readHiddenEntityNames, saveDismissedMerges, saveEntityMerges,
 } from './story-arc-entities.js';
-import { listEntities, mergeEntityNames } from './story-arc-entity-core.js';
+import { listEntities, mergeEntityNames, wordsByKind } from './story-arc-entity-core.js';
 import { dismissedPairKey, findMergeSuggestions } from './story-arc-merge-suggestions-core.js';
 import { readChatStoryEvents } from './story-arc-links.js';
 
@@ -130,7 +130,13 @@ async function applyChoices(registryKey, pairs, choices) {
     });
     if (merged.length) {
         saveEntityMerges(registryKey, merges);
-        for (const keptName of new Set(merged)) announceEntityNamesMerged({ collectionKey: registryKey, keptName, otherNames: merges[keptName] ?? [] });
+        // Announce each kept entity as the Entity tab does: its names apart from its everyday words, so Entity-Lore can
+        // write one entry from every name without being handed a word anyone can be called by.
+        const nameRules = readEntityNameRules([registryKey]);
+        for (const keptName of new Set(merged)) {
+            const entityWords = wordsByKind(nameRules, merges[keptName] ?? []);
+            announceEntityNamesMerged({ collectionKey: registryKey, keptName, otherNames: entityWords.names, everydayWords: entityWords.everydayWords });
+        }
         // The Entity tab may be open behind the popup.
         const { refreshEntityTab } = await import('./story-arc-page.js');
         refreshEntityTab(registryKey);
